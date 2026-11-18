@@ -1,5 +1,6 @@
 //! The words on the card of an agent that has helpers, as the window draws it (the card of OpenCode that asked a helper about the weather): the words of
-//! the answer are the words and not the marks they were written in, and the row of the helper does not say again the sentence that the card says above it.
+//! the answer are the words and not the marks they were written in, and the sentence that the helper answered stands on the card once: the helper is a row of the
+//! opened list with its name and its word (his A991g), and it has no line of its own for what it answered.
 
 use super::*;
 use crate::wire::{Subagent, SubagentNote, note_subagent};
@@ -15,7 +16,7 @@ fn general(task: Option<&str>) -> Subagent {
     list.remove(0)
 }
 
-/// The card of OpenCode, done, whose answer is `reply`, and its helper (asked `task`) under `Agents`.
+/// The card of OpenCode, done, whose answer is `reply`, and its helper (asked `task`) in the one row over what stands under it.
 fn weather_card(reply: &str, task: Option<&str>) -> Card {
     let mut lead = agent(1, Look::Done);
     lead.name = "OpenCode".into();
@@ -69,22 +70,26 @@ fn the_box_of_an_answer_with_marks_is_named_for_the_last_reply_and_is_as_tall_as
 }
 
 #[gpui_kit::test]
-fn the_row_of_a_helper_has_no_line_for_the_sentence_that_the_card_says_above_it_and_keeps_one_the_card_does_not_say(cx: &mut gpui_kit::TestAppContext) {
+fn the_helper_that_answered_is_a_row_of_the_opened_list_with_no_line_for_its_sentence_that_the_card_says_above(cx: &mut gpui_kit::TestAppContext) {
+    // MENDED to the new fact (his A991g): the helper had a row of the block `Agents` with a line under its name for what it did last or was asked, unless the card
+    // said those words above (`rail-helper-says-1`); it is one row of the list that the folded row opens now, its name and its word, and the card says the sentence once.
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let quote = format!("Сабагент ответил:\n\n> {SENTENCE}");
-    let rows = ["rail-helper-1", "rail-helper-word-1"];
-    // The quoted answer has the sentence: the row is its name and its word, and says nothing under the name.
-    let seen = drawn_card(cx, &weather_card(&quote, None), &rows);
-    assert!(rows.iter().all(|row| seen.has(row)), "{:?}", seen.0.keys().collect::<Vec<_>>());
-    assert!(!seen.has("rail-helper-says-1"), "the sentence stands on the card once: {:?}", seen.0.keys().collect::<Vec<_>>());
-    // Asked something that the card does not say, the row says that.
-    let seen = drawn_card(cx, &weather_card(&quote, Some("Узнай погоду в Амстердаме")), &["rail-helper-says-1"]);
-    assert!(seen.has("rail-helper-says-1"), "{:?}", seen.0.keys().collect::<Vec<_>>());
-    // The opposite case: the card says other words, and the row says the sentence.
-    let seen = drawn_card(cx, &weather_card("Сабагент ответил, но я не смог его прочесть", None), &["rail-helper-says-1"]);
-    assert!(seen.has("rail-helper-says-1"), "{:?}", seen.0.keys().collect::<Vec<_>>());
-    // A row is as tall with a line under its name as without one: the card counted one height for both.
-    assert!(is(seen.of("rail-helper-1")[3], rail::HELPER), "{:?}", seen.of("rail-helper-1"));
-    rail::clear_slot_controls();
+    for task in [None, Some("Узнай погоду в Амстердаме")] {
+        let card = weather_card(&quote, task);
+        // Folded: the answer in its box and the one row; no block of helpers.
+        let seen = drawn_card(cx, &card, &["rail-card-last-reply", "rail-kids-toggle"]);
+        assert!(seen.has("rail-card-last-reply") && seen.has("rail-kids-toggle"), "{:?}", seen.0.keys().collect::<Vec<_>>());
+        for gone in ["rail-helper-1", "rail-helper-word-1", "rail-helper-says-1", "rail-helper-open-1", "rail-kid-1"] {
+            assert!(!seen.has(gone), "{gone} is not on the folded card: {:?}", seen.0.keys().collect::<Vec<_>>());
+        }
+        // Opened: one row for the helper, as tall as the card counts it, with its word and no line of what it answered or was asked.
+        assert!(rail::toggle_expanded(&card.agent.key));
+        let seen = drawn_card(cx, &card, &["rail-kid-1", "rail-kid-word-1", "rail-kid-open-1"]);
+        assert!(seen.has("rail-kid-1") && seen.has("rail-kid-word-1") && seen.has("rail-kid-open-1"), "{:?}", seen.0.keys().collect::<Vec<_>>());
+        assert!(!seen.has("rail-kid-says-1") && !seen.has("rail-kid-2"), "one row, and a name and a word in it: {:?}", seen.0.keys().collect::<Vec<_>>());
+        assert!(is(seen.of("rail-kid-1")[3], rail::KID_ROW), "{:?}", seen.of("rail-kid-1"));
+        rail::clear_slot_controls();
+    }
 }

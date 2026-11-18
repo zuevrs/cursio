@@ -254,8 +254,8 @@ pub struct Outside {
 }
 
 impl Agent {
-    /// The helpers it reported for itself, which the card lists under `Agents`. The server notes a pane that it began as a helper
-    /// too (`pane-N`), and that pane has its row among the panes under the slot: it is there once, not twice.
+    /// The helpers it reported for itself, which the card lists with the panes under it in its one list (`kin_of`). The server notes a pane that it
+    /// began as a helper too (`pane-N`), and that pane has its row among the panes under the slot: it is there once, not twice.
     pub fn helpers(&self) -> Vec<&Subagent> {
         self.subagents.iter().filter(|sub| !is_kid_note(&self.key, sub)).collect()
     }
@@ -1261,30 +1261,112 @@ pub fn kid_count(head: &Key) -> usize {
     SLOTS.with(|slots| slots.borrow().kids.get(head).map_or(0, Vec::len))
 }
 
-/// A row of the list of the panes under a slot, and how many of them the card lists when it is open.
+/// A row of the list of what stands under a slot, and how many of them the card lists when it is open.
 pub const KID_ROW: f64 = 26.0;
 pub const KIDS_SHOWN: usize = 5;
 
-/// How tall what the card says of the panes under its agent is: one line (how many, and how they stand), which is the
-/// toggle and is a row of `ACTIVITY` high like every row of the card that opens something, and when it is open a line
-/// for each pane it lists and for the ones it does not.
-pub fn kids_height(head: &Key) -> f64 {
-    let all = kid_count(head);
+/// One of the things that stand under an agent on its card: a helper that it told of (a subagent, which has no pane of its own) or a pane that it began (a row
+/// under its slot, `kid_rows`). The card says them as ONE row that opens ONE list, because a person asks how many helpers there are and how they stand, and
+/// not what kind of thing each is (his A991g: it was three places that said them, a line, a block and a line).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kin {
+    Helper(Subagent),
+    /// A pane is boxed: an agent's row is several times the size of a helper's note.
+    Pane(Box<Agent>),
+}
+
+impl Kin {
+    /// How it stands: a helper is at work or done (it has no other state to tell), a pane is as the window found it.
+    pub fn look(&self) -> Look {
+        match self {
+            Kin::Helper(sub) if sub.done => Look::Done,
+            Kin::Helper(_) => Look::Working,
+            Kin::Pane(pane) => pane.look,
+        }
+    }
+
+    /// The word for how it stands, which its row says: the state's own word (`Done`, `Working`, `Needs you`), and for a pane what its tile says of it.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Kin::Helper(_) => self.look().word(),
+            Kin::Pane(pane) => pane.word(),
+        }
+    }
+
+    /// What its row is called: the name the agent gave a helper, or what the pane is called on the rail.
+    pub fn title(&self) -> &str {
+        match self {
+            Kin::Helper(sub) => sub.name.as_str(),
+            Kin::Pane(pane) => pane.title(),
+        }
+    }
+}
+
+/// Everything that stands under `agent`: the helpers it told of, then the panes it began, each in the order it began them. A note that the server wrote of
+/// a pane that is on the rail is no helper (`Agent::helpers`), so nothing is there twice.
+pub fn kin_of(agent: &Agent) -> Vec<Kin> {
+    agent.helpers().into_iter().cloned().map(Kin::Helper).chain(kid_rows(&agent.key).into_iter().map(|pane| Kin::Pane(Box::new(pane)))).collect()
+}
+
+/// How many things stand under `agent` (`kin_of`), without making them.
+pub fn kin_count(agent: &Agent) -> usize {
+    agent.helpers().len() + kid_count(&agent.key)
+}
+
+/// What the open list shows of `kin`: at most `KIDS_SHOWN`, taking what asks first, then what failed, then what is at work and then the rest, and shown in the
+/// order they began in, so that a line does not move when another ends; and how many there are that it does not list.
+pub fn kin_listed(kin: &[Kin]) -> (Vec<&Kin>, usize) {
+    let rank = |one: &Kin| match one.look() {
+        Look::Waiting => 0,
+        Look::Error => 1,
+        Look::Working => 2,
+        Look::Done | Look::Idle => 3,
+    };
+    let mut order: Vec<usize> = (0..kin.len()).collect();
+    order.sort_by_key(|&ix| (rank(&kin[ix]), ix));
+    order.truncate(KIDS_SHOWN);
+    order.sort_unstable();
+    let shown: Vec<&Kin> = order.into_iter().map(|ix| &kin[ix]).collect();
+    let left = kin.len() - shown.len();
+    (shown, left)
+}
+
+/// How tall what the card says of what stands under its agent is: ONE row (how many, and how they stand), which is the toggle and is a row of `ACTIVITY` high
+/// like every row of the card that opens something, and when it is open a row for each it lists and one for the ones it does not.
+pub fn kids_height(agent: &Agent) -> f64 {
+    let all = kin_count(agent);
     if all == 0 {
         return 0.0;
     }
-    if !is_expanded(head) {
+    if !is_expanded(&agent.key) {
         return ACTIVITY;
     }
     let shown = all.min(KIDS_SHOWN);
     ACTIVITY + KID_ROW * (shown + usize::from(all > shown)) as f64
 }
 
-/// What the line over the panes under a slot says: how many there are, and how many of them want the user or failed.
-pub fn kids_words(kids: &[Agent]) -> String {
-    let count = if kids.len() == 1 { "1 pane".to_string() } else { format!("{} panes", kids.len()) };
-    let looks: Vec<Look> = kids.iter().map(|kid| kid.look).collect();
-    crate::family::with_standing(count, &looks)
+/// What the one row over what stands under an agent says: how many helpers there are (a subagent that it told of and a pane that it began are both one), and how
+/// they stand, in the words the card has. What asks or failed is told after the count, as every line over panes tells it (`family::with_standing`: `3 helpers · 1 needs
+/// you`); else all of them done is `3 helpers done`, all at work `3 helpers working`, and some at work `3 helpers · 2 working`. A pane that has said nothing is
+/// counted and no word of how it stands is made up for it.
+pub fn kids_words(kin: &[Kin]) -> String {
+    let looks: Vec<Look> = kin.iter().map(Kin::look).collect();
+    let count = tr_n!(looks.len(), "{n} helper", "{n} helpers");
+    let at = |wanted: Look| looks.iter().filter(|look| **look == wanted).count();
+    let (working, done) = (at(Look::Working), at(Look::Done));
+    if looks.is_empty() {
+        count
+    } else if looks.iter().any(|look| matches!(look, Look::Waiting | Look::Error)) {
+        crate::family::with_standing(count, &looks)
+    } else if done == looks.len() {
+        format!("{count} {}", Look::Done.word().to_lowercase())
+    } else if working == looks.len() {
+        format!("{count} {}", Look::Working.word().to_lowercase())
+    } else if working > 0 {
+        format!("{count} \u{b7} {}", crate::words_running::AGENTS_WORKING.count(working))
+    } else {
+        count
+    }
 }
 
 /// What the agents say all together.
@@ -1845,9 +1927,6 @@ pub const OPTION_GAP: f64 = 6.0;
 /// The note that says why an agent is not heard from, with its button.
 pub const SILENCE: f64 = 58.0;
 pub const TAIL_LINE: f64 = 14.0;
-/// A row of the helpers an agent has (the one row of an agent's panel, `agent_row`: `anatomy::ROW` high), and how many of them the card lists.
-pub const HELPER: f64 = 28.0;
-pub const HELPERS_SHOWN: usize = 4;
 /// The padding of the box that shows the screen.
 pub const TAIL_PAD: f64 = 16.0;
 /// How many lines the card gives to what the agent said, to what it was asked, and to its question.
@@ -1919,30 +1998,6 @@ pub fn one_mark(text: &str, most: usize) -> String {
     let said = kept.iter().map(|(line, _)| *line).collect::<Vec<_>>().join("\n");
     let bare = said.trim_end_matches(MARK);
     if said.len() - bare.len() > MARK.len_utf8() { format!("{bare}{MARK}") } else { said }
-}
-
-/// The helpers of an agent that the card lists: those at work first, and in
-/// the order they began, so that a line does not move when another ends; and
-/// how many there are that it does not list.
-pub fn helpers_listed(agent: &Agent) -> (Vec<&Subagent>, usize) {
-    let own = agent.helpers();
-    let mut order: Vec<usize> = (0..own.len()).collect();
-    order.sort_by_key(|&ix| (own[ix].done, ix));
-    order.truncate(HELPERS_SHOWN);
-    order.sort_unstable();
-    let shown: Vec<&Subagent> = order.into_iter().map(|ix| own[ix]).collect();
-    let left = own.len() - shown.len();
-    (shown, left)
-}
-
-/// How tall what the card says of the helpers is: a title, and a line for
-/// each helper it lists and for the ones it does not.
-pub fn helpers_height(agent: &Agent) -> f64 {
-    if agent.helpers().is_empty() {
-        return 0.0;
-    }
-    let (shown, left) = helpers_listed(agent);
-    LABEL + LABEL_GAP + HELPER * (shown.len() + usize::from(left > 0)) as f64
 }
 
 /// Whether the card has a line of limits to say: the first thing in its body. What the session cost is no part of it any more: it is the last fact of
@@ -2048,8 +2103,6 @@ pub enum Block {
     Said(String),
     /// What it is doing now.
     Activity(String),
-    /// The helpers it started.
-    Helpers,
     /// The question it asks of the user.
     Question(String),
     /// The answers it offers.
@@ -2058,7 +2111,7 @@ pub enum Block {
     Screen(Vec<String>),
     /// The other asks that wait for the user.
     Stack,
-    /// The panes that the agent's pane began, under it on the rail.
+    /// What stands under the agent: the helpers it told of and the panes it began (under it on the rail), as one row that opens one list.
     Kids,
     /// The command an agent asks leave to run, in the lines of a box of its own under the words that lead to it (`command_of`). Last in the
     /// list: it is drawn after the lead (`blocks_of` puts it there), not at the end of the body.
@@ -2074,7 +2127,6 @@ impl Block {
             Block::Task(_) => "task",
             Block::Said(_) => "said",
             Block::Activity(_) => "activity",
-            Block::Helpers => "helpers",
             Block::Question(_) => "question",
             Block::Options => "options",
             Block::Screen(_) => "screen",
@@ -2092,12 +2144,11 @@ impl Block {
             Block::Task(text) => LINE * lines_of(text, TASK_LINES) as f64,
             Block::Said(text) => LINE * lines_of(text, SAID_LINES) as f64,
             Block::Activity(_) => ACTIVITY,
-            Block::Helpers => helpers_height(&card.agent),
             Block::Question(text) => LINE * lines_of(text, QUESTION_LINES) as f64,
             Block::Options => options_height(card.menu.as_ref().map_or(0, |menu| menu.options.len())),
             Block::Screen(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
             Block::Stack => stack_height(&card.stack),
-            Block::Kids => kids_height(&card.agent.key),
+            Block::Kids => kids_height(&card.agent),
             // The box of the screen's lines, which is the one that draws it too (`screen_view`): one count for both.
             Block::Command(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
         }
@@ -2122,50 +2173,6 @@ pub fn plain_words(text: &str) -> String {
 /// What the agent's last reply says, in the words of `plain_words`: the lines the rail kept of it, marks off.
 pub fn reply_words(agent: &Agent) -> String {
     plain_words(&agent.last_reply_lines().join("\n"))
-}
-
-/// The one line of a text, whole words with a single space between them.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// What the card says in its box of words, as it is drawn: the text of `said_of` cut to the rows that were counted for it (`one_mark`).
-pub fn said_on_card(card: &Card) -> Option<String> {
-    said_of(card).map(|said| one_mark(&said, SAID_LINES))
-}
-
-/// Whether `words` are already said inside `above`: whole words of it, in one line however `above` breaks its lines. A text the window cut (it ends
-/// its helpers' words with an ellipsis) may end in the middle of a word of `above`; one it did not cut ends where a word of `above` ends, so `ok` is
-/// not in `book` and not in `okay`. What is only an ellipsis, or nothing, says nothing that could be said again.
-fn stands_in(words: &str, above: &str) -> bool {
-    const CUT: char = '\u{2026}';
-    let words = one_line(words);
-    let bare = words.trim_end_matches(CUT).trim_end();
-    if bare.is_empty() {
-        return false;
-    }
-    let cut = bare.len() < words.len();
-    let above = one_line(above);
-    above.match_indices(bare).any(|(at, found)| {
-        let before = above[..at].chars().next_back();
-        let after = above[at + found.len()..].chars().next();
-        !before.is_some_and(char::is_alphanumeric) && (cut || !after.is_some_and(char::is_alphanumeric))
-    })
-}
-
-/// What a helper's row says under its name: what it did last, else (while it works) what it was asked, in the words of `plain_words` and in one line.
-/// The words `done` and `starting` are the state's, and the row says them in its word. What the card says above the row (`above`: `said_on_card`) is
-/// not said again under it: the row says what the helper was asked, or nothing but its name, when its last words are in it.
-pub fn helper_says(sub: &Subagent, above: Option<&str>) -> Option<String> {
-    let words = |text: &Option<String>| text.as_deref().map(|text| one_line(&plain_words(text))).filter(|line| !line.is_empty());
-    let said_above = |words: &String| above.is_some_and(|above| stands_in(words, above));
-    let (step, task) = (words(&sub.activity), words(&sub.task));
-    match step {
-        Some(step) if !said_above(&step) => Some(step),
-        Some(_) => task.filter(|task| !said_above(task)),
-        None if !sub.done => task.filter(|task| !said_above(task)),
-        None => None,
-    }
 }
 
 /// What the agent said, as the card gives it: prose. The state's own words come first when they are what has to be read
@@ -2319,18 +2326,17 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     if let Some(command) = command_of(card) {
         blocks.push(Block::Command(command));
     }
-    // What it does and what the turn has done, in the words every place has for it (`activity`). The trail of steps that its hooks
+    // What it does and what the turn has done, in the words every place has for it (`activity`), without the subagents the turn started when the card has its
+    // one row over what stands under the agent: that row says them, and the card says a thing once. The trail of steps that its hooks
     // told is for an agent that the model knows nothing of: a server that does not say what an agent does.
+    let kin = kin_count(agent);
     let activity = if doing_of(&agent.key).is_some() {
-        agent.say(|view| view.work())
+        work_words(agent, kin > 0)
     } else {
         agent.activity.as_deref().map(str::trim).filter(|activity| !activity.is_empty()).map(str::to_string)
     };
     if let Some(activity) = activity {
         blocks.push(Block::Activity(activity));
-    }
-    if !agent.helpers().is_empty() {
-        blocks.push(Block::Helpers);
     }
     let menu = card.menu.as_ref().filter(|menu| {
         !menu.options.is_empty() || menu.question.as_deref().map(str::trim).is_some_and(|question| !question.is_empty())
@@ -2352,10 +2358,33 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     if !card.stack.others.is_empty() {
         blocks.push(Block::Stack);
     }
-    if kid_count(&agent.key) > 0 {
+    if kin > 0 {
         blocks.push(Block::Kids);
     }
     blocks
+}
+
+/// What the agent does and what its turn has done, in the words of `activity::View::work`. With `says_helpers` (the card has its one row over the helpers, which says
+/// the subagents that the turn started) the tally is told without them, and a turn that did nothing else than think and start them is not made a line of its
+/// thoughts in their place: the line is gone, and the row says the rest.
+fn work_words(agent: &Agent, says_helpers: bool) -> Option<String> {
+    if !says_helpers {
+        return agent.say(|view| view.work());
+    }
+    let (mut doing, quiet) = doing_of(&agent.key)?;
+    if doing.tally.agents > 0 {
+        doing.tally.agents = 0;
+        if doing.tally.only_thinking() {
+            doing.tally.thoughts = 0;
+        }
+    }
+    let view = crate::activity::View {
+        state: agent.look.state(),
+        doing: Some(&doing),
+        message: agent.message.as_deref(),
+        quiet: std::time::Duration::from_secs(quiet),
+    };
+    view.work()
 }
 
 /// How tall the body is for these blocks: the blocks, the gaps between them and a little over; nothing when it has none.
@@ -3058,28 +3087,34 @@ mod tests {
     }
 
     #[test]
-    fn the_card_lists_the_helpers_at_work_first_and_says_how_many_it_leaves_out() {
+    fn the_list_has_what_is_at_work_first_and_says_how_many_it_leaves_out() {
+        let _tidy = Tidy;
+        clear_slot_controls();
         let mut busy = agent(1, Look::Working);
-        assert_eq!(helpers_listed(&busy), (vec![], 0));
+        assert_eq!(kin_of(&busy), vec![]);
         assert_eq!(busy.helpers_at_work(), 0);
-        assert_eq!(helpers_height(&busy), 0.0);
+        assert_eq!(kids_height(&busy), 0.0);
+        let titles = |busy: &Agent| -> (Vec<String>, usize) {
+            let kin = kin_of(busy);
+            let (shown, left) = kin_listed(&kin);
+            (shown.iter().map(|one| one.title().to_string()).collect(), left)
+        };
 
         // Few of them: all, as they began.
         busy.subagents = vec![helper("a", true), helper("b", false), helper("c", false)];
-        let (shown, left) = helpers_listed(&busy);
-        assert_eq!((shown.iter().map(|sub| sub.name.as_str()).collect::<Vec<_>>(), left), (vec!["a", "b", "c"], 0));
+        assert_eq!(titles(&busy), (vec!["a".to_string(), "b".to_string(), "c".to_string()], 0));
         assert_eq!(busy.helpers_at_work(), 2);
 
-        // Many: those at work come first, and the order is the same.
+        // Many: those at work come first, and the order is the same. MENDED to the new fact (his A991g): the one list lists five, where the block of helpers listed four.
         busy.subagents = (0..7).map(|n| helper(&n.to_string(), n < 3)).collect();
-        let (shown, left) = helpers_listed(&busy);
-        assert_eq!(shown.iter().map(|sub| sub.name.as_str()).collect::<Vec<_>>(), vec!["3", "4", "5", "6"]);
-        assert_eq!(left, 3);
+        assert_eq!(titles(&busy), (vec!["0".to_string(), "3".to_string(), "4".to_string(), "5".to_string(), "6".to_string()], 2));
         assert_eq!(busy.helpers_at_work(), 4);
-        // The line that says how many are left out is a line.
-        assert_eq!(helpers_height(&busy), LABEL + 4.0 + HELPER * 5.0);
+        // Folded it is the one row; opened, the line that says how many are left out is a line.
+        assert_eq!(kids_height(&busy), ACTIVITY);
+        assert!(toggle_expanded(&busy.key));
+        assert_eq!(kids_height(&busy), ACTIVITY + KID_ROW * (KIDS_SHOWN + 1) as f64);
         busy.subagents.truncate(2);
-        assert_eq!(helpers_height(&busy), LABEL + 4.0 + HELPER * 2.0);
+        assert_eq!(kids_height(&busy), ACTIVITY + KID_ROW * 2.0);
     }
 
     #[test]
@@ -3090,7 +3125,7 @@ mod tests {
         let mut parent = agent(1, Look::Working);
         parent.subagents = vec![helper("pane-2", false), helper("Explore", false), helper("pane-3", true), helper("pane-9", false)];
         let agents = vec![parent.clone(), agent(2, Look::Working), agent(3, Look::Done)];
-        let ids = |agent: &Agent| helpers_listed(agent).0.iter().map(|sub| sub.id.clone()).collect::<Vec<_>>();
+        let ids = |agent: &Agent| agent.helpers().iter().map(|sub| sub.id.clone()).collect::<Vec<_>>();
         // Until the window says who began whom, nothing is a row, and every note is a helper.
         set_family(&agents);
         assert_eq!(ids(&parent), ["pane-2", "Explore", "pane-3", "pane-9"]);
@@ -3104,17 +3139,18 @@ mod tests {
         // MENDED to the new fact (his A991g): the number on the tile counts what works under it, the panes it began too, now that their dots are gone from the tile.
         // `Explore` and `pane-9` are at work, and pane 2 is at work as the pane it is: once, and not as well by its note; pane 3 has finished and is not counted at all.
         assert_eq!(parent.helpers_at_work(), 3);
-        assert_eq!(helpers_height(&parent), LABEL + 4.0 + HELPER * 2.0);
         assert_eq!(kid_count(&(None, 1)), 2);
+        // MENDED to the new fact (his A991g): the list that the card says in its one row holds the two helpers and the two panes, each once.
+        assert_eq!(kin_count(&parent), 4);
+        assert_eq!(kin_of(&parent).iter().map(|one| matches!(one, Kin::Helper(_))).collect::<Vec<_>>(), [true, true, false, false]);
 
         // An agent whose only helpers are panes it began has no list of helpers: the panes under it are the list.
         let mut only = agent(1, Look::Working);
         only.subagents = vec![helper("pane-2", false), helper("pane-3", false)];
-        assert_eq!(helpers_height(&only), 0.0);
+        assert_eq!(kin_count(&only), 2, "its two notes are the two panes under it, once each");
         assert_eq!(only.helpers_at_work(), 1, "the one pane at work under it, and its note is no second helper");
         let card = Card { agent: only, menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
-        assert!(!blocks_of(&card, false).contains(&Block::Helpers));
-        assert!(blocks_of(&card, false).contains(&Block::Kids));
+        assert_eq!(names(&blocks_of(&card, false)), ["kids"]);
 
         // The same number on another computer is another pane.
         let mut far = agent(1, Look::Working);
@@ -3131,7 +3167,8 @@ mod tests {
         let mut with = bare.clone();
         with.agent.subagents = vec![helper("Explore", false), helper("Plan", true)];
         let more = card_height(&with) - card_height(&bare);
-        assert!((more - (helpers_height(&with.agent) + BLOCK)).abs() < 0.01, "{more}");
+        // MENDED to the new fact (his A991g): what the card says of the helpers is the one folded row.
+        assert!((more - (kids_height(&with.agent) + BLOCK)).abs() < 0.01 && kids_height(&with.agent) == ACTIVITY, "{more}");
     }
 
     #[test]
@@ -3399,32 +3436,34 @@ mod tests {
         // Folded: one line. Opened: that line, and a line for each pane it lists and one for those it does not.
         let bare = Card { agent: agent(20, Look::Working), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         // MENDED to the new fact: the line that opens the list is a row of `ACTIVITY` high, as every row of the card that opens something is
-        // (`Thought`, `Started 1 subagent`); it was a `KID_ROW`, and the panes under it still are.
-        assert_eq!(kids_height(&(None, 1)), ACTIVITY);
+        // (`Thought`, `Explored 2 files`); it was a `KID_ROW`, and the panes under it still are.
+        assert_eq!(kids_height(&head.agent), ACTIVITY);
         // A body of its own: its block and the gap that parts it from the composer. MENDED to the new fact (design21_rail_card_calm): the line under the
         // head and the line over the composer are gone, so a section brings one gap of `PART` and no hairline.
         let folded = card_height(&bare) + body_height(&[Block::Kids], &head) + PART;
         assert_eq!(card_height(&head), folded);
         assert!(toggle_expanded(&(None, 1)));
         assert!(is_expanded(&(None, 1)));
-        assert_eq!(kids_height(&(None, 1)), ACTIVITY + KID_ROW * (KIDS_SHOWN + 1) as f64);
+        assert_eq!(kids_height(&head.agent), ACTIVITY + KID_ROW * (KIDS_SHOWN + 1) as f64);
         assert_eq!(card_height(&head), folded + KID_ROW * (KIDS_SHOWN + 1) as f64);
         assert!(!toggle_expanded(&(None, 1)));
-        assert_eq!(kids_height(&(None, 1)), ACTIVITY);
+        assert_eq!(kids_height(&head.agent), ACTIVITY);
         // A pane that is under another has no list of its own, and a slot that has nothing under it has no line.
-        assert_eq!(kids_height(&(None, 3)), 0.0);
+        assert_eq!(kids_height(&agents[1]), 0.0);
         assert!(!names(&blocks_of(&card(&agents[1]), false)).contains(&"kids"));
     }
 
     #[test]
-    fn the_line_over_the_panes_under_a_slot_says_how_many_and_how_many_need_the_user() {
-        let kids = |looks: &[Look]| -> Vec<Agent> { looks.iter().enumerate().map(|(at, look)| agent(10 + at as u32, *look)).collect() };
-        assert_eq!(kids_words(&kids(&[Look::Working])), "1 pane");
-        assert_eq!(kids_words(&kids(&[Look::Working, Look::Idle])), "2 panes");
-        assert_eq!(kids_words(&kids(&[Look::Working, Look::Waiting])), "2 panes \u{b7} 1 needs you");
-        assert_eq!(kids_words(&kids(&[Look::Waiting, Look::Waiting, Look::Done])), "3 panes \u{b7} 2 need you");
-        assert_eq!(kids_words(&kids(&[Look::Error, Look::Done])), "2 panes \u{b7} 1 failed");
-        assert_eq!(kids_words(&kids(&[Look::Error, Look::Waiting])), "2 panes \u{b7} 1 needs you, 1 failed");
+    fn the_row_over_the_panes_under_a_slot_counts_them_as_helpers_and_says_how_many_need_the_user() {
+        // MENDED to the new fact (his A991g): the line said `2 panes`, `2 panes · 1 needs you`; the row counts what stands under the slot as helpers, a pane being one, and
+        // says what works or is done where it said nothing. What asks or failed is told after the count as it was.
+        let kin = |looks: &[Look]| -> Vec<Kin> { looks.iter().enumerate().map(|(at, look)| Kin::Pane(Box::new(agent(10 + at as u32, *look)))).collect() };
+        assert_eq!(kids_words(&kin(&[Look::Working])), "1 helper working");
+        assert_eq!(kids_words(&kin(&[Look::Working, Look::Idle])), "2 helpers \u{b7} 1 working");
+        assert_eq!(kids_words(&kin(&[Look::Working, Look::Waiting])), "2 helpers \u{b7} 1 needs you");
+        assert_eq!(kids_words(&kin(&[Look::Waiting, Look::Waiting, Look::Done])), "3 helpers \u{b7} 2 need you");
+        assert_eq!(kids_words(&kin(&[Look::Error, Look::Done])), "2 helpers \u{b7} 1 failed");
+        assert_eq!(kids_words(&kin(&[Look::Error, Look::Waiting])), "2 helpers \u{b7} 1 needs you, 1 failed");
     }
 
     #[test]

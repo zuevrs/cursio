@@ -17,7 +17,7 @@ use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::hand_over::{self, Phase};
 use crate::rail::{
     self, ACTIVITY, Agent, Block, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOT_GAP, FOOTER,
-    HEADER, HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION, Show,
+    HEADER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION, Show,
     Side, Silence, TAIL_LINE, TAIL_PAD, TILE, Tally, Tool,
 };
 use crate::shell::Shell;
@@ -1402,90 +1402,6 @@ fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
         .child(text.into())
 }
 
-/// What an agent's helpers (its subagents) are doing: a row for each in the one anatomy of an agent's panel (`agent_row`: the name, how it stands in a word, what
-/// it does), the ones at work first, and at the end of each row its Open. A helper that the agent reported has no pane of its own, so its Open shows the pane of
-/// its manager, where its helpers are told of: what the card's own Open, in the well of the reply, does. The head counts the agents that work (`Agents · 2 working`)
-/// in the words of the table (`words_running`), in sentence case as every head of the card is.
-fn helpers_of(card: &Card, tone: Hsla, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
-    let agent = &card.agent;
-    let title = crate::words_running::AGENTS_WORKING.helpers_head(agent.helpers().len(), agent.helpers_at_work());
-    let (shown, left) = rail::helpers_listed(agent);
-    let above = rail::said_on_card(card);
-    let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(4.0)));
-    for (ix, sub) in shown.into_iter().enumerate() {
-        // What it did last or what it was asked; the words `done` and `starting` are the state's, and the row says them in its word.
-        let says = rail::helper_says(sub, above.as_deref());
-        let mark = if sub.done {
-            glyph(assets::CHECK, crate::controls::ICON, theme.text_faint).into_any_element()
-        } else {
-            div().size(px(12.0)).flex_none().flex().items_center().justify_center().child(div().size(px(7.0)).rounded_full().bg(tone)).into_any_element()
-        };
-        let mark = div().w(px(crate::agent_row::MARK)).flex_none().flex().items_center().justify_center().child(mark).into_any_element();
-        let row = crate::agent_row::Row {
-            name: sub.name.clone(),
-            word: Some(if sub.done { "Done" } else { "Working" }.to_string()),
-            says,
-            ..crate::agent_row::Row::default()
-        };
-        let (reveal, key) = (pill.clone(), agent.key.clone());
-        let open = crate::probe::named(
-            div()
-                .id(("helper-open", ix))
-                .size(px(24.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(design::R_SMALL))
-                .cursor_pointer()
-                .hover_tone(&theme, Tone::Sunken)
-                .pressed_tone(&theme, Tone::Sunken)
-                .tooltip(widgets::tip("Open in Cursio", None, None, theme))
-                .on_click(move |_: &ClickEvent, _, cx| emit(&reveal, RailEvent::Reveal(key.clone()), cx))
-                .child(glyph(assets::OPEN, crate::controls::ICON, theme.text_dim)),
-            move || format!("rail-helper-open-{}", ix + 1),
-        );
-        let line = crate::agent_row::draw(
-            &row,
-            HELPER_WORDS,
-            theme,
-            crate::agent_row::Parts {
-                mark,
-                tail: None,
-                actions: vec![open.into_any_element()],
-                names: crate::agent_row::Names {
-                    word: Some(format!("rail-helper-word-{}", ix + 1)),
-                    says: Some(format!("rail-helper-says-{}", ix + 1)),
-                    ..Default::default()
-                },
-            },
-        )
-        .id(("helper", ix))
-        .h(px(HELPER as f32))
-        .flex_none();
-        block = block.child(crate::probe::named(line, move || format!("rail-helper-{}", ix + 1)));
-    }
-    if left > 0 {
-        block = block.child(
-            div()
-                .h(px(HELPER as f32))
-                .flex_none()
-                .flex()
-                .items_center()
-                .pl(px(crate::agent_row::MARK + 8.0))
-                .text_size(px(12.0))
-                .line_height(px(16.0))
-                .text_color(theme.text_faint)
-                .child(SharedString::from(format!("+{left} more"))),
-        );
-    }
-    block
-}
-
-/// What the words of a helper's row have in the card (the card less its insets, the mark, the gaps and the Open): the state word is said, and no age is
-/// (the agent tells a helper's start by no clock).
-const HELPER_WORDS: f32 = 270.0;
-
 /// A word of the card that is a button, in the calm way's recipe for one (`widgets::Kind::Quiet`): nothing round it at rest, the wash of the
 /// design when it is pointed at and the deeper one when it is pressed. The picture before the word is part of the word.
 fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -1985,7 +1901,6 @@ fn block_view(
             || "rail-card-activity".into(),
         )
         .into_any_element(),
-        Block::Helpers => helpers_of(card, tone, pill, theme).into_any_element(),
         Block::Question(text) => question_of(text.clone(), theme).into_any_element(),
         Block::Options => match &card.menu {
             Some(menu) => options_view(menu, card, tone, pill, theme).into_any_element(),
@@ -1995,7 +1910,7 @@ fn block_view(
             crate::probe::named(screen_view(lines, mono.clone(), theme), || "rail-card-screen".into()).into_any_element()
         }
         Block::Stack => stack_view(&card.stack, pill, theme).into_any_element(),
-        Block::Kids => kids_view(&agent.key, pill, theme).into_any_element(),
+        Block::Kids => kids_view(agent, pill, theme).into_any_element(),
         // The command an ask wants to run: the box of the screen's lines (mono 11, sunken), its lines already cut by `rail::command_lines` (the box
         // never wraps a line) and counted as the screen's box is (`Block::height`).
         Block::Command(lines) => {
@@ -2009,7 +1924,7 @@ fn opening_words(text: impl Into<SharedString>, ink: Hsla) -> gpui_kit::Div {
     div().flex_1().min_w_0().truncate().text_size(px(12.0)).line_height(px(16.0)).text_color(ink).child(text.into())
 }
 
-/// A row of the card that opens something (`Thought`, `Started 1 subagent`, `2 panes`): `ACTIVITY` high, its words from the start of the row and, at the
+/// A row of the card that opens something (`Thought`, `Explored 2 files`, `3 helpers done`): `ACTIVITY` high, its words from the start of the row and, at the
 /// right end, the chevron that says it opens (turned down once it is open). One function draws every such row, so that they are one look; its pieces are
 /// named `{name}-words` and `{name}-chevron` for the scripts. A row that is a button gives `lit`, the ink its words take under the pointer, and its
 /// chevron deepens with them: there is no box round such a row for the pointer to wash.
@@ -2033,20 +1948,21 @@ fn opening_row(words: impl Into<SharedString>, ink: Hsla, lit: Option<Hsla>, ope
         .child(crate::probe::named(div().flex_none().child(chevron), move || format!("{name}-chevron")))
 }
 
-/// The panes that the agent's pane began, which stand under its tile: one line that says how many and how they stand,
-/// and is the toggle that opens the list; and, when it is open, a line for each pane that is indented under it, with a
-/// click that opens that pane's card.
-fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
-    let kids = rail::kid_rows(head);
+/// What stands under the agent: the helpers it told of (subagents) and the panes it began, as ONE row that says how many and how they stand (`3 helpers done`)
+/// and is the toggle that opens the list; and, when it is open, a row for each that it lists (`rail::kin_listed`), indented under it, in one look: the mark, the
+/// name, the word for how it stands and the arrow that opens it. A press on the row of a pane opens that pane's card. The arrow shows the pane in the window; a
+/// subagent has no pane of its own, so its arrow shows the pane of its manager, where its helpers are told of (what the card's own Open does).
+fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
+    let head = &agent.key;
+    let kin = rail::kin_of(agent);
     let open = rail::is_expanded(head);
-    let shown = kids.len().min(rail::KIDS_SHOWN);
-    let left = kids.len() - shown;
-    let asking = kids.iter().any(|kid| kid.look == Look::Waiting);
+    let (shown, left) = rail::kin_listed(&kin);
+    let asking = kin.iter().any(|one| one.look() == Look::Waiting);
     let toggle = {
         let (pill, head) = (pill.clone(), head.clone());
         let (ink, lit) = if asking { (theme.warn, theme.warn) } else { (theme.text_dim, theme.text) };
         crate::probe::named(
-            opening_row(rail::kids_words(&kids), ink, Some(lit), open, "rail-kids-toggle", theme)
+            opening_row(rail::kids_words(&kin), ink, Some(lit), open, "rail-kids-toggle", theme)
                 .id("rail-kids-toggle")
                 .cursor_pointer()
                 .on_click(move |_: &ClickEvent, _, cx| {
@@ -2060,45 +1976,77 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
             || "rail-kids-toggle".into(),
         )
     };
-    let rows = kids.iter().take(shown).enumerate().map(|(ix, kid)| {
-        let (pill, to) = (pill.clone(), kid.key.clone());
-        let tone = word_tone(kid.look, &theme);
-        crate::probe::named(
-            div()
-                .id(("kid", ix))
-                .h(px(rail::KID_ROW as f32))
-                .flex_none()
-                // Indented under the line above: the list hangs from it.
-                .pl(px(26.0))
-                .pr(px(8.0))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .rounded(px(design::R_SMALL))
-                .cursor_pointer()
-                .hover_tone(&theme, Tone::Floating)
-                .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
-                .child(div().size(px(20.0)).flex_none().flex().items_center().justify_center().child(rail_tile(
-                    kid,
-                    16.0,
-                    status_of(kid),
-                    theme,
-                    Duration::ZERO,
-                    false,
-                )))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.text)
-                        .child(SharedString::from(kid.title().to_string())),
-                )
-                .child(div().flex_none().text_size(px(12.0)).text_color(tone).child(worded(kid))),
-            move || format!("rail-kid-{}", ix + 1),
-        )
+    let rows = shown.into_iter().enumerate().map(|(ix, one)| {
+        let n = ix + 1;
+        // The pane that its arrow shows, and the pane that a press on the row opens (a subagent has none of the second).
+        let (shows, opens) = match one {
+            rail::Kin::Pane(pane) => (pane.key.clone(), Some(pane.key.clone())),
+            rail::Kin::Helper(_) => (head.clone(), None),
+        };
+        let mark = match one {
+            rail::Kin::Pane(pane) => rail_tile(pane, 16.0, status_of(pane), theme, Duration::ZERO, false).into_any_element(),
+            rail::Kin::Helper(sub) if sub.done => glyph(assets::CHECK, crate::controls::ICON, theme.text_faint).into_any_element(),
+            rail::Kin::Helper(_) => div().size(px(7.0)).rounded_full().bg(tone(Look::Working, &theme)).into_any_element(),
+        };
+        let word = match one {
+            rail::Kin::Pane(pane) => worded(pane),
+            rail::Kin::Helper(_) => SharedString::from(one.word()),
+        };
+        let arrow = {
+            let pill = pill.clone();
+            crate::probe::named(
+                div()
+                    .id(("kid-open", ix))
+                    .size(px(24.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(design::R_SMALL))
+                    .cursor_pointer()
+                    .hover_tone(&theme, Tone::Sunken)
+                    .pressed_tone(&theme, Tone::Sunken)
+                    .tooltip(widgets::tip(tr!("Open in Cursio"), None, None, theme))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        // The press is the arrow's, and not the row's as well: the row of a pane opens its card.
+                        cx.stop_propagation();
+                        emit(&pill, RailEvent::Reveal(shows.clone()), cx)
+                    })
+                    .child(glyph(assets::OPEN, crate::controls::ICON, theme.text_dim)),
+                move || format!("rail-kid-open-{n}"),
+            )
+        };
+        let row = div()
+            .id(("kid", ix))
+            .h(px(rail::KID_ROW as f32))
+            .flex_none()
+            // Indented under the row above: the list hangs from it.
+            .pl(px(26.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .rounded(px(design::R_SMALL))
+            .when_some(opens, |this, to| {
+                let pill = pill.clone();
+                this.cursor_pointer().hover_tone(&theme, Tone::Floating).on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
+            })
+            .child(div().size(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child(SharedString::from(one.title().to_string())),
+            )
+            .child(crate::probe::named(
+                div().flex_none().text_size(px(12.0)).text_color(word_tone(one.look(), &theme)).child(word),
+                move || format!("rail-kid-word-{n}"),
+            ))
+            .child(arrow);
+        crate::probe::named(row, move || format!("rail-kid-{n}"))
     });
     div()
         .flex_none()
@@ -2107,7 +2055,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
         .child(toggle)
         .when(open, |this| this.children(rows))
         .when(open && left > 0, |this| {
-            this.child(
+            this.child(crate::probe::named(
                 div()
                     .h(px(rail::KID_ROW as f32))
                     .pl(px(26.0))
@@ -2115,8 +2063,9 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                     .items_center()
                     .text_size(px(12.0))
                     .text_color(theme.text_faint)
-                    .child(SharedString::from(format!("+{left} more"))),
-            )
+                    .child(SharedString::from(tr_f!("+{left} more", left = left))),
+                || "rail-kids-more".into(),
+            ))
         })
 }
 
