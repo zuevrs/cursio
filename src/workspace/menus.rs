@@ -435,22 +435,31 @@ impl Workspace {
         PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
     }
 
-    /// The menu of the chip of a float that is put away (`float/strip.rs`, a right press on it): bring the pane back, put it back in the split, or close
-    /// it. The pane is not drawn, so the keyboard is not given to it (`note_focus` leaves a float that is put away alone).
+    /// The first line of the menu of a chip and of the `+N` chip (b2272): `Show all`, while two or more floats of the tab that holds the pane `id` are put
+    /// away. It brings every one of them back, the ones that were put away by hand too.
+    fn show_all_line(&self, id: PaneId) -> Option<MenuLine> {
+        let tab = self.tabs.get(self.tab_of_pane(id)?)?;
+        (self.float.minimized(tab.id).count() >= 2).then(|| MenuLine::pane(tr!("Show all"), "float-show-all", "", PaneDo::ShowAll).with_icon(assets::PIP))
+    }
+
+    /// The menu of the chip of a float that is put away (`float/strip.rs`, a right press on it): `Show all` while two or more are put away, bring the pane
+    /// back, put it back in the split, or close it. The pane is not drawn, so the keyboard is not given to it (`note_focus` leaves a float that is put away
+    /// alone).
     pub(super) fn open_chip_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let show = MenuLine::pane("Show pane", "float-show", "", PaneDo::Show(id)).with_icon(assets::PIP);
-        let about_it: Vec<MenuLine> = std::iter::once(show).chain(self.move_lines(id, cx).float).collect();
+        let about_it: Vec<MenuLine> = self.show_all_line(id).into_iter().chain(std::iter::once(show)).chain(self.move_lines(id, cx).float).collect();
         let menu = PaneMenuLines { groups: vec![about_it, vec![close_line(false)]] };
         self.open_menu_lines(id, at, menu, window, cx);
     }
 
-    /// The menu of the `+N` chip of the strip (`float/strip.rs`): a line for each float that is put away and has no room for a chip of its own, in the
-    /// order of the chips; a line brings its pane back. It is opened for the first of them, and the keyboard is not given to a pane that is not drawn.
+    /// The menu of the `+N` chip of the strip (`float/strip.rs`): `Show all` first, then a line for each float that is put away and has no room for a chip of its
+    /// own, in the order of the chips; a line brings its pane back. It is opened for the first of them, and the keyboard is not given to a pane that is not drawn.
     pub(super) fn open_more_chips_menu(&mut self, panes: Vec<PaneId>, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(first) = panes.first().copied() else { return };
-        let lines: Vec<MenuLine> = panes
+        let lines: Vec<MenuLine> = self
+            .show_all_line(first)
             .into_iter()
-            .map(|pane| MenuLine::pane(&format!("Show {}", self.float_look(pane, cx).name), &format!("float-show-{pane}"), "", PaneDo::Show(pane)).with_icon(assets::PIP))
+            .chain(panes.into_iter().map(|pane| MenuLine::pane(&format!("Show {}", self.float_look(pane, cx).name), &format!("float-show-{pane}"), "", PaneDo::Show(pane)).with_icon(assets::PIP)))
             .collect();
         self.open_menu_lines(first, at, PaneMenuLines { groups: vec![lines] }, window, cx);
     }
@@ -639,6 +648,10 @@ impl Workspace {
             // A line of the menu of a chip or of the `+N` chip: the float it names comes back out of the strip to the box it had.
             PaneDo::Show(target) => {
                 self.restore_float(target, window, cx);
+            }
+            // The first line of the same menus while two or more are put away: all of the tab's floats come back, and the keyboard stays where it is.
+            PaneDo::ShowAll => {
+                self.show_all_floats(pane, window, cx);
             }
         }
         cx.notify();

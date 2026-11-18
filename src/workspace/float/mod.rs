@@ -34,6 +34,10 @@ pub(super) struct Floats {
     repaint: std::cell::Cell<Option<Instant>>,
     /// The panes that the server has been told float (`Request::Float`), so that it is told what changed and nothing twice.
     told: std::collections::BTreeSet<PaneId>,
+    /// The floats of each tab that `Minimize all floating panes` put away, so that its next press brings back those and no other: a float that a person
+    /// put away with its own minus stays away (Rex's `FloatingVisibilityMemory`, b2272). A float that comes back some other way, or is gone, leaves it
+    /// at once (`came_back`, `take`).
+    away_by_all: HashMap<u64, Vec<PaneId>>,
 }
 
 impl Floats {
@@ -65,6 +69,35 @@ impl Floats {
     /// Whether `pane` is a float of `tab` that is minimized.
     pub(super) fn is_minimized(&self, tab: u64, pane: PaneId) -> bool {
         self.get(tab, pane).is_some_and(|float| float.minimized)
+    }
+
+    /// The floats of `tab` that `Minimize all floating panes` put away and that are away still, first popped out first.
+    pub(super) fn put_away_by_all(&self, tab: u64) -> Vec<PaneId> {
+        let Some(kept) = self.away_by_all.get(&tab) else { return Vec::new() };
+        self.minimized(tab).map(|float| float.pane).filter(|pane| kept.contains(pane)).collect()
+    }
+
+    /// Whether the next press of `Minimize all floating panes` brings floats back: none of the tab's floats is drawn, and the last press put some of
+    /// them away.
+    pub(super) fn all_can_come_back(&self, tab: u64) -> bool {
+        self.drawn(tab).next().is_none() && !self.put_away_by_all(tab).is_empty()
+    }
+
+    /// `Minimize all floating panes` put these floats of `tab` away.
+    pub(super) fn remember_put_away(&mut self, tab: u64, panes: &[PaneId]) {
+        let kept = self.away_by_all.entry(tab).or_default();
+        kept.retain(|pane| !panes.contains(pane));
+        kept.extend_from_slice(panes);
+    }
+
+    /// The float `pane` of `tab` is drawn again or is no float: what remembers that it was put away by the all-press lets it go.
+    pub(super) fn came_back(&mut self, tab: u64, pane: PaneId) {
+        if let Some(kept) = self.away_by_all.get_mut(&tab) {
+            kept.retain(|other| *other != pane);
+            if kept.is_empty() {
+                self.away_by_all.remove(&tab);
+            }
+        }
     }
 
     /// The panes that the server has been told float.
@@ -99,16 +132,21 @@ impl Floats {
         if floats.is_empty() {
             self.by_tab.remove(&tab);
         }
+        self.came_back(tab, pane);
         Some(float)
     }
 
     /// The tab ended: all its floats, which the caller ends with it.
     pub(super) fn forget_tab(&mut self, tab: u64) -> Vec<Float> {
+        self.away_by_all.remove(&tab);
         self.by_tab.remove(&tab).unwrap_or_default()
     }
 
     /// A float whose pane was given another id (a pane that changed form): the same float for the new id.
     pub(super) fn replace(&mut self, tab: u64, old: PaneId, new: PaneId) {
+        for pane in self.away_by_all.get_mut(&tab).into_iter().flatten().filter(|pane| **pane == old) {
+            *pane = new;
+        }
         for float in self.by_tab.get_mut(&tab).into_iter().flatten() {
             if float.pane == old {
                 float.pane = new;

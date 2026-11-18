@@ -345,8 +345,9 @@ impl Workspace {
             Command::PopOutPane | Command::ReturnPaneToSplit => self.toggle_float_focused(window, cx),
             // A float is put away into the strip along the foot of the tab, and a chip of it brings it back (`float/minimize.rs`).
             Command::MinimizeFloatingPane => self.minimize_focused_float(window, cx),
+            // A toggle (b2272): every float that is drawn is put away, and while none is drawn the press brings back the floats it put away.
             Command::MinimizeAllFloatingPanes => {
-                self.minimize_all_floats(window, cx);
+                self.toggle_all_floats(window, cx);
             }
             Command::RestartShell => {
                 self.restart_shell_focused(window, cx);

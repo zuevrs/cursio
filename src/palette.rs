@@ -466,7 +466,8 @@ pub enum Command {
     /// brings it back to the box it had (`workspace/float/minimize.rs`, `b681`). Listed while a floating pane has the keyboard. It has no key of its own.
     MinimizeFloatingPane,
     /// Every floating pane of the tab in front is put away into the strip (`MinimizeFloatingPane`, for all of them). Listed while one is drawn. It has no
-    /// key of its own.
+    /// key of its own. It is a toggle (b2272): while none is drawn and a press of it put some away it is listed as `Show all floating panes` and brings
+    /// those back, and no float that was put away by hand.
     MinimizeAllFloatingPanes,
     /// The folders and files that the last commands of this Mac's panes were about, as a list: the one that is picked is typed into the pane that has the
     /// keyboard, whole and quoted for its shell (`build186`, l2). It has a row in the table of keys and NO key until a person gives it one.
@@ -958,6 +959,8 @@ impl Command {
             Command::TogglePromptBar => tr!("Disable prompt bar"),
             Command::ToggleSecureKeyboardEntry => tr!("Disable secure keyboard entry"),
             Command::ToggleFullScreen => tr!("Exit full screen"),
+            // The row that puts the floats away is the way back while none is drawn and its last press put some away (b2272).
+            Command::MinimizeAllFloatingPanes => tr!("Show all floating panes"),
             _ => return None,
         })
     }
@@ -1466,7 +1469,7 @@ impl Command {
             Command::ToggleFileIcons => tr_const!("toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance"),
             Command::ToggleActivity => tr_const!("toggle activity eye only what the agents do every tab all tabs vertical tabs list filter agents working busy running show hide sidebar side"),
             Command::MinimizeFloatingPane => tr_const!("minimize floating pane float picture in picture pip put away hide shrink chip strip dock taskbar tuck out of the way small"),
-            Command::MinimizeAllFloatingPanes => tr_const!("minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen"),
+            Command::MinimizeAllFloatingPanes => tr_const!("minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen show all bring back restore"),
             Command::TabsSide => tr_const!("put move tab tabs list sidebar side column vertical right left other side of the window mirror flip swap switch edge position place where"),
             Command::About => tr_const!("about cursio version build licence license credits info which version what version app"),
             Command::Minimize => tr_const!("minimize minimise window taskbar away shrink"),

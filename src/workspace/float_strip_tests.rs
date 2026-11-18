@@ -149,9 +149,11 @@ fn what_has_no_room_is_one_more_chip_in_the_same_row_and_its_menu_lists_the_hidd
     let mut lines = drawn(cx, handle, "pane-menu-");
     lines.sort();
     let mut wanted: Vec<String> = hidden.iter().map(|pane| format!("pane-menu-float-show-{pane}")).collect();
+    // Mended to the new fact (b2272): three floats are put away, so the menu starts with `Show all` (a line that brings every one back).
+    wanted.push("pane-menu-float-show-all".to_string());
     wanted.sort();
-    assert_eq!(lines, wanted, "a line for each pane that has no chip");
-    click(cx, handle, "pane-menu-", &wanted[0]);
+    assert_eq!(lines, wanted, "a line for each pane that has no chip, and Show all");
+    click(cx, handle, "pane-menu-", &format!("pane-menu-float-show-{}", hidden[0]));
     settle(cx, handle);
     cx.update(|cx| {
         let ws = view.read(cx);
