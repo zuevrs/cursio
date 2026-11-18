@@ -267,8 +267,8 @@ fn runs(rows: &[crate::chat::PreviewRow]) -> (usize, usize) {
 }
 
 /// What the preview of a session holds, in counts: the rows that the window would show at once, by who said them, and the runs of them. `reader`
-/// is false for an agent whose file Cursio does not read (Cursor Agent, OpenCode, Gemini CLI, Grok and dsh have no preview), and then there are no
-/// rows.
+/// is false for an agent whose record Cursio does not read (Cursor Agent, Gemini CLI, Grok and dsh have no preview, and OpenCode has none where it has made no database or
+/// the computer has no `sqlite3`: its card reads its database), and then there are no rows.
 pub fn preview_counts(product: Product, rows: &[crate::chat::PreviewRow]) -> Value {
     let user = rows.iter().filter(|row| row.user).count();
     let (user_runs, agent_runs) = runs(rows);

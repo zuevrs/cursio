@@ -8,7 +8,7 @@
 //! for the agent and goes when it is up (`chat_states::takes_words_while_starting`); nothing of it is lost and none of it is sent into a link
 //! that is not there. The program's own first word says the same and takes the place of this one.
 //!
-//! An agent whose record is not read (Cursor Agent says what it has only when asked, OpenCode's database is read only where `sqlite3` is, and a Thread on
+//! An agent whose record is not read (Cursor Agent says what it has only when asked, OpenCode's database is read only where it has made one and `sqlite3` is, and a Thread on
 //! another computer has no file here) has no rows to show before its own replay, which is as long as the agent takes to load the session. The Thread
 //! that went to the agent's own screen leaves the last of what was said in it with its session (`keep_words`), and the Thread that comes back to the
 //! session takes it (`take_words`) and shows it as the rows of its preview, which the agent's replay takes the place of as it does for the rows of a file.

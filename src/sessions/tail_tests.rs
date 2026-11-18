@@ -161,6 +161,8 @@ fn a_last_line_that_is_half_written_is_dropped_and_a_whole_one_with_no_end_is_ke
 #[test]
 fn a_file_with_nothing_said_in_it_is_no_preview_and_no_error() {
     let scratch = Scratch::new("tail-none");
+    // A home with no database of OpenCode's in it: its card reads a database where there is one (`opencode_tail`), and a person's own home is not looked at here.
+    let _home = crate::procinfo::pin_home_in_test(scratch.path().to_path_buf());
     let empty = put(&scratch, "empty.jsonl", &[], "");
     assert!(last_exchanges(Product::Claude, &empty, EXCHANGES).is_empty(), "an empty file");
     std::fs::write(&empty, b"").unwrap();
@@ -176,8 +178,7 @@ fn a_file_with_nothing_said_in_it_is_no_preview_and_no_error() {
     for product in [Product::Cursor, Product::OpenCode, Product::Gemini, Product::Dsh] {
         let path = put(&scratch, "other.jsonl", &exchanges(Product::Claude, 2), "");
         assert!(last_exchanges(product, &path, EXCHANGES).is_empty(), "{} has no reader of its file", product.key());
-        // OpenCode has no file either, but its card reads its database where there is a `sqlite3` (`opencode_tail`): a preview of another kind. No other of these has one.
-        assert_eq!(has_preview(product), product == Product::OpenCode && crate::sessions::opencode_tail::can_read(), "{}", product.key());
+        assert!(!has_preview(product), "{}", product.key());
     }
 }
 

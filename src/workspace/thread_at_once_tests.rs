@@ -407,8 +407,8 @@ fn a_thread_of_an_agent_whose_files_are_not_read_shows_what_was_said_in_the_thre
         chat::PreviewRow { user: true, text: "What changed?".into(), at: None },
         chat::PreviewRow { user: false, text: "Two files.".into(), at: None },
     ];
-    // MENDED to the new fact (fix471, his A986b): OpenCode's card reads its database now, where `sqlite3` is, so it is no longer the agent "whose files are not read" and its
-    // Thread is held back for the read (`thread_at_once_tail_tests`); Cursor Agent, whose record Cursio does not read, is that agent. The point of the test stands.
+    // MENDED to the new fact (fix471, his A986b): OpenCode's card reads its database now, where there is one and a `sqlite3`, so on such a computer it is no longer the agent "whose files
+    // are not read" and its Thread is held back for the read (`thread_at_once_tail_tests`); Cursor Agent, whose record Cursio does not read, is that agent on every one. The point of the test stands.
     let kept = Product::Cursor;
     keep_words("cur-session-9", rows.clone());
     keep_words("omp-session-9", rows);

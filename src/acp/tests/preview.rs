@@ -77,11 +77,33 @@ fn the_program_gives_a_preview_only_to_a_thread_that_goes_back_to_a_session_of_a
     assert!(!go(&Options { resume: Some("s-1".into()), once: true, ..chatty() }));
     // An agent that has no file to read (a stand-in that is none of the four), and one whose sessions only it can read.
     assert!(!go(&Options { resume: Some("s-1".into()), ..chatty() }));
+    // OpenCode is one of these where it has made no database (fix471, his A986b: its card reads a database where there is one, `opencode_is_given_a_preview_where_its_database_is`): the home
+    // is an empty folder here, so that a person's own is never looked at.
+    let empty = crate::testkit::scratch::Scratch::new("acp-preview-no-opencode");
+    let _home = crate::procinfo::pin_home_in_test(empty.path().to_path_buf());
     for command in ["cursor-agent", "opencode", "gemini", "grok", "dsh"] {
         assert!(!go(&Options { command: vec![command.into(), "acp".into()], resume: Some("s-1".into()), ..chatty() }), "{command}");
     }
     // A pane that has no key is told nothing of a conversation, so nothing is read for it.
     assert!(preview::begin(&Options { command: vec!["claude-agent-acp".into()], resume: Some("s-1".into()), ..chatty() }, None).is_none());
+}
+
+#[test]
+fn opencode_is_given_a_preview_where_its_database_is() {
+    use crate::sessions::opencode_fixture::{Db, can_run};
+    if !can_run("opencode_is_given_a_preview_where_its_database_is") {
+        return;
+    }
+    // A home with the database of an OpenCode that ran in it. The agent is asked of the command and not started: `begin` would read the database in a thread of its own.
+    let home = crate::testkit::scratch::Scratch::new("acp-preview-opencode");
+    let data = home.create().join(".local/share/opencode");
+    std::fs::create_dir_all(&data).unwrap();
+    assert!(Db::new().make(&data.join("opencode.db"), true));
+    let _pin = crate::procinfo::pin_home_in_test(home.path().to_path_buf());
+    let opencode = Options { command: vec!["opencode".into(), "acp".into()], resume: Some("s-1".into()), ..chatty() };
+    assert_eq!(preview::product_of(&opencode), Some(crate::sessions::Product::OpenCode));
+    let named = Options { command: vec!["sh".into(), "-c".into(), "exec agent".into()], name: Some("OpenCode".into()), resume: Some("s-1".into()), ..chatty() };
+    assert_eq!(preview::product_of(&named), Some(crate::sessions::Product::OpenCode), "or by the name that the pane is called");
 }
 
 #[test]
