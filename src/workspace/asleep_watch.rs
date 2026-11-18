@@ -7,6 +7,9 @@
 //!
 //! A Thread in view while the person types in another pane sleeps like one that is hidden: only the focused pane of the window that is in
 //! front is kept awake (`Facts::in_front`), for the person is there.
+//!
+//! The first key typed into the field of a Thread that sleeps brings its agent back at once (b2409): the agent takes seconds to load, and
+//! they pass while the person writes the message, not after it is sent. `wakes_at_a_key` is the rule; it asks the agent once for each sleep.
 
 use super::*;
 use super::asleep::{self, Facts, Stage, Verdict};
@@ -17,6 +20,9 @@ use std::time::Duration;
 #[derive(Default)]
 pub(super) struct Idle {
     watched: HashMap<PaneId, Watch>,
+    /// The Threads that a key was typed into while they slept, found by the look and not yet woken: the timer's look wakes them
+    /// (`let_idle_threads_sleep`).
+    to_wake: Vec<PaneId>,
 }
 
 #[cfg(test)]
@@ -43,11 +49,26 @@ struct Watch {
     asked_at: Option<Duration>,
     /// Whether the agent was let go of then, to see a wake when it is not any more.
     was_asleep: bool,
+    /// The field changed at the last look, and holds words now: a key (a cleared field is no key).
+    keyed: bool,
+    /// The agent was asked to come back for a key in this sleep: not again before it has been up and let go of once more. The agent's own
+    /// answer (`Event::Asleep { on: false }`) may take longer than a look, and a second key must not ask twice in the meantime.
+    woke_for_key: bool,
 }
 
 impl Watch {
     fn new(now: Duration, told: u64, draft: &str, asleep: bool) -> Watch {
-        Watch { told, quiet_since: now, draft: draft.to_string(), draft_touched: None, woke_at: None, asked_at: None, was_asleep: asleep }
+        Watch {
+            told,
+            quiet_since: now,
+            draft: draft.to_string(),
+            draft_touched: None,
+            woke_at: None,
+            asked_at: None,
+            was_asleep: asleep,
+            keyed: false,
+            woke_for_key: false,
+        }
     }
 
     /// Takes in what the pane is now. What changed in the Thread, and the wake itself, begin the quiet time again; a key in the field is
@@ -57,7 +78,9 @@ impl Watch {
             self.told = told;
             self.quiet_since = now;
         }
+        self.keyed = false;
         if draft != self.draft {
+            self.keyed = is_a_key(&self.draft, draft);
             self.draft = draft.to_string();
             self.draft_touched = Some(now);
         }
@@ -66,8 +89,42 @@ impl Watch {
             self.asked_at = None;
             self.quiet_since = now;
         }
+        // Awake again: the next sleep has its own first key.
+        if !asleep {
+            self.woke_for_key = false;
+        }
         self.was_asleep = asleep;
     }
+}
+
+/// Whether the field changed between two looks the way a key changes it: it does not hold what it held, and it holds words. A field that was
+/// emptied (a message that was sent, a draft thrown away) is no sign of one that is being written, and a lone space is none either.
+pub(super) fn is_a_key(before: &str, now: &str) -> bool {
+    before != now && !now.trim().is_empty()
+}
+
+/// What decides whether a key typed into a Thread brings its agent back before the message is sent.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct KeyFacts {
+    /// The agent was let go of.
+    pub asleep: bool,
+    /// The Thread is over: it has no agent to bring back.
+    pub over: bool,
+    /// The Thread has a session that the agent can go back to; without one a wake would start a different conversation.
+    pub session_known: bool,
+    /// The pane has the keyboard of a window that is in front: only a key that is typed here is the person's.
+    pub keyboard: bool,
+    /// The field changed since the last look and holds words.
+    pub keyed: bool,
+    /// The agent was already asked to come back for a key, in this sleep.
+    pub asked: bool,
+}
+
+/// Whether the agent of a Thread that sleeps is asked to come back now, for a key that was typed in its field: it is, once for each sleep. Not
+/// for a draft that stood there when the Thread fell asleep (no key changed it), not for a pane that has not the keyboard of the window in front,
+/// and not for a Thread that is over or has no session to go back to.
+pub(super) fn wakes_at_a_key(facts: &KeyFacts) -> bool {
+    facts.asleep && !facts.over && facts.session_known && facts.keyboard && facts.keyed && !facts.asked
 }
 
 /// What a Thread's log says of the facts of the rule.
@@ -118,7 +175,8 @@ impl Workspace {
         self.config.thread_sleep().after()
     }
 
-    /// Asks the agent of each Thread that may sleep to go. Called by the timer that looks for quiet agents, so at most once a second.
+    /// Asks the agent of each Thread that may sleep to go, and brings back the agent of each Thread that a key was typed into while it
+    /// slept. Called by the timer that looks for quiet agents, so at most once a second.
     pub(super) fn let_idle_threads_sleep(&mut self, window: &Window, cx: &mut Context<Self>) {
         let now = widgets::clock_elapsed();
         for id in self.threads_to_let_go(window, cx) {
@@ -126,6 +184,10 @@ impl Workspace {
             if let Some(watch) = self.idle.watched.get_mut(&id).filter(|_| asked) {
                 watch.asked_at = Some(now);
             }
+        }
+        // The look found these while it looked at the sleeping Threads: the person began to write, and the agent loads while they do.
+        for id in std::mem::take(&mut self.idle.to_wake) {
+            self.wake_thread(id, cx);
         }
     }
 
@@ -153,6 +215,19 @@ impl Workspace {
             let draft = pane.chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default();
             let watch = self.idle.watched.entry(id).or_insert_with(|| Watch::new(now, told, &draft, own.asleep));
             watch.see(now, told, &draft, own.asleep);
+            let at_the_keyboard = here && keyboard == Some(id);
+            let key = KeyFacts {
+                asleep: own.asleep,
+                over: own.stage == Stage::Over,
+                session_known: own.session_known,
+                keyboard: at_the_keyboard,
+                keyed: watch.keyed,
+                asked: watch.woke_for_key,
+            };
+            if wakes_at_a_key(&key) {
+                watch.woke_for_key = true;
+                self.idle.to_wake.push(id);
+            }
             let mut facts = Facts {
                 after,
                 now,
@@ -170,7 +245,7 @@ impl Workspace {
                 session_known: own.session_known,
                 said_something: own.said_something,
                 asleep: own.asleep,
-                in_front: here && keyboard == Some(id),
+                in_front: at_the_keyboard,
             };
             if asleep::decide(&facts) != Verdict::Sleep {
                 continue;

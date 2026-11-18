@@ -334,6 +334,9 @@ mod asleep;
 mod asleep_watch;
 #[cfg(all(test, feature = "offscreen"))]
 mod asleep_watch_tests;
+// The first key typed into a Thread that sleeps wakes its agent (b2409).
+#[cfg(all(test, feature = "offscreen"))]
+mod asleep_key_tests;
 // A warm adapter for the next switch to a Thread (`build226`): the rule as data, and the window's side of it.
 mod warm;
 #[cfg(test)]
