@@ -1529,6 +1529,7 @@ mod inspect_tests;
 mod count_looks_tests;
 #[cfg(test)]
 mod never_ran_tests;
+#[cfg(test)]
 mod batch_words_tests;
 #[cfg(test)]
 mod tests {
