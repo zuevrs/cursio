@@ -898,6 +898,140 @@ mod winrt {
             let _turn = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             assert!(!engine_loaded(), "Windows.Data.Pdf.dll is still in the process after the last call");
         }
+
+        /// The steps of one call of `Pdf::draw`, in the order that it takes them, and of what the viewer does with the pixels after: the turn of the engine and the entry to the
+        /// Runtime, the load of the file, the page, the options, the drawing (the wait for the system, then the BMP read back), the letting go of the objects, the leaving of the
+        /// Runtime (which unloads the DLL), and the BMP that the viewer makes for its picture.
+        const STEPS: [&str; 8] = ["enter", "load", "page", "options", "render", "release", "leave", "to_bmp"];
+
+        /// The content of a page that has something to draw: rows of bars in colours, and a grid of lines.
+        fn busy_page(ix: usize) -> String {
+            let mut content = String::new();
+            for row in 0..120 {
+                let (y, width) = (40.0 + row as f32 * 5.9, 120.0 + ((row * 37 + ix * 11) % 400) as f32);
+                content.push_str(&format!("{:.2} {:.2} {:.2} rg 36 {y:.1} {width:.1} 4 re f\n", (row % 7) as f32 / 7.0, (row % 5) as f32 / 5.0, ix as f32 / 12.0));
+            }
+            for line in 0..30 {
+                content.push_str(&format!("0.5 w {} 30 m {} 760 l S\n", 40 + line * 18, 40 + line * 18));
+            }
+            content
+        }
+
+        fn ms(since: Instant) -> f64 {
+            since.elapsed().as_secs_f64() * 1000.0
+        }
+
+        /// One call of `Pdf::draw`, taken apart: the same calls in the same order as `draw` makes them, each timed, and then the BMP that the viewer makes of the pixels.
+        fn one_turn(bytes: &[u8], index: usize, px_w: u32, px_h: u32) -> [f64; 8] {
+            let mut took = [0.0; 8];
+            let mark = Instant::now();
+            let apartment = Apartment::enter();
+            took[0] = ms(mark);
+            let mark = Instant::now();
+            let loaded = load(bytes).expect("the file is loaded");
+            took[1] = ms(mark);
+            let mark = Instant::now();
+            let page = page(&loaded.document, index).expect("the page is there");
+            took[2] = ms(mark);
+            let mark = Instant::now();
+            let options = class("Windows.Data.Pdf.PdfPageRenderOptions", None).and_then(|options| options.query(&OPTIONS)).expect("the options are made");
+            took[3] = ms(mark);
+            let mark = Instant::now();
+            let bitmap = render(&options, &page, px_w, px_h).expect("the page is drawn");
+            took[4] = ms(mark);
+            let mark = Instant::now();
+            // In the order that `draw` lets them go: the options, the page, the document.
+            drop((options, page, loaded));
+            took[5] = ms(mark);
+            let mark = Instant::now();
+            drop(apartment);
+            took[6] = ms(mark);
+            let mark = Instant::now();
+            assert!(bitmap.to_bmp().is_some());
+            took[7] = ms(mark);
+            took
+        }
+
+        /// `count` pages drawn one after the other inside ONE entry to the Runtime, which is left once at the end: what a call would cost if the next one were already waiting for its turn and
+        /// the DLL were not unloaded between them. The time of all of it, in milliseconds.
+        fn one_stay(bytes: &[u8], count: usize, px_w: u32, px_h: u32) -> f64 {
+            let mark = Instant::now();
+            let apartment = Apartment::enter();
+            for index in 0..count {
+                let loaded = load(bytes).expect("the file is loaded");
+                let page = page(&loaded.document, index).expect("the page is there");
+                let options = class("Windows.Data.Pdf.PdfPageRenderOptions", None).and_then(|options| options.query(&OPTIONS)).expect("the options are made");
+                assert!(render(&options, &page, px_w, px_h).is_some());
+            }
+            drop(apartment);
+            ms(mark)
+        }
+
+        /// The middle, the 90th and the largest of some times.
+        fn spread(mut times: Vec<f64>) -> (f64, f64, f64) {
+            times.sort_by(f64::total_cmp);
+            let at = |share: f64| times[((times.len() as f64 * share).ceil() as usize).clamp(1, times.len()) - 1];
+            (at(0.5), at(0.9), times[times.len() - 1])
+        }
+
+        /// What a turn of a page costs on this PC and its graphics driver (`b1925`). The viewer asks for each page near the view in the background, one call at a time, so a turn
+        /// that brings two pages in is two of these calls one after the other. `CURSIO_PDF_TURNS=30 cargo test ... a_page_turn -- --nocapture --test-threads=1` makes that many turns
+        /// of a Letter page at 150 and at 200 per cent in a viewer 700 points wide, and prints what each step took, so that a PC with another driver can be asked the same; with no
+        /// variable it makes three of each and keeps to what must hold anywhere. It is no `#[ignore]` (the Windows lint counts those and never lets the count grow). The BMP steps are
+        /// the crate's own code, so they are slower in a build that has the crate at opt-level 0, which is how the tests are built here.
+        #[test]
+        fn a_page_turn_is_timed_step_by_step_and_the_drawing_is_out_of_the_process_after_every_way_of_asking() {
+            let turns = std::env::var("CURSIO_PDF_TURNS").ok().and_then(|text| text.parse::<usize>().ok()).filter(|turns| *turns > 0);
+            let (runs, say) = (turns.unwrap_or(3), turns.is_some());
+            let contents: Vec<String> = (0..12).map(busy_page).collect();
+            let pages: Vec<(&str, &str)> = contents.iter().map(|content| ("/MediaBox [0 0 612 792]", content.as_str())).collect();
+            let bytes = crate::pdf_pages::samples::pdf(&pages, "", &[]);
+            let pdf = Pdf::open(Arc::new(bytes.clone())).expect("a file of twelve pages opens");
+            assert_eq!(pdf.total(), 12);
+            for scale in [1.5_f32, 2.0] {
+                let fitted = crate::pdf_pages::fit(PageSize { width: 612.0, height: 792.0 }, 700.0, scale);
+                let (px_w, px_h) = (fitted.px_w, fitted.px_h);
+                let mut took: Vec<[f64; 8]> = (0..runs).map(|turn| one_turn(&bytes, turn % 12, px_w, px_h)).collect();
+                // What the viewer asks for: `draw` and the BMP, in one piece, and three calls that follow each other (a turn that brings in two pages and a page that was left over).
+                let asked: Vec<f64> = (0..runs)
+                    .map(|turn| {
+                        let mark = Instant::now();
+                        assert!(pdf.draw(turn % 12, px_w, px_h).and_then(|bitmap| bitmap.to_bmp()).is_some());
+                        ms(mark)
+                    })
+                    .collect();
+                let apart: Vec<f64> = (0..runs.min(10)).map(|_| (0..3).map(|turn| ms_of_draw(&pdf, turn, px_w, px_h)).sum::<f64>()).collect();
+                let together: Vec<f64> = (0..runs.min(10)).map(|_| one_stay(&bytes, 3, px_w, px_h)).collect();
+                assert!(took.iter().flatten().all(|step| step.is_finite() && *step >= 0.0), "every step has a time");
+                if say {
+                    let first = took.remove(0);
+                    println!("\npdf page turn: Letter in a viewer 700 points wide at {}%: {px_w} x {px_h} pixels, {runs} turns, milliseconds", (scale * 100.0) as u32);
+                    println!("  the first call of the process: {:.1} in all ({})", first.iter().sum::<f64>(), STEPS.iter().zip(first).map(|(name, took)| format!("{name} {took:.1}")).collect::<Vec<_>>().join(", "));
+                    println!("  {:<8} {:>8} {:>8} {:>8}", "step", "median", "90th", "most");
+                    for (ix, name) in STEPS.iter().enumerate() {
+                        let (middle, ninety, most) = spread(took.iter().map(|row| row[ix]).collect());
+                        println!("  {name:<8} {middle:>8.1} {ninety:>8.1} {most:>8.1}");
+                    }
+                    let (middle, ninety, most) = spread(took.iter().map(|row| row[..7].iter().sum::<f64>()).collect());
+                    println!("  {:<8} {middle:>8.1} {ninety:>8.1} {most:>8.1}  (the call, without the BMP)", "call");
+                    let (middle, ninety, most) = spread(asked.clone());
+                    println!("  {:<8} {middle:>8.1} {ninety:>8.1} {most:>8.1}  (`draw` and the BMP: what a page costs the viewer)", "page");
+                    let (middle, ninety, most) = spread(apart);
+                    println!("  {:<8} {middle:>8.1} {ninety:>8.1} {most:>8.1}  (three pages, three calls that leave the Runtime each time)", "3 apart");
+                    let (middle, ninety, most) = spread(together);
+                    println!("  {:<8} {middle:>8.1} {ninety:>8.1} {most:>8.1}  (three pages in one stay, no BMP)", "3 stayed");
+                }
+            }
+            let _turn = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            assert!(!engine_loaded(), "Windows.Data.Pdf.dll is still in the process after the last call, however the calls were made");
+        }
+
+        /// The time of one `Pdf::draw`, in milliseconds.
+        fn ms_of_draw(pdf: &Pdf, index: usize, px_w: u32, px_h: u32) -> f64 {
+            let mark = Instant::now();
+            assert!(pdf.draw(index, px_w, px_h).is_some());
+            ms(mark)
+        }
     }
 }
 
