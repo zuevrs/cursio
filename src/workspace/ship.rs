@@ -3278,3 +3278,7 @@ mod text_folding_branches_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_halfway_window_tests.rs"]
 mod halfway_window_tests;
+// The three verbs of the panel on a real folder with git in it, asked of `cursio git` and pressed as buttons, on the files that Windows makes hard.
+#[cfg(all(test, windows))]
+#[path = "ship_real_repo_tests.rs"]
+mod real_repo_tests;
