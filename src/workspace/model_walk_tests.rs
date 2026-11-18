@@ -210,6 +210,7 @@ fn part_of(command: Command) -> Part {
         // A float put away (`float/minimize.rs`): the keyboard leaves it, it is no pane that a hand can take, and it is saved as it is.
         MinimizeFloatingPane => Part::In(6),
         MinimizeAllFloatingPanes => Part::In(3),
+        NewFloatingPane => Part::In(8),
         GoToTab => Part::In(2),
         MarkAgent => Part::In(1),
         MakeManager => Part::In(1),

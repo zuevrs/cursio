@@ -943,6 +943,9 @@ mod list_project_chip_tests;
 mod look_try_tests;
 // `Minimize all floating panes` is a toggle and the menus of the chips start with `Show all` (b2272).
 mod float_show_all_tests;
+// `New floating pane`: a new shell floats over the pane under the keyboard, in a tab of one pane too (b2273).
+#[cfg(all(test, feature = "offscreen"))]
+mod float_new_pane_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1727,6 +1730,8 @@ enum PaneDo {
     /// Every float of the tab that is put away comes back (`float/minimize.rs`, b2272): the first line of the menu of a chip and of the `+N` chip, while two or
     /// more are put away.
     ShowAll,
+    /// A new shell starts in the folder of the pane and floats over it in the next free corner (`float/fresh.rs`, b2273): a line of the menu of a pane.
+    NewFloat,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.

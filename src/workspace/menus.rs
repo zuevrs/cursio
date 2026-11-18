@@ -100,6 +100,8 @@ pub(super) struct PaneFacts {
     pub zoom: Option<MenuLine>,
     /// "Picture in picture" for a tiled pane, "Return to split" for a float; greyed with its reason where the pane cannot pop out.
     pub float: Option<MenuLine>,
+    /// "New floating pane" (b2273), the line after it; greyed with its reason where the tab keeps three floats already.
+    pub new_float: Option<MenuLine>,
     /// The tabs the pane can go to, one line each: the list that "Move to…" opens.
     pub tabs: Vec<MenuLine>,
     /// "Break pane out to a tab".
@@ -217,16 +219,16 @@ fn scrollback_line(listed: bool) -> MenuLine {
 }
 
 /// The lines of the menu `kind` of a pane, in the order of one list for both: the text (Copy and Ask agent while something is selected,
-/// Paste, Select all) | the pane (Split right, Split down, Picture in picture or Return to split, Zoom, Move to) | the screen of a
+/// Paste, Select all) | the pane (Split right, Split down, Picture in picture or Return to split, New floating pane, Zoom, Move to) | the screen of a
 /// Terminal (Find, Open scrollback in editor, Clear screen, Restart shell) | Close pane at the very end. The menu of the head has all of that, and
 /// between the screen's lines and Close what the head alone has: Break pane out, what its head had no room for, what carries its session
 /// on and what is said to managers. Nothing is only in the right button's menu, and a Thread keeps the lines that apply to it. None of the bar's lines is in it: where a
 /// head carries them (`Workspace::window_groups_of`), its `bar-more` opens them as a menu of their own.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
-    let PaneFacts { shows_chat, selected, taker, zoom, float, tabs, break_out, head, carry, managers, scrollback, close, restart } = facts;
+    let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, head, carry, managers, scrollback, close, restart } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
     let mut groups = screen_groups(shows_chat, selected, taker);
-    groups.push(split_lines().into_iter().chain(float).chain(zoom).chain(move_to()).collect());
+    groups.push(split_lines().into_iter().chain(float).chain(new_float).chain(zoom).chain(move_to()).collect());
     if !shows_chat {
         groups.push(screen_lines(scrollback, restart));
     }
@@ -361,6 +363,7 @@ impl Workspace {
             taker: selected.then(|| self.taker_for(id, cx)),
             zoom: moves.zoom,
             float: drawn(moves.float),
+            new_float: drawn(moves.new_float),
             tabs: moves.tabs,
             break_out: moves.break_out,
             head: if kind == PaneMenuKind::Head {
@@ -652,6 +655,10 @@ impl Workspace {
             // The first line of the same menus while two or more are put away: all of the tab's floats come back, and the keyboard stays where it is.
             PaneDo::ShowAll => {
                 self.show_all_floats(pane, window, cx);
+            }
+            // A new shell floats over this pane, or over the pane that a float floats over (`float/fresh.rs`).
+            PaneDo::NewFloat => {
+                self.new_floating_pane_over(pane, window, cx);
             }
         }
         cx.notify();
@@ -1119,6 +1126,7 @@ mod tests {
             taker: selected.then_some(taker),
             zoom: Some(line("zoom")),
             float: Some(float_line()),
+            new_float: None,
             tabs: lines(&["move-1", "move-2"]),
             break_out: Some(line("break-out")),
             head: lines(&["services", "processes"]),
@@ -1138,6 +1146,7 @@ mod tests {
             taker: None,
             zoom: Some(line("zoom")),
             float: Some(float_line()),
+            new_float: None,
             tabs: lines(&["move-1"]),
             break_out: Some(line("break-out")),
             head: vec![
