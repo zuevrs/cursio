@@ -855,6 +855,8 @@ mod empty_turn;
 mod cursor_helper_task;
 mod codex_refusal_answer;
 mod client_terminal_orphan;
+#[cfg(unix)]
+mod adapter_group;
 mod omp_chip_once;
 mod busy_turns;
 mod failed_turn_queue;
