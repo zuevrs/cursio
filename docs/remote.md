@@ -20,7 +20,7 @@ A port of that computer can be shown on this one with `[[forward]]` (`machine`, 
 
 ## Put Cursio there
 
-The other computer needs a Cursio. In Settings, Computers, **Install there** copies the program for that kind of computer and says what it did. The bundle has the two programs for Linux when `./bundle.sh` was run with the musl targets. The copy of Cursio for Windows has none, so a window on Windows cannot set a Linux computer up: do it from Cursio on a Mac or on a Linux computer, or build the part with no window on that computer (below). `cursio doctor --machines` says, for each computer of the config, whether it can be reached and which Cursio it has.
+The other computer needs a Cursio. In Settings, Computers, **Install there** copies the program for that kind of computer and says what it did. The bundle has the two programs for Linux when `./bundle.sh` was run with the musl targets. The zip of Cursio for Windows has them too, in the folder `remote` beside `cursio.exe`, so a window on Windows can set a Linux computer up. A copy built with `cargo` has no such folder: set the computer up from Cursio on a Mac or on a Linux computer, or build the part with no window on that computer (below). `cursio doctor --machines` says, for each computer of the config, whether it can be reached and which Cursio it has.
 
 ```sh
 cursio doctor --machines
