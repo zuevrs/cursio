@@ -58,6 +58,8 @@ mod windows_paths_tests;
 mod hostile_names_tests;
 #[cfg(test)]
 mod sandbox_note_tests;
+#[cfg(test)]
+mod held_words_tests;
 
 use crate::config::Config;
 use crate::disk;
@@ -156,6 +158,23 @@ impl Said {
         let line = said.or_else(|| lines.next()).unwrap_or("git failed without saying why");
         line.strip_prefix("fatal: ").or_else(|| line.strip_prefix("error: ")).unwrap_or(line).to_string()
     }
+}
+
+/// What a person is told when git stopped taking a task's folder away because a file in it was held: on Windows a file that a program has open cannot be deleted, and git says
+/// `failed to delete 'FOLDER': Invalid argument` of it, which names the folder and not the file, in the C library's words for a reason that is none (b2460). By then git has
+/// taken away what it could of the rest, and `archive` has put back what it keeps for the task: the one thing to do is what the line says. Nothing looks for the held file before
+/// git starts; a task that is whole to look at has it in the same words when it is tried.
+const HOLDS_A_FILE: &str = tr_const!("a program holds a file in it: close that program and archive the task again");
+
+/// The complaint of `git worktree remove` as a person is told it: `HOLDS_A_FILE` where it is git's failed delete of a folder, for the reasons that a held file gives on Windows
+/// (`windows` is false on any other system, where git's own words are the words), and `complaint` as it is for any other.
+fn removal_words(complaint: String, windows: bool) -> String {
+    let held = windows
+        && complaint
+            .strip_prefix("failed to delete '")
+            .and_then(|rest| rest.rsplit_once("': "))
+            .is_some_and(|(_, why)| matches!(why, "Invalid argument" | "Permission denied" | "Device or resource busy" | "Directory not empty"));
+    if held { tr!(HOLDS_A_FILE).to_string() } else { complaint }
 }
 
 /// Reads a pipe on a thread of its own, so that what git writes does not fill it and stop git. It is not joined: a hook that
@@ -1799,7 +1818,7 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
                 registration.put_back(&entry.path);
             }
             return match failed {
-                Ok(said) => kept(state, said.complaint()),
+                Ok(said) => kept(state, removal_words(said.complaint(), cfg!(windows))),
                 Err(error) => Err(error),
             };
         }
