@@ -65,6 +65,19 @@ pub fn why(error: &Error) -> String {
         _ if error.raw_os_error() == Some(123) => tr!("the name is not allowed"),
         #[cfg(windows)]
         _ if error.raw_os_error() == Some(206) => tr!("the name is too long"),
+        // A program that Windows will not run is a file that is no program of this Windows (`ERROR_BAD_EXE_FORMAT`, 193) or was built for another processor (`ERROR_EXE_MACHINE_TYPE_MISMATCH`, 216), one that the
+        // virus scanner stops (`ERROR_VIRUS_INFECTED`, 225), one that asks for the rights of an administrator (`ERROR_ELEVATION_REQUIRED`, 740) and one that a policy of the computer blocks
+        // (`ERROR_ACCESS_DISABLED_BY_POLICY`, 1260). None has a kind, so each was said in the system's own sentence, in the language of the system; the numbers are Windows's alone.
+        #[cfg(windows)]
+        _ if error.raw_os_error() == Some(193) => tr!("it is not a program that Windows can run"),
+        #[cfg(windows)]
+        _ if error.raw_os_error() == Some(216) => tr!("it was built for another CPU"),
+        #[cfg(windows)]
+        _ if error.raw_os_error() == Some(225) => tr!("it was blocked as a virus or unwanted software"),
+        #[cfg(windows)]
+        _ if error.raw_os_error() == Some(740) => tr!("it asks to be run as an administrator"),
+        #[cfg(windows)]
+        _ if error.raw_os_error() == Some(1260) => tr!("a policy of this computer blocks it"),
         _ => return said(error),
     };
     words.to_string()
@@ -271,6 +284,34 @@ mod tests {
         assert_eq!(why(&os(32)), "the connection was lost");
         assert!(!why(&os(33)).contains("another program"), "{}", why(&os(33)));
         assert!(!why(&os(123)).contains("name is not allowed"), "{}", why(&os(123)));
+        for code in [193, 216, 225, 740, 1260] {
+            assert!(!why(&os(code)).contains("Windows") && !why(&os(code)).contains("administrator"), "{code}: {}", why(&os(code)));
+        }
+    }
+
+    /// A program that Windows will not run is told in the window's words and not in the sentence of the system, which is in the language of the system and, for a file that is no program, begins
+    /// with `%1` where the system leaves the place of the name. A file of text that is run as a program is the real one of them.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_windows_will_not_run_is_told_in_the_windows_words_and_not_in_the_language_of_the_system() {
+        for (code, words) in [
+            (193, "it is not a program that Windows can run"),
+            (216, "it was built for another CPU"),
+            (225, "it was blocked as a virus or unwanted software"),
+            (740, "it asks to be run as an administrator"),
+            (1260, "a policy of this computer blocks it"),
+        ] {
+            assert_eq!(why(&os(code)), words, "error {code} said {:?}", os(code).to_string());
+        }
+        assert_eq!(not_started("claude", &os(1260)), "claude did not start: a policy of this computer blocks it");
+        let dir = std::env::temp_dir().join(format!("cursio-io-words-no-program-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("agent.exe");
+        std::fs::write(&file, "this is text and no program").unwrap();
+        let error = std::process::Command::new(&file).spawn().expect_err("a file of text was run");
+        assert_eq!(why(&error), "it is not a program that Windows can run", "{error:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A name of more than 255 letters is `ERROR_INVALID_NAME` on Windows, as a mark that no name has is, and the path says which of them it was: the person who typed a long name is told
