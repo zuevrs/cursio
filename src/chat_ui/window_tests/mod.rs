@@ -574,3 +574,5 @@ mod cache_hint_window;
 mod model_list_field_stays;
 // The first menu's tab of an agent that has no list says why and has no field, and the keys stay the menu's (his A986f, fix468).
 mod model_tab_no_list;
+// A line of the strip let go on another moves where the first words of the Thread stand as a row of the conversation (b2280).
+mod held_strip_drop;
