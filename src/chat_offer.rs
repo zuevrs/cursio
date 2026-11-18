@@ -812,28 +812,13 @@ fn card_screen_only(talk: &Talk) -> &'static [&'static str] {
     talk.terminal().map_or(&[], |product| product.spec().screen_only)
 }
 
-/// The words of the window's own side card (`Ask on the side`) that a person may type as a command in a Thread of any agent: `/btw`, which is what an agent's screen calls a
-/// question aside, and `/side`. Typed in a Thread they were an ordinary full turn with the agent's tools and a row in its history for an agent whose card has no such name,
-/// and a line that said where the agent's own screen is for one whose card lists it (the cards of omp, Claude Code, Codex and Cursor Agent list `btw`, Codex's `side` as well);
-/// now they are held for all of them, with one quiet line that says where the door of the side is (`side_door_words`), and the words stay in the field, since nothing was
-/// done with them (b2425). They are answered before the card's list is read (`said`, `card_said`), so a card may keep the name for its row in the menu, which stays a door to
-/// the agent's screen (`screen_only`). A name that the agent advertises, or a skill of the person's, is theirs all the same (`Talk::has`), as it is for the lists above.
-const SIDE_WORDS: &[&str] = &["btw", "side"];
-
-/// Whether `name` is one of the words of the side card (`SIDE_WORDS`), in any case.
-fn is_side_word(name: &str) -> bool {
-    SIDE_WORDS.iter().any(|side| side.eq_ignore_ascii_case(name))
-}
-
-/// The commands of the agent's own screen that this Thread cannot run, by name: the common list, and the card's of the agent of the Thread. The menu draws a row for
-/// each of them (`offers`). A word of the side card that a card lists keeps its row, but what is typed is the side's: it is held before the card is read (`said`).
+/// The commands of the agent's own screen that this Thread cannot run, by name: the common list, and the card's of the agent of the Thread.
 fn screen_only(talk: &Talk) -> impl Iterator<Item = &'static &'static str> {
     TERMINAL_ONLY.iter().chain(card_screen_only(talk).iter())
 }
 
 /// What a name of the agent's card is, said where the screen is: none where the agent or a skill has a command of that name. omp keeps the person's words in the field, since
-/// nothing was done with them; the screen of another agent is said where it is, as a common name's is. `said` asks it after the words of the side card (`SIDE_WORDS`), which are
-/// held for every agent even where the card lists the name.
+/// nothing was done with them; the screen of another agent is said where it is, as a common name's is.
 fn card_said(talk: &Talk, skills: &[Skill], name: &str) -> Option<Said> {
     let own = card_screen_only(talk).iter().find(|own| own.eq_ignore_ascii_case(name))?;
     if talk.has(skills, name) {
@@ -898,17 +883,16 @@ pub enum Said {
     Cannot(String),
     /// A command of the agent's own screen, by its name.
     Away(&'static str),
-    /// A command of omp's own screen that the Thread has no answer for (the names on omp's card, and `/plan` where omp over rpc has no mode to switch), or a word of
-    /// the side card (`SIDE_WORDS`, for every agent): it is said where it is, and the person's words stay in the field, since nothing was done with them
-    /// (`Away` takes them out of the field, as a message that was sent).
+    /// A command of omp's own screen that the Thread has no answer for (the names on omp's card, and `/plan` where omp over rpc has no mode to switch):
+    /// it is said where it is, and the person's words stay in the field, since nothing was done with them (`Away` takes them out of the field, as a
+    /// message that was sent).
     Held(&'static str),
     /// A command of the agent's own screen that has a window of its own here (`Sheet`), with the words after its name.
     Sheet(Sheet, String),
 }
 
 /// What `text` is, said in this thread. Whatever the agent says it has under a name is the agent's, but where the window has a command of
-/// that name that it can run (the agent's screen has no `/model` that a thread could be told). After those and the common names of every agent's screen come the words of the
-/// side card (`/btw`, `/side`), held for every agent whatever its card lists (`SIDE_WORDS`), and last the names of the agent's own card (`card_said`).
+/// that name that it can run (the agent's screen has no `/model` that a thread could be told).
 pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
     let text = text.trim();
     let Some(rest) = text.strip_prefix('/') else {
@@ -964,11 +948,6 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
     }
     if let Some(away) = TERMINAL_ONLY.iter().find(|away| away.eq_ignore_ascii_case(name)) {
         return Said::Away(away);
-    }
-    // The words of the side card are held for every agent, before the card's list is read (the agent's own and a skill's were answered above), by the table's spelling of
-    // the name (b2425): a card that lists `btw` for its screen's row (Claude Code's, Codex's, Cursor Agent's, omp's) does not make a typed `/btw` a line about its screen.
-    if let Some(side) = SIDE_WORDS.iter().find(|side| side.eq_ignore_ascii_case(name)) {
-        return Said::Held(side);
     }
     card_said(talk, skills, name).unwrap_or(Said::Agent)
 }
@@ -1186,26 +1165,8 @@ fn way_to_screen(who: &str, way: ScreenWay) -> String {
     }
 }
 
-/// The one quiet line for a word of the side card that was typed in a Thread (`SIDE_WORDS`): it says where the door is, in the card's own name (`Ask on the side`, the
-/// palette's command and the head of the card), and the key that the window binds to it, which is `key` as `keymap::live::shown` says it (empty where the person took the
-/// key away: the palette is there whatever the keys are). The same words for every agent: the door says for itself, when it is pressed, what an agent that has no side
-/// is told (`side::Why`).
-pub fn side_door_words(name: &str, key: &str) -> String {
-    if key.is_empty() {
-        tr_f!("/{name} is for Ask on the side. Choose it in the palette.", name = name)
-    } else {
-        // No comma after the key: the key of the side is `⌘;` on a Mac, and `⌘;,` reads as a key of three signs.
-        tr_f!("/{name} is for Ask on the side. Press {key} or choose it in the palette.", name = name, key = key)
-    }
-}
-
-/// The same, with the way that the window names for the agent's own screen. A word of the side card (`SIDE_WORDS`) is no screen of any agent's, so it is not told by the
-/// way: its line says where the door of the side is (`side_door_words`), the same for every agent and for a head that draws no button.
+/// The same, with the way that the window names for the agent's own screen.
 pub fn away_words_by(who: &str, name: &str, terminal: bool, way: ScreenWay) -> String {
-    // Not a screen: the words of the side card are asked on the side, whichever agent the Thread is with (b2425).
-    if is_side_word(name) {
-        return side_door_words(name, crate::palette::Command::AskOnTheSide.shortcut().unwrap_or(""));
-    }
     match (terminal, who.is_empty()) {
         // The one name that a Thread also seems to have, as a Mode that says Plan: it is said as it is, not as a list's command (fix170).
         (true, false) if name == "plan" => match way {
@@ -1447,9 +1408,6 @@ mod git_words_tests;
 mod omp_plan_tests;
 #[cfg(test)]
 mod switch_way_tests;
-// `/btw` and `/side` typed in a Thread of any agent (b2425).
-#[cfg(test)]
-mod side_words_tests;
 // The twelve names that Claude Code's screen hides, which the menu of its Thread leaves out (b2387).
 #[cfg(test)]
 mod hidden_names_tests;

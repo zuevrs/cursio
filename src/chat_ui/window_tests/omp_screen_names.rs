@@ -18,12 +18,6 @@ fn where_it_is(name: &str) -> String {
     format!("/{name} is a screen of omp's terminal: type /{name} and pick Open omp's Terminal, or use Show Terminal.")
 }
 
-/// What a typed `/btw` is told in a Thread of every agent since b2425: where the door of the side is, and not where omp's screen is. Mended to the new fact in the three
-/// tests below that were read from `/btw`; the words are read from the table's own key, as the line reads it (`window_tests/side_words.rs` has the line for other agents).
-fn where_btw_is() -> String {
-    format!("/btw is for Ask on the side. Press {} or choose it in the palette.", crate::keymap::live::shown("ask-on-the-side"))
-}
-
 #[gpui_kit::test]
 fn a_typed_command_of_omps_screen_is_never_said_to_the_model_and_the_words_stay_in_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = omp_thread(cx);
@@ -35,8 +29,7 @@ fn a_typed_command_of_omps_screen_is_never_said_to_the_model_and_the_words_stay_
             write_and_send(&view, &text, window, cx);
             assert!(said_so().is_empty(), "/{name} does not reach the model: {:?}", said_so());
             assert_eq!(view.read(cx).draft(cx), text, "/{name}: the words stay, nothing was done with them");
-            let told = if name == "btw" { where_btw_is() } else { where_it_is(name) };
-            assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some(told.as_str()), "/{name}");
+            assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some(where_it_is(name).as_str()), "/{name}");
         }
     })
     .unwrap();
@@ -59,10 +52,10 @@ fn the_same_command_sent_again_over_the_words_that_stayed_is_said_once(cx: &mut 
         view.update(cx, |view, cx| view.send(window, cx));
     })
     .unwrap();
-    assert_eq!(quiet_notes_of(&terminal, cx), [where_btw_is()], "Return over the same words does not fill the Thread");
+    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("btw")], "Return over the same words does not fill the Thread");
     // Another command is another line.
     cx.update_window(handle, |_, window, cx| write_and_send(&view, "/loop 5m check the build", window, cx)).unwrap();
-    assert_eq!(quiet_notes_of(&terminal, cx), [where_btw_is(), where_it_is("loop")]);
+    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("btw"), where_it_is("loop")]);
     assert!(said_so().is_empty(), "{:?}", said_so());
 }
 
@@ -78,7 +71,7 @@ fn a_command_of_omps_screen_with_a_file_in_the_message_is_no_more_said_to_the_mo
     })
     .unwrap();
     assert!(said_so().is_empty(), "{:?}", said_so());
-    assert_eq!(quiet_notes_of(&terminal, cx), [where_btw_is()]);
+    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("btw")]);
 }
 
 #[gpui_kit::test]
