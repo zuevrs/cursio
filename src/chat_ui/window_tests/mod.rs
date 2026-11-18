@@ -576,3 +576,7 @@ mod model_list_field_stays;
 mod model_tab_no_list;
 // A line of the strip let go on another moves where the first words of the Thread stand as a row of the conversation (b2280).
 mod held_strip_drop;
+// The words of the rows of work begin at the edge of the prose and the chevron of a line that opens is drawn only under the pointer or while it is open (his A987a, b2486 and b2487).
+mod words_at_the_edge;
+// The line of a batch of work in Cursor's words, and its present verb while the batch is open (his A987a, b2488 and b2489).
+mod batch_line;

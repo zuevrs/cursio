@@ -99,7 +99,8 @@ fn the_rows_of_the_thoughts_go_with_no_gap_where_they_were_and_come_back_as_they
             boxes
                 .keys()
                 .filter(|name| !name.starts_with("chat-thought") && !name.starts_with("chat-thinking-label-") && !name.starts_with("chat-fold-") && !name.starts_with("chat-head-"))
-                .filter(|name| !name.starts_with("chat-live-") && !name.starts_with("chat-runwords-"))
+                // MENDED to the new facts (b2487 and b2488): the line of the run names its action and its chevron by the run's first item too, as it names its words.
+                .filter(|name| !name.starts_with("chat-live-") && !name.starts_with("chat-runwords-") && !name.starts_with("chat-runverb-") && !name.starts_with("chat-runchevron-"))
                 .cloned()
                 .collect::<Vec<String>>()
         };

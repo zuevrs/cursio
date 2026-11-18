@@ -2,8 +2,8 @@
 //! row, a notification, the chat's fold line), made from two kinds of source and with no window: the typed steps that hooks tell
 //! the server (`hooks`: tool names and what they were given), and the items of a chat (`chat::Item`).
 //!
-//! The pieces, small to large: an `Act` is a verb and what it was done to; a `Tally` counts what a turn did (`Explored 4 files,
-//! 2 searches, ran 1 command · +18 -3 in 2 files`, the words that the chat's fold line says too: `fold_words` lives here); a
+//! The pieces, small to large: an `Act` is a verb and what it was done to; a `Tally` counts what a turn did (`Edited 2 files,
+//! explored 4 files, 2 searches, ran 1 command +18 -3`, Cursor's words, which the chat's fold line says too: `fold_words` lives here); a
 //! `Tracker` takes the words of a hook, one by one, and keeps what runs now; a `Doing` is what the tracker (or a chat) comes to
 //! and travels over the wire; a `View` is a `Doing` seen with how the agent stands, and says it in three sizes (`chip` at most 16
 //! characters, `line` at most 40, `card` two lines). `Stand` and `rank` are the one order of what a person looks at first.
@@ -558,59 +558,165 @@ impl Tally {
         }
     }
 
-    /// `+18 -3 in 2 files`, when the sizes of edits were told.
-    fn changed(&self) -> Option<String> {
-        (self.added + self.removed > 0).then(|| {
-            let files = if self.files > 0 { self.files } else { self.edited.max(1) };
-            format!("+{} -{} in {}", self.added, self.removed, plural(files, "file", "files"))
-        })
+    /// The files that the edits changed, as the line of a batch counts them: each once where the paths were told, else the calls that changed
+    /// files. None where nothing was edited.
+    fn edited_files(&self) -> Option<u32> {
+        let edited = self.edited > 0 || self.files > 0 || self.added + self.removed > 0;
+        edited.then(|| if self.files > 0 { self.files } else { self.edited.max(1) })
     }
 
-    /// What was done, in a line, in Cursor's words: `Explored 4 files, 2 searches, ran 1 command · +18 -3 in 2 files`, in one order
-    /// whatever the order the calls came in: what was looked at, what was fetched, what was run, what was changed, who was started.
-    /// Thinking is not counted when anything else was done (the time of the run says it); it is the line when it is all there is.
-    /// Nothing done is an empty line.
+    /// What was done, as Cursor's batch line says it (`Phrase`): what was CHANGED first, then what was looked at, what was run and who was
+    /// started, in one order whatever the order the calls came in, and what the edits came to at the end, `Edited 4 files, explored 4 files, 2
+    /// searches, ran 95 commands +26`. The verb that leads is the one of the first part (the edit, else the looking, else the commands, else
+    /// the agents); `open` says that the batch is still open, and the verb is the present one then (`Running 69 commands`, `Editing 8 files,
+    /// explored 5 files, ran 92 commands +17`) and turns to the past, in place, when it settles. Only the verb of the line moves: the parts after it
+    /// keep their own words (`explored`, `ran`). Thinking is not counted when anything else was done (the time of the run says it); it is the
+    /// line when it is all there is. Nothing done is an empty line.
     /// A call that failed is counted in its kind and not told apart here: the line of a run does not say `, 4 failed` (Cursor's way).
-    pub fn words(&self) -> String {
-        let mut words: Vec<String> = Vec::new();
-        let mut explored: Vec<String> = Vec::new();
-        if self.read > 0 {
-            explored.push(plural(self.read, "file", "files"));
+    pub fn phrase(&self, open: bool) -> Phrase {
+        let mut parts: Vec<(Part, String)> = Vec::new();
+        if let Some(files) = self.edited_files() {
+            parts.push((Part::Edit, plural(files, "file", "files")));
         }
-        if self.searched > 0 {
-            explored.push(plural(self.searched, "search", "searches"));
-        }
-        if !explored.is_empty() {
-            words.push(format!("explored {}", explored.join(", ")));
-        }
-        let changed = self.changed();
-        for (n, verb, one, many) in [
-            (self.fetched, "fetched", "page", "pages"),
-            (self.ran, "ran", "command", "commands"),
-            (if changed.is_some() { 0 } else { self.edited }, "edited", "file", "files"),
-            (self.agents, "started", "subagent", "subagents"),
-            (self.other, "used", "other tool", "other tools"),
-        ] {
+        for (n, one, many) in [(self.read, "file", "files"), (self.searched, "search", "searches"), (self.fetched, "fetch", "fetches"), (self.other, "tool", "tools")] {
             if n > 0 {
-                words.push(format!("{verb} {}", plural(n, one, many)));
+                parts.push((Part::Look, plural(n, one, many)));
             }
         }
-        if words.is_empty() && changed.is_none() && self.thoughts > 0 {
-            words.push(if self.thoughts == 1 { "thought".to_string() } else { format!("thought {} times", self.thoughts) });
+        if self.ran > 0 {
+            parts.push((Part::Run, plural(self.ran, "command", "commands")));
         }
-        let mut line = words.join(", ");
-        if let Some(changed) = changed {
-            line = if line.is_empty() { changed } else { format!("{line} \u{b7} {changed}") };
+        if self.agents > 0 {
+            parts.push((Part::Start, plural(self.agents, "agent", "agents")));
         }
-        capital(&line)
+        let Some(&(lead, _)) = parts.first() else {
+            let details = if self.thoughts > 1 { format!("{} times", self.thoughts) } else { String::new() };
+            return if self.thoughts > 0 { Phrase { action: "Thought".to_string(), details, ..Phrase::default() } } else { Phrase::default() };
+        };
+        let mut details: Vec<String> = Vec::new();
+        for (at, (part, words)) in parts.iter().enumerate() {
+            let before = at.checked_sub(1).map(|before| parts[before].0);
+            details.push(match part {
+                _ if at == 0 => words.clone(),
+                // After an edit the first of the things that were looked at takes the word that says what they are.
+                Part::Look if before != Some(Part::Look) => format!("explored {words}"),
+                Part::Run => format!("ran {words}"),
+                _ => words.clone(),
+            });
+        }
+        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed }
     }
 
-    /// The most that fits a line of 40 characters: what was changed when that is known, else the first of what was done.
+    /// What was done, in a line, in Cursor's words and the way it has settled: `Edited 4 files, explored 4 files, ran 95 commands +26`
+    /// (`phrase`). The batch that is still open says `Editing 4 files, ...`: `phrase(true)`.
+    pub fn words(&self) -> String {
+        self.phrase(false).plain()
+    }
+
+    /// The most that fits a line of 40 characters: what was changed when that is known (`edited 2 files +18 -3`), else the first of what was done.
     fn short(&self) -> Option<String> {
-        self.changed().or_else(|| {
-            let words = self.words();
-            words.split(", ").next().map(|first| first.to_lowercase()).filter(|first| !first.is_empty())
-        })
+        let phrase = self.phrase(false);
+        let first = phrase.details.split(", ").next().unwrap_or("");
+        let said = lower(&format!("{} {first}", phrase.action)).trim().to_string();
+        match (said.is_empty(), phrase.stat()) {
+            (true, _) => None,
+            (false, Some(stat)) => Some(format!("{said} {stat}")),
+            (false, None) => Some(said),
+        }
+    }
+}
+
+/// The kinds of what a batch did that stand each as a part of its line, in the order of the line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// Files that were changed.
+    Edit,
+    /// What was looked at: files, searches, fetches and the tools of no other kind.
+    Look,
+    Run,
+    /// Agents that were started.
+    Start,
+}
+
+impl Part {
+    /// The verb of the line when this part leads it.
+    fn verb(self, open: bool) -> &'static str {
+        match (self, open) {
+            (Part::Edit, false) => "Edited",
+            (Part::Edit, true) => "Editing",
+            (Part::Look, false) => "Explored",
+            (Part::Look, true) => "Exploring",
+            (Part::Run, false) => "Ran",
+            (Part::Run, true) => "Running",
+            (Part::Start, false) => "Started",
+            (Part::Start, true) => "Starting",
+        }
+    }
+}
+
+/// What a batch says of itself, in Cursor's parts so that a place that draws it can set each in its own ink: the ACTION (`Edited`, `Explored`,
+/// `Ran`; the present verb while the batch is open), the DETAILS (`4 files, explored 4 files, ran 95 commands`) and the STAT of the edits
+/// (`+26 -3`: a side that is nothing is left out). A line that begins with what is told of the turn as it is, its time (`Worked for 45s`) or the
+/// title of a thought, has it as the `head`, and what was done follows after a dot. `plain` is the whole as one text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Phrase {
+    pub head: Option<String>,
+    pub action: String,
+    pub details: String,
+    pub added: u32,
+    pub removed: u32,
+}
+
+impl Phrase {
+    /// A line that says this text as it is and nothing else.
+    pub fn said(text: String) -> Phrase {
+        Phrase { head: Some(text), ..Phrase::default() }
+    }
+
+    /// Nothing is said.
+    pub fn is_empty(&self) -> bool {
+        self.head.is_none() && self.action.is_empty() && self.details.is_empty() && self.stat().is_none()
+    }
+
+    /// The lines added, `+18`, when there were.
+    pub fn plus(&self) -> Option<String> {
+        (self.added > 0).then(|| format!("+{}", self.added))
+    }
+
+    /// The lines taken away, `-3`, when there were.
+    pub fn minus(&self) -> Option<String> {
+        (self.removed > 0).then(|| format!("-{}", self.removed))
+    }
+
+    /// What the edits came to: `+18 -3`, `+68` or `-5`. None where nothing was told.
+    pub fn stat(&self) -> Option<String> {
+        match (self.plus(), self.minus()) {
+            (Some(plus), Some(minus)) => Some(format!("{plus} {minus}")),
+            (plus, minus) => plus.or(minus),
+        }
+    }
+
+    /// What was done, the verb and the details with no stat: after the head, in the words of a part of the line (`Worked for 45s · ran 4 commands`).
+    pub fn words(&self) -> String {
+        let done = match (self.action.is_empty(), self.details.is_empty()) {
+            (_, true) => self.action.clone(),
+            (true, false) => self.details.clone(),
+            (false, false) => format!("{} {}", self.action, self.details),
+        };
+        match &self.head {
+            Some(head) if done.is_empty() => head.clone(),
+            Some(head) => format!("{head} \u{b7} {}", lower(&done)),
+            None => done,
+        }
+    }
+
+    /// The whole line as one text: `Edited 4 files, ran 86 commands +68`.
+    pub fn plain(&self) -> String {
+        match (self.words(), self.stat()) {
+            (words, None) => words,
+            (words, Some(stat)) if words.is_empty() => stat,
+            (words, Some(stat)) => format!("{words} {stat}"),
+        }
     }
 }
 
@@ -621,24 +727,41 @@ pub fn fold_words(kinds: &[&str]) -> String {
 }
 
 /// What the line of a folded run of a chat says: how long the agent worked when that is told (`Worked for 45s`), joined with what
-/// its tools did (`Worked for 45s · ran 4 commands, read 2 files`) when the run had tools other than thinking, or what the tools
+/// its tools did (`Worked for 45s · ran 4 commands, explored 2 files`) when the run had tools other than thinking, or what the tools
 /// did alone when the turn had more than one run or is still going. `worked` is the words of the time.
 /// Calls that failed in the run are not told (Cursor's way, `fix7_thread_look`): the line of a run in which some did is the line of one
-/// in which none did (`Worked for 1s · explored 1 file, ran 4 commands · +1 -1 in 1 file`), and the number is in `Tally::failed`.
+/// in which none did (`Worked for 1s · explored 1 file, ran 4 commands +1 -1`), and the number is in `Tally::failed`.
+/// The text of `fold_phrase`, which is what the window draws; the tests read this.
+#[cfg(test)]
 pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
-    let summary = tally.words();
+    fold_phrase(worked, tally, false).plain()
+}
+
+/// `fold_line` in its parts, for the place that draws it (`Phrase`): `open` says that the batch is still open, and its verb is the present one then.
+pub fn fold_phrase(worked: Option<String>, tally: &Tally, open: bool) -> Phrase {
+    let phrase = tally.phrase(open);
     match worked {
-        Some(time) if !tally.only_thinking() && !summary.is_empty() => format!("{time} \u{b7} {}", lower(&summary)),
-        Some(time) => time,
-        None => summary,
+        Some(time) if !tally.only_thinking() && !phrase.is_empty() => Phrase { head: Some(time), ..phrase },
+        Some(time) => Phrase::said(time),
+        None => phrase,
     }
 }
 
 /// What the CLOSED line of a run says (b2039; Cursor's closed turn is its time and an arrow): the time when it is told (`Worked for 1s`), and what
 /// the tools did only where no time is told (a turn of several runs, a session told again), since a line has to say something. What was done and what it changed
-/// (`explored 1 file, ran 4 commands · +2 -1 in 1 file`) is the head of the OPENED run: `fold_line`.
+/// (`explored 1 file, ran 4 commands +2 -1`) is the head of the OPENED run: `fold_line`.
+/// The text of `closed_phrase`, which is what the window draws; the tests read this.
+#[cfg(test)]
 pub fn closed_line(worked: Option<String>, tally: &Tally) -> String {
     worked.unwrap_or_else(|| tally.words())
+}
+
+/// `closed_line` in its parts, for the place that draws it: `open` says that the batch is still open, and what is done is said in the present then.
+pub fn closed_phrase(worked: Option<String>, tally: &Tally, open: bool) -> Phrase {
+    match worked {
+        Some(time) => Phrase::said(time),
+        None => tally.phrase(open),
+    }
 }
 
 /// What the closed line of a run says besides its words when the LAST command of the turn did not go well and the turn is over (`fix186` t2, b768; the grill's
@@ -661,14 +784,6 @@ pub fn thought_fold_line(secs: Option<u64>, title: Option<&str>) -> String {
 
 fn plural(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
-}
-
-fn capital(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
 }
 
 fn lower(text: &str) -> String {
@@ -1310,8 +1425,8 @@ impl View<'_> {
     }
 
     /// For a place that has room for a sentence and not for two lines: what is going on or asked as `line` says it, but not cut to
-    /// a line: `Needs you: Which branch should the fix go on?`, `Reading src/parser/lexer.rs`, and after a turn `Done · explored 2
-    /// files, 1 search · +18 -3 in 2 files`.
+    /// a line: `Needs you: Which branch should the fix go on?`, `Reading src/parser/lexer.rs`, and after a turn `Done · edited 2
+    /// files, explored 2 files, 1 search +18 -3`.
     pub fn sentence(&self) -> String {
         let card = self.card();
         match (self.state, card.more) {
@@ -1338,7 +1453,7 @@ impl View<'_> {
     }
 
     /// What it does now and what its turn has done, apart from what it said: `Reading src/…/lexer.rs · Explored 2 files, 1 search`, and
-    /// after the turn, or when it stopped to ask, `Explored 2 files, 1 search, ran 1 command · +18 -3 in 2 files`. None when there is
+    /// after the turn, or when it stopped to ask, `Edited 2 files, explored 2 files, 1 search, ran 1 command +18 -3`. None when there is
     /// no more than how it stands.
     pub fn work(&self) -> Option<String> {
         let tally = self.doing.map(|doing| doing.tally.words()).filter(|words| !words.is_empty());
@@ -1414,6 +1529,7 @@ mod inspect_tests;
 mod count_looks_tests;
 #[cfg(test)]
 mod never_ran_tests;
+mod batch_words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1449,23 +1565,27 @@ mod tests {
         assert_eq!(fold_words(&["execute", "execute", "read", "execute", "read", "execute"]), "Explored 2 files, ran 4 commands");
         assert_eq!(fold_words(&["read", "read", "search", "search", "execute"]), "Explored 2 files, 2 searches, ran 1 command");
         assert_eq!(fold_words(&["edit", "move", "delete"]), "Edited 3 files");
-        assert_eq!(fold_words(&["search", "fetch", "think", "other", "mcp"]), "Explored 1 search, fetched 1 page, used 2 other tools");
+        // Mended to the new fact (b2488, Cursor's words): the fetches and the tools of no other kind are counted as `N fetches` and `N tools`.
+        assert_eq!(fold_words(&["search", "fetch", "think", "other", "mcp"]), "Explored 1 search, 1 fetch, 2 tools");
         assert_eq!(fold_words(&["think"]), "Thought");
         assert_eq!(fold_words(&["think", "think"]), "Thought 2 times", "thinking is said only when it is all that was done");
-        assert_eq!(fold_words(&["subagent", "subagent"]), "Started 2 subagents");
+        // Mended to the new fact (b2488): the helpers are `N agents`.
+        assert_eq!(fold_words(&["subagent", "subagent"]), "Started 2 agents");
         assert_eq!(fold_words(&[]), "");
     }
 
+    // Mended to the new fact (b2488, Cursor's way): the edit LEADS the line, the size of the changes is its stat at the end (`+18 -3`: a side that is nothing is left
+    // out, no dot before it and no `in 2 files`), and the files that were changed are the first part, `Edited 2 files`.
     #[test]
-    fn the_size_of_the_changes_is_said_after_the_rest_and_replaces_the_count_of_edits() {
+    fn the_edit_leads_the_line_and_the_size_of_the_changes_is_the_stat_at_its_end() {
         let mut tally = Tally::of_kinds(&["read", "read", "read", "read", "search", "search", "execute"]);
         tally.edit(&["src/a.rs"], Some((10, 2)));
         tally.edit(&["src/b.rs"], Some((8, 1)));
         tally.edit(&["src/a.rs"], None);
-        assert_eq!(tally.words(), "Explored 4 files, 2 searches, ran 1 command \u{b7} +18 -3 in 2 files");
+        assert_eq!(tally.words(), "Edited 2 files, explored 4 files, 2 searches, ran 1 command +18 -3");
         let mut only = Tally::default();
         only.edit(&["x"], Some((1, 0)));
-        assert_eq!(only.words(), "+1 -0 in 1 file");
+        assert_eq!(only.words(), "Edited 1 file +1");
         let mut unsized_edit = Tally::default();
         unsized_edit.edit(&["x"], None);
         unsized_edit.edit(&["y"], None);
@@ -1544,13 +1664,14 @@ mod tests {
         assert_eq!(said(&tracker, working(), None, 1).0, "Searching");
         assert_eq!(said(&tracker, working(), None, 1).1, "Searching for TODO");
         // The card says the turn so far under what is going on.
-        assert_eq!(said(&tracker, working(), None, 1).2, "Searching for TODO\nExplored 1 file \u{b7} +18 -3 in 1 file");
+        // Mended to the new fact (b2488): the edit leads the words of the turn, and its size is the stat at the end.
+        assert_eq!(said(&tracker, working(), None, 1).2, "Searching for TODO\nEdited 1 file, explored 1 file +18 -3");
         tracker.hear(Some(AgentState::Done), Some("Fixed the lexer."), false, None);
         let done = said(&tracker, Some(AgentState::Done), Some("Fixed the lexer."), 1);
         assert_eq!(done.0, "Done");
-        assert_eq!(done.1, "Done \u{b7} +18 -3 in 1 file");
+        assert_eq!(done.1, "Done \u{b7} edited 1 file +18 -3");
         // The head of a finished card is the words of the chat's fold line, and what the agent ended with is under it.
-        assert_eq!(done.2, "Done \u{b7} explored 1 file \u{b7} +18 -3 in 1 file\nFixed the lexer.");
+        assert_eq!(done.2, "Done \u{b7} edited 1 file, explored 1 file +18 -3\nFixed the lexer.");
     }
 
     #[test]
@@ -1758,12 +1879,13 @@ mod tests {
         assert_eq!(fold_words(&["read", "read"]), "Explored 2 files");
         assert_eq!(fold_words(&["search"]), "Explored 1 search");
         assert_eq!(fold_words(&["execute"]), "Ran 1 command");
-        assert_eq!(fold_words(&["fetch", "fetch"]), "Fetched 2 pages");
+        // Mended to the new fact (b2488): a fetch is one of the things that were looked at, `N fetches`.
+        assert_eq!(fold_words(&["fetch", "fetch"]), "Explored 2 fetches");
         let mut tally = Tally::default();
         tally.edit(&["a"], Some((1, 1)));
-        assert_eq!(tally.words(), "+1 -1 in 1 file");
+        assert_eq!(tally.words(), "Edited 1 file +1 -1");
         tally.edit(&["b"], Some((1, 1)));
-        assert_eq!(tally.words(), "+2 -2 in 2 files");
+        assert_eq!(tally.words(), "Edited 2 files +2 -2");
         for act in [Verb::Think, Verb::Read, Verb::Search, Verb::Fetch, Verb::Run, Verb::Edit, Verb::Agent, Verb::Other] {
             for what in ["", "src/lib.rs", "x y z"] {
                 let mut tracker = Tracker::default();
@@ -1892,16 +2014,17 @@ mod tests {
         tracker.hear(working(), None, false, end(Verb::Run, "cargo test"));
         let hooks = tracker.doing();
         assert_eq!(chat.tally, hooks.tally);
-        assert_eq!(chat.tally.words(), "Explored 2 files, 1 search, ran 1 command \u{b7} +2 -1 in 1 file");
+        // Mended to the new fact (b2488): the edit leads, and its size is the stat at the end of the words.
+        assert_eq!(chat.tally.words(), "Edited 1 file, explored 2 files, 1 search, ran 1 command +2 -1");
         // And a finished agent of either says them the same under the one word.
         for doing in [&chat, &hooks] {
             let view = View { state: Some(AgentState::Done), doing: Some(doing), message: None, quiet: Duration::ZERO };
-            assert_eq!(view.card().head, "Done \u{b7} explored 2 files, 1 search, ran 1 command \u{b7} +2 -1 in 1 file");
+            assert_eq!(view.card().head, "Done \u{b7} edited 1 file, explored 2 files, 1 search, ran 1 command +2 -1");
         }
         // The chat's own fold line has the words too.
         assert_eq!(
             fold_line(Some("Worked for 45s".into()), &chat.tally),
-            "Worked for 45s \u{b7} explored 2 files, 1 search, ran 1 command \u{b7} +2 -1 in 1 file"
+            "Worked for 45s \u{b7} edited 1 file, explored 2 files, 1 search, ran 1 command +2 -1"
         );
     }
 
@@ -1949,7 +2072,7 @@ mod tests {
         done.hear(Some(AgentState::Done), None, false, None);
         let json = serde_json::to_string(&done.doing()).unwrap();
         let back: Doing = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.tally.words(), "+4 -1 in 1 file", "the count of files crosses the wire, the list of them does not");
+        assert_eq!(back.tally.words(), "Edited 1 file +4 -1", "the count of files crosses the wire, the list of them does not");
         let note = Note::End { act: act(Verb::Run, "ls"), size: None };
         assert_eq!(serde_json::from_str::<Note>(&serde_json::to_string(&note).unwrap()).unwrap(), note);
         assert_eq!(serde_json::to_string(&Note::Asks("x?".into())).unwrap(), r#"{"asks":"x?"}"#);
@@ -1972,13 +2095,14 @@ mod tests {
         let done = |id: &str, title: &str| tool(id, "subagent", title, ToolState::Done);
         // One child: started, sent a word, finished. It was one subagent, and it is said once.
         let one = [user(), done("1", "Start subagent codex"), done("2", "Interact with subagent codex"), done("3", "Complete subagent codex")];
-        assert_eq!(of_items(&one, false).tally.words(), "Started 1 subagent");
+        // Mended to the new fact (b2488): the helpers are `N agents`.
+        assert_eq!(of_items(&one, false).tally.words(), "Started 1 agent");
         // Two children, and the end of the first.
         let two = [user(), done("1", "Start subagent a"), done("2", "Start subagent b"), done("3", "Interrupt subagent a"), done("4", "Complete subagent b")];
-        assert_eq!(of_items(&two, false).tally.words(), "Started 2 subagents");
+        assert_eq!(of_items(&two, false).tally.words(), "Started 2 agents");
         // How the others word a child is as it was: every call that starts one is counted.
         let others = [user(), done("1", "Task"), done("2", "Delegating audit")];
-        assert_eq!(of_items(&others, false).tally.words(), "Started 2 subagents");
+        assert_eq!(of_items(&others, false).tally.words(), "Started 2 agents");
     }
 }
 
@@ -2052,13 +2176,14 @@ mod fold_failures {
     #[test]
     fn the_fold_line_does_not_say_how_many_calls_failed_though_the_tally_counts_them() {
         let worked = || Some("Worked for 1s".to_string());
-        let line = "Worked for 1s \u{b7} explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file";
+        // Mended to the new fact (b2488): the edit leads the words, and its size is the stat at their end.
+        let line = "Worked for 1s \u{b7} edited 1 file, explored 1 file, ran 4 commands +1 -1";
         for failed in [0, 1, 3] {
             let turn = a_turn(failed);
             assert_eq!(fold_line(worked(), &turn), line, "{failed} failed: the same line as one in which none did");
             assert_eq!(turn.failed, failed, "and the number is kept");
         }
-        assert_eq!(fold_line(None, &a_turn(2)), "Explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file", "a line with no time says nothing of it either");
+        assert_eq!(fold_line(None, &a_turn(2)), "Edited 1 file, explored 1 file, ran 4 commands +1 -1", "a line with no time says nothing of it either");
         let mut one = Tally::of_kinds(&["execute"]);
         one.failed = 1;
         assert_eq!(fold_line(worked(), &one), "Worked for 1s \u{b7} ran 1 command");
@@ -2071,7 +2196,7 @@ mod fold_failures {
     #[test]
     fn a_turn_in_which_nothing_failed_has_the_line_it_always_had_to_the_letter() {
         let none = a_turn(0);
-        assert_eq!(fold_line(Some("Worked for 1s".into()), &none), "Worked for 1s \u{b7} explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file");
+        assert_eq!(fold_line(Some("Worked for 1s".into()), &none), "Worked for 1s \u{b7} edited 1 file, explored 1 file, ran 4 commands +1 -1");
         assert_eq!(fold_line(None, &none), none.words());
         let thoughts = Tally::of_kinds(&["think", "think"]);
         assert_eq!(fold_line(Some("Worked for 12s".into()), &thoughts), "Worked for 12s");
@@ -2082,11 +2207,11 @@ mod fold_failures {
     fn the_other_places_that_say_what_a_turn_did_keep_their_words_and_do_not_count_the_failures() {
         // The card of a finished agent (Sessions, the Board, a notification) is made of `words`, which is what the fold line was before.
         let tally = a_turn(2);
-        assert_eq!(tally.words(), "Explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file");
+        assert_eq!(tally.words(), "Edited 1 file, explored 1 file, ran 4 commands +1 -1");
         let doing = Doing { tally, ..Doing::default() };
         let view = View { state: Some(AgentState::Done), doing: Some(&doing), message: None, quiet: Duration::ZERO };
-        assert_eq!(view.card().head, "Done \u{b7} explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file");
-        assert_eq!(view.work().as_deref(), Some("Explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file"));
+        assert_eq!(view.card().head, "Done \u{b7} edited 1 file, explored 1 file, ran 4 commands +1 -1");
+        assert_eq!(view.work().as_deref(), Some("Edited 1 file, explored 1 file, ran 4 commands +1 -1"));
     }
 
     #[test]

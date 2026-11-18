@@ -325,29 +325,20 @@ use super::*;
         ];
         let tally = run_tally(&items[1..8], 1, |_| false);
         let fold = activity::fold_line(Some(worked_words(45)), &tally);
-        assert_eq!(fold, "Worked for 45s \u{b7} explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files");
+        // Mended to the new fact (b2488, Cursor's words): the edit leads and its size is the stat at the end, with no `in 2 files`.
+        assert_eq!(fold, "Worked for 45s \u{b7} edited 2 files, explored 2 files, 1 search, ran 1 command +18 -3");
         let doing = activity::of_items(&items, false);
         let done = activity::View { state: Some(crate::wire::AgentState::Done), doing: Some(&doing), message: Some("Fixed."), quiet: Duration::ZERO };
-        assert_eq!(done.card().head, "Done \u{b7} explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files");
-        assert_eq!(done.line(), "Done \u{b7} +18 -3 in 2 files");
+        assert_eq!(done.card().head, "Done \u{b7} edited 2 files, explored 2 files, 1 search, ran 1 command +18 -3");
+        assert_eq!(done.line(), "Done \u{b7} edited 2 files +18 -3");
         // Said without the time and the state they are the same sentence.
-        assert_eq!(activity::fold_line(None, &tally), "Explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files");
+        assert_eq!(activity::fold_line(None, &tally), "Edited 2 files, explored 2 files, 1 search, ran 1 command +18 -3");
         assert_eq!(doing.tally.words(), activity::fold_line(None, &tally));
         // What a child agent did is not counted in the run of its parent.
         let child = |at: usize| at == 2;
         assert_eq!(run_tally(&items[1..5], 1, child).words(), "Explored 1 file, 1 search");
         // A run that only thought says nothing but its time.
         assert_eq!(activity::fold_line(Some(worked_words(12)), &run_tally(&items[1..2], 1, |_| false)), "Worked for 12s");
-    }
-
-    #[test]
-    fn a_tool_has_the_picture_of_its_kind() {
-        for kind in ["execute", "read", "edit", "delete", "move", "search", "fetch", "think", "other", "", "anything else"] {
-            assert!(Assets.load(kind_icon(kind)).unwrap().is_some(), "{kind}");
-        }
-        assert_ne!(kind_icon("execute"), kind_icon("read"));
-        assert_eq!(kind_icon("edit"), kind_icon("delete"));
-        assert_eq!(kind_icon("other"), kind_icon("something new"));
     }
 
     #[test]

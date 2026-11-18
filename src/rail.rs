@@ -5260,10 +5260,11 @@ The folder is /tmp \u{b7} not a banner
         clear_slot_controls();
         let doing = crate::activity::of_items(&a_turn_of_work(), false);
         let done = Agent { message: Some("Fixed.".into()), ..agent(7, Look::Done) }.with_doing(doing, 0);
-        let words = "explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files";
+        // Mended to the new fact (b2488, Cursor's words): the edit leads and its size is the stat at the end, with no `in 2 files`.
+        let words = "edited 2 files, explored 2 files, 1 search, ran 1 command +18 -3";
         // The line of a list (the Sessions panel names its row so, the vertical tab says it under its title) and the chip of a header.
         let line = |agent: &Agent| agent.say(|view| view.line());
-        assert_eq!(line(&done), "Done \u{b7} +18 -3 in 2 files");
+        assert_eq!(line(&done), "Done \u{b7} edited 2 files +18 -3");
         assert_eq!(done.say(|view| view.chip()), "Done");
         assert_eq!(crate::sidebar::second_line(Look::Done, &line(&done), None), line(&done));
         // The sentence the tile of a tab and a notification say, and the card the rail opens.
@@ -5271,7 +5272,7 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(done.say(|view| view.card().text()), format!("Done \u{b7} {words}\nFixed."));
         let card = Card { agent: done.clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
         let activity: Vec<Block> = blocks_of(&card, false).into_iter().filter(|block| matches!(block, Block::Activity(_))).collect();
-        assert_eq!(activity, vec![Block::Activity("Explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files".into())]);
+        assert_eq!(activity, vec![Block::Activity("Edited 2 files, explored 2 files, 1 search, ran 1 command +18 -3".into())]);
 
         // The same agent at work says what it does, in all of them, and the rest of the turn in the card.
         let mut doing = crate::activity::of_items(&a_turn_of_work()[..6], true);
@@ -5287,7 +5288,7 @@ The folder is /tmp \u{b7} not a banner
             Block::Activity(text) => Some(text),
             _ => None,
         });
-        assert_eq!(activity.as_deref(), Some("Running cargo test \u{b7} Explored 2 files, 1 search \u{b7} +18 -3 in 2 files"));
+        assert_eq!(activity.as_deref(), Some("Running cargo test \u{b7} Edited 2 files, explored 2 files, 1 search +18 -3"));
         clear_slot_controls();
     }
 

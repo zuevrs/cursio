@@ -78,8 +78,10 @@ fn a_command_that_is_said_as_it_was_worded_has_nothing_to_keep() {
 fn only_a_command_is_read_as_one() {
     let mut tool = call("cat src/main.rs", ToolState::Done, Vec::new());
     tool.kind = "read".into();
-    assert_eq!(looks(&tool, ToolState::Done), None);
+    // Mended to the new fact: `chat_tools::looks`, which asked the kind first and the row after it, had one user, the picture of the row (`rich::mark`), and the pictures are
+    // gone with the rows' icon slot (b2486); the row says it, and the pin is what it always was.
+    assert_eq!(said(&tool, ToolState::Done).looks, None);
     assert_eq!(said(&tool, ToolState::Done).raw, None);
     tool.kind = "execute".into();
-    assert_eq!(looks(&tool, ToolState::Done), Some(Looks::Read));
+    assert_eq!(said(&tool, ToolState::Done).looks, Some(Looks::Read));
 }

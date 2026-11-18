@@ -112,7 +112,8 @@ fn an_edit_that_was_asked_about_and_allowed_ends_with_its_diff_on_the_row_of_the
     let mut tally = Tally::default();
     activity::count_tool(&mut tally, &tool);
     assert_eq!((tally.edited, tally.files, tally.added, tally.removed), (1, 1, 1, 1), "{tally:?}");
-    assert!(tally.words().contains("+1 -1 in 1 file"), "{}", tally.words());
+    // Mended to the new fact (b2488): the words of the turn are `Edited 1 file +1 -1`, the edit first and the size its stat, with no `in 1 file`.
+    assert_eq!(tally.words(), "Edited 1 file +1 -1");
 }
 
 #[test]
@@ -192,7 +193,8 @@ fn a_run_of_allowed_edits_has_the_sum_of_their_changes_in_its_fold_line() {
         activity::count_tool(&mut tally, &row(&log, id));
     }
     assert_eq!((tally.edited, tally.files, tally.added, tally.removed), (2, 2, 3, 2), "{tally:?}");
-    assert!(tally.words().contains("+3 -2 in 2 files"), "{}", tally.words());
+    // Mended to the new fact (b2488): `Edited 2 files +3 -2`, the edit first and the size its stat.
+    assert_eq!(tally.words(), "Edited 2 files +3 -2");
 }
 
 #[test]

@@ -92,8 +92,8 @@ pub const MORE: &str = "cursio/more.svg";
 /// A dash: what takes one off.
 pub const MINUS: &str = "cursio/minus.svg";
 
-/// What a tool call is, by its kind in the conversation (see `chat_ui::kind_icon`): the page of a fetch, a thought, any other
-/// tool.
+/// The page of a fetch, a thought and any other tool: what a call is by its kind in the lists of the plugins and of a TSP session (the rows of a Thread have no picture of
+/// their kind since b2486).
 pub const GLOBE: &str = "cursio/globe.svg";
 pub const THINK: &str = "cursio/think.svg";
 pub const WRENCH: &str = "cursio/wrench.svg";

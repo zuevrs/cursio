@@ -93,13 +93,18 @@ fn every_piece_of_the_line_of_a_row_has_the_top_and_the_height_of_its_verb_so_th
             let mut read = 0;
             for (id, drawn, _) in ROWS {
                 let ix = place_of(&terminal, cx, id);
-                let verb = exact(&format!("chat-verb-{ix}")).unwrap_or_else(|| panic!("the row of {id} is drawn at {width} wide: {:?}", names_with(&boxes_drawn(), "chat-")));
+                // MENDED to the new fact (b2486): a row whose words have no verb (`Waiting for the helper`) draws no box for one, since an empty box would set its object in by the gap that
+                // follows it, and the object is the first piece of its line: the others are read against it.
+                let (verb, first) = match exact(&format!("chat-verb-{ix}")) {
+                    Some(verb) => (verb, false),
+                    None => (exact(&piece_name("object", ix)).unwrap_or_else(|| panic!("the row of {id} is drawn at {width} wide: {:?}", names_with(&boxes_drawn(), "chat-"))), true),
+                };
                 for piece in *drawn {
                     let name = piece_name(piece, ix);
                     let at = exact(&name).unwrap_or_else(|| panic!("{name} ({piece} of {id}) is drawn at {width} wide: {:?}", names_with(&boxes_drawn(), "chat-line-")));
                     assert!((at.1 - verb.1).abs() < 0.05, "{name} is at y {} and the verb of {id} at y {}, at {width} wide: two baselines", at.1, verb.1);
                     assert!((at.3 - verb.3).abs() < 0.05, "{name} is {} high and the verb of {id} {} high, at {width} wide: two sizes", at.3, verb.3);
-                    assert!(at.0 >= verb.0 + verb.2 - 0.05, "{name} follows the verb of {id} along its line, at {width} wide");
+                    assert!(first && *piece == "object" || at.0 >= verb.0 + verb.2 - 0.05, "{name} follows the verb of {id} along its line, at {width} wide");
                     read += 1;
                 }
             }

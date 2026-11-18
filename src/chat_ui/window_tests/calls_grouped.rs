@@ -152,12 +152,17 @@ fn the_end_of_the_turn_folds_nothing_and_the_line_stands_in_every_frame_of_it(cx
             vec![Event::Said { text: "Read forty files.".into(), fresh: true }],
             vec![Event::Done { how: How::Fine, words: "done".into(), secs: 9 }],
         ];
+        // MENDED to the new fact (b2489): the verb of the line turns from `Exploring` to `Explored` in place when the agent says what it found (the batch is over), so the line is
+        // a letter narrower from then on. Where it is and how high it is stand in every frame, and its width is that of the past verb in every frame after the verb turned.
+        let mut settled_width = None;
         for (step, events) in steps.into_iter().enumerate() {
             tell(window, cx, &terminal, &view, events);
             let mut frames = vec![boxes_drawn()];
             frames.extend((0..30).map(|_| after(window, cx, 25)));
             for (frame, boxes) in frames.iter().enumerate() {
-                assert_eq!(boxes.get("chat-fold-1").copied(), Some(line), "step {step}, frame {frame}: the line did not move or change its height");
+                let now = boxes.get("chat-fold-1").copied().expect("the line is drawn");
+                assert_eq!((now.0, now.1, now.3), (line.0, line.1, line.3), "step {step}, frame {frame}: the line did not move or change its height");
+                assert_eq!(now.2, *settled_width.get_or_insert(now.2), "step {step}, frame {frame}: the line has the width of the past verb in every frame from the first");
                 assert!(named(boxes, "chat-tool-").is_empty(), "step {step}, frame {frame}: no row comes out of the line");
             }
         }

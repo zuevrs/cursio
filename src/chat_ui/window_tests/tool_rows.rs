@@ -48,7 +48,11 @@ fn an_allowed_permission_with_a_changed_end_title_gives_one_fold_and_leaves_no_w
         });
         let open = drawn_again(window, cx);
         assert_eq!(names_with(&open, "chat-fold-"), vec!["chat-fold-1"]);
-        assert_eq!(names_with(&open, "chat-tool-"), vec!["chat-tool-1", "chat-tool-3", "chat-tool-4"]);
+        // MENDED to the new fact (b2486): in the frame in which the run opens the first row stands a step under the line, in the room that opens with it, so the order from the top is
+        // not the order of the rows until the opening has gone by; which rows are drawn is what is pinned.
+        let mut rows = names_with(&open, "chat-tool-");
+        rows.sort();
+        assert_eq!(rows, vec!["chat-tool-1", "chat-tool-3", "chat-tool-4"]);
         assert!(!open.contains_key("chat-answered-1"));
 
         // Cursor's way (fix7_thread_look): a call that was allowed says nothing of it. Opening the first tool and the third shows the same
