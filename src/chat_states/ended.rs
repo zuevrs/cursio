@@ -296,6 +296,9 @@ pub enum DeadEndButton {
     OpenInTerminal,
     ContinueInCopy,
     InstallInTerminal,
+    /// A new Thread of the same agent in this pane: the way on where the session that was asked for is not there any more, which `Try again` would ask for
+    /// again (b2231).
+    NewThread,
 }
 
 /// Which buttons a dead-end state offers: the one place that decides for a Thread that did not open, one whose program stopped,
@@ -344,6 +347,20 @@ pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_mis
         }
     }
     out
+}
+
+/// What the card of a start that went wrong offers: the buttons of `state_buttons_of`, and the one that the cause adds, right after the one that asks again
+/// (`words` is what the agent said of it). A session that the agent no longer has is asked for again by `Try again`, so a new Thread is offered besides (b2231; not for one that
+/// another program holds, which `Continue in a copy` is for).
+pub fn start_buttons(kind: DeadEnd, who: &str, words: &str, has_install: bool, program_missing: bool, held: bool, local: bool) -> Vec<DeadEndButton> {
+    let mut buttons = state_buttons_of(kind, who, has_install, program_missing, held, local);
+    let added = match kind {
+        DeadEnd::DidNotOpen if !held && super::says_session_gone(words) => Some(DeadEndButton::NewThread),
+        _ => None,
+    };
+    let after = buttons.iter().position(|button| matches!(button, DeadEndButton::TryAgain | DeadEndButton::ResumeThread)).map_or(buttons.len(), |at| at + 1);
+    buttons.splice(after..after, added);
+    buttons
 }
 
 /// What the line of a failed turn offers as its one thing to do: what its error calls for, but for signing in, which is done in the
@@ -454,7 +471,7 @@ impl States {
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
                 }
-                DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::ContinueInCopy | DeadEndButton::InstallInTerminal => {}
+                DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::ContinueInCopy | DeadEndButton::InstallInTerminal | DeadEndButton::NewThread => {}
             }
         }
         let toggle = (!details.is_empty()).then(|| {

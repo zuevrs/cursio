@@ -30,11 +30,11 @@ use gpui_kit::{
 mod ended;
 pub use ended::{
     DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_reason, end_thread, install_line_of, install_probe_of, install_words_of,
-    is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, state_buttons_of, who_of_command,
+    is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, start_buttons, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
 #[cfg(test)]
-pub use ended::ended_details_in;
+pub use ended::{ended_details_in, state_buttons_of};
 mod errors_form;
 pub use errors_form::request_id_of as extract_request_id;
 pub mod continue_with;
@@ -652,6 +652,8 @@ pub enum Way {
     Carry(String),
     /// The first install line of the agent's card is wanted in a new terminal tab, typed and not run (`Install in a terminal`).
     TypeInstall(String),
+    /// A new Thread of the same agent is wanted in this pane, in the place of the one that could not go back to its session (b2231).
+    NewThread,
 }
 
 impl EventEmitter<Way> for States {}
@@ -1312,7 +1314,7 @@ impl States {
             div().min_w_0().child(SharedString::from(reason)).into_any_element()
         };
         let mut buttons: Vec<AnyElement> = Vec::new();
-        for button in state_buttons_of(kind, who, install.is_some() || look_at.is_some(), missing, held, self.local) {
+        for button in start_buttons(kind, who, words, install.is_some() || look_at.is_some(), missing, held, self.local) {
             match button {
                 DeadEndButton::TryAgain => {
                     buttons.push(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session.clone()), cx));
@@ -1339,6 +1341,9 @@ impl States {
                 }
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
+                }
+                DeadEndButton::NewThread => {
+                    buttons.push(self.button("chat-state-new-thread", tr!(errors_form::say::NEW_THREAD), Way::NewThread, cx));
                 }
                 DeadEndButton::InstallInTerminal => {
                     // The first line of the agent's card is typed into a new tab of the window and not run (`Way::TypeInstall`); words that say where to look are not typed.
@@ -1635,6 +1640,12 @@ fn cut_at_word(text: &str, most: usize) -> String {
 /// Whether another program has the session: the agent refuses a session that one other is working in.
 fn is_in_use(lower: &str) -> bool {
     crate::held_session_phrases!().iter().any(|phrase| lower.contains(phrase))
+}
+
+/// Whether what a start says is that the agent no longer has the session that was asked for: the cause that the card says in the words `SESSION_GONE`, whichever way the
+/// agent put it (`reason_line` reads the same).
+pub(crate) fn says_session_gone(words: &str) -> bool {
+    plain_error(words).line == words::SESSION_GONE
 }
 
 /// Whether the agent no longer has the session that was asked for, or could not read it.
