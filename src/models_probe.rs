@@ -303,15 +303,51 @@ pub(crate) fn run_command(program: &Path, argv: &[&str], cwd: &Path, within: Dur
     Ok(String::from_utf8_lossy(&printed).into_owned())
 }
 
-/// Reads the models by `plan`, where the programs are looked for in `dirs`: a command is run, a one-shot connection is made. The models, or why there are none. The folder
-/// that is run in is made for this and taken away after it.
-pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf]) -> Result<Vec<(String, String)>, String> {
+/// The shell and the words that run `program` with `args` through the person's login shell, where that shell finds the program and the places that programs are looked for do
+/// not: a version manager puts `node` and what `npm` installed on the PATH of a terminal and of nothing else, in a profile script, and a window that was opened from the Dock
+/// has none of it (a Thread starts in a terminal and has it). It is the way that the handshake of Settings runs an agent that it found like this (`catalogue::launch_of`).
+/// None where the places have the program (the read goes as it always did), where it is a path, where no shell is given or it is not of the POSIX words (`exec "$0" "$@"` is
+/// theirs), and where the shell has none of it.
+fn by_login_shell(program: &str, args: &[String], dirs: &[PathBuf], shell: Option<&Path>) -> Option<(PathBuf, Vec<String>)> {
+    let shell = shell?;
+    if !shell.file_name().and_then(|name| name.to_str()).is_some_and(|name| matches!(name, "zsh" | "bash" | "sh" | "ksh" | "dash")) {
+        return None;
+    }
+    if program.contains('/') || crate::agents::find(program, dirs).is_some() {
+        return None;
+    }
+    if !crate::agents::ask_shell(shell, &[program.to_string()]).contains(program) {
+        return None;
+    }
+    Some((shell.to_path_buf(), crate::os_shell::command_line(shell, program, args)))
+}
+
+/// The login shell that a read may ask for a program that the places do not have: the person's own. A scripted run says that only its own PATH counts (`CURSIO_PATH_ONLY`), so that
+/// it finds the stand-ins that it made and never an agent that the Mac under it has; a unit test never asks the shell of whoever runs it (it gives `read_in` a stand-in of its own).
+fn login_shell() -> Option<PathBuf> {
+    if cfg!(test) || std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+    crate::os_paths::login_shell_path()
+}
+
+/// Reads the models by `plan`, where the programs are looked for in `dirs` and, for one that is not in them, in the PATH of `shell` (the person's login shell, `by_login_shell`): a command
+/// is run, a one-shot connection is made. The models, or why there are none. The folder that is run in is made for this and taken away after it.
+pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf], shell: Option<&Path>) -> Result<Vec<(String, String)>, String> {
     let rows = match plan {
         Plan::Nothing { why } => return Err((*why).to_string()),
         Plan::Command { program, argv, parse: kind, within } => {
-            let Some(path) = crate::agents::find(program, dirs) else { return Err(format!("{program} was not found where programs are looked for")) };
+            let args: Vec<String> = argv.iter().map(|word| (*word).to_string()).collect();
+            let (path, args) = match by_login_shell(program, &args, dirs, shell) {
+                Some(way) => way,
+                None => match crate::agents::find(program, dirs) {
+                    Some(path) => (path, args),
+                    None => return Err(format!("{program} was not found where programs are looked for")),
+                },
+            };
+            let words: Vec<&str> = args.iter().map(String::as_str).collect();
             let folder = Folder::new()?;
-            let said = run_command(&path, argv, &folder.0, *within)?;
+            let said = run_command(&path, &words, &folder.0, *within)?;
             parse(*kind, &said)
         }
         Plan::OneShot { command, within } => {
@@ -321,7 +357,11 @@ pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf]) -> Result<Vec<(S
                 return Err(format!("{who} is not on this computer yet: its first Thread puts it there"));
             }
             let folder = Folder::new()?;
-            crate::acp::read_models_within(command, &folder.0, who, *within)?
+            let command = match command.split_first().and_then(|(first, rest)| by_login_shell(first, rest, dirs, shell)) {
+                Some((program, args)) => std::iter::once(program.to_string_lossy().into_owned()).chain(args).collect(),
+                None => command.clone(),
+            };
+            crate::acp::read_models_within(&command, &folder.0, who, *within)?
         }
     };
     if rows.is_empty() { Err("it listed no model that could be read".to_string()) } else { Ok(rows) }
@@ -458,7 +498,7 @@ impl Job {
             }
         }
         let mut settle = Settle(self.key, None);
-        match read_in(&self.plan, &self.who, &self.dirs) {
+        match read_in(&self.plan, &self.who, &self.dirs, login_shell().as_deref()) {
             Ok(models) => {
                 crate::small_jobs::read(self.key, models);
                 settle.1 = Some(Read::Done);
