@@ -547,8 +547,11 @@ impl Workspace {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let says = format!("Move to: {}", tabs.iter().map(MenuLine::said).collect::<Vec<_>>().join(", "));
         let rows = tabs;
+        // As tall as the window lets it be and no more, as the menu of the pane is (`open_menu_lines`): the tabs are as many as the window has, and a list that is taller than the window
+        // would be cut at its foot, where the tabs that are the last ones to reach are. Its lines scroll in its own box.
+        let most = (f32::from(crate::scale::viewport(window).height) - 2.0 * (crate::controls::SM + 1.0)).max(160.0);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(268.0));
+            menu = menu.min_w(px(268.0)).max_h(px(most)).scrollable(true);
             // The caption is a quiet label and not a row: its words are small and faint, start where the words of the lines under it start
             // (the menu pads every line already) and stand on the bottom of their box, next to the lines they name. The library never makes
             // an element lower than 26 points, which is as low as the caption gets (a row is 30 and the pitch 32).
