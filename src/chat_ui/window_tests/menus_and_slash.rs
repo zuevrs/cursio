@@ -1401,8 +1401,9 @@ fn a_bare_slash_lists_three_parts_with_a_quiet_head_over_each_and_the_rows_keep_
     cx.update_window(handle, |_, window, cx| {
         let rows = view.read(cx).offers().unwrap().0;
         // Mended by build11_agent_settings_sheet: `/settings` is a row of the window for Claude Code now (its sheet), after the window's own.
-        // Mended by b2398: `/copy` is the window's own too, and stands after them and before the agent's (it was a screen of the terminal, listed once typed).
-        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/settings", "/copy", "/review"]);
+        // Mended by b2398: `/copy` is the window's own too, and stands after them and before the agent's (it was a screen of the terminal, listed once typed). Mended by b2400:
+        // `/skills` stands beside it, for the same reason.
+        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/settings", "/copy", "/skills", "/review"]);
         let mut drawn = false;
         for _ in 0..4 {
             window.render_frame(cx);

@@ -1,6 +1,7 @@
-//! The commands that an agent's own screen has and that a Thread answers by what the window already holds, never by words for the model (b2398): `/copy` puts the last answer on the clipboard, as
-//! the button under it does. The commands of the window's own that ask the agent for something are `chat_offer::Builtin`'s; these do nothing of the kind, so the agent need not be up for them, and
-//! the `/` menu lists them with the window's own (`woven`). A command or a skill that the agent advertises under the same name is the agent's: no row and no word of ours takes its place.
+//! The commands that an agent's own screen has and that a Thread answers by what the window already holds, never by words for the model (b2398, b2400): `/copy` puts the last answer on the clipboard,
+//! as the button under it does, and `/skills` opens the sheet of Customize that the link at the foot of the `/` menu opens. The commands of the window's own that ask the agent for something are
+//! `chat_offer::Builtin`'s; these do nothing of the kind, so the agent need not be up for them, and the `/` menu lists them with the window's own (`woven`). A command or a skill that the agent
+//! advertises under the same name is the agent's: no row and no word of ours takes its place.
 
 use crate::chat::Command;
 use crate::chat_offer::{Offer, Section, Skill, Talk};
@@ -10,16 +11,19 @@ use crate::chat_offer::{Offer, Section, Skill, Talk};
 pub(super) enum Door {
     /// The last answer goes to the clipboard, as the button under it puts it there.
     Copy,
+    /// The sheet of Customize on its Skills pill, narrowed to the agent of the Thread, where the link `Manage skills...` at the foot of the `/` menu takes the person.
+    Skills,
 }
 
 impl Door {
     /// Every door, in the order the `/` menu lists them.
-    pub(super) const ALL: [Door; 1] = [Door::Copy];
+    pub(super) const ALL: [Door; 2] = [Door::Copy, Door::Skills];
 
     /// The name after the slash.
     pub(super) fn name(self) -> &'static str {
         match self {
             Door::Copy => "copy",
+            Door::Skills => "skills",
         }
     }
 
@@ -27,6 +31,7 @@ impl Door {
     pub(super) fn about(self) -> &'static str {
         match self {
             Door::Copy => tr!("Copy the last answer"),
+            Door::Skills => tr!("Open the skills of this agent"),
         }
     }
 

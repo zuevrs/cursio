@@ -660,7 +660,6 @@ impl ChatView {
         // The `/` menu names what the agent can be told by name; where those skills are seen, and handed from one agent to another, is the
         // sheet of Customize, a line away at the foot of the menu (`build172`, C6). The Thread's agent narrows it when it is one the card knows.
         let manage = (offering.word.kind == chat_offer::Kind::Command).then(|| {
-            let agent = self.terminal.read(cx).chat().and_then(|chat| crate::vendors::by_name(&chat.who));
             named(
                 div()
                     .id("chat-offers-manage")
@@ -674,11 +673,8 @@ impl ChatView {
                         window.prevent_default();
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                     })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.offering = None;
-                        cx.emit(ChatEvent::Customize(Some(crate::vendors::customize::Kind::Skills), agent));
-                        cx.notify();
-                    }))
+                    // The same sheet that `/skills` opens (`open_skills`).
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_skills(cx)))
                     .child("Manage skills\u{2026}"),
                 || "chat-offers-manage".to_string(),
             )

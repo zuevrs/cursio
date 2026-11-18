@@ -178,7 +178,16 @@ impl ChatView {
     fn run_door(&mut self, door: Door, cx: &mut Context<Self>) {
         match door {
             Door::Copy => self.copy_last_answer(cx),
+            Door::Skills => self.open_skills(cx),
         }
+    }
+
+    /// The sheet of Customize on its Skills pill, narrowed to the agent of the Thread where the cards know it: what `Manage skills...` at the foot of the `/` menu opens, and `/skills` too (b2400).
+    pub(super) fn open_skills(&mut self, cx: &mut Context<Self>) {
+        let agent = self.terminal.read(cx).chat().and_then(|chat| crate::vendors::by_name(&chat.who));
+        self.offering = None;
+        cx.emit(ChatEvent::Customize(Some(crate::vendors::customize::Kind::Skills), agent));
+        cx.notify();
     }
 
     /// `/copy`: the last answer goes to the clipboard as the button under it puts it there (the words it shows, as far as they have come into view), and a quiet line says so, since that button
