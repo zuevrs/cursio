@@ -1,6 +1,7 @@
 //! The verbs of the control family against a server that Windows runs, one family to a test (`ps`, `spawn`, `send` and `keys`, `answer`, `wait`, `name`, `close`,
-//! `restart`, `notify`, `tab`, and `run`, `read`, `whoami` and `schedule`): the server is the child of the test, in a home of its own, whose panes start `cmd`, and the program in a pane is a command
-//! file of the test's own that says `READY`, and `GOT [LINE]` for every line it is given, and ends at `quit`. The verbs are run by the command line of
+//! `restart`, `notify`, `tab`, `run`, `read`, `whoami`, `schedule`, and `agent start`, `prompt`, `explain` and `stop` for a command that is no agent of the cards):
+//! the server is the child of the test, in a home of its own, whose panes start `cmd`, and the program in a pane is a command file of the test's own that says
+//! `READY`, and `GOT [LINE]` for every line it is given, and ends at `quit`. The verbs are run by the command line of
 //! `verbs_tests` (the function `main` calls for each, in a program of its own, with its words, output and exit read back).
 //!
 //! What no server alone can show is not made to look as if it were shown. `answer` has nothing to answer where no agent asks, and its answer to a
@@ -585,4 +586,52 @@ fn schedule_lists_runs_one_now_keeps_the_history_and_switches_one_off_in_a_file_
     assert_eq!((said.code, said.out.as_str()), (1, ""), "{said:?}");
     assert!(said.err.contains("no [[schedule]] in the config is called nobody"), "{said:?}");
     assert_eq!(std::fs::read(&file).unwrap(), on);
+}
+
+#[test]
+fn agent_start_runs_a_command_in_a_pane_of_its_own_prompt_types_into_it_and_explain_and_stop_tell_what_a_pane_with_no_agent_has() {
+    let fixture = Fixture::new("family-agent");
+    let program = fixture.program();
+    let home = fixture.home().to_string_lossy().into_owned();
+
+    // A command that is no agent of the cards runs in a pane of its own, and the number of the pane is what is said.
+    let said = fixture.cursio(&["agent", "start", "--name", "worker", "--cwd", &home, "--", &program]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let pane: u32 = said.out.trim().parse().unwrap_or_else(|_| panic!("the number of the pane: {said:?}"));
+    fixture.shows(pane, "READY");
+
+    // The prompt is typed into the pane, with its Return, by the name of the pane as well as by its number.
+    let said = fixture.cursio(&["agent", "prompt", "worker", "hello", "there"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
+    fixture.shows(pane, "GOT [hello there]");
+
+    // What is known of a pane in which no agent has said anything: no state, no hook, nothing asked.
+    let said = fixture.cursio(&["agent", "explain", "worker"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let lines: Vec<&str> = said.out.lines().collect();
+    assert_eq!((lines[0], lines[1]), (format!("pane: {pane}").as_str(), "name: worker"), "{said:?}");
+    assert!(said.out.contains("\nstate: - (wait_state: none)\n") && said.out.contains("\nprocess: cmd (pid "), "{said:?}");
+    assert!(said.out.contains("\nlast_hook_event: none\n") && said.out.contains("\nactive_turn: none\n") && said.out.contains("\nactive_ask: none\n"), "{said:?}");
+    let said = fixture.cursio(&["agent", "explain", "--json", "worker"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let explained: serde_json::Value = serde_json::from_str(&said.out).expect("JSON");
+    assert_eq!((explained["pane"].as_u64(), explained["name"].as_str(), explained["process"].as_str()), (Some(u64::from(pane)), Some("worker"), Some("cmd")), "{said:?}");
+    assert!(explained["state"].is_null() && explained["last_hook_event"].is_null() && explained["exited"].is_null(), "{said:?}");
+
+    // There is no turn to stop, which is said as stopped, and the pane is where it was.
+    let said = fixture.cursio(&["agent", "stop", "worker"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "stopped\n", ""), "{said:?}");
+    assert_eq!(fixture.cursio(&["ps", "--json"]).out.matches("\"pane\"").count(), 1);
+
+    // A pane that is not there is said, in the words of the other verbs.
+    let said = fixture.cursio(&["agent", "prompt", "999", "nobody"]);
+    assert_eq!((said.code, said.out.as_str()), (2, ""), "{said:?}");
+    assert_eq!(said.err, "cursio: there is no pane 999 (`cursio ps` lists them)\n", "{said:?}");
+
+    // `--json` says the pane and where it is, and that it shares the folder, since no Worktree was wanted for it.
+    let said = fixture.cursio(&["agent", "start", "--json", "--name", "other", "--cwd", &home, "--", &program]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let started: serde_json::Value = serde_json::from_str(&said.out).expect("JSON");
+    assert!(started["pane"].as_u64().is_some_and(|number| number > u64::from(pane)), "{said:?}");
+    assert_eq!((started["folder"].as_str(), started["shares_folder"].as_bool(), started["worktree"].is_null()), (Some(home.as_str()), Some(true), true), "{said:?}");
 }
