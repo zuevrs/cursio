@@ -148,6 +148,12 @@ fn a_program_that_is_started_with_a_reduced_token_has_that_token_and_the_folder_
         assert!(Instant::now() < until, "waited for the program to end");
         std::thread::sleep(Duration::from_millis(25));
     }
+    // The program says that it has ended a moment before the system lets go of the folder that it ran in, and a folder that a program is in cannot be removed: the test waits for it to
+    // be free (the last thing that it needs the folder for), so that the folder of the test is taken away with the test and not left in the temporary folder.
+    let free = Instant::now() + Duration::from_secs(5);
+    while std::fs::remove_dir(&folder).is_err() && Instant::now() < free {
+        std::thread::sleep(Duration::from_millis(25));
+    }
 
     let said = std::fs::read_to_string(&log_path).unwrap();
     let line = said.lines().find(|line| line.starts_with("TOKEN ")).unwrap_or_else(|| panic!("the program said what its token is, on the log that it was given: {said}"));
