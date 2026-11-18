@@ -87,6 +87,9 @@ impl ChatView {
                     }
                 }
             }
+        } else if self.resumes_on_message(cx) {
+            // The band above says how it ended, and the field under it is the way back: a message resumes the Thread (`resume_by_message`, b2415).
+            self.resume_field_words(cx).to_string()
         } else if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.over && !log.login) {
             // A Thread with no agent has no start to wait for: its field is shut, and said it connects to nothing before, so it still does.
             connecting_words(&log.who, self.terminal.read(cx).chat_command())
@@ -1049,6 +1052,11 @@ impl ChatView {
             return;
         }
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
+        // A message typed in a Thread whose agent ended is the way back (b2415): the Thread begins again in this place, going back to its session, and the words go the moment
+        // the agent is ready. With nothing typed the press is the band's button.
+        if over && self.resumes_on_message(cx) {
+            return self.resume_with_message(window, cx);
+        }
         // The options that the person picked are still to be asked of an agent that is up: what is said waits for them as it waits for an agent that is not up (`Terminal::picks_wait`).
         let ready = ready && !self.terminal.read(cx).picks_wait;
         // The agent is on its way: what is said waits for it in the window and goes when it is up (`held`). A person is never refused for the
