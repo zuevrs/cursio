@@ -40,9 +40,11 @@ fn a_command_of_the_screen_says_what_to_type_and_which_row_to_pick_and_names_the
         "/review is a screen of Codex's terminal: type /review and pick Open in Terminal, or use Switch Codex to Terminal, in the palette."
     );
     // omp's row is called what it opens (b298), and the sentence calls the row so.
+    // Mended to the new fact (b2425): the sample was `/btw`, a word of the side card now, which has one line for every agent and names no way (`side_words_tests`); `/queue` is another
+    // name of omp's screen.
     assert_eq!(
-        away_words_by("omp", "btw", true, ScreenWay::Button),
-        "/btw is a screen of omp's terminal: type /btw and pick Open omp's Terminal, or use Show Terminal."
+        away_words_by("omp", "queue", true, ScreenWay::Button),
+        "/queue is a screen of omp's terminal: type /queue and pick Open omp's Terminal, or use Show Terminal."
     );
     // The way is the one that the Plan sentence of the same agent names, in each of the three.
     for (way, named) in [
@@ -51,7 +53,7 @@ fn a_command_of_the_screen_says_what_to_type_and_which_row_to_pick_and_names_the
         (ScreenWay::Palette, "Switch omp to Terminal, in the palette"),
     ] {
         assert!(away_words_by("omp", "plan", true, way).contains(named), "the Plan sentence names {named}");
-        assert!(away_words_by("omp", "btw", true, way).ends_with(&format!(", or use {named}.")), "so does the sentence of a command: {named}");
+        assert!(away_words_by("omp", "queue", true, way).ends_with(&format!(", or use {named}.")), "so does the sentence of a command: {named}");
     }
 }
 
@@ -68,7 +70,10 @@ fn a_command_with_no_screen_to_go_to_says_so_whatever_the_way() {
 #[test]
 fn no_sentence_names_the_button_where_it_is_not_there() {
     for way in [ScreenWay::Key("\u{2303}\u{2318}T"), ScreenWay::Palette] {
-        for (who, name, terminal) in [("omp", "plan", true), ("omp", "btw", true), ("Codex", "review", true), ("Codex", "review", false), ("", "review", false)] {
+        // `btw` is the line of the side card (b2425), which names no way at all, and `queue` is a command of omp's screen that names the way that there is.
+        for (who, name, terminal) in
+            [("omp", "plan", true), ("omp", "queue", true), ("omp", "btw", true), ("Codex", "review", true), ("Codex", "review", false), ("", "review", false)]
+        {
             let words = away_words_by(who, name, terminal, way);
             assert!(!words.contains("Show Terminal") && !words.contains("Show Thread"), "{words}");
         }

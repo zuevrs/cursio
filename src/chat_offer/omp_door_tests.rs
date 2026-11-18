@@ -61,12 +61,14 @@ fn the_quiet_note_and_the_row_point_to_the_same_place() {
             assert!(words.contains(&format!(": type /{} and pick {}, or use ", away.name, away.door)), "{who}: {words}");
         }
     }
+    // Mended to the new fact (b2425): the pair for omp was read from `/btw`, whose typed word says where the door of the side is now (`side_words_tests`); `/queue` is another name of
+    // omp's screen, and its note and its row still point to the same place.
     let talk = thread_of("omp", true);
     assert_eq!(
-        away_words(&talk.who, "btw", talk.screen),
-        "/btw is a screen of omp's terminal: type /btw and pick Open omp's Terminal, or use Show Terminal."
+        away_words(&talk.who, "queue", talk.screen),
+        "/queue is a screen of omp's terminal: type /queue and pick Open omp's Terminal, or use Show Terminal."
     );
-    let rows = offers(&talk, &[], "btw", 40);
+    let rows = offers(&talk, &[], "queue", 40);
     assert_eq!(rows.iter().map(|row| row.badge()).collect::<Vec<_>>(), [Some("Open omp's Terminal")]);
     // The two words of the label are the name that the card gives the agent and what the pane goes to.
     assert!(OPEN_OMP_TERMINAL.contains(Product::Omp.spec().display_name) && OPEN_OMP_TERMINAL.ends_with("Terminal"));
