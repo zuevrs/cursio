@@ -585,6 +585,8 @@ impl Workspace {
         if let Some(line) = self.describe_whats_new(cx) {
             out.push_str(&line);
         }
+        // And the lines of what changed that it lists (b1584).
+        out.push_str(&self.describe_whats_new_notes());
         // What the panels beside the panes are on, and what is wrong when they cannot be.
         if self.card_shown() {
             match &self.files.tree {

@@ -6,7 +6,9 @@
 //! start ever, the same version again, an older version after a downgrade and a field that is no version show no card, and the file is told
 //! which version runs. The card comes once for a version: the file is told when the card is first drawn, so a restart does not bring it back,
 //! and it waits, as the update card does, while a sheet of the shell is open (`set_update_covered`), over the overview and while a pane asks
-//! the person something. The page is a link and nothing is fetched: no release body is read or shown in the window.
+//! the person something. The page is a link and nothing is fetched: no release body is read or shown in the window. What the card lists of its own (b1584) is a few lines
+//! of what changed between the version that ran last and this one, picked from `CHANGELOG.md`, which the build carries (`whats_new_notes`): the card stays what it was where the
+//! file has nothing for those versions.
 //!
 //! The window of another computer has nothing of it (the app is on this Mac), and a build with no repository told (`update_check::release_repo`:
 //! every build a developer makes) has no page to send anyone to, so it has no card and writes nothing. `Release notes` in the palette and
@@ -48,6 +50,8 @@ pub(super) struct WhatsNew {
     pub(super) version: String,
     pub(super) before: String,
     pub(super) url: String,
+    /// What changed since `before`, a few plain lines (`whats_new_notes::since`), newest first; none when the changelog has nothing for those versions.
+    pub(super) notes: Vec<String>,
 }
 
 impl WhatsNew {
@@ -62,6 +66,23 @@ impl WhatsNew {
     }
 }
 
+/// The notes of the card as a fact of the anatomy: the label `What changed` over one row for each note, a mark at the left and the words beside it, so that a note of two lines
+/// hangs from its mark. Each row is named `whats-new-note-N` for a script.
+fn notes_fact(theme: &Theme, notes: &[String]) -> gpui_kit::Div {
+    let rows = notes.iter().enumerate().map(|(at, note)| {
+        probe::named(
+            div()
+                .flex()
+                .gap(px(design::SM))
+                // A dot of the set on the middle of the note's first line, not a bullet typed as a letter (`controls::icon_tests`).
+                .child(div().h(px(anatomy::SUB_LINE)).flex().items_center().flex_none().child(widgets::dot(theme.text_faint, 4.0)))
+                .child(anatomy::sub(theme.text_dim).flex_1().child(SharedString::from(note.clone()))),
+            move || format!("whats-new-note-{}", at + 1),
+        )
+    });
+    anatomy::fact(anatomy::label(theme, tr!("What changed")), div().flex().flex_col().gap(px(anatomy::ROW_GAP)).children(rows))
+}
+
 impl Workspace {
     /// The window has read `update.json` and holds it as `update.record`: the rule is asked, and the card is made when it says so. Only a
     /// window that has a file and a page to send to (a repository is told) comes here.
@@ -74,7 +95,8 @@ impl Workspace {
             Rule::Show => {
                 let Some(repo) = self.update.repo.clone() else { return };
                 let url = update_check::release_url(&repo, &running);
-                self.update.whats_new = Some(WhatsNew { version: running, before, url });
+                let notes = whats_new_notes::since(whats_new_notes::CHANGELOG, &before, &running, cfg!(windows));
+                self.update.whats_new = Some(WhatsNew { version: running, before, url, notes });
                 cx.notify();
             }
         }
@@ -105,6 +127,13 @@ impl Workspace {
         let card = self.update.whats_new.as_ref()?;
         let shown = if self.whats_new_now(cx).is_some() { "card up" } else { "card waits" };
         Some(format!("whats new: {} ({shown})\n", card.headline()))
+    }
+
+    /// What a script is told of the notes of the card (`describe`): a line for each, `whats new note 1: TEXT`, in the order that the card draws them; nothing while there is
+    /// no card or it has no notes.
+    pub(super) fn describe_whats_new_notes(&self) -> String {
+        let Some(card) = self.update.whats_new.as_ref() else { return String::new() };
+        card.notes.iter().enumerate().map(|(at, note)| format!("whats new note {}: {note}\n", at + 1)).collect()
     }
 
     /// The card is over: put away, the file told (when the frame that drew it has not told it), and the page opened when it was `What's new`.
@@ -155,6 +184,7 @@ impl Workspace {
                     // A press on the card is not a press on the pane under it.
                     .occlude()
                     .child(anatomy::head(&theme, card.headline(), [anatomy::sub(theme.text_dim).child(SharedString::from(card.detail()))]))
+                    .children((!card.notes.is_empty()).then(|| notes_fact(&theme, &card.notes)))
                     .child(anatomy::foot(buttons)),
                 || "whats-new-card".to_string(),
             ),
@@ -205,7 +235,7 @@ mod tests {
 
     #[test]
     fn the_card_says_what_it_is_for_in_two_lines() {
-        let card = WhatsNew { version: "0.1.0-alpha.2".into(), before: "0.1.0-alpha.1".into(), url: "https://example.org/x".into() };
+        let card = WhatsNew { version: "0.1.0-alpha.2".into(), before: "0.1.0-alpha.1".into(), url: "https://example.org/x".into(), notes: Vec::new() };
         assert_eq!(card.headline(), "Cursio updated to 0.1.0-alpha.2");
         assert_eq!(card.detail(), "You had 0.1.0-alpha.1.");
     }

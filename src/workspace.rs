@@ -103,6 +103,8 @@ mod tab_pulse;
 mod git_bar;
 // The chips of the links to the project's own issues and pull requests in a Thread: what GitHub says of them is read away from the window (`g5`).
 mod issue_chips;
+// The notes of the card of an update, picked from the changelog that the build carries (b1584).
+mod whats_new_notes;
 mod whats_new;
 mod split_motion;
 mod pane_ring;
