@@ -137,7 +137,8 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
         std::io::ErrorKind::NotFound => format!("{path} is not in the project"),
         _ => format!("{path} cannot be read: {}", crate::io_words::why(&error)),
     })?;
-    if real.starts_with(&root) {
+    // By the words of the places: a real path of 248 letters or more keeps the `\\?\` in front that the root, which is shorter, has not (`canonical`).
+    if crate::os_fs::is_within(&real, &root) {
         Ok(real)
     } else {
         Err(format!("{path} is outside the project: only the project's own files are read (a link that leads out is not followed)"))
@@ -146,8 +147,9 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
 
 /// A path as the listing writes it: from the project's root, with `/`, with no `./` or trailing `/`.
 fn listed_path(root: &Path, real: &Path) -> String {
-    let relative = real.strip_prefix(crate::os_fs::canonical(root).as_deref().unwrap_or(root)).unwrap_or(real);
-    relative.components().filter_map(|part| part.as_os_str().to_str()).collect::<Vec<_>>().join("/")
+    let root = crate::os_fs::canonical(root).unwrap_or_else(|_| root.to_path_buf());
+    // `real` is under the root (`inside`), and has as many parts above the file as the root has, spelled with the `\\?\` or not.
+    real.components().skip(root.components().count()).filter_map(|part| part.as_os_str().to_str()).collect::<Vec<_>>().join("/")
 }
 
 // ---- what is listed ---------------------------------------------------------------------------------------------------
