@@ -328,7 +328,6 @@ mod tests {
         assert_eq!(file_name(at(0, 7), "x"), "1970-01-01T00-00-00-007Z_x.jsonl");
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_file_of_a_session_is_found_by_the_names_of_the_files_in_any_folder() {
         let (root, original) = root_with_original("omp-copy-find", "--Users-p-project--");
@@ -341,12 +340,12 @@ mod tests {
         std::fs::write(root.join("--Users-p-project--").join(format!("x{PARENT}.jsonl")), "x").unwrap();
         let elsewhere = crate::testkit::scratch::fresh("omp-copy-find-link");
         std::fs::write(elsewhere.join(format!("t_{}.jsonl", "01a19dcf-0000-7000-8000-00000000beef")), "x").unwrap();
-        crate::os_fs::symlink(&elsewhere, root.join("--linked--")).unwrap();
+        // (A junction on Windows, where a symbolic link needs a right that a person may not have.)
+        crate::os_fs::link_folder(&elsewhere, &root.join("--linked--")).unwrap();
         assert_eq!(find(&root, "01a19dcf-0000-7000-8000-00000000beef"), None);
         assert_eq!(find(&root, PARENT).map(|path| path.file_name().unwrap().to_string_lossy().into_owned()).as_deref(), Some(format!("2026-11-02T20-00-00-000Z_{PARENT}.jsonl").as_str()));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_copy_has_its_own_id_and_its_parent_and_every_other_row_as_it_was() {
         let (root, original) = root_with_original("omp-copy-make", "--Users-p-project--");
@@ -365,9 +364,12 @@ mod tests {
         assert_eq!(header["parentSession"], original.to_string_lossy().as_ref());
         assert_eq!((header["cwd"].as_str(), header["version"].as_i64()), (Some("/tmp"), Some(3)), "what else the header says is kept");
         assert_eq!(std::fs::read(&original).unwrap(), before, "the original is only read");
+        // (A Windows file has no mode.)
         #[cfg(unix)]
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&made.path).unwrap().permissions().mode() & 0o777, 0o600, "as private as the sessions of omp are");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&made.path).unwrap().permissions().mode() & 0o777, 0o600, "as private as the sessions of omp are");
+        }
     }
 
     #[test]
@@ -459,6 +461,18 @@ mod tests {
         assert!(original.exists(), "the original stays");
         assert!(!remove(&root, "gone-1", PARENT).unwrap(), "nothing is there any more, and that is no failure");
         assert!(!remove(&root, "", PARENT).unwrap() && !remove(&root, "gone-1", "").unwrap());
+    }
+
+    #[test]
+    fn a_copy_that_the_program_still_holds_open_is_taken_away_all_the_same() {
+        let (root, original) = root_with_original("omp-copy-held", "--Users-p-project--");
+        let made = make(&original, &root.join("--private-tmp--"), "held-1", at(55, 0)).unwrap();
+        // The program of a side keeps its session file open while it runs, and a side is over a moment before its program has quite ended.
+        let holding = File::open(&made.path).unwrap();
+        assert!(remove(&root, "held-1", PARENT).unwrap());
+        assert!(!made.path.exists(), "the copy is gone while a handle of it is still open");
+        drop(holding);
+        assert!(original.exists(), "the original stays");
     }
 
     #[test]
