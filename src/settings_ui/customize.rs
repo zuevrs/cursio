@@ -514,10 +514,9 @@ impl SettingsView {
     /// The rows of a pill that a person sees: the places that are ticked, the agent that is chosen, and what the search says.
     fn customize_things<'a>(&self, list: &'a Customize, sort: Sort, query: &str) -> Vec<Thing<'a>> {
         let (ticks, only) = (self.customize.ticks, self.customize.filter);
-        let query = query.trim().to_lowercase();
         list.rows_where(sort, |entry| ticks.has(entry.scope) && only.is_none_or(|agent| entry.readers.contains(&agent)))
             .into_iter()
-            .filter(|row| query.is_empty() || row.name.to_lowercase().contains(&query) || row.about.to_lowercase().contains(&query))
+            .filter(|row| said_in(&row.name, &row.about, query))
             .collect()
     }
 
@@ -980,6 +979,13 @@ impl SettingsView {
     }
 }
 
+/// Whether what was typed in the search of the page is in the name of a row or in what it says of itself, in any case and whatever form the letters are kept in (`fold::lower`, as the other
+/// searches of the window fold). Nothing typed is every row.
+fn said_in(name: &str, about: &str, typed: &str) -> bool {
+    let typed = crate::fold::lower(typed.trim());
+    typed.is_empty() || crate::fold::lower(name).contains(&typed) || crate::fold::lower(about).contains(&typed)
+}
+
 /// The mark of an agent, as the rail has it.
 fn mark(card: &VendorSpec, size: f32, theme: Theme) -> Div {
     widgets::brand_tile(size, crate::design::R_SMALL, crate::mark::auto_rgb(card.key), face_of(card.key), None, theme)
@@ -1014,3 +1020,5 @@ mod tests;
 // The button that empties the search of the page.
 #[cfg(all(test, feature = "offscreen"))]
 mod search_clear_tests;
+#[cfg(test)]
+mod text_folding_tests;
