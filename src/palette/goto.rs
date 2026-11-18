@@ -146,16 +146,20 @@ pub enum Narrow {
     /// `set ` and a space: the switches of the Terminal and Notifications pages as `Enable X` and `Disable X`, and nothing else. It is not
     /// a prefix character (no chip, no row in the help), since a person types the word.
     Settings,
+    /// `%`: the lines that say the words in the TEXT of the files of the project (`text_find`, his A994), file by file, and nothing else. The
+    /// files are looked through where they are, on this computer or on the Computer the pane is on, when the words rest for a moment.
+    Text,
 }
 
 impl Narrow {
     /// The ones that are typed before words, in the order the help lists them.
-    pub const PREFIXED: [Narrow; 6] = [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History, Narrow::Words];
+    pub const PREFIXED: [Narrow; 7] =
+        [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History, Narrow::Words, Narrow::Text];
 
-    /// Whether the prefix has a chip under the field before anything is typed. The words of the Threads have none: nothing of them is
-    /// shown before a person types, and the help (`?`) and the line that ends the group in the list say the prefix.
+    /// Whether the prefix has a chip under the field before anything is typed. The words of the Threads and the text of the files have none:
+    /// nothing of them is shown before a person types, a chip more would not fit the narrowest card, and the help (`?`) says the prefix.
     pub fn has_chip(self) -> bool {
-        self != Narrow::Words
+        !matches!(self, Narrow::Words | Narrow::Text)
     }
 
     pub fn prefix(self) -> Option<char> {
@@ -166,6 +170,7 @@ impl Narrow {
             Narrow::Files => Some('/'),
             Narrow::History => Some('!'),
             Narrow::Words => Some('"'),
+            Narrow::Text => Some('%'),
             Narrow::All | Narrow::Help | Narrow::Settings => None,
         }
     }
@@ -189,6 +194,7 @@ impl Narrow {
             Narrow::Files => tr!("Files"),
             Narrow::History => tr!("History"),
             Narrow::Words => tr!("Words in Threads"),
+            Narrow::Text => tr!("Text in files"),
             Narrow::Settings => tr!("Settings"),
             Narrow::Help => tr!("Prefixes"),
         }
@@ -204,6 +210,7 @@ impl Narrow {
             Narrow::Files => "files",
             Narrow::History => "history",
             Narrow::Words => "words",
+            Narrow::Text => "text",
             Narrow::Settings => "settings",
             Narrow::Help => "help",
         }
@@ -218,6 +225,7 @@ impl Narrow {
             Narrow::Files => tr!("the files of the project of this pane"),
             Narrow::History => tr!("the commands you ran in the shell"),
             Narrow::Words => tr!("the words that you and your agents said in Threads"),
+            Narrow::Text => tr!("the lines of the files that say the words, in this project"),
             Narrow::Settings => tr!("the switches of the settings, to turn on or off"),
             Narrow::All | Narrow::Help => "",
         }
@@ -239,6 +247,7 @@ pub fn split(query: &str) -> (Narrow, &str) {
         Some('/') => Narrow::Files,
         Some('!') => Narrow::History,
         Some('"') => Narrow::Words,
+        Some('%') => Narrow::Text,
         Some('?') if chars.as_str().trim().is_empty() => return (Narrow::Help, ""),
         _ => return (Narrow::All, query),
     };
@@ -880,6 +889,7 @@ mod tests {
         assert_eq!(split("/card.rs"), (Narrow::Files, "card.rs"));
         assert_eq!(split("!git st"), (Narrow::History, "git st"));
         assert_eq!(split("\"lockfile cache"), (Narrow::Words, "lockfile cache"));
+        assert_eq!(split("%fn main"), (Narrow::Text, "fn main"));
         // Nothing after it is the whole list of its kind.
         assert_eq!(split("/"), (Narrow::Files, ""));
         assert_eq!(split("  !"), (Narrow::History, ""));
@@ -907,7 +917,8 @@ mod tests {
         once.dedup();
         assert_eq!(once.len(), marks.len(), "{marks:?}: two prefixes are one character");
         assert!(!marks.contains(&'?'), "`?` is the help");
-        // Only the words of the Threads are left out of the chips under the field: nothing of them is shown before a person types.
+        // Only the words of the Threads and the text of the files (b1620: `%`) are left out of the chips under the field: nothing of them is
+        // shown before a person types, and a seventh chip does not fit the narrowest card.
         let chips: Vec<Narrow> = Narrow::PREFIXED.into_iter().filter(|narrow| narrow.has_chip()).collect();
         assert_eq!(chips, [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History]);
         // It says what it is for in the line that the help gives it.
@@ -919,6 +930,22 @@ mod tests {
             assert!(!Narrow::Words.wants(kind), "{kind:?}");
         }
         assert!(Narrow::Words.wants(Kind::Words));
+    }
+
+    #[test]
+    fn the_prefix_of_the_text_in_files_is_a_percent_sign_that_has_no_chip_and_no_kind_of_row() {
+        assert_eq!(Narrow::Text.prefix(), Some('%'));
+        assert_eq!(Narrow::PREFIXED.last(), Some(&Narrow::Text), "the help lists it after the others");
+        assert!(!Narrow::Text.has_chip());
+        assert_eq!((Narrow::Text.name(), Narrow::Text.slug()), ("Text in files", "text"));
+        assert!(Narrow::Text.about().contains("files"));
+        // The lines of the files are rows of their own (`palette/text_look.rs`), found when the words rest: no kind of the list is one.
+        for kind in [Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Project, Kind::Session, Kind::File, Kind::History, Kind::Words] {
+            assert!(!Narrow::Text.wants(kind), "{kind:?}");
+        }
+        assert_eq!(split("% two words"), (Narrow::Text, "two words"));
+        assert_eq!(split("%"), (Narrow::Text, ""), "nothing after it is the prompt to type words");
+        assert_eq!(split("100% sure"), (Narrow::All, "100% sure"), "only the first character narrows");
     }
 
     #[test]

@@ -157,6 +157,9 @@ pub enum Question {
     /// What this computer's CPU, memory and disk meters read right now: `load`.
     /// The first question in a session has `cpu: None` because CPU is a delta between two tick readings.
     Load,
+    /// The files of a project that say the words, and the lines of each (`text_find`, the one search's `%`): `text`. The far end
+    /// looks through its own files and says only the lines, so no file crosses the connection.
+    Text { root: String, words: String },
 }
 
 /// A question and what it is to be answered by.
@@ -225,6 +228,9 @@ pub struct Told {
     pub project_copy: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load: Option<crate::loadmeter::Reading>,
+    /// The files that say the words of a `Question::Text`, as `text_find::find` tells them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<crate::text_find::Found>,
 }
 
 /// Whether what a far end gave is the name of one thing in a folder: not a path (`../..`, `/etc`, `a/b`), and with no character
@@ -263,6 +269,9 @@ impl Told {
         self.items.retain(|item| is_plain_name(&item.name));
         self.files.retain(|path| is_path_down(path));
         self.earlier.retain(|session| is_plain_name(&session.id) && is_full_path(&session.cwd));
+        if let Some(text) = &mut self.text {
+            text.tidy(is_path_down);
+        }
     }
 }
 
@@ -314,6 +323,7 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
             told.more = listing.more;
         }
         Question::Index { root } => told.files = disk::index(Path::new(root)),
+        Question::Text { root, words } => told.text = Some(crate::text_find::find(Path::new(root), words, &|| false)),
         Question::Branch { root } => told.branch = disk::branch_of(Path::new(root)),
         Question::Home => told.home = home(),
         Question::Status { root } => match disk::status(Path::new(root)) {
@@ -1992,5 +2002,55 @@ mod tests {
             ring.mark_update();
         }
         assert_eq!(ring.state_at(1000).words(), "Update Cursio there for meters");
+    }
+
+    #[test]
+    fn the_text_of_the_files_is_looked_through_there_and_its_lines_come_back_over_the_connection() {
+        let dir = folder("text");
+        project(&dir.join("app"));
+        fs::write(dir.join("app/src/main.rs"), "fn main() {}\nlet needle = 1;\n").unwrap();
+        fs::write(dir.join("app/Cargo.toml"), "name = \"Needle\"\n").unwrap();
+        let app = text_of(&dir.join("app"));
+        // As the far end answers it: the files that say the words, with the numbers of the lines, in the order of the paths.
+        let found = answer(&Question::Text { root: app.clone(), words: "needle".into() }).text.expect("the far end looked through the files");
+        let paths: Vec<&str> = found.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["Cargo.toml", "src/main.rs"]);
+        assert_eq!((found.files[1].lines[0].number, found.files[1].lines[0].text.as_str()), (2, "let needle = 1;"));
+        assert!(!found.cut);
+        // One letter is not looked for: nothing is read, and the answer is no files and not every file.
+        assert!(answer(&Question::Text { root: app.clone(), words: "n".into() }).text.expect("answered").files.is_empty());
+        // Through a connection, as a window asks it: the same lines, and a question of the files at the same time does not wait for it.
+        let dials = Arc::new(AtomicUsize::new(0));
+        let far = Far::over("devbox".into(), Duration::from_millis(50), there("", dials));
+        let told = far.ask(Question::Text { root: app.clone(), words: "needle".into() }).unwrap();
+        assert_eq!(told.text, Some(found));
+        let wire = serde_json::to_string(&Question::Text { root: app, words: "needle".into() }).unwrap();
+        assert!(wire.contains("\"op\":\"text\""), "{wire}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_far_end_says_of_the_lines_of_its_files_is_not_taken_further_than_a_look_here_would_give_it() {
+        use crate::text_find::{Found, Hits, Line};
+        let hits = |path: &str, text: &str| Hits { path: path.into(), lines: vec![Line { number: 1, text: text.into() }], more: 0 };
+        let mut told = Told {
+            text: Some(Found {
+                files: vec![
+                    hits("../secrets.txt", "x"),
+                    hits("/etc/passwd", "x"),
+                    hits("ok/a.txt", "x\u{1b}]0;title\u{7}y\u{202e}z"),
+                    hits("ok/b.txt", &"w".repeat(5000)),
+                ],
+                cut: false,
+            }),
+            ..Told::default()
+        };
+        told.tidy();
+        let found = told.text.expect("the answer is kept");
+        let paths: Vec<&str> = found.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["ok/a.txt", "ok/b.txt"], "a path that leads out of the project is not a file of it");
+        let first = &found.files[0].lines[0].text;
+        assert!(!first.chars().any(|ch| ch.is_control() || ch == '\u{202e}'), "no control and no turning of the text reaches a row: {first:?}");
+        assert!(found.files[1].lines[0].text.chars().count() <= crate::text_find::MOST_SHOWN + 1, "a line is cut at the bound");
     }
 }

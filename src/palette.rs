@@ -27,6 +27,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub mod goto;
 mod command_key;
 mod foot;
+// What the one search does with the lines that `text_find` found in the text of the files (`%`, b1620).
+mod text_look;
+pub use text_look::TextIn;
 // The words a row is found by in the language of the window and in English (`found_by`), and its English title for the ranker (`build302`).
 mod search_words;
 use search_words::{english_title, found_by, found_by_title};
@@ -1603,6 +1606,10 @@ pub enum Choice {
     /// (`workspace/card/join.rs`). Never found by the one search and never kept among what was picked lately (`key` is none): the session is asked about again at the
     /// press, and what ended since the list was read is not one to go back to.
     Join(Box<crate::sessions::Running>),
+    /// A line of a file of the project that says the words typed after `%` (`text_find`, b1620), or the file itself as the head of its lines
+    /// (`head`): the file is opened in the viewer at that line, here or on the Computer it is on. Never found by the one search in its list and
+    /// never kept among what was picked lately (`key` is none): the words that found it are not a thing to keep.
+    Text { path: PathBuf, line: usize, head: bool },
 }
 
 impl Choice {
@@ -1636,6 +1643,7 @@ impl Choice {
             | Choice::Schedule(_)
             | Choice::RecentPath(_)
             | Choice::Join(_)
+            | Choice::Text { .. }
             | Choice::Revision { .. } => return None,
         })
     }
@@ -2142,6 +2150,32 @@ impl Entry {
         }
     }
 
+    /// A file that the look into the text of the files found, as the head of its lines (b1620): its name, and quietly the folders it is in; at
+    /// the right of its row how many of its lines say the words (`count`, those that are shown and those that are not). Picking it opens
+    /// the file at the first of them.
+    pub fn text_file(path: &Path, dir: &str, first: usize, count: usize) -> Entry {
+        let mut entry = Entry::file(path, dir);
+        entry.choice = Choice::Text { path: path.to_path_buf(), line: first, head: true };
+        entry.show = Show::Value(tr_n!(count, "{n} line", "{n} lines"));
+        entry
+    }
+
+    /// A line of a file that says the words: the line as the file has it (the words lit by the row's marks), and its number at the right of the
+    /// row. ⇧↵ copies the line.
+    pub fn text_line(path: &Path, number: usize, text: &str) -> Entry {
+        Entry {
+            choice: Choice::Text { path: path.to_path_buf(), line: number, head: false },
+            title: text.to_string(),
+            detail: None,
+            keywords: String::new(),
+            urgent: false,
+            tint: None,
+            show: Show::Value(number.to_string()),
+            copy: Some(text.to_string()),
+            logo: None,
+        }
+    }
+
     /// The rest of a group that was cut: choosing it narrows the list to that kind of thing.
     pub fn more(kind: Kind, count: usize) -> Entry {
         let narrow = kind.narrow();
@@ -2393,6 +2427,9 @@ pub struct Sources {
     /// when the search of words is off; and why there is none, when there is none.
     pub words: Option<Arc<crate::session_index::Index>>,
     pub no_words: String,
+    /// Where the words typed after `%` are looked for in the text of the files (b1620): the project of the pane in front and, when it is on
+    /// another computer, the connection to it. None when the pane is in no project (`no_files` says why).
+    pub text_in: Option<TextIn>,
 }
 
 /// What the window gives the one search to begin with.
@@ -2439,6 +2476,8 @@ pub struct Palette {
     themes: Option<&'static str>,
     /// Set when this is the one search: the prefixes narrow it, and it looks through more than its entries.
     one: Option<One>,
+    /// The look into the text of the files that was asked for last for the words after `%`, and what came of it (`text_look`).
+    look: Option<text_look::Look>,
     /// What the list is narrowed to by the prefix that is typed.
     narrow: Narrow,
     /// What the list offers when it has nothing at all to list (`with_way`).
@@ -2513,6 +2552,8 @@ impl Palette {
         if !query.is_empty() {
             palette.field.update(cx, |field, cx| field.preset(&query, window, cx));
         }
+        // Opened on `%` and words, the files are looked through for them at once.
+        palette.look_in_text(cx);
         palette.rank_with(&query);
         palette
     }
@@ -2700,6 +2741,7 @@ impl Palette {
             prompts: false,
             themes: None,
             one: None,
+            look: None,
             narrow: Narrow::All,
             way: None,
             groups: 0,
@@ -2760,6 +2802,8 @@ impl Palette {
             return;
         };
         one.sources = sources;
+        // The project may be known now (the files came), and the words after `%` wait for it.
+        self.look_in_text(cx);
         let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone());
         self.rank_with(&self.query(cx));
         self.selected = chosen.and_then(|chosen| self.rows.iter().position(|row| row.entry.choice == chosen)).unwrap_or(0);
@@ -2795,6 +2839,14 @@ impl Palette {
         if self.narrow != Narrow::All {
             out.push_str(&format!("  narrowed: {}\n", self.narrow.name()));
         }
+        // Under `%` the list says what the look is doing while it has no rows (the files are read, no file says the words), as the window draws it.
+        if self.narrow == Narrow::Text && self.rows.is_empty() {
+            let (title, hint) = self.empty_words(cx);
+            out.push_str(&format!("  nothing: {title}\n"));
+            if let Some(hint) = hint {
+                out.push_str(&format!("  hint: {hint}\n"));
+            }
+        }
         if self.entries.is_empty()
             && let Some(nothing) = self.past.as_ref().map(|past| &past.nothing).or(self.note.as_ref())
         {
@@ -2826,6 +2878,12 @@ impl Palette {
                     | Choice::Setting { .. },
                     Some(detail),
                 ) => format!("  [{detail}]"),
+                // What a look into the text of the files lists says what the row says at its right: the file its folder, quietly, and how many of its
+                // lines say the words; a line, its number.
+                (Choice::Text { .. }, folder) => {
+                    let at_right = if let Show::Value(at_right) = &entry.show { at_right.as_str() } else { "" };
+                    format!("  [{}{at_right}]", folder.as_ref().map(|folder| format!("{folder}, ")).unwrap_or_default())
+                }
                 (Choice::Scheme(id), _) => format!("  [{id}{}]", if self.themes == Some(id) { ", in use" } else { "" }),
                 (Choice::Style(style), _) => format!("  [{}{}]", style.word(), if entry.show == Show::On { ", in use" } else { "" }),
                 _ => String::new(),
@@ -2900,6 +2958,8 @@ impl Palette {
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
+        // What follows `%` is looked for in the files after the words have rested (`text_look`); the rows come when the look does.
+        self.look_in_text(cx);
         self.rank_with(&self.query(cx));
         self.selected = 0;
         self.reveal = true;
@@ -2928,7 +2988,13 @@ impl Palette {
     /// palette lists its entries, the best match first.
     fn rank_with(&mut self, query: &str) {
         match &self.one {
-            Some(one) => (self.narrow, self.rows) = rows_for(&self.entries, one, query),
+            Some(one) => {
+                (self.narrow, self.rows) = rows_for(&self.entries, one, query);
+                // The lines of the files are not entries: they are what the look that was asked for came back with (`text_look`).
+                if self.narrow == Narrow::Text {
+                    self.rows = text_look::rows(self.look.as_ref(), one.sources.text_in.as_ref(), goto::split(query).1);
+                }
+            }
             None => {
                 self.narrow = Narrow::All;
                 self.rows = rank(&self.entries, query)
@@ -2979,6 +3045,8 @@ impl Palette {
                     Choice::Style(_) => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
                     // The switch of the pane in front says its key, as the head's button does (`build133` t5).
                     Choice::Switch { .. } => switch_trailing(),
+                    // The number of a line of a file, or how many lines of the file say the words: quietly at the right (b1620).
+                    Choice::Text { .. } => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
                     _ => Trailing::None,
                 };
                 let (detail, detail_ranges) = drawn_detail(entry, &row.matched_detail);
@@ -2995,6 +3063,7 @@ impl Palette {
                     standing: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Tab(_) | Choice::Words(_)),
                     words: matches!(entry.choice, Choice::Words(_)),
                     mono: matches!(entry.choice, Choice::History(_)),
+                    text: matches!(entry.choice, Choice::Text { head: false, .. }),
                     swatch: match &entry.choice {
                         Choice::Scheme(id) => schemes::find(id).map(Swatch::of),
                         _ => None,
@@ -3490,6 +3559,9 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Setting { id, .. } => return format!("palette-set-{id}"),
         // `ctl palette-key-mode-panes`: not counted among the commands either.
         Choice::KeyMode(name) => return format!("palette-key-mode-{}", crate::probe::slug(name, || "mode".to_string())),
+        // `ctl palette-text-0` is a file that the look into the text of the files found and `ctl palette-line-0` a line of one: each is counted by itself.
+        Choice::Text { head: true, .. } => "text",
+        Choice::Text { head: false, .. } => "line",
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -3744,7 +3816,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Words(hit) => crate::mark::auto_logo(hit.product.key()).unwrap_or(assets::BOT),
         // A session that runs wears its agent's mark, as the row of an earlier one does.
         Choice::Join(running) => crate::mark::auto_logo(running.product.key()).unwrap_or(assets::BOT),
-        Choice::File(_) => assets::FILE,
+        Choice::File(_) | Choice::Text { .. } => assets::FILE,
         Choice::More { .. } => assets::CHEVRON_RIGHT,
         Choice::Prefix(_) => assets::SEARCH,
         Choice::Prompt(_) => assets::PROMPT,
@@ -3799,6 +3871,9 @@ struct Line {
     words: bool,
     /// The title is a command line: written in the font of the terminal.
     mono: bool,
+    /// The title is a line of a file that says the words typed after `%`: written in the font of the terminal, with no tile before it (its
+    /// place is kept, so that the line stands under the name of its file) and the whole room of the row to itself.
+    text: bool,
     /// What stands in place of the icon, for a scheme: how it looks.
     swatch: Option<Swatch>,
     trailing: Trailing,
@@ -4032,12 +4107,12 @@ impl ListDelegate for Rows {
                 )
             })
             .collect::<Vec<_>>();
-        // Only a command line is written in the font of the terminal.
-        let mono = if line.mono { self.mono.clone() } else { None };
+        // Only a command line, and a line of a file's text, are written in the font of the terminal.
+        let mono = if line.mono || line.text { self.mono.clone() } else { None };
         // The row of an agent, a session or a tab says a name and, after it, how it stands (`Needs you`): a long name is what gives way,
         // with an ellipsis, and the standing is never cut and keeps the right edge of the row. A row of anything else keeps the title
-        // whole, up to most of the row, and gives way in its second line.
-        let standing = line.standing;
+        // whole, up to most of the row, and gives way in its second line. A line of a file has no second line: it has the room.
+        let standing = line.standing || line.text;
         let trailing = match &line.trailing {
             Trailing::Command { show, keys, chevron } => Some(
                 div()
@@ -4139,6 +4214,8 @@ impl ListDelegate for Rows {
             .when(chosen, |content| content.bg(design::selected(&theme, Tone::Floating)))
             .child(match line.swatch {
                 Some(swatch) => swatch.tile(),
+                // A line of a file stands under the name of its file: the place of the tile is kept and nothing is drawn in it.
+                None if line.text => div().size(px(24.0)).flex_none(),
                 None => div()
                     .size(px(24.0))
                     .flex_none()
@@ -4257,6 +4334,10 @@ impl Palette {
         let Some(one) = &self.one else {
             return (tr!("Nothing matches").to_string(), None);
         };
+        // The text of the files: what the look says (it is read, it failed, no file says the words), not a sentence of the lists.
+        if self.narrow == Narrow::Text {
+            return self.text_said(one, words_of(self.narrow, &self.query(cx)));
+        }
         nothing_in_one(one, self.narrow, words_of(self.narrow, &self.query(cx)))
     }
 
@@ -4276,6 +4357,7 @@ impl Palette {
             Choice::Session(_) => vec![(ENTER, tr_const!("resume")), (with_command, tr_const!("split"))],
             Choice::Words(_) => vec![(ENTER, tr_const!("open the Thread")), (with_command, tr_const!("split"))],
             Choice::File(_) => vec![(ENTER, tr_const!("mention"))],
+            Choice::Text { .. } => vec![(ENTER, tr_const!("open the file"))],
             Choice::History(_) => vec![(ENTER, tr_const!("on the line")), (with_command, tr_const!("run"))],
             Choice::Agent(agent) => Forms::of(agent).keys(),
             Choice::Project(_) => vec![(ENTER, tr_const!("go there")), (with_command, tr_const!("new tab"))],
@@ -5048,6 +5130,7 @@ mod tests {
             standing: false,
             words: false,
             mono: false,
+            text: false,
             swatch: None,
             trailing: Trailing::None,
             probe: String::new(),

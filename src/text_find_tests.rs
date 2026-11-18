@@ -1,0 +1,184 @@
+use super::*;
+use crate::testkit::scratch;
+use std::fs;
+use std::path::PathBuf;
+
+fn project(files: &[(&str, &[u8])]) -> PathBuf {
+    let root = scratch::fresh("text-find");
+    for (name, bytes) in files {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+    root
+}
+
+fn never() -> bool {
+    false
+}
+
+fn line(number: usize, text: &str) -> Line {
+    Line { number, text: text.to_string() }
+}
+
+#[test]
+fn a_file_is_told_with_the_lines_that_say_the_words_and_their_numbers() {
+    let root = project(&[
+        ("src/main.rs", b"fn main() {\n    let Needle = 1;\n    println!(\"a needle\");\n}\n"),
+        ("README.md", b"nothing is said here\n"),
+    ]);
+    let found = find(&root, "needle", &never);
+    assert_eq!(found.files.len(), 1, "{found:?}");
+    assert_eq!(found.files[0].path, "src/main.rs");
+    assert_eq!(found.files[0].lines, vec![line(2, "let Needle = 1;"), line(3, "println!(\"a needle\");")]);
+    assert_eq!(found.files[0].more, 0);
+    assert!(!found.cut);
+}
+
+#[test]
+fn the_words_are_one_phrase_and_case_does_not_matter() {
+    let root = project(&[("a.rs", b"pub FN Main() {}\nfn  main() {}\nmain fn\n")]);
+    let found = find(&root, "  fn main ", &never);
+    assert_eq!(found.files[0].lines, vec![line(1, "pub FN Main() {}")], "one space, as typed, and the ends of the words are trimmed");
+    assert!(find(&root, "main main", &never).files.is_empty());
+}
+
+#[test]
+fn one_letter_is_not_looked_for() {
+    let root = project(&[("a.rs", b"a\nb\n")]);
+    assert_eq!(find(&root, "a", &never), Found::default());
+    assert_eq!(find(&root, "  a ", &never), Found::default());
+    assert!(Needle::new("ab").is_some());
+}
+
+#[test]
+fn the_lines_past_the_fifth_are_counted_and_not_told() {
+    let text: String = (0..8).map(|n| format!("line {n} says needle\n")).collect();
+    let root = project(&[("many.txt", text.as_bytes())]);
+    let found = find(&root, "needle", &never);
+    assert_eq!(found.files[0].lines.len(), MOST_LINES);
+    assert_eq!(found.files[0].lines[4], line(5, "line 4 says needle"));
+    assert_eq!(found.files[0].more, 3);
+}
+
+#[test]
+fn a_line_is_found_at_the_end_of_a_file_with_no_break_and_with_windows_breaks() {
+    let root = project(&[("crlf.txt", b"one\r\ntwo needle\r\nthree"), ("last.txt", b"first\nsecond\nneedle")]);
+    let found = find(&root, "needle", &never);
+    assert_eq!(found.files[0].path, "crlf.txt");
+    assert_eq!(found.files[0].lines, vec![line(2, "two needle")], "no carriage return at the end of a shown line");
+    assert_eq!(found.files[1].lines, vec![line(3, "needle")]);
+}
+
+#[test]
+fn a_file_that_is_not_text_or_is_too_big_or_is_ignored_is_not_read() {
+    let mut binary = b"needle ".to_vec();
+    binary.push(0);
+    binary.extend_from_slice(b" needle");
+    let big = vec![b'x'; usize::try_from(MOST_FILE_BYTES).unwrap() + 1];
+    let mut big_with_it = big.clone();
+    big_with_it.extend_from_slice(b"\nneedle\n");
+    let root = project(&[
+        ("image.png", &binary),
+        ("huge.log", &big_with_it),
+        (".gitignore", b"target/\n"),
+        ("target/out.txt", b"needle\n"),
+        (".git/config", b"needle\n"),
+        ("kept.txt", b"needle\n"),
+    ]);
+    let found = find(&root, "needle", &never);
+    let paths: Vec<&str> = found.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["kept.txt"], "a zero byte, past two megabytes, left out by `.gitignore` and `.git` are all not read");
+}
+
+#[test]
+fn a_look_stops_at_thirty_files_and_says_it_was_cut() {
+    let names: Vec<String> = (0..45).map(|n| format!("f{n:02}.txt")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), b"needle\n".as_slice())).collect();
+    let root = project(&files);
+    let found = find(&root, "needle", &never);
+    assert_eq!(found.files.len(), MOST_FILES);
+    assert_eq!(found.files[0].path, "f00.txt");
+    assert_eq!(found.files[29].path, "f29.txt", "the files are those that come first by path");
+    assert!(found.cut);
+    let few = project(&[("a.txt", b"needle\n"), ("b.txt", b"nothing\n")]);
+    assert!(!find(&few, "needle", &never).cut, "a look that read every file is not cut");
+}
+
+#[test]
+fn a_look_that_is_not_wanted_any_more_stops_and_is_cut() {
+    let root = project(&[("a.txt", b"needle\n")]);
+    let found = find(&root, "needle", &|| true);
+    assert!(found.files.is_empty());
+    assert!(found.cut);
+}
+
+#[test]
+fn a_long_line_is_cut_around_the_words_at_whole_letters() {
+    let family = "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}";
+    let long = format!("{}{family}{family} needle {family}{}", "x".repeat(300), "y".repeat(300));
+    let root = project(&[("long.txt", long.as_bytes()), ("near.txt", format!("    {}needle{}\n", "a".repeat(40), "b".repeat(400)).as_bytes())]);
+    let found = find(&root, "needle", &never);
+    let far = &found.files[0].lines[0].text;
+    assert!(far.starts_with(GAP), "the start of the line is dropped when the words are far in it: {far}");
+    assert!(far.contains(" needle "), "{far}");
+    assert!(far.chars().count() <= MOST_SHOWN + 1, "{} letters", far.chars().count());
+    assert!(!far.contains('\u{fffd}'), "no half of a letter: {far}");
+    assert!(far.contains(family), "a family of emoji is whole or not there");
+    let near = &found.files[1].lines[0].text;
+    assert!(near.starts_with(&"a".repeat(40)), "the indent is gone and the start stays when the words are near it: {near}");
+    assert!(near.ends_with(GAP) && near.chars().count() <= MOST_SHOWN + 1, "{near}");
+}
+
+#[test]
+fn a_line_with_a_tab_a_control_character_and_a_bidi_override_is_shown_plain() {
+    let root = project(&[("odd.txt", "\t\tkeep\tneedle\u{202e}here\u{7}\u{1b}[0m end\n".as_bytes())]);
+    let found = find(&root, "needle", &never);
+    assert_eq!(found.files[0].lines, vec![line(1, "keep needlehere  [0m end")], "the indent is gone, a control is a space, a bidi override is none");
+}
+
+#[test]
+fn bytes_that_are_not_utf8_do_not_hide_a_line() {
+    let root = project(&[("latin.txt", b"caf\xe9 needle \xff\xfe end\nplain needle\n")]);
+    let found = find(&root, "needle", &never);
+    assert_eq!(found.files[0].lines.len(), 2, "{found:?}");
+    assert_eq!(found.files[0].lines[1], line(2, "plain needle"));
+    assert!(found.files[0].lines[0].text.contains("needle"));
+}
+
+#[test]
+fn words_with_a_letter_that_is_not_ascii_are_found_in_either_spelling() {
+    for (what, one, other) in crate::fold::SPELLINGS {
+        let text = format!("let before = 1;\nlet {other}tail = 2; // {what}\nlet after = 3;\n");
+        let root = project(&[("spelled.txt", text.as_bytes())]);
+        // The words are the one character, the file has the letter and its mark, and the other way round.
+        let found = find(&root, &format!("{one}tail"), &never);
+        assert_eq!(found.files.len(), 1, "{what}: {found:?}");
+        assert_eq!(found.files[0].lines[0].number, 2, "{what}");
+        let text = format!("let {one}tail = 2;\n");
+        let root = project(&[("spelled.txt", text.as_bytes())]);
+        assert_eq!(find(&root, &format!("{other}tail"), &never).files.len(), 1, "{what}, the other way round");
+    }
+    let root = project(&[("ru.txt", "Привет, МИР\nпока\n".as_bytes())]);
+    let found = find(&root, "мир", &never);
+    assert_eq!(found.files[0].lines, vec![line(1, "Привет, МИР")]);
+}
+
+#[test]
+fn the_marks_are_the_chars_of_the_words_in_the_line() {
+    assert_eq!(marks("ab", "xAbyaB"), vec![1, 2, 4, 5]);
+    assert_eq!(marks("мир", "Привет, МИР, мир"), vec![8, 9, 10, 13, 14, 15]);
+    assert_eq!(marks("aa", "aaa"), vec![0, 1], "stands of the words do not overlap");
+    assert!(marks("a", "aaa").is_empty(), "too short to be looked for");
+    assert!(marks("zz", "abc").is_empty());
+}
+
+#[test]
+fn the_ascii_search_finds_the_first_stand_at_any_place_in_any_case() {
+    assert_eq!(find_ascii(b"xxNEEDLExx", b"needle"), Some(2));
+    assert_eq!(find_ascii(b"nee needle", b"needle"), Some(4));
+    assert_eq!(find_ascii(b"needl", b"needle"), None);
+    assert_eq!(find_ascii(b"", b"ab"), None);
+    assert_eq!(find_ascii(b"ab", b"ab"), Some(0));
+    assert_eq!(find_ascii(b"aab", b"ab"), Some(1));
+}
