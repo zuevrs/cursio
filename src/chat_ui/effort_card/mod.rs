@@ -42,7 +42,7 @@ pub(super) use colours::colours;
 pub(super) use engine::columns_for;
 #[cfg(all(test, feature = "offscreen"))]
 pub(super) use sprite::cell_pixels;
-#[cfg(all(test, feature = "offscreen"))]
+#[cfg(test)]
 pub(super) use stops::Stops;
 #[cfg(all(test, feature = "offscreen"))]
 pub(super) use paint::{CARD_PAD, GLYPH_PITCH, HANDLE, PITCH, drawn, field_cols, field_drawn, x_of};

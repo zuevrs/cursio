@@ -3901,6 +3901,7 @@ mod tests {
     mod sliver_view;
     #[cfg(feature = "offscreen")]
     mod solid_rail;
+    #[cfg(feature = "offscreen")]
     mod card_words;
     #[cfg(feature = "offscreen")]
     mod one_row_look;
