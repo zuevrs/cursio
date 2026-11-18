@@ -1015,7 +1015,8 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
     }
     let canon_cwd = crate::os_fs::canonical(cwd).map_err(|err| format!("Resolving the folder failed: {}", crate::io_words::why(&err)))?;
     let canon_target = crate::os_fs::canonical(&candidate).map_err(|err| format!("Reading {raw} failed: {}", crate::io_words::why(&err)))?;
-    if !canon_target.starts_with(&canon_cwd) {
+    // By the words of the places: a real path of 248 letters or more keeps the `\\?\` in front that the folder, which is shorter, has not (`canonical`).
+    if !crate::os_fs::is_within(&canon_target, &canon_cwd) {
         return Err(format!("Refused path outside the folder: {raw}"));
     }
     Ok(candidate)
@@ -1233,6 +1234,8 @@ mod command_looks_tests;
 mod binary_words_tests;
 #[cfg(test)]
 mod made_file_tests;
+#[cfg(test)]
+mod odd_names_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
