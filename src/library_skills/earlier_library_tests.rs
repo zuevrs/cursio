@@ -2,11 +2,15 @@
 //! library's copy without a question, one whose copy is still there is another Cursio's and stays, and one that is not shaped like a library's skill is the person's own and stays.
 //! Every link here is made in a folder of the test's own; no agent's real folder is looked at.
 
+// Every test of this file makes a link, which needs a Unix, so what they use is a Unix's too: Windows would count it unused.
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 /// This window's library with the built-in skill made in it, the folders of the agents under a home of the test's own (Claude Code is here, its folder of skills is made), and the
 /// scratch folder, where the libraries of other windows are put.
+#[cfg(unix)]
 fn world(name: &str) -> (Scratch, Library, Folders, PathBuf) {
     let root = Scratch::new(name);
     root.create();
@@ -18,6 +22,7 @@ fn world(name: &str) -> (Scratch, Library, Folders, PathBuf) {
     (root, library, folders, dir)
 }
 
+#[cfg(unix)]
 fn install(library: &Library, folders: &Folders) -> Plan {
     skills_plan(library, Agent::Claude, folders, &["cursio".to_string()], false)
 }
