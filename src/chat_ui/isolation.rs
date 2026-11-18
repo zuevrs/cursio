@@ -337,7 +337,7 @@ impl ChatView {
             .key_context(crate::controls::stop_context("chat-isolation".to_string()))
             .children(parts);
         let button = if in_bar { field::foot_chip(button, theme) } else { button };
-        let button = button.dropdown_menu_with_anchor(Anchor::TopLeft, menu(isolation.clone(), self.card_theme.clone(), view));
+        let button = button.dropdown_framed(Anchor::TopLeft, menu(isolation.clone(), self.card_theme.clone(), view));
         named(div().flex_none().max_w_full().min_w_0().child(button), || "chat-isolation".to_string()).into_any_element()
     }
 

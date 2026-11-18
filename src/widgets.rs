@@ -6,7 +6,8 @@ use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::vendors::MarkInk;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use crate::controls::DropdownFramed as _;
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarAxis};
 use gpui_kit::component::{Icon, Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1375,7 +1376,7 @@ impl RenderOnce for ListButton {
         let (menu, told) = (self.menu.clone(), gate.clone());
         let popover = self
             .button
-            .dropdown_menu_with_anchor(self.corner, move |popup, window, cx| menu(popup, window, cx))
+            .dropdown_framed(self.corner, move |popup, window, cx| menu(popup, window, cx))
             // The list tells when it opens and when it shuts, by a press on the button, a key or a click away from it.
             .on_open_change(move |open, window, _| {
                 let mut now = told.get();

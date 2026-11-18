@@ -1898,6 +1898,9 @@ impl RenderOnce for Select {
 // The kit of the rich cards: one row, one label of a section, one hairline and the block that holds a few facts (`design39`), and the card of one agent's plan limits that is made of it.
 pub mod card_kit;
 pub mod limits_card;
+// The drop-down of a button in the frame and the arrival of every other menu (his A994 on b1696).
+pub mod dropdown;
+pub use dropdown::DropdownFramed;
 // The raised fill of the chosen choice of a row, which slides to the next one that is chosen (`segmented`, `segment`).
 mod segment_glide;
 #[cfg(test)]
@@ -1932,6 +1935,10 @@ mod pop_wrapper_tests;
 #[cfg(test)]
 #[path = "controls/chosen_tests.rs"]
 mod chosen_tests;
+// The drop-down of a button has the frame and the arrival of every menu, and the library's own is asked for nowhere (his A994 on b1696).
+#[cfg(test)]
+#[path = "controls/dropdown_tests.rs"]
+mod dropdown_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with

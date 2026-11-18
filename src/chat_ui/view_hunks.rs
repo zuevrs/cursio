@@ -439,7 +439,7 @@ impl ChatView {
         // one list, which is this menu where the agent has nothing else to show, is held to the room there is and scrolls, and the chips of the foot line are told no room (the owner's A984a).
         let view = cx.entity().downgrade();
         let (way, limit) = self.menu_clamped(at, self.menu_way(at, tall), tall);
-        let chip = button.dropdown_menu_with_anchor(way.anchor(), menu).on_open_change(move |open, _, cx| {
+        let chip = button.dropdown_framed(way.anchor(), menu).on_open_change(move |open, _, cx| {
             view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, None, limit, cx)).ok();
         });
         self.chip_frame(id, chip)
@@ -462,7 +462,7 @@ impl ChatView {
         let tall = newroom::menus::left(&chip.said);
         let view = cx.entity().downgrade();
         let way = self.menu_way(at, tall);
-        let button = button.dropdown_menu_with_anchor(way.anchor(), calm_rows::left_menu(chip, live, calm_rows::PLAN_LEFT)).on_open_change(move |open, _, cx| {
+        let button = button.dropdown_framed(way.anchor(), calm_rows::left_menu(chip, live, calm_rows::PLAN_LEFT)).on_open_change(move |open, _, cx| {
             view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, None, None, cx)).ok();
         });
         let body = div().flex_none().max_w_full().child(button);
