@@ -579,13 +579,21 @@ pub(crate) fn extract_pictures(text: &str, cwd: &std::path::Path) -> (String, Ve
             continue;
         }
         let target_start = after_bang + rel_mid + 2;
-        let Some(rel_end) = text[target_start..].find(')') else {
-            kept.push_str(&text[pos..]);
-            pos = text.len();
-            break;
+        // The target ends at the `)` that closes its `(`, with the pairs of parentheses in it counted (a path has them: `Program Files (x86)`, `shot (1).png`). A target that
+        // is not closed that way on its line is read as it was before: it ends at the first `)`, and is refused when it has a `(` in it.
+        let (rel_end, counted) = match closing_paren(&text[target_start..]) {
+            Some(end) => (end, true),
+            None => match text[target_start..].find(')') {
+                Some(end) => (end, false),
+                None => {
+                    kept.push_str(&text[pos..]);
+                    pos = text.len();
+                    break;
+                }
+            },
         };
         let raw_target = &text[target_start..target_start + rel_end];
-        if raw_target.contains('\n') || raw_target.contains('(') {
+        if raw_target.contains('\n') || (!counted && raw_target.contains('(')) {
             kept.push_str(&text[pos..target_start]);
             pos = target_start;
             continue;
@@ -610,6 +618,22 @@ pub(crate) fn extract_pictures(text: &str, cwd: &std::path::Path) -> (String, Ve
         return (text.to_string(), pictures);
     }
     (tidy_stripped_text(&kept), pictures)
+}
+
+/// Where the target of a Markdown image ends in `rest`, what follows its `(`: the `)` that closes it, with each `(` of the target and its `)` counted as a pair, as CommonMark has it (the
+/// `\` of a path is no escape here, for it is the separator of Windows). None when no such `)` comes before the end of the line.
+fn closing_paren(rest: &str) -> Option<usize> {
+    let mut open = 0usize;
+    for (at, letter) in rest.char_indices() {
+        match letter {
+            '\n' => return None,
+            '(' => open += 1,
+            ')' if open == 0 => return Some(at),
+            ')' => open -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn tidy_stripped_text(text: &str) -> String {
