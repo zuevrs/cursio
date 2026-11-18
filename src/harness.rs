@@ -216,12 +216,14 @@
 //! commit TEXT         what it does when the word is chosen: TEXT is typed into the program, once
 //! quit
 //! wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describe`, `rail`, `tabnames`, `facts`, `chat`,
-//!                     `history`, `notified`), for at most that many milliseconds, looking every 50: a step that needs something to
+//!                     `history`, `notified`, `clipboard`), for at most that many milliseconds, looking every 50: a step that needs something to
 //!                     have happened waits for it and not for a guess. When the time is out it says what it saw, on
 //!                     stderr, and goes on (the check that follows then fails with the file it reads). The one who RUNS
 //!                     a script may set `CURSIO_SCRIPT_STRICT=1`: the run then ends at the first wait that gives up
 //!                     (or that cannot be read) with a `cursio: FAIL - ...` line and exit code 3; and
-//!                     `CURSIO_SCRIPT_WAITS_LOG=FILE` adds a line to FILE for each give-up (the census of a suite)
+//!                     `CURSIO_SCRIPT_WAITS_LOG=FILE` adds a line to FILE for each give-up (the census of a suite). `clipboard` is what the step of
+//!                     that name writes (`<none>` when nothing is on it): a press on a Copy button is followed by `wait_for clipboard 5000 THE-TEXT`
+//!                     that it copies, and not by a `wait` that guesses how long the copy takes
 //! bench start ...     the long chat's frame-time and resident-memory measurement, a word after `bench` instead of a count
 //!                     (`start`, `draw`, `wait_ready`, `scroll`, `scroll_while_working`, `hover`, `resize`, `fold`, `report LABEL FILE`)
 //! serve DIR [IDLE_MS]   the last step of a script that is FED while it runs (the monkey): when the steps in hand are done, the run waits for the
@@ -2277,18 +2279,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                         continue;
                     }
-                    // A picture on the clipboard has no text: it reads as its kind and its size (`<image png 69 bytes>`), so that a script can tell
-                    // that `Copy image` put one there (`t3` of `build98_g2_threads_small_hands`).
-                    let text = cx.update(|cx| {
-                        let item = cx.read_from_clipboard()?;
-                        item.text().or_else(|| {
-                            item.entries().iter().find_map(|entry| match entry {
-                                gpui_kit::ClipboardEntry::Image(image) => Some(format!("<image {} {} bytes>", image.format.extension(), image.bytes.len())),
-                                _ => None,
-                            })
-                        })
-                    });
-                    let _ = std::fs::write(rest, text.unwrap_or_else(|| "<none>".to_string()));
+                    let _ = std::fs::write(rest, clipboard_report(cx));
                 }
                 "selection" => {
                     let text = shell
@@ -3581,7 +3572,7 @@ fn unescape(text: &str) -> String {
 }
 
 /// The reports that a `wait_for` may look at: what the step of the same name writes to a file.
-const REPORTS: &[&str] = &["dump", "describe", "rail", "tabnames", "facts", "chat", "history", "notified"];
+const REPORTS: &[&str] = &["dump", "describe", "rail", "tabnames", "facts", "chat", "history", "notified", "clipboard"];
 
 /// What a `wait_for` step asks for.
 #[derive(Debug, PartialEq, Eq)]
@@ -3646,8 +3637,24 @@ fn report_of(kind: &str, shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp)
         "chat" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).chat_report(cx))).ok().flatten(),
         "history" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).history_report(cx))).ok().flatten(),
         "notified" => shell.read_with(cx, |shell, cx| shell.report(cx)).ok(),
+        "clipboard" => Some(clipboard_report(cx)),
         _ => None,
     }
+}
+
+/// What the clipboard holds, as the `clipboard` step writes it and as a `wait_for clipboard` reads it: the text. A picture has no text, so it reads as its kind and its size
+/// (`<image png 69 bytes>`), so that a script can tell that `Copy image` put one there. `<none>` when nothing is on it.
+fn clipboard_report(cx: &mut gpui_kit::AsyncApp) -> String {
+    cx.update(|cx| {
+        let item = cx.read_from_clipboard()?;
+        item.text().or_else(|| {
+            item.entries().iter().find_map(|entry| match entry {
+                gpui_kit::ClipboardEntry::Image(image) => Some(format!("<image {} {} bytes>", image.format.extension(), image.bytes.len())),
+                _ => None,
+            })
+        })
+    })
+    .unwrap_or_else(|| "<none>".to_string())
 }
 
 fn parse_tick(rest: &str) -> Result<u64, String> {
