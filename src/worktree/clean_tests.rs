@@ -534,3 +534,20 @@ fn the_history_file_is_the_persons_alone_has_a_line_for_each_with_the_reason_and
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600, "and still the person's alone");
     let _ = fs::remove_dir_all(dir);
 }
+
+/// b2467: a pane whose folder is gone (a branch was switched under it) is told by its shell as the shell spelled it, and a shell may spell a folder in other letters and with the slash that leans
+/// the other way. Windows reads those as nothing, so the task whose folder it is in stays open.
+#[cfg(windows)]
+#[test]
+fn a_pane_in_a_folder_of_the_task_that_is_gone_keeps_the_task_open_however_the_shell_spells_the_folder() {
+    let odd = crate::testkit::odd::Odd::new("clean-open-in");
+    let base = crate::os_fs::canonical(odd.path()).unwrap();
+    let task = base.join("fix");
+    fs::create_dir_all(&task).unwrap();
+    let said = |folder: PathBuf| PathBuf::from(folder.to_string_lossy().to_uppercase().replace('\\', "/"));
+    assert!(open_in(&task, &[said(task.join("src").join("gone"))]), "a folder of the task that is not there any more");
+    assert!(open_in(&task, &[said(task.clone())]), "the folder of the task, as a shell spells it");
+    assert!(open_in(&task, &[task.join("src")]), "a folder that is gone, as it was made");
+    assert!(!open_in(&task, &[said(base.join("fix2").join("src"))]), "a folder whose name begins with the task's is another folder");
+    assert!(!open_in(&task, &[said(base.join("src"))]), "the folder above the task is not in it");
+}

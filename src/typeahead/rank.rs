@@ -167,7 +167,8 @@ fn begins(line: &str, typed: &str) -> bool {
 }
 
 /// Whether two paths say the same folder: a slash at the end and the `/private` that this Mac puts in front of `/tmp`,
-/// `/var` and `/etc` are not a difference.
+/// `/var` and `/etc` are not a difference, and neither is what Windows reads alike (the case of the letters, the slash that leans the
+/// other way and the `\\?\` of a real path: `os_fs::same_place`), for two shells do not spell a folder as one.
 pub fn same_folder(a: &str, b: &str) -> bool {
     fn plain(path: &str) -> &str {
         let path = path.trim_end_matches(crate::os_paths::separators());
@@ -180,7 +181,8 @@ pub fn same_folder(a: &str, b: &str) -> bool {
         }
         path
     }
-    plain(a) == plain(b)
+    let (a, b) = (plain(a), plain(b));
+    a == b || crate::os_fs::same_place(std::path::Path::new(a), std::path::Path::new(b))
 }
 
 /// The one command to offer after `typed`, if any is likely enough to be wanted.

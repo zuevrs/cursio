@@ -146,7 +146,7 @@ fn folder_inside<'a>(root: &Path, path: &'a Path) -> Result<&'a Path, String> {
         here = here.parent().ok_or_else(|| "There is no folder to make it in".to_string())?;
     }
     let inside = match (crate::os_fs::canonical(root), crate::os_fs::canonical(here)) {
-        (Ok(root), Ok(here)) => here.starts_with(root),
+        (Ok(root), Ok(here)) => crate::os_fs::is_within(&here, &root),
         _ => false,
     };
     if inside { Ok(parent) } else { Err("That folder leads out of the project".to_string()) }
@@ -785,6 +785,24 @@ mod tests {
         assert_eq!(naming_said(Make::Folder, None), "new folder: naming\n");
         assert_eq!(naming_said(Make::Folder, Some("There is something with that name already")), "new folder: naming, refused: There is something with that name already\n");
         assert_eq!(naming_said(Make::File, Some("x")), "new file: naming, refused: x\n");
+    }
+
+    /// b2467: a folder deep in the project has a real path that is more than 259 letters long, which `canonical` says with the `\\?\` in front; the project, which is short, has none. What a person
+    /// made there was refused as outside the project.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_is_made_in_a_folder_of_the_project_that_is_deep_though_the_system_spells_its_real_path_in_the_long_way() {
+        let odd = crate::testkit::odd::Odd::new("make-deep");
+        let root = odd.path().join("app");
+        let deep = odd.deep_in(&root, 300);
+        let real = crate::os_fs::canonical(&deep).unwrap();
+        assert!(real.to_string_lossy().starts_with(r"\\?\"), "the path is long enough to be spelled in the long way: {}", real.display());
+        assert_eq!(make_entry(&root, &deep.join("new.txt"), Make::File), Ok(()));
+        assert!(deep.join("new.txt").is_file());
+        // A deep folder that is not in the project is still no place to make something.
+        let outside = odd.deep_in(&odd.path().join("elsewhere"), 300);
+        assert_eq!(make_entry(&root, &outside.join("new.txt"), Make::File), Err("That folder leads out of the project".to_string()));
+        assert!(!outside.join("new.txt").exists());
     }
 
     /// design65 (his A949j): the foot of the files, with its hint and its two buttons (`foot_with_new`, `HINT_FROM`), is gone; the buttons are in the head, two of the three tools

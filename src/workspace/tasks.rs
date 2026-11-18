@@ -35,6 +35,8 @@ mod clear_build;
 pub(in crate::workspace) use clear_build::Build;
 #[cfg(all(test, feature = "offscreen"))]
 mod clear_build_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_in_tests;
 
 /// How long Archive Task waits, when the panes of a task are closed, for what they ran to end before it asks git for the folder. The server
 /// hangs a pane's programs up and kills what ignores that after 2 s (`close_one`), so 3 s is the time to let them end and a little over.
@@ -329,7 +331,7 @@ impl Workspace {
         let inside: HashSet<PaneId> = self
             .panes
             .iter()
-            .filter(|(_, pane)| pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root)))
+            .filter(|(_, pane)| pane_in(pane.terminal.read(cx).cwd.as_deref(), root))
             .map(|(id, _)| *id)
             .collect();
         let tabs: Vec<(u64, bool, Vec<PaneId>)> = self.tabs.iter().map(|tab| (tab.id, tab.pinned, self.float.panes(tab))).collect();
@@ -382,7 +384,7 @@ impl Workspace {
             let terminal = pane.terminal.read(cx);
             terminal.exited.is_none()
                 && !terminal.lost
-                && terminal.cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root))
+                && pane_in(terminal.cwd.as_deref(), root)
                 && (terminal.chat().is_some_and(|chat| chat.working.is_some())
                     || terminal.status.as_ref().is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Waiting))
                     || pane.seen.is_some())
@@ -515,6 +517,12 @@ impl Workspace {
                 .into_any_element(),
         )
     }
+}
+
+/// Whether a pane whose shell says it is at `cwd` is in the folder `root` or below it. The two come from different places (the pane's program, and git or
+/// `canonical`), and a shell spells a folder as it likes, so the spellings that Windows reads alike are one place (`os_fs::is_within`).
+pub(super) fn pane_in(cwd: Option<&Path>, root: &Path) -> bool {
+    cwd.is_some_and(|cwd| crate::os_fs::is_within(cwd, root))
 }
 
 /// What taking the folder of a task away does to the tabs: the panes that go, the pinned tabs that are asked about

@@ -190,9 +190,7 @@ impl SettingsView {
             .map(|(ix, (root, folder))| {
                 let forget = root.clone();
                 let there = folder.as_ref().is_some_and(|folder| !self.roots_missing.contains(folder));
-                let count = folder.as_ref().and_then(|folder| {
-                    self.roots_found.as_ref().map(|found| found.iter().filter(|project| project.starts_with(folder)).count())
-                });
+                let count = folder.as_ref().and_then(|folder| self.roots_found.as_ref().map(|found| projects_in(found, folder)));
                 let (words, color) = match (there, count) {
                     (false, _) => ("not a folder here".to_string(), theme.danger),
                     (true, Some(1)) => ("1 project".to_string(), theme.text_dim),

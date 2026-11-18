@@ -192,3 +192,26 @@ fn folders_are_the_same_folder_with_or_without_a_slash_and_with_or_without_priva
     let runs = [ran("make x", "/private/tmp/proj", 1, Some(0))];
     assert_eq!(choose("make ", &[("make y", 3)], &runs, Some("/tmp/proj/")), said("x", Why::Folder { times: 1 }));
 }
+
+/// b2467: the folder of a pane and the folder of a run that was recorded come from shells, and a shell spells a folder as it likes (the slashes of Git Bash, the letters it
+/// was typed in, the `\\?\` of a real path). Windows reads those alike, so a command that was run in a folder is the folder's however the shell spelled it.
+#[test]
+fn on_windows_the_spellings_of_one_folder_are_one_folder_and_on_a_unix_a_letter_of_another_case_is_another_folder() {
+    use crate::typeahead::rank::same_folder;
+    let spellings = [r"C:\Users\Me\app", r"c:\users\me\app\", "C:/Users/Me/app", r"\\?\C:\Users\Me\app"];
+    for a in spellings {
+        for b in spellings {
+            assert_eq!(same_folder(a, b), cfg!(windows) || a == b, "{a} and {b}");
+        }
+    }
+    // Another folder is another on every system, and so is the same name on another drive.
+    assert!(!same_folder(r"C:\Users\Me\app", r"C:\Users\Me\app2"));
+    assert!(!same_folder(r"C:\Users\Me\app", r"D:\Users\Me\app"));
+    assert!(!same_folder(r"C:\Users\Me\app", r"C:\Users\Me"));
+    // And it is what decides what is "here".
+    #[cfg(windows)]
+    {
+        let runs = [ran("make x", r"c:\users\me\proj", 1, Some(0))];
+        assert_eq!(choose("make ", &[("make y", 3)], &runs, Some(r"C:\Users\Me\proj\")), said("x", Why::Folder { times: 1 }));
+    }
+}

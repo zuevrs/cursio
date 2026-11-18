@@ -60,6 +60,8 @@ mod hostile_names_tests;
 mod sandbox_note_tests;
 #[cfg(test)]
 mod held_words_tests;
+#[cfg(all(test, windows))]
+mod deep_paths_tests;
 
 use crate::config::Config;
 use crate::disk;
@@ -896,6 +898,12 @@ pub fn carry_env_with_cow(top: &Path, new: &Path, list: &[String], cow: bool) ->
     done
 }
 
+/// Whether `folder`, with its links followed, is `root` or lies under it. `root` is a place that `canonical` said, and so is what is asked about: a deep folder is
+/// said in the long spelling (`\\?\C:\...`) that the short place of its root has not, and `os_fs::is_within` reads the two alike where `Path::starts_with` does not.
+fn really_inside(folder: &Path, root: &Path) -> bool {
+    crate::os_fs::canonical(folder).is_ok_and(|real| crate::os_fs::is_within(&real, root))
+}
+
 fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
     let to = new.join(relative);
     if let Some(folder) = to.parent() {
@@ -907,7 +915,7 @@ fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
             match fs::symlink_metadata(&at) {
                 Ok(meta) if meta.is_dir() => {}
                 Ok(meta) if meta.file_type().is_symlink() => {
-                    if !crate::os_fs::canonical(&at).is_ok_and(|real| real.starts_with(new) && real.is_dir()) {
+                    if !crate::os_fs::canonical(&at).is_ok_and(|real| crate::os_fs::is_within(&real, new) && real.is_dir()) {
                         return Err("its place in the task is a link that leaves it".to_string());
                     }
                 }
@@ -916,7 +924,7 @@ fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
             }
         }
         // A folder of the new worktree that is a link must not take the file out of it.
-        if !crate::os_fs::canonical(folder).is_ok_and(|folder| folder.starts_with(new)) {
+        if !really_inside(folder, new) {
             return Err("its place in the task is a link that leaves it".to_string());
         }
     }
@@ -1660,7 +1668,7 @@ fn set_aside_copies(entry: &Entry) -> Vec<Aside> {
         let (Some(given), Some(relative)) = (entry.manifest.get(name), safe_relative(name)) else { continue };
         let path = root.join(&relative);
         // A folder on the way that is a link could take the removal of the file out of the task.
-        if !path.parent().and_then(|folder| crate::os_fs::canonical(folder).ok()).is_some_and(|folder| folder.starts_with(&root)) {
+        if !path.parent().is_some_and(|folder| really_inside(folder, &root)) {
             continue;
         }
         let Ok(meta) = fs::symlink_metadata(&path) else { continue };
