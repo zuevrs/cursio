@@ -9,6 +9,7 @@ use super::{VendorSpec, by_key};
 
 mod card;
 mod home;
+mod sign_in;
 mod unknown;
 
 /// The card of Hermes Agent, as a word of a person's finds it.
