@@ -13,7 +13,7 @@ use gpui_kit::App;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 /// What a pill stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -888,7 +888,8 @@ fn row_line(text: &str) -> String {
 /// The rows of `@git:` from what git said: the commits as they came (the newest first), then the branches, the one that the clone is on first. A branch whose name
 /// has a space or a control character in it is not a name that can be typed, so it is no row. `now` is the moment that "how long ago" is told at.
 pub fn git_refs_of(commits: &[gitops::Commit], branches: &[gitops::BranchRef], now: SystemTime) -> Vec<GitRef> {
-    let ago = |time: i64| (time > 0).then(|| crate::elapsed::ago_at(now, UNIX_EPOCH + Duration::from_secs(time as u64)));
+    // A date that git has from a commit's author is a number that no clock need hold (`UNIX_EPOCH` plus a hundred thousand years panics on Windows): it is a date in the future, "just now".
+    let ago = |time: i64| (time > 0).then(|| crate::elapsed::ago_at(now, crate::asked::time_of_secs(time as u64).unwrap_or(now)));
     let mut out: Vec<GitRef> = commits
         .iter()
         .filter(|commit| !commit.oid.is_empty() && !commit.short.is_empty())
