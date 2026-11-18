@@ -114,7 +114,8 @@ pub(super) fn kind_of(item: &Item) -> Kind {
         Item::Plan(_) | Item::Ask(_) => Kind::Card,
         // What stands under the end of a turn belongs to it: the turn after it begins as it does after the end.
         Item::Footer { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Git(_) => Kind::End,
-        Item::Note { .. } | Item::Report { .. } | Item::Failure(_) => Kind::Note,
+        // The card of the commands that `/help` made is the window's own, as a note is: it has no head of the agent over it.
+        Item::Note { .. } | Item::Report { .. } | Item::Failure(_) | Item::Help(_) => Kind::Note,
     }
 }
 

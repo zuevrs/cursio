@@ -1,10 +1,14 @@
-//! The commands that an agent's own screen has and that a Thread answers by what the window already holds, never by words for the model (b2398, b2400): `/copy` puts the last answer on the clipboard,
-//! as the button under it does, and `/skills` opens the sheet of Customize that the link at the foot of the `/` menu opens. The commands of the window's own that ask the agent for something are
-//! `chat_offer::Builtin`'s; these do nothing of the kind, so the agent need not be up for them, and the `/` menu lists them with the window's own (`woven`). A command or a skill that the agent
-//! advertises under the same name is the agent's: no row and no word of ours takes its place.
+//! The commands that an agent's own screen has and that a Thread answers by what the window already holds, never by words for the model (b2398, b2400, b2401): `/copy` puts the last answer on the
+//! clipboard, as the button under it does; `/skills` opens the sheet of Customize that the link at the foot of the `/` menu opens; `/help` puts a card in the Thread that lists the commands of this
+//! Thread. The commands of the window's own that ask the agent for something are `chat_offer::Builtin`'s; these three do nothing of the kind, so the agent need not be up for them, and the `/` menu
+//! lists them with the window's own (`woven`). A command or a skill that the agent advertises under the same name is the agent's (Codex has a `/skills` of its own): no row and no word of ours
+//! takes its place.
 
-use crate::chat::Command;
+use crate::chat::{Command, HelpCard, HelpRow};
 use crate::chat_offer::{Offer, Section, Skill, Talk};
+
+/// How many rows of the `/` menu the card of `/help` is made from: far more than the menu shows at once, so that every command that an agent advertises is in it.
+pub(super) const HELP_MOST: usize = 500;
 
 /// One of the commands that only the window has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,17 +17,20 @@ pub(super) enum Door {
     Copy,
     /// The sheet of Customize on its Skills pill, narrowed to the agent of the Thread, where the link `Manage skills...` at the foot of the `/` menu takes the person.
     Skills,
+    /// A card in the Thread lists the commands of this Thread.
+    Help,
 }
 
 impl Door {
     /// Every door, in the order the `/` menu lists them.
-    pub(super) const ALL: [Door; 2] = [Door::Copy, Door::Skills];
+    pub(super) const ALL: [Door; 3] = [Door::Copy, Door::Skills, Door::Help];
 
     /// The name after the slash.
     pub(super) fn name(self) -> &'static str {
         match self {
             Door::Copy => "copy",
             Door::Skills => "skills",
+            Door::Help => "help",
         }
     }
 
@@ -32,6 +39,7 @@ impl Door {
         match self {
             Door::Copy => tr!("Copy the last answer"),
             Door::Skills => tr!("Open the skills of this agent"),
+            Door::Help => tr!("List the commands of this Thread"),
         }
     }
 
@@ -106,4 +114,21 @@ pub(super) fn sections(rows: &[Offer], doors: &[Option<Door>]) -> Vec<Option<Sec
 pub(super) fn parted(sections: &[Option<Section>]) -> bool {
     let parts: Vec<Section> = sections.iter().flatten().copied().collect();
     parts.windows(2).any(|pair| pair[0] != pair[1]) || parts.contains(&Section::Threads)
+}
+
+/// What `/help` lists, made of the rows that the `/` menu lists for a bare slash (`woven`, with every row): the window's own commands, the row of the agent's settings and the doors in the window's
+/// part, the agent's commands in the agent's. The skills of the folders are no commands of the Thread (`/skills` opens them), and a command of the agent's screen that a Thread cannot run is not
+/// listed by a bare slash, so neither is here.
+pub(super) fn help_of(who: &str, rows: &[Offer], doors: &[Option<Door>]) -> HelpCard {
+    let mut card = HelpCard { who: who.to_string(), window: Vec::new(), agent: Vec::new() };
+    for (at, offer) in rows.iter().enumerate() {
+        let row = HelpRow { name: offer.title(), note: offer.note() };
+        match offer {
+            Offer::Builtin(_) | Offer::Window(_) | Offer::Settings(_) => card.window.push(row),
+            Offer::Command(_) if doors.get(at).copied().flatten().is_some() => card.window.push(row),
+            Offer::Command(_) => card.agent.push(row),
+            _ => {}
+        }
+    }
+    card
 }

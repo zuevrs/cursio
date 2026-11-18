@@ -1621,6 +1621,10 @@ pub enum Item {
     /// What the commits of a turn did in git, or how the checks of a pull request ended: a row that the window makes from git's own log and what GitHub says (`chat::git_card`,
     /// `Workspace::git_card_*`), under the end of its turn. It is no part of the agent's own session, so a Thread that is loaded from the agent's file has none, and it is not kept.
     Git(Box<GitRow>),
+    /// The commands of this Thread, as `/help` lists them (b2401): a card that the window makes from the rows of the `/` menu, at the end of the Thread. It is no part of the agent's own session,
+    /// so a Thread that is loaded from the agent's file has none, and it is not kept.
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
+    Help(Box<HelpCard>),
 }
 
 /// What a turn that did not end well is said again with.
@@ -3756,6 +3760,7 @@ impl ChatLog {
                     if failure.actions.is_empty() { String::new() } else { format!(" => {}", failure.actions.iter().map(|action| format!("{action:?}")).collect::<Vec<_>>().join(" | ")) },
                 ),
                 Item::Git(row) => row.dump(),
+                Item::Help(card) => card.line(),
             });
         }
         for setting in &self.settings {
@@ -3961,6 +3966,11 @@ pub use git_card::{CiLine, GitCard, GitRow, Pull, PullState};
 mod git_card_tests;
 #[cfg(test)]
 mod git_ci_tests;
+
+/// What `/help` lists, as a row of the Thread that the window makes from the rows of the `/` menu (b2401).
+mod help_card;
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+pub use help_card::{HelpCard, HelpRow};
 
 /// A Thread as one Markdown document, for the line `Copy Thread as markdown` of a pane's head menu.
 #[cfg(feature = "gui")]
@@ -4948,7 +4958,7 @@ fn said_again(items: &[Item], before: usize, at: usize) -> bool {
         return false;
     };
     matches!(between[end], Item::Footer { how: How::Failed | How::Stopped, .. })
-        && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::Failure(_) | Item::Git(_)))
+        && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::Failure(_) | Item::Git(_) | Item::Help(_)))
 }
 
 /// How each item of `items` is shown, as `Fold` says. A chain of tries is the questions that say again the one before them: its first
