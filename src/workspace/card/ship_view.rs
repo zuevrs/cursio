@@ -1972,8 +1972,31 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Handles keyboard navigation inside the Changes panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, `Left`/`Right` fold, `Return`/`Space` preview, `Esc` back to pane).
+    /// A letter typed on the Changes list: the pick goes to the next file whose name begins with it (`files_view::letter_pick`, the rule of the Files tree too), the name being the file's
+    /// and not its folder's. `V` is the key of "viewed" and keeps it (Shift-V is the letter). True when the pick went and the key is used up.
+    fn changes_letter(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let keystroke = &event.keystroke;
+        if keystroke.key == "v" && !keystroke.modifiers.shift {
+            return false;
+        }
+        if self.files.card.changes_scope == ReviewScope::Uncommitted && self.turn_past_shown() {
+            return false;
+        }
+        let rows = self.ship_visual_rows();
+        let at = self.files.card.change_pick.min(rows.len().saturating_sub(1));
+        let name_of = |row: usize| rows.get(row).and_then(|entry| std::path::Path::new(&entry.file.path).file_name()).map(|name| name.to_string_lossy().into_owned());
+        let Some(next) = crate::workspace::files_view::letter_pick(keystroke, at, rows.len(), name_of) else { return false };
+        self.files.card.change_pick = next;
+        cx.stop_propagation();
+        cx.notify();
+        true
+    }
+
+    /// Handles keyboard navigation inside the Changes panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, a letter goes to the next file that begins with it, `Left`/`Right` fold, `Return`/`Space` preview, `Esc` back to pane).
     pub(super) fn changes_list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.changes_letter(event, cx) {
+            return;
+        }
         let key = event.keystroke.key.as_str();
         let m = &event.keystroke.modifiers;
         if m.control || m.alt || m.platform || m.function {
