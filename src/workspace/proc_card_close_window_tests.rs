@@ -276,6 +276,8 @@ fn the_head_says_what_the_card_is_and_what_stop_does_in_plain_words() {
         assert!(line.contains("Stop"), "it says what the word on each row does: {line}");
         assert!(line.chars().count() <= 48, "short enough for a card at its narrowest to say it in two lines: {line}");
     }
-    assert!(super::proc_card::head_words(true).1.contains("agent"), "a Thread's programs are the agent's");
+    // MENDED to the new fact (b2647): the card of a Thread lists what the agent LEFT running (its engine's list, the tray's), and it said "Started by the agent", which is true of
+    // a program that the agent started and waited for, too, and that is no row. The pin says the new words and not only that the agent is named.
+    assert!(super::proc_card::head_words(true).1.starts_with("Left running by the agent"), "a Thread's programs are the ones the agent left running");
     assert!(super::proc_card::head_words(false).1.contains("pane"), "a Terminal's are the pane's");
 }

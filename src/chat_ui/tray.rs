@@ -13,17 +13,10 @@
 //! matched against the list as it is NOW by the program's number and its start together: a number that another program was given a moment later
 //! is not the one that was drawn.
 
-use crate::running::{Left, StopState};
-use std::collections::BTreeSet;
+use crate::running::{self, Left, StopState};
 
 /// How many rows the tray draws; the programs after them are one line, `and 3 more`.
 pub(super) const MOST_ROWS: usize = 5;
-
-/// How many letters of a program's name a row keeps: its own name and the first words after it (the engine cut it at 80 already).
-const LABEL_MOST: usize = 60;
-
-/// How many letters of the reason that a Stop could not be sent a row keeps.
-const WHY_MOST: usize = 80;
 
 /// The tray reads the list again, and so draws how long each program has been there again, every this many seconds of the Thread's own
 /// ticker, which is a second long, and only while it has a row. A Thread that has nothing running draws nothing for it.
@@ -55,9 +48,8 @@ impl Tray {
     /// The tray of the programs a Thread was told of. Each program is listed once (a program told twice is one row), oldest first, and a number
     /// that cannot be a program's (zero or less: a signal to it would reach a whole group, or every program there is) is no row at all.
     pub(super) fn of(left: &[Left]) -> Tray {
-        let mut told = BTreeSet::new();
-        let mut each: Vec<&Left> = left.iter().filter(|one| one.pid > 0 && told.insert((one.pid, one.since))).collect();
-        each.sort_by_key(|one| (one.since, one.pid));
+        // The list is read as the pane's menu, its card and the card of its tab read it (`running::listed`, b2647): one reading, so that all say the same number.
+        let each = running::listed(left);
         let more = each.len().saturating_sub(MOST_ROWS);
         Tray { rows: each.into_iter().take(MOST_ROWS).map(Row::of).collect(), more }
     }
@@ -76,12 +68,8 @@ impl Tray {
 
 impl Row {
     fn of(left: &Left) -> Row {
-        let label = crate::wire::tidy(&left.name, LABEL_MOST).unwrap_or_else(|| crate::words_running::PROCESSES.unnamed.to_string());
-        let stop = match &left.stop {
-            StopState::Failed { why } => StopState::Failed { why: crate::wire::tidy(why, WHY_MOST).unwrap_or_default() },
-            other => other.clone(),
-        };
-        Row { key: (left.pid, left.since), label, since: left.since, stop }
+        let label = running::label(left).unwrap_or_else(|| crate::words_running::PROCESSES.unnamed.to_string());
+        Row { key: (left.pid, left.since), label, since: left.since, stop: running::stop_of(left) }
     }
 
     /// Whether the row has a button: the first press asks the program to end, `Stop anyway` ends it with no asking once the wait is over, and a
@@ -157,6 +145,7 @@ impl Drop for ChipBack {
 mod tests {
     use super::*;
     use crate::chat_ui::running_card::stop_words;
+    use crate::running::{LABEL_MOST, WHY_MOST};
     use crate::theme::{Appearance, Theme};
 
     fn left(pid: i32, since: u64, name: &str) -> Left {

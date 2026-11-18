@@ -298,13 +298,19 @@ impl Workspace {
     }
 
     /// The step `procs` (b949): what the pane in front runs is the sample that `words` say (`proc_seed::parse`), from now on and as it stands,
-    /// so that the card of its programs, the word in its head and the card of its tab are drawn from the same words in every draw. Gives how
-    /// many programs it holds, or what is wrong with the words.
+    /// so that the card of its programs, the word in its head and the card of its tab are drawn from the same words in every draw. A Thread says what
+    /// runs in it from the list its engine keeps (b2647), and a scripted run has no engine to keep one, so the Thread is told the programs of the words
+    /// as that list (`proc_seed::left_of`): its tray, the line of its menu, its card and the card of its tab then read them as they read an engine's.
+    /// Gives how many programs it holds, or what is wrong with the words.
     #[cfg(feature = "offscreen")]
     pub fn seed_procs(&mut self, words: &str, cx: &mut Context<Self>) -> Result<usize, String> {
         let procs = proc_seed::parse(words)?;
         let id = self.tabs.get(self.active).map(|tab| tab.focused).ok_or_else(|| "no pane is in front".to_string())?;
         let count = procs.len();
+        if let Some(pane) = self.panes.get(&id).filter(|pane| pane.shows_chat()) {
+            let items = proc_seed::left_of(&procs, crate::chat_ui::now_secs());
+            pane.terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Running { items }], cx));
+        }
         panes::pin_pane_procs(self.hud_key(id), procs);
         cx.notify();
         Ok(count)

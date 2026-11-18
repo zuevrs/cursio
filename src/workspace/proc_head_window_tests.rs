@@ -174,7 +174,7 @@ fn a_program_that_ended_says_done_in_the_card_and_is_not_counted_in_the_head(cx:
 }
 
 /// What the card of a tab is drawn in: a window of its own, as the sidebar and the strip float it.
-struct Floating(gpui_kit::AnyView);
+pub(super) struct Floating(gpui_kit::AnyView);
 
 impl Render for Floating {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
@@ -183,7 +183,7 @@ impl Render for Floating {
 }
 
 /// The card of the tab at 0 of a window whose one pane runs `procs`, drawn in a window of its own.
-fn the_card_of_the_tab(
+pub(super) fn the_card_of_the_tab(
     cx: &mut TestAppContext,
     workspace: &gpui_kit::Entity<Workspace>,
 ) -> (gpui_kit::AnyWindowHandle, gpui_kit::Entity<Floating>) {

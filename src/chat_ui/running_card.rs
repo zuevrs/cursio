@@ -21,7 +21,7 @@ const MOST_HEIGHT: f32 = 260.0;
 const FOLDER_MOST: usize = 36;
 
 /// The folder as a person reads it: the home as `~`, and a path that is long cut at its front.
-pub(super) fn folder_words(folder: &str, home: Option<&str>) -> String {
+pub(crate) fn folder_words(folder: &str, home: Option<&str>) -> String {
     let at_home = home.filter(|home| home.len() > 1 && folder.starts_with(*home) && matches!(folder[home.len()..].chars().next(), None | Some('/')));
     let short = match at_home {
         Some(home) => format!("~{}", &folder[home.len()..]),
@@ -35,11 +35,12 @@ pub(super) fn folder_words(folder: &str, home: Option<&str>) -> String {
 }
 
 /// How long a program has been there, in the one way the window says a length (`elapsed::span`): `42s`, `5m`, `2h`. A picture to keep has zero.
-pub(super) fn how_long(now: u64, since: u64) -> String {
+pub(crate) fn how_long(now: u64, since: u64) -> String {
     crate::elapsed::span(now.saturating_sub(since))
 }
 
-pub(super) fn now_secs() -> u64 {
+/// The second it is, since 1970, for counting how long a program has been there; zero where a picture is kept, so that it reads the same in every draw.
+pub(crate) fn now_secs() -> u64 {
     // `widgets::deterministic_clock` exists only where pictures are taken: the app as it ships (`gui` alone) has no such clock to ask, and r190's tip did not compile there.
     #[cfg(feature = "offscreen")]
     if widgets::deterministic_clock() {
@@ -56,7 +57,7 @@ impl ChatView {
     }
 
     /// A press on Stop of a program of the list: the program is told which one, and decides what it means (`running::Watch::stop`).
-    pub(super) fn running_stop(&mut self, pid: i32, cx: &mut Context<Self>) {
+    pub(crate) fn running_stop(&mut self, pid: i32, cx: &mut Context<Self>) {
         self.tell(&chat::Input::StopRun { pid }, cx);
     }
 

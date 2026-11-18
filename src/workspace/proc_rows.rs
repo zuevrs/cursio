@@ -9,6 +9,7 @@
 //! was told to stop says Asked to stop until it is gone), and that is what `Roster` keeps between one look and the next.
 
 use crate::project::ProcStat;
+use crate::running::{self, Left, StopState};
 use crate::vendors::{self, VendorId};
 use std::time::{Duration, Instant};
 
@@ -69,9 +70,37 @@ pub(super) struct ProcRow {
     pub members: Vec<u32>,
     /// Cursio's helper program is among them, and its memory is in `memory`.
     pub helper: bool,
+    /// When the program began, in whole seconds since 1970, where whoever listed it knows (a Thread's engine does: `of_left`); the window's own sample of a
+    /// pane has no time to say, and says the memory instead.
+    pub since: Option<u64>,
 }
 
 impl ProcRow {
+    /// A program that a Thread's engine listed (`chat::Event::Running`, the list its tray draws), as a row of a card: the name made one plain line, the folder
+    /// from the home, and how its Stop stands as the engine says it (it is the engine that asks the program to end and that tells when it did not). The engine
+    /// reads no memory, so the row holds none and says how long the program has been there (`since`); it has no processes of the window's sample to stand for,
+    /// because a Stop on it is told to the engine and signals nothing from here.
+    pub(super) fn of_left(left: &Left, home: Option<&str>) -> ProcRow {
+        let name = running::label(left).unwrap_or_else(|| crate::words_running::PROCESSES.unnamed.to_string());
+        let pid = u32::try_from(left.pid).unwrap_or(0);
+        ProcRow {
+            program: name.clone(),
+            name,
+            folder: left.folder.as_deref().map(|folder| crate::activity::cut_path(&from_home(folder, home), FOLDER_LONGEST)),
+            state: match running::stop_of(left) {
+                StopState::Running => RowState::Running,
+                StopState::Asked => RowState::Stopping,
+                StopState::Stuck | StopState::Failed { .. } => RowState::DidNotStop,
+            },
+            memory: 0,
+            kind: RowKind::Program,
+            pid,
+            members: vec![pid],
+            helper: false,
+            since: Some(left.since),
+        }
+    }
+
     /// The program is there still: all but Done.
     pub(super) fn runs(&self) -> bool {
         self.state != RowState::Done
@@ -362,6 +391,7 @@ pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
             pid: procs[at].pid,
             members: members.iter().map(|member| procs[*member].pid).collect(),
             helper: helped.contains(&at),
+            since: None,
         });
     }
     // The agents first; each kind oldest first.

@@ -104,6 +104,37 @@ impl StopState {
     }
 }
 
+/// How many letters of a program's name a row keeps: its own name and the first words after it (the engine cut it at `NAME_AT_MOST` already).
+pub const LABEL_MOST: usize = 60;
+
+/// How many letters of the reason that a Stop could not be sent a row keeps.
+pub const WHY_MOST: usize = 80;
+
+/// The programs of a list that a window was told, as every place that counts them reads it: the tray over a Thread's field, the line `Processes` of its
+/// pane's menu, the card of its pane and the card of its tab (b2647), so that the four say the same number. Each program is listed once (a program told
+/// twice, by its number and the second it began in, is one: the first telling stands), oldest first, and a number that cannot be a program's (zero or
+/// less: a signal to it would reach a whole group, or every program there is) is no row at all. The window does not trust what it is told.
+pub fn listed(left: &[Left]) -> Vec<&Left> {
+    let mut told = BTreeSet::new();
+    let mut each: Vec<&Left> = left.iter().filter(|one| one.pid > 0 && told.insert((one.pid, one.since))).collect();
+    each.sort_by_key(|one| (one.since, one.pid));
+    each
+}
+
+/// What a row calls a program: its name made one plain line (a newline, a control character and a character that turns the text round are out) and cut
+/// whole at `LABEL_MOST` letters. None where nothing is left of it, and the place says that the program has no name.
+pub fn label(left: &Left) -> Option<String> {
+    crate::wire::tidy(&left.name, LABEL_MOST)
+}
+
+/// How far a Stop has got with a program, as a row says it: the reason that a signal could not be sent is made plain and cut at `WHY_MOST`.
+pub fn stop_of(left: &Left) -> StopState {
+    match &left.stop {
+        StopState::Failed { why } => StopState::Failed { why: crate::wire::tidy(why, WHY_MOST).unwrap_or_default() },
+        other => other.clone(),
+    }
+}
+
 /// What a press of Stop makes the program of the engine do: the signal, to this process and to no other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Do {
@@ -441,3 +472,5 @@ mod tests;
 mod escapes_tests;
 #[cfg(test)]
 mod seen_tests;
+#[cfg(test)]
+mod listed_tests;

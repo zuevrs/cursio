@@ -39,7 +39,7 @@ fn is_there(pid: u32) -> bool {
 }
 
 /// The window reaches the stand-in and no program: every pid of `procs` is there until the test says it went.
-fn reach_the_stand_in(procs: &[ProcStat]) {
+pub(super) fn reach_the_stand_in(procs: &[ProcStat]) {
     TOLD.with(|told| told.borrow_mut().clear());
     THERE.with(|there| *there.borrow_mut() = procs.iter().map(|proc| proc.pid).collect());
     set_reach_for_test(Reach { stop: tell, alive: is_there });
@@ -244,6 +244,8 @@ fn the_foot_card_and_the_head_card_list_the_same_rows(cx: &mut TestAppContext) {
     // at another, the Stop in another box and the words of a Stop in another place. Here ONE build is listed by both cards (the head's is the one that a row
     // of the tab's card opens in a Thread), and each part of its row has to stand where the same part of the other's does.
     // Since b1422 the tray says what runs in the open and the chip is not drawn; this test is about the one drawing of the two cards, so the chip is put back.
+    // MENDED to the new fact (b2647): the head's card of a Thread is made of the engine's list (the one the chip's card has), and not of the window's sample, so both cards
+    // list the build that the engine told of; and a Stop on the head's row is told to the engine, as the foot's is: the window signals nothing for a Thread (`told()` is empty).
     let _chip = crate::chat_ui::ChipBack::put();
     let _clock = widgets::step_clock_in_test();
     let procs = the_agent_with_a_build();
@@ -275,12 +277,15 @@ fn the_foot_card_and_the_head_card_list_the_same_rows(cx: &mut TestAppContext) {
     let (Some(a), Some(b)) = (stop_in_foot, stop_in_head) else { panic!("both rows have a Stop: the foot's {stop_in_foot:?}, the head's {stop_in_head:?}") };
     alike(a, b, "the Stop", true);
 
-    // What a Stop has come to: the head's is pressed and says what it did to the program, the foot is told what its watch says of it.
+    // What a Stop has come to: the head's is pressed and the Thread's engine is told which program (as the foot's press tells it), and then both cards are told what the
+    // engine says of it: they say it in one place.
+    ChatView::forget_told();
     click(cx, handle, "pane-proc-", &head_part("stop"));
-    assert_eq!(told(), [(SHELL, vec![BUILD], false)], "the press told the program once");
+    assert!(matches!(ChatView::said_so().as_slice(), [crate::chat::Input::StopRun { pid }] if *pid == BUILD as i32), "the press told the engine which program, once");
+    assert!(told().is_empty(), "and the window signalled nothing itself");
+    the_agent_tells(cx, &workspace, StopState::Asked);
     let head = spots(cx, handle, "pane-proc-");
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.toggle_pane_proc_popover(THREAD, cx)));
-    the_agent_tells(cx, &workspace, StopState::Asked);
     open_chip(cx, handle, "chat-foot-chip-running", "chat-running-");
     let foot = spots(cx, handle, "chat-running-");
     let (a, b) = (from_the_row(&foot, &foot_row, &foot_part("state")), from_the_row(&head, &head_row, &head_part("state")));
