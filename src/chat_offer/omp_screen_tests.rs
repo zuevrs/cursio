@@ -71,10 +71,11 @@ fn what_omp_or_a_skill_says_it_has_under_one_of_these_names_is_theirs() {
 fn the_names_are_omps_alone_where_the_other_agents_own_card_does_not_list_them() {
     // Another agent may have its own command under a name of these and has it on its own card (`/copy` is Claude Code's, Codex's and others': `screen_lists_tests`).
     // The rest of omp's are words for an agent that has no such command.
+    // Mended to the new fact (b2425): `btw` is no longer omp's alone, it is a word of the side card that every Thread holds (`side_words_tests`), so it is not looked for here.
     for who in ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "pi", "Gemini CLI", "dsh", "Helper"] {
         let talk = thread_of(who, &[]);
         let theirs: &[&str] = Product::named(who).map_or(&[], |product| product.spec().screen_only);
-        for name in Product::Omp.spec().screen_only.iter().filter(|name| !theirs.contains(name)) {
+        for name in Product::Omp.spec().screen_only.iter().filter(|name| !theirs.contains(name) && !is_side_word(name)) {
             assert_eq!(said(&talk, &[], &format!("/{name} x")), Said::Agent, "{who}: /{name}");
         }
     }
@@ -98,13 +99,15 @@ fn the_slash_list_has_them_as_doors_to_omps_screen_once_something_is_typed_and_n
 
 #[test]
 fn the_note_says_where_the_command_is_and_never_says_it_is_a_message() {
+    // Mended to the new fact (b2425): these lines were read from `/btw`, whose word is the side card's now and has one line for every agent (`side_words_tests`); the lines
+    // of omp's screen are read from `/queue`, another name of the same list.
     let on_this_computer = thread_of("omp", &[]);
     assert_eq!(
-        away_words(&on_this_computer.who, "btw", on_this_computer.screen),
-        "/btw is a screen of omp's terminal: type /btw and pick Open omp's Terminal, or use Show Terminal."
+        away_words(&on_this_computer.who, "queue", on_this_computer.screen),
+        "/queue is a screen of omp's terminal: type /queue and pick Open omp's Terminal, or use Show Terminal."
     );
     // On another computer the window cannot open omp's screen: it says that it is not to be had in a Thread.
     let far = Talk { screen: false, ..thread_of("omp", &[]) };
-    assert_eq!(away_words(&far.who, "btw", far.screen), "/btw is not available in a Thread with omp.");
-    assert_eq!(said(&far, &[], "/btw x"), Said::Held("btw"), "the word is held there as well");
+    assert_eq!(away_words(&far.who, "queue", far.screen), "/queue is not available in a Thread with omp.");
+    assert_eq!(said(&far, &[], "/queue x"), Said::Held("queue"), "the word is held there as well");
 }

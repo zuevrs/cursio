@@ -315,6 +315,7 @@ mod queue_files;
 mod recall_late_history;
 mod ask_command_whole;
 mod omp_screen_names;
+mod side_words;
 mod omp_resume_sheet;
 mod omp_model_sheet;
 mod omp_settings_by_command;
