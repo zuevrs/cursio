@@ -117,7 +117,7 @@ fn picture_file(name: &str, width: u32, height: u32) -> PathBuf {
 
 /// One turn: his question (with a picture in every fourth), a thought, the work (three commands, or two reads and an edit, or none), the answer and the line that ends it.
 fn one_turn(n: usize, picture: &Path) -> Vec<Event> {
-    let files = if n % 4 == 0 { vec![picture.to_string_lossy().into_owned()] } else { Vec::new() };
+    let files = if n.is_multiple_of(4) { vec![picture.to_string_lossy().into_owned()] } else { Vec::new() };
     let question = format!("Question {n}: why does the list hold row {n} the way it does when the rows above it change?");
     let mut told = vec![Event::User { text: question, queued: false, files }, Event::Started];
     told.push(Event::Thought {
@@ -596,15 +596,11 @@ fn agree(opened: &Opened, cx: &mut TestAppContext) -> bool {
     let mut apart: Vec<(String, f32)> = Vec::new();
     for row in seen.rows.iter().filter(|row| seen.sighted(row)) {
         let (item, part) = row.key;
-        if part == 0 && seen.snap.single.contains(&item) {
-            if let Some(painted) = seen.snap.top_of(item) {
-                apart.push((format!("the top of item {item}"), painted - top - row.top));
-            }
+        if part == 0 && seen.snap.single.contains(&item) && let Some(painted) = seen.snap.top_of(item) {
+            apart.push((format!("the top of item {item}"), painted - top - row.top));
         }
-        if row.last {
-            if let Some(gap) = seen.snap.ends.get(&item) {
-                apart.push((format!("the end of item {item}"), gap + height - row.bottom));
-            }
+        if row.last && let Some(gap) = seen.snap.ends.get(&item) {
+            apart.push((format!("the end of item {item}"), gap + height - row.bottom));
         }
     }
     if apart.len() < 2 {
