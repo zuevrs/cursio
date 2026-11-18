@@ -6961,6 +6961,11 @@ mod verbs_tests;
 #[path = "server_family_tests.rs"]
 mod family_tests;
 
+/// What the hook of an agent tells a pane (`cursio hook`), against a server that Windows runs: the four states, as plain text and with the mark of a UTF-8 file, and a report that is cut off or is no JSON.
+#[cfg(all(test, windows))]
+#[path = "server_hooks_tests.rs"]
+mod hooks_tests;
+
 /// What a Manager's agent is told when a helper ends in a way that is not its own word that it finished: closed, its program ended, lost, or never up.
 #[cfg(test)]
 #[path = "server_helper_end_tests.rs"]

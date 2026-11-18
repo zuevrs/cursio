@@ -14,27 +14,27 @@ use crate::testkit::scratch::Scratch;
 use std::path::Path;
 
 /// A server in a home of its own with a client held (it ends itself otherwise), and the verbs run against it.
-struct Fixture {
+pub(super) struct Fixture {
     // Dropped in this order: the client, then the server, then the folder they are in.
     _client: UnixStream,
     _server: Started,
-    key_file: PathBuf,
+    pub(super) key_file: PathBuf,
     scratch: Scratch,
 }
 
 impl Fixture {
-    fn new(label: &str) -> Fixture {
+    pub(super) fn new(label: &str) -> Fixture {
         let scratch = Scratch::new(label);
         let home = scratch.create().to_path_buf();
         let (server, key_file, client) = server_of(&home);
         Fixture { _client: client, _server: server, key_file, scratch }
     }
 
-    fn home(&self) -> &Path {
+    pub(super) fn home(&self) -> &Path {
         self.scratch.path()
     }
 
-    fn cursio(&self, words: &[&str]) -> Said {
+    pub(super) fn cursio(&self, words: &[&str]) -> Said {
         cursio(self.home(), words)
     }
 
@@ -47,7 +47,7 @@ impl Fixture {
     }
 
     /// What the pane shows now, asked of the server as `read` asks it.
-    fn screen(&self, pane: u32) -> String {
+    pub(super) fn screen(&self, pane: u32) -> String {
         let mut line = Line::over(UnixStream::connect(&self.key_file).expect("the server")).expect("the greeting");
         match line.call(&Request::Read { pane, lines: 0, marked: false }).expect("an answer") {
             Reply::Text { text, .. } => text,
@@ -56,7 +56,7 @@ impl Fixture {
     }
 
     /// Waits until the pane shows `needle`.
-    fn shows(&self, pane: u32, needle: &str) {
+    pub(super) fn shows(&self, pane: u32, needle: &str) {
         let mut last = String::new();
         within(Duration::from_secs(60), &format!("pane {pane} to show {needle:?}"), || {
             last = self.screen(pane);
@@ -73,6 +73,22 @@ impl Fixture {
         within(Duration::from_secs(60), &format!("pane {pane} to say its folder as {tag}"), || {
             self.screen(pane).lines().find_map(|line| line.trim_end().strip_prefix(start.as_str()).map(str::to_string))
         })
+    }
+
+    /// A pane whose program is a program of its own under the shell, as an agent's is, named `name`: the command file of the test says `AGENT READY`
+    /// and then waits in `ping`, which writes nothing, so the pane is quiet and has a program in front that is none of the shell's. Ready when `ps` says so.
+    pub(super) fn agent(&self, name: &str) -> u32 {
+        let file = self.home().join("agent.cmd");
+        std::fs::write(&file, "@echo off\r\necho AGENT READY\r\nping -n 120 127.0.0.1 > nul\r\n").unwrap();
+        let said = self.cursio(&["spawn", "--name", name, "--cwd", &self.home().to_string_lossy(), "--run", &file.to_string_lossy()]);
+        assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+        let pane: u32 = said.out.trim().parse().unwrap_or_else(|_| panic!("the number of the pane: {said:?}"));
+        self.shows(pane, "AGENT READY");
+        within(Duration::from_secs(60), &format!("pane {pane} to have a program in front"), || {
+            let listed: serde_json::Value = serde_json::from_str(&self.cursio(&["ps", "--json"]).out).ok()?;
+            listed.as_array()?.iter().find(|row| row["pane"].as_u64() == Some(u64::from(pane)))?["program"].as_str().filter(|program| *program == "ping").map(drop)
+        });
+        pane
     }
 
     /// A pane that runs the program of the test, named `name`, in the home folder, once it says READY.
