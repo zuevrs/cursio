@@ -88,7 +88,7 @@ fn the_card_says_what_the_slash_menu_says_the_windows_own_commands_and_then_the_
         assert_eq!(card.agent[1].note, "Set up the project", "each with what the menu says of it");
         let lines = terminal.read(cx).chat().expect("a conversation").describe();
         let line = format!("help of Claude: {} of the window, 2 of the agent", card.window.len());
-        assert!(lines.iter().any(|said| *said == line), "{line:?} in {lines:?}");
+        assert!(lines.contains(&line), "{line:?} in {lines:?}");
         assert!(quiet_notes(&terminal, cx).is_empty(), "the card is the answer, and a line besides it would say it twice: {:?}", quiet_notes(&terminal, cx));
     })
     .unwrap();
@@ -222,7 +222,7 @@ fn in_a_narrow_pane_the_words_of_a_command_are_cut_and_every_row_stays_one_line_
     })
     .unwrap();
     let card = *boxes.get(&format!("chat-help-{ix}")).unwrap_or_else(|| panic!("the card is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
-    let rows: Vec<(&String, &(f32, f32, f32, f32))> = boxes.iter().filter(|(name, _)| name.starts_with(&format!("chat-help-{ix}-"))).collect();
+    let rows: Vec<_> = boxes.iter().filter(|(name, _)| name.starts_with(&format!("chat-help-{ix}-"))).collect();
     assert!(rows.len() > 3, "the commands are drawn: {:?}", boxes.keys().collect::<Vec<_>>());
     for (name, (x, _, width, height)) in rows {
         assert!((height - crate::chat_ui::thread_card::ROW).abs() < 0.5, "{name} is one line high, as the other rows of the card are: {height}");
