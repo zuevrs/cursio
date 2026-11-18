@@ -918,7 +918,6 @@ pub fn left_tip(said: &Said) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use std::fs::OpenOptions;
 
     const NOW: i64 = 1_790_000_000;
@@ -1159,20 +1158,18 @@ mod tests {
         assert_eq!(rfc3339(""), None);
     }
 
-    #[cfg(unix)]
+    /// A rollout file of Codex, written `modified` (`YYYYMMDDhhmm`, UTC): the minute is all the test needs, and only the order of the times of the files matters to it.
     fn rollout(dir: &Path, day: &str, name: &str, lines: &[String], modified: &str) -> PathBuf {
-        use std::process::Command;
         let folder = dir.join("sessions/2026/10").join(day);
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join(name);
         fs::write(&path, lines.join("\n") + "\n").unwrap();
-        // `touch -t` keeps this to the minute, which is all the test needs.
-        let status = Command::new("touch").args(["-t", modified]).arg(&path).status().unwrap();
-        assert!(status.success());
+        let part = |from: usize, to: usize| modified[from..to].parse::<i64>().unwrap();
+        let seconds = crate::zone::days_from_civil(part(0, 4), part(4, 6), part(6, 8)) * 86_400 + part(8, 10) * 3_600 + part(10, 12) * 60;
+        crate::os_fs::set_modified(&path, std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(seconds).unwrap())).unwrap();
         path
     }
 
-    #[cfg(unix)]
     fn rates(five: f32, week: f32, resets: i64) -> String {
         format!(
             r#"{{"primary":{{"used_percent":{five},"window_minutes":300,"resets_at":{resets}}},"secondary":{{"used_percent":{week},"window_minutes":10080,"resets_at":{}}}}}"#,
@@ -1180,7 +1177,6 @@ mod tests {
         )
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_newest_rollout_that_has_a_limit_wins_and_its_last_event_is_the_one() {
         let dir = folder("newest");
@@ -1213,7 +1209,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
     #[test]
     fn newest_codex_caches_unchanged_tails_and_reads_again_when_a_file_grows_or_arrives() {
         let dir = folder("newest-tail-cache");
@@ -1272,7 +1267,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_file_with_a_cut_first_line_and_one_that_is_not_text_are_no_trouble_and_old_limits_are_dropped() {
         let dir = folder("rough");
@@ -1305,7 +1299,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
     #[test]
     fn of_the_newest_files_the_event_that_was_told_last_wins_whichever_file_it_is_in() {
         let dir = folder("order");
@@ -1420,6 +1413,25 @@ mod tests {
         // A command that prints before it has read what it was given does not stop us writing to it (a big input).
         let big = format!(r#"{{"pad":"{}","rate_limits":{{"five_hour":{{"used_percentage":1,"resets_at":1790003600}}}}}}"#, "y".repeat(300_000));
         fs::write(&script, "printf 'quick'\n").unwrap();
+        assert_eq!(statusline(big.as_bytes(), &dir, NOW), b"quick");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The same on a Windows, with a line that cmd, PowerShell and Git Bash read alike (one program and its words in double quotes): what the status line of the user is
+    /// given on its standard input and prints reaches the bar as it was, one that fails is its own business, and one that never reads a big input does not stop the writing of it.
+    #[cfg(windows)]
+    #[test]
+    fn the_status_line_the_user_had_is_run_on_windows_with_the_same_input_and_what_it_prints_is_passed_on_as_it_was() {
+        let dir = folder("original-windows");
+        let command = |script: &str| json!({ "type": "command", "command": format!("powershell.exe -NoProfile -NonInteractive -Command \"{script}\""), "padding": 2 });
+        fs::write(dir.join(ORIGINAL_FILE), command("[Console]::Out.Write('<' + [Console]::In.ReadToEnd() + '> arg')").to_string()).unwrap();
+        let printed = statusline(TOLD.as_bytes(), &dir, NOW);
+        assert_eq!(String::from_utf8(printed).unwrap(), format!("<{TOLD}> arg"));
+        assert!(read_saved(&dir.join(CLAUDE_FILE)).is_some(), "what it was told was kept all the same");
+        fs::write(dir.join(ORIGINAL_FILE), command("[Console]::Out.Write('partial'); exit 3").to_string()).unwrap();
+        assert_eq!(statusline(TOLD.as_bytes(), &dir, NOW), b"partial");
+        let big = format!(r#"{{"pad":"{}","rate_limits":{{"five_hour":{{"used_percentage":1,"resets_at":1790003600}}}}}}"#, "y".repeat(300_000));
+        fs::write(dir.join(ORIGINAL_FILE), command("[Console]::Out.Write('quick')").to_string()).unwrap();
         assert_eq!(statusline(big.as_bytes(), &dir, NOW), b"quick");
         let _ = fs::remove_dir_all(&dir);
     }
