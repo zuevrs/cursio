@@ -214,8 +214,9 @@ impl Workspace {
         }
     }
 
-    /// Whether the turn of this pane has been given the commit that HEAD stood at when it began (a test waits for it before it commits).
-    #[cfg(test)]
+    /// Whether the turn of this pane has been given the commit that HEAD stood at when it began (a test waits for it before it commits). Only the tests of the card
+    /// that need a Unix (a stand-in `gh` that is a script) ask it, so Windows would count it unused.
+    #[cfg(all(test, unix))]
     pub(in crate::workspace) fn git_card_has_base(&self, id: PaneId) -> bool {
         self.files.card.ship.bars.cards.turns.get(&id).is_some_and(|began| began.base.is_some())
     }
