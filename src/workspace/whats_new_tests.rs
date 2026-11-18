@@ -262,3 +262,64 @@ fn release_notes_is_a_command_of_the_palette_and_the_help_menu_and_not_of_the_ca
     assert!(Command::ReleaseNotes.keywords().contains("changelog"));
     assert_eq!(Command::ReleaseNotes.shortcut(), None);
 }
+
+/// What the card lists of what changed (b1584), as the changelog of this tree says it for the one version between BEFORE and RUNNING.
+fn listed() -> Vec<String> {
+    super::whats_new_notes::since(super::whats_new_notes::CHANGELOG, BEFORE, RUNNING, cfg!(windows))
+}
+
+#[gpui_kit::test]
+fn the_card_lists_what_changed_between_its_head_and_its_buttons_one_row_for_each_note(cx: &mut TestAppContext) {
+    let want = listed();
+    assert_eq!(want.len(), 3, "the changelog has three short lines for alpha 2: {want:?}");
+    assert_eq!(want[0], "A new tab opens a Thread with the agent you used last in the project");
+    let (_guard, handle, workspace, _path) = open(cx, 1440.0, "notes", File::Ran(BEFORE), Way::default());
+    let all = boxes(cx, handle);
+    let (card, close) = (all["whats-new-card"], all["whats-new-close"]);
+    assert!(!all.contains_key("whats-new-note-4"), "a row for each note and no more");
+    let notes: Vec<[f32; 4]> = (1..=3).map(|at| all[&format!("whats-new-note-{at}")]).collect();
+    for note in &notes {
+        assert!(note[0] >= card[0] && note[0] + note[2] <= card[0] + card[2] && note[1] >= card[1] && note[1] + note[3] <= card[1] + card[3], "inside the card: {note:?} {card:?}");
+    }
+    assert!(notes.windows(2).all(|pair| pair[1][1] >= pair[0][1] + pair[0][3] - 0.5), "one under the other, none over the next: {notes:?}");
+    assert!(notes[2][1] + notes[2][3] <= close[1] + 0.5, "the notes are above the buttons: {notes:?} {close:?}");
+    let told = cx.update(|cx| workspace.read(cx).describe_whats_new_notes());
+    let expected: String = want.iter().enumerate().map(|(at, note)| format!("whats new note {}: {note}\n", at + 1)).collect();
+    assert_eq!(told, expected, "a script reads the lines that the card draws");
+    let said = cx.update(|cx| workspace.read(cx).describe_whats_new(cx));
+    assert_eq!(said.as_deref(), Some("whats new: Cursio updated to 0.1.0-alpha.2 (card up)\n"), "the line that a script waits for is what it was");
+}
+
+#[gpui_kit::test]
+fn a_card_for_versions_that_the_changelog_says_nothing_of_is_the_card_it_was(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open(cx, 1440.0, "no-notes", File::Ran(BEFORE), Way::default());
+    let with = boxes(cx, handle)["whats-new-card"];
+    workspace.update(cx, |ws, cx| {
+        ws.update.whats_new.as_mut().expect("the card is up").notes.clear();
+        cx.notify();
+    });
+    let all = boxes(cx, handle);
+    assert!(!all.contains_key("whats-new-note-1"), "no row where there is no note");
+    assert!(all["whats-new-card"][3] < with[3] - 20.0, "the card is shorter by what the notes took: {:?} and {with:?}", all["whats-new-card"]);
+    assert_eq!(cx.update(|cx| workspace.read(cx).describe_whats_new_notes()), "", "and a script is told no note");
+}
+
+#[gpui_kit::test]
+fn long_notes_wrap_inside_the_card_and_push_its_buttons_down_and_not_out(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _path) = open(cx, 1440.0, "long-notes", File::Ran(BEFORE), Way::default());
+    let long = "An agent's own screen starts with the model, the effort and the mode that the Thread had, where it";
+    workspace.update(cx, |ws, cx| {
+        ws.update.whats_new.as_mut().expect("the card is up").notes = vec![long.to_string(); 3];
+        cx.notify();
+    });
+    let all = boxes(cx, handle);
+    let (card, close) = (all["whats-new-card"], all["whats-new-close"]);
+    for at in 1..=3 {
+        let note = all[&format!("whats-new-note-{at}")];
+        assert!(note[3] > 16.0 * 1.5, "a note of {} letters takes more than one line: {note:?}", long.len());
+        assert!(note[0] + note[2] <= card[0] + card[2] && note[1] + note[3] <= card[1] + card[3], "inside the card: {note:?} {card:?}");
+    }
+    let last = all["whats-new-note-3"];
+    assert!(last[1] + last[3] <= close[1] + 0.5, "the buttons are under the notes: {last:?} {close:?}");
+    assert!(near(card[2], 320.0), "and the card is as wide as it was: {card:?}");
+}

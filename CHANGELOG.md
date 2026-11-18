@@ -1,8 +1,15 @@
 # Changelog
 
-Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out.
+Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
 ## 0.1.0-alpha.4 - 2026-11-12
+
+### In short
+
+- Windows: a first build for Windows 10 and 11, an unsigned zip that you unpack and start
+- A new tab is a page of tiles that chooses what runs in it, an agent or a Terminal
+- `Review with…` lets another agent read a turn in a side Thread that only reads
+- An agent's own screen starts with the model, the effort and the mode of the Thread
 
 ### Windows
 
@@ -140,6 +147,13 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - `cursio sessions --find WORDS` lists the Threads, in every folder, in which you or an agent said all of the words (of three letters or more) in one message, each with the line that says them: the ones that the search of the window gives, with `--json`, and in a build with no window too.
 
 ## 0.1.0-alpha.3 - 2026-11-07
+
+### In short
+
+- The vertical tab list is one list, and `Hide the tab list` makes it a drawer over the panes
+- A failure says its kind: signed out, limit, model gone, service busy or connection lost
+- `⌃⌘T` goes to an agent's own screen and back, in the same session
+- `Interface style` in Settings, Appearance is `Glass` or `Classic`
 
 ### Thread
 
@@ -315,6 +329,12 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - `cursio machine list [--json] [--probe]` says the Computers that are set up, `cursio schedule check "at YYYY-MM-DD HH:MM"` says when a moment runs, and `cursio project services` lists the commands that the Services card of a project offers.
 
 ## 0.1.0-alpha.2 - 2026-10-30
+
+### In short
+
+- A new tab opens a Thread with the agent you used last in the project
+- `Ask on the side` asks a question about a Thread without adding it to the Thread
+- The one search also finds a message by the words that were said in a Thread
 
 ### Thread
 
