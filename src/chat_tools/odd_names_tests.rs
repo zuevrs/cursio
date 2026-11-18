@@ -3,7 +3,7 @@
 //! hunk names is the file that is written, whether the hunk writes the path from the folder or whole; and a file that cannot be written is refused in the person's words and is as it was.
 
 use super::*;
-use crate::testkit::odd::{self, AWKWARD, Odd};
+use crate::testkit::odd::{AWKWARD, Odd};
 
 /// A file of two lines of which the agent added the second: the hunk that takes it out, for the file named `name` in the hunk.
 fn added_second_line(name: &str) -> ToolHunk {
@@ -53,7 +53,7 @@ fn a_hunk_that_comes_to_a_file_that_is_read_only_or_is_held_by_another_program_i
     let project = crate::os_fs::canonical(odd.project()).unwrap();
     let read_only = odd.read_only(&project, "только чтение.txt", AS_WRITTEN);
     let held = odd.file(&project, "занят [1].txt", AS_WRITTEN);
-    let keeper = odd::hold(&held);
+    let keeper = crate::testkit::odd::hold(&held);
     for (what, name, file) in [("read-only", "только чтение.txt", &read_only), ("held", "занят [1].txt", &held)] {
         let why = revert_hunk(&project, None, &added_second_line(name)).expect_err("a file that cannot be written is refused");
         println!("a hunk for a file that is {what}: {why}");

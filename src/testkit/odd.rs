@@ -21,6 +21,7 @@ pub const HOME: &str = "Роман O'Neil & Co";
 pub const AWKWARD: &str = "a [1] #2 %3 & ^4 !5 $6 `7.txt";
 
 /// What a stand-in program says first (`stand_in`), then the words it was given.
+#[cfg(windows)]
 pub const WORD: &str = "cursio-odd-ok";
 
 /// Where the odd folders are made: `C:\cp\t\odd` where `C:\cp\t` is a folder, else the temporary folder.

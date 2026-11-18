@@ -27,6 +27,7 @@ fn commit_all(dir: &Path) {
 }
 
 /// The paths of the tree of a commit, as git prints them with `-z`: asked of the store that holds the commit, which is the folder's own repository or the store of Cursio's that a folder with none is kept in.
+#[cfg(windows)]
 pub(super) fn tree_of(dir: &Path, commit: &str) -> Vec<String> {
     let repo = Repo::open_or_shadow(dir, &Limits::default()).expect("the store of the folder");
     let said = repo.git().ask(&["ls-tree", "-r", "--name-only", "-z", commit]).expect("git ls-tree");
