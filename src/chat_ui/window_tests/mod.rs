@@ -592,3 +592,5 @@ mod slash_skills;
 mod slash_help;
 // What is typed into the Thread's field is in the draft and drawn, after each state that a Thread goes through (his A998e, fix477).
 mod typing_after_each_state;
+// The door of /settings in a Thread with no sheet of its agent names the way to the agent's screen as the window names it now, as the typed word does.
+mod settings_way_held;

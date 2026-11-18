@@ -105,15 +105,16 @@ impl ChatView {
     }
 
     /// `/settings` typed in the Thread of omp: the sheet of its settings, which the gear of the footer and the row of the `/` menu open too. A Thread
-    /// that has no such sheet says where the command is, as it did before the sheet. The exact word, which `send` takes before anything else, and
-    /// the word with others after it or with files (`Said::Sheet`) are the same door: both end here (`build72_omp_windows_2` q1).
+    /// that has no such sheet says where the command is, as it did before the sheet, and names the way to the agent's screen as every other command of that
+    /// screen does (`screen_way`: the button, the key where the button is hidden, the palette's line where the key is gone too). The exact word, which `send`
+    /// takes before anything else, and the word with others after it or with files (`Said::Sheet`) are the same door: both end here (`build72_omp_windows_2` q1).
     pub(in crate::chat_ui) fn open_settings_by_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(test)]
         SETTINGS_DOOR.with(|calls| calls.set(calls.get() + 1));
         if self.settings_door(cx).is_some() {
             self.toggle_settings(window, cx);
         } else if let Some(talk) = self.talk(cx) {
-            self.quiet(&crate::chat_offer::away_words(&talk.who, "settings", talk.screen), cx);
+            self.quiet(&crate::chat_offer::away_words_by(&talk.who, "settings", talk.screen, self.screen_way(cx)), cx);
         }
     }
 
