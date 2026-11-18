@@ -391,7 +391,7 @@ impl AtRest {
 /// A part of the head that is drawn while the head is pointed at (`group`, the head's own band) and not while the pointer is somewhere else, or
 /// that is `kept` drawn (`AtRest`). It is clear and not gone: its room is where it was and so is what a hand or a script finds by its name, so
 /// the name that is picked up by and the buttons are still there to be found, and nothing moves when the pointer comes.
-fn with_head<E: Styled + InteractiveElement>(part: E, group: &SharedString, kept: bool) -> E {
+pub(super) fn with_head<E: Styled + InteractiveElement>(part: E, group: &SharedString, kept: bool) -> E {
     if kept { part } else { part.opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)) }
 }
 

@@ -354,7 +354,9 @@ fn the_head_of_a_browser_pane_is_drawn_at_rest_where_the_head_of_a_shell_is_not(
     let shell_head = kit::spots(cx, handle, "pane-head-")[&format!("pane-head-{shell}")];
     point_at(cx, handle, (shell_head[0] + shell_head[2] / 2.0, shell_head[1] + shell_head[3] + 150.0));
     assert!(!drawn_part(cx, handle, ("pane-head-tile", shell)) && !drawn_part(cx, handle, ("pane-drag", shell)), "the head of a shell waits for the pointer: this is what the Browser's does not do");
-    assert!(drawn_part(cx, handle, ("pane-drag", browser)), "the Browser's head is whole at rest: its tile is drawn, because the address is what asks the person for something");
+    // The tile and the address are the part of the Browser's head that is there at rest, because the address is what asks the person for something. Its tools and buttons wait for the pointer
+    // as those of a Thread's head do (b2357, `head_like_thread_tests`): they were drawn at rest before.
+    assert!(drawn_part(cx, handle, ("pane-drag", browser)), "the Browser's tile is drawn at rest, because the address beside it is what asks the person for something");
     let bar = kit::spots(cx, handle, "browser-");
     for name in ["browser-back", "browser-forward", "browser-reload", "browser-url"] {
         assert!(bar.contains_key(name), "{name} is in the head at rest: {:?}", bar.keys().collect::<Vec<_>>());

@@ -1236,6 +1236,7 @@ impl Workspace {
         Some(
             probe::named(
                 controls::icon_button("browser-menu", assets::MORE, theme)
+                    .chrome()
                     .tooltip(widgets::tip(tr!("More"), None, None, theme))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.native_open_menu(event.position(), window, cx))),
                 || "browser-menu".to_string(),

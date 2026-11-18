@@ -279,7 +279,14 @@ impl Workspace {
             ),
             move || format!("pane-head-tile-{id}"),
         );
-        let address = div().flex_1().min_w_0().child(self.browser_address(live, height, holds && rect.w >= TOOLS_WIDE, holds, window, cx));
+        // The head is a Thread's head (b2357): what waits for the pointer there waits here, on the head's own band (`pane_view::with_head`). The tile stays drawn, because it is what the
+        // pane is picked up by and the address beside it asks the person for what to open; the tools of the page and the pane's own buttons come with the pointer, and stay where a
+        // menu of the pane or the card that hangs from the head is open and the pointer is on that (`head_held_open`, as a Thread's head does).
+        let head_group = SharedString::from(format!("pane-head-{id}"));
+        let held_open = self.head_held_open(id) || self.head_pointed_at(id);
+        let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
+        let tools = (holds && rect.w >= TOOLS_WIDE).then(|| (id, buttons.clone()));
+        let address = div().flex_1().min_w_0().child(self.browser_address(live, height, tools, holds, window, cx));
         let controls = div()
             .flex_none()
             .flex()
@@ -289,6 +296,7 @@ impl Workspace {
                 this.child(probe::named(
                     controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                         .chrome()
+                        .shown_with(buttons.clone())
                         .tooltip(widgets::tip("Split right", None, crate::keymap::live::tip_keys("split-right", "\u{2318}D"), theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
@@ -300,6 +308,7 @@ impl Workspace {
                 .child(probe::named(
                     controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                         .chrome()
+                        .shown_with(buttons.clone())
                         .tooltip(widgets::tip("Split down", None, crate::keymap::live::tip_keys("split-down", "\u{21e7}\u{2318}D"), theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
@@ -312,6 +321,7 @@ impl Workspace {
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .chrome()
+                    .shown_with(buttons.clone())
                     .opens_list(false)
                     .tooltip(widgets::tip("More", None, None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -324,6 +334,7 @@ impl Workspace {
             .child(probe::named(
                 controls::icon_button(("pane-close", id), assets::CLOSE, theme)
                     .chrome()
+                    .shown_with(buttons.clone())
                     .tip("Close pane", crate::keymap::live::keys_or("close-pane", "\u{2318}W"))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -332,6 +343,7 @@ impl Workspace {
                 move || format!("pane-close-{id}"),
             ));
         let header = div()
+            .group(head_group.clone())
             .h(px(height))
             // In the bar's row the head is as wide as its card less what the bar's buttons lie over, and the same in its card, inside the card's line on each side.
             .when_some(in_row, |head, row| head.w(px((rect.w - row.taken).max(0.0))))
@@ -364,8 +376,7 @@ impl Workspace {
             // The corner of a window in one row: the room of the window's buttons takes the window by, then the way back for the list and Sessions, before the pane's own mark.
             .children(corner.and_then(|corner| self.corner_drag(corner)))
             .children(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten())
-            // The tile is drawn at rest, and so is all of the head: it has no part that waits for the pointer (`pane_view::with_head`), because the address asks the person for
-            // what to open, as the name and the dot of a Thread that waits stay drawn (`AtRest`).
+            // The tile is drawn at rest, as the name and the dot of a Thread that waits stay drawn (`AtRest`): the address beside it asks the person for what to open.
             .child(super::super::pane_view::seen(mark))
             .child(address)
             .child(controls);
@@ -387,7 +398,6 @@ impl Workspace {
                 )
                 .child(
                     state_block(Phase::Empty, Room::Page, "The browser is in the other Browser pane", &theme)
-                        .icon(assets::GLOBE)
                         .hint("Press here to bring it to this one")
                         .named("state-browser-elsewhere"),
                 )
