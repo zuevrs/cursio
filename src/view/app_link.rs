@@ -26,10 +26,14 @@ pub(crate) struct PendingLink {
 }
 
 impl TerminalView {
-    /// What a press on a link that is not a file of this Mac does: the web opens, and a link to another program does what `links::apps::door` says for
+    /// What a press on a link that is not a file of this Mac does: the web opens (in the browser of the system, or in a tab of Cursio's own Browser when the setting
+    /// `web_links` says so: the window does that, as it opens a file, because a pane knows no tabs), and a link to another program does what `links::apps::door` says for
     /// the setting and the trusted kinds (opens, asks in the sheet, or nothing).
     pub(super) fn open_link(&mut self, uri: &str, cx: &mut Context<Self>) {
         match apps::door(self.app_links, &apps::trusted(), uri) {
+            Door::Open if self.web_links == crate::config::WebLinks::Cursio && apps::is_web(uri) => {
+                cx.emit(TerminalViewEvent::OpenWebLink(uri.trim().to_string()));
+            }
             Door::Open => links::open(uri, cx),
             Door::Ask => {
                 if let Some(scheme) = apps::scheme_of(uri) {

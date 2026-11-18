@@ -51,3 +51,5 @@ mod page_leads;
 // What a link left by an earlier Cursio window is to a Set up and to the row of the agent: made again when its library is gone, left when another Cursio has its copy there (his A979a).
 #[cfg(unix)]
 mod earlier_links;
+// The row `Open web links in` without a window: what each choice writes into `[terminal]`, and what is left as it was.
+mod web_links;

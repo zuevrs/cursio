@@ -44,6 +44,7 @@ impl Pane {
                 let said = match event {
                     TerminalViewEvent::LinkTrusted => Some("trusted".to_string()),
                     TerminalViewEvent::OpenFile { path, .. } => Some(format!("open file {}", path.display())),
+                    TerminalViewEvent::OpenWebLink(url) => Some(format!("open web {url}")),
                     TerminalViewEvent::Typed => Some("typed".to_string()),
                     _ => None,
                 };
@@ -65,6 +66,11 @@ impl Pane {
     /// The setting `app_links` as the window gives it to a pane.
     fn set(&self, cx: &mut TestAppContext, setting: crate::config::AppLinks) {
         cx.update(|cx| self.view.update(cx, |view, _| view.app_links = setting));
+    }
+
+    /// The setting `web_links` as the window gives it to a pane.
+    fn set_web(&self, cx: &mut TestAppContext, setting: crate::config::WebLinks) {
+        cx.update(|cx| self.view.update(cx, |view, _| view.web_links = setting));
     }
 
     /// What a program prints, as the screen takes it, on a screen that was cleared first.
@@ -309,4 +315,59 @@ fn a_mail_address_written_in_the_text_is_a_link_to_a_program_and_asks_first(cx: 
     pane.press(cx, at, true);
     assert_eq!(cx.opened_url(), None);
     assert_eq!(pane.asked(cx), Some(("mailto".to_string(), "mailto:me@example.com".to_string())));
+}
+
+#[gpui_kit::test]
+fn a_web_link_goes_to_the_system_unless_the_setting_says_cursio_browser(cx: &mut TestAppContext) {
+    let _window = crate::probe::lock_window();
+    let _clock = crate::widgets::step_clock_in_test();
+    let pane = Pane::open(cx, 7330, Ask);
+    let address = "https://example.com/docs?page=1";
+    pane.show(cx, &marked(address));
+    pane.click_link(cx);
+    assert_eq!(cx.opened_url().as_deref(), Some(address), "the system opens it, as it always did");
+    assert!(pane.seen().is_empty(), "and the window is told of nothing: {:?}", pane.seen());
+    pane.set_web(cx, crate::config::WebLinks::System);
+    pane.click_link(cx);
+    assert!(pane.seen().is_empty(), "said again: the system, and the window is told of nothing");
+}
+
+#[gpui_kit::test]
+fn with_cursio_browser_a_web_link_is_the_windows_to_open_and_the_system_is_not_asked_and_a_link_to_a_program_is_answered_as_it_was(cx: &mut TestAppContext) {
+    let _window = crate::probe::lock_window();
+    let _clock = crate::widgets::step_clock_in_test();
+    let pane = Pane::open(cx, 7331, Ask);
+    pane.set_web(cx, crate::config::WebLinks::Cursio);
+    let mut wanted = Vec::new();
+    for setting in [Ask, Always, Never] {
+        pane.set(cx, setting);
+        // A marked link, and one written out in the text: both are the window's, whole, whatever `app_links` says (the web never asks).
+        let marked_address = format!("https://example.com/marked?setting={setting:?}");
+        pane.show(cx, &marked(&marked_address));
+        pane.click_link(cx);
+        wanted.push(format!("open web {marked_address}"));
+        let written_address = format!("https://example.com/written/{setting:?}");
+        pane.show(cx, &format!("see {written_address} now\r\n"));
+        let at = pane.centre(cx, 0, 8);
+        pane.hover(cx, at, true);
+        pane.press(cx, at, true);
+        wanted.push(format!("open web {written_address}"));
+        assert_eq!((cx.opened_url(), pane.asked(cx)), (None, None), "{setting:?}: nothing was handed to the system, and nothing was asked");
+    }
+    assert_eq!(pane.seen(), wanted, "the window was told of each, in the order they were pressed");
+
+    // A link to another program is the key `app_links`' as before: it asks, and what it opens is the system's.
+    pane.set(cx, Ask);
+    pane.show(cx, &marked(VSCODE));
+    pane.click_link(cx);
+    assert_eq!(pane.asked(cx), Some(("vscode".to_string(), VSCODE.to_string())), "the sheet asks, as it did");
+    pane.key(cx, "enter");
+    assert_eq!(cx.opened_url().as_deref(), Some(VSCODE), "Open hands the address to the system");
+    assert_eq!(pane.seen(), wanted, "and the window was not told of it");
+    // A link that is under no setting stays text, and so does a web address that the system would not be given either.
+    pane.set(cx, Always);
+    pane.show(cx, &marked("javascript:alert(1)"));
+    let at = pane.centre(cx, 0, 2);
+    pane.hover(cx, at, true);
+    assert_eq!(pane.link(cx), None, "javascript: is plain text");
 }

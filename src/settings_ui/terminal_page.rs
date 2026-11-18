@@ -674,6 +674,13 @@ impl SettingsView {
             Pick::AppLinks,
             cx,
         );
+        let web_links = self.segments(
+            "terminal-web-links",
+            &[(tr!("System"), config::WebLinks::System), (tr!("Cursio"), config::WebLinks::Cursio)],
+            config.terminal.web_links,
+            Pick::WebLinks,
+            cx,
+        );
         let lens_json = self.switch("lens-json", config.terminal.lens_json, Pick::LensJson, cx);
         let lens_frames = self.switch("lens-stacktrace", config.terminal.lens_stacktrace, Pick::LensStacktrace, cx);
         let lens_long = self.switch("lens-long", config.terminal.lens_long, Pick::LensLong, cx);
@@ -739,6 +746,7 @@ impl SettingsView {
                 "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                 programs_copy,
             ),
+            self.row(tr!("Open web links in"), tr!("Where a click on a web link in a pane opens it"), super::trusted_links::WEB_LINKS_WORDS, web_links),
             // What a program's link may do on this Mac stands with what a program may copy to it: a card of its own over one row is not a card
             // (`terminal_calm.rs`), so the row is the last of this one and the kinds that were said Always for (`trusted_links.rs`) follow it.
             self.row("Links that open apps", super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),

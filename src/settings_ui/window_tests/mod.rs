@@ -461,3 +461,5 @@ mod pc_keys_row;
 mod focus_mute_row;
 // A Computer whose login ssh could not make without asking has `Set up in a Terminal tab` in its strip, which types its ssh line into a new tab and does not run it.
 mod computers_set_up;
+// The row `Open web links in` of the Terminal page: two words that write the key `web_links`, found by the words a person looks for it by.
+mod web_links_row;
