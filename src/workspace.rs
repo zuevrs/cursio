@@ -1704,7 +1704,9 @@ struct PaneMenu {
 /// What the menu of a pane does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PaneDo {
+    /// What is selected on the pane's screen goes on the clipboard (a Thread's menu holds its own words in the line: `LineDo::Words`).
     Copy,
+    /// The clipboard goes where the pane takes words: the program on its screen, or the field of its Thread.
     Paste,
     /// What is selected is put on the line of the agent that takes it (`send::Taker`): "Ask agent".
     Ask,
