@@ -973,12 +973,23 @@ struct Looks {
     /// A file like that, a folder (a repository inside this one is listed as a folder, and kept as the commit it is at, which its folder's times do not tell), or one that
     /// could not be looked at.
     unsure: bool,
+    /// Where the paths that `add` is given are counted from, when the change time of a file is read too (Windows, for a folder of no more files than `restored_times` looks at, as there
+    /// the stat has no time that a write moves once the write time is put back).
+    #[cfg(windows)]
+    changes_from: Option<PathBuf>,
 }
 
 impl Looks {
     fn new(repo: &Repo, own: &[PathBuf]) -> Looks {
         use std::hash::Hasher as _;
-        let mut looks = Looks { one: std::hash::DefaultHasher::new(), two: std::hash::DefaultHasher::new(), began: SystemTime::now(), unsure: false };
+        let mut looks = Looks {
+            one: std::hash::DefaultHasher::new(),
+            two: std::hash::DefaultHasher::new(),
+            began: SystemTime::now(),
+            unsure: false,
+            #[cfg(windows)]
+            changes_from: None,
+        };
         looks.two.write_u8(0x5a);
         // What decides the tree besides the files: the limit of a file (what is over it is left out), the places of the agents that are not kept, and the files that git reads
         // its settings from (the line ends it writes into a blob, what it ignores): where one of them is not there it says that, and it is no reason to be unsure.
@@ -1022,6 +1033,13 @@ impl Looks {
                     record.extend_from_slice(&number.to_le_bytes());
                 }
                 record.extend_from_slice(&created.to_le_bytes());
+                // Where the stat has no time that a write moves once the write time is put back (`ctime` is the write time there, and `created` the day the file was made), the file's
+                // change time, which NTFS moves with every write, tells the file from the one the kept tree was made of (`restored_times`).
+                #[cfg(windows)]
+                if let Some(looked) = self.changes_from.as_ref().and_then(|top| restored_times::looked_at(&top.join(crate::os_fs::os_str_from_bytes(path)))) {
+                    let changed = looked.changed.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+                    record.extend_from_slice(&changed.to_le_bytes());
+                }
                 let tick = if meta.mtime_nsec() == 0 { Duration::from_secs(2) } else { Duration::from_millis(100) };
                 match meta.modified() {
                     Ok(at) if at.checked_add(tick).is_some_and(|later| later < self.began) => {}
@@ -1250,6 +1268,10 @@ fn survey(repo: &Repo) -> Result<Survey> {
         return Err(Error::TooBig { what: too_many_files(limits), files: paths.len(), bytes: 0 });
     }
     let mut looks = Looks::new(repo, &own);
+    #[cfg(windows)]
+    {
+        looks.changes_from = (paths.len() <= restored_times::MOST_LOOKED_AT).then(|| repo.top.clone());
+    }
     let mut bytes = 0u64;
     let mut left_out = Vec::new();
     for path in &paths {
@@ -3441,6 +3463,8 @@ mod line_ends_kept_tests;
 mod call_count_tests;
 #[cfg(test)]
 mod restored_time_tests;
+#[cfg(test)]
+mod restored_looks_tests;
 #[cfg(all(test, windows))]
 mod restored_index_tests;
 #[cfg(test)]
