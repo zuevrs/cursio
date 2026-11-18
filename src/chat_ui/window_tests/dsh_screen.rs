@@ -48,7 +48,7 @@ fn the_menu_of_a_dsh_thread_is_a_door_to_its_screen_only_where_dsh_has_one(cx: &
     // The profile is made: a command that is typed says where it is, and one that is chosen opens the terminal, as for the other agents.
     home.make_the_screen();
     let (notes, seen) = typed_and_chosen(cx, "dsh", true);
-    assert_eq!(notes, ["/setup is a screen of dsh's terminal. Choose it from the / menu to open it."]);
+    assert_eq!(notes, ["/setup is a screen of dsh's terminal: type /setup and pick Open in Terminal, or use Show Terminal."]);
     assert_eq!(seen, ["terminal"]);
 
     // On another computer the window cannot look into dsh's home, whatever this one has.
@@ -63,7 +63,7 @@ fn the_menu_of_the_other_agents_is_a_door_to_their_screen_wherever_dsh_is(cx: &m
     let _home = TestHome::new("slash-others");
     for local in [true, false] {
         let (notes, seen) = typed_and_chosen(cx, "Claude", local);
-        assert_eq!(notes, ["/setup is a screen of Claude's terminal. Choose it from the / menu to open it."], "local {local}");
+        assert_eq!(notes, ["/setup is a screen of Claude's terminal: type /setup and pick Open in Terminal, or use Show Terminal."], "local {local}");
         assert_eq!(seen, ["terminal"], "local {local}");
     }
 }

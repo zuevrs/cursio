@@ -12,7 +12,11 @@ fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<
     slash_window(cx, events)
 }
 
-const WHERE_IT_IS: &str = "is a screen of omp's terminal. Choose it from the / menu to open it.";
+/// The words that say where a command of omp's screen is (`chat_offer::away_words_by`): what to type, the row to pick (omp's is called for the
+/// Terminal that it opens, b298) and the way to the screen (b2393).
+fn where_it_is(name: &str) -> String {
+    format!("/{name} is a screen of omp's terminal: type /{name} and pick Open omp's Terminal, or use Show Terminal.")
+}
 
 #[gpui_kit::test]
 fn a_typed_command_of_omps_screen_is_never_said_to_the_model_and_the_words_stay_in_the_field(cx: &mut TestAppContext) {
@@ -25,7 +29,7 @@ fn a_typed_command_of_omps_screen_is_never_said_to_the_model_and_the_words_stay_
             write_and_send(&view, &text, window, cx);
             assert!(said_so().is_empty(), "/{name} does not reach the model: {:?}", said_so());
             assert_eq!(view.read(cx).draft(cx), text, "/{name}: the words stay, nothing was done with them");
-            assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some(format!("/{name} {WHERE_IT_IS}").as_str()), "/{name}");
+            assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some(where_it_is(name).as_str()), "/{name}");
         }
     })
     .unwrap();
@@ -48,10 +52,10 @@ fn the_same_command_sent_again_over_the_words_that_stayed_is_said_once(cx: &mut 
         view.update(cx, |view, cx| view.send(window, cx));
     })
     .unwrap();
-    assert_eq!(quiet_notes_of(&terminal, cx), [format!("/btw {WHERE_IT_IS}")], "Return over the same words does not fill the Thread");
+    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("btw")], "Return over the same words does not fill the Thread");
     // Another command is another line.
     cx.update_window(handle, |_, window, cx| write_and_send(&view, "/loop 5m check the build", window, cx)).unwrap();
-    assert_eq!(quiet_notes_of(&terminal, cx), [format!("/btw {WHERE_IT_IS}"), format!("/loop {WHERE_IT_IS}")]);
+    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("btw"), where_it_is("loop")]);
     assert!(said_so().is_empty(), "{:?}", said_so());
 }
 
@@ -67,7 +71,7 @@ fn a_command_of_omps_screen_with_a_file_in_the_message_is_no_more_said_to_the_mo
     })
     .unwrap();
     assert!(said_so().is_empty(), "{:?}", said_so());
-    assert_eq!(quiet_notes_of(&terminal, cx), [format!("/btw {WHERE_IT_IS}")]);
+    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("btw")]);
 }
 
 #[gpui_kit::test]

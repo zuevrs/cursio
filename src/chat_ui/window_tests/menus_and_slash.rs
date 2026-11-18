@@ -1244,7 +1244,7 @@ fn a_command_of_the_agents_screen_that_is_typed_is_never_said_to_the_model_and_t
         write_and_send(&view, "/setup", window, cx);
         assert!(said_so().is_empty(), "`/setup` does not reach the model: {:?}", said_so());
         assert_eq!(view.read(cx).draft(cx), "");
-        assert_eq!(quiet_notes(&terminal, cx), ["/setup is a screen of Claude's terminal. Choose it from the / menu to open it."]);
+        assert_eq!(quiet_notes(&terminal, cx), ["/setup is a screen of Claude's terminal: type /setup and pick Open in Terminal, or use Show Terminal."]);
     })
     .unwrap();
     assert!(seen.borrow().is_empty(), "a typed command is not a choice in the list: the terminal is not opened behind the person's back");

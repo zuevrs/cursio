@@ -53,7 +53,10 @@ fn where_dsh_has_its_screen_the_rows_are_a_door_to_it() {
     assert!(talk.screen);
     let rows = screen_rows(&talk, "set");
     assert!(!rows.is_empty() && rows.iter().all(|(badge, note)| badge.as_deref() == Some(DOOR) && note.is_empty()), "{rows:?}");
-    assert_eq!(away_words(&talk.who, "settings", talk.screen), "/settings is a screen of dsh's terminal. Choose it from the / menu to open it.");
+    assert_eq!(
+        away_words(&talk.who, "settings", talk.screen),
+        "/settings is a screen of dsh's terminal: type /settings and pick Open in Terminal, or use Show Terminal."
+    );
     let own = builtins(&talk);
     assert!(own.contains(&Builtin::New) && own.contains(&Builtin::Fork), "{own:?}");
 }
