@@ -611,6 +611,12 @@ impl VendorAcpQuirks for ClaudeQuirks {
         Some(("_session/steering", json!({"sessionId": session_id, "prompt": prompt, "_meta": {"steering": {"idleBehavior": "promptRequired"}}})))
     }
 
+    /// The steer that takes a message into the turn moves the command that the turn waits for to the background and lets it go on ("it was not interrupted": the result of that
+    /// command begins `MOVED_TO_THE_BACKGROUND`, seen with the real adapter 0.99.0, C49 and C52), which is what `Move to background` on the row of a command asks for (b1699).
+    fn steer_moves_command_to_background(&self) -> bool {
+        true
+    }
+
     /// The hidden one-off session (a subject line, a pull request's text) is offered no built-in tool: `_meta.claudeCode.options` is what the
     /// adapter hands the Claude Code SDK as the options of the session (`acp-agent.js` 8884 and 8960: a client's `tools` replaces the preset), and
     /// the tools' definitions are most of what a question of a few words costs there: 24,631 input tokens with them and 3,655 without, one real

@@ -78,7 +78,7 @@ impl SendFacts {
 
     /// Whether Command and Return may take the message into the turn: the agent does it, the turn is neither ending nor waiting for an answer, and the
     /// message is of a kind that the agent takes in.
-    fn may_steer(self) -> bool {
+    pub(super) fn may_steer(self) -> bool {
         self.steers && !self.stopping && !self.asked && (!self.files || self.takes_files)
     }
 }
