@@ -294,3 +294,37 @@ fn a_tree_of_hundreds_of_lines_is_made_only_as_far_as_the_pane_shows_and_starts_
     scene.press(cx, "block-tree-row-0-1");
     assert_eq!(scene.tree(cx).map(|text| text.lines().count()), Some(104), "the first of the hundred lines was opened: three more lines");
 }
+
+/// What `ls -m` prints for `count` names: `per_row` of them on a line, a line that is full ending in the comma.
+fn comma_names(count: usize, per_row: usize) -> String {
+    let mut text = String::new();
+    for n in 1..=count {
+        text.push_str(&format!("file_{n:02}.txt"));
+        if n < count {
+            text.push_str(", ");
+        }
+        if n % per_row == 0 {
+            text.push('\n');
+        }
+    }
+    text.push('\n');
+    text
+}
+
+#[gpui_kit::test]
+fn the_table_of_ls_m_is_cut_at_its_blocks_five_rows_and_the_pane_s_side_and_covers_nothing_under_the_block(cx: &mut TestAppContext) {
+    // His A994 on b1707 (b569: `view.rs`, the table of `ls -m` is not cut): the 40 names are a line each in the table, over the block's five rows.
+    let scene = Scene::open(cx, 9_915_001, "ls -m", &comma_names(40, 9));
+    assert_eq!(scene.block(cx).lens, Some(OutputLens::Listing), "`ls -m` is a listing");
+    scene.ask(cx, OutputLens::Listing);
+    let table = scene.table(cx).expect("the table is at work");
+    assert!(table.lines().count() > 20, "the table has a line for each name, far more than the block's rows: {}", table.lines().count());
+    let (cell_h, pane) = cx.update(|cx| {
+        let view = scene.view.read(cx);
+        (f32::from(view.geometry.cell.height), view.geometry.bounds)
+    });
+    let card = (0..8).find_map(|at| drawn_of(&format!("block-lens-view-{at}"))).expect("the card of the table is drawn");
+    let rows = 5.0;
+    assert!((card.3 - rows * cell_h).abs() <= 0.5, "the card is the block's {rows} rows of {cell_h}, not {} high: it covers what is under the block otherwise", card.3);
+    assert!(card.0 + card.2 <= f32::from(pane.origin.x) + f32::from(pane.size.width) + 0.5, "the card does not go past the pane's side: {card:?} {pane:?}");
+}

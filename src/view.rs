@@ -2918,6 +2918,8 @@ impl TerminalView {
                 let mono = self.font_family.clone();
                 // A table stands on the rows of the grid as the lines of a tree do, so that a listing of as many lines as the block has covers the block and
                 // nothing under it (a table that is a line too long for its block gives up its heading, `fitted`); formatted JSON keeps the looser lines of a text.
+                // A table of more lines than the block has rows (the 40 names of `ls -m` over its five rows), or of lines wider than the pane, is cut at the card's
+                // edge, the pane's side and the block's foot, and not left to grow over the commands under it (his A994 on b1707: the smallest of the three ways).
                 let on_grid = *lens == crate::blocks::OutputLens::Listing;
                 let shown = if on_grid { listing_lens::fitted(formatted, block_rows) } else { formatted.as_str() };
                 let card_h = if on_grid { block_rows as f32 * cell_h } else { out_h };
@@ -2930,7 +2932,8 @@ impl TerminalView {
                             .left(px(0.0))
                             .right(px(8.0))
                             .top(px(out_top))
-                            .min_h(px(card_h))
+                            .when(!on_grid, |card| card.min_h(px(card_h)))
+                            .when(on_grid, |card| card.h(px(card_h)).overflow_hidden().whitespace_nowrap())
                             .p(px(8.0))
                             .when(on_grid, |card| card.py(px(0.0)).line_height(px(cell_h)))
                             .rounded(px(design::R_SMALL))
