@@ -104,6 +104,23 @@ fn a_junction_in_a_folder_that_is_no_repository_is_not_walked_either() {
     assert!(outside.join("outside.txt").is_file());
 }
 
+#[cfg(windows)]
+#[test]
+fn a_junction_to_a_folder_of_the_project_is_no_file_of_it_and_is_read_as_the_folder_it_is() {
+    for committed in [false, true] {
+        let odd = Odd::new("project-inner-link");
+        let Some(project) = repository(&odd, &["папка с пробелом/a.md"], committed) else { return };
+        if !odd.link(&project.join("папка с пробелом"), &project.join("docs-link")) {
+            return;
+        }
+        assert_eq!(files_of(&project), ["папка с пробелом/a.md"], "the files of a folder are listed under the folder, and not again under a link to it (committed: {committed})");
+        // The agent that asks to read the link is told what it is, and is not given the folder's files as the link's.
+        let real = inside(&project, "docs-link").expect("a link to a folder of the project is inside it");
+        let words = page(&real, None, None, READ_MOST).expect_err("a folder is not read as a file");
+        assert_eq!(words, "it is a folder, not a file: list it instead");
+    }
+}
+
 #[test]
 fn the_files_panel_lists_a_folder_by_the_names_in_it_and_a_link_in_it_is_a_row_that_is_not_a_folder() {
     let odd = Odd::new("project-list");
