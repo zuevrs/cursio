@@ -947,3 +947,5 @@ mod warm_look;
 mod droid_env;
 // What the one real fact of Droid (its answer to `initialize`) makes of a Thread: its name, its fork and pictures, the two ways to sign in, an ask and a Stop.
 mod droid_dialect;
+// Hermes Agent as its card and a stand-in of its handshake say it is: greeted, a read, a change asked about, a stop, a fork and its terminal sign-in.
+mod hermes_wire;
