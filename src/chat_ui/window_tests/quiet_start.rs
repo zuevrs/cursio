@@ -1,5 +1,5 @@
 //! The quiet start in a window (`build240`, his A709 and A710: «может тогда не показывать что они грузятся при открытии? только попапы когда проблема?», and his
-//! answer after the study of ten apps: two seconds): for the first `live_line::START_AFTER` of a start nothing says that the agent is on its way (no line under the
+//! answer after the study of ten apps: two seconds, which fix478 made six, his A998d: the starts of his own window take 3.6 to 4.7 s): for the first `live_line::START_AFTER` of a start nothing says that the agent is on its way (no line under the
 //! last row, no pill over the field, no line in the empty room), the card of a session that loads comes after `quiet_start::LOADING_AFTER`, a quarter of a second,
 //! and the field takes words at once; a start that failed says so at once, with its card; and after the quiet the signs are there as they were. The seconds are
 //! counted from the beginning of the start and not from the first frame that draws it, so a tab that was not in front has no second wait.
@@ -69,13 +69,22 @@ fn signs(boxes: &Boxes) -> Vec<&str> {
 fn the_line_under_the_last_row_is_not_there_for_the_quiet_and_comes_after_it(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, with_a_row());
-    for (ms, what) in [(0, "at the first frame"), (500, "half a second in"), (1_000, "a second and a half in"), (400, "at 1.9 seconds")] {
+    // Mended by fix478 (his A998d): the quiet is six seconds, so 1.9 s, where the quiet of two seconds ended, says nothing too, and so do 4.5 s (where the starts of
+    // his window end) and 5.9 s.
+    for (ms, what) in [
+        (0, "at the first frame"),
+        (500, "half a second in"),
+        (1_000, "a second and a half in"),
+        (400, "at 1.9 seconds"),
+        (2_600, "at 4.5 seconds"),
+        (1_400, "at 5.9 seconds"),
+    ] {
         pass(ms);
         let boxes = drawn(cx, handle, &view, 860.0, 900.0);
         assert!(signs(&boxes).is_empty(), "{what}: a start that is young says nothing: {:?}", signs(&boxes));
         assert!(boxes.contains_key("chat-field"), "{what}: the field is there to take words");
     }
-    // The quiet is over (2.1 s), and the line comes at that frame, with no second wait of 300 ms after it.
+    // The quiet is over (6.1 s), and the line comes at that frame, with no second wait of 300 ms after it.
     pass(200);
     let _ = drawn(cx, handle, &view, 860.0, 900.0);
     pass(400);
@@ -87,12 +96,13 @@ fn the_line_under_the_last_row_is_not_there_for_the_quiet_and_comes_after_it(cx:
 fn the_quiet_is_counted_from_the_start_and_not_from_the_first_frame_of_a_tab_that_was_behind(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, with_a_row());
-    // Nothing drew the Thread for five seconds, and its agent has not come up: it has been starting for five seconds, not for none.
-    pass(5_000);
+    // Nothing drew the Thread for seven seconds (fix478: it was five, which the quiet is longer than now), and its agent has not come up: it has been starting for
+    // seven seconds, not for none.
+    pass(7_000);
     let _ = drawn(cx, handle, &view, 860.0, 900.0);
     pass(400);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
-    assert!(boxes.contains_key("chat-live-line"), "a start that is five seconds old says so in its first frames: {:?}", signs(&boxes));
+    assert!(boxes.contains_key("chat-live-line"), "a start that is seven seconds old says so in its first frames: {:?}", signs(&boxes));
 }
 
 #[gpui_kit::test]

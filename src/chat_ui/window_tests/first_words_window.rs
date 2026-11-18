@@ -83,7 +83,7 @@ fn the_line_of_the_start_says_what_is_waited_for_after_a_third_of_a_second_and_n
     drawn(cx, handle, &view, 860.0, 900.0);
     // The start has gone on for a second with nothing said: no line, as it has always been.
     pass(1000);
-    assert!(!drawn(cx, handle, &view, 860.0, 900.0).contains_key("chat-live-line"), "nothing said, nothing waited for: no line in the first two seconds");
+    assert!(!drawn(cx, handle, &view, 860.0, 900.0).contains_key("chat-live-line"), "nothing said, nothing waited for: no line in the first six seconds");
     said(cx, handle, &view, WORDS);
     assert!(!drawn(cx, handle, &view, 860.0, 900.0).contains_key("chat-live-line"), "0 ms after the words");
     pass(299);

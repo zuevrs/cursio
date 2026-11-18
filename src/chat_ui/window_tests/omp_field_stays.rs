@@ -335,25 +335,40 @@ fn a_new_thread_of_omp_that_starts_plainly_keeps_its_field_in_the_middle_from_it
     let frames = play(cx, handle, &terminal, &view, start(Some("omp-1")));
     in_the_middle(&frames, "a plain start of omp");
     assert!(frames.iter().all(|frame| frame.line.contains("state \"plain\"")), "it is the plain room all the way:\n{}", timeline(&frames));
-    // Mended by build81 b3 and again by build240 (his A709): the line of the start comes two seconds after the start began (`live_line::START_AFTER`, the
+    // Mended by build81 b3 and again by build240 (his A709): the line of the start comes `START_AFTER` after the start began (two seconds, and six since fix478; the
     // owner's A471: the field is ready at once and one quiet line says that the agent starts), so a start that is over in a second (the agent says it is up
     // at 1000 ms in `start`) never shows it, and the field is where it was all the while. The next test is a start that takes longer.
     assert!(frames.iter().all(|frame| !frame.line.contains("chat-starting")), "a start of one second says nothing:\n{}", timeline(&frames));
 }
 
 #[gpui_kit::test]
-fn a_start_of_omp_that_takes_more_than_two_seconds_has_its_quiet_line_from_two_seconds_on_until_the_agent_is_up_and_the_field_stays(cx: &mut TestAppContext) {
-    // build240 (his A709): nothing for two seconds, then `Starting omp...` until the agent is up, and the field in the middle in every frame.
+fn a_start_of_omp_that_takes_four_and_a_half_seconds_shows_no_line_at_all_and_the_field_stays(cx: &mut TestAppContext) {
+    // fix478 (his A998d): the starts of his own window take 3.6 to 4.7 s and the quiet of a start is six seconds, so nothing says that omp is on its way, before the
+    // agent is up or after, and the field stands in the middle in every frame.
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::New, vec![Event::Reset, hello(false, None)]);
-    let mut script: Vec<Moment> = [0, 300, 1000, 1999, 2000, 2030, 2300, 4000, 4030, 4300, 6000].into_iter().map(|at| (at, Vec::new())).collect();
+    let mut script: Vec<Moment> = [0, 300, 1000, 1999, 2000, 2030, 2300, 4000, 4030, 4500, 4530, 4800, 8000].into_iter().map(|at| (at, Vec::new())).collect();
     also(&mut script, 300, answers());
-    also(&mut script, 4000, vec![hello(true, Some("omp-1")), commands(48)]);
+    also(&mut script, 4500, vec![hello(true, Some("omp-1")), commands(48)]);
     let frames = play(cx, handle, &terminal, &view, script);
-    in_the_middle(&frames, "a start of omp that takes four seconds");
-    assert!(frames.iter().filter(|frame| frame.at < 2000).all(|frame| !frame.line.contains("chat-starting")), "nothing in the first two seconds:\n{}", timeline(&frames));
-    assert!(frames.iter().filter(|frame| frame.at >= 2000 && frame.at < 4000).all(|frame| frame.line.contains("chat-starting")), "the line from the second second on:\n{}", timeline(&frames));
-    assert!(frames.iter().filter(|frame| frame.at >= 4000).all(|frame| !frame.line.contains("chat-starting")), "and it is gone when the agent is up:\n{}", timeline(&frames));
+    in_the_middle(&frames, "a start of omp that takes four and a half seconds");
+    assert!(frames.iter().all(|frame| !frame.line.contains("chat-starting")), "no line in a start that is over in four and a half seconds:\n{}", timeline(&frames));
+}
+
+#[gpui_kit::test]
+fn a_start_of_omp_that_takes_more_than_six_seconds_has_its_quiet_line_from_six_seconds_on_until_the_agent_is_up_and_the_field_stays(cx: &mut TestAppContext) {
+    // build240 (his A709): nothing for two seconds, then `Starting omp...` until the agent is up, and the field in the middle in every frame. Mended by fix478 (his
+    // A998d): six seconds, and the agent up at eight.
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::New, vec![Event::Reset, hello(false, None)]);
+    let mut script: Vec<Moment> = [0, 300, 1000, 3000, 5999, 6000, 6030, 6300, 8000, 8030, 8300, 10000].into_iter().map(|at| (at, Vec::new())).collect();
+    also(&mut script, 300, answers());
+    also(&mut script, 8000, vec![hello(true, Some("omp-1")), commands(48)]);
+    let frames = play(cx, handle, &terminal, &view, script);
+    in_the_middle(&frames, "a start of omp that takes eight seconds");
+    assert!(frames.iter().filter(|frame| frame.at < 6000).all(|frame| !frame.line.contains("chat-starting")), "nothing in the first six seconds:\n{}", timeline(&frames));
+    assert!(frames.iter().filter(|frame| frame.at >= 6000 && frame.at < 8000).all(|frame| frame.line.contains("chat-starting")), "the line from the sixth second on:\n{}", timeline(&frames));
+    assert!(frames.iter().filter(|frame| frame.at >= 8000).all(|frame| !frame.line.contains("chat-starting")), "and it is gone when the agent is up:\n{}", timeline(&frames));
 }
 
 #[gpui_kit::test]
