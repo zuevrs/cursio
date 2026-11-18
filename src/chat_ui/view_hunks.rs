@@ -213,7 +213,10 @@ impl ChatView {
         let calm = calm::plan(&facts);
         let extras = calm_rows::rows(&calm, &facts, &self.card_theme, &WeakEntity::new_invalid());
         // The line that says a level that the agent's own settings force (`model_menu::quiet_line`) is a thing for the first menu to say, as a row below the hairline is.
-        matches!(model_menu::opens_with(&model_menu::rows(control), extras.len() + usize::from(control.forced.is_some())), model_menu::Opens::Menu)
+        let own = model_menu::opens_with(&model_menu::rows(control), extras.len() + usize::from(control.forced.is_some()));
+        // An agent with one list has the first menu as well where more than one agent is ready (`chip_opens`): what its button last found is the memo's.
+        let tabbed = self.agents_source().and(self.placing.tabbed.get().map(|(_, tabbed)| tabbed));
+        matches!(model_menu::opens_in_thread(own, tabbed, false), model_menu::Opens::Menu)
     }
 
     /// Whether the foot of this Thread has the row `Agent` at the head of the first menu of the model's chip: the window says that the Thread can be
@@ -264,10 +267,10 @@ impl ChatView {
         }
         let mark_only = form == Chip::Mark;
         let rows = model_menu::rows(control);
-        // Where the window can switch the agent of the Thread, a first menu has the row `Agent` at its head. What the chip opens is not changed by it:
-        // an agent that has only one list to show keeps the chip that opens that list at once (the way a model is chosen in two presses), and the
-        // door of its agent is then the name in the head and the row over the field of an empty Thread.
-        let opens = model_menu::opens_with(&rows, extras.len() + usize::from(control.forced.is_some()));
+        // Where the window can switch the agent of the Thread, a first menu has the row `Agent` at its head, or the row of tabs where more than one agent is ready. An agent that has only one
+        // list to show keeps the chip that opens that list at once where it is the only one that is ready (the way a model is chosen in two presses; the door of its agent is then the name in
+        // the head and the row over the field of an empty Thread), and has the first menu with its tabs, as every agent has, where more are (`chip_opens`).
+        let opens = self.chip_opens(model_menu::opens_with(&rows, extras.len() + usize::from(control.forced.is_some())), view, cx);
         let agents = self.agents_source().filter(|_| matches!(opens, model_menu::Opens::Menu));
         let chip = match opens {
             // Nothing to choose from and nothing else that the agent is set to: the name of the agent is a label, with no caret and no menu
@@ -317,8 +320,35 @@ impl ChatView {
         TippedChip { id: ("model-tip", at).into(), open, tip: Rc::new(widgets::tip(tr!("Switch model"), None, Some(model_menu_key().to_string()), theme)), chip }.into_any_element()
     }
 
+    /// What the model's chip opens in this Thread (his A994, b2224, b2257 and b2320): `own` is what the agent's rows say (`model_menu::opens_with`), and where the window can switch the agent
+    /// and more than one agent is ready the chip is the first menu with its row of tabs for an agent that has one list, and for one that has nothing to choose while the window wishes the
+    /// first menu opened (`want_model_menu`: a switch asks it for every agent), a list or a label again once it is shut (`model_menu::opens_in_thread`). Whether there are tabs is what the
+    /// button of a chip that is the first menu found when it was drawn; a chip that is not one cannot be asked, and the Thread's own draw cannot read the list of agents, so the answer is
+    /// asked for after the draw (`refresh_tabbed`, deferred) and the chip is as it is on its own until it comes, which draws the Thread again.
+    fn chip_opens(&self, own: model_menu::Opens, view: &WeakEntity<ChatView>, cx: &mut Context<Self>) -> model_menu::Opens {
+        if matches!(own, model_menu::Opens::Menu) {
+            return own;
+        }
+        let Some(source) = self.agents_source() else { return own };
+        let memo = self.placing.tabbed.clone();
+        if memo.get().is_none_or(|(at, _)| at.elapsed() >= newroom::TABS_KEEP) {
+            let (asked, view) = (memo.clone(), view.clone());
+            cx.defer(move |cx| model_menu::refresh_tabbed(&asked, &source, &view, cx));
+        }
+        let tabbed = memo.get().map(|(_, tabbed)| tabbed);
+        // A wish that cannot be served is let go here, as the button lets it go when it is drawn: the person has begun to write (a menu would take what they type), or it is old.
+        let wish = self.placing.wish.get();
+        let typing = self.has_draft(cx) && !self.row.model_by_key.get();
+        let kept = wish.at_draw(std::time::Instant::now(), typing).0;
+        if wish != agent_tabs::Wish::Idle && (kept == agent_tabs::Wish::Idle || (wish == agent_tabs::Wish::Open && tabbed != Some(true))) {
+            self.placing.wish.set(agent_tabs::Wish::Idle);
+        }
+        let wished = !matches!(self.placing.wish.get(), agent_tabs::Wish::Idle);
+        model_menu::opens_in_thread(own, tabbed, wished)
+    }
+
     /// The first menu of the model, asked for by its key from where the words are written (`opens_the_models`): the chip opens it at its next draw, as a press on it does, and it is
-    /// not taken back for what is written in the field. A Thread whose chip does not open that menu (a label, or one list) has nothing to open.
+    /// not taken back for what is written in the field. A Thread whose chip does not open that menu (a label, or one list where one agent only is ready) has nothing to open.
     pub(super) fn ask_model_menu_by_key(&mut self, cx: &mut Context<Self>) {
         self.row.model_by_key.set(true);
         self.want_model_menu();

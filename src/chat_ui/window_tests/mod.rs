@@ -604,3 +604,5 @@ mod family_one_box;
 mod family_head_sign;
 // The row of a helper in the card has one look: a dot and its word in the ink of the state, Open and Stop as two quiet pictures, `Stop all` quiet (his A992b).
 mod family_row_look;
+// The first menu of the model on the chip of an agent with one list or with nothing to choose, where more than one agent is ready (his A994, b2224, b2257 and b2320).
+mod one_list_tabs;
