@@ -83,6 +83,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/tsp_view.rs", "bar 2", "the progress track and its fill, 4 points"),
     ("src/view.rs", "dot 1", "a gutter mark of a command block, 4 points wide"),
     ("src/widgets.rs", "icon 1, dot 2", "round_button is round with an icon only, and the dot and the dot matrix are dots"),
+    // His A991e: the six dots of the mark in front of the live line (`work_motion::line_mark`), each a third of 10 points: round by nature, and under 8 points.
+    ("src/work_motion.rs", "dot 1", "the dots of the mark in front of the live line, 3.3 points each"),
     ("src/workspace.rs", "dot 1", "the handle of a split divider, 3 points"),
     ("src/workspace/browser_view.rs", "disc 1", "the ring of a click ripple over the page"),
     ("src/workspace/card/branch_block.rs", "disc 1", "the disc or the ring of the verdict's mark and the three points of its dotted line, round by nature"),

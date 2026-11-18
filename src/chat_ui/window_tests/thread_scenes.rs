@@ -339,9 +339,11 @@ pub(super) fn scenes() -> Vec<Scene> {
             said.push(Event::Resumed { loaded: true, told });
             said
         }),
+        // MENDED to the new fact (b2493, his A987a «Writing нет»): this scene had `Reading on.` as its last row, under which the line said `Writing` and stood 28 under the answer's text;
+        // the line is silent under the agent's own text now, so the scene ends with the result of the second read, under which the line says `Planning next moves`, `AIR` (12) under the row.
         Scene::new("live_line", {
             let mut said = turn("read the loader", vec![reads(1, 2)]);
-            said.extend([say("Reading on."), Event::Working { doing: Some("Reading src/lexer.rs".into()), secs: 12 }]);
+            said.push(Event::Working { doing: Some("Reading src/lexer.rs".into()), secs: 12 });
             said
         }),
         Scene::new("queued_strip", {

@@ -164,5 +164,9 @@ mod slash_doors;
 mod page_over_air;
 // The first menu of the model on the chip of an agent with one list or with nothing to choose, where the tabs are (his A994, b2224, b2257 and b2320).
 mod chip_opens_in_thread;
+// The words of the live line stand 1200 ms before others take their place, and a change of verb rolls in over 300 ms (b2491, his A987a).
+mod live_line_hold;
+// No `Writing`: the line says no word while the agent's own text streams, and keeps its room (b2493, his A987a).
+mod live_line_not_writing;
 // A thought with one call after it is a group line, and only a lone call is a row (b2494, his A987a).
 mod one_call_group;

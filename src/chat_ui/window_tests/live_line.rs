@@ -85,9 +85,11 @@ fn the_line_is_not_there_at_send_and_comes_three_hundred_milliseconds_after_it_u
     // MENDED to the new fact (fix450, his A937c): a turn that has said nothing since its message says what it knows, `Planning next moves`; it said `Working`.
     assert_eq!(says(&boxes), Some("planning-next-moves"), "an agent that has said nothing since the message is planning its next moves: {:?}", names(&boxes));
     assert!(boxes.contains_key("chat-live-verb"), "the verb is named: {:?}", names(&boxes));
+    // MENDED to the new fact (b2492, his A987a): the air over the line is `AIR` (12), where it was 4 (the pitch under the last row is Cursor's 36, `ROOM`), so the slack of this pin
+    // (the air and 8 points) goes up with it: the range was 0 to 12.
     let air = line.1 - (last.1 + last.3);
-    assert!((0.0..=12.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
-    assert!(line.3 <= 28.0, "one line, not a box of lines: {line:?}");
+    assert!((0.0..=crate::chat_ui::live_line::AIR + 8.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
+    assert!(line.3 <= crate::chat_ui::live_line::ROOM, "one line, not a box of lines: {line:?}");
     assert!(!boxes.contains_key("chat-edge"), "the pill is gone while the line stands (A933a)");
 }
 
@@ -109,10 +111,11 @@ fn the_line_fades_in_over_a_hundred_and_fifty_milliseconds_and_the_probe_is_told
 }
 
 #[gpui_kit::test]
-fn the_line_says_what_the_agent_does_and_takes_the_words_of_a_call_only_after_three_hundred_milliseconds(cx: &mut TestAppContext) {
+fn the_line_says_what_the_agent_does_and_takes_the_words_of_a_call_only_after_the_words_that_stand_have_stood_twelve_hundred_milliseconds(cx: &mut TestAppContext) {
     // MENDED to the new fact of b2032 (say it once): where a call has a row of its own, that row says the work by its shimmer and the line keeps quiet
     // (`say_it_once.rs`), so the words of a call are pinned where only the line can say them: a call inside a run that is shut (`grouped_window`: the run is
-    // one line of its own words that says how many, not which). The pin itself is as it was: 300 ms before words are taken, and a call's words wait a while after it ends.
+    // one line of its own words that says how many, not which). MENDED again to the new fact of b2491 (his A987a, Cursor's `minHoldMs`): the words that stand stay 1200 ms from
+    // the frame in which they came in (it was 300 ms from the frame that first saw the new words), so each wait below is 1200 ms less one and one.
     let _clock = crate::widgets::step_clock_in_test();
     let told = vec![message("fix the build"), Event::Started, Event::Working { doing: None, secs: 0 }, began("t0", "Read src/lib.rs", "read"), ended("t0", "Read src/lib.rs")];
     let (_guard, handle, terminal, view) = grouped_window(cx, true, told);
@@ -120,10 +123,12 @@ fn the_line_says_what_the_agent_does_and_takes_the_words_of_a_call_only_after_th
     pass(300);
     // MENDED to the new fact (fix450, his A937c): where the last row is the result of a call that ended and none goes on, the line says `Planning next moves` (it said `Working`).
     assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("planning-next-moves"));
-    // A call begins: the words are held for 300 ms, then they are the call's.
+    // A call begins: the words that stand (they came in with the line, 300 ms after the first frame) stay until they have stood for 1200 ms, then they are the call's.
     hear(cx, handle, &terminal, &view, vec![began("t1", "Read src/main.rs", "read")]);
     pass(299);
     assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("planning-next-moves"), "a call that is a moment old is not yet the words");
+    pass(1199 - 299);
+    assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("planning-next-moves"), "the words stand 1200 ms: one less is still the old");
     pass(1);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert_eq!(says(&boxes), Some("reading-src-main-rs"), "{:?}", names(&boxes));
@@ -132,7 +137,7 @@ fn the_line_says_what_the_agent_does_and_takes_the_words_of_a_call_only_after_th
     pass(100);
     assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("reading-src-main-rs"), "the words of a call that is over wait a while before they go");
     hear(cx, handle, &terminal, &view, vec![began("t2", "cargo test", "execute")]);
-    pass(299);
+    pass(1099);
     assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("reading-src-main-rs"));
     pass(1);
     assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("running-cargo-test"));
@@ -154,7 +159,9 @@ fn a_thought_that_is_the_last_word_is_thinking(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_line_goes_in_the_frame_in_which_the_turn_ends_and_the_footer_comes(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let told = vec![message("fix the build"), Event::Started, began("t1", "Read src/main.rs", "read"), ended("t1", "Read src/main.rs"), Event::Said { text: "Done.".into(), fresh: true }, Event::Working { doing: None, secs: 4 }];
+    // MENDED to the new fact (b2493, his A987a «Writing нет»): the Thread ended with the agent's own text, under which the line said `Writing`; it is silent there now, so the turn
+    // is told as it stood between two calls, with the result of the last one as its last row, where the line says `Planning next moves`. The pin is as it was.
+    let told = vec![message("fix the build"), Event::Started, began("t1", "Read src/main.rs", "read"), ended("t1", "Read src/main.rs"), Event::Working { doing: None, secs: 4 }];
     let (_guard, handle, terminal, view) = chat_window(cx, true, told);
     drawn(cx, handle, &view, 860.0, 900.0);
     pass(500);
@@ -281,45 +288,48 @@ fn said_boxes(boxes: &Boxes) -> Vec<(&str, Placed)> {
     boxes.iter().filter(|(name, _)| name.starts_with("chat-said-")).map(|(name, found)| (name.as_str(), *found)).collect()
 }
 
+// MENDED to the new fact of the three tests that follow (b2493, his A987a «Writing нет»): the last row of `long_thread` is the agent's own text, under which the line said `Writing`
+// and stood under it. The line is silent under the text now (`Facts::writes`: the text is the sign that the agent works), and keeps its room all the same, so that nothing moves
+// when it comes or goes. What they pin stands: the text does not move where the pane has room, the end rises once by `ROOM` where it has none, and the room is in view; and no
+// line is drawn.
 #[gpui_kit::test]
-fn where_the_rest_keeps_room_under_the_end_the_text_does_not_move_when_the_line_comes(cx: &mut TestAppContext) {
+fn where_the_rest_keeps_room_under_the_end_the_text_does_not_move_when_the_room_of_the_line_comes(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, long_thread(12));
     let before = settled(cx, handle, &view, 860.0, 1000.0);
     let after = with_line(cx, handle, &view, 860.0, 1000.0);
-    let (line, transcript) = (after["chat-live-line"], after["chat-transcript"]);
     let (was, is) = (last_answer(&before), last_answer(&after));
+    assert!(!after.contains_key("chat-live-line"), "the text says the work, so no line is drawn under it: {:?}", names(&after));
     assert!((was.1 - is.1).abs() < 0.5, "the answer stayed where it was: {was:?} then {is:?}; {:?}", said_boxes(&after));
-    assert!(line.1 >= is.1 + is.3 && line.1 + line.3 <= transcript.1 + transcript.3, "the line is under the answer and inside the list: {line:?}, {is:?}, {transcript:?}");
 }
 
 #[gpui_kit::test]
-fn where_the_pane_keeps_no_room_the_end_rises_once_by_the_room_of_the_line_and_the_line_is_in_view(cx: &mut TestAppContext) {
+fn where_the_pane_keeps_no_room_the_end_rises_once_by_the_room_of_the_line_though_the_line_is_silent_and_the_room_is_in_view(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, long_thread(12));
     let before = settled(cx, handle, &view, 860.0, 560.0);
     let after = with_line(cx, handle, &view, 860.0, 560.0);
-    let (line, transcript) = (after["chat-live-line"], after["chat-transcript"]);
+    let transcript = after["chat-transcript"];
     let (was, is) = (last_answer(&before), last_answer(&after));
     let rise = was.1 - is.1;
+    assert!(!after.contains_key("chat-live-line"), "the text says the work, so no line is drawn under it: {:?}", names(&after));
     assert!((rise - crate::chat_ui::live_line::ROOM).abs() < 1.5, "the end rose by the room of the line, once: {was:?} then {is:?}; {:?}", said_boxes(&after));
-    assert!(line.1 >= is.1 + is.3 && line.1 + line.3 <= transcript.1 + transcript.3 + 0.5, "the line is in view, under the answer: {line:?}, {is:?}, {transcript:?}");
+    assert!(is.1 + is.3 + crate::chat_ui::live_line::ROOM <= transcript.1 + transcript.3 + 0.5, "the room that the line keeps is in view, under the answer: {is:?}, {transcript:?}");
     pass(5000);
     let later = drawn(cx, handle, &view, 860.0, 560.0);
-    assert!((last_answer(&later).1 - is.1).abs() < 0.5, "and it stays there while the line stays");
+    assert!((last_answer(&later).1 - is.1).abs() < 0.5, "and it stays there");
 }
 
 #[gpui_kit::test]
-fn the_line_stands_under_an_answer_that_is_being_written_and_the_answer_does_not_move_for_it_again(cx: &mut TestAppContext) {
+fn the_line_is_silent_under_an_answer_that_is_being_written_and_the_answer_does_not_move_for_it(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![message("write it"), Event::Started, Event::Said { text: "One paragraph.".into(), fresh: true }, Event::Working { doing: None, secs: 1 }]);
     settled(cx, handle, &view, 860.0, 900.0);
     let one = with_line(cx, handle, &view, 860.0, 900.0);
-    let (answer, line) = (last_answer(&one), one["chat-live-line"]);
-    assert!(line.1 >= answer.1 + answer.3, "the line is under the text: {line:?} under {answer:?}");
-    // fix450 (his A937c): the last row is the agent's own text, so the line says that the agent writes (it said `Working`).
-    assert_eq!(says(&one), Some("writing"), "{:?}", names(&one));
-    // More text comes: the answer grows and the line rides under it, the top of the answer where it was.
+    let answer = last_answer(&one);
+    // fix450 (his A937c) had the line say `Writing` here; b2493 (his A987a «Writing нет») has it say nothing while the answer streams.
+    assert!(!one.contains_key("chat-live-line") && says(&one).is_none(), "the last row is the agent's own text, so the line says no word: {:?}", names(&one));
+    // More text comes: the answer grows, the top of the answer where it was.
     hear(cx, handle, &terminal, &view, vec![Event::Said { text: "\n\nAnother paragraph, then a third.".into(), fresh: false }]);
     // MENDED in r97 to the new fact of `design20_thread_reveal`: the words of an answer that is being written come into view at the pace of
     // `reveal`, which reads the EXECUTOR's clock (a test that steps `widgets::now()` with `pass` does not move it: before r97 the second
@@ -332,11 +342,10 @@ fn the_line_stands_under_an_answer_that_is_being_written_and_the_answer_does_not
     }
     pass(400);
     let two = drawn(cx, handle, &view, 860.0, 900.0);
-    let (grown, line_two) = (last_answer(&two), two["chat-live-line"]);
+    let grown = last_answer(&two);
     assert!((grown.1 - answer.1).abs() < 0.5, "the top of the answer did not move: {answer:?} then {grown:?}");
-    let log = cx.update_window(handle, |_, _, cx| terminal.read(cx).chat().expect("a conversation").describe()).unwrap();
-    assert!(line_two.1 > line.1 + 10.0, "the line went down with the end of the answer: {line:?} then {line_two:?}; {:?}; {log:?}", said_boxes(&two));
-    assert!(line_two.1 >= grown.1 + grown.3, "and is under the new end: {line_two:?} under {grown:?}");
+    assert!(grown.3 > answer.3 + 10.0, "the answer grew by its second paragraph: {answer:?} then {grown:?}; {:?}", said_boxes(&two));
+    assert!(!two.contains_key("chat-live-line"), "and no line comes under it: {:?}", names(&two));
 }
 
 // ---- an agent that is alive and says nothing for a minute (fix131, r1) ----------------------------------------------------------------
@@ -445,6 +454,7 @@ fn in_a_narrow_pane_the_quiet_words_are_cut_by_an_ellipsis_and_the_line_stays_on
     let (line, words) = (boxes["chat-live-line"], boxes["chat-live-quiet"]);
     assert_eq!(quiet(&boxes), Some("no-word-from-claude-code-for-1m-10s"), "{:?}", names(&boxes));
     assert!(line.3 <= 28.0, "the line is one line at 300 points: {line:?}");
-    assert!(words.3 <= 20.0, "and the words are one line of it, cut and not wrapped: {words:?}");
+    // MENDED to the new fact (b2492, his A987a): the words are 14 points now and one line of them is 22 high, where it was 17 in 12.5; two lines would be 44, so the line of 24 is what a cut line fits.
+    assert!(words.3 <= 24.0, "and the words are one line of it, cut and not wrapped: {words:?}");
     assert!(words.0 + words.2 <= line.0 + line.2 + 0.5, "they stop at the edge of the line: {words:?} in {line:?}");
 }

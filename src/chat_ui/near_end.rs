@@ -73,7 +73,8 @@ mod tests {
 
     #[test]
     fn what_the_thread_keeps_under_its_last_row_is_what_a_pane_that_is_not_tall_has_at_work() {
-        assert_eq!(ROOM_UNDER, 52.0, "24 of the list's own and 28 of the line, as a Thread at work at rest has them");
-        assert_eq!(NEAR, 53.0, "25 points over the 28 of the line");
+        // MENDED to the new fact (b2492, his A987a): the line keeps 36 under the last row and not 28 (Cursor's pitch under the batch line, a line of 22 and a gap of 14).
+        assert_eq!(ROOM_UNDER, 60.0, "24 of the list's own and 36 of the line, as a Thread at work at rest has them");
+        assert_eq!(NEAR, 61.0, "25 points over the 36 of the line");
     }
 }

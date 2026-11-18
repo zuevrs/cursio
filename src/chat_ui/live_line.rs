@@ -5,7 +5,7 @@
 //! selection do not know of it, and it is drawn from the same log as the fold line, so that it goes in the very frame in which the turn ends
 //! and the fold line comes. It says a verb that shimmers as the pill's does and what the verb is done to (`Reading src/main.rs`); where no call goes
 //! on it says what the turn knows (`Thinking` after a thought, with the title that the thought gave itself beside it: `Thinking · Mapping the loader`;
-//! `Planning next moves` before the agent's first word and after the result of a call, `Writing` under the agent's own text, `Helper: reviewer` where
+//! `Planning next moves` before the agent's first word and after the result of a call, nothing at all under the agent's own text (b2493: the text is the sign that the agent works, as in Cursor, and the line keeps its room), `Helper: reviewer` where
 //! helpers of the chat are at work and the agent itself says nothing) and `Working` only where none of these is so; from ten seconds on it says how long the turn has gone on, and where
 //! the agent has said nothing at all for a
 //! minute it adds that, after the time (`no word from Claude Code for 1m 5s`), until the agent says or does anything. The pill keeps its own
@@ -34,13 +34,19 @@
 //! to do), where it used to say the call of the last of them (b2059). And from the frame of a Stop on it says `Stopping the agent` in the place of what the agent did,
 //! with the seconds counted from the press and not from the beginning of the turn that is ending (b2055): the agent is on its way out, and the old verb and the old time
 //! were words about work that the person had just ended.
+//!
+//! Its look is Cursor's (his A987a, b2490 to b2493): it is silent where a row that is drawn says the work already (`Facts::carried`) and under the agent's own text
+//! (`Facts::writes`), and keeps its room all the same; it stands `ROOM` (36 points) under the top of the last row's box, in `THREAD_ROW` (14 points) and the dim ink; a mark of six dots
+//! turns in front of its words while it speaks (`work_motion::line_mark`) and on no other row; and each word stays `HOLD` (1200 ms) before the next replaces it, rolling in over
+//! `ROLL` (300 ms).
 
 use super::*;
 
-/// The room that the line takes under the last row: the air over it and its own box.
-pub(super) const ROOM: f32 = 28.0;
+/// The room that the line takes under the last row: the air over it and its own box. The line stands `ROOM` points under the top of the box of the row over it (b2492, his A987a): the list
+/// keeps 24 for a row of work, and the air is the rest. Cursor's pitch is the same 36, a line of 22 and a gap of 14. It was 28, with 4 of air.
+pub(super) const ROOM: f32 = 36.0;
 /// The air between the bottom of the last row and the line.
-const AIR: f32 = 4.0;
+pub(super) const AIR: f32 = 12.0;
 /// The seconds of a turn from which the line says how long it has gone on (the pill says it from the first second).
 const TIME_FROM: u64 = 10;
 /// The seconds that an agent at work may say and do nothing before the line says so (`quiet_words`). A provider that refuses the requests
@@ -57,17 +63,16 @@ const WORKING: &str = "Working";
 /// none goes on after it: the agent is working out what to do next (his A937c: Cursor and the others say what a turn is at, and `Working` was all of it).
 /// Like the next one it is asked for through `tr!` where it is said, so that a table of a language may give it other words.
 const PLANNING: &str = tr_const!("Planning next moves");
-/// What the line says while the last row is the agent's own text and no call goes on.
-const WRITING: &str = tr_const!("Writing");
-/// How long a turn must be at work before the line comes, and how long what the agent does must stand before the line takes its words: a
-/// call that is over in less than that does not make the line blink.
+/// How long a turn must be at work before the line comes: a call that is over in less than that does not make the line blink.
 pub(super) const COME_AFTER: Duration = Duration::from_millis(300);
-const HOLD: Duration = Duration::from_millis(300);
+/// How long a word of the line stays before the next replaces it (Cursor's `minHoldMs`, his A987a, b2491): 1200 ms from the frame in which the word came in. What the line says
+/// when the time is up is what the agent does THEN, and never what it did when it began something that may be over by now, so that calls that each last a third of a second make
+/// the words change once in a while and not at each one. It was 300 ms, counted from the frame that first saw the next words, which let the words change four times a second.
+pub(super) const HOLD: Duration = widgets::Dur::HOLD;
+/// How long a change of words takes (Cursor's `TextRoll`, 300 ms, the token `Tempo::ROLL`): the old words go up and out as the new ones come up from below, over the same time.
+pub(super) const ROLL: Duration = widgets::Tempo::ROLL.time;
 /// How far the new words of a changed verb rise to their place, in points: a word in one dim line moves a little, not the 8 that a card does.
 const ENTRY_RISE: f32 = 3.0;
-/// How long a verb that has just come in is left alone: the next change of verb inside it takes the place of the old in one frame, as it did before
-/// the entry, so that calls that each last a third of a second make the words change and not dance.
-const CALM: Duration = widgets::Dur::HOLD;
 /// How long a START is quiet (build240, his A709: «может тогда не показывать что они грузятся при открытии?», and his answer after the study of ten
 /// apps, which show nothing at the open of a Thread): the line of the start comes this long after the start began, and the room and the pill that need
 /// that line to have come come with it. Two seconds is where a Thread that was opened and typed in has had its agent come up, for most agents, so the
@@ -314,26 +319,38 @@ fn thinking_words(items: &[Item]) -> Option<String> {
 const THINKING: &str = tr_const!("Thinking");
 
 /// What a turn knows while no call goes on and no thought is its last word: `Planning next moves` where nothing has come since the message that began
-/// the turn or the last row is the result of a call that ended, and `Writing` where the last row is the agent's own text. None for the rest (a plan, a
-/// note, an answered question), which the line says as `Working`. A message that waits to be sent is no part of the turn (the log keeps it at the end
+/// the turn or the last row is the result of a call that ended. None for the rest (a plan, a note, an answered question), which the line says as `Working`, and for the
+/// agent's own text, which it says as nothing (`writing`; it said `Writing` until b2493). A message that waits to be sent is no part of the turn (the log keeps it at the end
 /// of the list until the turn is over, `ChatLog::tail`), so what came before it is the last word; and a call that goes on is never planning: where one
 /// does and the words of the call were not read (they are not, with a message that waits under it), the line says `Working` as it did.
 fn between_steps(items: &[Item]) -> Option<&'static str> {
-    let told = &items[..items.iter().rposition(|item| !matches!(item, Item::User { queued: true, .. })).map_or(0, |last| last + 1)];
+    let told = told_of(items);
     if running_call_at(told).is_some() {
         return None;
     }
     match told.last()? {
         Item::User { .. } => Some(tr!(PLANNING)),
         Item::Tool(tool) if tool.state != ToolState::Running => Some(tr!(PLANNING)),
-        Item::Said(_) => Some(tr!(WRITING)),
         _ => None,
     }
 }
 
-/// Whether `doing` is one of the two words that `between_steps` gives a turn, in the language of the window.
+/// The items of the turn as the line tells them: a message that waits to be sent is no part of it (`ChatLog::tail`), so what came before that message is the last word.
+fn told_of(items: &[Item]) -> &[Item] {
+    &items[..items.iter().rposition(|item| !matches!(item, Item::User { queued: true, .. })).map_or(0, |last| last + 1)]
+}
+
+/// Whether the agent's own text is the last word of the turn and no call goes on (b2493, his A987a «Writing нет»): the answer streams, the text is the sign that the agent
+/// works as Cursor has it (no status is drawn then), and the line says nothing and keeps its room (`Facts::writes`). The line said `Writing` there until now, a word of the
+/// desk's recommendation of A937c and not Cursor's. A thought that is the last word is `Thinking`, and a call that ended is `Planning next moves`: those stay.
+pub(super) fn writing(items: &[Item]) -> bool {
+    let told = told_of(items);
+    running_call_at(told).is_none() && matches!(told.last(), Some(Item::Said(_)))
+}
+
+/// Whether `doing` is the word that `between_steps` gives a turn, in the language of the window.
 fn is_between_steps(doing: &str) -> bool {
-    doing == tr!(PLANNING) || doing == tr!(WRITING)
+    doing == tr!(PLANNING)
 }
 
 /// Whether the engine has told words of its own for the turn that are no call's title (`Working.doing`): a stop that is on its way, and the compaction of
@@ -459,6 +476,10 @@ pub(super) struct Facts {
     /// with its own shimmer): the line then says nothing of the verb and what it is done to, and keeps its room. It still speaks where no row can, which
     /// is a wait for an answer, a Stop (from its press on, and the one that was not heard), a quiet agent and a turn that is sent again. Never of a start.
     pub carried: bool,
+    /// The agent's own text is the last word of the turn and no call goes on (`writing`, b2493, his A987a): the answer streams, the text is the sign that the agent works (Cursor
+    /// draws no status then), and the line says nothing and keeps its room, as it does where a row says the work (`carried`). It speaks again where no text can, which is the
+    /// same list: a Stop, a quiet agent and a turn that is sent again. Set by `facts` from the log; never of a start.
+    pub writes: bool,
     /// The person has said something before the agent is up, and it stands in the Thread as a row that waits (`ChatLog::early_row`): the line of the start
     /// comes `COME_AFTER` after the first frame that saw those words wait, and not `START_AFTER` after the start, for the person is waiting on it now. Only
     /// of a start.
@@ -512,9 +533,9 @@ impl Facts {
     /// `Planning next moves`, which is no more than that nothing has come since a result (a turn that waits for its helper has not planned anything: Cursor's line names the
     /// helper there too, and the line of a helper's call in the Thread already does, `waiting_words`). `names` is the panes that the chat started and that are at work, each as its
     /// row calls it, and is asked only where the line would say one of those two (the window makes that list). What the agent does has words of its own, which stay, and so has
-    /// its writing; a start has no helper to name.
+    /// its writing (the line says nothing then, `writes`, and no helper is named over the text); a start has no helper to name.
     pub(super) fn helped_by(mut self, names: impl FnOnce() -> Vec<String>) -> Facts {
-        if self.start || !self.doing.as_deref().is_none_or(|doing| doing == tr!(PLANNING)) {
+        if self.start || self.writes || !self.doing.as_deref().is_none_or(|doing| doing == tr!(PLANNING)) {
             return self;
         }
         if let Some(words) = helper_words(&names()) {
@@ -566,8 +587,12 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         // A thought that says it waits for the person is titled with that wait (`Waiting for your response`), which the notice that comes after `WAITS_FROM` says in full words
         // and with what to do: its title is not said beside `Thinking` too, so that a narrow pane keeps its room for the notice.
         .map(|words| if waits && words.starts_with(THINKING) { THINKING.to_string() } else { words });
+    // The agent's own text is the last word and nothing else has words: the line is silent and keeps its room (`Facts::writes`, b2493). The engine's own words (a stop that is on its
+    // way, a compaction) are the pill's, and the line then says `Working` as it did.
+    let writes = doing.is_none() && writing(&log.items) && !engine_speaks(told);
     Some(Facts {
         doing,
+        writes,
         secs,
         steady,
         stepped,
@@ -624,6 +649,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         not_stopped: false,
         began_ago: Duration::ZERO,
         carried: false,
+        writes: false,
         words_wait: log.early_row().is_some(),
         stopped: Stopped::No,
         helpers: 0,
@@ -668,8 +694,9 @@ pub(super) struct Shown {
     pub entry: Option<Entry>,
 }
 
-/// A change of verb in the line (`Reading` to `Running`): the new words come in over `Dur::NORMAL`, rising `ENTRY_RISE` points to their place, and
-/// the old ones go up and out over `Dur::FAST`, a little above where they stood. Both are told as how far they have come, 0 to 1, and the drawing eases them.
+/// A change of verb in the line (`Reading` to `Running`): the new words come in over `ROLL`, rising `ENTRY_RISE` points to their place, and the old ones go up and out over
+/// the same time, a little above where they stood (b2491: they were 150 ms for the new and 100 for the old). Both are told as how far they have come, 0 to 1, and the drawing
+/// eases them by `Tempo::ROLL`.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Entry {
     /// The verb and what it was done to, as the line said them before.
@@ -723,15 +750,16 @@ impl Reserve {
     }
 }
 
-/// What the line stands on across frames: when this stretch of work began, what was last said and since when, what the line shows and
-/// since when, since when the agent has told nothing, and the room it keeps.
+/// What the line stands on across frames: when this stretch of work began, what the line shows and since when, when its words came in (they stay for
+/// `HOLD`), since when the agent has told nothing, and the room it keeps.
 #[derive(Default)]
 pub(super) struct Live {
     since: Option<Instant>,
     /// The frame's time when it first saw words of the person wait for the agent (`Facts::words_wait`): the line of the start comes `COME_AFTER` after it.
     words: Option<Instant>,
-    said: Option<(Said, Instant)>,
     up: Option<(Said, Instant)>,
+    /// The frame's time in which the words that stand (`up`) came in, and again in which they were replaced: they stay for `HOLD` from it before the next replace them.
+    words_at: Option<Instant>,
     /// The count of the agent's news (`Facts::news`) that the last frame saw, and the frame's time when it first saw that count: the agent has
     /// said and done nothing since then.
     heard: Option<(u64, Instant)>,
@@ -740,9 +768,6 @@ pub(super) struct Live {
     waiting: bool,
     /// The words that the line said before its verb changed, and when the new ones began to come in (`Entry`): none once both moves are over.
     changed: Option<(Said, Instant)>,
-    /// When the last entry began. A verb that changes again within `CALM` of it takes the place of the old in one frame, so that a run of calls that
-    /// each last a third of a second does not make the words move at each one.
-    entered: Option<Instant>,
     /// When the line last had to come (`COME_AFTER`): the first frame of the stretch of work, and again the first frame in which no row says the work
     /// (`Facts::carried`).
     gap: Option<Instant>,
@@ -753,8 +778,8 @@ pub(super) struct Live {
 
 impl Live {
     /// The line in the frame of `now`, from the facts of the Thread (none where the line may not stand). It comes `COME_AFTER` after the
-    /// first frame of a stretch of work (`START_AFTER` after the beginning of a start) and fades in; after that it takes new words only when they have stood for `HOLD`; and it goes in
-    /// the frame in which the Thread says that it may not stand. `moves` is whether motion is wanted.
+    /// first frame of a stretch of work (`START_AFTER` after the beginning of a start) and fades in; after that the words that stand are replaced only once they have stood for
+    /// `HOLD` (by what the agent does then, rolling in over `ROLL`); and it goes in the frame in which the Thread says that it may not stand. `moves` is whether motion is wanted.
     #[cfg(test)]
     pub(super) fn lay(&mut self, facts: Option<&Facts>, now: Instant, moves: bool) -> Laid {
         self.lay_with(facts, None, now, moves)
@@ -768,8 +793,8 @@ impl Live {
         let mut by_row = false;
         let line = match facts {
             None => {
-                (self.since, self.words, self.said, self.up, self.heard) = (None, None, None, None, None);
-                (self.changed, self.entered, self.gap, self.kept) = (None, None, None, false);
+                (self.since, self.words, self.up, self.words_at, self.heard) = (None, None, None, None, None);
+                (self.changed, self.gap, self.kept) = (None, None, false);
                 self.waiting = false;
                 None
             }
@@ -805,9 +830,9 @@ impl Live {
                     }
                 };
                 // The agent has said and done nothing (no call goes on, no wait is on, and the line says no more than that it is at work: `Working`, or the
-                // words of a turn between its calls, `Planning next moves` and `Writing`) since the frame that saw the count of its news as it is now. The
-                // whole words are compared and not the verb, for `Writing` is also the verb of a call that writes a file. A run of pictures that is not
-                // stepped has no time to count it on.
+                // words of a turn between its calls, `Planning next moves`; the agent's own text is `Working` here too, for the line is silent under it and the notice
+                // of a silent minute is the one thing that it may say, `Facts::writes`) since the frame that saw the count of its news as it is now. The whole words
+                // are compared and not the verb. A run of pictures that is not stepped has no time to count it on.
                 let plain = line.verb == WORKING || facts.doing.as_deref().is_some_and(is_between_steps);
                 let quiet = (!facts.steady && tries.is_none() && plain)
                     .then(|| quiet_words(facts.agent, now.saturating_duration_since(heard_at).as_secs()))
@@ -822,16 +847,17 @@ impl Live {
                 // while it stands the notice of a quiet agent and the words of a wait for an answer have nothing to add to it.
                 let not_stopped = facts.not_stopped.then(|| not_stopped_words(facts.agent));
                 let (quiet, waits) = if not_stopped.is_some() || stopping { (None, None) } else { (quiet, waits) };
-                // A row of the Thread that is at work says the work by its own shimmer (`Facts::carried`): the line keeps quiet, and speaks only where no row
-                // can: the first moments of the work, the gap between two calls, and a wait, a Stop (just pressed, or not heard), a silence or a retry, which are
-                // no row's words. The row of a call still goes on while a Stop is on its way, and it says the work that the person has just ended.
-                by_row = facts.carried && !facts.start && !stopping && tries.is_none() && quiet.is_none() && waits.is_none() && not_stopped.is_none();
+                // A row of the Thread that is at work says the work by its own shimmer (`Facts::carried`), and the agent's own text says it by streaming
+                // (`Facts::writes`, b2493): the line keeps quiet, and speaks only where no row can: the first moments of the work, the gap between two calls, and
+                // a wait, a Stop (just pressed, or not heard), a silence or a retry, which are no row's words. The row of a call still goes on while a Stop is on its
+                // way, and it says the work that the person has just ended.
+                by_row = (facts.carried || facts.writes) && !facts.start && !stopping && tries.is_none() && quiet.is_none() && waits.is_none() && not_stopped.is_none();
                 // A notice that no row can say, when it is due in a stretch of work that the line has kept quiet in, is told in its frame and fades in as it comes: it waits
                 // for no 300 ms, which are there to keep a line from flashing at the first moments of a turn.
                 let at_once = at_once || (self.kept && (quiet.is_some() || waits.is_some() || not_stopped.is_some()));
                 if by_row {
                     // It begins again, after `COME_AFTER`, in the first frame in which no row says the work; its room stays once it has had it.
-                    (self.said, self.up, self.changed, self.entered, self.gap) = (None, None, None, None, None);
+                    (self.up, self.words_at, self.changed, self.gap) = (None, None, None, None);
                     self.kept |= at_once || now.saturating_duration_since(since) >= COME_AFTER;
                     frames |= !self.kept;
                     None
@@ -851,25 +877,26 @@ impl Live {
                     } else {
                         (now.saturating_duration_since(gap), COME_AFTER)
                     };
-                    if self.said.as_ref().is_none_or(|(held, _)| *held != said) {
-                        self.said = Some((said.clone(), now));
-                    }
-                    let said_at = self.said.as_ref().map_or(now, |(_, at)| *at);
                     match self.up.as_mut() {
-                        None if at_once || waited >= come => self.up = Some((said, now)),
+                        None if at_once || waited >= come => {
+                            self.up = Some((said, now));
+                            self.words_at = Some(now);
+                        }
                         None => frames = true,
                         Some((up, _)) if *up != said => {
-                            if at_once || now.saturating_duration_since(said_at) >= HOLD {
-                                // A new VERB comes in (the new words rise into place and the old ones go up and out); a new file or command under the same verb
-                                // takes the place of the old in one frame, and so does a verb that changes again while the last entry is still young.
-                                let enters = moves && !at_once && up.verb != said.verb && self.entered.is_none_or(|at| now.saturating_duration_since(at) >= CALM);
-                                if enters {
+                            // The words that stand stay for `HOLD` from the frame in which they came in (b2491, Cursor's `minHoldMs`); when it is up, what the agent does NOW
+                            // takes their place, and what it did in between, however many calls that was, is not said at all.
+                            let held_until = self.words_at.map_or(now, |at| at + HOLD);
+                            if at_once || now >= held_until {
+                                // A new VERB rolls in (the new words rise into place and the old ones go up and out); a new file or command under the same verb takes
+                                // the place of the old in one frame.
+                                if moves && !at_once && up.verb != said.verb {
                                     self.changed = Some((up.clone(), now));
-                                    self.entered = Some(now);
                                 } else {
                                     self.changed = None;
                                 }
                                 *up = said;
+                                self.words_at = Some(now);
                             } else {
                                 frames = true;
                             }
@@ -878,12 +905,8 @@ impl Live {
                     }
                     let entry = self.changed.as_ref().and_then(|(old, began)| {
                         let gone = now.saturating_duration_since(*began);
-                        (moves && gone < widgets::Dur::NORMAL).then(|| Entry {
-                            old_verb: old.verb.clone(),
-                            old_rest: old.rest.clone(),
-                            came: (gone.as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0),
-                            went: (gone.as_secs_f32() / widgets::Dur::FAST.as_secs_f32()).min(1.0),
-                        })
+                        let done = (gone.as_secs_f32() / ROLL.as_secs_f32()).min(1.0);
+                        (moves && gone < ROLL).then(|| Entry { old_verb: old.verb.clone(), old_rest: old.rest.clone(), came: done, went: done })
                     });
                     if entry.is_none() {
                         self.changed = None;
@@ -944,13 +967,16 @@ fn stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElemen
     .into_any_element()
 }
 
-/// The words of the line that went when its verb changed, going up and out over the new ones (`Entry`): a ghost that hangs over the line at the text edge
-/// and takes no room, so nothing beside it moves.
+/// What the mark in front of the words takes of the line's width, before the words: its box (`work_motion::LINE_MARK`) and the gap after it.
+const MARK_ROOM: f32 = crate::work_motion::LINE_MARK + S1;
+
+/// The words of the line that went when its verb changed, going up and out over the new ones (`Entry`): a ghost that hangs over the line where the words begin (after the
+/// mark) and takes no room, so nothing beside it moves.
 fn ghost(entry: &Entry) -> AnyElement {
-    let way = widgets::Tempo::LEAVE.curve.at(entry.went);
+    let way = widgets::Tempo::ROLL.curve.at(entry.went);
     let old = div()
         .absolute()
-        .left(px(super::user_box::TEXT_IN))
+        .left(px(super::user_box::TEXT_IN + MARK_ROOM))
         .right_0()
         .top(px(-ENTRY_RISE * way))
         .h_full()
@@ -969,7 +995,7 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
     // The new words of a verb that changed rise into place as they clear (`Entry`); a line at rest is drawn as it always was.
     let entering = shown.entry.is_some();
     let (rise, ink) = shown.entry.as_ref().map_or((0.0, 1.0), |entry| {
-        let way = widgets::Tempo::ARRIVE.curve.at(entry.came);
+        let way = widgets::Tempo::ROLL.curve.at(entry.came);
         (ENTRY_RISE * (1.0 - way), way)
     });
     // The line is the one place in the window that moves for the work of its Thread (`work_motion`, A829): where it is drawn the work is told by it.
@@ -994,10 +1020,12 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .flex()
         .items_center()
         .gap(px(S1))
-        // At the text edge, where the words of the rows over it begin.
+        // At the text edge, where the words of the rows over it begin; in the size of the rows over it (14, Cursor's `lg`) and the dim ink (b2492).
         .pl(px(super::user_box::TEXT_IN))
-        .text_size(px(THREAD_META))
+        .text_size(px(THREAD_ROW))
         .text_color(dim(theme))
+        // The mark of six dots that turns in front of the words while the line speaks, and on no other row (`work_motion::line_mark`, his A991e).
+        .child(crate::work_motion::line_mark(dim(theme)))
         .child(verb)
         .when(!line.rest.is_empty(), |this| {
             this.child(rest_el(&line.verb, &line.rest).when(entering, |rest| rest.relative().top(px(rise)).opacity(ink)))
@@ -1010,7 +1038,7 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         // its words, so that a script reads how long a stop has been counted (`chat-live-time-4s`).
         .when_some(line.time.clone(), |this, time| {
             let says = crate::probe::slug(&time, || "time".to_string());
-            let rolling = motion::Rolling::new("chat-live-time-roll", SharedString::from(format!("\u{b7} {time}")), THREAD_META, dim(theme)).count().natural().probe("chat-live-time");
+            let rolling = motion::Rolling::new("chat-live-time-roll", SharedString::from(format!("\u{b7} {time}")), THREAD_ROW, dim(theme)).count().natural().probe("chat-live-time");
             this.child(named(div().flex_none().child(rolling), move || format!("chat-live-time-{says}")))
         })
         // A narrow pane cuts these words with an ellipsis and never wraps them: the line is one line.
@@ -1042,7 +1070,7 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
 /// alone: that box is as tall as the row only when the glide is over, and while a row comes or grows the row inside it is laid out whole and
 /// drawn at once, below the bottom of the box. A line hung under the BOX stood still while the row's text was drawn over it, about 20 points
 /// for four frames, when a row came (`fix83_live_line_overlap`), and while an answer grew its last words came within 3 points of the line
-/// (28 at rest) and went back; hung under the row's own bottom the line goes with the row, a whole line, at the same distance all the way.
+/// (`ROOM` at rest) and went back; hung under the row's own bottom the line goes with the row, a whole line, at the same distance all the way.
 pub(super) fn hang(row: AnyElement, last: bool, shown: Option<&Shown>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let Some(shown) = shown.filter(|_| last) else { return row };
     div()

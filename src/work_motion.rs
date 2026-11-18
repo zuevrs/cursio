@@ -10,14 +10,39 @@
 //!
 //! `moves_for` is the one rule, a plain function that a test reads; `dots` and `rail_dots` draw what it says. A thing that moves while an agent
 //! works is a `Place` here and a row in the table of `look_rules/motion_tests.rs` with its reason.
+//!
+//! The live line has a mark of its own besides its swept verb (his A991e, the picture `W_A` of `design68_helpers_card_mark_and_work_look_pairs`): `line_mark`, six dots in two
+//! columns and three rows that make one turn in 950 ms in six steps, in front of the words while the line speaks and on no other row. It is part of the line's own place,
+//! so the Thread in front is still told by ONE thing that moves, and it asks `widgets::moves` and `moves_for(Place::Line, ..)` as the verb does.
 
+use crate::scale::px;
 use crate::theme::Theme;
 use crate::widgets;
-use gpui_kit::{AnyElement, ElementId, IntoElement, ParentElement, Styled, div};
+use gpui_kit::{Animation, AnimationExt as _, AnyElement, Div, ElementId, Hsla, IntoElement, ParentElement, Styled, div};
 use std::time::Duration;
 
 /// How wide the box of the mark is that tells work, in points: the grid of dots, and the still dot that takes its place in the same box.
 pub const MARK: f32 = 12.0;
+
+/// How wide and tall the mark in front of the words of the live line is, in points: the three rows of dots and the two gaps between them fill it, and the two columns stand in
+/// the middle of its width.
+pub const LINE_MARK: f32 = 14.0;
+/// One dot of the mark of the live line, in points: a third of what is left of the box once the two gaps between the three rows are taken out of it.
+const LINE_MARK_DOT: f32 = 10.0 / 3.0;
+/// The gap between the dots of the mark of the live line, in points.
+const LINE_MARK_GAP: f32 = 2.0;
+/// How long the mark of the live line takes for one turn: 950 ms, in as many steps as it has dots (Paseo's synced loader, `synced-loader-state.ts`).
+pub const LINE_MARK_TURN: Duration = Duration::from_millis(950);
+/// How much of each of the six dots (row by row, two to a row) is lit at each of the six steps of a turn: a head that goes round the ring of the dots with a tail of three that
+/// fade behind it (1, 0.78, 0.56 and 0.34), the other dots dark. It is the table of Paseo's synced loader, which is the picture's.
+pub const LINE_MARK_STEPS: [[f32; 6]; 6] = [
+    [1.0, 0.0, 0.78, 0.0, 0.56, 0.34],
+    [0.78, 1.0, 0.56, 0.0, 0.34, 0.0],
+    [0.56, 0.78, 0.34, 1.0, 0.0, 0.0],
+    [0.34, 0.56, 0.0, 0.78, 0.0, 1.0],
+    [0.0, 0.34, 0.0, 0.56, 1.0, 0.78],
+    [0.0, 0.0, 1.0, 0.34, 0.78, 0.56],
+];
 
 /// Where the window tells that an agent works by something that can move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +53,7 @@ pub enum Place {
     Head,
     /// The dot of the pill on the top edge of the field.
     Pill,
-    /// The word of the live line at the end of the Thread: the one thing that moves for the Thread in front.
+    /// The word of the live line at the end of the Thread, and the mark of six dots in front of it (`line_mark`): the one thing that moves for the Thread in front.
     Line,
     /// The tile of an agent in the rail beside the window. The sliver the rail rests as has no mark of an agent and draws nothing that moves.
     Rail,
@@ -118,6 +143,48 @@ pub fn rail_dots(theme: Theme, clock: Duration) -> AnyElement {
     crate::probe::named(div().flex_none().child(mark), move || format!("work-{}-rail", look_of(turns))).into_any_element()
 }
 
+/// Which of the six steps of a turn the mark of the live line is at, when `elapsed` has gone by on the motion clock (`widgets::clock_elapsed`).
+pub fn line_mark_step(elapsed: Duration) -> usize {
+    let turn = LINE_MARK_TURN.as_millis();
+    (elapsed.as_millis() % turn * LINE_MARK_STEPS.len() as u128 / turn) as usize
+}
+
+/// The six dots of the mark of the live line as they stand at `step`: each in `colour`, at the share of it that the step lights.
+fn line_mark_grid(colour: Hsla, step: usize) -> Div {
+    let lit = &LINE_MARK_STEPS[step % LINE_MARK_STEPS.len()];
+    let across = 2.0 * LINE_MARK_DOT + LINE_MARK_GAP;
+    div().relative().flex_none().size(px(LINE_MARK)).children(lit.iter().enumerate().map(|(dot, share)| {
+        let (row, column) = ((dot / 2) as f32, (dot % 2) as f32);
+        div()
+            .absolute()
+            .left(px((LINE_MARK - across) / 2.0 + column * (LINE_MARK_DOT + LINE_MARK_GAP)))
+            .top(px(row * (LINE_MARK_DOT + LINE_MARK_GAP)))
+            .size(px(LINE_MARK_DOT))
+            .rounded_full()
+            .bg(colour.opacity(*share))
+    }))
+}
+
+/// The mark in front of the words of the live line, drawn by the line while it speaks and on no other row (his A991e): six dots, two by three, that make a turn in 950 ms in six
+/// steps, in `colour` (the line's own ink). It turns where `moves_for(Place::Line, ..)` says so and motion is wanted (`widgets::moves`); everywhere else, in reduced motion and in
+/// a scripted run, it stands at its first step in the same box, so that nothing beside it moves when it stops. A run that steps motion by hand draws the step of its own clock in
+/// each frame it draws. Its probe names are `chat-live-mark-turning` or `chat-live-mark-still`, and `chat-live-mark-step-N` for the step it stands at, which a script and a
+/// window test read.
+pub fn line_mark(colour: Hsla) -> AnyElement {
+    let turns = widgets::moves() && moves_for(Place::Line, true);
+    let step = if turns { line_mark_step(widgets::clock_elapsed()) } else { 0 };
+    let grid = line_mark_grid(colour, step);
+    let mark = if turns && !widgets::step_mode() {
+        // The mark changes about six times in 950 ms and a display refreshes 60 or 120: a timer asks for the next frame (`Motion::DOT_FPS`) and not the refresh, for as long as it is drawn.
+        let ask = Animation::new(LINE_MARK_TURN).repeat().with_max_fps(widgets::Motion::paced(widgets::Motion::DOT_FPS));
+        grid.with_animation("chat-live-mark-turn", ask, |grid, _| grid).into_any_element()
+    } else {
+        grid.into_any_element()
+    };
+    let named = crate::probe::named(div().flex_none().child(mark), move || format!("chat-live-mark-{}", look_of(turns)));
+    crate::probe::named(named, move || format!("chat-live-mark-step-{step}")).into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +255,39 @@ mod tests {
     fn the_places_that_stop_for_the_front_thread_are_the_tab_the_head_and_the_pill_and_no_others() {
         let stops: Vec<&str> = Place::ALL.iter().filter(|place| moves_for(**place, false) && !moves_for(**place, true)).map(|place| place.slug()).collect();
         assert_eq!(stops, ["tab", "head", "pill"]);
+    }
+
+    #[test]
+    fn the_mark_of_the_line_is_fourteen_points_of_two_columns_and_three_rows_that_turn_once_in_950_milliseconds() {
+        assert_eq!((LINE_MARK, LINE_MARK_GAP, LINE_MARK_TURN), (14.0, 2.0, Duration::from_millis(950)), "his A991e: 14 points in all, gap 2, a turn per 950 ms");
+        assert!((3.0 * LINE_MARK_DOT + 2.0 * LINE_MARK_GAP - LINE_MARK).abs() < 1e-4, "three rows of dots and the two gaps between them fill the box: the dot is {LINE_MARK_DOT}");
+        assert!((LINE_MARK_DOT - 3.33).abs() < 0.01, "the dot is 3.33 points");
+        assert_eq!(LINE_MARK_STEPS.len(), 6, "six steps, one for each dot");
+    }
+
+    #[test]
+    fn the_head_of_the_mark_goes_once_round_the_ring_of_its_six_dots_and_fades_behind_it() {
+        // The dots are counted row by row, two to a row: 0 1 / 2 3 / 4 5. A head that goes round the ring is at 0, 1, 3, 5, 4, 2 in turn.
+        let heads: Vec<usize> = LINE_MARK_STEPS.iter().map(|lit| lit.iter().position(|share| *share == 1.0).expect("each step has a head")).collect();
+        assert_eq!(heads, [0, 1, 3, 5, 4, 2], "the head goes round the ring and every dot is the head once");
+        for (step, lit) in LINE_MARK_STEPS.iter().enumerate() {
+            assert_eq!(lit.iter().filter(|share| **share == 1.0).count(), 1, "step {step}: one head");
+            let mut tail: Vec<f32> = lit.iter().copied().filter(|share| *share > 0.0 && *share < 1.0).collect();
+            tail.sort_by(|a, b| b.total_cmp(a));
+            assert_eq!(tail, [0.78, 0.56, 0.34], "step {step}: a tail of three that fades behind the head");
+        }
+    }
+
+    #[test]
+    fn the_mark_takes_the_next_step_every_158_milliseconds_and_the_first_again_after_950() {
+        let at = |ms: u64| line_mark_step(Duration::from_millis(ms));
+        assert_eq!((at(0), at(158)), (0, 0), "a step is 950 / 6 = 158.33 ms long");
+        assert_eq!((at(159), at(316)), (1, 1));
+        assert_eq!((at(317), at(474)), (2, 2));
+        assert_eq!((at(475), at(633)), (3, 3));
+        assert_eq!((at(634), at(791)), (4, 4));
+        assert_eq!((at(792), at(949)), (5, 5));
+        assert_eq!((at(950), at(1900), at(1900 + 159)), (0, 0, 1), "and it goes on, turn after turn");
     }
 
     #[test]

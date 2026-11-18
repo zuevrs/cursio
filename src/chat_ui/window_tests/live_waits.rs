@@ -171,6 +171,7 @@ fn in_a_narrow_pane_the_words_are_cut_by_an_ellipsis_and_the_line_stays_one_line
     let (line, words) = (boxes["chat-live-line"], boxes["chat-live-waits"]);
     assert!(waits(&boxes).is_some(), "{:?}", names(&boxes));
     assert!(line.3 <= 28.0, "the line is one line at 300 points: {line:?}");
-    assert!(words.3 <= 20.0, "and the words are one line of it, cut and not wrapped: {words:?}");
+    // MENDED to the new fact (b2492, his A987a): one line of the 14-point words is 22 high (it was 17 in 12.5); two would be 44.
+    assert!(words.3 <= 24.0, "and the words are one line of it, cut and not wrapped: {words:?}");
     assert!(words.0 + words.2 <= line.0 + line.2 + 0.5, "they stop at the edge of the line: {words:?} in {line:?}");
 }
