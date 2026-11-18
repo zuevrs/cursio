@@ -81,7 +81,8 @@ fn a_task_that_has_a_file_held_open_is_kept_in_words_and_is_archived_when_the_fi
         let kept = kept.unwrap_or_else(|why| panic!("a task that cannot be taken away is told in words, and no more: {why}"));
         assert!(!kept.removed, "a folder with a held file in it is not gone: {kept:?}");
         let why = kept.kept.clone().expect("and it says why it was kept");
-        assert!(!why.contains("os error") && !why.is_empty(), "{why}");
+        // Mended to the new fact (b2460): the line was git's own `failed to delete 'FOLDER': Invalid argument`, which it was only held not to be an os error; it is one plain line now.
+        assert_eq!(why, HOLDS_A_FILE, "git says: failed to delete the folder, with the C library's number for a reason");
         let listed = list(&dir).unwrap();
         assert!(listed.iter().any(|entry| entry.origin == Origin::Task && crate::os_fs::same_place(&entry.path, &made.path)), "the task is still one of the project's: {listed:?}");
         assert!(std::fs::read_to_string(&file).unwrap_or_default() == "one\n", "the file that is held is as it was");
