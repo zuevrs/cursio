@@ -90,7 +90,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Never("its start says it can load and resume a session, but no Thread of it has been seen to come back"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
-    install: &[],
+    // The installer that the real program was put on a Mac with, into `~/.local/bin` (no other way is on a page that was read): shown, copied or typed, never run by
+    // Cursio. It is a line for a Unix shell, so a PC is sent to the homepage in its place (`windows` below).
+    install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://antigravity.google/cli/install.sh | bash" }],
     // Its first screen asks for the account when nobody is signed in ("Authenticate once with an interactive `agy` session first").
     sign_in: "agy",
     known_bad: &[],
@@ -119,7 +121,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     customize: CUSTOMIZE,
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
-    windows: super::windows::OnWindows::UNKNOWN,
+    // No page that was read says how it is put on a PC, so the card names its homepage in the place of a line and makes none up (its line above is for a Unix shell).
+    windows: super::windows::OnWindows {
+        install_words: Some("Look at https://antigravity.google for how to install it on Windows."),
+        ..super::windows::OnWindows::UNKNOWN
+    },
     session_picks: super::session_picks::NO_PICKS,
     // No reader: where it keeps what runs is not known.
     #[cfg(feature = "gui")]

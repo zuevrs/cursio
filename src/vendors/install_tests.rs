@@ -22,8 +22,9 @@ const LINES: [(VendorId, &[(&str, &str)]); 12] = [
     (VendorId::Droid, &[("curl", "curl -fsSL https://app.factory.ai/cli | sh")]),
     // Mended to the new fact: Hermes Agent is the eleventh card, and the saved page of it names no line to install it, so it holds none and a person is sent to its page.
     (VendorId::Hermes, &[]),
-    // Antigravity, the twelfth card: no line yet (its install page is saved, and the card takes the line from it in its own change).
-    (VendorId::Antigravity, &[]),
+    // Antigravity, the twelfth card. Mended to the new fact (the Antigravity pack, item 4): the card holds the installer line that the real program was put on a Mac with
+    // (the orchestrator's probe of 2026-11-18). On Windows that line is not shown, and a sentence names the homepage in its place (`install_words`).
+    (VendorId::Antigravity, &[("curl", "curl -fsSL https://antigravity.google/cli/install.sh | bash")]),
 ];
 
 fn held(vendor: VendorId) -> Vec<(&'static str, &'static str)> {
@@ -31,8 +32,8 @@ fn held(vendor: VendorId) -> Vec<(&'static str, &'static str)> {
 }
 
 /// The lines the places show on THIS system: the card's own, except that on Windows a card that names its line for it (`install_with`: the npm line of Claude Code
-/// and of OpenCode, where their first line is for a Unix shell) shows that line only, one that says where to look in the place of a line (`install_words`: Cursor Agent,
-/// whose card has a line for a Unix shell only) is shown none, and so is one that says it has no native way (`NeedsWsl`, no card today)
+/// and of OpenCode, where their first line is for a Unix shell) shows that line only, one that says where to look in the place of a line (`install_words`: Cursor Agent
+/// and Antigravity, whose cards have a line for a Unix shell only) is shown none, and so is one that says it has no native way (`NeedsWsl`, no card today)
 /// (`windows::install_here`, `build180` t1, `build228` t1b, mended to the new fact by `build264` item 1: the pins below read this function, so they follow it).
 /// A Mac and Linux show what `held` is.
 fn shown_here(vendor: VendorId) -> Vec<(&'static str, &'static str)> {
