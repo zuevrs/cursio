@@ -229,7 +229,7 @@ impl Workspace {
                 return;
             }
         };
-        let (wake, mut woken) = futures::channel::mpsc::unbounded::<()>();
+        let (wake, woken) = futures::channel::mpsc::unbounded::<()>();
         let events = Events::new(wake);
         let host: Rc<dyn Host> = match web::create(window, events.clone(), &root) {
             Ok(host) => Rc::from(host),
@@ -238,6 +238,19 @@ impl Workspace {
                 return;
             }
         };
+        self.native_begin(host, events, woken, Visited::load(&profile::history_file()), window, cx);
+    }
+
+    /// The window's side of a host that was made: the reader that wakes on its events, the record of the window's native pages and the first tab. A window test gives it a host of its own.
+    pub(super) fn native_begin(
+        &mut self,
+        host: Rc<dyn Host>,
+        events: Arc<Events>,
+        mut woken: futures::channel::mpsc::UnboundedReceiver<()>,
+        visited: Visited,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let reader = cx.spawn_in(window, async move |this, cx| {
             while woken.next().await.is_some() {
                 if this.update_in(cx, |this, window, cx| this.native_hears(window, cx)).is_err() {
@@ -255,7 +268,7 @@ impl Workspace {
             source: Source::Person,
             sheet: None,
             nonce: fresh_nonce(),
-            visited: Visited::load(&profile::history_file()),
+            visited,
             finding: Finding::default(),
             menu: None,
             placed: Rc::default(),
@@ -275,6 +288,22 @@ impl Workspace {
         self.browser.annotate.suspend();
         self.browser.at = At::default();
         cx.notify();
+    }
+
+    /// A window test's way in, for a window that cannot make a system view: the pages are the test's own host, with one page that has an address (so that the pane draws it).
+    #[cfg(test)]
+    pub(super) fn native_stand_in(&mut self, host: Rc<dyn Host>, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.native_seen = Some((self.config.browser_view, true));
+        let (wake, woken) = futures::channel::mpsc::unbounded::<()>();
+        self.native_begin(host, Events::new(wake), woken, Visited::default(), window, cx);
+        let tab = self.browser.native.as_ref().map_or(0, |native| native.current);
+        self.native_page_said(tab, model::Change::Url("https://example.com/".to_string()), cx);
+    }
+
+    /// The history card stands over the page, as the `...` menu's History line puts it.
+    #[cfg(test)]
+    pub(super) fn native_history_over_the_page(&mut self, cx: &mut Context<Self>) {
+        self.native_open_sheet(Sheet::History, cx);
     }
 
     /// What the window knows, put into the web view for this frame.
