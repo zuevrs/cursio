@@ -2577,7 +2577,7 @@ impl CardView {
                         .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx))
                 });
                 // The key of Seen is a cap beside its button, on the card's own ground as the Esc at the left stands on it (`keycaps::cap` takes the ground it stands on).
-                let seen_key = seen.as_ref().and_then(|_| caps.seen).map(|key| {
+                let seen_key = seen.as_ref().and(caps.seen).map(|key| {
                     crate::probe::named(keycaps::cap(key, design::fill(&theme, Tone::Floating), &theme), || "rail-seen-key".into())
                 });
                 foot.child(if caps.esc { esc_hint(design::keys_line::CLOSE.word, theme) } else { div().flex_1() })
