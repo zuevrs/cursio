@@ -226,7 +226,8 @@ pub(crate) fn command_in(verb: &str, which: Which, folder: &Path, dry: bool) -> 
 /// empty file, which reads as somebody else's (`atomic_file::write`).
 fn write(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
+        // (A link that leads nowhere is told as a place that is not there, as every other writer of an agent's folder tells it.)
+        std::fs::create_dir_all(folder).map_err(|error| crate::atomic_file::folder_cause(folder, error))?;
     }
     // Two Cursios that put the extension in at the same moment (a window starting, `cursio hooks install`) take turns, as every other
     // writer in an agent's folder does (`install::hold`).
