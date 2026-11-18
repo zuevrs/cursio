@@ -1,6 +1,6 @@
 //! Vendor specification for OpenCode.
 
-use super::{McpConfigShape, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
+use super::{FailureCause, McpConfigShape, SaidFailure, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
 use super::own_log::{OwnLog, Shape};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file};
 use super::SettingsSheet;
@@ -285,6 +285,10 @@ const SHEET: SettingsSheet = SettingsSheet {
     note: None,
 };
 
+/// What OpenCode says, as the whole of its answer to a turn that it ends well, when the model it was asked for is not an id of its catalog (b2375: a Thread's footer said `DeepSeek V4 Flash
+/// worked for 3s` under it). It is the refusal of a model that is not to be had.
+const MODEL_ID_REFUSAL: &str = "OpenCode models use provider/model ids. Wait for the catalog to load, then pick a model.";
+
 impl VendorAcpQuirks for OpenCodeQuirks {
     /// Measured with the real agent on 2026-11-10 (version 1.19.0): `opencode acp` answers `initialize` 2.5 s after it is started.
     fn warm_initialize(&self) -> Option<std::time::Duration> {
@@ -324,6 +328,14 @@ impl VendorAcpQuirks for OpenCodeQuirks {
     /// wire, and the error stands only in its own log.
     fn own_log(&self) -> Option<&'static OwnLog> {
         Some(&OWN_LOG)
+    }
+
+    /// The refusal of a model that is not an id (`MODEL_ID_REFUSAL`), when it is the whole answer, is the failure of a model that is not to be had: the window words it as its own line with
+    /// the press that picks another model, and the turn does not end in a green `Done` under the agent's sentence (b2375). The sentence stays as the agent said it. The same words among
+    /// others are an answer, and so is any cut piece of them.
+    fn failure_in_answer(&self, answer: &str) -> Option<SaidFailure> {
+        let said = answer.trim();
+        (said.trim_end_matches('.') == MODEL_ID_REFUSAL.trim_end_matches('.')).then(|| SaidFailure { cause: Some(FailureCause::ModelGone), said: said.to_string() })
     }
 }
 
