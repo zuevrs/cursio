@@ -4068,7 +4068,10 @@ impl SettingsView {
         items.push(self.agents_more(window, cx));
         // The door to Customize stands under the page's first line: what the agents can use, they have in one place.
         let at = items.iter().position(|item| matches!(item, Item::About(_))).map_or(0, |at| at + 1);
-        items.insert(at, self.customize_pointer(cx));
+        // The page of one agent has the one door to Customize under its list (`agent_page`).
+        if !self.agent_page_on() {
+            items.insert(at, self.customize_pointer(cx));
+        }
         // Where `This project` is chosen the page says first what the default agent comes to for the project (the list below makes the choice).
         if self.in_project() {
             items.insert(0, self.default_agent_row(cx));
@@ -5426,7 +5429,8 @@ impl Render for SettingsView {
                             .child(head)
                             // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
                             .children(scope)
-                            .child(named(widgets::scrolling(body, &self.scroll), || "settings-body".to_string()))
+                            // Behind the key `agent_page` the list of the agents and the head of the one that is picked stand round the body and do not scroll with it.
+                            .child(self.agent_page_around(named(widgets::scrolling(body, &self.scroll), || "settings-body".to_string()), narrow, searching, cx))
                             // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
                             .children(if self.page == Page::Schedules && !searching { self.schedule_foot(cx) } else { None })
                             .when_some(self.problem.clone(), |column, problem| {
