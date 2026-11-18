@@ -437,6 +437,9 @@ impl ChatView {
             .unwrap_or_default();
         // The first message waits for a worktree to be made: the field takes no words until it is there or the person cancelled (`isolation`).
         let usable = usable && !self.isolation_busy(cx);
+        // A Thread whose agent ended has its field under the band, and a message typed in it resumes the Thread and goes with it (`resume_by_message`, b2415).
+        let resumes = self.resumes_on_message(cx);
+        let usable = usable || resumes;
         // The line of a silent start may carry the row of the card about a version that is known not to work: it is looked at once for each start.
         if starting {
             self.look_for_known_bad(cx);
@@ -1006,7 +1009,8 @@ impl ChatView {
         // The card has the corner of the field (`design::R_FIELD`, 20: nearly a capsule at its one row, as Cursor's input is; the panels that stand over it keep the 14 of
         // a panel): all four of its corners are round, but where the strip stands on it (`foot_chips`), which has the round corners at the top: the card's are square
         // there, and the two are one block with no notch where they meet. It is the same corner whether the card is one row or stacked and however far it grows.
-        let docked = over.docked;
+        // Where the band stands above the field the strip stands on the band, and the field is a card of its own under it with all its corners round.
+        let docked = over.docked && !(band.is_some() && resumes);
         let outline = div()
             .absolute()
             .top_0()
@@ -1057,12 +1061,15 @@ impl ChatView {
         // The field is what had the keyboard, and it is not drawn while the band stands in its place: a window with nothing focused hears no
         // Tab (the root hears it from a focus that is inside), so the keyboard goes to the band, and back to the field when it returns.
         let band_focus = self.states.read(cx).band_focus();
-        if band.is_some() && self.focus.is_focused(window) {
+        if band.is_some() && !resumes && self.focus.is_focused(window) {
             window.focus(&band_focus, cx);
-        } else if band.is_none() && band_focus.is_focused(window) {
+        } else if (band.is_none() || resumes) && band_focus.is_focused(window) {
             window.focus(&self.focus, cx);
         }
+        // Where a message resumes the Thread the field stays, under the band: the keyboard stays in it for a person who was typing when the agent ended, and the list above gives
+        // way by the band and the room between the two (`resume_by_message`, b2415). Where it does not (the program is not installed, the folder is gone) the band is in its place.
         let field = match band {
+            Some(band) if resumes => div().w_full().min_w_0().flex().flex_col().gap(px(S2)).child(band).child(field).into_any_element(),
             Some(band) => band,
             None => field,
         };

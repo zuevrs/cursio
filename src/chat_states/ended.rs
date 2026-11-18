@@ -440,9 +440,21 @@ impl States {
         (elsewhere && !folder.is_dir()).then_some(folder)
     }
 
+    /// Whether a message typed in this Thread resumes it (b2415): the band stands (the program ended, or its start was given up on) and the folder it works in is there to go back
+    /// to. The field then stands under the band and takes words, and the band's button, pressed with no message, is the other way on. Where the program is not installed, the
+    /// Thread did not open, or its folder is gone, a message would only meet the same end again, and the band stands alone.
+    pub(crate) fn resumes_on_message(&self, cx: &App) -> bool {
+        let terminal = self.terminal.read(cx);
+        if terminal.chat().is_some_and(did_not_open) {
+            return false;
+        }
+        terminal.ended().is_some_and(|ended| ended.why != Why::NotInstalled) && self.folder_gone(cx).is_none()
+    }
+
     /// The band that stands where the field was, when the Thread's program has ended: the line, and the way on. The window draws it in
     /// the field's place (`chat_ui`), as wide as the field is and no lower than `room` (the field at rest), with whatever is round the
-    /// field staying round it, so that the list above does not move. `docked` is whether a strip stands on it (the plan, the queued
+    /// field staying round it, so that the list above does not move. Where a message resumes the Thread (`resumes_on_message`, b2415) the
+    /// field stands under it instead, and the list gives way by the band. `docked` is whether a strip stands on it (the plan, the queued
     /// lines): its top is then square, as the field's is.
     pub(crate) fn band(&mut self, docked: bool, room: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         // What a band that is gone drew is not there any more (the card and its controls: `chat-ended` and `chat-ended-...`).

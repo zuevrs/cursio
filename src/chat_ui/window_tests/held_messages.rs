@@ -182,16 +182,17 @@ fn a_start_that_failed_keeps_what_waited_and_says_nothing_more_of_not_being_sent
         assert_eq!(terminal.read(cx).chat().and_then(|log| log.early_mark(0)), Some(chat::Early::NotSent));
         // Return with an empty field says nothing: there is a message that waits, and no word was written.
         view.update(cx, |view, cx| view.send(window, cx));
-        // Return with more words says why they were not sent only when nothing waits already.
+        // Mended to the new fact (b2415): the field stays under the band of a Thread that ended, so more words are the way back, as the first were: they are held with it
+        // and the Thread is asked to begin again (`resume_by_message`). Nothing says that they were not sent.
         say(&view, "and this", window, cx);
         let refused = terminal
             .read(cx)
             .chat()
             .map_or(0, |log| log.items.iter().filter(|item| matches!(item, Item::Note { text, bad: true } if text == NOT_SENT_NOT_OPEN)).count());
         assert_eq!(refused, 0, "the Thread of a failed start that holds a message says nothing more of it");
-        // The restart carries it on (`Try again`): what waited is what the next Thread of the pane holds.
+        // The restart carries them on (`Try again`): what waited is what the next Thread of the pane holds, in the order that it was said.
         let carried = view.read(cx).carry_over(cx);
-        assert_eq!(carried.4.iter().map(|held| held.words.as_str()).collect::<Vec<_>>(), ["keep this one"]);
+        assert_eq!(carried.4.iter().map(|held| held.words.as_str()).collect::<Vec<_>>(), ["keep this one", "and this"]);
     })
     .unwrap();
 }

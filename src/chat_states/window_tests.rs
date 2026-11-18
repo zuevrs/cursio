@@ -423,7 +423,7 @@ fn crash(code: i32) -> Vec<Event> {
 const ENDED: [&str; 4] = ["chat-ended", "chat-ended-line", "chat-ended-resume", "chat-ended-terminal"];
 
 #[gpui_kit::test]
-fn a_thread_that_ended_has_a_band_with_one_line_and_two_buttons_in_the_place_of_the_field_and_keeps_what_was_said(cx: &mut TestAppContext) {
+fn a_thread_that_ended_has_a_band_with_one_line_and_two_buttons_and_keeps_what_was_said(cx: &mut TestAppContext) {
     let room = room(cx, true, "/w", crash(3));
     let seen = spots(cx, room.handle);
     for name in ENDED {

@@ -1421,7 +1421,7 @@ fn a_bare_slash_lists_three_parts_with_a_quiet_head_over_each_and_the_rows_keep_
 }
 
 #[gpui_kit::test]
-fn a_thread_whose_agent_ended_has_its_band_where_the_field_was_and_the_list_above_it_does_not_move(cx: &mut TestAppContext) {
+fn a_thread_whose_agent_ended_has_its_band_over_its_field_and_the_list_above_gives_way_by_the_band_and_the_room_between(cx: &mut TestAppContext) {
     let mut said = vec![claude_settings("default")];
     said.extend(one_turn());
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
@@ -1434,19 +1434,23 @@ fn a_thread_whose_agent_ended_has_its_band_where_the_field_was_and_the_list_abov
         })
     });
     let after = cx.update_window(handle, |_, window, cx| drawn_boxes(window, cx)).unwrap();
-    // The band is the card of the field, where it was, as wide and as high; what the field drew is not drawn.
-    assert!(same_box(before["chat-field"], after["chat-ended"]), "the field {:?}, the band {:?}", before["chat-field"], after["chat-ended"]);
-    for name in ["chat-field", "chat-input", "chat-edge", "chat-pill"] {
-        assert!(!after.contains_key(name), "{name} is not drawn while the band stands in the field's place: {after:?}");
+    // Mended to the new fact (b2415): the band no longer takes the field's place. The field stays under it and takes words, a message typed in it resumes the Thread
+    // (`window_tests/resume_by_message.rs`), and what the field drew is drawn.
+    for name in ["chat-field", "chat-input"] {
+        assert!(after.contains_key(name), "{name} is drawn under the band: {after:?}");
     }
-    // The list above it, the row under it and the head of the pane stay where they were.
-    assert!(same_box(before["chat-transcript"], after["chat-transcript"]), "{:?} then {:?}", before["chat-transcript"], after["chat-transcript"]);
+    let (band, field) = (after["chat-ended"], after["chat-field"]);
+    assert!(same_box(before["chat-field"], field), "the field is where it was and as high: {:?} then {field:?}", before["chat-field"]);
+    assert!(band.1 + band.3 <= field.1 + 0.5 && field.1 - (band.1 + band.3) <= 12.0, "the band stands over the field, a little room between them: {band:?} {field:?}");
+    // The list above gives way by the band and the room between the two; the row under the field and the head of the pane stay where they were.
+    let (then, now) = (before["chat-transcript"], after["chat-transcript"]);
+    assert!((then.3 - now.3 - (band.3 + 8.0)).abs() <= 1.0, "the list is {} shorter, the band is {} high and the room is 8: {then:?} then {now:?}", then.3 - now.3, band.3);
     if let (Some(then), Some(now)) = (before.get("chat-footer-bar"), after.get("chat-footer-bar")) {
         assert!(same_box(*then, *now), "{then:?} then {now:?}");
     }
     // One line and two buttons, no pill that says the same: the old pill is the band now.
     assert!(after.contains_key("chat-ended-line") && after.contains_key("chat-ended-resume") && after.contains_key("chat-ended-terminal"), "{after:?}");
-    let (band, line) = (after["chat-ended"], after["chat-ended-line"]);
+    let line = after["chat-ended-line"];
     assert!(line.0 >= band.0 && line.1 >= band.1 && line.0 + line.2 <= band.0 + band.2 && line.1 + line.3 <= band.1 + band.3, "{line:?} in {band:?}");
     cx.update_window(handle, |_, _, cx| assert_eq!(view.read(cx).state_line(cx), "ended: Claude stopped (exit code 3)")).unwrap();
 }

@@ -352,6 +352,8 @@ mod window_chip;
 // `Attach <app>` and `Choose another window` of the `+`: the capture of a window by hand, for the Thread whose field it is (b2604). A PC has no such capture.
 #[cfg(not(all(windows, not(test))))]
 mod attach_window;
+// A message typed in a Thread whose agent ended resumes the Thread and goes with it, from the field that stands under the band (b2415).
+mod resume_by_message;
 // `Move to background` on the row of a command that is at work, where the agent's steer moves it (b1699).
 mod command_background;
 

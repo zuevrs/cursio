@@ -640,5 +640,7 @@ mod window_chip;
 mod attach_window;
 // How long a finished turn took is the title of the stamp under its answer (b2499).
 mod turn_time_title;
+// A message typed in a Thread whose agent ended resumes the Thread and goes with it; the band keeps its button for the press without one (b2415).
+mod resume_by_message;
 // `Move to background` on the row of a command that is at work, where the agent's steer moves it (b1699).
 mod command_background;
