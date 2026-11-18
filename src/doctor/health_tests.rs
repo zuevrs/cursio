@@ -17,11 +17,14 @@ fn empty_home(scratch: &Scratch) -> std::path::PathBuf {
 
 /// A home with Claude Code in it (a program that leaves a mark when it is run, which nothing may do) and its settings file not JSON, so that its hooks
 /// need a look. Every other agent is not here.
-#[cfg(unix)]
 fn home_with_claude(scratch: &Scratch) -> (std::path::PathBuf, std::path::PathBuf) {
     let home = empty_home(scratch);
     let mark = home.join("it-ran");
+    #[cfg(unix)]
     crate::testkit::stage::executable(&home.join("bin/claude"), format!("#!/bin/sh\ntouch '{}'\n", mark.display()));
+    // A program of a Windows is a file with an ending that says so: the batch file of a package manager is what the agents are mostly there as.
+    #[cfg(windows)]
+    std::fs::write(home.join("bin/claude.cmd"), format!("@echo off\r\ntype nul > \"{}\"\r\n", mark.display())).unwrap();
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     std::fs::write(home.join(".claude/settings.json"), b"{ this is not json").unwrap();
     (home, mark)
@@ -62,7 +65,6 @@ fn the_table_is_a_block_of_six_lines_for_each_card_in_the_order_of_the_cards_and
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_fact_that_needs_a_look_says_what_is_wrong_and_what_to_do_by_hand_and_nothing_is_run() {
     let scratch = Scratch::new("doctor-health-claude");
@@ -81,7 +83,6 @@ fn a_fact_that_needs_a_look_says_what_is_wrong_and_what_to_do_by_hand_and_nothin
     assert!(!mark.exists(), "the agent is never run");
 }
 
-#[cfg(unix)]
 #[test]
 fn no_path_of_the_persons_is_in_the_table_or_in_the_json() {
     let scratch = Scratch::new("doctor-health-paths");
@@ -89,8 +90,10 @@ fn no_path_of_the_persons_is_in_the_table_or_in_the_json() {
     let health = read_in(&Where::under(&home), false);
     let (text, json) = (text_of(&health), json_of(&health).to_string());
     let at = home.to_string_lossy().to_string();
+    // A Windows home is spelt with `\` by the system and with `/` by a program that was told it so, and JSON writes a `\` as two.
+    let spellings = [at.clone(), at.replace('\\', "/"), at.replace('\\', "\\\\")];
     for (what, said) in [("the table", &text), ("the JSON", &json)] {
-        assert!(!said.contains(&at), "{what} names the home: {said}");
+        assert!(spellings.iter().all(|at| !said.contains(at.as_str())), "{what} names the home: {said}");
         assert!(!said.contains(".claude/settings.json") && !said.contains("settings.json"), "{what} names a file of the agent: {said}");
     }
 }
