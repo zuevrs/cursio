@@ -821,7 +821,8 @@ pub(super) fn start_agent_logged(
                 Ok(child) => child,
                 // `node` or the file went away since the look: the line that was given runs, as it did before.
                 Err(_) if built.bin_dir.is_some() => return start_agent_logged(&Start { direct: false, ..*start }, tx, backlog, traffic),
-                Err(error) => return Err(error),
+                // A folder that is gone fails the start in the system's words about a path, which name no folder (`io_words::start_failure_in`).
+                Err(error) => return Err(crate::io_words::start_failure_in(start.cwd, error)),
             };
             let pid = child.id() as i32;
             // The adapter leads a group of its own (`agent_command`), which nothing holds to this program: the programs it started stay when this program is killed
@@ -1189,7 +1190,7 @@ fn run_login_within(
     for (name, value) in env {
         run.env(name, value);
     }
-    let mut child = run.spawn().map_err(|error| format!("cannot run {program}: {}", why_not_run(program, &error)))?;
+    let mut child = run.spawn().map_err(|error| cannot_run(program, &crate::io_words::start_failure_in(cwd, error)))?;
     LOGIN.store(child.id() as i32, Ordering::Relaxed);
     let status = wait_for_login(&mut child, within, typed);
     LOGIN.store(0, Ordering::Relaxed);
