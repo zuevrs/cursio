@@ -577,6 +577,26 @@ impl VendorAcpQuirks for ClaudeQuirks {
         Some(std::time::Duration::from_millis(530))
     }
 
+    /// The twelve names that Claude Code's adapter advertises and that Claude Code's own screen hides from a person, so the `/` menu of a Thread does not offer them as rows
+    /// (b2387). Two were seen on the wire of the adapter 0.99.0 and the other ten follow the command registry of Claude Code 2.1.325, so the list is written from that and not
+    /// from a capture of its own: a capture of the real adapter's list is still to be made, and a name that proves to be one that Claude Code's screen offers leaves the list.
+    fn hidden_commands(&self) -> &'static [&'static str] {
+        &[
+            "__remote-workflow",
+            "workflow-launch-exec",
+            "heapdump",
+            "design-consent",
+            "design-revoke",
+            "install-slack-app",
+            "project",
+            "extra-usage",
+            "version",
+            "advisor",
+            "agents",
+            "config",
+        ]
+    }
+
     /// Claude Code's adapter (`claude-agent-acp` 0.99.0) takes a message into the turn that runs by `_session/steering`, and says so in
     /// `initialize` (`_meta.steering.supported`, a sibling of `agentCapabilities`). The command that a turn was running is moved to the
     /// background and goes on ("it was not interrupted"), and the one `session/prompt` of the turn is answered once, later. `idleBehavior:
