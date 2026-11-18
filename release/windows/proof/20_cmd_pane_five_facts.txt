@@ -1,0 +1,76 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ config terminal_command = "cmd.exe"
+#@ env ROW5_DIR=C:\cp\t\pack_win_tests_and_pane_facts_pc\row5
+# Proof 20: cmd.exe as the shell of the pane (`terminal_command = "cmd.exe"`, a shell that sends no marks, so it is a plain pane), the five facts of T04.
+# 1 it starts and shows its prompt; 2 a typed line comes back; 3 Ctrl-C stops `ping -n 30 127.0.0.1` and the prompt returns (a Control-C that is typed as
+# the byte 3, and the key `ctrl-c` of the window's own key path, which is a second step of its own); 4 a `cd` into a folder with a space and a Cyrillic letter
+# in its name (a repository of its own) is followed by the tab's name, the Files panel's root and the folder of a new split; 5 the window is made narrower
+# and wider again and the prompt is still the last line.
+# Red at the head that this was written on, and they are the findings: the key `ctrl-c` of the window (no byte reaches the console; a Control-C typed as the byte 3 does), and the folder after the `cd` (the Files panel's root and the folder of a split stay where the pane began, and the tab's name too for a shell that sends no title).
+wait 1500
+wait_for dump 20000 project>
+ctl files
+wait 1500
+describe {{OUT}}\c1_describe.txt
+tabnames {{OUT}}\c1_tabnames.txt
+dump {{OUT}}\c1_prompt.txt
+render {{OUT}}\c1_prompt.png
+type echo hello-%OS%\n
+wait_for dump 10000 hello-Windows_NT
+wait 500
+dump {{OUT}}\c2_typed.txt
+type ping -n 30 127.0.0.1\n
+wait 3000
+dump {{OUT}}\c3_running.txt
+key ctrl-c
+wait 2500
+dump {{OUT}}\c3_after_key.txt
+type 
+wait 2500
+dump {{OUT}}\c3_after_byte.txt
+type echo back-%OS%\n
+wait_for dump 8000 back-Windows_NT
+wait 500
+dump {{OUT}}\c3_back.txt
+resize 900 760
+wait 1500
+type echo narrow-%OS%\n
+wait_for dump 8000 narrow-Windows_NT
+wait 500
+dump {{OUT}}\c5_narrow.txt
+resize 1500 760
+wait 1500
+type echo wide-%OS%\n
+wait_for dump 8000 wide-Windows_NT
+wait 500
+dump {{OUT}}\c5_wide.txt
+render {{OUT}}\c5_wide.png
+type cd /d "%ROW5_DIR%\\Тест папка"\n
+wait_for dump 10000 папка>
+wait 6000
+describe {{OUT}}\c4_describe.txt
+tabnames {{OUT}}\c4_tabnames.txt
+dump {{OUT}}\c4_dump.txt
+ctl pane-split-right-1
+wait 4000
+describe {{OUT}}\c4_split.txt
+render {{OUT}}\c4_split.png
+quit
+#? match c1_prompt.txt project>\s*$
+#? has c1_tabnames.txt Command Prompt
+#? has c1_describe.txt pane 1: Command Prompt
+#? match c2_typed.txt ^hello-Windows_NT$
+#? has c3_running.txt 127.0.0.1
+#? has c3_after_byte.txt Control-C
+#? match c3_after_byte.txt project>\s*$
+#? match c3_back.txt ^back-Windows_NT$
+#? has c3_after_key.txt Control-C
+#? match c5_narrow.txt ^narrow-Windows_NT$
+#? match c5_narrow.txt >\s*$
+#? match c5_wide.txt ^wide-Windows_NT$
+#? match c5_wide.txt project>\s*$
+#? match c4_dump.txt \u0422\u0435\u0441\u0442 \u043F\u0430\u043F\u043A\u0430>
+#? match c4_tabnames.txt \u0422\u0435\u0441\u0442 \u043F\u0430\u043F\u043A\u0430
+#? match c4_describe.txt files root: \u0422\u0435\u0441\u0442 \u043F\u0430\u043F\u043A\u0430
+#? match c4_split.txt pane 2: .*\[project: \u0422\u0435\u0441\u0442 \u043F\u0430\u043F\u043A\u0430
