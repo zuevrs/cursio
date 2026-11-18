@@ -101,7 +101,7 @@ Rules 2 to 6 and 9 and 10 are about code that compiles and is wrong. These class
 | `$SHELL` | rule 9 |
 | A quoting helper made for `sh` | rule 9 |
 
-`src/win_rules/tests.rs` holds ten kinds of place (`src/win_rules.rs` says how it reads a file), each with its count for each file and its reason:
+`src/win_rules/tests.rs` holds thirteen kinds of place (`src/win_rules.rs` says how it reads a file), each with its count for each file and its reason:
 
 - the reads of `HOME`
 - the `Command::new(` calls
@@ -111,10 +111,13 @@ Rules 2 to 6 and 9 and 10 are about code that compiles and is wrong. These class
 - the reads of `SHELL`
 - a list joined with a colon
 - `fs::rename(`
+- an item behind `cfg(not(unix))`, the stand-in that Windows gets for what a Unix does
+- a path compared with `Path::new("/")`
 - the Mac's key marks (Command, Option, Shift, Control) written in a string
 - the words of the Mac's file manager and bin (Finder, Reveal, Trash) written in a string
+- the names of the Mac's modifier keys in words (Cmd, Option, Command key) written in a string
 
-Only code that a Windows build would run is counted. A test file, a test module and an item gated with `cfg(unix)`, `cfg(not(windows))` or `cfg(target_os = "macos")` are not read, and neither are comments and characters. Strings are not read either, except for the last two kinds, whose place is a string.
+Only code that a Windows build would run is counted. A test file, a test module and an item gated with `cfg(unix)`, `cfg(not(windows))` or `cfg(target_os = "macos")` are not read, and neither are comments and characters. Strings are not read either, except for the last three kinds, whose place is a string.
 
 The keys of a command are asked of the key map (`keymap::live::keys_or`, `tip_keys`, and `chord_or` for a key that is no command of the table). It says the Mac's marks on a Mac and the window's own keys on a PC. The lines that name the file manager go through `os_words::file_words`, which says Explorer on Windows. The other words that only a Mac has (the Option key as a word, the Dock, "this Mac") go through `os_words::system_words`. A line of the menu of a pane that a PC cannot use is left out there (`Workspace::pane_facts`), since its reason is a tip that waits for a pointer at rest.
 
