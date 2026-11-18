@@ -33,6 +33,11 @@ fn why(error: &Error) -> String {
     crate::io_words::why(error)
 }
 
+/// The words of the failure of a write to `path` as a line that holds the path tells it: Windows has no kind of its own for a name of more than 255 letters, and the path says it.
+fn why_at(path: &Path, error: &Error) -> String {
+    crate::io_words::why_at(path, error)
+}
+
 /// Root is stopped by none of the modes below, so a test that needs one to stop a write has nothing to show.
 #[cfg(unix)]
 fn is_root() -> bool {
@@ -208,10 +213,11 @@ fn a_folder_that_is_a_link_to_nowhere_is_told_as_not_there_and_nothing_is_made_w
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is a link");
 }
 
-#[cfg_attr(windows, ignore = "a name of 1024 bytes is refused by Windows with error 123, told in the words of the system's language, not as a name that is too long")]
 #[test]
 fn a_name_of_255_bytes_is_written_and_one_of_1024_is_told_in_words_and_nothing_is_made() {
     let dir = Place::new("long-names");
+    // A Unix says it in the words of the system, and Windows gives it no kind of its own (error 123), so the path says it.
+    let too_long = if cfg!(windows) { "the name is too long" } else { "file name too long" };
     // 255 bytes is what the file system takes for a name; the piece of the write has the name and a little more, and must still fit.
     let longest = dir.join("n".repeat(255));
     write(&longest, b"one\n", PRIVATE).unwrap();
@@ -223,7 +229,7 @@ fn a_name_of_255_bytes_is_written_and_one_of_1024_is_told_in_words_and_nothing_i
         let path = dir.join("n".repeat(length));
         for result in [write(&path, b"x", PRIVATE), write_quick(&path, b"x", PRIVATE)] {
             let error = result.expect_err("a name that is too long");
-            assert_eq!(why(&error), "file name too long", "{length}: {error}");
+            assert_eq!(why_at(&path, &error), too_long, "{length}: {error}");
         }
     }
     assert_eq!(names_in(&dir), ["n".repeat(255)]);
@@ -232,10 +238,10 @@ fn a_name_of_255_bytes_is_written_and_one_of_1024_is_told_in_words_and_nothing_i
     let wide = dir.join("é".repeat(255));
     match write(&wide, b"x", PRIVATE) {
         Ok(()) => assert_eq!(std::fs::read(&wide).unwrap(), b"x"),
-        Err(error) => assert_eq!(why(&error), "file name too long"),
+        Err(error) => assert_eq!(why_at(&wide, &error), too_long),
     }
     let wider = dir.join("é".repeat(300));
-    assert_eq!(why(&write(&wider, b"x", PRIVATE).unwrap_err()), "file name too long");
+    assert_eq!(why_at(&wider, &write(&wider, b"x", PRIVATE).unwrap_err()), too_long);
     assert!(names_in(&dir).iter().all(|name| !name.ends_with(".part")), "no piece is left: {:?}", names_in(&dir));
 }
 

@@ -60,7 +60,7 @@ pub fn why(error: &Error) -> String {
         #[cfg(windows)]
         _ if matches!(error.raw_os_error(), Some(32 | 33)) => tr!("another program is using it"),
         // A name that Windows does not take (`ERROR_INVALID_NAME`: a mark that no name has, a name that is the system's own, a name of more than 255 letters) and a path that is too long
-        // (`ERROR_FILENAME_EXCED_RANGE`): both are `InvalidFilename`, which cannot tell them apart.
+        // (`ERROR_FILENAME_EXCED_RANGE`): both are `InvalidFilename`, which cannot tell them apart (`why_at` tells a name of too many letters by the path).
         #[cfg(windows)]
         _ if error.raw_os_error() == Some(123) => tr!("the name is not allowed"),
         #[cfg(windows)]
@@ -73,17 +73,24 @@ pub fn why(error: &Error) -> String {
 /// `why` for a failure of the path that was being read or written. A folder that is read as a file is answered by a Unix as what it is (`Is a
 /// directory`), and by Windows with `access denied` and nothing else (error 5), which would send the person looking for a permission that is not
 /// missing: where the path is a folder that is what is said. A path that goes through a file is answered by a Unix as that (`Not a directory`)
-/// and by Windows as a path that is not there (error 3): where a part of the path above it is a file that is what is said. Everywhere else, and
-/// for every other failure, the words are `why`'s.
+/// and by Windows as a path that is not there (error 3), or as a name that is there already (error 183) where the folders below it were to be made: where a part of
+/// the path above it is a file that is what is said. A name that Windows does not take is told as too long where a part of the path has more than 255 letters. Everywhere
+/// else, and for every other failure, the words are `why`'s.
 pub fn why_at(path: &std::path::Path, error: &Error) -> String {
     if cfg!(windows) && error.get_ref().is_none() {
-        match error.kind() {
-            ErrorKind::PermissionDenied if path.is_dir() => return A_FOLDER.to_string(),
-            ErrorKind::NotFound if through_a_file(path) => return NOT_A_FOLDER.to_string(),
+        match (error.kind(), error.raw_os_error()) {
+            (ErrorKind::PermissionDenied, _) if path.is_dir() => return A_FOLDER.to_string(),
+            (ErrorKind::NotFound | ErrorKind::AlreadyExists, _) if through_a_file(path) => return NOT_A_FOLDER.to_string(),
+            (_, Some(123)) if has_a_name_of_too_many_letters(path) => return tr!("the name is too long").to_string(),
             _ => {}
         }
     }
     why(error)
+}
+
+/// Whether a part of the path is a name of more than 255 letters, as Windows counts them (UTF-16): no disk of Windows takes one.
+fn has_a_name_of_too_many_letters(path: &std::path::Path) -> bool {
+    path.components().any(|part| part.as_os_str().to_string_lossy().encode_utf16().count() > 255)
 }
 
 /// Whether a part of the path above `path` is a file, so that nothing can be at `path`: a Unix answers such a path with `Not a directory`, and Windows
@@ -264,6 +271,43 @@ mod tests {
         assert_eq!(why(&os(32)), "the connection was lost");
         assert!(!why(&os(33)).contains("another program"), "{}", why(&os(33)));
         assert!(!why(&os(123)).contains("name is not allowed"), "{}", why(&os(123)));
+    }
+
+    /// A name of more than 255 letters is `ERROR_INVALID_NAME` on Windows, as a mark that no name has is, and the path says which of them it was: the person who typed a long name is told
+    /// that it is long, and not that it is not allowed.
+    #[cfg(windows)]
+    #[test]
+    fn a_name_of_too_many_letters_is_told_so_and_a_name_with_a_mark_that_no_name_has_is_told_that_it_is_not_allowed() {
+        let long = std::path::Path::new(r"C:\work\app").join("n".repeat(300));
+        assert_eq!(why_at(&long, &os(123)), "the name is too long");
+        // The letters are counted as Windows counts them (UTF-16), and 255 of them are a name.
+        let wide = std::path::Path::new(r"C:\work\app").join("\u{1F600}".repeat(128));
+        assert_eq!(why_at(&wide, &os(123)), "the name is too long");
+        let fits = std::path::Path::new(r"C:\work\app").join("n".repeat(255));
+        assert_eq!(why_at(&fits, &os(123)), "the name is not allowed");
+        let marked = std::path::Path::new(r"C:\work\app").join("what?.txt");
+        assert_eq!(why_at(&marked, &os(123)), "the name is not allowed");
+        // The same number of another path is told as `why` tells it, and a message that a program wrote is kept.
+        assert_eq!(why_at(&long, &os(5)), "permission was denied");
+        assert_eq!(why_at(&long, &Error::other("a name that the user typed is not kept")), "a name that the user typed is not kept");
+    }
+
+    /// The folders below a file cannot be made: a Unix says that the path is not a folder, and Windows says that the name is there already (error 183), of the file that is in the way.
+    #[test]
+    fn a_folder_that_cannot_be_made_for_a_file_in_the_way_says_so_where_windows_says_that_it_is_there_already() {
+        let dir = std::env::temp_dir().join(format!("cursio-io-words-in-the-way-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("in-the-way");
+        std::fs::write(&file, "x").unwrap();
+        let below = file.join("a").join("b");
+        let error = std::fs::create_dir_all(&below).unwrap_err();
+        assert_eq!(why_at(&below, &error), "part of the path is not a folder", "{error:?}");
+        assert_eq!(cannot_at("make", &below, &error), format!("cannot make {}: part of the path is not a folder", below.display()));
+        // The file itself is the name that is there already, and that is what is said of it.
+        let error = std::fs::create_dir_all(&file).unwrap_err();
+        assert_eq!(why_at(&file, &error), "it is there already", "{error:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
