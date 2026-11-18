@@ -681,6 +681,97 @@ fn the_end_of_a_followed_turn_leaves_the_view_at_the_end_with_no_room(cx: &mut T
     assert!(seen.follows(cx), "the reader is at the end of the Thread, as he was");
 }
 
+// A LATE ANSWER (the agent thinks for 1.8 s before its first word, so the message has risen to its line and the page holds it there): the answer is whole in the room that the page
+// keeps under the message, and the turn ends in the breath after its words (where motion is wanted, before the pace that brings them into view, `reveal`, is done with them). Its last row,
+// with the line of its buttons in it, then ends in plain view but within the `S5` of air that the list keeps under it, so the line is under the strip that is docked on the field's top
+// edge: the page took the end for one that is in sight and kept the room under it, and the list stood where it stood until a wheel step took it to the end (the pins of `last_row_air.rs`
+// say how much air the last row has when the list is at the end).
+
+/// What a Thread stands at when the turn of a late answer is over and all of its words are in view, in a pane `height` points tall.
+struct Late {
+    /// How far under the last row of the answer (its copy line is in the row) the foot of the list is: the air, of which the list keeps `S5` at the end.
+    air: f32,
+    /// Where the buttons under the answer end, and the foot of the list's box.
+    buttons_end: Option<f32>,
+    foot: f32,
+    /// How far under the top of the list the message stands, and whether a page still holds it there.
+    line: f32,
+    holds: bool,
+    /// The list is at the end of the Thread, and the way back to the latest is drawn.
+    follows: bool,
+    pill: bool,
+    /// Why the page was let go of last, and the space that a page that holds has under the end: what a failure of the pins below says of the page.
+    why: Option<super::super::page::Why>,
+    room: Option<(f32, f32)>,
+}
+
+/// The words of the answer of a late turn: about ten lines of a pane 860 points wide, which is not taller than the box of any pane of the tests of it.
+const LATE_WORDS: usize = 200;
+
+fn after_a_late_answer(height: f32, cx: &mut TestAppContext) -> Late {
+    crate::probe::forget();
+    let seen = window_at(cx, 860.0, height, 2);
+    let message = seen.sends("Please explain the loader", cx);
+    let answer = message + 1;
+    // The message has been 400 ms in the Thread: the answer begins 1.8 s after it was sent, and the turn is over in the breath after its words.
+    seen.moment_passes(1400, cx);
+    seen.says_text(&"word ".repeat(LATE_WORDS), true, cx);
+    seen.ends(cx);
+    seen.moment_passes(1000, cx);
+    let foot = list_box().1;
+    Late {
+        air: foot - seen.bottom_of(answer, cx),
+        buttons_end: crate::probe::drawn_of(&format!("msg-strip-{answer}")).map(|(_, y, _, height, ..)| y + height),
+        foot,
+        line: line_of(&seen, message, cx),
+        holds: seen.holds(cx),
+        follows: seen.follows(cx),
+        pill: crate::probe::drawn_of("chat-latest").is_some(),
+        why: seen.why(cx),
+        room: seen.room(),
+    }
+}
+
+/// An answer that comes late and is whole in the room under its message is followed to its end when its last row ends within the `S5` that the list keeps under it once the turn is over,
+/// and its buttons are in plain sight; an answer that ends with that air has the page keep the message at its line and the room it did not use.
+/// Each pane is made as tall as the answer needs for its last row to end `air` points over the foot (a pane that is far taller says how tall the answer is), with the move of the message to its
+/// line off, as a script draws it, and on.
+#[gpui_kit::test]
+fn a_late_answer_whose_last_row_comes_into_the_air_of_the_list_as_the_turn_ends_is_followed_to_its_end_with_its_buttons_in_plain_sight(cx: &mut TestAppContext) {
+    let mut failures = Vec::new();
+    for with_move in [false, true] {
+        let _glide = with_move.then(Gliding::on);
+        let tall = after_a_late_answer(900.0, cx);
+        for air in [2.0f32, 10.0, 22.0, 30.0, 40.0] {
+            let late = after_a_late_answer((900.0 - (tall.air - air)).round(), cx);
+            let mut wrong = Vec::new();
+            if air < S5 {
+                if !late.follows {
+                    wrong.push("the list does not follow the end".to_string());
+                }
+                if late.air < S5 - 0.5 {
+                    wrong.push(format!("the last row has {} points under it at the foot, and the list keeps {}", late.air, S5));
+                }
+            } else if !late.holds || (late.line - BLOCK_GAP).abs() > 1.0 || (late.air - air).abs() > 1.0 {
+                wrong.push(format!("the last row ends with the air that the list keeps, and the page keeps the message at its line and the list where it stands: holds {}, line {}, air {}", late.holds, late.line, late.air));
+            }
+            if late.buttons_end.is_none_or(|end| end > late.foot - S5 + 0.5) {
+                wrong.push(format!("the buttons end at {:?}, under the air that the list keeps ({} over its foot)", late.buttons_end, late.foot - S5));
+            }
+            if late.pill {
+                wrong.push("the way back to the latest is drawn for a reader who watched the turn from the end".to_string());
+            }
+            if !wrong.is_empty() {
+                failures.push(format!(
+                    "move {with_move}, the answer ends {air} points over the foot: {wrong:?}; the page holds {}, lets go for {:?}, the room is {:?}, the list follows {}, the message is {} under the top, the last row has {} under it",
+                    late.holds, late.why, late.room, late.follows, late.line, late.air
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 // THE MOVE (`page::glides`): where motion is wanted a message sent from the end of a Thread that follows it rises to its line in about 200 ms, and a window test
 // leaves it off, as a script does (every pin above is of the list that is put there at once), unless it asks for it.
 
