@@ -607,31 +607,31 @@ fn agent_start_runs_a_command_in_a_pane_of_its_own_prompt_types_into_it_and_expl
     let home = fixture.home().to_string_lossy().into_owned();
 
     // A command that is no agent of the cards runs in a pane of its own, and the number of the pane is what is said.
-    let said = fixture.cursio(&["agent", "start", "--name", "worker", "--cwd", &home, "--", &program]);
+    let said = fixture.cursio(&["agent", "start", "--name", "builder", "--cwd", &home, "--", &program]);
     assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
     let pane: u32 = said.out.trim().parse().unwrap_or_else(|_| panic!("the number of the pane: {said:?}"));
     fixture.shows(pane, "READY");
 
     // The prompt is typed into the pane, with its Return, by the name of the pane as well as by its number.
-    let said = fixture.cursio(&["agent", "prompt", "worker", "hello", "there"]);
+    let said = fixture.cursio(&["agent", "prompt", "builder", "hello", "there"]);
     assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
     fixture.shows(pane, "GOT [hello there]");
 
     // What is known of a pane in which no agent has said anything: no state, no hook, nothing asked.
-    let said = fixture.cursio(&["agent", "explain", "worker"]);
+    let said = fixture.cursio(&["agent", "explain", "builder"]);
     assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
     let lines: Vec<&str> = said.out.lines().collect();
-    assert_eq!((lines[0], lines[1]), (format!("pane: {pane}").as_str(), "name: worker"), "{said:?}");
+    assert_eq!((lines[0], lines[1]), (format!("pane: {pane}").as_str(), "name: builder"), "{said:?}");
     assert!(said.out.contains("\nstate: - (wait_state: none)\n") && said.out.contains("\nprocess: cmd (pid "), "{said:?}");
     assert!(said.out.contains("\nlast_hook_event: none\n") && said.out.contains("\nactive_turn: none\n") && said.out.contains("\nactive_ask: none\n"), "{said:?}");
-    let said = fixture.cursio(&["agent", "explain", "--json", "worker"]);
+    let said = fixture.cursio(&["agent", "explain", "--json", "builder"]);
     assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
     let explained: serde_json::Value = serde_json::from_str(&said.out).expect("JSON");
-    assert_eq!((explained["pane"].as_u64(), explained["name"].as_str(), explained["process"].as_str()), (Some(u64::from(pane)), Some("worker"), Some("cmd")), "{said:?}");
+    assert_eq!((explained["pane"].as_u64(), explained["name"].as_str(), explained["process"].as_str()), (Some(u64::from(pane)), Some("builder"), Some("cmd")), "{said:?}");
     assert!(explained["state"].is_null() && explained["last_hook_event"].is_null() && explained["exited"].is_null(), "{said:?}");
 
     // There is no turn to stop, which is said as stopped, and the pane is where it was.
-    let said = fixture.cursio(&["agent", "stop", "worker"]);
+    let said = fixture.cursio(&["agent", "stop", "builder"]);
     assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "stopped\n", ""), "{said:?}");
     assert_eq!(fixture.cursio(&["ps", "--json"]).out.matches("\"pane\"").count(), 1);
 
