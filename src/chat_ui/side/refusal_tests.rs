@@ -1,0 +1,96 @@
+//! The reason that the key's refusal gives (`offer`, b2427). The card is asked first and the fork second: an agent whose card has no side is refused for that,
+//! whether or not it said that it can fork a session, because that is the fact that does not change; an agent that has a side is refused for the fork until it
+//! says it can. Before this the fork was asked first, and a Thread of pi or Grok was told that its agent "did not say it can fork a session", as if a word of its
+//! own could open a side for it. One test for each of the nine cards, with the words that a person is told; `tests.rs` keeps the rest of the order of the reasons.
+
+use super::offer::{Thread, Why, offer};
+use crate::chat::{ChatLog, Event};
+use crate::vendors::{VendorId, VendorSpec};
+use std::path::Path;
+
+/// The line that a Thread of this card is started with: the window gives it the card's name.
+fn command_of(card: &VendorSpec) -> String {
+    let agent = card.default_acp_command.unwrap_or(card.tui_binary);
+    format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {agent}", card.display_name)
+}
+
+/// A Thread of the card's agent with a turn behind it; `forkable` is what its agent said of forking a session, if it said anything.
+fn thread_log(card: &VendorSpec, forkable: Option<bool>) -> ChatLog {
+    let mut log = ChatLog::default();
+    log.apply(Event::Hello { who: card.display_name.into(), cwd: "/work".into(), ready: true, session: Some("s1".into()) });
+    if let Some(can) = forkable {
+        log.apply(Event::Forkable { can });
+    }
+    log.apply(Event::User { text: "what does main do?".into(), queued: false, files: vec![] });
+    log
+}
+
+/// The refusal of a Thread of `vendor`, and the words that go with it, for an agent that said nothing of forking and for one that said it cannot, and then the
+/// answer of a Thread whose agent says it can. `has_a_side` is the fact of the card, written here so that the test does not read its own answer off the card.
+fn names_the_right_reason(vendor: VendorId, has_a_side: bool) {
+    let card = vendor.spec();
+    assert_eq!(card.side.is_some(), has_a_side, "{}: the card's own fact is what this test was written for", card.key);
+    let (command, who) = (command_of(card), card.display_name);
+    let ask = |log: &ChatLog| offer(&Thread { log: Some(log), command: Some(&command), session: Some("s1"), folder: Some(Path::new("/work")), local: true, pane: true });
+    let (reason, words) = if has_a_side {
+        (Why::CannotFork, format!("{who} did not say it can fork a session"))
+    } else {
+        (Why::NoWay, format!("{who} has no side questions"))
+    };
+    for (what, log) in [("said nothing of forking", thread_log(card, None)), ("said it cannot fork", thread_log(card, Some(false)))] {
+        let got = ask(&log).err();
+        assert_eq!(got, Some(reason), "{who} {what}: refused for {got:?}");
+        assert_eq!(reason.words(who), words, "{who}: what a person is told");
+    }
+    let says = thread_log(card, Some(true));
+    if has_a_side {
+        assert!(ask(&says).is_ok(), "{who} says it can fork and its card has a side: one is offered");
+    } else {
+        assert_eq!(ask(&says).err(), Some(Why::NoWay), "{who} has no side whatever it says of forking");
+    }
+}
+
+/// One test for each of the nine cards, and the list that the last test reads to see that none is left out.
+macro_rules! one_test_for_each_agent {
+    ($($name:ident: $vendor:ident has a side $side:literal,)*) => {
+        $(
+            #[test]
+            fn $name() {
+                names_the_right_reason(VendorId::$vendor, $side);
+            }
+        )*
+
+        const TESTED: [VendorId; 9] = [$(VendorId::$vendor),*];
+    };
+}
+
+one_test_for_each_agent! {
+    claude_code_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Claude has a side true,
+    codex_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Codex has a side true,
+    omp_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Omp has a side true,
+    pi_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Pi has a side false,
+    cursor_agent_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Cursor has a side true,
+    opencode_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: OpenCode has a side true,
+    gemini_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Gemini has a side true,
+    grok_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Grok has a side false,
+    dsh_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Dsh has a side true,
+}
+
+#[test]
+fn every_card_has_its_test_above() {
+    for vendor in VendorId::ALL {
+        assert!(TESTED.contains(&vendor), "{}: no test of the refusal's reason", vendor.spec().key);
+    }
+}
+
+#[test]
+fn an_agent_that_no_card_knows_is_refused_for_the_card_whatever_it_says_of_forking() {
+    let mut log = ChatLog::default();
+    log.apply(Event::Hello { who: "Some Other Agent".into(), cwd: "/work".into(), ready: true, session: Some("s1".into()) });
+    log.apply(Event::User { text: "what does main do?".into(), queued: false, files: vec![] });
+    let command = "\"$CURSIO_BIN\" acp -- /opt/fake/agent";
+    let ask = |log: &ChatLog| offer(&Thread { log: Some(log), command: Some(command), session: Some("s1"), folder: Some(Path::new("/work")), local: true, pane: true });
+    assert_eq!(ask(&log).err(), Some(Why::NoWay), "it did not say that it can fork, and no card has a side for it");
+    log.apply(Event::Forkable { can: true });
+    assert_eq!(ask(&log).err(), Some(Why::NoWay), "it says that it can, and still no card has one");
+}

@@ -38,9 +38,10 @@ pub(crate) enum Why {
     DidNotOpen,
     /// Nothing has been said in it: a fork of a session with no turn is a fork of nothing, and some agents refuse it.
     NothingSaid,
-    /// The agent did not say it can fork a session (`Event::Forkable`).
+    /// The agent did not say it can fork a session (`Event::Forkable`). Only an agent whose card has a side is told so: asked after the card (`offer`).
     CannotFork,
-    /// The agent's card names no mode in which it only reads, or the agent is not one of the cards.
+    /// The agent's card names no mode in which it only reads, or the agent is not one of the cards. Asked before the fork, so that an agent that can never have a
+    /// side is not told to wait for a word that it may say.
     NoWay,
     /// The Thread has no session of the agent's to fork, or it is not an id that can be typed into a line.
     NoSession,
@@ -126,11 +127,13 @@ pub(crate) fn offer(thread: &Thread) -> Result<Plan, Why> {
     if !log.items.iter().any(|item| matches!(item, Item::User { queued: false, .. })) {
         return Err(Why::NothingSaid);
     }
+    // The card first, then the fork: an agent whose card has no side (or that no card knows) is refused for that, which is the fact that never changes. Asked
+    // after the fork, a Thread of pi or Grok was told that its agent "did not say it can fork a session", as if it might say so another day (b2427).
+    let card = card_of(log, thread.command).ok_or(Why::NoWay)?;
+    let way = card.side.ok_or(Why::NoWay)?;
     if !log.can_fork {
         return Err(Why::CannotFork);
     }
-    let card = card_of(log, thread.command).ok_or(Why::NoWay)?;
-    let way = card.side.ok_or(Why::NoWay)?;
     let session = thread.session.map(str::trim).filter(|id| !id.is_empty()).ok_or(Why::NoSession)?;
     if !crate::sessions::valid_session_id(session) {
         return Err(Why::NoSession);
