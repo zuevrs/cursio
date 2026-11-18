@@ -62,8 +62,6 @@ pub(super) fn funnel_has_a_line(hides: bool, put_away: bool) -> bool {
 
 /// How often the ages are painted again while the window is in front.
 const AGES_EVERY: Duration = Duration::from_secs(60);
-/// The size of the branch that a tab has before its title when another pane began it.
-const KID_GLYPH: f32 = crate::controls::ICON_SMALL;
 /// How much of the list above and below the visible window is still built as rows: two rows each way, so a wheel step shows
 /// a row at once.
 const SIDE_OVERSCAN: f32 = 72.0;
@@ -1152,20 +1150,10 @@ impl Workspace {
         let pin = row.pinned.then(|| {
             probe::named(div().flex_none().child(glyph(assets::PIN, crate::controls::ICON_SMALL, theme.text_faint)), move || format!("side-pin-{ix}"))
         });
-        // A tab that another pane began (an agent started it) has a branch before its title, and says whose it is when it is rested on.
+        // A tab that another pane began (an agent started it) says whose it is when its mark is rested on (`Started by`, below). It has no sign of a git
+        // branch before its title: a helper is no branch, and the mark that begins the row already says which agent it is.
         let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
         let began = row.started_by.clone().filter(|_| !renaming);
-        // A helper under its Manager's row has no branch before its name; its mark says who began it instead (`Started by`, below).
-        let kid = began.clone().filter(|_| !nested).map(|who| {
-            probe::named(
-                div()
-                    .id(("side-kid", id))
-                    .flex_none()
-                    .when(!menu_open, |this| this.tooltip(widgets::tip_of(format!("Started by {who}"), None, theme)))
-                    .child(glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme.text_faint)),
-                move || format!("side-kid-{ix}"),
-            )
-        });
         // A tab that is muted says so with a crossed bell after its title, as a pinned one does with its pin (`tab_mute.rs`).
         let mute = self.muted.is(id).then(|| {
             probe::named(
@@ -1197,22 +1185,19 @@ impl Workspace {
         // (`tab_stack::more_label`, b992); a tab of three or fewer says nothing here.
         let more = mark::stack::more_words(row.panes)
             .map(|words| probe::named(super::tab_stack::more_label(words, theme), move || format!("side-more-{ix}")));
-        // The lines under a title that has the branch before it start where the title does.
-        let hang = kid.is_some().then_some(KID_GLYPH + controls::XS);
         let words = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .justify_center()
-            .child(div().flex().items_center().gap(px(controls::XS)).children(kid).child(div().flex_1().min_w_0().child(title)).children(pin).children(mute).children(more))
+            .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(pin).children(mute).children(more))
             .when(two && !renaming, |this| {
                 this.child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(controls::SM))
-                        .when_some(hang, |this, by| this.pl(px(by)))
                         .child(
                             div()
                                 .flex_1()
@@ -1234,15 +1219,15 @@ impl Workspace {
             // The second line of a row of a person who asked the list for facts. Where the list is the eye's, what the tab knows of itself is in the card
             // that opens when the row is rested on (`facts_card`).
             .when(with_facts && !two, |this| {
-                this.child(div().when_some(hang, |this, by| this.pl(px(by))).child(super::tab_facts::facts_line(facts_pieces, theme, 11.0)))
+                this.child(super::tab_facts::facts_line(facts_pieces, theme, 11.0))
             })
             // The second line of a Thread's row for `list_rows = "with_model"`: the agent's word and the model, in the ink of the eye's second line.
             .when(!renaming, |this| {
                 this.when_some(model_line.clone(), |this, line| {
-                    this.child(div().when_some(hang, |this, by| this.pl(px(by))).child(probe::named(
+                    this.child(probe::named(
                         div().min_w_0().truncate().text_size(px(STATE_SIZE)).line_height(px(15.0)).text_color(tone).child(SharedString::from(line)),
                         move || format!("side-model-{ix}"),
-                    )))
+                    ))
                 })
             });
         // A tab that knows something about itself has a card for that when it is rested on, which has all of it (never while a menu of the
@@ -1252,9 +1237,9 @@ impl Workspace {
             .then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx))
             .flatten()
             .map(|build| self.counted_card(build));
-        // The mark of the row. A helper under its Manager's row says who began it when its mark is rested on, where its branch sign said it before its name.
+        // The mark of the row. A helper, wherever its row stands, says who began it when its mark is rested on.
         let mark = side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), self.line_up_in_front(ix, cx), theme);
-        let mark = match began.filter(|_| nested) {
+        let mark = match began {
             Some(who) => probe::named(
                 div()
                     .id(("side-kid", id))

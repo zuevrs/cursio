@@ -1,5 +1,5 @@
 //! The Running list of the Sessions panel with its families in it: an agent that began other panes (`cursio agent start`) has them
-//! under its row, in a step and marked with a branch, and says how many it started and what of them wants the person; they fold away
+//! under its row, in a step (no sign of a git branch: a helper is none), and says how many it started and what of them wants the person; they fold away
 //! when every one of them is done. What stands where is `family::lines` (the same rule as the rail's: one level, a pane begun by a pane
 //! under the head stands under the head and says `via` its name); here is what the window gives it, what a row of a family shows, and
 //! the menu of such a row (open the pane that began this one, end this one and the panes it started).
@@ -7,9 +7,8 @@
 use super::session_rows::{agent_key, Filter};
 use super::*;
 
-/// How far in from the edge of the list a pane that another one began stands, and how large the branch is that marks it.
-const INDENT: f32 = 10.0;
-const BRANCH: f32 = crate::controls::ICON_SMALL;
+/// How far in from the edge of the list a pane that another one began stands: its mark and its name move, and nothing comes before the mark.
+pub(super) const INDENT: f32 = 10.0;
 
 /// How a line of the Running list stands in its family.
 pub(super) enum Role {
@@ -569,20 +568,6 @@ impl Workspace {
             move || format!("session-family-toggle-{ix}"),
         )
         .into_any_element()
-    }
-
-    /// What stands before the tile of a pane that another one began: the room it is moved in by, and the branch.
-    pub(super) fn kid_lead(&self) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        div()
-            .flex_none()
-            .ml(px(INDENT))
-            .w(px(BRANCH))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme.text_faint))
-            .into_any_element()
     }
 
     /// What a row of a family can be asked at its end, over its state, while it is pointed at: a pane that was begun by another opens

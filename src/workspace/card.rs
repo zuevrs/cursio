@@ -2109,7 +2109,8 @@ impl Workspace {
         let row = calm::list_row(("session-running", ix), calm::session_row_height() + taller, theme)
             .group(group)
             .when(row_focused, |row| session_rows::ringed_stop(row, theme))
-            .when(kid, |row| row.child(self.kid_lead()))
+            // A pane that another one began stands in a step from the edge, and nothing comes before its mark.
+            .when(kid, |row| row.pl(px(crate::design::SM + family_rows::INDENT)))
             .child(session_badge(agent.tint(), face, ring, theme));
         let row = match second {
             Some(second) => row.child(self.family_cell(words, slot, second)),

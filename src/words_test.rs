@@ -1426,8 +1426,10 @@ mod translations {
     /// written through `tr!` from the start: the two bare titles and the texts of the old rows are gone, Settings goes from 1915 to 1909 (the code of this file's scanner, run over the tree, said so).
     /// The words that say where a command of the agent's screen is (`chat_offer::away_words_by`, b2393) are asked for through `tr_f!` now, with the way to the screen that they name:
     /// the one bare sentence that they were is gone and no bare one takes its place: Thread goes from 1295 to 1294 (the scanner of this file said so).
+    /// `build_helpers_one_box_no_sign` (his A991d, H2) took the sign of a branch off the helpers and said the Manager's count in words through `tr_n!`: the bare texts that stood
+    /// there are gone, Workspace goes from 2629 to 2627 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2629),
+        ("Workspace", 2627),
         ("Settings", 1909),
         ("Thread", 1294),
         ("Other window files", 941),

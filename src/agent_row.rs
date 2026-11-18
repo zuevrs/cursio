@@ -30,7 +30,7 @@ use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, Sh
 
 /// The box of a row's mark, in points: the card's plain glyph and the 16 point tile both fit it.
 pub const MARK: f32 = 16.0;
-/// How far in a program that another one began stands (the branch glyph comes first).
+/// How far in a program that another one began stands. Nothing comes before its mark: it is no git branch, and its mark already says which agent it is.
 pub const KID: f32 = 10.0;
 /// The room (in points, what the words have: the row less its mark and its buttons) from which a row says the age after the word.
 pub const AGE_AT: f32 = 200.0;
@@ -62,7 +62,7 @@ pub struct Row {
     pub tone: Tone,
     /// How the mark says it stands (`mark::Status`): when it is known its colour, `word_colour`, is the word's.
     pub status: Option<Status>,
-    /// A program that another one began, as an agent began a helper: the branch glyph and an indent come first.
+    /// A program that another one began, as an agent began a helper: an indent comes first.
     pub kid: bool,
 }
 
@@ -280,9 +280,7 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
         .gap(px(8.0))
         .min_h(px(anatomy::ROW))
         .rounded(px(6.0))
-        .when(row.kid, |this| {
-            this.pl(px(KID)).child(crate::workspace::glyph(crate::assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme.text_faint))
-        })
+        .when(row.kid, |this| this.pl(px(KID)))
         .child(mark)
         .child(words)
         .children(end)

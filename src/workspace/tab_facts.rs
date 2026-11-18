@@ -621,7 +621,7 @@ fn place_room(said: &agent_row::Row, memory: Option<&str>, window: &Window) -> f
         }
         None => memory.map_or(0.0, |memory| fit::measure(window, memory, agent_row::END_SIZE, false)),
     };
-    let kid = if said.kid { agent_row::KID + crate::controls::ICON_SMALL + 8.0 } else { 0.0 };
+    let kid = if said.kid { agent_row::KID } else { 0.0 };
     (ROOM - end - kid - SLACK).max(0.0)
 }
 

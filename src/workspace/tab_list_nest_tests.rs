@@ -113,7 +113,8 @@ fn the_row_of_the_manager_says_how_many_helpers_it_has_and_how_many_ask_and_no_o
     assert_eq!(marked(cx, handle, "count"), ["0"], "the Manager's row has the count, and no other");
     assert_eq!(marked(cx, handle, "asking"), ["0"], "and the number of the ones that ask, for it alone");
     let said = described(cx, &view);
-    assert!(line_of(&said, 0).ends_with("| helpers 8, 2 ask"), "the Manager has 8 helpers and 2 of them ask:\n{said}");
+    // Mended to the new fact (his A992, H2): the dump says the count in the words the row does, `8 helpers`, and not `helpers 8` after a branch sign.
+    assert!(line_of(&said, 0).ends_with("| 8 helpers, 2 ask"), "the Manager has 8 helpers and 2 of them ask:\n{said}");
     for helper in 2..=9 {
         assert!(line_of(&said, helper).ends_with("| helper"), "the tab {helper} is a helper:\n{said}");
     }
@@ -124,7 +125,7 @@ fn the_row_of_the_manager_says_how_many_helpers_it_has_and_how_many_ask_and_no_o
     set(cx, &view, REVIEWER, agent(AgentState::Working, Some("Reading")));
     assert_eq!(marked(cx, handle, "count"), ["0"]);
     assert_eq!(marked(cx, handle, "asking"), Vec::<String>::new(), "no helper asks, so the row says no number");
-    assert!(line_of(&described(cx, &view), 0).ends_with("| helpers 8"), "{}", described(cx, &view));
+    assert!(line_of(&described(cx, &view), 0).ends_with("| 8 helpers"), "{}", described(cx, &view));
 }
 
 #[gpui_kit::test]
@@ -171,11 +172,11 @@ fn the_chevron_is_under_the_pointer_only_and_a_press_on_it_folds_the_helpers_and
     assert_eq!(drawn_order(cx, handle), [0, 6, 9, 1], "the press folded the family to the two helpers that ask");
     assert_eq!(cx.update(|cx| view.read(cx).active), 1, "and it did not pick the row it is in: the press was the chevron's");
     let said = described(cx, &view);
-    assert!(line_of(&said, 0).ends_with("| helpers 8, 2 ask [folded, 6 away]"), "the row says how many it put away, and still counts them all:\n{said}");
+    assert!(line_of(&said, 0).ends_with("| 8 helpers, 2 ask [folded, 6 away]"), "the row says how many it put away, and still counts them all:\n{said}");
     assert_eq!(remembered(cx, &view), Some(false));
     click(cx, handle, "side-nest-", "side-nest-chevron-0");
     assert_eq!(drawn_order(cx, handle), [0, 2, 3, 4, 5, 6, 7, 8, 9, 1], "a second press lists them all again");
-    assert!(line_of(&described(cx, &view), 0).ends_with("| helpers 8, 2 ask"), "and the row no longer says it is folded");
+    assert!(line_of(&described(cx, &view), 0).ends_with("| 8 helpers, 2 ask"), "and the row no longer says it is folded");
     assert_eq!(remembered(cx, &view), Some(true));
     point_at(cx, handle, 900.0, 600.0);
     assert_eq!(marked(cx, handle, "chevron"), Vec::<String>::new(), "the pointer is away and so is the chevron");

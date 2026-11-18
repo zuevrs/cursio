@@ -362,21 +362,19 @@ impl ChatView {
     }
 }
 
-/// The head: a branch, how many panes the chat started and how they stand, and the chevron that opens or shuts the list. With no pane
-/// started and a start refused, it is the refusal.
+/// The head: how many panes the chat started and how they stand, and the chevron that opens or shuts the list. It has no sign before its words: the card is
+/// the open state of the tab `Agents N`, which says what it holds, and a helper is no git branch. With no pane started and a start refused, it is the refusal.
 fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, buttons: Vec<AnyElement>) -> AnyElement {
     let toggle = view.clone();
     let dim = dim(theme);
     let refused_only = bar.kids.is_empty();
     let failed = bar.kids.iter().any(|kin| kin.look == Look::Error);
-    let (ink, lead) = if refused_only {
-        (legible(theme.danger, theme), theme.danger)
+    let ink = if refused_only || (failed && bar.asking() == 0) {
+        legible(theme.danger, theme)
     } else if bar.asking() > 0 {
-        (legible(theme.waiting, theme), theme.waiting)
-    } else if failed {
-        (legible(theme.danger, theme), theme.danger)
+        legible(theme.waiting, theme)
     } else {
-        (theme.text, dim)
+        theme.text
     };
     // The head of a card: the card's padding at its sides and `GAP` over and under its line, which is the size of the name of a card (14,
     // medium; it was 11).
@@ -398,7 +396,6 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
                 toggle.update(cx, |this, cx| this.toggle_family(cx)).ok();
             })
         })
-        .child(glyph(assets::GIT_BRANCH, 12.0, lead))
         .child(named(
             div()
                 .min_w_0()

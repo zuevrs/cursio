@@ -600,3 +600,5 @@ mod foot_pictures_one_size;
 mod first_screen_notes;
 // The card of the helpers is the open state of the tab `Agents N`: one box with the strip and the field, and the tab counts every helper that was started (his A992, H1 way A).
 mod family_one_box;
+// The head of that card has no sign of a git branch before its words: a helper is no branch (his A992, H2 way A).
+mod family_head_sign;
