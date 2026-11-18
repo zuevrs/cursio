@@ -82,6 +82,8 @@ mod known_bad_tests;
 #[cfg(test)]
 mod own_files_tests;
 #[cfg(test)]
+mod own_files_fourth_tests;
+#[cfg(test)]
 mod outer_session_tests;
 // A tenth card that a test build has and no other build knows of: the pin that one more agent costs one card (`one_card_tests`).
 #[cfg(test)]
