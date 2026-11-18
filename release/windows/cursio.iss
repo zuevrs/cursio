@@ -3,7 +3,8 @@
 ; It puts what release\windows\package.ps1 made (its stage folder, the tree that the zip holds) in %LOCALAPPDATA%\Programs\Cursio, which is
 ; the place that src\win_install.rs keeps the builds in: cursio.cmd, cursio-launch.exe and the pointer `current` beside one folder for each
 ; build, <version>\cursio.exe. It asks for no administrator, adds an entry to the Start menu and (if the person leaves it ticked) the folder
-; to the PATH of the person, and has an uninstaller that takes both away.
+; to the PATH of the person, and has an uninstaller that takes both away. Before the uninstaller takes a file away it ends the session server
+; and the programs of the panes ([UninstallRun]): they run from files of this folder, and Windows does not delete a program while it runs.
 ;
 ; The entry of the Start menu and the start after the setup run cursio-launch.exe, which is of the window subsystem (Windows makes no console
 ; for it): it starts the program of the build that `current` names, and ends. cursio.cmd stays for a terminal, where the words are typed.
@@ -97,6 +98,15 @@ Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio\command"
 
 [Run]
 Filename: "{app}\cursio-launch.exe"; Description: "Start Cursio"; WorkingDir: "{%USERPROFILE}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; Run by the uninstaller before it takes any file away. It is cursio.cmd of the folder that is being removed (the one beside this uninstaller, and not one that the PATH finds) with
+; the one word that asks the session server to end, which ends the programs of the panes with it, and the uninstaller waits for it: the word returns when the server has gone. It is
+; hidden, and `cursio.cmd` given a word runs the program in place, so no console is made for it. With no server running the word says so in one line on its error output and ends with
+; 1, which nobody sees and the uninstaller does not ask for, and the removal goes on; when no build is current the launcher says so in the same way and ends with 9009. The working
+; folder is the person's own, as the entry of [Run] has it, so that no program of this one stands in the folder that is about to be deleted. RunOnceId makes the entries that setups
+; run over one another have left in the log of the uninstaller one run, and not one for each.
+Filename: "{app}\cursio.cmd"; Parameters: "--kill-server"; WorkingDir: "{%USERPROFILE}"; Flags: runhidden skipifdoesntexist; RunOnceId: "EndSessionServer"
 
 [Code]
 // A folder without the backslash that ends it, so that two ways of writing one folder are the same.

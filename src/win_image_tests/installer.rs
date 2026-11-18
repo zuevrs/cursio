@@ -20,7 +20,7 @@ fn the_installer_is_ascii_text_that_asks_for_what_it_needs_and_stops_without_it(
     if let Some((at, ch)) = text.char_indices().find(|(_, ch)| !ch.is_ascii()) {
         panic!("{SCRIPT} has {ch:?} at byte {at}: the script is ASCII only");
     }
-    for name in ["Setup", "Files", "Icons", "Registry", "Tasks", "Run", "Code"] {
+    for name in ["Setup", "Files", "Icons", "Registry", "Tasks", "Run", "UninstallRun", "Code"] {
         section(&text, name);
     }
     // The compiler is told the version and where package.ps1 put the tree, and stops with a sentence when it is not.
@@ -83,7 +83,11 @@ fn the_files_it_installs_are_the_tree_that_package_ps1_makes_with_the_pointer_la
         assert!(entry.contains(&format!("Filename: \"{{app}}\\{STUB}\"")), "the entries run the stub: {entry}");
         assert!(!entry.contains("runminimized"), "no console is made for the stub, so there is none to keep in the taskbar: {entry}");
     }
-    assert!(!text.contains(&format!("Filename: \"{{app}}\\{LAUNCHER}\"")), "no entry runs the launcher: it is for a terminal");
+    // MENDED to the new fact (the uninstaller ends the session server): the launcher is run once now, by the entry of `[UninstallRun]`, which gives it a verb and hides it. No entry of the
+    // Start menu or of the start after the setup runs it (the loop above holds that: they run the stub), and a double-click never reaches it.
+    let runs_launcher: Vec<&str> = text.lines().filter(|line| line.contains(&format!("Filename: \"{{app}}\\{LAUNCHER}\""))).collect();
+    assert_eq!(runs_launcher.len(), 1, "one entry runs the launcher, which is for a terminal: {runs_launcher:?}");
+    assert!(section(&text, "UninstallRun").iter().any(|line| line == runs_launcher[0]), "the entry that runs the launcher is the uninstaller's: {}", runs_launcher[0]);
 }
 
 #[test]
@@ -123,6 +127,54 @@ fn a_second_setup_keeps_what_was_current_as_previous_in_the_way_win_install_writ
     assert!(install < post);
     // The build that is installed again is not its own predecessor.
     assert!(text.contains("(Old = '{#Version}')"));
+}
+
+/// The uninstaller ends the session server before it takes a file away. The server and the programs of the panes run from files of the folder that is being removed, and Windows does not
+/// delete a program while it runs, so a folder taken away under a server that lives is left half there, with the panes working behind it. An entry of `[UninstallRun]` (which Inno Setup runs
+/// before any file goes) runs `cursio.cmd --kill-server` of that folder, hidden and waited for. Where no server runs, the word ends at once and quietly: one line on its error output and the
+/// code 1, which nobody sees (the entry is hidden) and the uninstall does not ask for (the code of an entry is not looked at); and an entry whose file is already gone is skipped. The zip has no
+/// uninstaller, so its read-me says the same to a person who removes the folder by hand, in this order: end the programs and the server, delete the folder, take it off the PATH if it was put there.
+#[test]
+fn the_uninstaller_ends_the_session_server_first_and_the_read_me_says_how_to_remove_the_zip_in_that_order() {
+    let text = unix(&read(SCRIPT));
+    let entries: Vec<Vec<(String, String)>> = section(&text, "UninstallRun").iter().map(|line| line.trim()).filter(|line| !line.is_empty() && !line.starts_with(';')).map(params).collect();
+    assert_eq!(entries.len(), 1, "the uninstall starts one program, and it is the one that ends the server: {entries:?}");
+    let entry = &entries[0];
+    assert_eq!(param(entry, "Filename"), Some(format!("{{app}}\\{LAUNCHER}").as_str()), "the launcher of the folder that is being removed, and not one that the PATH finds");
+    assert_eq!(param(entry, "Parameters"), Some("--kill-server"));
+    let flags: Vec<&str> = param(entry, "Flags").unwrap_or_default().split_whitespace().collect();
+    for flag in ["runhidden", "skipifdoesntexist"] {
+        assert!(flags.contains(&flag), "`{flag}` is not among the flags of the entry: {flags:?}");
+    }
+    assert!(!flags.contains(&"nowait"), "the uninstaller waits until the server has ended, and only then takes the files: {flags:?}");
+    assert!(param(entry, "RunOnceId").is_some_and(|id| !id.is_empty()), "an id, so that a setup run over an earlier one does not add a second run of the entry to the log of the uninstall");
+    // With no server the word ends at once and says so in one line on its error output, with the code 1: it asks nothing and waits for nothing. The file of a server that is not there is
+    // `NotFound` (a file that a server left behind is `ConnectionRefused`), and both are the same words.
+    let main = unix(&read("src/main.rs"));
+    let arm = main.split("Some(\"--kill-server\") => match server::ask(Request::Shutdown) {").nth(1).and_then(|rest| rest.split("\n        },\n").next()).expect("src/main.rs has the word --kill-server");
+    assert!(arm.contains("eprintln!(\"cursio: {}\", control::server_words(&error));") && arm.contains("std::process::exit(1);"), "no server: one line on the error output, then the code 1:\n{arm}");
+    let nowhere = crate::testkit::scratch::Scratch::new("kill-server-no-server");
+    let error = crate::server::ask_at(&nowhere.create().join("session.sock"), crate::wire::Request::Shutdown, std::time::Duration::from_secs(5)).expect_err("no server is there");
+    assert_eq!(crate::control::server_words(&error), "no session server is running (open Cursio, or start a pane with `cursio spawn`)");
+    // The page that lists what the Setup writes has the row of the program that it starts at the uninstall.
+    let setup_md = unix(&read("release/windows/SETUP.md"));
+    let row = setup_md.lines().find(|line| line.contains("[UninstallRun]")).expect("release/windows/SETUP.md has the row of the program that the uninstaller starts");
+    assert!(row.starts_with("| ") && row.contains(&format!("{LAUNCHER} --kill-server")) && row.contains("hidden"), "{row}");
+    // The read-me of the zip: end the programs and the server, delete the folder, take it off the PATH with one line (which is not written for a person to find out).
+    let note = unix(&read("release/windows/Read me first.txt"));
+    let removing = note.split("\nTo remove it, in this order:\n").nth(1).and_then(|rest| rest.trim_start().split("\n\n").next()).expect("the read-me has a paragraph `To remove it, in this order:`");
+    let at = |needle: &str| removing.find(needle).unwrap_or_else(|| panic!("the paragraph on removing it does not say `{needle}`:\n{removing}"));
+    let ends = [at("Quit and end all panes"), at("Alt+Shift+Q"), at(&format!("{LAUNCHER} --kill-server"))];
+    let (deleted, path, line) = (at("Delete this folder"), at("PATH"), at("HKCU:\\Environment"));
+    assert!(ends.iter().all(|&end| end < deleted), "the programs and the server are ended before the folder is deleted: {ends:?} then {deleted}:\n{removing}");
+    assert!(deleted < path && path < line, "then the folder is deleted, then it is taken off the PATH, with the line that does it:\n{removing}");
+    let one_line = removing.lines().filter(|line| line.contains("HKCU:\\Environment")).collect::<Vec<_>>();
+    assert_eq!(one_line.len(), 1, "one line, to be copied whole: {one_line:?}");
+    // What was there is read as it was written and written as that kind of value again (the folders that are named by `%USERPROFILE%` stay named), as the uninstaller does it.
+    for needle in ["Set-ItemProperty", "-Type ExpandString", "DoNotExpandEnvironmentNames"] {
+        assert!(one_line[0].contains(needle), "the line does not have `{needle}`: {}", one_line[0]);
+    }
+    assert!(!one_line[0].contains("SetEnvironmentVariable"), "that call writes every entry as plain text and changes the ones that name another: {}", one_line[0]);
 }
 
 #[test]

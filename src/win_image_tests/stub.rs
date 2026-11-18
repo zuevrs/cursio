@@ -87,8 +87,12 @@ fn the_app_says_in_its_file_that_it_is_of_the_console_subsystem_and_the_double_c
     let exe = std::env::current_exe().expect("this program");
     assert_eq!(Pe::open(&exe).subsystem(), WINDOWS_CUI, "{} is not of the console subsystem: a verb would print nowhere", exe.display());
     // What a double-click and a shortcut run is the stub: the installer's entry and the start after the setup, and the batch file when it is given no words.
+    // MENDED to the new fact (the uninstaller ends the session server first): `[UninstallRun]`, which comes last among the sections that run a program, runs `cursio.cmd --kill-server`, hidden, before any
+    // file is taken away. It is no double-click and no shortcut, so this is held of the entries that come before it, and `installer.rs` holds that the one entry of that section is the only one that runs
+    // the launcher.
     let installer = unix(&read("release/windows/cursio.iss"));
-    let runs: Vec<&str> = installer.lines().filter(|line| line.contains("Filename: \"{app}\\")).collect();
+    let before_the_uninstall = installer.split("\n[UninstallRun]").next().unwrap_or_default();
+    let runs: Vec<&str> = before_the_uninstall.lines().filter(|line| line.contains("Filename: \"{app}\\")).collect();
     assert_eq!(runs.len(), 2, "the Start entry and the start after the setup: {runs:?}");
     assert!(runs.iter().all(|line| line.contains(&format!("Filename: \"{{app}}\\{STUB}\""))), "an entry of the installer runs a file that is not the stub: {runs:?}");
     assert!(unix(&read("release/windows/cursio.cmd")).contains(&format!("start \"\" \"%ROOT%{STUB}\"")), "cursio.cmd does not hand a start with no words to the stub");
