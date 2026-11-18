@@ -1,0 +1,93 @@
+//! The three states of the page of one agent in which it is not simply an agent that is ready (`agent_page`, behind its hidden key): an agent that is not installed has the block
+//! of how to get it where the frames of how it starts and of Cursio in it would be; one that is not signed in says where Sign in goes and keeps the rest of its page; and a
+//! line of what it has with nothing in it says what to do and never `None`. The window has the files of the agents in a home of the test's own: nothing of this computer's
+//! agents is read, written or run, and a button that would run one is not pressed.
+
+use super::agent_list::entries_named;
+use super::agent_page::{pick, the_page};
+use super::*;
+use crate::catalogue::State;
+use crate::welcome::Agent;
+
+fn names(boxes: &Drawn) -> Vec<&String> {
+    boxes.0.keys().collect()
+}
+
+#[gpui_kit::test]
+fn an_agent_that_is_not_installed_has_the_block_of_how_to_get_it_and_neither_how_it_starts_nor_cursio_in_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-missing", &[("gemini", State::NotFound)]);
+    let entry = entries_named(&[Agent::Gemini.title()]).remove(0);
+    let boxes = pick(cx, handle, "gemini");
+    let seen = said(cx, &view);
+    // The head has the one button, the page has the block with a Copy for each line that the card knows and nothing else of an agent that is here.
+    assert!(boxes.has("agent-page-action-install") && boxes.has("agent-page-frame-get"), "{:?}", names(&boxes));
+    assert!(!entry.how_to_install.is_empty(), "the card of Gemini CLI has a line to get it by");
+    for at in 1..=entry.how_to_install.len() {
+        assert!(boxes.has(&format!("agent-page-copy-{at}")), "a Copy for line {at}: {:?}", names(&boxes));
+    }
+    assert!(!boxes.has(&format!("agent-page-copy-{}", entry.how_to_install.len() + 1)), "a Copy for each line and for no more");
+    assert!(boxes.has("agent-page-says-set-up"), "the sentence of what Cursio does once it is here");
+    assert_eq!(boxes.has("agent-page-homepage"), !entry.homepage.is_empty(), "Open homepage where the card has one");
+    for frame in ["starts", "cursio", "has"] {
+        assert!(!boxes.has(&format!("agent-page-frame-{frame}")), "nothing of an agent that is not here is drawn: {frame}");
+    }
+    assert!(!boxes.has("agent-page-action-sign-in") && !boxes.has("agent-page-says-sign-in"), "{:?}", names(&boxes));
+    assert!(
+        seen.contains(&format!("    get: {} | {} | Cursio sets itself up for {} once it is here.\n", Agent::Gemini.title(), entry.how_to_install.len(), Agent::Gemini.title())),
+        "{seen}"
+    );
+    // A Copy puts its line on the clipboard and says so; the block is in the column of the page.
+    click(cx, handle, "agent-page-copy-1");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some(entry.how_to_install[0].command.as_str()));
+    let (get, column) = (drawn(cx, handle).at("agent-page-frame-get"), boxes.at("agent-page-column"));
+    assert!(same(get.w, 360.0) && same(get.x, column.x), "{get:?} {column:?}");
+}
+
+#[gpui_kit::test]
+fn an_agent_that_is_not_signed_in_says_where_sign_in_goes_and_the_rest_of_its_page_stands(cx: &mut TestAppContext) {
+    let (_guard, handle, view, home) = the_page(cx, "agent-page-sign-in", &[("codex", State::NeedsSignIn)]);
+    // Codex has a settings file and one skill in the home of the test, and its values are read whatever the sign-in is.
+    std::fs::create_dir_all(home.join(".codex/skills/one")).unwrap();
+    std::fs::write(home.join(".codex/skills/one/SKILL.md"), "---\nname: one\ndescription: a skill\n---\nbody\n").unwrap();
+    std::fs::write(home.join(".codex/config.toml"), "model = \"a-model\"\n").unwrap();
+    let boxes = pick(cx, handle, "codex");
+    let seen = said(cx, &view);
+    assert!(boxes.has("agent-page-action-sign-in") && boxes.has("agent-page-says-sign-in"), "{:?}", names(&boxes));
+    let command = Agent::Codex.spec().sign_in;
+    let says = if command.is_empty() {
+        "Sign in opens Codex\u{2019}s own screen in a tab, where it signs you in.".to_string()
+    } else {
+        format!("Sign in opens Codex\u{2019}s own screen in a tab, where it signs you in ({command}).")
+    };
+    assert!(seen.contains(&format!("    says: {says}\n")), "{seen}");
+    for frame in ["starts", "cursio", "has"] {
+        assert!(boxes.has(&format!("agent-page-frame-{frame}")), "the rest of the page stands: {frame}: {:?}", names(&boxes));
+    }
+    assert!(!boxes.has("agent-page-frame-get") && !boxes.has("agent-page-action-install"), "{:?}", names(&boxes));
+    // The file is read without a sign-in, and so is what the home has of it.
+    assert!(seen.contains("    file: ") && seen.contains("(found)"), "{seen}");
+    assert!(seen.contains("    has skills: 1 | -\n"), "{seen}");
+    assert!(boxes.has("agent-page-has-skills-value") && boxes.has("agent-page-file"), "{:?}", names(&boxes));
+}
+
+#[gpui_kit::test]
+fn a_line_of_what_it_has_with_nothing_in_it_says_what_to_do_and_never_none(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-nothing", &[]);
+    let boxes = pick(cx, handle, "codex");
+    let seen = said(cx, &view);
+    assert!(boxes.has("agent-page-frame-has"), "{:?}", names(&boxes));
+    // Where the agent has a place for it, the line says where to put one; where it has none, why; nothing is a number that is 0 and nothing is the word None.
+    for (kind, place) in [("skills", "~/.codex/skills"), ("commands", "~/.codex/prompts"), ("servers", "~/.codex/config.toml")] {
+        assert!(seen.contains(&format!("    has {kind}: - | Add one in {place}\n")), "{kind}: {seen}");
+        assert!(boxes.has(&format!("agent-page-has-{kind}-says")) && !boxes.has(&format!("agent-page-has-{kind}-value")), "{kind}: {:?}", names(&boxes));
+    }
+    let has: Vec<&str> = seen.lines().filter(|line| line.starts_with("    has ")).collect();
+    assert_eq!(has.len(), 7, "a line for each of the seven kinds: {seen}");
+    assert!(has.iter().all(|line| !line.contains("None") && !line.contains(": 0 ")), "{has:?}");
+    // Where an agent has no such thing at all, why: the card words that to follow the agent's name, and on the page it stands alone, so it begins with a capital.
+    let boxes = pick(cx, handle, "gemini");
+    let seen = said(cx, &view);
+    assert!(seen.contains("    has skills: - | Its skills are behind an experimental flag"), "{seen}");
+    assert!(boxes.has("agent-page-has-skills-says") && !boxes.has("agent-page-has-skills-value"), "{:?}", names(&boxes));
+}
