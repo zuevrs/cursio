@@ -712,6 +712,12 @@ impl Talk {
         self.commands.iter().any(|command| command.name.eq_ignore_ascii_case(name) && command.hint.is_some())
     }
 
+    /// The card of the agent says that its own screen hides a command of this name, though its adapter advertises it (`VendorAcpQuirks::hidden_commands`, b2387): the menu
+    /// leaves the row out. Only that: the name is still among the agent's (`has`), so the same name typed by hand is answered as any advertised name is.
+    fn hides(&self, name: &str) -> bool {
+        crate::vendors::by_name(&self.who).is_some_and(|vendor| vendor.spec().acp_quirks.hidden_commands().iter().any(|hidden| hidden.eq_ignore_ascii_case(name)))
+    }
+
     /// The agent has a command of this name, or one of the skills is.
     fn has(&self, skills: &[Skill], name: &str) -> bool {
         self.commands.iter().any(|command| command.name.eq_ignore_ascii_case(name)) || skills.iter().any(|skill| skill.name.eq_ignore_ascii_case(name))
@@ -837,7 +843,8 @@ fn card_said(talk: &Talk, skills: &[Skill], name: &str) -> Option<Said> {
 }
 
 /// What the menu offers for what was typed after the `/`, in its three tiers: the window's own, the agent's and the skills' (`slash`, but
-/// without the names that the window's own took), and the commands of the agent's screen, once something is typed that they begin with.
+/// without the names that the window's own took and the ones that the agent's card says its screen hides, `Talk::hides`), and the commands of
+/// the agent's screen, once something is typed that they begin with.
 pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
     let typed = crate::fold::lower(typed);
     let own: Vec<Builtin> = builtins(talk).into_iter().filter(|which| !(which.is_git() && talk.has(skills, which.names()[0]))).collect();
@@ -853,7 +860,8 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
         }
     }
     first.sort_by_key(|(rank, at, _)| (*rank, *at));
-    let theirs: Vec<Command> = talk.commands.iter().filter(|command| !taken(&command.name)).cloned().collect();
+    // The names that the agent's own screen hides are advertised all the same: they are not rows of the menu, and are still the agent's when typed (`said`).
+    let theirs: Vec<Command> = talk.commands.iter().filter(|command| !taken(&command.name) && !talk.hides(&command.name)).cloned().collect();
     let kept: Vec<Skill> = skills.iter().filter(|skill| !taken(&skill.name)).cloned().collect();
     let mut rows: Vec<Offer> = first.into_iter().map(|(_, _, offer)| offer).collect();
     say_once(&mut rows);
@@ -1442,6 +1450,9 @@ mod switch_way_tests;
 // `/btw` and `/side` typed in a Thread of any agent (b2425).
 #[cfg(test)]
 mod side_words_tests;
+// The twelve names that Claude Code's screen hides, which the menu of its Thread leaves out (b2387).
+#[cfg(test)]
+mod hidden_names_tests;
 #[cfg(test)]
 mod screen_lists_tests;
 #[cfg(test)]

@@ -1053,6 +1053,13 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn is_spelling_of_another(&self, _description: &str) -> bool {
         false
     }
+
+    /// The names of commands that this agent's adapter advertises (`available_commands_update`) and that the agent's own screen hides from a person, so that the `/` menu
+    /// of a Thread does not offer them as rows (`chat_offer::offers`, b2387). Only the menu: a name that is typed by hand is answered as any advertised name is
+    /// (`chat_offer::said`), so nothing here forbids a command. Empty for every agent whose screen shows what its adapter lists.
+    fn hidden_commands(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 pub struct NoQuirks;

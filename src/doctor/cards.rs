@@ -29,6 +29,7 @@ pub const SCHEMA: u32 = 1;
 const QUIRKS: [(VendorId, &[&str]); 9] = [
     // Mended to the new fact (build226): `warm_initialize` is how long the adapter takes to answer `initialize`, written only on the two cards whose
     // adapters are slow enough to be held ahead of a switch to a Thread (Claude Code here, OpenCode below).
+    // Mended to the new fact (b2387): `hidden_commands` names the twelve commands that Claude Code's adapter advertises and its own screen hides; the `/` menu leaves them out.
     (
         VendorId::Claude,
         &[
@@ -43,6 +44,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
             "wants_plan_document",
             "idle_compaction_is_work",
             "warm_initialize",
+            "hidden_commands",
         ],
     ),
     (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer"]),
