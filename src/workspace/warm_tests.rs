@@ -90,6 +90,8 @@ impl Scene {
             stamp_now: &stamp_now,
             cool_until: &self.cool,
             last: self.last.as_ref(),
+            // The first Thread of a window is `warm_first_tests`'s: none of these scenes has one.
+            first: None,
         };
         plan(&world)
     }
@@ -145,7 +147,8 @@ fn the_card_must_say_the_wait_is_worth_a_process() {
         let threads = [thread(CLAUDE)];
         let last = opened(CLAUDE, 490);
         for (panes, last) in [(&screens[..], None), (&threads[..], last.as_ref())] {
-            let world = World { now: secs(500), on: true, front: Front::Here, panes, held: &[], card: &card, on_screen: &|_| false, stamp_now: &stamp_now, cool_until: &[], last };
+            let world =
+                World { now: secs(500), on: true, front: Front::Here, panes, held: &[], card: &card, on_screen: &|_| false, stamp_now: &stamp_now, cool_until: &[], last, first: None };
             assert_eq!(plan(&world).is_empty(), !starts, "a card that says {ms} ms, for {panes:?}");
         }
     }

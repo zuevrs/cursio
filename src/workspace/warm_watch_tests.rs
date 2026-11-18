@@ -116,6 +116,9 @@ fn screens(cx: &mut TestAppContext, panes: &[(PaneId, &'static str, &'static str
         ws.focus_current(window, cx);
         ws.in_front = true;
         ws.ask_for_warm_adapters(true);
+        // These tests are about the screens and the Threads of a window: the first Thread of one (b2408, `warm_first_watch_tests`) is left out of them, for the agent that a
+        // press of New Thread would take is whichever agent this computer has.
+        ws.warm.settle_first_thread();
         ws
     });
     for (id, program, folder) in panes {

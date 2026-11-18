@@ -368,9 +368,11 @@ impl Workspace {
         self.open_thread_tab_in(cwd, agentless_ok, window, cx)
     }
 
-    /// The same in the folder that is given (the menu bar's New Tab has the start folder, as its shell has).
-    pub(super) fn open_thread_tab_in(&mut self, cwd: Option<PathBuf>, agentless_ok: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
-        let root = self.memory_key_of(cwd.as_deref());
+    /// The agent that a New Thread started in `cwd` takes (`agent_for_new_thread`): the one used last in its project, else the one used last anywhere, else the one the
+    /// settings name, else the first that is ready. It is the one place for the choice, asked by the press (`open_thread_tab_in`) and by the adapter that is held before the
+    /// press (`warm_watch::first_new_thread`), so that the adapter that waits is the agent that the press starts. None where no agent can be started.
+    pub(super) fn agent_for_a_new_thread_in(&self, cwd: Option<&Path>, cx: &gpui_kit::App) -> Option<catalogue::Entry> {
+        let root = self.memory_key_of(cwd);
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
         // An agent whose Thread here ended at the card that asks to sign in is not the one for the next (`as_asked`).
@@ -378,8 +380,13 @@ impl Workspace {
         let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing(entry, &dirs, &self.found), &signed_out);
         let last = root.as_deref().and_then(|root| self.projects.agents.of(root));
         // The agent that the settings name is the one of the folder the Thread starts in: a project may say its own.
-        let named = self.settings_in(cwd.as_deref()).default_chat_agent;
-        let chosen = agent_for_new_thread(&merged.entries, named.as_deref(), last, self.projects.agents.latest(), &state_of).cloned();
+        let named = self.settings_in(cwd).default_chat_agent;
+        agent_for_new_thread(&merged.entries, named.as_deref(), last, self.projects.agents.latest(), &state_of).cloned()
+    }
+
+    /// The same in the folder that is given (the menu bar's New Tab has the start folder, as its shell has).
+    pub(super) fn open_thread_tab_in(&mut self, cwd: Option<PathBuf>, agentless_ok: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        let chosen = self.agent_for_a_new_thread_in(cwd.as_deref(), cx);
         let Some(entry) = chosen else {
             if !agentless_ok {
                 let on = self.machine.as_deref().map_or(Host::ThisMac, Host::Computer);

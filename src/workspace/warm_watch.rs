@@ -10,7 +10,7 @@
 //! Time is the window's own clock (`widgets::clock_elapsed`), as in `asleep_watch`, and the look is made by the timer that looks for quiet agents
 //! (`look_for_quiet`, at most once a second), so a test that moves the clock never waits for the seconds of the rule.
 
-use super::warm::{self, Action, Front, Held, Last, Pane as Shown, Shows, State, Why, World};
+use super::warm::{self, Action, First, Front, Held, Last, Pane as Shown, Shows, State, Why, World};
 use super::*;
 use crate::acp::warm as hold;
 use crate::sessions::Product;
@@ -35,6 +35,20 @@ pub(super) struct Warm {
     asked: bool,
     /// The Thread that was opened last in this window, while it is known which agent and folder it was (`note_thread_opened`).
     last: Option<Opened>,
+    /// How far this window is on the way to its first Thread: the time from when it is first in front is what an adapter is held for the first press of New Thread in.
+    opening: Opening,
+}
+
+/// Where the window is on the way to its first Thread (`warm::First`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Opening {
+    /// The window has not been in front yet, in a look that a held adapter is wanted in.
+    #[default]
+    NotInFront,
+    /// It has been in front since this moment of the window's clock, and has opened no Thread.
+    Since(Duration),
+    /// A Thread was opened in it: the first press of New Thread is past, and the Thread opened last (`Warm::last`) is what the next is waited for from.
+    Opened,
 }
 
 /// The Thread opened last, as the window remembers it.
@@ -230,7 +244,9 @@ pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str) -> u64 {
 }
 
 /// Starts the program that holds the adapter: the person's login shell runs `cursio` with `args` in `folder`. A test starts nothing (`Ok(None)`): a slot that it
-/// seeds has no process, and no test starts a program of its own making.
+/// seeds has no process, and no test starts a program of its own making. It runs at the priority of the window and not at a lower one (`adapters::lower_priority`, which an
+/// install that nobody waits for is given): a nice value cannot be taken back, and the holder that a Thread takes is that Thread's agent from then on, with every program the
+/// agent starts, so a lower priority given here would stay with the Thread for as long as it lives.
 #[cfg(not(test))]
 fn spawn_holder(args: &[String], folder: &Path) -> Result<Option<Child>, ()> {
     let program = std::env::current_exe().map_err(|_| ())?;
@@ -313,6 +329,10 @@ impl Workspace {
         }
         let here = notify::window_active(window) && self.in_front;
         self.warm.away = if here { None } else { Some(self.warm.away.unwrap_or(now)) };
+        // The first Thread of the window is waited for from the moment the window is first in front: one that was opened behind another program is not about to be asked for one.
+        if on && here && self.warm.opening == Opening::NotInFront {
+            self.warm.opening = Opening::Since(now);
+        }
         self.look_at_lent(now);
         self.warm.cooling.retain(|(_, until)| *until > now);
         let seen = if on { self.warm_panes(cx) } else { Vec::new() };
@@ -357,15 +377,35 @@ impl Workspace {
             None => Front::Here,
         };
         let last = self.warm.last.as_ref().map(|opened| &opened.last);
-        let world = World { now, on, front, panes: &panes, held: &held, card: &card, on_screen: &on_screen, stamp_now: &stamp_now, cool_until: &self.warm.cooling, last };
+        // What a press of New Thread would be now, while the window waits for its first Thread and for as long as an adapter is held for it: looked at only then, for the
+        // choice of the agent is a look at each program of the catalogue.
+        let first = match self.warm.opening {
+            Opening::Since(at) if on && now.saturating_sub(at) <= warm::UNUSED_AFTER => self.first_new_thread(at, cx),
+            _ => None,
+        };
+        let world = World {
+            now,
+            on,
+            front,
+            panes: &panes,
+            held: &held,
+            card: &card,
+            on_screen: &on_screen,
+            stamp_now: &stamp_now,
+            cool_until: &self.warm.cooling,
+            last,
+            first: first.as_ref().map(|(first, _)| first),
+        };
         for action in warm::plan(&world) {
             match action {
                 Action::Drop { product, why } => self.drop_warm(product, why, now),
                 Action::Start { product, folder, for_last } => {
-                    // For the Thread opened last, the line that Thread was started with. For a screen, the screen that the rule chose, which is one of those of this
-                    // agent in this folder: the one with the keyboard, else the first that remembers a line.
+                    // For the Thread opened last, the line that Thread was started with; for the first Thread of the window, the line that a press of New Thread types.
+                    // For a screen, the screen that the rule chose, which is one of those of this agent in this folder: the one with the keyboard, else the first that
+                    // remembers a line.
                     let recorded = if for_last {
-                        self.warm.last.as_ref().map(|opened| opened.line.clone())
+                        let of_last = self.warm.last.as_ref().filter(|opened| opened.last.product == product && opened.last.folder == folder).map(|opened| opened.line.clone());
+                        of_last.or_else(|| first.as_ref().filter(|(first, _)| first.product == product && first.folder == folder).map(|(_, line)| line.clone()))
                     } else {
                         seen.iter()
                             .filter(|(pane, _)| pane.product == product && pane.folder == folder && matches!(pane.shows, Shows::Screen { .. }))
@@ -446,6 +486,19 @@ impl Workspace {
         self.warm.slots.push(Slot { product, folder, for_last, line, began: now, ready: None, stamp, socket, child });
     }
 
+    /// What a press of New Thread would be now, for the adapter that is held before it: the agent that it takes in the folder it starts in (`agent_for_a_new_thread_in`, the very
+    /// choice that the press makes: the one the person used last, as the window remembers it) with the line it types, and `at`, when the window was first in front. None where
+    /// the pane in front has no folder, no agent can be started, or the line is not one that a holder can be started from (the agent's own program is not told, or it is
+    /// no Thread).
+    fn first_new_thread(&self, at: Duration, cx: &gpui_kit::App) -> Option<(First, String)> {
+        let folder = self.current_directory(cx)?;
+        let entry = self.agent_for_a_new_thread_in(Some(&folder), cx)?;
+        let line = entry.start_line();
+        let tools = self.settings_in(Some(&folder)).chat_tools;
+        let product = crate::accounts::product_for_command(&agent_words(&thread_line(&line, tools)?), "")?;
+        Some((First { product, folder, at }, line))
+    }
+
     /// Remembers the Thread that a new pane is made for as the Thread opened last: the agent, the folder it is started in, the line that starts it and the time. A
     /// holder is then kept for the next Thread of that agent in that folder (`warm::Last`), where one would otherwise be wanted only for a screen of the agent. A line
     /// that starts no Thread (the agent's own screen, a shell command) changes nothing. A Thread of no known folder or of an agent that cannot be told is the last one
@@ -455,6 +508,8 @@ impl Workspace {
             return;
         }
         let Some(line) = thread_line(input, tools) else { return };
+        // The first Thread of the window is this one, or an earlier one: what is waited for from here on is the Thread after the Thread opened last.
+        self.warm.opening = Opening::Opened;
         let product = crate::accounts::product_for_command(&agent_words(&line), "");
         self.warm.last = product.zip(cwd).map(|(product, folder)| Opened {
             last: Last { product, folder: folder.to_path_buf(), at: widgets::clock_elapsed() },
@@ -502,6 +557,17 @@ impl Warm {
     /// What is held and what a Thread was told to take, as `(product, ready)` and `product`.
     pub(super) fn held_and_lent(&self) -> (Vec<(Product, bool)>, Vec<Product>) {
         (self.slots.iter().map(|slot| (slot.product, slot.ready.is_some())).collect(), self.lent.iter().map(|lent| lent.product).collect())
+    }
+
+    /// What each holder was started for, as `(product, folder, line, for_last)`.
+    pub(super) fn held_for(&self) -> Vec<(Product, PathBuf, String, bool)> {
+        self.slots.iter().map(|slot| (slot.product, slot.folder.clone(), slot.line.clone(), slot.for_last)).collect()
+    }
+
+    /// No first Thread is waited for in this window, as when one was opened (`Opening::Opened`). A test that is about the screens and the Threads of a window says so, so that
+    /// the agent that a press of New Thread would take, which is whichever agent this computer has, does not make its window hold one adapter more.
+    pub(super) fn settle_first_thread(&mut self) {
+        self.opening = Opening::Opened;
     }
 }
 
