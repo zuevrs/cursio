@@ -284,6 +284,11 @@ impl Workspace {
 
     /// The pages are let go of: the file asks for the pictures again.
     fn native_stop(&mut self, cx: &mut Context<Self>) {
+        // A page that has the keyboard is taken out of the window with the host, and the system then leaves the keyboard with the window itself, where no letter reaches anything: the
+        // keyboard goes back to the window's own view first.
+        if let Some(native) = self.browser.native.as_ref() {
+            native.host.focus(false);
+        }
         self.browser.native = None;
         self.browser.annotate.suspend();
         self.browser.at = At::default();

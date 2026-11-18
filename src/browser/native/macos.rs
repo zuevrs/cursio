@@ -8,13 +8,14 @@
 //! is decided by `model::navigation`, never here.
 
 use super::model::{self, Caps, Change, Navigation, Place, Refusal, TabId};
-use super::{Event, Events, Go, Host};
+use super::{Event, Events, Go, Holder, Host};
 use block2::{DynBlock, RcBlock};
 use gpui_kit::{Bounds, Pixels, Window, px};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_void};
 use std::path::Path;
@@ -105,6 +106,86 @@ fn request_of(address: &str) -> Option<Retained<AnyObject>> {
     let nsrequest = class(c"NSURLRequest").ok()?;
     // SAFETY: `requestWithURL:` is given a URL.
     unsafe { msg_send![nsrequest, requestWithURL: &*url] }
+}
+
+/// The window's own view: the one that GPUI draws in and types through (`GPUIView`), taken from the window's handle. It is where the keyboard is given back to.
+fn view_of(window: &Window) -> Option<Retained<AnyObject>> {
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return None };
+    // SAFETY: GPUI's handle points at the window's live NSView and this runs on the main thread; it is retained so that it outlives any order of drops.
+    unsafe { Retained::retain(handle.ns_view.as_ptr().cast::<AnyObject>()) }
+}
+
+/// The window that a view is in, if it is in one.
+fn window_of(view: &AnyObject) -> Option<Retained<AnyObject>> {
+    // SAFETY: `window` is the view's own.
+    unsafe { msg_send![view, window] }
+}
+
+/// What the first responder of a window is, as far as the pages are concerned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Responder {
+    /// None, or the window itself: a letter reaches nothing.
+    Nobody,
+    /// A view in the pages' container; `hidden` when it, or a view above it, is hidden.
+    InPages { hidden: bool },
+    /// Any other responder: the window's own view, a layer of the window, a view that is not ours.
+    Elsewhere,
+}
+
+impl Responder {
+    fn holder(self) -> Holder {
+        match self {
+            Responder::Nobody | Responder::InPages { hidden: true } => Holder::Nobody,
+            Responder::InPages { hidden: false } => Holder::Page,
+            Responder::Elsewhere => Holder::Window,
+        }
+    }
+}
+
+/// What the first responder of `window` is. `container` is the pages' container, when there is one to tell a page's view by.
+fn responder_in(window: &AnyObject, container: Option<&AnyObject>) -> Responder {
+    // SAFETY: the window's first responder is asked on the main thread; of what it answers, only the messages that every responder understands are sent, and the two that are a
+    // view's own only after it was found to be one.
+    unsafe {
+        let responder: Option<Retained<AnyObject>> = msg_send![window, firstResponder];
+        let Some(responder) = responder else { return Responder::Nobody };
+        if std::ptr::eq(Retained::as_ptr(&responder), window as *const AnyObject) {
+            return Responder::Nobody;
+        }
+        let (Ok(view_class), Some(container)) = (class(c"NSView"), container) else { return Responder::Elsewhere };
+        let is_view: Bool = msg_send![&*responder, isKindOfClass: view_class];
+        if !is_view.as_bool() {
+            return Responder::Elsewhere;
+        }
+        let inside: Bool = msg_send![&*responder, isDescendantOf: container];
+        if !inside.as_bool() {
+            return Responder::Elsewhere;
+        }
+        let hidden: Bool = msg_send![&*responder, isHiddenOrHasHiddenAncestor];
+        Responder::InPages { hidden: hidden.as_bool() }
+    }
+}
+
+/// Whether the first responder of `window` is `view`, or a view inside it.
+fn keyboard_is_in(window: &AnyObject, view: &AnyObject) -> bool {
+    // SAFETY: as `responder_in`: the window's first responder is asked, and `isDescendantOf:` only of a view.
+    unsafe {
+        let responder: Option<Retained<AnyObject>> = msg_send![window, firstResponder];
+        let (Some(responder), Ok(view_class)) = (responder, class(c"NSView")) else { return false };
+        let is_view: Bool = msg_send![&*responder, isKindOfClass: view_class];
+        if !is_view.as_bool() {
+            return false;
+        }
+        let inside: Bool = msg_send![&*responder, isDescendantOf: view];
+        inside.as_bool()
+    }
+}
+
+/// `view` becomes the window's first responder.
+fn make_first(window: &AnyObject, view: &AnyObject) {
+    // SAFETY: `makeFirstResponder:` is the window's own, asked on the main thread; whether the view took it is seen by the next look at the first responder.
+    let _: Bool = unsafe { msg_send![window, makeFirstResponder: view] };
 }
 
 /// A line of text made safe to put in a page of HTML.
@@ -445,6 +526,9 @@ pub fn caps() -> Caps {
 pub struct Page {
     surface: surface::Surface,
     container: Retained<AnyObject>,
+    /// The window's own view, which the keyboard is given back to when a page that has it is hidden or taken out. Nothing when the window's handle did not give it; the container's
+    /// parent is it in a build that has layers in the window, and `give_back` falls back to that.
+    own_view: Option<Retained<AnyObject>>,
     events: Arc<Events>,
     store: Retained<AnyObject>,
     world: Retained<AnyObject>,
@@ -482,6 +566,7 @@ impl Page {
         let page = Page {
             surface,
             container,
+            own_view: view_of(window),
             events,
             store,
             world,
@@ -567,8 +652,38 @@ impl Page {
         Ok(Tab { id, web, wire })
     }
 
+    /// The view that the keyboard is given back to: the window's own, or, where the handle did not give it, the one that the container stands in.
+    fn own_view(&self) -> Option<Retained<AnyObject>> {
+        // SAFETY: `superview` is the view's own.
+        self.own_view.clone().or_else(|| unsafe { msg_send![&*self.container, superview] })
+    }
+
+    /// Who has the keyboard now.
+    fn holder_now(&self) -> Holder {
+        window_of(&self.container).map_or(Holder::Window, |window| responder_in(&window, Some(&*self.container)).holder())
+    }
+
+    /// The keyboard goes to the window's own view, unless that view (or a view that is not a page's) has it already. A system view that has the keyboard and is hidden, or taken out
+    /// of the window, leaves it with the window itself, where a letter reaches nothing; so this is done BEFORE a page is hidden, and again for the keyboard that is found lost.
+    fn give_back(&self) {
+        let (Some(window), Some(own)) = (window_of(&self.container), self.own_view()) else { return };
+        if responder_in(&window, Some(&*self.container)).holder() != Holder::Window {
+            make_first(&window, &own);
+        }
+    }
+
+    /// The same, for the keyboard that is in `view` or under it: it goes to the window's own view before that view is hidden or taken out.
+    fn give_back_from(&self, view: &AnyObject) {
+        let (Some(window), Some(own)) = (window_of(&self.container), self.own_view()) else { return };
+        if keyboard_is_in(&window, view) {
+            make_first(&window, &own);
+        }
+    }
+
     /// Lets go of a tab's web view in the order that the system wants: the watching ends before the object does.
     fn release(&self, tab: &Tab) {
+        // The keyboard may be in the page that is taken out: it is given back first, or the window itself would have it.
+        self.give_back_from(&tab.web);
         // SAFETY: undoing what `make` did, on the same objects.
         unsafe {
             for key in WATCHED {
@@ -619,6 +734,8 @@ impl Drop for Page {
             // SAFETY: the token is what `addLocalMonitorForEventsMatchingMask:handler:` answered.
             let _: () = unsafe { msg_send![nsevent, removeMonitor: &*monitor] };
         }
+        // The pages go out of the window with this: the keyboard must not be left in them, or with the window itself.
+        self.give_back();
         let tabs: Vec<Tab> = self.tabs.borrow_mut().drain(..).collect();
         for tab in &tabs {
             self.release(tab);
@@ -635,7 +752,11 @@ impl Host for Page {
                     self.fit();
                 }
             }
-            None => self.surface.hide(),
+            None => {
+                // The container is about to be hidden. A view that has the keyboard and is hidden leaves it with the window itself: it goes back to the window's own view first.
+                self.give_back();
+                self.surface.hide();
+            }
         }
     }
 
@@ -652,9 +773,14 @@ impl Host for Page {
     }
 
     fn select(&self, tab: TabId) {
-        // SAFETY: `setHidden:` is the view's own.
         for held in self.tabs.borrow().iter() {
-            let _: () = unsafe { msg_send![&*held.web, setHidden: Bool::new(held.id != tab)] };
+            let hide = held.id != tab;
+            if hide {
+                // The page put away may have the keyboard: it goes back to the window's own view before that page is hidden (the window then gives it to the page in front).
+                self.give_back_from(&held.web);
+            }
+            // SAFETY: `setHidden:` is the view's own.
+            let _: () = unsafe { msg_send![&*held.web, setHidden: Bool::new(hide)] };
         }
         self.shown.set(Some(tab));
         self.fit();
@@ -755,21 +881,20 @@ impl Host for Page {
     }
 
     fn focus(&self, on: bool) {
-        // SAFETY: the window's responder messages, on the main thread.
-        unsafe {
-            let window: Option<Retained<AnyObject>> = msg_send![&*self.container, window];
-            let Some(window) = window else { return };
-            if on {
-                if let Some(web) = self.shown.get().and_then(|tab| self.web_of(tab)) {
-                    let _: Bool = msg_send![&*window, makeFirstResponder: &*web];
-                }
-            } else if self.has_focus() {
-                let content: Option<Retained<AnyObject>> = msg_send![&*self.container, superview];
-                if let Some(content) = content {
-                    let _: Bool = msg_send![&*window, makeFirstResponder: &*content];
-                }
-            }
+        if !on {
+            self.give_back();
+            return;
         }
+        let Some(window) = window_of(&self.container) else { return };
+        match self.shown.get().and_then(|tab| self.web_of(tab)) {
+            Some(web) => make_first(&window, &web),
+            // No page is shown, so there is nothing to give the keyboard to; the window's own view is better off than nobody.
+            None => self.give_back(),
+        }
+    }
+
+    fn holder(&self) -> Holder {
+        self.holder_now()
     }
 
     fn has_focus(&self) -> bool {
@@ -799,5 +924,18 @@ impl Host for Page {
             let since: Retained<AnyObject> = msg_send![date_class, distantPast];
             let _: () = msg_send![&*self.store, removeDataOfTypes: &*types, modifiedSince: &*since, completionHandler: &*done];
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_has_the_keyboard_when_the_window_itself_has_it_or_the_page_that_has_it_is_hidden() {
+        assert_eq!(Responder::Nobody.holder(), Holder::Nobody);
+        assert_eq!(Responder::InPages { hidden: true }.holder(), Holder::Nobody);
+        assert_eq!(Responder::InPages { hidden: false }.holder(), Holder::Page);
+        assert_eq!(Responder::Elsewhere.holder(), Holder::Window);
     }
 }
