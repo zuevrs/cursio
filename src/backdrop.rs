@@ -285,6 +285,7 @@ mod tests {
         for build in BUILDS {
             for style in InterfaceStyle::ALL {
                 let asked = Asked::of(windows_backdrop(build, true, style));
+                // Mended to the new fact: Mica was allowed here for the Classic look, and the plan asks it of nobody now.
                 assert!(matches!(asked, Asked::Solid | Asked::Acrylic), "{asked:?}");
                 assert_eq!(asked.backdrop(), windows_backdrop(build, true, style));
             }
@@ -326,6 +327,7 @@ mod tests {
         ] {
             let style = Config::parse(text).unwrap().interface_style;
             assert_eq!(style.is_glass(), glass, "{text:?}");
+            // Mended to the new fact: Classic was Mica on Windows 11, and is Solid now.
             assert_eq!(windows_backdrop(windows_11, true, style), if glass { Backdrop::Acrylic } else { Backdrop::Solid }, "{text:?} on Windows 11");
             assert_eq!(windows_backdrop(windows_10, true, style), if glass { Backdrop::Acrylic } else { Backdrop::Solid }, "{text:?} on Windows 10");
             assert_eq!(windows_backdrop(windows_11, false, style), Backdrop::Solid, "{text:?} with the system's see-through off");
