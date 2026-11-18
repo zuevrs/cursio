@@ -594,3 +594,5 @@ mod slash_help;
 mod typing_after_each_state;
 // The door of /settings in a Thread with no sheet of its agent names the way to the agent's screen as the window names it now, as the typed word does.
 mod settings_way_held;
+// The pictures of the line under the field are one size: the lock, the folder and a laptop as high as one another, the carets one size turned, the words one distance from each (his A997b, fix473).
+mod foot_pictures_one_size;

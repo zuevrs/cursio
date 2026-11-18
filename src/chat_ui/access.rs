@@ -403,11 +403,13 @@ impl ChatView {
         // does what it likes has the colour of a warning of its own on a fill of it.
         let own_ink = fill.a > 0.0;
         // The picture of the chip: the level's own, or for a value the table has no level for what the agent's own card says it is (a shield, the agent's mark, or nothing).
-        let mark = || -> Vec<AnyElement> {
+        let mark = |before_words: bool| -> Vec<AnyElement> {
             match plan.level {
                 Some(level) => {
                     let picture = if own_ink { glyph(level.picture(), crate::controls::ICON_SMALL, ink) } else { field::foot_picture(level.picture(), crate::controls::ICON_SMALL, theme) };
-                    vec![named(div().flex_none().child(picture), || "chat-opt-mode-mark".to_string()).into_any_element()]
+                    // Before the words its box has the margin that keeps them one distance from its ink, as every picture of the line has (`field::ink_margin`); alone it has none and stays in the middle of its chip.
+                    let margin = if before_words { field::ink_margin(level.picture()) } else { 0.0 };
+                    vec![named(div().flex_none().mr(px(margin)).child(picture), || "chat-opt-mode-mark".to_string()).into_any_element()]
                 }
                 None => setup
                     .settings
@@ -418,7 +420,7 @@ impl ChatView {
                     .collect(),
             }
         };
-        let mut parts = mark();
+        let mut parts = mark(true);
         let words = chip_words(plan.words.clone());
         parts.push(named(if own_ink { words.text_color(ink) } else { words }, || "chat-access-words".to_string()).into_any_element());
         let tall = tall(&plan, room);
@@ -426,7 +428,7 @@ impl ChatView {
         let chip = named(named(chip, || "chat-access".to_string()), || "chat-opt-mode".to_string());
         // Where the bar has no room for the words of the level and has for its picture, the chip is the picture alone (`slots::compact_helps`): the same chip, the same names and the same
         // menu, and the tip says the level and what it allows, as the words did.
-        let marks = mark();
+        let marks = mark(false);
         let compact = (!marks.is_empty()).then(|| {
             let small = self.setting_chip(cx, at, &plan.option, marks, fill, hover, tall, menu(&plan, live.clone(), view));
             let tip = widgets::tip_of(plan.words.clone(), plan.level.map(Level::allows), theme);

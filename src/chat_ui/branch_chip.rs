@@ -258,9 +258,9 @@ impl ChatView {
             part.style().flex_shrink = Some(shrink);
             part
         };
-        // look-allow: the mark between the parts of the chain is a quiet separator, smaller than the pictures that stand beside words, as the caret of a chip; it is drawn here and nowhere else
-        let sign = || div().flex_none().child(glyph(assets::CHEVRON_RIGHT, 10.0, faint));
-        let mut parts: Vec<AnyElement> = vec![div().flex_none().child(field::foot_picture(assets::FOLDER, crate::controls::ICON_SMALL, theme)).into_any_element()];
+        // The sign between the parts is the caret of the place chip turned (`ICON_SMALL`, the one size of the carets of the line), in the fainter ink.
+        let sign = || named(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, faint)), || "chat-where-sign".to_string());
+        let mut parts: Vec<AnyElement> = vec![field::foot_mark(assets::FOLDER, "chat-where-mark", theme).into_any_element()];
         if let Some(computer) = &chain.computer {
             parts.push(part(computer.clone(), "chat-where-computer", 3.0).into_any_element());
             parts.push(sign().into_any_element());
@@ -362,9 +362,9 @@ impl ChatView {
                 view.update(cx, |_, cx| cx.emit(ChatEvent::PlaceMenu(at))).ok();
             })
             .child(gpui_kit::canvas(move |bounds, _, _| said.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-            .child(div().flex_none().child(field::foot_picture(picture, crate::controls::ICON_SMALL, theme)))
+            .child(field::foot_mark(picture, "chat-place-mark", theme))
             .child(name)
-            .child(div().flex_none().child(field::foot_picture(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme)));
+            .child(named(div().flex_none().child(field::foot_picture(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme)), || "chat-place-caret".to_string()));
         let chip = named(crate::controls::key_stop(chip, &handle, "chat-place", &theme), || "chat-place".to_string());
         Some(slots::Entry::new(slots::Slot::Place, chip.into_any_element()))
     }

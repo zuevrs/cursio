@@ -88,6 +88,34 @@ pub(super) fn foot_picture(path: &'static str, size: f32, theme: Theme) -> gpui_
     let ink = foot_ink(theme);
     svg().path(path).size(px(size)).flex_none().text_color(ink.rest).group_hover(FOOT_GROUP, move |style| style.text_color(ink.pointed))
 }
+
+/// How far the ink of a picture that stands before words on a chip of the foot line stops short of the right edge of its box, in points at `ICON_SMALL`: the empty edge of the art itself
+/// (a lock is a portrait and narrower than its square, a laptop fills it). The box is the same square for every picture, so the words stood further from a narrow picture than from a wide
+/// one (his A997b: 5.5 points from the lock's ink and 4.5 from the folder's and a laptop's); `window_tests::foot_pictures_one_size` reads each number from the file again.
+pub(super) const INK_INSET: &[(&str, f32)] = &[
+    (assets::LOCK, 2.2),
+    (assets::LOCK_OPEN, 2.2),
+    (assets::PENCIL, 1.3),
+    (assets::FOLDER, 0.55),
+    (assets::LAPTOP, 0.3),
+    (assets::SERVER, 0.6),
+];
+
+/// The empty edge that the words are kept from: the folder's, which is what the chain has always had.
+const INK_GAP: f32 = 0.55;
+
+/// The margin at the right of a picture on a chip of the foot line that puts the words after it the same distance from its INK as from every other picture's (`INK_INSET`: a picture with more
+/// empty edge than the folder has is drawn that much nearer to its words, one with less that much farther); none for a picture the table does not name.
+pub(super) fn ink_margin(path: &str) -> f32 {
+    INK_INSET.iter().find(|(name, _)| *name == path).map_or(0.0, |(_, inset)| INK_GAP - inset)
+}
+
+/// A picture that stands before the words of a chip of the foot line, as the chain and the place have it: `foot_picture` at the size of a picture beside words, in a box whose margin keeps the
+/// words one distance from its ink (`ink_margin`), and known as `name`.
+pub(super) fn foot_mark(path: &'static str, name: &'static str, theme: Theme) -> Div {
+    named(div().flex_none().mr(px(ink_margin(path))).child(foot_picture(path, crate::controls::ICON_SMALL, theme)), || name.to_string())
+}
+
 /// A row of the text: the line of the prose as GPUI draws it. GPUI draws a line at a whole number of points, so the field says the whole
 /// number itself (24 for the prose's 15 at 1.6; it was 22 for 14 at 1.6, whose 22.4 is drawn as 22) so that the card is as tall as its rows
 /// are (the field's text is the Thread's size, `PROSE`, and its line the prose's: what is written is set as it will be read). It was 19
