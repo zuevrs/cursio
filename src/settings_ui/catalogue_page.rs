@@ -16,6 +16,9 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 pub(super) mod account_row;
+// The page of one agent (hidden behind the key `agent_page`): it reads this module's private parts, so it is one of its modules, and its file stands with the other pages.
+#[path = "agent_page.rs"]
+pub(super) mod agent_page;
 pub(super) mod card;
 pub(super) mod find;
 pub(super) mod health;
@@ -82,6 +85,8 @@ pub(super) struct CataloguePage {
     /// again when a step ends, and empty until the first look is back. The line under a row is judged from it (`health`).
     health: HashMap<crate::vendors::VendorId, crate::agents_health::Found>,
     _health: Option<Task<()>>,
+    /// The page of one agent behind the key `agent_page`: which agent is picked and what was read for it.
+    pub(in crate::settings_ui) agent_page: agent_page::AgentPage,
     /// The row whose six facts are shown: `Details` of its health line.
     health_open: Option<String>,
     /// A test's own place to look at (a home that it made): the look is then made at once, on the window's thread, at that place, so that what a step does to the files
@@ -144,6 +149,7 @@ impl CataloguePage {
             profiles: profiles_card::Profiles::new(theme, window, cx),
             health: HashMap::new(),
             _health: None,
+            agent_page: agent_page::AgentPage::default(),
             health_open: None,
             #[cfg(all(test, feature = "offscreen"))]
             health_place: None,
@@ -665,6 +671,7 @@ impl SettingsView {
             if let Some(place) = self.catalogue.health_place.clone() {
                 self.catalogue.health = crate::agents_health::read_all(&place).into_iter().collect();
                 self.setup_facts_read();
+                self.agent_page_ask(cx);
                 cx.notify();
                 return;
             }
@@ -678,6 +685,7 @@ impl SettingsView {
                 this.catalogue.health = found.into_iter().collect();
                 // What the press that ended said gives way to what the files say now (`setup_facts_read`).
                 this.setup_facts_read();
+                this.agent_page_ask(cx);
                 cx.notify();
             });
         }));
@@ -736,6 +744,7 @@ impl SettingsView {
         }
         out.push_str(&self.agents_stands());
         out.push_str(&self.health_describe());
+        out.push_str(&self.agent_page_describe());
         out.push_str(&self.accounts_describe(cx));
         if page.sure.is_some() {
             out.push_str("  catalogue remove: waiting for the second press\n");
@@ -782,6 +791,10 @@ impl SettingsView {
 
     /// What is on the page above the fold: what went wrong in reading the catalogue, the one sentence, and the list in a card.
     pub(super) fn catalogue_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        // Behind the key `agent_page` the page of one agent is what the body has (`agent_page`).
+        if self.agent_page_on() {
+            return self.agent_page_items(window, cx);
+        }
         let mut items: Vec<Item> = Vec::new();
         for problem in &self.catalogue.merged.problems {
             items.push(Item::Trouble(SharedString::from(problem.clone())));

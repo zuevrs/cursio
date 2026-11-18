@@ -4242,6 +4242,10 @@ pub struct Config {
     /// person's logins kept between runs; `mirror` is the pictures of the agent's browser. Not written, the window's own default (`browser::native::model::DEFAULT_VIEW`), and
     /// `mirror` wherever the system cannot show the native page. Read it through `browser::native::model::resolve`.
     pub browser_view: Option<BrowserView>,
+    /// Hidden: whether Settings, Agents draws the page of one agent (a list of the nine at the left and the head and the frames of the one that is picked) in place of the
+    /// one list. Off unless the file says `agent_page = true`; no row of the window sets it and the template does not show it, so that a page that is not whole is never
+    /// what a person meets (`settings_ui/agent_page.rs`).
+    pub agent_page: bool,
 }
 
 impl Config {
@@ -4460,6 +4464,7 @@ impl Default for Config {
             pane_buttons_hidden: None,
             chrome_when_list_away: None,
             browser_view: None,
+            agent_page: false,
         }
     }
 }
