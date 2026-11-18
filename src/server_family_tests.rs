@@ -1,5 +1,5 @@
 //! The verbs of the control family against a server that Windows runs, one family to a test (`ps`, `spawn`, `send` and `keys`, `answer`, `wait`, `name`, `close`,
-//! `restart`, `notify`, `tab`, and `run`, `read` and `whoami`): the server is the child of the test, in a home of its own, whose panes start `cmd`, and the program in a pane is a command
+//! `restart`, `notify`, `tab`, and `run`, `read`, `whoami` and `schedule`): the server is the child of the test, in a home of its own, whose panes start `cmd`, and the program in a pane is a command
 //! file of the test's own that says `READY`, and `GOT [LINE]` for every line it is given, and ends at `quit`. The verbs are run by the command line of
 //! `verbs_tests` (the function `main` calls for each, in a program of its own, with its words, output and exit read back).
 //!
@@ -26,6 +26,16 @@ impl Fixture {
     pub(super) fn new(label: &str) -> Fixture {
         let scratch = Scratch::new(label);
         let home = scratch.create().to_path_buf();
+        let (server, key_file, client) = server_of(&home);
+        Fixture { _client: client, _server: server, key_file, scratch }
+    }
+
+    /// The same over a config file that the test writes before the server starts, from the folder of the home (the schedules in it are the server's to keep).
+    /// The file that the server and the verbs read is the one that every test here has, `no-config.toml` of the home.
+    pub(super) fn with_config(label: &str, config: impl FnOnce(&Path) -> String) -> Fixture {
+        let scratch = Scratch::new(label);
+        let home = scratch.create().to_path_buf();
+        std::fs::write(home.join("no-config.toml"), config(&home)).unwrap();
         let (server, key_file, client) = server_of(&home);
         Fixture { _client: client, _server: server, key_file, scratch }
     }
@@ -492,4 +502,87 @@ fn read_gives_what_a_pane_shows_also_after_the_program_ended_whoami_says_who_it_
     let said = fixture.cursio(&["kill", &number]);
     assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
     assert_eq!(fixture.cursio(&["ps"]).out, "no panes\n");
+}
+
+#[test]
+fn schedule_lists_runs_one_now_keeps_the_history_and_switches_one_off_in_a_file_with_the_line_ends_of_windows() {
+    let config = |home: &Path| {
+        format!(
+            "# Settings of the test.\r\ntheme = \"dark\"\r\n\r\n# The tick.\r\n[[schedule]]\r\nname = \"tick\"\r\nwhen = \"every 30m\"\r\ncommand = \"echo ran> marker.txt\"\r\nproject = '{home}'\r\n\r\n[[schedule]]\r\nname = \"later\"\r\nwhen = \"daily 09:00\"\r\ncommand = \"echo later\"\r\nproject = '{home}'\r\n",
+            home = home.display()
+        )
+    };
+    let fixture = Fixture::with_config("family-schedule", config);
+    let file = fixture.home().join("no-config.toml");
+    let before = std::fs::read(&file).unwrap();
+
+    // The list: a row for each, with when it runs next and how it last went (not yet).
+    let said = fixture.cursio(&["schedule", "list"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let rows: Vec<&str> = said.out.lines().collect();
+    assert_eq!(rows.len(), 3, "{said:?}");
+    assert!(rows[0].starts_with("NAME") && rows[0].contains("WHEN") && rows[0].contains("NEXT") && rows[0].contains("LAST"), "{said:?}");
+    assert!(rows[1].starts_with("tick") && rows[1].contains("every 30m") && rows[1].contains("(in ") && rows[1].ends_with('-'), "{said:?}");
+    assert!(rows[2].starts_with("later") && rows[2].contains("daily 09:00") && rows[2].ends_with('-'), "{said:?}");
+    let said = fixture.cursio(&["schedule", "list", "--json"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let listed: serde_json::Value = serde_json::from_str(&said.out).expect("JSON");
+    assert_eq!(listed.as_array().map(Vec::len), Some(2), "{said:?}");
+    assert_eq!((listed[0]["name"].as_str(), listed[0]["enabled"].as_bool(), listed[1]["name"].as_str()), (Some("tick"), Some(true), Some("later")), "{said:?}");
+    assert!(listed[0]["next"].as_i64().is_some(), "{said:?}");
+
+    // What a `when` says it is, five times, and one that is no schedule.
+    let said = fixture.cursio(&["schedule", "check", "every 30m"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    assert!(said.out.starts_with("every 30m, in "), "{said:?}");
+    assert_eq!(said.out.lines().count(), 6, "the heading and the next five times: {said:?}");
+    let said = fixture.cursio(&["schedule", "check", "whenever it suits"]);
+    assert_eq!((said.code, said.out.as_str()), (1, ""), "{said:?}");
+    assert!(said.err.starts_with("cursio: that is not a schedule:\n"), "{said:?}");
+
+    // A run now: the command is typed into a pane of its own, in the folder of the schedule, and the pane ends with it.
+    let said = fixture.cursio(&["schedule", "run", "tick"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "run 1 of tick started\n", ""), "{said:?}");
+    let marker = fixture.home().join("marker.txt");
+    within(Duration::from_secs(60), "the command of the schedule to have written its file", || std::fs::read_to_string(&marker).ok().filter(|text| text.contains("ran")));
+    // The history says that it is over, and how it went.
+    let said = within(Duration::from_secs(60), "the run to be over", || {
+        let said = fixture.cursio(&["schedule", "history", "tick"]);
+        let over = said.out.lines().next().is_some_and(|line| line.contains("tick") && !line.contains("so far"));
+        over.then_some(said)
+    });
+    assert_eq!((said.code, said.err.as_str(), said.out.lines().count()), (0, "", 1), "{said:?}");
+    let words: Vec<&str> = said.out.split_whitespace().collect();
+    assert_eq!((words[0], words[1], words[2], words.last().copied()), ("1", "tick", "done", Some("manual")), "{said:?}");
+    let said = fixture.cursio(&["schedule", "history", "--json", "tick"]);
+    let runs: serde_json::Value = serde_json::from_str(&said.out).expect("JSON");
+    assert_eq!(runs.as_array().map(Vec::len), Some(1), "{said:?}");
+    assert_eq!((runs[0]["id"].as_u64(), runs[0]["status"].as_str(), runs[0]["why"].as_str()), (Some(1), Some("done"), Some("manual")), "{said:?}");
+    assert_eq!(runs[0]["seats"][0]["name"].as_str(), Some("tick-1/run"), "{said:?}");
+    // The list tells how it last went; the schedule that has not run has no history.
+    let said = fixture.cursio(&["schedule", "list"]);
+    assert!(said.out.lines().nth(1).is_some_and(|row| row.starts_with("tick") && row.contains("done, ") && row.ends_with(" long)")), "{said:?}");
+    assert_eq!(fixture.cursio(&["schedule", "history", "later"]).out, "no runs yet\n");
+
+    // Off, in the file, and the rest of the file as it was: its comments, its other words, and the line ends of Windows.
+    let said = fixture.cursio(&["schedule", "disable", "later"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    assert!(said.out.starts_with("later: off"), "{said:?}");
+    let off = std::fs::read(&file).unwrap();
+    assert_eq!(String::from_utf8_lossy(&off), format!("{}enabled = false\r\n", String::from_utf8_lossy(&before)), "the file as it was and the one new line, with a CR LF");
+    let said = fixture.cursio(&["schedule", "list"]);
+    assert!(said.out.lines().find(|row| row.starts_with("later")).is_some_and(|row| row.contains("off")), "{said:?}");
+
+    // On again.
+    let said = fixture.cursio(&["schedule", "enable", "later"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    assert!(said.out.starts_with("later: on"), "{said:?}");
+    let on = std::fs::read(&file).unwrap();
+    assert_eq!(String::from_utf8_lossy(&on), format!("{}enabled = true\r\n", String::from_utf8_lossy(&before)), "{:?}", String::from_utf8_lossy(&on));
+
+    // A name that no schedule has is said, and the file is not touched.
+    let said = fixture.cursio(&["schedule", "disable", "nobody"]);
+    assert_eq!((said.code, said.out.as_str()), (1, ""), "{said:?}");
+    assert!(said.err.contains("no [[schedule]] in the config is called nobody"), "{said:?}");
+    assert_eq!(std::fs::read(&file).unwrap(), on);
 }
