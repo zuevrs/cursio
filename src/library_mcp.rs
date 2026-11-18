@@ -307,9 +307,10 @@ fn replace_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(io)?;
     }
-    let mut name = target.file_name().unwrap_or_default().to_os_string();
-    name.push(".cursio-new");
-    let staging = target.with_file_name(name);
+    // A name of its own for each write (`atomic_file::staging_beside`), as `install::rewrite_with` has: one name for every writer of a file lets
+    // a writer that goes on with no turn take another's new file away or put it in place.
+    crate::atomic_file::clean_after_crashes(target);
+    let staging = crate::atomic_file::staging_beside(target);
     let _ = std::fs::remove_file(&staging);
     let written = std::fs::OpenOptions::new()
         .write(true)
@@ -1017,6 +1018,24 @@ mod tests {
         assert_eq!(after["numStartups"], 4);
         assert_eq!(after["mcpServers"], json!({ "theirs": { "command": "theirs" } }), "theirs stays, ours goes");
         assert!(!library.ledger_file().exists() || !read(&library.ledger_file()).contains("docs"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_new_file_that_another_writer_is_making_beside_the_agents_file_is_not_taken_away_or_written_into() {
+        let (home, folders, library) = fixture("other-writer");
+        let file = folders.cursor.join("mcp.json");
+        std::fs::write(&file, "{\n  \"theme\": \"dark\"\n}\n").unwrap();
+        // The hooks install (and a Cursio of an earlier build) makes its new file of this file at `mcp.json.cursio-new`. One that is there is
+        // half written by a writer that is at work now: a writer that goes on with no turn must neither take it away nor put it in place.
+        let theirs = folders.cursor.join("mcp.json.cursio-new");
+        std::fs::write(&theirs, "{\"half\": ").unwrap();
+        let done = change(&library, &folders, Agent::Cursor, &names(&["docs"]), false, false);
+        assert!(done.iter().all(|line| !line.bad), "{done:?}");
+        let now: Value = serde_json::from_str(&read(&file)).unwrap();
+        assert_eq!(now["theme"], "dark");
+        assert!(now["mcpServers"]["docs"].is_object(), "the server is in the file: {now}");
+        assert_eq!(read(&theirs), "{\"half\": ", "the other writer's new file is as it left it");
         let _ = std::fs::remove_dir_all(&home);
     }
 
