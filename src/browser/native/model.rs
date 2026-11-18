@@ -51,6 +51,7 @@ impl Default for PageState {
 }
 
 /// One thing a page said about itself.
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     Url(String),
@@ -61,6 +62,7 @@ pub enum Change {
     Failed(String),
 }
 
+#[cfg(any(target_os = "macos", test))]
 impl PageState {
     /// Takes a change in. A page that starts loading has not failed (yet), and one that is told to a new address forgets the failure of the old.
     pub fn apply(&mut self, change: Change) {
@@ -149,7 +151,8 @@ pub fn navigation(address: &str, place: Place) -> Navigation {
     }
 }
 
-/// Why a thing was not done for a page, which the window says in a line.
+/// Why a thing was not done for a page, which the window says in a line. Only the Mac's web view makes one (`Event::Refused`).
+#[cfg(target_os = "macos")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// A download, of the file with this name (empty when the page did not say).

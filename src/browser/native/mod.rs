@@ -17,12 +17,17 @@ mod model_tests;
 
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::{Bounds, Pixels, Window};
-use model::{Caps, Change, Refusal, TabId};
+use model::{Caps, TabId};
+#[cfg(target_os = "macos")]
+use model::{Change, Refusal};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-/// What a web view tells the window.
+/// What a web view tells the window. Only the Mac's web view makes one (`create`), and no test does: it, `Refusal` and the window's way of hearing it are there and nowhere else,
+/// so that the GUI check of a system with no web view yet, its tests included, finds no `dead_code` in them (b2374). What the tests do read (`Change`, the pick's messages) is behind
+/// `any(target_os = "macos", test)`.
+#[cfg(target_os = "macos")]
 #[derive(Debug, PartialEq)]
 pub enum Event {
     /// A tab's page changed in the way `Change` says.
@@ -42,6 +47,12 @@ pub enum Event {
     /// What the browser had kept (cookies, logins, caches) is gone.
     Cleared,
 }
+
+/// The same on a system that has no web view (`create`): no event is made there, and an enum with no variant has no value, so `Events::take` is always empty and what the window does
+/// with an event is not written (`native_hear` matches nothing).
+#[cfg(not(target_os = "macos"))]
+#[derive(Debug, PartialEq)]
+pub enum Event {}
 
 /// The queue of events, and the wake that tells the window to read it.
 pub struct Events {

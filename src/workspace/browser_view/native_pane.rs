@@ -16,9 +16,11 @@ use super::*;
 use crate::browser::native::{
     self as web,
     history::History as Visited,
-    model::{self, Act, Chord, PageState, Refusal, Route, TabId},
+    model::{self, Act, Chord, PageState, Route, TabId},
     pick as picker, Events, Go, Host,
 };
+#[cfg(target_os = "macos")]
+use crate::browser::native::model::Refusal;
 use crate::browser::profile;
 use crate::config::BrowserView;
 use log::warn;
@@ -126,6 +128,7 @@ fn css(colour: Hsla) -> String {
 }
 
 /// Seconds since the epoch, as the history writes a visit.
+#[cfg(target_os = "macos")]
 fn now_seconds() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0)
 }
@@ -550,6 +553,8 @@ impl Workspace {
         cx.notify();
     }
 
+    // What the web view tells is heard where a web view is made (the Mac's); where none is (`web::create`) there is no event to hear, and no test makes one (b2374).
+    #[cfg(target_os = "macos")]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             web::Event::Page { tab, change } => self.native_page_said(tab, change, cx),
@@ -580,7 +585,13 @@ impl Workspace {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
+    fn native_hear(&mut self, event: web::Event, _window: &mut Window, _cx: &mut Context<Self>) {
+        match event {}
+    }
+
     /// A tab's page said something of itself.
+    #[cfg(target_os = "macos")]
     fn native_page_said(&mut self, tab: TabId, change: model::Change, cx: &mut Context<Self>) {
         let Some(native) = self.browser.native.as_mut() else { return };
         let Some(entry) = native.tabs.iter_mut().find(|entry| entry.id == tab) else { return };
@@ -605,6 +616,7 @@ impl Workspace {
     }
 
     /// The script of the pick spoke: an element was pointed at, or Escape ended the pick.
+    #[cfg(target_os = "macos")]
     fn native_script_said(&mut self, tab: TabId, json: &str, cx: &mut Context<Self>) {
         let Some(native) = self.browser.native.as_ref().filter(|native| native.current == tab && native.source == Source::Person) else { return };
         match picker::decode(json, &native.nonce) {
@@ -615,6 +627,7 @@ impl Workspace {
     }
 
     /// An element was pointed at: it is read as the agent's browser reads one, goes to the prompt as a chip, and keeps its outline on the page under the chip's number.
+    #[cfg(target_os = "macos")]
     fn native_picked(&mut self, picked: picker::Picked, cx: &mut Context<Self>) {
         let (url, title) = self.native_tab().map(|tab| (tab.page.url.clone(), tab.page.title.clone())).unwrap_or_default();
         match picker::read(&picked, &url, &title) {

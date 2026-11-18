@@ -4,10 +4,16 @@
 //! limits is written twice: a field's value, an address with a token in it, a word that is a key, the size of what goes to the prompt are all `annotate.rs`'s, applied to what a page
 //! said, which is never trusted.
 
-use crate::browser::annotate::{self, Annotation, Miss, Outline, Page, Standing};
-use serde_json::{Value, json};
+use crate::browser::annotate;
+// What is made of a message of the script is there where a web view makes one (the Mac's) and in the tests, which read the messages that they are given (b2374).
+#[cfg(any(target_os = "macos", test))]
+use crate::browser::annotate::{Annotation, Miss, Outline, Page, Standing};
+use serde_json::json;
+#[cfg(any(target_os = "macos", test))]
+use serde_json::Value;
 
 /// The most that one message of the script may weigh. A page cannot send one (the script's world is its own), and what is bigger than any element is not an element.
+#[cfg(any(target_os = "macos", test))]
 const MOST_BYTES: usize = 192 * 1024;
 
 /// The name of the handler that the script talks to the window through.
@@ -223,6 +229,7 @@ pub fn start_script(nonce: &str, edge: &str, fill: &str, ink: &str) -> String {
 pub const STOP: &str = "(function(){var s=window.__cursioPickState;if(s&&s.alive){s.stop();}})();";
 
 /// The script that numbers the element picked last (the chip it went to the prompt as).
+#[cfg(any(target_os = "macos", test))]
 pub fn mark_script(n: u32) -> String {
     format!("(function(){{var s=window.__cursioPickState;if(s&&s.alive){{s.mark({n});}}}})();")
 }
@@ -235,6 +242,7 @@ pub fn keep_script(numbers: &[u32]) -> String {
 
 /// What the page that was pointed at said: the answers of the protocol's calls that `annotate::pick` makes, kept from one message, so that it reads this page exactly as it reads the
 /// agent's browser.
+#[cfg(any(target_os = "macos", test))]
 pub struct Prefetched {
     node: Value,
     quad: Value,
@@ -243,6 +251,7 @@ pub struct Prefetched {
     reading: Value,
 }
 
+#[cfg(any(target_os = "macos", test))]
 impl Page for Prefetched {
     fn call(&self, method: &str, _params: Value) -> Result<Value, String> {
         match method {
@@ -259,6 +268,7 @@ impl Page for Prefetched {
 }
 
 /// An element that was pointed at, as the script said it.
+#[cfg(any(target_os = "macos", test))]
 pub struct Picked {
     pub x: f64,
     pub y: f64,
@@ -268,6 +278,7 @@ pub struct Picked {
 }
 
 /// What the script said.
+#[cfg(any(target_os = "macos", test))]
 pub enum Said {
     Picked(Box<Picked>),
     /// Escape was pressed in the page: the pick is over.
@@ -275,6 +286,7 @@ pub enum Said {
 }
 
 /// What a message of the script is, or nothing when it is not one of this session (`nonce`), is too big, is not what the script says, or is not an element with a box.
+#[cfg(any(target_os = "macos", test))]
 pub fn decode(json: &str, nonce: &str) -> Option<Said> {
     if json.len() > MOST_BYTES {
         return None;
@@ -309,6 +321,7 @@ pub fn decode(json: &str, nonce: &str) -> Option<Said> {
 }
 
 /// The annotation and the outline of what was pointed at, read as the agent's browser is read: `url` and `title` are where the page stands.
+#[cfg(any(target_os = "macos", test))]
 pub fn read(picked: &Picked, url: &str, title: &str) -> Result<(Annotation, Outline), Miss> {
     annotate::pick(&picked.page, picked.x, picked.y, &Standing { url: url.to_string(), title: title.to_string(), viewport: picked.viewport })
 }
