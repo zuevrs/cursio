@@ -2206,6 +2206,9 @@ mod text_tests;
 // import does not resolve (E0432 in the Linux job of CI).
 #[cfg(all(test, feature = "gui"))]
 mod cache_write_reading_tests;
+// What a dsh superagent's worker sessions are to the Sessions panel (b1859).
+#[cfg(test)]
+mod worker_sessions_tests;
 
 #[cfg(test)]
 mod tests {
