@@ -199,7 +199,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // not delete one: a one-shot read would leave a session in the person's list.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "its session/new writes a session folder at once and it has no session/delete to take it away" },
-    screen_only: &[],
+    // The commands of dsh's own screen, but `/plan`, which the window's own command answers first (`chat_offer::said`). `compact` is here although the window leaves `/compact` to an agent that compacts.
+    screen_only: &["compact", "feedback", "goal", "permission", "export"],
 };
 
 /// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.

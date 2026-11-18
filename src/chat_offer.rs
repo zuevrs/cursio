@@ -806,6 +806,16 @@ fn screen_only(talk: &Talk) -> impl Iterator<Item = &'static &'static str> {
     TERMINAL_ONLY.iter().chain(card_screen_only(talk).iter())
 }
 
+/// What a name of the agent's card is, said where the screen is: none where the agent or a skill has a command of that name. omp keeps the person's words in the field, since
+/// nothing was done with them; the screen of another agent is said where it is, as a common name's is.
+fn card_said(talk: &Talk, skills: &[Skill], name: &str) -> Option<Said> {
+    let own = card_screen_only(talk).iter().find(|own| own.eq_ignore_ascii_case(name))?;
+    if talk.has(skills, name) {
+        return None;
+    }
+    Some(if talk.terminal() == Some(Product::Omp) { Said::Held(own) } else { Said::Away(own) })
+}
+
 /// What the menu offers for what was typed after the `/`, in its three tiers: the window's own, the agent's and the skills' (`slash`, but
 /// without the names that the window's own took), and the commands of the agent's screen, once something is typed that they begin with.
 pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
@@ -885,7 +895,9 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
     }
     if let Some(which) = Builtin::named(name) {
         if which.is_said() {
-            return Said::Agent;
+            // `/compact` is told to the agent as it was typed, which runs it: unless the agent has no such command and its screen alone has (dsh's Thread ends the turn with no
+            // answer for it), which its card says.
+            return card_said(talk, skills, name).unwrap_or(Said::Agent);
         }
         if builtins(talk).contains(&which) && !(which.is_git() && talk.has(skills, name)) {
             return Said::Own(which, words.to_string());
@@ -898,6 +910,11 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
         // screen is. Before the Thread is ready it is not known whether it has the switch (`omp acp` does), so the common note says that.
         if which == Builtin::Plan && talk.ready && talk.terminal() == Some(Product::Omp) {
             return Said::Held("plan");
+        }
+        // dsh has a Plan mode on its screen as well, and its Thread has no switch for it: the words of `cannot` said that dsh has none. It is said as a command of its screen,
+        // with the way to it (`away_words_by` names the way for `plan`), and where dsh has no screen on this computer, that it is not to be had in a Thread.
+        if which == Builtin::Plan && talk.ready && talk.terminal() == Some(Product::Dsh) {
+            return Said::Away("plan");
         }
         return Said::Cannot(cannot(which, talk));
     }
@@ -919,12 +936,7 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
     if let Some(away) = TERMINAL_ONLY.iter().find(|away| away.eq_ignore_ascii_case(name)) {
         return Said::Away(away);
     }
-    match card_screen_only(talk).iter().find(|own| own.eq_ignore_ascii_case(name)) {
-        // omp keeps the person's words in the field, since nothing was done with them; the screen of another agent is said where it is, as a common name's is.
-        Some(own) if talk.terminal() == Some(Product::Omp) => Said::Held(own),
-        Some(own) => Said::Away(own),
-        None => Said::Agent,
-    }
+    card_said(talk, skills, name).unwrap_or(Said::Agent)
 }
 
 /// Why the thread cannot run a command of the window's own now, in words for the thread's own quiet note.

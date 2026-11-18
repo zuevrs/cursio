@@ -254,3 +254,49 @@ fn thinking_is_not_denied_where_opencodes_screen_has_it_and_is_denied_as_before_
     // An agent whose screen has no such command keeps the words that were always said.
     assert_eq!(said(&thread_of(Product::Codex.spec(), &ADVERTISED), &[], "/thinking"), Said::Cannot("Codex has no thinking level to set.".into()));
 }
+
+/// dsh's own screen (backlog b2391) less `plan`, which is a command of the window's own and is answered before a list is read (`dsh_has_a_plan_mode_...`). `compact` is one of
+/// the five, though the window leaves `/compact` to an agent that compacts: dsh's Thread ends the turn with no answer for it.
+const DSH_SCREEN: [&str; 5] = [
+    "compact", "feedback", "goal", "permission", "export",
+];
+
+#[test]
+fn every_command_of_dsh_screen_is_said_where_it_is_and_none_is_said_to_the_model() {
+    let card = Product::Dsh.spec();
+    let talk = thread_of(card, &ADVERTISED);
+    for name in DSH_SCREEN {
+        for text in typed_forms(name) {
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of dsh's screen, and the Thread has none of it");
+        }
+    }
+    assert_eq!(card.screen_only.len(), DSH_SCREEN.len(), "the card lists these names and no other");
+}
+
+#[test]
+fn a_name_that_dsh_advertises_stays_its_own_though_its_screen_has_it_as_well() {
+    let talk = thread_of(Product::Dsh.spec(), &["export", "compact"]);
+    for name in ["export", "compact"] {
+        assert_eq!(said(&talk, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the agent says it has");
+    }
+    assert_eq!(said(&talk, &[], "/feedback"), Said::Away("feedback"), "a neighbour that it does not say it has is its screen's");
+}
+
+#[test]
+fn compact_is_the_agents_where_it_compacts_and_the_screens_where_dsh_does_not() {
+    assert_eq!(said(&thread_of(Product::Dsh.spec(), &ADVERTISED), &[], "/compact keep the tests"), Said::Away("compact"));
+    assert_eq!(said(&thread_of(Product::Claude.spec(), &ADVERTISED), &[], "/compact keep the tests"), Said::Agent, "the agent that compacts is told it as it was typed");
+}
+
+#[test]
+fn dsh_has_a_plan_mode_on_its_screen_and_the_thread_says_so_instead_of_denying_it() {
+    let talk = thread_of(Product::Dsh.spec(), &ADVERTISED);
+    assert_eq!(said(&talk, &[], "/plan"), Said::Away("plan"), "dsh's `/plan` is on its screen, and the Thread has no switch for it");
+    assert_eq!(away_words_by(&talk.who, "plan", true, ScreenWay::Button), "dsh's Plan mode is in its own screen: Show Terminal opens it.");
+    assert_eq!(away_words_by(&talk.who, "plan", false, ScreenWay::Button), "/plan is not available in a Thread with dsh.", "where its screen is not on this computer");
+    // Before the Thread is ready it is not known whether it has the switch: the common note, as for every command of the window's own.
+    let early = Talk { ready: false, ..thread_of(Product::Dsh.spec(), &[]) };
+    assert_eq!(said(&early, &[], "/plan"), Said::Cannot("The Thread is not ready yet.".into()));
+    // An agent whose screen has no plan mode keeps the words that were always said.
+    assert_eq!(said(&thread_of(Product::Claude.spec(), &[]), &[], "/plan"), Said::Cannot("Claude Code has no plan mode to switch.".into()));
+}
