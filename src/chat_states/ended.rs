@@ -299,13 +299,18 @@ pub enum DeadEndButton {
     /// A new Thread of the same agent in this pane: the way on where the session that was asked for is not there any more, which `Try again` would ask for
     /// again (b2231).
     NewThread,
+    /// The Agents page of Settings, which says what the agent's program must be (the floor of the protocol) and how to get it: for a program that is too old for
+    /// Cursio and for one that is not there and has no way to be installed from here (b2232).
+    OpenAgents,
 }
 
 /// Which buttons a dead-end state offers: the one place that decides for a Thread that did not open, one whose program stopped,
 /// and one whose program is not installed. While the program is missing (`program_missing`), `"Open in Terminal"` is never offered;
 /// as soon as the program is found on disk (`!program_missing`), an agent that has a screen of its own to go to offers `"Open in Terminal"`
 /// again. Whether it has one is the agent's own fact (`Product::has_screen`, where `local` is whether the Thread runs on this computer):
-/// every agent that Cursio knows has one, but dsh until the person made its `tui` profile, and a dsh on another computer.
+/// every agent that Cursio knows has one, but dsh until the person made its `tui` profile, and a dsh on another computer. The window asks `start_buttons`, which adds to this
+/// what the cause of a start that went wrong calls for; the pins of the kinds read this one.
+#[cfg(test)]
 pub fn state_buttons(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool, local: bool) -> Vec<DeadEndButton> {
     state_buttons_of(kind, who, has_install, program_missing, false, local)
 }
@@ -349,13 +354,17 @@ pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_mis
     out
 }
 
-/// What the card of a start that went wrong offers: the buttons of `state_buttons_of`, and the one that the cause adds, right after the one that asks again
-/// (`words` is what the agent said of it). A session that the agent no longer has is asked for again by `Try again`, so a new Thread is offered besides (b2231; not for one that
-/// another program holds, which `Continue in a copy` is for).
+/// What the card or the band of a start that went wrong offers: the buttons of `state_buttons_of`, and the one that the cause adds, right after the one that asks again
+/// (`words` is what is said of it: the agent's own words for a Thread that did not open, the reason for one that is not installed). A session that the agent no longer has
+/// is asked for again by `Try again`, so a new Thread is offered besides (b2231; not for one that another program holds, which `Continue in a copy` is for). A program that
+/// speaks another version of the protocol than Cursio does, and a program that is not there and has no line or words to install it, are sent to the page of Agents, which says the
+/// floor and the install (b2232); that page is the one of THIS computer, so a Thread of another one is not sent there.
 pub fn start_buttons(kind: DeadEnd, who: &str, words: &str, has_install: bool, program_missing: bool, held: bool, local: bool) -> Vec<DeadEndButton> {
     let mut buttons = state_buttons_of(kind, who, has_install, program_missing, held, local);
     let added = match kind {
         DeadEnd::DidNotOpen if !held && super::says_session_gone(words) => Some(DeadEndButton::NewThread),
+        DeadEnd::DidNotOpen | DeadEnd::Stopped if local && super::says_too_old_program(words) => Some(DeadEndButton::OpenAgents),
+        DeadEnd::NotInstalled if local && !has_install => Some(DeadEndButton::OpenAgents),
         _ => None,
     };
     let after = buttons.iter().position(|button| matches!(button, DeadEndButton::TryAgain | DeadEndButton::ResumeThread)).map_or(buttons.len(), |at| at + 1);
@@ -460,8 +469,9 @@ impl States {
         };
         let alarming = ended.code.is_some_and(|code| code != 0) || ended.why == Why::TimedOut;
         let missing = command.as_deref().is_some_and(program_missing);
+        let said = terminal.chat().map(|log| super::failure_of(log).0).unwrap_or_default();
         let mut buttons: Vec<AnyElement> = Vec::new();
-        for button in state_buttons(DeadEnd::Stopped, &who, false, missing, self.local) {
+        for button in start_buttons(DeadEnd::Stopped, &who, &said, false, missing, false, self.local) {
             match button {
                 DeadEndButton::ResumeThread => {
                     // A start that was given up on has nothing to resume: it is tried again (the same press, the same probe).
@@ -470,6 +480,9 @@ impl States {
                 }
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
+                }
+                DeadEndButton::OpenAgents => {
+                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-open-agents", tr!(words::OPEN_AGENTS), Way::OpenAgents, cx));
                 }
                 DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::ContinueInCopy | DeadEndButton::InstallInTerminal | DeadEndButton::NewThread => {}
             }

@@ -1,5 +1,7 @@
-//! The button that the card of a start that went wrong has besides `Try again` for a session that the agent no longer has (b2231) reaches the window as what it means: `New Thread`
-//! asks for a new Thread in the pane (`ChatEvent::NewChat`, the way `/new` goes). No agent runs: the window is told by hand what the engine said of the start.
+//! The two buttons that the card of a start that went wrong has besides `Try again` (b2231, b2232) reach the window as what they mean: `New Thread` for a session that the
+//! agent no longer has asks for a new Thread in the pane (`ChatEvent::NewChat`, the way `/new` goes), and `Open Agents` for a program that is too old for Cursio asks for the Agents
+//! page of Settings (`ChatEvent::PickAgent` of the last line of the list of agents, which the window already turns into that page). No agent runs: the window is told by hand what
+//! the engine said of the start.
 
 use super::edit_and_revert::{click_named, drawn_at};
 use super::*;
@@ -41,4 +43,10 @@ fn pressed(cx: &mut TestAppContext, said: &str, button: &str) -> Vec<String> {
 #[gpui_kit::test]
 fn new_thread_on_the_card_of_a_session_that_is_gone_asks_for_a_new_thread_in_the_pane(cx: &mut TestAppContext) {
     assert_eq!(pressed(cx, "no session: Resource not found", "chat-state-new-thread"), ["new"]);
+}
+
+#[gpui_kit::test]
+fn open_agents_on_the_card_of_a_program_too_old_for_cursio_asks_for_the_agents_page(cx: &mut TestAppContext) {
+    let said = "the agent speaks version 2 of the Agent Client Protocol; Cursio speaks 1";
+    assert_eq!(pressed(cx, said, "chat-state-open-agents"), [format!("agent {} alt=false", crate::chat_ui::agent_list::ADD_AGENT)]);
 }

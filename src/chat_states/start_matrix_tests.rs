@@ -199,8 +199,9 @@ fn the_card_of_a_session_that_cannot_be_gone_back_to_is_drawn_with_the_buttons_t
     }
 }
 
-/// What the agent's program says when it speaks another version of the protocol than Cursio does (`Engine::initialized`).
+/// What the agent's program says when it speaks another version of the protocol than Cursio does (`Engine::initialized`), and when it says none.
 const TOO_OLD: &str = "the agent speaks version 2 of the Agent Client Protocol; Cursio speaks 1";
+const NO_VERSION: &str = "the agent did not say which version of the Agent Client Protocol it speaks";
 
 /// The buttons of the card that a Thread of `id` that was asked for a session and did not open draws for what the start `said`: the words as the card reads them (`state_of`).
 fn card_buttons(id: VendorId, said: &str, local: bool) -> Vec<DeadEndButton> {
@@ -231,23 +232,82 @@ fn a_session_that_the_agent_no_longer_has_offers_a_new_thread_between_try_again_
     }
 }
 
+#[test]
+fn a_program_too_old_for_cursio_and_a_program_that_is_not_there_with_no_way_to_install_it_offer_the_agents_page_besides_try_again() {
+    let home = crate::vendors::dsh::TestHome::new("start-matrix-open-agents");
+    home.make_the_screen();
+    for id in AGENTS {
+        let who = id.spec().display_name;
+        // b2232: the program speaks version 2, or none: the page of Agents says the floor, so it is offered right after `Try again`.
+        for said in [TOO_OLD, NO_VERSION] {
+            assert_eq!(card_buttons(id, said, true), [DeadEndButton::TryAgain, DeadEndButton::OpenAgents, DeadEndButton::OpenInTerminal], "{who}: {said}");
+            // That page is the one of this computer: a Thread of another one is not sent to it.
+            assert!(!card_buttons(id, said, false).contains(&DeadEndButton::OpenAgents), "{who}: {said}: another computer");
+        }
+        // A band of a new Thread whose program stopped for the same words has it too, and a band of any other stop has not.
+        assert_eq!(start_buttons(DeadEnd::Stopped, who, TOO_OLD, false, false, false, true), [DeadEndButton::ResumeThread, DeadEndButton::OpenAgents, DeadEndButton::OpenInTerminal], "{who}");
+        assert!(!start_buttons(DeadEnd::Stopped, who, "the agent ended (exit code 2)", false, false, false, true).contains(&DeadEndButton::OpenAgents), "{who}");
+    }
+    // A program that is not there, and a card with no line or words that say how to get it (dsh's): `Try again` was all there was.
+    assert_eq!(start_buttons(DeadEnd::NotInstalled, "dsh", "dsh is not installed", false, true, false, true), [DeadEndButton::TryAgain, DeadEndButton::OpenAgents]);
+    assert_eq!(
+        state_buttons_of(DeadEnd::NotInstalled, "dsh", false, true, false, true),
+        [DeadEndButton::TryAgain],
+        "the buttons of the kind are as they were: the one that the cause adds is `start_buttons`' own"
+    );
+    // Where the card does say how to install it, that is the way on, and the page is not offered besides.
+    for id in AGENTS {
+        let who = id.spec().display_name;
+        let command = command_of(id, None);
+        if install_line_of(who, Some(&command)).is_some() || install_words_of(who, Some(&command)).is_some() {
+            let buttons = start_buttons(DeadEnd::NotInstalled, who, &format!("{who} is not installed"), true, true, false, true);
+            assert!(!buttons.contains(&DeadEndButton::OpenAgents), "{who}: {buttons:?}");
+        }
+    }
+    // A Thread of another computer is not sent to the page of this one for a program that is not there.
+    assert_eq!(start_buttons(DeadEnd::NotInstalled, "dsh", "dsh is not installed", false, true, false, false), [DeadEndButton::TryAgain]);
+}
+
 #[gpui_kit::test]
-fn the_card_of_a_session_that_is_gone_draws_a_new_thread_and_a_press_on_it_says_so(cx: &mut TestAppContext) {
-    let home = crate::vendors::dsh::TestHome::new("start-matrix-new-thread");
+fn the_cards_that_got_a_second_way_draw_it_and_a_press_on_it_says_so(cx: &mut TestAppContext) {
+    let home = crate::vendors::dsh::TestHome::new("start-matrix-second-way");
     home.make_the_screen();
     let hello = |who: &str, session: Option<&str>| Event::Hello { who: who.into(), cwd: "/w".into(), ready: false, session: session.map(str::to_string) };
-    let told = vec![Event::Reset, hello("Claude Code", Some("sess-gone")), bad("no session: Resource not found"), Event::Over];
-    let room = room_of(cx, true, told);
-    let asked: Rc<RefCell<Vec<Way>>> = Rc::default();
-    cx.update(|cx| {
-        let asked = asked.clone();
-        cx.subscribe(&room.states, move |_, way: &Way, _| asked.borrow_mut().push(way.clone())).detach();
-    });
-    let seen = spots(cx, room.handle);
-    assert!(seen.contains_key("chat-state-card") && seen.contains_key("chat-state-retry"), "{seen:?}");
-    assert!(seen.contains_key("chat-state-new-thread"), "chat-state-new-thread is drawn: {seen:?}");
-    assert!(seen["chat-state-retry"][0] < seen["chat-state-new-thread"][0], "after Try again: {seen:?}");
-    click(cx, room.handle, "chat-state-new-thread");
-    assert_eq!(*asked.borrow(), vec![Way::NewThread]);
-    drop(room);
+    // dsh whose program is not there: the engine's own frames for a start that could not run it, in a pane that was started with the card's line.
+    let program = "/nonexistent/dsh";
+    let command = command_of(VendorId::Dsh, Some(program));
+    let args: Vec<String> = ["--name", "dsh", "--"].into_iter().map(str::to_string).chain(std::iter::once(program.to_string())).chain(line_of(VendorId::Dsh).into_iter().skip(1)).collect();
+    let options = parse_acp_args(&args, true, true, 80).expect("the card's line is one that `cursio acp` reads");
+    let (_, _, not_there) = spawn_failure_events(&options, program, &std::io::Error::new(std::io::ErrorKind::NotFound, "No such file or directory (os error 2)"));
+    // A session that is gone, a program that is too old, and dsh that is not there: who, what the engine said, the line the pane
+    // was started with, the button, and what a press on it says.
+    type Case = (&'static str, Vec<Event>, Option<String>, &'static str, Way);
+    let cases: [Case; 3] = [
+        ("Claude Code", vec![Event::Reset, hello("Claude Code", Some("sess-gone")), bad("no session: Resource not found"), Event::Over], None, "chat-state-new-thread", Way::NewThread),
+        ("Codex", vec![Event::Reset, hello("Codex", Some("sess-old")), bad(TOO_OLD), Event::Over], None, "chat-state-open-agents", Way::OpenAgents),
+        ("dsh", Vec::new(), Some(command), "chat-state-open-agents", Way::OpenAgents),
+    ];
+    for (who, told, command, button, way) in cases {
+        let room = room_of(cx, true, told);
+        if let Some(command) = &command {
+            cx.update(|cx| {
+                room.terminal.update(cx, |terminal, cx| {
+                    terminal.started_as(command);
+                    terminal.hears(&not_there, cx);
+                });
+            });
+        }
+        let asked: Rc<RefCell<Vec<Way>>> = Rc::default();
+        cx.update(|cx| {
+            let asked = asked.clone();
+            cx.subscribe(&room.states, move |_, way: &Way, _| asked.borrow_mut().push(way.clone())).detach();
+        });
+        let seen = spots(cx, room.handle);
+        assert!(seen.contains_key("chat-state-card") && seen.contains_key("chat-state-retry"), "{who}: {seen:?}");
+        assert!(seen.contains_key(button), "{who}: {button} is drawn: {seen:?}");
+        assert!(seen["chat-state-retry"][0] < seen[button][0], "{who}: after Try again: {seen:?}");
+        click(cx, room.handle, button);
+        assert_eq!(*asked.borrow(), vec![way], "{who}");
+        drop(room);
+    }
 }
