@@ -598,3 +598,5 @@ mod settings_way_held;
 mod foot_pictures_one_size;
 // A Thread that nobody has written to says nothing of a change of a setting, a typed command answers, and a line never says a level that the agent does not hold (his A998c, fix474).
 mod first_screen_notes;
+// The card of the helpers is the open state of the tab `Agents N`: one box with the strip and the field, and the tab counts every helper that was started (his A992, H1 way A).
+mod family_one_box;

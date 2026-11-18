@@ -9,6 +9,7 @@
 use super::composer_and_bar::frames_of;
 use super::edit_and_revert::{click_named, Boxes};
 use super::*;
+use crate::chat_ui::foot_row::Dot;
 use crate::family::{Bar, Kin, Offers};
 use crate::rail::Look;
 use std::cell::RefCell;
@@ -161,7 +162,7 @@ fn a_helper_that_asks_in_words_has_its_well_and_its_send_open_by_itself_at_every
 }
 
 #[gpui_kit::test]
-fn the_chip_keeps_its_waiting_dot_whether_its_card_is_open_or_shut_and_loses_it_when_the_pane_stops_asking(cx: &mut TestAppContext) {
+fn the_chip_keeps_its_waiting_dot_whether_its_card_is_open_or_shut_and_has_the_dot_of_work_when_the_pane_stops_asking(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
         let told = listen(&view, cx);
@@ -169,16 +170,19 @@ fn the_chip_keeps_its_waiting_dot_whether_its_card_is_open_or_shut_and_loses_it_
         say(&told, vec![asking(4, "reviewer", "Run cargo test?", &SHORT)]);
         let open = settled(window, cx, &view);
         assert_eq!(open_card(&view, cx), Some(AGENTS));
+        let waiting = Some(("Agents 1".to_string(), Some(Dot::Waiting)));
+        assert_eq!(view.read(cx).agents_chip(cx), waiting, "the pane that asks is the dot of the chip while its card is open");
         click_named(window, cx, AGENTS);
         let shut = settled(window, cx, &view);
         assert_eq!(open_card(&view, cx), None, "a press on the chip shuts the card that the ask opened");
+        assert_eq!(view.read(cx).agents_chip(cx), waiting, "and while it is shut");
         say(&told, vec![working(4, "reviewer")]);
         let quiet = settled(window, cx, &view);
-        // The dot is a box of the chip: a dot (7 points) and the gap before the words. `Agents 1` is the chip of the pane that asks and of the one that
-        // works, so the dot is all that differs.
-        let dot = 7.0 + S2;
-        assert!((open[AGENTS].2 - quiet[AGENTS].2 - dot).abs() < 0.6, "the chip has its dot while the card is open: {:?} against {:?}", open[AGENTS], quiet[AGENTS]);
-        assert!((shut[AGENTS].2 - quiet[AGENTS].2 - dot).abs() < 0.6, "and while it is shut: {:?} against {:?}", shut[AGENTS], quiet[AGENTS]);
+        // Mended to the new fact (the card is the open state of the tab `Agents N`): the tab has ONE dot at all times, the state of the helper that most wants a look, so a
+        // pane that stops asking changes the dot from waiting to the dot of work and the tab keeps its width. It had no dot at all then, and was `7 + S2` points narrower.
+        assert_eq!(view.read(cx).agents_chip(cx), Some(("Agents 1".to_string(), Some(Dot::Working))), "the pane at work is the dot of work");
+        assert!((open[AGENTS].2 - quiet[AGENTS].2).abs() < 0.6, "the chip is as wide with the dot of work as with the waiting one, the card open: {:?} against {:?}", open[AGENTS], quiet[AGENTS]);
+        assert!((shut[AGENTS].2 - quiet[AGENTS].2).abs() < 0.6, "and the card shut: {:?} against {:?}", shut[AGENTS], quiet[AGENTS]);
     })
     .unwrap();
 }

@@ -218,20 +218,17 @@ impl ChatView {
         (agents, working)
     }
 
-    /// How many subagents are at work now, where the roster is shown (`chat::roster_shown`): what the chip `Agents` counts of them.
-    pub(super) fn subagents_running(&self, cx: &App) -> usize {
+    /// How the roster of subagents stands where it is shown (`chat::roster_shown`): how many it lists, the ones that are over too (a turn that goes on has the
+    /// roster though every subagent in it has ended, to say how they came out), how many of them are at work now, and whether one failed. What the chip `Agents`
+    /// counts and says of them with the panes that the Thread started (`foot_row::AgentsFacts`); nothing where the roster is not shown.
+    pub(super) fn subagents_standing(&self, cx: &App) -> (usize, usize, bool) {
+        use crate::acp::plan::AgentStatus;
         let (agents, working) = self.roster_now(cx);
         if !chat::roster_shown(&agents, working) {
-            return 0;
+            return (0, 0, false);
         }
-        agents.iter().filter(|sub| !sub.status.is_over()).count()
-    }
-
-    /// Whether the roster of subagents is shown (`chat::roster_shown`): a turn that goes on has it though every subagent in it has ended, to say how they
-    /// came out, and then the chip `Agents` has no count.
-    pub(super) fn subagents_listed(&self, cx: &App) -> bool {
-        let (agents, working) = self.roster_now(cx);
-        chat::roster_shown(&agents, working)
+        let running = agents.iter().filter(|sub| !sub.status.is_over()).count();
+        (agents.len(), running, agents.iter().any(|sub| matches!(sub.status, AgentStatus::Failed)))
     }
 
     /// The roster of the agents that this Thread's agent runs (`chat-subagents-pill` / `chat-subagents-roster`) while a turn goes on and

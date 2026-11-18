@@ -30,13 +30,15 @@ pub(super) const QUESTION_LINES: usize = 3;
 
 /// What the chip `Agents` counts of the panes that a chat started (`ChatView::family_counts`).
 pub(super) struct FamilyCounts {
-    /// How many are at work or ask the person something.
+    /// How many are at work or ask the person something (a helper that is on its way up is at work, as its row says).
     pub running: usize,
     /// The panes that ask the person something, each the pane and the words of its question: what the row opens the card for (`Hold::ask`).
     pub asking: Vec<(u32, String)>,
+    /// Whether one of the panes failed.
+    pub failed: bool,
     /// Whether the last start of an agent was refused by the caps.
     pub refused: bool,
-    /// How many panes are open at all, done or not.
+    /// How many panes are open at all, done or not: the number that the chip says (`Agents 3`).
     pub open: usize,
 }
 
@@ -124,16 +126,18 @@ impl ChatView {
         self.family.fields.values().cloned().collect()
     }
 
-    /// How many of the panes that this chat started are at work or ask the person something now, which of them ask and what, whether the last start was
-    /// refused by the caps, and how many of its panes are open at all: what the chip `Agents` of the row over the field counts of them. A pane that is over,
-    /// done or failed is not counted as at work (the chip says `Agents 2` for the two that run), but while it is open it keeps the chip (`Agents`, no
-    /// count, no dot): the card of the family is where its Open and Stop buttons, its answer and the sum of what it cost are, and a Manager whose helpers
-    /// have all finished still has to reach them. A refusal has a chip too, for it is the head of the card.
+    /// How many of the panes that this chat started are at work or ask the person something now, which of them ask and what, whether one failed, whether the
+    /// last start was refused by the caps, and how many of its panes are open at all: what the chip `Agents` of the row over the field says of them. The chip
+    /// counts every pane that is open, done or not (`Agents 3`), for the card behind it is where each one's Open and Stop buttons, its answer and the sum of what
+    /// it cost are, and a Manager whose helpers have all finished still has to reach them; its dot is the state of the one that most wants a look. A refusal has a
+    /// chip too, for it is the head of the card.
     pub(super) fn family_counts(&self, cx: &App) -> FamilyCounts {
         let bar = self.family.source.as_ref().map(|source| source(cx)).unwrap_or_default();
-        let running = bar.kids.iter().filter(|kin| matches!(kin.look, Look::Working | Look::Waiting)).count();
+        // A pane whose Thread is still on its way up stands as nothing and is at work all the same, as its row says (`Bar::standing`).
+        let looks = bar.standing();
+        let running = looks.iter().filter(|look| matches!(look, Look::Working | Look::Waiting)).count();
         let asking = bar.kids.iter().filter(|kin| kin.look == Look::Waiting).map(|kin| (kin.pane, kin.said.clone().unwrap_or_default())).collect();
-        FamilyCounts { running, asking, refused: bar.refused.is_some(), open: bar.kids.len() }
+        FamilyCounts { running, asking, failed: looks.contains(&Look::Error), refused: bar.refused.is_some(), open: bar.kids.len() }
     }
 
     /// What each of the panes that this chat started is called while it is at work, in the words of its row (`Kin::name`: the name of its tab, else what the agent is): what the
@@ -351,23 +355,10 @@ impl ChatView {
             crate::probe::forget_exact("chat-family-close-done");
         }
         let head = head_of(&bar, open, theme, &view, stop_all.into_iter().chain(review).chain(close_done).collect());
-        // A card of the anatomy of the calm way: the corner of a card that stands alone, the ground of the field it stands over, and the 7 per
-        // cent ring of that ground (`anatomy::frame` is of a tone of the ladder, and the field's ground is no rung of it). The head and the
-        // list are of one tone and no line stands between them: the head's own room says where one ends.
-        Some(
-            named(div(), || "chat-family-card".to_string())
-                .w_full()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .rounded(px(anatomy::CORNER))
-                .bg(field_ground(theme))
-                .edged(design::edge_on(&theme, field_ground(theme)))
-                .child(head)
-                .children(rows)
-                .into_any_element(),
-        )
+        // What the card holds, with no frame of its own: the card of the agents is the open state of the tab `Agents N` and the box that it stands in carries the
+        // ground of the field, the corner of a panel and the line of the strip (`ChatView::boxed_card`). The head and the list are of one tone and no line
+        // stands between them: the head's own room says where one ends.
+        Some(named(div(), || "chat-family-card".to_string()).w_full().min_w_0().flex().flex_col().overflow_hidden().child(head).children(rows).into_any_element())
     }
 }
 
@@ -394,6 +385,8 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
         .w_full()
         .flex()
         .items_center()
+        // The corners of the card at its top, so that the head's ground under the pointer does not reach out of them.
+        .rounded_t(px(anatomy::CORNER))
         .gap(px(anatomy::GAP))
         .px(px(anatomy::PAD))
         .py(px(anatomy::GAP))
