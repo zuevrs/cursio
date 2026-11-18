@@ -625,3 +625,4 @@ mod busy_chip;
 mod dead_end_ways;
 // The right button on a Thread where no row, card or field takes it asks the window for the menu of the pane, once, and a message, a block of code, a link and the field keep theirs (his A998f, fix476).
 mod thread_pane_menu;
+// A line of the strip let go on another moves where the first words of the Thread stand as a row of the conversation (b2280).
