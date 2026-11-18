@@ -1554,6 +1554,10 @@ mod chrome_rest_tests;
 #[cfg(test)]
 mod keycap_tests;
 
+// How far the boxes of a Light look stand from their ground, in numbers: a card's ring, the open tab, a tool's well, a block of code, the field and a card of the Thread.
+#[cfg(test)]
+mod light_grounds_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
