@@ -796,6 +796,9 @@ pub(super) mod band_still {
 /// What draws the row at an index.
 type RowRenderer = Box<dyn FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static>;
 
+/// What tells the kind of the row at an index, as one word of `scroll_jumps::KINDS`.
+type RowKind = Box<dyn Fn(usize, &App) -> &'static str>;
+
 /// A virtualized list of rows with a scrollbar and a way back to the latest.
 #[derive(IntoElement)]
 pub struct MessageScroller {
@@ -814,7 +817,7 @@ pub struct MessageScroller {
     /// How the foot lets go of the rows while the way back is up (`with_foot`); none: the rows reach the foot, as the library's list has them.
     foot: Option<Foot>,
     /// What kind of row the row at a number is, for the record of a page that jumped (`with_kind`); none: every row is `other`.
-    kind: Option<Box<dyn Fn(usize, &App) -> &'static str>>,
+    kind: Option<RowKind>,
 }
 
 impl MessageScroller {
