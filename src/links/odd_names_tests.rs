@@ -7,7 +7,7 @@ use super::*;
 use crate::testkit::odd::{AWKWARD, Odd};
 
 /// The path written around the middle of `needle`, the first in `text`.
-fn around(text: &str, needle: &str) -> Option<Written> {
+pub(super) fn around(text: &str, needle: &str) -> Option<Written> {
     let chars: Vec<char> = text.chars().collect();
     let start = text.find(needle).expect("the needle is in the text");
     written_around(&chars, text[..start].chars().count() + needle.chars().count() / 2)
