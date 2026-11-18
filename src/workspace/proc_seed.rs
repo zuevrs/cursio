@@ -8,6 +8,7 @@
 //! (`format_rss`), and it is never looked at again, so nothing in it moves.
 
 use crate::project::{ProcStat, command_words, is_agent_machinery, is_cursio_helper};
+use crate::running::{Left, StopState};
 
 /// The pid of the shell that the programs of a seeded sample are children of. It is no row and is not in the sample. A system gives no pid
 /// as high as this (a Mac's stop at 99,999, a Linux kernel's at 4,194,304), so a signal that went to one by mistake would find nothing.
@@ -61,6 +62,17 @@ fn program(part: &str, pid: u32) -> Result<ProcStat, String> {
     })
 }
 
+/// What a seeded sample is to a Thread's pane, which says what runs in it from the list that its engine keeps and not from a sample (b2647): each program that
+/// is no helper of Cursio's and none that an agent keeps for itself, as the engine lists what a command left, in the order given and all begun at `since`. A
+/// scripted run has no engine to list them, so the step `procs` tells the Thread this list (`Workspace::seed_procs`). The memory is not in it: an engine reads none.
+pub(super) fn left_of(procs: &[ProcStat], since: u64) -> Vec<Left> {
+    procs
+        .iter()
+        .filter(|stat| !stat.own && !stat.machinery)
+        .map(|stat| Left { pid: stat.pid as i32, name: stat.command.clone(), folder: stat.cwd.clone(), since, tail: Vec::new(), stop: StopState::Running })
+        .collect()
+}
+
 /// What a memory word says, in bytes: a number and then `K`, `M` or `G` (`528K`, `13M`, `1.5G`; a `B` may follow it, and a space may stand
 /// between), which is how the card writes it (`format_rss`, by 1,024). A number alone is bytes.
 fn bytes(word: &str) -> Result<u64, String> {
@@ -112,6 +124,17 @@ mod tests {
         let got = parse("node /app/server.js | 40M ; /usr/local/bin/cargo build --release | 528K").expect("a sample");
         let said: Vec<(&str, &str)> = got.iter().map(|stat| (stat.name.as_str(), stat.command.as_str())).collect();
         assert_eq!(said, [("server.js", "node server.js"), ("cargo", "cargo build")]);
+    }
+
+    #[test]
+    fn a_thread_is_told_the_programs_of_the_sample_that_an_engine_would_list_and_not_a_helper_or_a_tools_server() {
+        let procs = parse("npm run dev | 13M | /work/web ; cargo build | 528K ; cursio mcp | 15M ; npx -y @playwright/mcp@latest | 30M").expect("a sample");
+        let told = left_of(&procs, 7);
+        // In the order given, from the first pid, with the folder where one was said and all begun at the second that was given; none for Cursio's own helper and none for a tool's server.
+        let said: Vec<(i32, &str, Option<&str>, u64)> = told.iter().map(|one| (one.pid, one.name.as_str(), one.folder.as_deref(), one.since)).collect();
+        assert_eq!(said, [(2_000_000_001, "npm run dev", Some("/work/web"), 7), (2_000_000_002, "cargo build", None, 7)]);
+        assert!(told.iter().all(|one| one.stop == StopState::Running && one.tail.is_empty()), "none has been asked to stop");
+        assert!(left_of(&[], 7).is_empty());
     }
 
     #[test]

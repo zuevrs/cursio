@@ -13,7 +13,7 @@
 
 use super::*;
 use super::overview::Act;
-use super::proc_rows::{ProcRow, RowState};
+use super::proc_rows::ProcRow;
 // The anatomy of a card (its numbers, its frame, head, facts and foot). `card` is already a module of `workspace`, the two panels.
 use crate::agent_row;
 use crate::controls::card_kit;
@@ -762,11 +762,11 @@ impl Render for FactsCard {
             probe::named(div().flex().flex_col().gap(px(anatomy::ROW_GAP)), move || format!("tab-card-programs-{tab}")).children(rows).children(more)
         });
         // What runs in the tab's panes: the same rows as the card of a pane has (the mark, the name with the folder under it), with what it
-        // holds in memory at the end, or how it stands when it is not running, and no Stop. A press opens the card of its pane.
+        // holds in memory at the end (a Thread's program, how long it has been there), or how it stands when it is not running, and no Stop. A press opens the card of its pane.
         let procs = (!self.procs.is_empty()).then(|| {
             let rows = self.procs.iter().take(PROCS_SHOWN).enumerate().map(|(at, (pane, row))| {
                 let pane = *pane;
-                let end = if row.runs() && row.state == RowState::Running { card_kit::tail_word(&theme, crate::project::format_rss(row.memory)) } else { proc_card::state_word(row, theme) };
+                let end = proc_card::tab_end(row, theme);
                 let workspace = self.workspace.clone();
                 let line = proc_card::row_element(row, theme, ("tab-card-proc", at), end)
                     .cursor_pointer()

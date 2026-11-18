@@ -193,6 +193,8 @@ mod view_strips;
 mod foot_row;
 mod foot_chips;
 mod running_card;
+// The words that the card of the chip says a folder and a length in, and the window's second: the card of a Thread's pane says its rows alike (b2647).
+pub(crate) use running_card::{folder_words, how_long, now_secs};
 mod tray;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use tray::ChipBack;

@@ -1252,22 +1252,18 @@ impl Workspace {
         })
     }
 
-    /// How many programs run in a Thread that the chip at its foot does not count (`b948`, Seen, not mended 1 of the pack `fix212`). The chip counts
-    /// what the agent told that it left running (`chat::Event::Running`), and where it has the chip its card is the way to the Stop of each, so this
-    /// has NONE there, as it has none for a Terminal (`pane_running` is theirs), for a pane that is gone and for a pane on another computer. A
-    /// program that the agent started and did not tell of has no chip, the head of a Thread has no word, and in a window of 384 points the card of
-    /// the tab, which opens the pane's card too, is a strip that is one button: so the menu of the head has a line for it, and the line opens the
-    /// same card (`HeaderMenuDo::Processes`). The agent is no row of a Thread's programs (`proc_rows::rows_of`), so a Thread that runs only its
-    /// agent has nothing to list.
+    /// How many programs a Thread says it runs, for the line `Processes · N` of its pane's menu: the programs that its engine lists (`chat::Event::Running`), which
+    /// are the rows of the tray over its field, of the card of its pane and of the card of its tab (`thread_programs`, b2647), so that the four count alike. None for
+    /// a Terminal (`pane_running` is theirs), for a pane that is gone and where the engine lists nothing. The head of a Thread has no word for them (`build157`), and in
+    /// a window of 384 points the card of the tab, which opens the pane's card too, is a strip that is one button: so the menu of the head has the line, and the line
+    /// opens the same card (`HeaderMenuDo::Processes`). What the agent keeps for itself (its tool servers, a kernel for its code tool) and what a command of it started
+    /// and waited for are not programs that it left, so they are none of this count, and a Thread that runs only its agent has nothing to list. A Thread on another
+    /// computer has the line as well: the list is what its engine told, and nothing is read from this Mac.
     pub(super) fn thread_running(&self, id: PaneId, dead: bool, cx: &gpui_kit::App) -> Option<usize> {
-        if dead || self.machine.is_some() {
+        if dead {
             return None;
         }
-        let pane = self.panes.get(&id).filter(|pane| pane.shows_chat())?;
-        if pane.terminal.read(cx).chat().is_some_and(|log| !log.running.is_empty()) {
-            return None;
-        }
-        let count = self.settled_rows(id, false, cx).iter().filter(|row| row.runs() && !row.is_the_pane_itself(None)).count();
+        let count = self.thread_programs(id, cx)?.len();
         (count > 0).then_some(count)
     }
 
@@ -1536,14 +1532,22 @@ impl Workspace {
     /// What runs in the pane, as a list (`pane-proc-popover-{id}`): a floating card with a row for each program (`proc_rows`), the memory it
     /// holds and a Stop that is a word on the row (`proc_card`).
     fn render_processes_popover(&self, id: PaneId, width: f32, cx: &Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let rows = self.settled_rows(id, false, cx);
-        if rows.is_empty() {
-            return None;
-        }
-        self.wake_rows(id, cx);
+        // A Thread's rows are what its engine lists, the tray's own list (b2647); any other pane's are the window's sample of its processes.
+        let thread = self.thread_programs(id, cx);
+        let list = match &thread {
+            Some(programs) if !programs.is_empty() => self.thread_card_rows(id, programs, cx),
+            Some(_) => return None,
+            None => {
+                let rows = self.settled_rows(id, false, cx);
+                if rows.is_empty() {
+                    return None;
+                }
+                self.wake_rows(id, cx);
+                self.proc_card_rows(id, rows, cx)
+            }
+        };
         let theme = self.theme;
-        let list = self.proc_card_rows(id, rows, cx);
-        let (title, line) = proc_card::head_words(self.panes.get(&id).is_some_and(Pane::shows_chat));
+        let (title, line) = proc_card::head_words(thread.is_some());
         let card = hud_card("pane-proc-popover", id, width, CardHead { title, line: Some(line) }, list, &theme, cx);
         Some(probe::named(card, move || format!("pane-proc-popover-{id}")).into_any_element())
     }
@@ -1692,7 +1696,10 @@ impl Workspace {
         proc_card::clear_asking();
         let key = self.hud_key(id);
         if pane_hud_popover() != Some(PaneHudPopover::Processes(key.clone())) {
-            let _ = self.cached_pane_procs(id, true);
+            // A Thread's card reads its engine's list, so there is no sample to look for (b2647).
+            if self.thread_programs(id, cx).is_none() {
+                let _ = self.cached_pane_procs(id, true);
+            }
             set_pane_hud_popover(Some(PaneHudPopover::Processes(key)));
         }
         cx.notify();
