@@ -190,12 +190,14 @@ fn a_name_that_codex_advertises_stays_its_own_though_its_screen_has_it_as_well()
 }
 
 /// Cursor Agent's own screen (backlog b2389) less `ask` and `btw`, which are commands of the window's own and are answered before a list is read (b2396, `ask_mode_tests`; b2426,
-/// `side_door_tests`): it advertises one command, `copy-request-id`, so these 41 names of its screen went to the model as words.
-const CURSOR_SCREEN: [&str; 41] = [
+/// `side_door_tests`): it advertises one command, `copy-request-id`, so these 42 names of its screen went to the model as words; and `compact`, the name that its screen takes for
+/// `summarize` (it looks a typed name up by a command's id or by the other names the command answers to, and `summarize` answers to `compress` and `compact`).
+/// Mended to the new fact: the list had no `compact`, so that `/compact` still went to the model.
+const CURSOR_SCREEN: [&str; 42] = [
     "add-dir", "save-workspace", "load-workspace", "goal", "detach", "run-everything", "auto-review", "debug", "logs", "max-mode", "rename",
     "summarize", "rewind", "zen-mode", "line-numbers", "show-thinking", "status-indicators", "shell", "about", "setup-terminal", "help", "feedback",
     "open", "cursor", "open-in-prompt-quality", "team", "quit", "exit", "plugin", "copy", "sandbox", "bedrock", "pq", "rule", "command", "skills",
-    "static-indicator", "full-conversation", "sync-theme", "context", "usage",
+    "static-indicator", "full-conversation", "sync-theme", "context", "usage", "compact",
 ];
 
 #[test]
@@ -290,6 +292,24 @@ fn a_name_that_dsh_advertises_stays_its_own_though_its_screen_has_it_as_well() {
 fn compact_is_the_agents_where_it_compacts_and_the_screens_where_dsh_does_not() {
     assert_eq!(said(&thread_of(Product::Dsh.spec(), &ADVERTISED), &[], "/compact keep the tests"), Said::Away("compact"));
     assert_eq!(said(&thread_of(Product::Claude.spec(), &ADVERTISED), &[], "/compact keep the tests"), Said::Agent, "the agent that compacts is told it as it was typed");
+}
+
+#[test]
+fn cursors_compact_is_a_command_of_its_screen_and_is_no_words_for_its_model() {
+    // Cursor Agent's Thread has no compaction to ask for (its protocol runs custom commands only, and it advertises none of the name), and its screen has `/compact` as the name
+    // that `summarize` answers to: the line is said where the screen is, as dsh's is, and not sent to the model as words.
+    let cursor = thread_of(Product::Cursor.spec(), &ADVERTISED);
+    for text in typed_forms("compact") {
+        assert_eq!(said(&cursor, &[], &text), Said::Away("compact"), "{text:?} is a command of Cursor Agent's screen, and the Thread has none of it");
+    }
+    assert_eq!(said(&cursor, &[], "/compact keep the tests"), Said::Away("compact"), "with words after it too");
+    // What the agent says it has under the name, and a skill of that name, stay the agent's.
+    assert_eq!(said(&thread_of(Product::Cursor.spec(), &["compact"]), &[], "/compact now"), Said::Agent, "a command of the name that the agent says it has is its own");
+    assert_eq!(said(&cursor, &[skill("compact")], "/compact now"), Said::Agent, "a skill of the name is the person's own");
+    // The agents that compact when they are told are still told it as it was typed.
+    for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::OpenCode] {
+        assert_eq!(said(&thread_of(product.spec(), &ADVERTISED), &[], "/compact keep the tests"), Said::Agent, "{}: the agent that compacts is told it as it was typed", product.spec().display_name);
+    }
 }
 
 #[test]
