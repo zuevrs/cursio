@@ -1227,9 +1227,10 @@ impl Workspace {
     /// What runs in a Terminal pane (a dev server, a build: the rows of `proc_rows`, which Cursio's own helpers are not among), when the pane is
     /// on this computer and wide enough to say it. The head of the pane has it as a word (`2 running`) and its menu as a line. The pane's own
     /// agent is not counted: it is what the pane is, nobody can act on it from the head, and its row stays the card's (`is_the_pane_itself`).
-    /// A Thread has NONE (`build157`, item 4 of the pack of the study `research34`): what its agent left running is counted by the chip at the
-    /// Thread's foot, which tells it as the agent does and has the Stop of each (`chat_ui::running_card`), and a second word in the head said
-    /// it twice in two sets of words. The card of the tab still lists a Thread's processes, and a press on one of its rows opens the head's card.
+    /// A Thread has NONE (`build157`, item 4 of the pack of the study `research34`): what its agent left running is the tray's list over its field,
+    /// which tells it as the agent does and has the Stop of each (`chat_ui::tray`), and a second word in the head said it twice in two sets of words.
+    /// The line of its menu, its card and the card of its tab read that same list (`thread_running`, b2647), and a press on a row of the card of the tab
+    /// opens the head's card.
     pub(super) fn pane_running(&self, id: PaneId, pane_width: f32, dead: bool, cx: &gpui_kit::App) -> Option<Running> {
         if dead || pane_width < 240.0 || self.machine.is_some() {
             return None;
