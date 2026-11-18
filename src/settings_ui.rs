@@ -5097,6 +5097,7 @@ impl Focusable for SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::frame_log::count("settings");
         probe::forget();
         let theme = self.theme;
         self.note_keyboard(window, cx);

@@ -71,6 +71,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/firstrun.rs", 1, "find", "`run_within` runs an agent's program that `agents::find` found, for its version and whether it is signed in"),
     ("src/forward.rs", 1, "remote", "`supervise` runs the `remote::program()` that its callers pass, to forward a port over ssh"),
     ("src/gitops.rs", 1, "git+gh", "`run_once` runs the program that its caller gives: `disk::git()` for git, `gh::program()` for the GitHub CLI"),
+    // b2026 (a new row, the table is mended to the new fact): on a Mac the window's watch for a hang asks the system's own `sample` for the stacks of its threads.
+    ("src/hang_watchdog.rs", 1, "root", "`sample` runs `/usr/bin/sample`, written out from the root, on this process's own id, to keep the stacks of the window's threads in a file when the window has not answered for five seconds"),
     ("src/harness.rs", 4, "own+root", "the scripted app runs this program for a `ctl` call and `/usr/sbin/screencapture` three times, and only where `CURSIO_SCRIPT` is set"),
     ("src/import/plist.rs", 1, "root", "`plutil_xml` runs `/usr/bin/plutil` to turn a property list into text"),
     // build184 k3 (a new row, the table is mended to the new fact): a key that runs a program of the person's own (`[[key_run]]` in the config). The line is

@@ -5,7 +5,10 @@
 //! border. It holds the working line first (the pill, where the agent works), then the chips in the order of the row: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the
 //! three that say how the folder stands (the changes, the branch, the server). A press on a chip of the first four opens its card over it, which holds what its strip held
 //! (the plan, the roster of the agents and the panes the Thread started, the queued lines, the offered files); the other three keep the action that their pill had, and the
-//! last chip, where there is one, is what the agent left running (`Running 2`), whose press opens the list of its programs. `Undo off` has no chip (fix227, the owner's
+//! last chip, where there is one, is what the agent left running (`Running 2`), whose press opens the list of its programs. While the Mac is overloaded (`pressure.rs`, b2026) a chip
+//! `Mac is busy` stands at the very end, amber, and its press opens a card with a sentence that says why things are slow; the programs that the agent left running and their `Stop`
+//! are the tray's, over the field (`tray.rs`), and the card lists them itself only where the tray does not stand, so that no program is said twice.
+//! `Undo off` has no chip (fix227, the owner's
 //! A612): nothing stands for it over the field or under it. One card is open at a time, a press away from it or Escape shuts it, and it stands over the strip and over the
 //! Thread without taking any room from either.
 //!
@@ -204,6 +207,8 @@ impl ChatView {
             changes: acts.changes.as_ref().map(|(words, _)| words.clone()),
             ports: acts.ports.as_ref().map(|(words, _)| words.clone()),
             running: self.running_count(cx),
+            // The Mac's own word, the same in every Thread of the window (`pressure.rs`).
+            busy: crate::pressure::busy(cx),
             asking,
         };
         // The room is the strip's: the field's width (the pane without the sides of the composer, and no wider than the column) less the 12 points that the strip
@@ -239,8 +244,12 @@ impl ChatView {
         if open != Some(Slot::Chip(Kind::Files)) {
             forget_named("chat-suggest-");
         }
-        if open != Some(Slot::Chip(Kind::Running)) {
+        // The card of the Mac's word lists the same programs, with the same names.
+        if open != Some(Slot::Chip(Kind::Running)) && open != Some(Slot::Chip(Kind::Busy)) {
             forget_named("chat-running-");
+        }
+        if open != Some(Slot::Chip(Kind::Busy)) {
+            forget_named("chat-busy-");
         }
         // A hidden box is measured all the same, so the probe is told that it is drawn at nothing: that is how a test and a script see that it is not
         // there to be pressed.
@@ -274,6 +283,8 @@ impl ChatView {
             Some(Slot::More) => Some(vec![self.more_card(&row, &mut acts, cx)]),
             // What the agent left running lists its programs, each with its Stop (`running_card.rs`).
             Some(Slot::Chip(Kind::Running)) => Some(vec![self.running_card(cx)]),
+            // The Mac is overloaded: why things may feel slower, and what the agent left running, which can be stopped from there (`running_card.rs`).
+            Some(Slot::Chip(Kind::Busy)) => Some(vec![self.busy_card(cx)]),
             // The three that say how the folder stands have no card of their own: their press is what their pill did.
             Some(Slot::Chip(_)) | None => None,
         };
@@ -309,7 +320,7 @@ impl ChatView {
         let piece = |taken: Option<AnyElement>| div().flex_none().children(taken);
         let kind = chip.kind;
         match kind {
-            Kind::Plan | Kind::Agents | Kind::Queue | Kind::Files | Kind::Running => self.count_chip(chip, open, cx),
+            Kind::Plan | Kind::Agents | Kind::Queue | Kind::Files | Kind::Running | Kind::Busy => self.count_chip(chip, open, cx),
             Kind::Changes => named(piece(acts.changes.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Ports => named(piece(acts.ports.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
         }

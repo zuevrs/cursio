@@ -618,3 +618,5 @@ mod start_quiet_six;
 mod command_follow;
 // The search of the first menu of the model has the button that empties it, in the menu of the Thread's own list and under the row of tabs.
 mod model_search_clear;
+// The chip `Mac is busy` over the field while the Mac is overloaded, and its card with what the agent left running (b2026, F47).
+mod busy_chip;

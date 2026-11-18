@@ -290,6 +290,13 @@ pub trait Source: Send {
     }
 }
 
+/// Whether this run names a file of made-up load (`CURSIO_FAKE_LOAD_LOCAL_FILE` for this computer, `CURSIO_FAKE_LOAD_FILE` for every place): how a script chooses the load that the
+/// meters of Settings and the chip over a Thread's field (`pressure.rs`) read, which a person's Mac cannot be made to have on the hour.
+#[cfg(feature = "gui")]
+pub fn made_up() -> bool {
+    std::env::var_os("CURSIO_FAKE_LOAD_LOCAL_FILE").is_some() || std::env::var_os("CURSIO_FAKE_LOAD_FILE").is_some()
+}
+
 /// Stateful sampler that remembers the previous `Ticks` so the second and later samples carry a CPU delta.
 pub struct Sampler {
     source: Box<dyn Source>,
