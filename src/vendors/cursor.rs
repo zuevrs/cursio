@@ -193,7 +193,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The format (`id - Name`) is from a rival's fixture and not from a run of the agent: a line that is not that is no model.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::IdDashName },
-    screen_only: &[],
+    // The commands of Cursor Agent's own screen. It advertises `copy-request-id` and no other, so a Thread has none of these.
+    screen_only: &[
+        "add-dir", "save-workspace", "load-workspace", "goal", "detach", "run-everything", "auto-review", "ask", "debug", "logs", "max-mode",
+        "rename", "summarize", "rewind", "zen-mode", "line-numbers", "show-thinking", "status-indicators", "shell", "about", "setup-terminal", "help",
+        "feedback", "open", "cursor", "open-in-prompt-quality", "team", "quit", "exit", "plugin", "copy", "sandbox", "bedrock", "pq", "rule",
+        "command", "skills", "btw", "static-indicator", "full-conversation", "sync-theme", "context", "usage",
+    ],
 };
 
 /// What kind each of Cursor Agent's modes is (`mode_look`): `plan` plans, `ask` only reads (its own Plan and Ask modes are read only, `POWER` below), and `agent` is the mode
