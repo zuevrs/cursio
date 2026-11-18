@@ -4,7 +4,7 @@
 //!
 //! The one form that is quiet in all three is `powershell.exe -NoProfile -NonInteractive -Command "BODY"`. Each of the others was tried by hand in the three shells and is refused, for it fails in
 //! at least one of them: the line of one shell is a syntax error in the others (`if defined CURSIO_BIN ...` for `cmd`, `[ -z "$CURSIO_BIN" ] || ...` for a bash, `if ($env:CURSIO_BIN) { ... }` for
-//! PowerShell); a bare `"$CURSIO_BIN" hook claude` is no command at all outside a pane (`cmd` and PowerShell never read `$`, and a bash runs the empty word: `: command not found`, 127); `cmd /c
+//! PowerShell); a bare `"$CURSIO_BIN" hook claude` is no command in `cmd` (which never reads `$`) or in PowerShell (a string and a word after it are a parse error), and a bash outside a pane runs the empty word (`: command not found`, 127); `cmd /c
 //! "if defined ..."` as a launcher is mangled by a Git Bash (it reads `/c` as a path and starts a `cmd` that waits for more input); a program by its bare name is not on the PATH of a hook;
 //! and `pwsh` is not on every Windows. `-NoProfile` and `-NonInteractive` keep a person's profile and a prompt out of a hook, and both are in the line. The tests that run the shells say what
 //! each did, and skip a shell that the machine does not have.
