@@ -499,6 +499,9 @@ mod copy_tests;
 #[cfg(test)]
 mod earlier_library_tests;
 
+#[cfg(all(test, windows))]
+mod earlier_junction_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -527,7 +530,6 @@ mod tests {
         (home, folders, library)
     }
 
-    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn a_skill_is_linked_into_the_folder_of_each_agent_and_taken_out_again() {
         let (home, folders, library) = fixture("link");
@@ -595,7 +597,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn a_link_that_is_left_after_its_skill_was_taken_away_is_still_cursios_to_remove() {
         let (home, folders, library) = fixture("dangling");
@@ -613,7 +614,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn a_skill_is_taken_from_every_agent_before_it_leaves_the_library() {
         let (home, folders, library) = fixture("forget");
@@ -621,7 +621,7 @@ mod tests {
             apply(&skills_plan(&library, agent, &folders, &names(&["pdf", "notes"]), false));
         }
         // One agent has a skill of its own with the same name: it stays.
-        std::fs::remove_file(folders.codex.join("skills/pdf")).unwrap();
+        crate::os_fs::remove_link(&folders.codex.join("skills/pdf")).unwrap();
         std::fs::create_dir_all(folders.codex.join("skills/pdf")).unwrap();
         let lines = forget(&library, &folders, "pdf");
         assert_eq!(lines.len(), 2, "{lines:?}");
@@ -631,7 +631,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn an_agent_that_is_not_here_or_has_no_folder_of_skills_is_not_offered_any() {
         let (home, folders, library) = fixture("not-offered");
@@ -672,7 +671,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn builtin_cursio_skill_is_scanned_concise_and_installs_into_agent_skills_folder() {
         let (home, folders, library) = fixture("builtin-cursio");
@@ -697,7 +695,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn builtin_cursio_plugins_skill_stub_has_expected_front_matter_length_and_installs() {
         let (home, folders, library) = fixture("builtin-cursio-plugins");
@@ -734,7 +731,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn plugin_skills_appear_with_plugin_badge_are_not_auto_installed_and_unlink_when_disabled() {
         let (home, folders, base_library) = fixture("plugin-skills");
