@@ -283,7 +283,13 @@ pub(super) fn open_target(cwd: &Path, said: &str) -> Option<(PathBuf, Option<usi
     } else {
         cwd.join(path)
     };
-    Some((tidy(&whole), line))
+    let whole = tidy(&whole);
+    // A share or a device of Windows is another computer's file, as a `file:` address of another host is (above): to open it is to ask the network for it, with the name of the person. It is a file of this one
+    // where the folder that the Thread works in is that share and the file is below it.
+    if crate::os_fs::is_far(&whole) && (cwd.as_os_str().is_empty() || !crate::os_fs::is_within(&whole, cwd)) {
+        return None;
+    }
+    Some((whole, line))
 }
 
 /// The words without a line number at their end, and the number: `src/a.rs:12:5` is `src/a.rs` and 12.
@@ -323,6 +329,8 @@ fn tidy(path: &Path) -> PathBuf {
 mod hostile_tests;
 #[cfg(test)]
 mod windows_tests;
+#[cfg(test)]
+mod hostile_fourth;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,5 +1,5 @@
 //! What follows a folder in a path (`inside_text`, which is `os_paths::inside` on Windows) when the path is a text that an agent wrote and that no disk holds:
-//! the work is that of the folder's length and not the path's, and the answer is the one that the search of every separator gave.
+//! the work is that of the folder's length and not the path's, and the answer is the one that the search of every separator gave. And which paths leave the disks of this computer (`is_far`).
 
 use super::*;
 use crate::testkit::mutate::{Rng, thread_cpu_time};
@@ -100,4 +100,26 @@ fn the_bounded_search_gives_the_answer_of_the_search_of_every_separator_for_any_
         found += usize::from(slow.is_some());
     }
     assert!(found > cases / 20, "the comparison is of answers that are something: {found} of {cases}");
+}
+
+/// Which paths leave the disks of this computer (`is_far`): a share in its three spellings, and a device or a volume by its number; and no path with a drive, in the short spelling or the long one,
+/// nor one with no drive at all. A Unix has no share and no device in a path, and says no to every one of them.
+#[test]
+fn a_share_and_a_device_are_far_and_a_drive_is_not() {
+    let far = [
+        r"\\host\share\a",
+        "//host/share/a",
+        r"\\HOST\Share",
+        r"\\?\UNC\host\share\a",
+        r"\\.\pipe\a",
+        r"\\.\C:\a",
+        r"\\?\GLOBALROOT\Device\a",
+        r"\\?\Volume{0a1b2c3d-0000-0000-0000-100000000000}\a",
+    ];
+    for path in far {
+        assert_eq!(is_far(Path::new(path)), cfg!(windows), "{path}");
+    }
+    for path in [r"C:\a", "c:/a", "C:", "C:a", r"\\?\C:\a", r"\a", r"a\b", "/a", "a", "", "src/a.rs"] {
+        assert!(!is_far(Path::new(path)), "{path}");
+    }
 }
