@@ -24,6 +24,7 @@ mod accounts;
 mod acp;
 mod activity;
 mod agent_sense;
+mod agent_page;
 mod agent_sheet;
 mod agents;
 mod agents_health;
