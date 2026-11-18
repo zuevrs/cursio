@@ -402,7 +402,13 @@ fn server_logs_writes_the_last_forty_lines_or_as_many_as_asked_and_says_why_when
     assert_eq!((said.code, said.out.as_str()), (1, ""), "{said:?}");
     assert_eq!(said.err, format!("cursio: cannot read {}: it is not there (the session server has not run here yet)\n", log.display()));
 
+    // A log with nothing in it: the server has said nothing yet, and that is said, on the error stream, so that what is on the standard output is still only the log.
     std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "").unwrap();
+    let said = cursio(home, &["server", "logs"]);
+    assert_eq!((said.code, said.out.as_str()), (0, ""), "{said:?}");
+    assert_eq!(said.err, format!("cursio: the log of the session server is empty: it has written nothing yet ({})\n", log.display()));
+
     std::fs::write(&log, log_lines(1, 100)).unwrap();
     let asked: [(&[&str], String); 5] = [
         (&["server", "logs"], log_lines(61, 100)),
@@ -464,6 +470,22 @@ fn server_logs_follow_goes_on_writing_what_is_added_and_after_a_cut_does_not_wri
     // After a few more looks nothing has been written twice, and nothing is out of its order: 199 to 204, once each.
     cli.pump(Duration::from_millis(1200));
     assert_eq!(cli.so_far(), log_lines(199, 204));
+}
+
+#[test]
+fn server_logs_follow_says_that_the_log_is_empty_and_then_writes_what_comes() {
+    let scratch = Scratch::new("verbs-follow-empty");
+    let home = scratch.create();
+    let log = log_file(home);
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "").unwrap();
+
+    let mut cli = Cli::start(home, &["server", "logs", "--follow"], None, &[]);
+    cli.hears(true, "the log of the session server is empty: it has written nothing yet", Duration::from_secs(60));
+    std::fs::write(&log, "first\n").unwrap();
+    cli.hears(false, "first\n", Duration::from_secs(30));
+    cli.pump(Duration::from_millis(800));
+    assert_eq!(cli.so_far(), "first\n");
 }
 
 #[test]

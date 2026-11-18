@@ -274,6 +274,10 @@ fn logs(rest: &[String]) -> i32 {
     let mut place = match read_end(&path, lines) {
         Ok((shown, place)) => {
             put(&shown);
+            // A server that has had nothing to say has written nothing, and a reader cannot tell that from a verb that shows nothing.
+            if place.at == 0 {
+                eprintln!("cursio: the log of the session server is empty: it has written nothing yet ({})", path.display());
+            }
             place
         }
         Err(error) if follow && error.kind() == std::io::ErrorKind::NotFound => {
