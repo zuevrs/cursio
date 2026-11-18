@@ -946,6 +946,8 @@ mod float_show_all_tests;
 // `New floating pane`: a new shell floats over the pane under the keyboard, in a tab of one pane too (b2273).
 #[cfg(all(test, feature = "offscreen"))]
 mod float_new_pane_tests;
+// The words of the window at the contrast of `text_contrast` (b2025): a window is made in it, takes it when the setting moves and puts it back.
+mod text_contrast_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

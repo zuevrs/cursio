@@ -4,10 +4,12 @@
 //! that a tone never wears the name of one of them and never changes when the system's sounds do.
 //!
 //! One tone each for what asks, what failed and what finished, and a quieter tick for work that has begun. None is longer than a third of a
-//! second, none is louder than a fifth of the most a sound can be, and there is no setting for the volume: the system's own volume is the
-//! volume. A tone starts and ends at silence, so that it never clicks.
+//! second, and none is louder than a fifth of the most a sound can be at the volume that the tones always had (`SoundVolume::Normal`); the
+//! setting `notifications.sound_volume` takes the whole of them one step down (half) or one step up (twice, two fifths of the most, which
+//! never clips), and the system's own volume rules the sound after that. A tone starts and ends at silence, so that it never clicks.
 
 use crate::config::grid::State;
+use crate::config::SoundVolume;
 #[cfg(any(windows, test))]
 use crate::config::grid::STATES;
 #[cfg(any(windows, test))]
@@ -53,8 +55,8 @@ fn notes(state: State) -> &'static [Note] {
 /// How long the soft start of a note is, in milliseconds: long enough that the sound does not click, short enough to be a sound at once.
 const ATTACK_MS: f32 = 8.0;
 
-/// The samples of a state's tone, mono, 16 bits, at `RATE`.
-pub fn samples(state: State) -> Vec<i16> {
+/// The samples of a state's tone at a volume, mono, 16 bits, at `RATE`.
+pub fn samples(state: State, volume: SoundVolume) -> Vec<i16> {
     let notes = notes(state);
     let total = notes.iter().map(|note| note.at + note.lasts).max().unwrap_or(0).min(LONGEST_MS);
     let count = (u64::from(total) * u64::from(RATE) / 1000) as usize;
@@ -77,7 +79,7 @@ pub fn samples(state: State) -> Vec<i16> {
         }
     }
     let loudest = wave.iter().fold(0.0_f32, |most, sample| most.max(sample.abs())).max(f32::EPSILON);
-    let gain = loudness(state) * PEAK * f32::from(i16::MAX) / loudest;
+    let gain = loudness(state) * PEAK * volume.gain() * f32::from(i16::MAX) / loudest;
     wave.iter().map(|sample| (sample * gain).round() as i16).collect()
 }
 
@@ -89,9 +91,9 @@ fn loudness(state: State) -> f32 {
     }
 }
 
-/// A state's tone as the bytes of a WAV file (a 44-byte header and the samples as little-endian 16-bit numbers).
-pub fn wav(state: State) -> Vec<u8> {
-    let samples = samples(state);
+/// A state's tone at a volume as the bytes of a WAV file (a 44-byte header and the samples as little-endian 16-bit numbers).
+pub fn wav(state: State, volume: SoundVolume) -> Vec<u8> {
+    let samples = samples(state, volume);
     let data = (samples.len() * 2) as u32;
     let mut bytes = Vec::with_capacity(44 + samples.len() * 2);
     bytes.extend_from_slice(b"RIFF");
@@ -113,14 +115,15 @@ pub fn wav(state: State) -> Vec<u8> {
     bytes
 }
 
-/// The bytes of a state's tone as a sound service may go on reading them while the sound plays: `PlaySoundW` of Windows takes the memory of a sound
-/// and plays it by itself after the call has returned, so the memory must be there for the rest of the run. Each tone is made once, the first time
-/// it is wanted, and is the same bytes as `wav` makes for the Mac.
+/// The bytes of a state's tone at a volume as a sound service may go on reading them while the sound plays: `PlaySoundW` of Windows takes the memory of a
+/// sound and plays it by itself after the call has returned, so the memory must be there for the rest of the run. Each tone is made once for each volume, the
+/// first time it is wanted, and is the same bytes as `wav` makes for the Mac.
 #[cfg(any(windows, test))]
-pub fn kept(state: State) -> &'static [u8] {
-    static KEPT: [OnceLock<Vec<u8>>; 4] = [const { OnceLock::new() }; 4];
+pub fn kept(state: State, volume: SoundVolume) -> &'static [u8] {
+    static KEPT: [[OnceLock<Vec<u8>>; 3]; 4] = [const { [const { OnceLock::new() }; 3] }; 4];
     let at = STATES.iter().position(|one| *one == state).expect("a state is one of the four");
-    KEPT[at].get_or_init(|| wav(state))
+    let step = SoundVolume::ALL.iter().position(|one| *one == volume).expect("a volume is one of the three");
+    KEPT[at][step].get_or_init(|| wav(state, volume))
 }
 
 #[cfg(test)]
@@ -130,7 +133,7 @@ mod tests {
     #[test]
     fn every_state_has_a_short_quiet_tone_that_starts_and_ends_at_silence() {
         for state in STATES {
-            let wave = samples(state);
+            let wave = samples(state, SoundVolume::Normal);
             assert!(!wave.is_empty(), "{state:?}");
             let ms = wave.len() as u64 * 1000 / u64::from(RATE);
             assert!(ms <= u64::from(LONGEST_MS), "{state:?} lasts {ms} ms");
@@ -145,8 +148,30 @@ mod tests {
     }
 
     #[test]
+    fn the_volume_takes_the_whole_tone_a_step_down_or_up_and_normal_is_what_the_tones_always_were() {
+        for state in STATES {
+            let (quiet, normal, loud) = (samples(state, SoundVolume::Quiet), samples(state, SoundVolume::Normal), samples(state, SoundVolume::Loud));
+            assert!(quiet.len() == normal.len() && normal.len() == loud.len(), "{state:?}: the same notes at every volume, only the size changes");
+            // Half the tone and twice it, sample by sample, to the rounding of a sample.
+            for (at, ((q, n), l)) in quiet.iter().zip(&normal).zip(&loud).enumerate() {
+                assert!((i32::from(*q) * 2 - i32::from(*n)).abs() <= 2, "{state:?} sample {at}: quiet {q} is not half of normal {n}");
+                assert!((i32::from(*n) * 2 - i32::from(*l)).abs() <= 2, "{state:?} sample {at}: loud {l} is not twice normal {n}");
+            }
+            let peak = |wave: &[i16]| wave.iter().map(|sample| i32::from(*sample).abs()).max().unwrap();
+            // Loud is two fifths of what a sample can hold at most: louder than a tone was, and never clipped. Quiet is still a sound that is heard.
+            assert!(peak(&loud) <= (2.0 * PEAK * f32::from(i16::MAX)).round() as i32 + 1, "{state:?} loud peaks at {}", peak(&loud));
+            assert!(peak(&loud) > peak(&normal) && peak(&normal) > peak(&quiet), "{state:?}: three steps");
+            assert!(peak(&quiet) >= 500, "{state:?} quiet peaks at {}: that is not heard", peak(&quiet));
+            // The start and the end of a tone at every volume are near silence.
+            for wave in [&quiet, &loud] {
+                assert!(i32::from(wave[0]).abs() <= 100 && i32::from(*wave.last().unwrap()).abs() <= 240, "{state:?}: a tone starts and ends at silence at every volume");
+            }
+        }
+    }
+
+    #[test]
     fn the_tones_are_not_one_tone() {
-        let tones: Vec<Vec<i16>> = STATES.into_iter().map(samples).collect();
+        let tones: Vec<Vec<i16>> = STATES.into_iter().map(|state| samples(state, SoundVolume::Normal)).collect();
         for first in 0..tones.len() {
             for second in first + 1..tones.len() {
                 assert_ne!(tones[first], tones[second], "{:?} and {:?} sound the same", STATES[first], STATES[second]);
@@ -158,8 +183,8 @@ mod tests {
             crossings as f32 * RATE as f32 / 2.0 / (to - from) as f32
         };
         let rate = RATE as usize;
-        let needs = samples(State::Needs);
-        let error = samples(State::Error);
+        let needs = samples(State::Needs, SoundVolume::Normal);
+        let error = samples(State::Error, SoundVolume::Normal);
         let (n_a, n_b) = (pitch_of(&needs, rate * 20 / 1000, rate * 100 / 1000), pitch_of(&needs, rate * 160 / 1000, rate * 240 / 1000));
         let (e_a, e_b) = (pitch_of(&error, rate * 20 / 1000, rate * 120 / 1000), pitch_of(&error, rate * 200 / 1000, rate * 290 / 1000));
         assert!(n_b > n_a * 1.2, "blocked rises: {n_a} then {n_b}");
@@ -169,8 +194,8 @@ mod tests {
     #[test]
     fn the_wav_is_a_whole_file_of_one_channel_of_sixteen_bits() {
         for state in STATES {
-            let bytes = wav(state);
-            let count = samples(state).len();
+            let bytes = wav(state, SoundVolume::Normal);
+            let count = samples(state, SoundVolume::Normal).len();
             assert_eq!(&bytes[0..4], b"RIFF");
             assert_eq!(&bytes[8..16], b"WAVEfmt ");
             assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize, bytes.len() - 8, "the size of the file");

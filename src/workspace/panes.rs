@@ -35,7 +35,7 @@ impl Workspace {
             card::viewed::seed(&state.viewed);
         }
         let appearance_chosen = persist && state.appearance.is_some();
-        let look = look::Look::new(scheme, config.interface_style.is_glass()).with_extended_palette(config.terminal.extended_palette);
+        let look = look::Look::new(scheme, config.interface_style.is_glass()).with_extended_palette(config.terminal.extended_palette).with_text_contrast(config.text_contrast);
         let theme = look.dress(scheme);
         // A picture of this window (the offscreen build) is laid over a backdrop that has the glass's tint, while the window is Glass.
         #[cfg(feature = "offscreen")]

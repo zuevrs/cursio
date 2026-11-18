@@ -559,6 +559,11 @@ pub enum Pick {
     /// The order of the Computers by name (`machine_order`): the whole list, in the order a line of Settings, Computers was let go in. It is one key, and no
     /// line of a `[[machine]]` table moves for it.
     MachineOrder(Vec<String>),
+    /// How loud the tones of the Sound cells of the grid are (`notifications.sound_volume`, b2025): all three words are written, `normal` too, so that a press that
+    /// goes back and forth changes one key in place.
+    SoundVolume(config::SoundVolume),
+    /// How far the words of the window stand from what is behind them (`text_contrast`, b2025): both words are written, `normal` too, for the same reason.
+    TextContrast(config::TextContrast),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -940,6 +945,8 @@ impl Pick {
             Pick::TaskWorktree(how) => one("", "task_worktree", Setting::Text(how.word().to_string())),
             Pick::ChromeWhenListAway(way) => one("", "chrome_when_list_away", Setting::Text(way.word().to_string())),
             Pick::MachineOrder(names) => one("", "machine_order", Setting::List(names.clone())),
+            Pick::SoundVolume(volume) => one("notifications", "sound_volume", Setting::Text(volume.word().to_string())),
+            Pick::TextContrast(contrast) => one("", "text_contrast", Setting::Text(contrast.word().to_string())),
         }
     }
 

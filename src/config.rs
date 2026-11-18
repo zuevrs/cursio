@@ -1607,6 +1607,8 @@ pub struct NotificationConfig {
     /// Said or not said, as `error_badge` is.
     pub done_badge: Option<bool>,
     pub done_sound: bool,
+    /// How loud the tones of the Sound cells are (`quiet`, `normal` or `loud`). Not a cell of the grid and not a key that a project may say: one volume for the window.
+    pub sound_volume: SoundVolume,
 }
 
 impl Default for NotificationConfig {
@@ -1637,6 +1639,45 @@ impl Default for NotificationConfig {
             done_banner: default_of(State::Done, Way::Banner),
             done_badge: None,
             done_sound: default_of(State::Done, Way::Sound),
+            sound_volume: SoundVolume::Normal,
+        }
+    }
+}
+
+/// How loud Cursio's own sounds are, as `notifications.sound_volume` says it (b2025; Rex has a volume for its own signals): the four tones of the Sound column
+/// of Settings, Notifications are made one step quieter, as they always were, or one step louder. It is the tone's own gain (`notify::tone`); the system's volume
+/// and its mute still rule the sound after it, and a tone that is switched off in the grid stays off at every volume.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum SoundVolume {
+    Quiet,
+    #[default]
+    Normal,
+    Loud,
+}
+
+impl SoundVolume {
+    /// The three, quietest first. Only what keeps one tone for each of them (`notify::tone::kept`, for Windows) and the tests walk the list: the row of
+    /// Settings names its three segments itself, so a Mac's build has no use for it, and clippy refuses a constant that nothing there reads.
+    #[cfg(any(windows, test))]
+    pub const ALL: [SoundVolume; 3] = [SoundVolume::Quiet, SoundVolume::Normal, SoundVolume::Loud];
+
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            SoundVolume::Quiet => "quiet",
+            SoundVolume::Normal => "normal",
+            SoundVolume::Loud => "loud",
+        }
+    }
+
+    /// How many times the tone's peak a tone of this volume has: half (6 decibels under), the peak the tones always had, and twice it (6 over; it is still
+    /// two fifths of the most a sound can be, which never clips).
+    pub fn gain(self) -> f32 {
+        match self {
+            SoundVolume::Quiet => 0.5,
+            SoundVolume::Normal => 1.0,
+            SoundVolume::Loud => 2.0,
         }
     }
 }
@@ -1961,6 +2002,28 @@ impl PaneStyle {
         match self {
             PaneStyle::Comfortable => "comfortable",
             PaneStyle::Compact => "compact",
+        }
+    }
+}
+
+/// How far the words of the window stand from what is behind them, as `text_contrast` says it (b2025; T3 Code mixes the text colour towards black or white): `normal` is every
+/// look as it is, with the floors that `Theme` holds its three steps of words to, and `higher` takes the main words further towards white on a dark look and towards black on a light
+/// one and the quiet and the faintest words up to a higher floor (`theme::text_contrast`). It is the words of the window: the text of a pane is the terminal's own
+/// (`terminal_min_contrast`), and the colours of a look stay what the look says.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum TextContrast {
+    #[default]
+    Normal,
+    Higher,
+}
+
+impl TextContrast {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            TextContrast::Normal => "normal",
+            TextContrast::Higher => "higher",
         }
     }
 }
@@ -3798,6 +3861,8 @@ pub struct Config {
     pub this_mac_name: String,
     /// `comfortable` or `compact`: how tall the head of a pane is and how much room it keeps round its pieces (`design::pane_head`).
     pub pane_style: PaneStyle,
+    /// `normal` or `higher`: how far the words of the window stand from what is behind them (`theme::text_contrast`; the window's side is `workspace::look`).
+    pub text_contrast: TextContrast,
     /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on). Off, only
     /// Equalize panes (⌃⌘=) does it. The window's side is `workspace/autobalance.rs`; Settings, Terminal has the switch.
     pub autobalance_panes: bool,
@@ -4062,6 +4127,7 @@ impl Default for Config {
             terminal_command: String::new(),
             this_mac_name: String::new(),
             pane_style: PaneStyle::Comfortable,
+            text_contrast: TextContrast::Normal,
             autobalance_panes: false,
             fade_inactive: FadeInactive::None,
             fade_amount: FADE_DEFAULT,
@@ -4668,6 +4734,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the panes are the same size. The rows of the lists are density's, not this key's.
 # pane_style = "comfortable"
 
+# "normal" or "higher": how far the words of the window stand from what is behind them. Higher takes the main words
+# further towards white on a dark look and towards black on a light one, and the quiet and the faintest words to a
+# higher floor. The text of a pane is not this key's: terminal_min_contrast is its own.
+# text_contrast = "normal"
+
 # "off", "option" or "always": a swipe of two fingers across the trackpad puts the list of the vertical tabs
 # away (across the list, to the left) and brings it back (from the left edge of the window, to the right).
 # With "option" it counts only while Option is held from the first touch to the lift. It never begins over a
@@ -5101,6 +5172,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # done_banner = true
 # done_badge = false
 # done_sound = false
+# How loud the tones of the sound cells are: "quiet", "normal" or "loud". The volume of the system still rules them.
+# sound_volume = "normal"
 
 # Dictation. Hold the key, say what you want, let go: the words are typed
 # into the pane you were in, from any app, even with the window hidden. They
@@ -9201,3 +9274,8 @@ mod pc_keys_tests;
 mod focus_mute_tests;
 // The key `web_links`: where a web link that a click opens in a pane goes (the browser of the system, or a tab of Cursio's Browser).
 mod web_links_tests;
+// `text_contrast` (b2025): how far the words of the window stand from what is behind them.
+mod text_contrast_tests;
+
+// `notifications.sound_volume` (b2025): how loud the tones of the Sound cells are.
+mod sound_volume_tests;

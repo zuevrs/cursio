@@ -463,3 +463,7 @@ mod focus_mute_row;
 mod computers_set_up;
 // The row `Open web links in` of the Terminal page: two words that write the key `web_links`, found by the words a person looks for it by.
 mod web_links_row;
+// The row `Sound volume` of the Notifications page, the fourth of its first card and above the grid (b2025): Quiet, Normal or Loud.
+mod sound_volume_row;
+// The row `Text contrast` at the end of the look's rows of Appearance (b2025): Normal or Higher.
+mod text_contrast_row;
