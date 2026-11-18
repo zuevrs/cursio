@@ -2,9 +2,14 @@
 //! Set up (and the row is on after it), one that leads to another Cursio's copy that is still there is left, and the row says so. A throwaway home of the test's own; no agent's real
 //! folder is looked at or touched.
 
+// The one test of this file makes a link, which needs a Unix, so the imports are a Unix's too: Windows would count them unused.
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::library::Agent as Who;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use agents_page::{Places, Setup, change, setup_of};
 
 #[cfg(unix)]
