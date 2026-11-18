@@ -350,13 +350,14 @@ impl Workspace {
             })
             .collect();
         let card = |product: Product| product.spec().acp_quirks.warm_initialize();
+        let on_screen = |product: Product| product.spec().acp_quirks.warm_on_screen();
         let stamp_now = |product: Product, folder: &Path| stamps.iter().find(|(p, f, _)| *p == product && f == folder).map_or(0, |(_, _, stamp)| *stamp);
         let front = match self.warm.away {
             Some(since) => Front::Away { since },
             None => Front::Here,
         };
         let last = self.warm.last.as_ref().map(|opened| &opened.last);
-        let world = World { now, on, front, panes: &panes, held: &held, card: &card, stamp_now: &stamp_now, cool_until: &self.warm.cooling, last };
+        let world = World { now, on, front, panes: &panes, held: &held, card: &card, on_screen: &on_screen, stamp_now: &stamp_now, cool_until: &self.warm.cooling, last };
         for action in warm::plan(&world) {
             match action {
                 Action::Drop { product, why } => self.drop_warm(product, why, now),
@@ -504,7 +505,7 @@ impl Warm {
     }
 }
 
-// The five below are used by the tests that lend a holder to a Thread, end one, cool an agent, mark a holder as answered and ask which Thread was opened last, and those
+// The six below are used by the tests that lend a holder to a Thread, end one, cool an agent, mark a holder as answered, run a program for one and ask which Thread was opened last, and those
 // are for Unix (`warm_watch_tests.rs`: a holder is kept on a Unix socket, and a window on Windows holds none), so a build for a test on Windows has no use for them.
 #[cfg(all(test, unix))]
 impl Warm {
@@ -513,6 +514,13 @@ impl Warm {
         let now = widgets::clock_elapsed();
         for slot in self.slots.iter_mut().filter(|slot| slot.product == product && slot.ready.is_none()) {
             slot.ready = Some(now);
+        }
+    }
+
+    /// A program that runs for the holder that was seeded last, for the tests that count a process: it is gone when the holder is.
+    pub(super) fn run_last_as(&mut self, child: Child) {
+        if let Some(slot) = self.slots.last_mut() {
+            slot.child = Some(child);
         }
     }
 

@@ -12,6 +12,11 @@
 //! or the folder is not the last one's any more, and none is started once the last Thread is older than `UNUSED_AFTER`: a person who has not opened another in
 //! that time is not about to.
 //!
+//! An agent whose card says `warm_on_screen` (OpenCode; Cursor Agent too once its `initialize` has a time) is not waited for to be quiet: a person who types on its
+//! screen, reads the answer and goes back to the Thread comes back before any quiet that the screen has (fix471, his A986b: 3.65 s of `initialize` paid after the press
+//! on a screen that was never quiet for two seconds). The adapter is started at the first look at its screen and held for `SCREEN_HOLD`; it goes with the pane as every
+//! other does (`Why::NoScreen`), and its times are the only thing that changes.
+//!
 //! `plan` reads no clock, no window and no process: the caller says what the panes and the held adapters are and the time as a number of its own clock
 //! (`widgets::clock_elapsed()` in the window, so a test moves it with `advance_clock` and never waits). That is what lets every reason to let go have its
 //! own test, as in `asleep.rs`. Where the facts come from, and what is done with the answer, is `warm_watch.rs`.
@@ -31,6 +36,10 @@ pub(super) const QUIET_FOR: Duration = Duration::from_secs(2);
 pub(super) const SLOW_FROM: Duration = Duration::from_millis(400);
 /// How long an adapter that answered is held with nobody taking it.
 pub(super) const UNUSED_AFTER: Duration = Duration::from_secs(180);
+/// How long the adapter of an agent that is held from the moment its screen is up (`warm_on_screen`) is held with nobody taking it: a person at the agent's own screen is
+/// in the middle of work that lasts, and comes back to the Thread when its answer is there. The window's own look at its screens ends it sooner when the pane is closed or
+/// the program on it ends (`Why::NoScreen`), and when the window has been away from the front for `AWAY_FOR` (`Why::Away`; the next look in front starts one again).
+pub(super) const SCREEN_HOLD: Duration = Duration::from_secs(30 * 60);
 /// How long the window may be away from the front before what is held is let go of: a person who looks at another program for a moment comes back to it.
 pub(super) const AWAY_FOR: Duration = Duration::from_secs(60);
 /// How long an adapter has to answer `initialize` before it is given up on.
@@ -115,6 +124,8 @@ pub(super) struct World<'a> {
     pub held: &'a [Held],
     /// How long the agent's `initialize` takes, where its card says (`warm_initialize`).
     pub card: &'a dyn Fn(Product) -> Option<Duration>,
+    /// Whether the agent is held from the moment its screen is up, and for `SCREEN_HOLD` (`warm_on_screen`).
+    pub on_screen: &'a dyn Fn(Product) -> bool,
     /// What an adapter started now for this agent and folder would be started against (`warm_watch::stamp_of`).
     pub stamp_now: &'a dyn Fn(Product, &Path) -> u64,
     /// The agents that were left cold on purpose, and until when.
@@ -175,6 +186,12 @@ fn is_last(world: &World, product: Product, folder: &Path) -> bool {
     world.last.is_some_and(|last| last.product == product && last.folder == folder && world.now.saturating_sub(last.at) <= UNUSED_AFTER)
 }
 
+/// How long `held`, which answered, is held with nobody taking it: `SCREEN_HOLD` where it was started for the screen of an agent that is held from the moment its screen is
+/// up, `UNUSED_AFTER` for every other. One held for the next Thread of the agent used last is always the shorter: it is waited for only as long as that Thread is the last.
+fn unused_after(world: &World, held: &Held) -> Duration {
+    if !held.for_last && (world.on_screen)(held.product) { SCREEN_HOLD } else { UNUSED_AFTER }
+}
+
 /// The reason to let go of `held`, if there is one: the first in the order of what is cheapest to know.
 fn reason_to_drop(world: &World, held: &Held) -> Option<Why> {
     if !world.on {
@@ -206,24 +223,27 @@ fn reason_to_drop(world: &World, held: &Held) -> Option<Why> {
     }
     match held.state {
         State::Starting if world.now.saturating_sub(held.began) >= START_WITHIN => Some(Why::Slow),
-        State::Ready { since } if world.now.saturating_sub(since) >= UNUSED_AFTER => Some(Why::Unused),
+        State::Ready { since } if world.now.saturating_sub(since) >= unused_after(world, held) => Some(Why::Unused),
         _ => None,
     }
 }
 
-/// The pane to hold an adapter for, among the quiet screens of one agent: the one the person has the keyboard in, else the one that has been quiet the longest.
-fn pane_to_hold_for<'a>(panes: &[&'a Pane]) -> Option<&'a Pane> {
+/// The pane to hold an adapter for, among the screens of one agent that are quiet for the time the agent asks (`on_screen`: from the first look, and for `SCREEN_HOLD`;
+/// otherwise `QUIET_FOR`, and for `UNUSED_AFTER`): the one the person has the keyboard in, else the one that has been quiet the longest.
+fn pane_to_hold_for<'a>(panes: &[&'a Pane], on_screen: bool) -> Option<&'a Pane> {
     let quiet = |pane: &Pane| match pane.shows {
-        Shows::Screen { quiet } => quiet,
-        Shows::Thread => Duration::ZERO,
+        Shows::Screen { quiet } => Some(quiet),
+        Shows::Thread => None,
     };
+    let (from, until) = if on_screen { (Duration::ZERO, SCREEN_HOLD) } else { (QUIET_FOR, UNUSED_AFTER) };
     // A screen that has been quiet for as long as an adapter is held is not one the person is about to switch: its adapter was let go of for that, and the
     // next is waited for until the screen has had something printed to it again.
-    panes.iter().copied().filter(|pane| (QUIET_FOR..=UNUSED_AFTER).contains(&quiet(pane))).max_by_key(|pane| (pane.focused, quiet(pane)))
+    panes.iter().copied().filter(|pane| quiet(pane).is_some_and(|quiet| (from..=until).contains(&quiet))).max_by_key(|pane| (pane.focused, quiet(pane)))
 }
 
 /// What to do now: the adapters to let go of first, then the ones to start. Nothing is started while the window is not in front, for one that is cold on purpose,
-/// for one whose card gives no time (or one under `SLOW_FROM`), or past the limits. A quiet screen asks for an adapter only where no Thread of its agent runs; the
+/// for one whose card gives no time (or one under `SLOW_FROM`), or past the limits. A quiet screen (any screen, for an agent that is held from the moment its screen is
+/// up) asks for an adapter only where no Thread of its agent runs; the
 /// Thread opened last asks for one for the next Thread of its agent, though that Thread runs, when no screen has asked for the agent already.
 pub(super) fn plan(world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
@@ -257,7 +277,7 @@ pub(super) fn plan(world: &World) -> Vec<Action> {
             continue;
         }
         let screens: Vec<&Pane> = world.panes.iter().filter(|other| other.product == pane.product).collect();
-        if let Some(chosen) = pane_to_hold_for(&screens) {
+        if let Some(chosen) = pane_to_hold_for(&screens, (world.on_screen)(pane.product)) {
             wanted.push((time, pane.product, chosen.folder.clone(), false));
         }
     }

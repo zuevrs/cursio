@@ -3561,9 +3561,9 @@ pub struct Config {
     /// said or did anything, which it does unless this says `false` (`retry_failed_turns()` is the answer; the file's own word is kept so that
     /// a default is not written out).
     pub retry_failed_turns: Option<bool>,
-    /// Whether the window starts the adapter of an agent that is slow to answer `initialize` (Claude Code, OpenCode) while that agent's own screen is quiet, so that
-    /// the next switch to its Thread does not wait for it (`warm_adapters()` is the answer: on unless this says `false`; the file's own word is kept so that a default
-    /// is not written out). It has no row in the window: a person who does not want a process held says so here.
+    /// Whether the window starts the adapter of an agent that is slow to answer `initialize` (Claude Code, OpenCode) while that agent's own screen is quiet (an agent whose card
+    /// says `warm_on_screen`, OpenCode, from the moment its screen is up), so that the next switch to its Thread does not wait for it (`warm_adapters()` is the answer: on unless
+    /// this says `false`; the file's own word is kept so that a default is not written out). It has no row in the window: a person who does not want a process held says so here.
     pub warm_adapters: Option<bool>,
     /// How long a Thread is quiet before its agent is let go of (`off`, `10m` or `30m`, which it is when this is not said): `thread_sleep()` is the
     /// answer; the file's own word is kept so that a default is not written out.
@@ -5175,9 +5175,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Send. false shows none of it. (There is no switch for it in the settings.)
 # thread_ci_lines = true
 # Whether the window starts the adapter of an agent that is slow to answer (Claude Code, OpenCode) while that agent's own
-# screen is quiet, and holds it for a few minutes, so that switching to its thread does not wait for the start: one for each
-# agent and two in all, asked nothing but its greeting, let go of at once when the agent's program or sign-in changes or the
-# window is left. false holds none, and every thread starts its adapter when it is opened. (There is no switch for it in the settings.)
+# screen is quiet (OpenCode's as soon as the screen is up), and holds it for a few minutes (OpenCode's for up to half an
+# hour), so that switching to its thread does not wait for the start: one for each agent and two in all, asked nothing but
+# its greeting, let go of at once when the agent's program or sign-in changes or the window is left. false holds none, and
+# every thread starts its adapter when it is opened. (There is no switch for it in the settings.)
 # warm_adapters = true
 # How long a thread must be quiet before its agent is let go of to save memory: "30m" (the
 # default), "10m", or "off". The thread keeps its rows and its session, and its next message

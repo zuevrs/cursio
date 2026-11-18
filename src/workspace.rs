@@ -334,6 +334,9 @@ mod asleep_watch_tests;
 mod warm;
 #[cfg(test)]
 mod warm_tests;
+// The adapter held from the moment the agent's own screen is up (`warm_on_screen`, fix471).
+#[cfg(test)]
+mod warm_screen_tests;
 // What the window says when something is missing or has failed, with its way on (`build262`): the sentences as data.
 #[cfg(test)]
 mod next_step_tests;
@@ -826,6 +829,9 @@ mod thread_press_focus_tests;
 mod thread_at_once;
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_at_once_tests;
+// What a Thread that comes back from the agent's own screen to an OpenCode session shows: the rows of the agent's database, or the words it left (fix471).
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_at_once_tail_tests;
 // Where the work of a new Thread runs, `This folder` or `New worktree`, as the window keeps the choice, looks at the folder and makes the worktree for the first
 // message (`design27_new_task_as_a_chip`); the Thread draws the chip (`chat_ui::isolation`).
 mod isolation;
