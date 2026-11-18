@@ -106,15 +106,6 @@ pub struct Said {
     pub raw: Option<String>,
 }
 
-/// What a call of a command that only looks is, as its row says it: none for any other call, for one that did not go well (a `cat` of a file
-/// that is not there is said as the command that ran, with its code) and for a command that does more than look.
-pub fn looks(tool: &Tool, state: ToolState) -> Option<Looks> {
-    if tool.kind != "execute" {
-        return None;
-    }
-    said(tool, state).looks
-}
-
 /// The verb of a command that only looks, as that of the read, the search or the listing of a tool of the agent's own: `Reading` while it goes,
 /// `Read` when it did.
 fn looking_verb(looks: Looks, state: ToolState) -> &'static str {

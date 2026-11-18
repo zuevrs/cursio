@@ -133,24 +133,9 @@ pub(super) fn thought_words(thinking: bool, took: Option<Duration>, title: Optio
     }
 }
 
-/// What a tool is, as a picture: by the kind that the agent says it is.
-pub(super) fn kind_icon(kind: &str) -> &'static str {
-    match kind {
-        "execute" => assets::PROMPT,
-        "read" => assets::FILE,
-        "edit" | "delete" | "move" => assets::PENCIL,
-        "search" => assets::SEARCH,
-        "fetch" | crate::activity::WEB_SEARCH => assets::GLOBE,
-        // A slash command's reply has the picture of the slash commands of the field's menu.
-        crate::activity::SLASH => assets::COMMAND,
-        "think" => assets::THINK,
-        _ => assets::WRENCH,
-    }
-}
-
 /// What a run of items did, counted: its tools that are not steps of a child agent (`child` says, by the place of an item among all
 /// of them, which are; `first` is the place of the first of `items`) and its thoughts. The words of the count are the model's
-/// (`activity::fold_line`): the rail, the Board and the tabs say what a whole turn did with the same ones.
+/// (`activity::fold_phrase`): the rail, the Board and the tabs say what a whole turn did with the same ones.
 pub(super) fn run_tally(items: &[Item], first: usize, child: impl Fn(usize) -> bool) -> activity::Tally {
     let mut tally = activity::Tally::default();
     for (at, item) in items.iter().enumerate() {
@@ -607,8 +592,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     };
     // Where motion is wanted, a row that has just come fades in.
     let arrival = view.read_with(cx, |this, _| this.arrival(ix)).ok().flatten();
-    // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, set in a little (no
-    // rule down its edge: the room it is set in says it is inside).
+    // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, `STEP` below it and not set in (b2486, Cursor's
+    // group: the words of its rows begin where the words of the line do, and the rows of the group are `S1` apart).
     let body: AnyElement = match slot.shown {
         // A run of one that is open of itself (a turn that goes on, no line of how long it took) is its row and nothing over it: a line
         // that says what the row says would say it twice (a thought that is being thought would be `Thought` over `Thinking`). A run of
@@ -617,7 +602,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, moving, slot.worked, theme, view, cx);
             let inner = if open_run || moving.is_some() {
-                Some(reveal_whole(div().relative().w_full().pl(px(S4)).child(own(cx)), ("chat-open", ix), moving, widgets::Tempo::OPEN))
+                // The room over the first row is the top of what opens, so that it grows with the row as the run opens and goes with it as it shuts.
+                Some(reveal_whole(div().relative().w_full().pt(px(super::list_slots::STEP)).child(own(cx)), ("chat-open", ix), moving, widgets::Tempo::OPEN))
             } else {
                 if matches!(item, Item::Said(_)) {
                     forget_named(&format!("chat-said-{ix}"));
@@ -625,7 +611,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
                 }
                 None
             };
-            div().w_full().flex().flex_col().gap(px(S1)).child(line).children(inner).into_any_element()
+            div().w_full().flex().flex_col().child(line).children(inner).into_any_element()
         }
         _ => own(cx),
     };
@@ -634,8 +620,6 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         let who = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.author_of(ix).to_string())).ok().flatten().unwrap_or_default();
         head_row(ix, &who, theme)
     });
-    // The rows of a run that was opened are set in a little, under the line of the run.
-    let inside = matches!(slot.shown, Shown::Inside(_));
     // The words that a fold has taken in have no buttons on the line of the fold.
     let strip = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, cx) } else { None };
     // The clear layer that tells the Thread whether the pointer is on this message, for the buttons that fade in with it (`cards::Pointed`): the row of buttons under an answer and the
@@ -659,7 +643,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             .flex()
             .flex_col()
             .gap(px(S2))
-            .pl(px(text_in + if inside { S4 } else { 0.0 }))
+            .pl(px(text_in))
             .children(pointer)
             .children(head)
             .child(body)
@@ -679,7 +663,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     };
     // The first message of a new day has the quiet line of that day over it (`when::with_day_line`), over the New line where it has one.
     let day = if stamped { view.read_with(cx, |this, cx| this.day_words_of(ix, cx)).ok().flatten() } else { None };
-    when::with_day_line(with_new_line(row, slot.fresh, slot.gap, inside, theme), ix, day, slot.gap, inside, theme)
+    // No row of a run is set in (b2486), so neither of the lines over a row is.
+    when::with_day_line(with_new_line(row, slot.fresh, slot.gap, false, theme), ix, day, slot.gap, false, theme)
 }
 
 /// How high the `"New"` divider line is above the first unread item.
@@ -1511,45 +1496,47 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
     }
     // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`). No fill at rest:
     // the tone of the pane taken a step towards the text when it is pointed at.
-    // The line is as wide as the rows of the tools, with its chevron at the end of it as theirs are, and the picture is as quiet as theirs.
+    // The line is as wide as the rows of the tools, with its chevron at the end of it as theirs are, and the chevron is as theirs: in the line all the time and drawn
+    // only while the pointer is on the line or the thought is open (b2487, `rich::line_chevron`).
     let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("thought-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
-    let header = div()
-        .id(("thought", ix))
-        .flex_1()
-        .min_w_0()
-        .min_h(px(rich::TOOL_BOX))
-        // As a row of a tool: the box is `TOOL_BOX` high to press, and the line takes 24 of the list's room.
-        .my(px(-1.0))
-        .flex()
-        .items_center()
-        .gap(px(S2))
-        .px(px(S2))
-        // The words stand where the words of a tool's line do: the line of a tool has its 16 point picture and the gap after it before them (`rich::frame`), and
-        // the thought has no picture, so its words were under the pictures of the tools above and below it, not under their words (b1809).
-        .pl(px(16.0 + 2.0 * S2))
-        .ml(px(-S2))
-        .rounded(px(design::R_SMALL))
-        .text_size(px(THREAD_ROW))
-        .text_color(dim)
-        // No picture before the words, as Cursor's thinking line has none: the chevron at the end is the one mark of the line. The words are named `chat-thinking-label-N` and not
-        // `chat-thought-label-N`: the layout lint of the scripts takes every `chat-thought-` box that ends in a number for a row of the list, and this one stands inside its row.
-        .child(named(div().flex_1().min_w_0().truncate().child(label), move || format!("chat-thinking-label-{ix}")))
-        .when(more, |this| {
-            let line = this
-                .cursor_pointer()
-                .hover_tone(&theme, Tone::Raised)
-                .child(named(
-                    div().flex_none().child(rich::chevron(open, moving, ("thought-chevron", ix), theme)),
-                    move || format!("chat-thought-chevron-{ix}"),
-                ))
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    let key = key.clone();
-                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-                });
-            crate::controls::key_stop(line, &stop, format!("thought-open-{ix}"), &theme)
-        })
-        .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
-    let header = named(header, move || format!("chat-thought-{ix}"));
+    let header = rich::OnLine::new(("thought-hover", ix), move |pointed, layer, window, cx| {
+        let pointed = pointed || rich::keyboard_on(&stop, window);
+        let header = div()
+            .id(("thought", ix))
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h(px(rich::TOOL_BOX))
+            // As a row of a tool: the box is `TOOL_BOX` high to press, and the line takes 24 of the list's room.
+            .my(px(-1.0))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            // The words stand where the words of the prose and of every other row do (b2486): no picture is before them and nothing sets them in, so the room round
+            // them is the `S2` that the line hangs out by to the left.
+            .px(px(S2))
+            .ml(px(-S2))
+            .rounded(px(design::R_SMALL))
+            .text_size(px(THREAD_ROW))
+            .text_color(dim)
+            .child(layer)
+            // The words are named `chat-thinking-label-N` and not `chat-thought-label-N`: the layout lint of the scripts takes every `chat-thought-` box that ends in a number
+            // for a row of the list, and this one stands inside its row.
+            .child(named(div().flex_1().min_w_0().truncate().child(label), move || format!("chat-thinking-label-{ix}")))
+            .when(more, |this| {
+                let line = this
+                    .cursor_pointer()
+                    .hover_tone(&theme, Tone::Raised)
+                    .child(rich::line_chevron(open, moving, ("thought-chevron", ix), "thought-chevron-fade", format!("chat-thought-chevron-{ix}"), pointed, theme, window, cx))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        let key = key.clone();
+                        toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                    });
+                crate::controls::key_stop(line, &stop, format!("thought-open-{ix}"), &theme)
+            })
+            .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
+        named(header, move || format!("chat-thought-{ix}")).into_any_element()
+    });
     // The gap between the line and its body is the top of the body, so that it goes with the body when the body folds.
     div()
         .w_full()
@@ -1596,8 +1583,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             };
             let content = div()
                 .pt(px(S1))
-                // The words of the body stand where the words of the line above them do, as the second line of a tool does (`rich::frame`).
-                .pl(px(16.0 + S2))
+                // The words of the body stand where the words of the line above them do: at the edge of the prose, as the second line of a tool does (`rich::frame`).
                 .text_size(px(CODE))
                 .text_color(dim)
                 .line_height(relative(PROSE_LINE))
@@ -1680,9 +1666,9 @@ pub(super) fn fold_words_of_run(
 
 /// `fold_words_of_run` for the line as it stands: `open` says whether the run is open. The CLOSED line of a turn whose time is told says the time and
 /// little else (`Worked for 1s`, with the note that the last command failed drawn after it by `fold_row`), and the OPENED run has what was done in its
-/// head (`Worked for 1s · explored 1 file, ran 4 commands · +2 -1 in 1 file`): b2039, as Cursor's closed turn is its time and an arrow.
-/// A run with no time told says what was done either way, since a line has to say something.
-#[allow(clippy::too_many_arguments)]
+/// head (`Worked for 1s · explored 1 file, ran 4 commands +2 -1`): b2039, as Cursor's closed turn is its time and an arrow.
+/// A run with no time told says what was done either way, since a line has to say something. These are the words of the settled line; the line of a batch
+/// that is still open (`fold_phrase_of_run`) says the same in the present.
 pub(super) fn fold_words_of_run_in(
     items: &[Item],
     ix: usize,
@@ -1692,6 +1678,24 @@ pub(super) fn fold_words_of_run_in(
     took_secs: Option<u64>,
     child: impl Fn(usize) -> bool,
 ) -> (String, u32) {
+    let (phrase, failed) = fold_phrase_of_run(items, ix, count, open, false, worked, took_secs, child);
+    (phrase.plain(), failed)
+}
+
+/// `fold_words_of_run_in` in its parts (`activity::Phrase`: the action, the details and the stat), for the line that sets each in its own ink. `batch_open`
+/// says that the batch that the run is of is still open (`batch_open`), and the verb that leads is the present one then (`Running 69 commands`): the words are the
+/// same and the verb turns to the past, in place, when the batch settles (b2489).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fold_phrase_of_run(
+    items: &[Item],
+    ix: usize,
+    count: usize,
+    open: bool,
+    batch_open: bool,
+    worked: Option<u64>,
+    took_secs: Option<u64>,
+    child: impl Fn(usize) -> bool,
+) -> (activity::Phrase, u32) {
     let rest = items.get(ix..).unwrap_or(&[]);
     let slice = &rest[..count.min(rest.len())];
     let mut tally = run_tally(slice, ix, &child);
@@ -1707,12 +1711,20 @@ pub(super) fn fold_words_of_run_in(
         let secs = worked.filter(|&s| s > 0).or_else(|| took_secs.filter(|&s| s > 0));
         // A title or a time is what the line says; where neither is known it is the count of the thoughts that any run is worded by, never the bare word `Thought`.
         if title.is_some() || secs.is_some() {
-            return (activity::thought_fold_line(secs, title.as_deref()), tally.failed);
+            return (activity::Phrase::said(activity::thought_fold_line(secs, title.as_deref())), tally.failed);
         }
-        return (activity::fold_line(None, &tally), tally.failed);
+        return (activity::fold_phrase(None, &tally, false), tally.failed);
     }
     let time = worked.map(worked_words);
-    (if open { activity::fold_line(time, &tally) } else { activity::closed_line(time, &tally) }, tally.failed)
+    (if open { activity::fold_phrase(time, &tally, batch_open) } else { activity::closed_phrase(time, &tally, batch_open) }, tally.failed)
+}
+
+/// Whether the batch that the run before `end` is of is still open: the agent is at work, and nothing follows the run but what belongs to it (the calls of a helper)
+/// or waits for the end of the turn (a message that is queued). What the agent says, what a person says, a question and the end of the turn end a batch (as they
+/// do in Cursor), so the line of a run that something follows says what it did, in the past, while the line of the batch that goes on says what it does (`Running 69
+/// commands`) and turns to the past in place when it ends.
+pub(super) fn batch_open(items: &[Item], end: usize, working: bool, child: impl Fn(usize) -> bool) -> bool {
+    working && (end..items.len()).all(|at| child(at) || matches!(items[at], Item::User { queued: true, .. }))
 }
 
 /// Whether the run that ends before `end` is of the turn that the agent is still at (`working`): no message of a person and no end of a turn comes after
@@ -1721,16 +1733,74 @@ fn run_at_work(items: &[Item], end: usize, working: bool) -> bool {
     working && !items.get(end..).unwrap_or(&[]).iter().any(|item| matches!(item, Item::User { queued: false, .. } | Item::Footer { .. }))
 }
 
+/// The inks of the words of a batch line (b2488; Cursor's `ToolCallLine`): the ACTION is the secondary ink, a step brighter than the details; the DETAILS are
+/// the quiet ink of the Thread's words (`dim`), which is the quietest that words may be set in (the faint ink of the theme is for marks, never for words: a
+/// word must read at 4.5 to 1); the stat of the edits is the green of a change that was made and the red of one that was taken away.
+pub(super) struct LineInks {
+    pub(super) action: gpui_kit::Hsla,
+    pub(super) details: gpui_kit::Hsla,
+    pub(super) plus: gpui_kit::Hsla,
+    pub(super) minus: gpui_kit::Hsla,
+}
+
+pub(super) fn line_inks(theme: Theme) -> LineInks {
+    let details = dim(theme);
+    LineInks { action: mix(details, theme.text, 0.5), details, plus: green(theme), minus: red(theme) }
+}
+
+/// The words of a batch line as Cursor sets them (b2488, b2489): the action, then the details, then the stat of the edits, each in its own ink and the stat
+/// never cut (`Edited 4 files, explored 4 files, ran 95 commands +26`); the details are what a narrow pane cuts. A line that begins with what is told of the
+/// turn as it is (`Worked for 1s`, the title of a thought) is one quiet ink, as it always was, with the stat after it.
+/// `rolls`: the agent is still at the turn, and the numbers of the line count up as it works (`motion::Rolling`, which rolls only where a number moved; the probe
+/// of its box is `chat-runwords-N`, those of the stat's digits `chat-runplus-N` and `chat-runminus-N`). `sweeps`: the batch is open, and its verb, the
+/// present one, is swept as the verb of a tool that runs is; the box of the verb is `chat-runverb-N`, and for as long as it is swept it has a second name,
+/// `chat-runverb-N-at-work`, as a count that rolls has `-rolling`. When the batch settles the verb is the past one in the same place, and still.
+fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, theme: Theme) -> AnyElement {
+    let inks = line_inks(theme);
+    let count = |text: String, ink: gpui_kit::Hsla, key: &'static str, probe: &'static str| -> AnyElement {
+        if rolls {
+            motion::Rolling::new((key, ix), text, THREAD_ROW, ink).count().probe(format!("{probe}-{ix}")).into_any_element()
+        } else {
+            div().min_w_0().truncate().text_color(ink).child(SharedString::from(text)).into_any_element()
+        }
+    };
+    let mut line = div().flex().items_center().min_w_0().gap(px(S1));
+    if phrase.head.is_some() {
+        line = line.child(count(phrase.words(), inks.details, "chat-run-words", "chat-runwords"));
+    } else {
+        if !phrase.action.is_empty() {
+            let verb: AnyElement = if sweeps && widgets::moves() {
+                widgets::Shimmer::new(phrase.action.clone()).id(("run-shimmer", ix)).into_any_element()
+            } else {
+                SharedString::from(phrase.action.clone()).into_any_element()
+            };
+            let verb = named(div().flex_none().text_color(inks.action).child(verb), move || format!("chat-runverb-{ix}"));
+            line = line.child(if sweeps { named(verb, move || format!("chat-runverb-{ix}-at-work")).into_any_element() } else { verb.into_any_element() });
+        }
+        if !phrase.details.is_empty() {
+            line = line.child(count(phrase.details.clone(), inks.details, "chat-run-words", "chat-runwords"));
+        }
+    }
+    if let Some(plus) = phrase.plus() {
+        line = line.child(div().flex_none().child(count(plus, inks.plus, "chat-run-plus", "chat-runplus")));
+    }
+    if let Some(minus) = phrase.minus() {
+        line = line.child(div().flex_none().child(count(minus, inks.minus, "chat-run-minus", "chat-runminus")));
+    }
+    line.into_any_element()
+}
+
 /// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
-/// else what it did (`Ran 4 commands, read 2 files`); it opens to show the rows that are in it. `count` rows are in it, the one that
-/// the line is of the first of them.
+/// else what it did (`Edited 2 files, ran 4 commands +18 -3`, in Cursor's words and parts: `batch_words`); it opens to show the rows that are in it.
+/// `count` rows are in it, the one that the line is of the first of them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motion::Moving>, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     // `note`: the last command of the turn failed and the turn is over. It is not part of the words, so that a narrow pane cuts the words and keeps it.
     // Its probe is `chat-last-failed-N` and not `chat-fold-note-N`: the layout lint of the scripts takes every `chat-fold-` box that ends in a number for a
     // row of the list, and this one stands inside its row (it said `overlap` in `chat_layout_gui.sh`, fix186 t2).
-    let (words, note, at_work) = view
+    // `batch`: the batch that the run is of is still open, so its verb is the present one and is swept (b2489).
+    let (phrase, note, at_work, batch) = view
         .read_with(cx, |this, cx| {
             this.terminal
                 .read(cx)
@@ -1738,66 +1808,70 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
                 .map(|log| {
                     let took: Duration = (ix..ix + count).filter_map(|at| this.took.get(&at).map(Took::how_long)).sum();
                     let child = |at: usize| this.tree.parent(at).is_some();
-                    let (words, _) = fold_words_of_run_in(&log.items, ix, count, open, worked, Some(took.as_secs()), child);
-                    (words, turn::last_command_failed(&log.items, ix, ix + count, child), run_at_work(&log.items, ix + count, log.working.is_some()))
+                    let working = log.working.is_some();
+                    let batch = batch_open(&log.items, ix + count, working, child);
+                    let (phrase, _) = fold_phrase_of_run(&log.items, ix, count, open, batch, worked, Some(took.as_secs()), child);
+                    (phrase, turn::last_command_failed(&log.items, ix, ix + count, child), run_at_work(&log.items, ix + count, working), batch)
                 })
                 .unwrap_or_default()
         })
         .unwrap_or_default();
-    let words = SharedString::from(words);
     let toggle = view.clone();
     let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("chat-fold-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
-    // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
-    // its words start where the words of the answer and the face over them start.
-    // It may be narrower than its words (they are cut short with an ellipsis): a flex item is never narrower than what it holds unless it says so (`min_w_0`).
-    let line = div()
-        .id(("fold", ix))
-        .flex()
-        .items_center()
-        .min_w_0()
-        .gap(px(S1))
-        .px(px(S2))
-        .ml(px(-S2))
-        // The box that is pressed is `TOOL_BOX` high and the line takes 24 of the list's room, as a row of a tool does.
-        .h(px(rich::TOOL_BOX))
-        .my(px(-1.0))
-        .rounded(px(CARD))
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .text_size(px(THREAD_ROW))
-        .text_color(dim)
-        // The words of a run that the agent is still adding to count up as it works: they are a count (`motion::Rolling`), which rolls to the next number
-        // and never to the same one. The line of a run whose turn is over (or is of an earlier turn) says what it said: there is nothing for it to roll to.
-        .child(if at_work {
-            motion::Rolling::new(("chat-run-words", ix), words, THREAD_ROW, dim).count().probe(format!("chat-runwords-{ix}")).into_any_element()
-        } else {
-            div().min_w_0().truncate().child(words).into_any_element()
-        })
-        .when(note, |this| {
-            // The note is a press of its own (b2036): on a closed line it opens the run straight on the command that failed, with its output open; on an open
-            // one it shuts the run, as a press on the rest of the line does.
-            let go = view.clone();
-            this.child(named(
-                div()
-                    .id(("fold-note", ix))
-                    .flex_none()
-                    .cursor_pointer()
-                    .hover(move |style| style.text_color(theme.text))
-                    .child(SharedString::from(format!("\u{b7} {}", activity::LAST_COMMAND_FAILED)))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        go.update(cx, |this, cx| if open { this.toggle_fold(ix, count, cx) } else { this.open_failed_command(ix, count, cx) }).ok();
-                    }),
-                move || format!("chat-last-failed-{ix}"),
-            ))
-        })
-        .child(rich::chevron(open, moving, ("fold-chevron", ix), theme))
-        .on_click(move |_: &ClickEvent, _, cx| {
-            toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();
-        });
-    // A line that a press opens is a stop of the Tab key, Enter and Space open it, and the ring is drawn for the keyboard only.
-    let line = crate::controls::key_stop(line, &stop, format!("chat-fold-{ix}"), &theme);
-    div().w_full().min_w_0().flex().child(named(line, move || format!("chat-fold-{ix}"))).into_any_element()
+    let go = view.clone();
+    rich::OnLine::new(("fold-hover", ix), move |pointed, layer, window, cx| {
+        let pointed = pointed || rich::keyboard_on(&stop, window);
+        // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
+        // its words start where the words of the answer and the face over them start.
+        // It may be narrower than its words (they are cut short with an ellipsis): a flex item is never narrower than what it holds unless it says so (`min_w_0`).
+        let line = div()
+            .id(("fold", ix))
+            .relative()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .gap(px(S1))
+            .px(px(S2))
+            .ml(px(-S2))
+            // The box that is pressed is `TOOL_BOX` high and the line takes 24 of the list's room, as a row of a tool does.
+            .h(px(rich::TOOL_BOX))
+            .my(px(-1.0))
+            .rounded(px(CARD))
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.pill_hover))
+            .text_size(px(THREAD_ROW))
+            .text_color(dim)
+            .child(layer)
+            // The words of a run that the agent is still adding to count up as it works: they are a count (`motion::Rolling`), which rolls to the next number
+            // and never to the same one. The line of a run whose turn is over (or is of an earlier turn) says what it said: there is nothing for it to roll to.
+            .child(batch_words(&phrase, ix, at_work, batch, theme))
+            .when(note, |this| {
+                // The note is a press of its own (b2036): on a closed line it opens the run straight on the command that failed, with its output open; on an open
+                // one it shuts the run, as a press on the rest of the line does.
+                this.child(named(
+                    div()
+                        .id(("fold-note", ix))
+                        .flex_none()
+                        .cursor_pointer()
+                        .hover(move |style| style.text_color(theme.text))
+                        .child(SharedString::from(format!("\u{b7} {}", activity::LAST_COMMAND_FAILED)))
+                        .on_click(move |_: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            go.update(cx, |this, cx| if open { this.toggle_fold(ix, count, cx) } else { this.open_failed_command(ix, count, cx) }).ok();
+                        }),
+                    move || format!("chat-last-failed-{ix}"),
+                ))
+            })
+            // The chevron is in the line all the time, and is drawn only while the pointer is on the line or the run is open (b2487, `rich::line_chevron`).
+            .child(rich::line_chevron(open, moving, ("fold-chevron", ix), "fold-chevron-fade", format!("chat-runchevron-{ix}"), pointed, theme, window, cx))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();
+            });
+        // A line that a press opens is a stop of the Tab key, Enter and Space open it, and the ring is drawn for the keyboard only.
+        let line = crate::controls::key_stop(line, &stop, format!("chat-fold-{ix}"), &theme);
+        div().w_full().min_w_0().flex().child(named(line, move || format!("chat-fold-{ix}"))).into_any_element()
+    })
+    .into_any_element()
 }
 
 /// The first command of the run `first..end` that went badly (b2036): the one that a press on `last command failed` opens the run on. A command is a call

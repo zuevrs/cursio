@@ -172,7 +172,11 @@ fn a_turn_that_ran_two_commands_has_its_fold_and_the_commands_in_it(cx: &mut Tes
             cx.notify();
         });
         let open = drawn_again(window, cx);
-        assert_eq!(names_with(&open, "chat-tool-"), vec!["chat-tool-1", "chat-tool-2"], "open, both rows are drawn");
+        // MENDED to the new fact (b2486): in the frame in which the run opens the first row stands a step under the line, in the room that opens with it, and the second at its own gap
+        // from the line, so the order from the top is not the order of the rows until the opening has gone by; that both rows are drawn is what is pinned.
+        let mut rows = names_with(&open, "chat-tool-");
+        rows.sort();
+        assert_eq!(rows, vec!["chat-tool-1", "chat-tool-2"], "open, both rows are drawn");
     })
     .unwrap();
 }
@@ -215,7 +219,8 @@ fn the_rows_of_a_turn_stand_the_way_cursor_puts_them_and_every_row_is_twenty_six
             near(second.1 - first.1, takes + S1, "calls are 28 apart");
             near(third.1 - second.1, takes + S1, "calls are 28 apart, all of them");
             // The box of a row is 26 high and takes 24 of the room: one point of it is over the neighbour's room on each side.
-            near(first.1 + 1.0 - (fold.1 + fold.3 - 1.0), S1, "the first call is 4 under the line of its run, as the calls are from each other");
+            // MENDED to the new fact (b2486, Cursor's group): the first call is a step (14) under the line of its run, and the calls are 4 from each other.
+            near(first.1 + 1.0 - (fold.1 + fold.3 - 1.0), crate::chat_ui::list_slots::STEP, "the first call is 14 under the line of its run, and the calls are 4 from each other");
             near(answer.1 - (third.1 + third.3 - 1.0), 14.0, "the answer is 14 under the last call");
         })
         .unwrap();

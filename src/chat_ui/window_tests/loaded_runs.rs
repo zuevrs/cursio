@@ -71,7 +71,8 @@ fn the_runs_of_a_session_that_was_loaded_are_a_line_that_says_what_was_done_and_
         tall(window, cx);
         let shut = frames_of(window, cx);
         assert!(shut.contains_key("chat-fold-1"), "the work is one line: {:?}", keys(&shut));
-        assert_eq!(view.read(cx).runs_describe(cx), vec!["run 1: Fetched 3 pages, ran 18 commands".to_string()]);
+        // Mended to the new fact (b2488, Cursor's words): the fetches are one of the things that were looked at, `3 fetches`.
+        assert_eq!(view.read(cx).runs_describe(cx), vec!["run 1: Explored 3 fetches, ran 18 commands".to_string()]);
         assert!(!view.read(cx).fold_open(1, true), "and the line is shut, its chevron points right");
         for ix in 2..=22 {
             assert!(!shut.contains_key(&format!("chat-line-object-{ix}")), "the call {ix} is in the line: {:?}", keys(&shut));
@@ -105,7 +106,8 @@ fn what_the_session_has_not_yet_told_of_how_it_went_leaves_its_runs_as_they_were
         view.update(cx, |view, cx| view.sync(cx));
         let after = settle(window, cx);
         assert!(after.contains_key("chat-fold-1") && !after.contains_key("chat-line-object-2"), "shut once it is told: {:?}", keys(&after));
-        assert_eq!(view.read(cx).runs_describe(cx), vec!["run 1: Fetched 3 pages, ran 18 commands".to_string()]);
+        // Mended to the new fact (b2488, Cursor's words): the fetches are one of the things that were looked at, `3 fetches`.
+        assert_eq!(view.read(cx).runs_describe(cx), vec!["run 1: Explored 3 fetches, ran 18 commands".to_string()]);
     })
     .unwrap();
 }
@@ -153,7 +155,8 @@ fn a_turn_lived_after_a_loaded_session_is_open_while_it_goes_on_and_a_line_when_
         let over = settle(window, cx);
         assert!(over.contains_key("chat-fold-1") && over.contains_key("chat-fold-25") && !over.contains_key("chat-line-object-26"), "its end shuts it, and the loaded line stays: {:?}", keys(&over));
         let runs = view.read(cx).runs_describe(cx);
-        assert_eq!(runs.first().map(String::as_str), Some("run 1: Fetched 3 pages, ran 18 commands"), "{runs:?}");
+        // Mended to the new fact (b2488, Cursor's words): the fetches are one of the things that were looked at, `3 fetches`.
+        assert_eq!(runs.first().map(String::as_str), Some("run 1: Explored 3 fetches, ran 18 commands"), "{runs:?}");
         assert!(runs.iter().any(|run| run.starts_with("run 25: Worked for 9s")), "the turn that was lived says how long it took: {runs:?}");
     })
     .unwrap();

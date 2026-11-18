@@ -1,6 +1,4 @@
 use super::*;
-use crate::assets::Assets;
-use gpui_kit::AssetSource as _;
 
 mod rows_and_slots;
 mod changed_counts;
@@ -141,6 +139,7 @@ mod end_words;
 mod closed_words;
 mod stream_mend;
 mod count_rolls;
+mod batch_line_words;
 mod verb_entry;
 mod say_it_once;
 mod wheel_glide;

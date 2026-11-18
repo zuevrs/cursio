@@ -120,25 +120,6 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
 
 // ---- the pieces ---------------------------------------------------------------------------------------------------------------
 
-/// The picture of the row: the picture of its kind, quiet (the faint text, as a mark is), a square when it was stopped. It is the same
-/// at work and when it failed: the sign that a tool is at work is its verb (`verb_el`), and a call that failed is drawn as the others
-/// are (Cursor's way, `fix7_thread_look`): no red word at the end of its row and no red line under it (a command's code is the quiet
-/// `exit 101`, see `exit_words`). What went wrong is one press away, in the card that the row opens to, and a read or an edit that
-/// failed says `attempted` in its verb (`attempted_words`).
-fn mark(look: &Look) -> AnyElement {
-    let faint = look.theme.text_faint;
-    // A command that only looks (a cat, an ls, an rg) has the picture of the read or the search that it is.
-    let kind = match tools::looks(look.tool, look.state) {
-        Some(tools::Looks::Read) => "read",
-        Some(_) => "search",
-        None => look.tool.kind.as_str(),
-    };
-    match look.state {
-        ToolState::Running | ToolState::Done | ToolState::Failed => glyph(kind_icon(kind), crate::controls::ICON_SMALL, faint).into_any_element(),
-        ToolState::Stopped => crate::controls::stop_mark(faint).into_any_element(),
-    }
-}
-
 /// A word beside the title: the result of the row, in a line. It is of the size of the title (`THREAD_ROW`) and is told from it by its quiet
 /// ink: a smaller one would stand on a baseline of its own.
 fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedString>) -> AnyElement {
@@ -240,8 +221,9 @@ pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static s
 }
 
 /// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
-/// colour of the text and the other in the quiet one). It was a pill with a frame and a tint of the accent; the words say it as well.
-/// It is as large as the verb before it (`CODE` and `THREAD_ROW` are one size), so that the line has one baseline.
+/// medium weight and the other in the regular one; both in the ink of the verb before them, as every word of a line is, `object_el`). It was a
+/// pill with a frame and a tint of the accent; the words say it as well. It is as large as the verb before it (`CODE` and `THREAD_ROW` are
+/// one size), so that the line has one baseline.
 fn name_el(words: &str, strong: bool, theme: Theme, mono: &SharedString) -> Div {
     div()
         .flex_none()
@@ -249,12 +231,13 @@ fn name_el(words: &str, strong: bool, theme: Theme, mono: &SharedString) -> Div 
         .truncate()
         .font_family(mono.clone())
         .text_size(px(CODE))
-        .text_color(if strong { theme.text } else { dim(theme) })
+        .text_color(dim(theme))
+        .when(strong, |this| this.font_weight(FontWeight::MEDIUM))
         .child(SharedString::from(words.to_string()))
 }
 
-/// A path: the folder it is in is said quietly, and the name of the file is not. The name is what stays when there is no room. The row has
-/// its one picture already (the kind of the tool), and a second one for the file would make a line of two.
+/// A path: the folder it is in and the name of the file are in the one ink of the line (`object_el`), and the name is told from the folder by its
+/// medium weight. The name is what stays when there is no room. The row has no picture: its words begin at the edge of the prose.
 fn path_el(path: &str, theme: Theme) -> AnyElement {
     let (folder, name) = tools::split_path(path);
     div()
@@ -269,7 +252,7 @@ fn path_el(path: &str, theme: Theme) -> AnyElement {
                 .flex()
                 .overflow_hidden()
                 .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(folder.to_string()))))
-                .child(div().flex_none().text_color(theme.text).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string()))),
+                .child(div().flex_none().text_color(dim(theme)).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string()))),
         )
         .into_any_element()
 }
@@ -347,14 +330,14 @@ pub(super) fn object_of(said: &str, file: Option<&str>) -> Object {
     }
 }
 
-/// The object of a row as an element. A path is `path_link` with what is said after it in the same size and the quiet ink; words are one
-/// run. Every piece of the line of a row (the verb, the object, what follows it, the chips and the time) is of the one size `THREAD_ROW`: the
-/// quiet ink, the medium weight of a name and the font of code tell them apart, and not a size, because pieces of two sizes in a flex row
-/// stand on two baselines (the smaller one higher when the row is not centred, a point off when it is).
+/// The object of a row as an element. A path is `path_link` with what is said after it in the same size and ink; words are one run. Every piece of
+/// the line of a row (the verb, the object, what follows it, the chips and the time) is of the one size `THREAD_ROW` and the one quiet ink of the
+/// verb (Cursor's line has no highlighted object, b2486): the medium weight of a name and the font of code tell them apart, and not an ink or a
+/// size, because pieces of two sizes in a flex row stand on two baselines (the smaller one higher when the row is not centred, a point off when it is).
 fn object_el(object: &Object, look: &Look) -> AnyElement {
     let (theme, ix) = (look.theme, look.ix);
     match object {
-        Object::Words(words) => div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(theme.text).child(SharedString::from(words.clone())).into_any_element(),
+        Object::Words(words) => div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(words.clone())).into_any_element(),
         Object::Path { path, note } => div()
             .min_w_0()
             .flex()
@@ -376,7 +359,7 @@ fn code_el(words: &str, theme: Theme, mono: &SharedString) -> AnyElement {
         .truncate()
         .font_family(mono.clone())
         .text_size(px(CODE))
-        .text_color(theme.text)
+        .text_color(dim(theme))
         .child(SharedString::from(words.to_string()))
         .into_any_element()
 }
@@ -412,7 +395,7 @@ fn first(words: &str) -> (String, bool) {
 /// A tool that took less than this has no time on its row: under a second is not worth its words.
 const FAST: Duration = Duration::from_secs(1);
 
-/// What a row says of how long its tool took: nothing for one that was stopped (its picture is the stop, and the line that ends the turn
+/// What a row says of how long its tool took: nothing for one that was stopped (its verb is the one that did not end, `Run` and not `Ran`, and the line that ends the turn
 /// says `Stopped` once: a word on every row that was at work would say it again), nothing for one at work (its verb shimmers, and the
 /// time of the whole turn is on the pill over the field: a clock on every row would be a second sign of the one fact) and nothing for
 /// one that was quick.
@@ -424,7 +407,7 @@ pub(super) fn time_words(state: ToolState, took: Option<Duration>) -> Option<Str
 }
 
 /// What the row of a command says of how it ended: `exit 101` when it ended with a code that is not zero, and nothing for one that went well,
-/// one that was stopped (its picture is the stop, and the code that a signal gives, 143 or 137, would say it twice) and one that is at work. The
+/// one that was stopped (its verb says that it did not end, and the code that a signal gives, 143 or 137, would say it twice) and one that is at work. The
 /// code is the last entry of what the call printed (`Detail::Exit`, which the engine puts after the cut and only for a code that is not zero):
 /// before this a row that failed and one that went well looked alike until one was pressed, and a Thread of forty rows was read by opening them.
 pub(super) fn exit_words(details: &[Detail], state: ToolState) -> Option<String> {
@@ -459,6 +442,87 @@ pub(super) fn chevron(open: bool, moving: Option<motion::Moving>, key: (&'static
         }),
         None => arrow(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }).into_any_element(),
     }
+}
+
+/// A line that opens and shuts (the line of a fold, of a tool, of a thought) and what it knows of the pointer, for the chevron that is drawn only under it (`line_chevron`).
+/// `build` is given whether the pointer is on the line, the clear layer that finds that out (`pointer_layer`: the first child of the line, which has to be `relative`) and the window,
+/// and gives the line. The answer is kept by the line's own `id` in the state that the window keeps for an element, and goes with the line when the line is scrolled out of the
+/// list, so that a row that comes back is never left lit by a pointer that was somewhere else.
+#[derive(IntoElement)]
+pub(super) struct OnLine {
+    id: gpui_kit::ElementId,
+    build: Box<dyn FnOnce(bool, AnyElement, &mut Window, &mut App) -> AnyElement>,
+}
+
+impl OnLine {
+    pub(super) fn new(id: impl Into<gpui_kit::ElementId>, build: impl FnOnce(bool, AnyElement, &mut Window, &mut App) -> AnyElement + 'static) -> Self {
+        OnLine { id: id.into(), build: Box::new(build) }
+    }
+}
+
+impl gpui_kit::RenderOnce for OnLine {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let here = window.use_keyed_state(self.id, cx, |_, _| false);
+        let on = *here.read(cx);
+        (self.build)(on, pointer_layer(here), window, cx)
+    }
+}
+
+/// A clear layer of the size of the line that it stands in, that tells `here` whether the pointer is on the line. It paints nothing and takes no press: its hitbox is a
+/// normal one, which everything over or under it keeps hearing through. What it says is compared with what `here` holds at every frame and at every move of the pointer
+/// (as `cards::pointer_here` does for a message), and a change is what draws the Thread again.
+fn pointer_layer(here: Entity<bool>) -> AnyElement {
+    let at_move = here.clone();
+    gpui_kit::canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::Normal),
+        move |_, hitbox, window, cx| {
+            let now = hitbox.is_hovered(window);
+            if *here.read(cx) != now {
+                let here = here.clone();
+                window.defer(cx, move |_, cx| here.update(cx, |on, cx| {
+                    if *on != now {
+                        *on = now;
+                        cx.notify();
+                    }
+                }));
+            }
+            window.on_mouse_event(move |_: &gpui_kit::MouseMoveEvent, phase, window, cx| {
+                if phase.bubble() {
+                    let now = hitbox.is_hovered(window);
+                    at_move.update(cx, |on, cx| {
+                        if *on != now {
+                            *on = now;
+                            cx.notify();
+                        }
+                    });
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// The chevron of a line that opens, as Cursor draws it: its room is in the line all the time, and the mark is drawn only while the pointer is on the line (`pointed`; the keyboard
+/// on a line is as the pointer on it) or what it opens is open or moving. It comes whole in the frame in which the pointer comes, with no fade in, and goes out over `Tempo::COME`
+/// (100 ms); where motion is not wanted it is there or not in the frame. It turns through the quarter as the line opens (`chevron`). `name` is the box of its room, which a test
+/// or a script reads whether the mark is drawn or not, and `fade` is the fade's own id, which the kit keeps from one frame to the next.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn line_chevron(open: bool, moving: Option<motion::Moving>, key: (&'static str, usize), fade: &'static str, name: String, pointed: bool, theme: Theme, window: &mut Window, cx: &mut App) -> AnyElement {
+    let wanted = pointed || open || moving.is_some();
+    let time = if wanted || !widgets::moves() || widgets::step_mode() { Duration::ZERO } else { widgets::Tempo::COME.time };
+    let id = gpui_kit::ElementId::from((fade, key.1));
+    let clear = gpui_kit::base::motion::transition(id, if wanted { 1.0_f32 } else { 0.0 }, gpui_kit::base::motion::Transition::new(time), window, cx);
+    let room = named(div().flex_none().opacity(clear).child(chevron(open, moving, key, theme)), move || name);
+    crate::probe::with_opacity(clear, (0.0, 0.0), room)
+}
+
+/// Whether the keyboard is on a line: it is a stop that the keyboard went to (a press of the pointer does not take it, `controls::key_stop`).
+pub(super) fn keyboard_on(stop: &FocusHandle, window: &Window) -> bool {
+    stop.is_focused(window) && window.last_input_was_keyboard()
 }
 
 /// The header, the card, and the way to all of it: what every row of a tool is, as `tool_row` sets them.
@@ -502,57 +566,65 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     let toggle = look.view.clone();
     // A row has no fill at rest and no frame: the tone of the pane a step towards the text when it is pointed at, and corners of 6.
     let stop = look.view.read_with(cx, |this, cx| this.stop_handle(&format!("tool-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
-    let header = div()
-        .id(("tool", ix))
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(1.0))
-        .px(px(S2))
-        // The box that is pressed is `TOOL_BOX` high (the line and these two points above and below it) and the row takes 24 of the list's
-        // room, a line of the prose: Cursor's row (`fix7_thread_look`).
-        .py(px(2.0))
-        .my(px(-1.0))
-        .rounded(px(design::R_SMALL))
-        .when(more, |this| {
-            let line = this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click({
-                let key = key.clone();
-                move |_: &ClickEvent, _, cx| {
-                    let key = key.clone();
-                    toggle.update(cx, |this, cx| this.toggle(&key, root, cx)).ok();
-                }
-            });
-            // The row that opens is a stop of the Tab key like the buttons of the bar: Enter and Space open it.
-            crate::controls::key_stop(line, &stop, format!("tool-open-{ix}"), &theme)
-        })
-        .child(
-            div()
-                .w_full()
-                .min_h(px(TOOL_LINE))
-                // The line is given, not left to the size of the words: a line of 14 point words would be 22 or 23 by the font's reckoning and
-                // the box 26 or 27, a point more than the `TOOL_BOX` that the list's room (S scale, `list_slots`) is made for.
-                .line_height(px(TOOL_LINE))
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark(look)))
-                // Named by the row, so that a test or a script reads how wide the words of the verb are (`Read attempted` is wider than `Read`).
-                // Not `chat-tool-…`: what counts the boxes of that prefix counts the rows.
-                .child(named(div().flex().flex_none().child(verb_el(parts.verb, look.state, ix, theme)), move || format!("chat-verb-{ix}")))
-                .child(named(div().flex_1().min_w_0().flex().overflow_hidden().child(parts.object), move || format!("chat-line-object-{ix}")))
-                .children(said)
-                .when(more, |this| this.child(chevron(open, moving, ("tool-chevron", ix), theme)))
-                // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
-                .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
-        )
-        .when_some(parts.line, |this, line| this.child(div().pl(px(16.0 + S2)).min_w_0().child(line)));
     // The row of a child agent has a card of what it was sent to do, which comes after the pointer has rested on the row (`assign_card`).
-    let header = match assign_card::of(look.tool, look.view, theme, cx) {
-        Some(card) => header.tooltip_show_delay(assign_card::REST).tooltip(move |window, cx| card(window, cx)),
-        None => header,
-    };
-    let header = named(header, move || format!("chat-tool-{ix}"));
-    // The card hangs out to the left by the room that the header has round its picture, so that what it opens to is in line with it.
+    let assign = assign_card::of(look.tool, look.view, theme, cx);
+    let (verb, state, object, under) = (parts.verb, look.state, parts.object, parts.line);
+    // The row has no picture before its words, and nothing sets them in: they begin at the edge of the prose, as Cursor's do (b2486). Its chevron is in the line all
+    // the time and is drawn only while the pointer is on the line or the row is open (b2487; `line_chevron`).
+    let header = OnLine::new(("tool-hover", ix), move |pointed, layer, window, cx| {
+        let pointed = pointed || keyboard_on(&stop, window);
+        let header = div()
+            .id(("tool", ix))
+            .relative()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .px(px(S2))
+            // The box that is pressed is `TOOL_BOX` high (the line and these two points above and below it) and the row takes 24 of the list's
+            // room, a line of the prose: Cursor's row (`fix7_thread_look`).
+            .py(px(2.0))
+            .my(px(-1.0))
+            .rounded(px(design::R_SMALL))
+            .when(more, |this| {
+                let line = this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click({
+                    let key = key.clone();
+                    move |_: &ClickEvent, _, cx| {
+                        let key = key.clone();
+                        toggle.update(cx, |this, cx| this.toggle(&key, root, cx)).ok();
+                    }
+                });
+                // The row that opens is a stop of the Tab key like the buttons of the bar: Enter and Space open it.
+                crate::controls::key_stop(line, &stop, format!("tool-open-{ix}"), &theme)
+            })
+            .child(layer)
+            .child(
+                div()
+                    .w_full()
+                    .min_h(px(TOOL_LINE))
+                    // The line is given, not left to the size of the words: a line of 14 point words would be 22 or 23 by the font's reckoning and
+                    // the box 26 or 27, a point more than the `TOOL_BOX` that the list's room (S scale, `list_slots`) is made for.
+                    .line_height(px(TOOL_LINE))
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    // Named by the row, so that a test or a script reads how wide the words of the verb are (`Read attempted` is wider than `Read`).
+                    // Not `chat-tool-…`: what counts the boxes of that prefix counts the rows. A row that says no verb (a slash command) has none.
+                    .when(!verb.is_empty(), |this| this.child(named(div().flex().flex_none().child(verb_el(verb, state, ix, theme)), move || format!("chat-verb-{ix}"))))
+                    .child(named(div().flex_1().min_w_0().flex().overflow_hidden().child(object), move || format!("chat-line-object-{ix}")))
+                    .children(said)
+                    .when(more, |this| this.child(line_chevron(open, moving, ("tool-chevron", ix), "tool-chevron-fade", format!("chat-line-chevron-{ix}"), pointed, theme, window, cx)))
+                    // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
+                    .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
+            )
+            .when_some(under, |this, line| this.child(div().min_w_0().child(line)));
+        let header = match assign {
+            Some(card) => header.tooltip_show_delay(assign_card::REST).tooltip(move |window, cx| card(window, cx)),
+            None => header,
+        };
+        named(header, move || format!("chat-tool-{ix}")).into_any_element()
+    });
+    // The card hangs out to the left by the room that the header has round its words, so that what it opens to is in line with them.
     let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
     // The way to all of the lines is open while the person has it so, and while the find looks at a match that only the lines past the cut say
     // (`found_deep`; the third word is how many lines the card shows at rest): a match that is counted and lit has to be seen.
@@ -1113,7 +1185,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
             .flex()
             .overflow_hidden()
             .text_size(px(THREAD_ROW))
-            .child(div().flex_none().max_w(px(260.0)).truncate().text_color(theme.text).font_weight(FontWeight::MEDIUM).child(SharedString::from(page.host.clone())))
+            .child(div().flex_none().max_w(px(260.0)).truncate().text_color(dim(theme)).font_weight(FontWeight::MEDIUM).child(SharedString::from(page.host.clone())))
             .child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(page.path.clone())))
             .into_any_element(),
         None => code_el(&said, theme, look.mono),
@@ -1293,7 +1365,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     let (verb, object) = match row {
         ServerRow::Question { verb, .. } => (
             verb.to_string(),
-            named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(theme.text).child("you"), move || format!("chat-line-asked-{ix}")).into_any_element(),
+            named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child("you"), move || format!("chat-line-asked-{ix}")).into_any_element(),
         ),
         ServerRow::Tool { verb, server, name } => (
             verb.to_string(),
@@ -1314,7 +1386,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .child(div().flex_none().text_size(px(THREAD_ROW)).text_color(theme.text).child(SharedString::from(tool.title.clone())))
+                .child(div().flex_none().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(tool.title.clone())))
                 .when_some(tool.args.clone(), |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
@@ -1456,7 +1528,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
             .min_w_0()
             .truncate()
             .text_size(px(THREAD_ROW))
-            .text_color(if failed { red(theme) } else { theme.text })
+            .text_color(if failed { red(theme) } else { dim })
             .child(SharedString::from(words.object.clone())),
         move || format!("chat-subagent-object-{ix}-{said_name}"),
     )
