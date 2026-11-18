@@ -17,12 +17,14 @@
 //! A line is one JSON object and NEVER holds a word of the Thread, only numbers, the name of the list and a tag for the cause where one is known:
 //!
 //! ```text
-//! {"t":1763422045123,"list":"chat-list","hand":0.0,"moved":-31.5,"beyond":-31.5,"row":14,"top":13,"h":412.5,"rows":402,"measured":9,"unmeasured":0,"why":"anchor"}
+//! {"t":1763422045123,"list":"chat-list","hand":0.0,"moved":-31.5,"beyond":-31.5,"row":14,"kind":"answer","top":13,"h":412.5,"rows":402,"measured":9,"unmeasured":0,"why":"anchor"}
 //! ```
 //!
 //! `t` is the time (milliseconds since the epoch), `hand` what the hand gave since the last look, `moved` how far the row moved, `beyond` how far that is from what the
-//! hand allowed, `row` the row that was judged (the topmost one that both looks have) and `top` the row at the top of the list, `h` the height of that row, `rows` how
-//! many rows the list has, `measured` and `unmeasured` how many of the (at most `COUNTED`) rows from the top down are measured or not, and `why` what is known of the cause:
+//! hand allowed, `row` the row that was judged (the topmost one that both looks have) and `kind` what kind of row it is, one word of `KINDS` (told by the list's owner, who knows
+//! its rows: an answer, a thought, the line of a run of work, a call, a message of the person, a picture, the foot of a turn, or `other`; never a word of the Thread), and `top` the
+//! row at the top of the list, `h` the height of that row, `rows` how many rows the list has, `measured` and `unmeasured` how many of the (at most `COUNTED`) rows from the top down
+//! are measured or not, and `why` what is known of the cause:
 //! `anchor` (the row at the top is another one than at the last look: the list moved on into a row that it had measured before), `remeasure` or `remeasure-above` (rows
 //! were measured again since the last look, in sight or over it), `width` (the pane's width changed), `none` (nothing of that is known).
 //!
@@ -40,6 +42,9 @@ use std::time::{Duration, Instant};
 
 /// How far from where the hand allowed it a row may stand before the frame is a jump, in points: a line of text is about 20 of them, and three is what an eye sees as a start.
 pub(super) const BEYOND: f32 = 3.0;
+
+/// The kinds of row that a line may tell (`"kind"`): one word each, from a table and never from the Thread. `other` is every row that is none of the seven (a note, a plan, a question).
+pub(in crate::chat_ui) const KINDS: [&str; 8] = ["answer", "thought", "run", "tool", "user", "picture", "footer", "other"];
 
 /// How many rows are read in each frame, from the one at the top of the list down (fewer when the foot of the list comes first): the rows in sight of a Thread are a handful.
 pub(super) const LOOKED: usize = 8;
@@ -143,6 +148,8 @@ pub(super) struct Told {
     pub measured: usize,
     pub unmeasured: usize,
     pub why: &'static str,
+    /// The kind of the row that was judged, a word of `KINDS` (any other word is told as `other`).
+    pub kind: &'static str,
 }
 
 impl Told {
@@ -156,6 +163,7 @@ impl Told {
         field(&mut line, "moved", format_args!("{:.1}", self.found.moved));
         field(&mut line, "beyond", format_args!("{:.1}", self.found.beyond));
         field(&mut line, "row", self.found.row);
+        field(&mut line, "kind", format_args!("\"{}\"", KINDS.iter().find(|kind| **kind == self.kind).unwrap_or(&"other")));
         field(&mut line, "top", self.top);
         field(&mut line, "h", format_args!("{:.1}", self.height));
         field(&mut line, "rows", self.rows);
@@ -230,7 +238,7 @@ impl Jumps {
 
     /// Reads the rows in sight of `list` in the frame that is being built (they stand as the last frame laid them out, moved by whatever the hand did since), judges them against
     /// the rows of the look before, and tells the record of a jump. `padding` is the list's own, `name` its element's.
-    pub(super) fn look(&mut self, list: &ListState, padding: f32, name: &ElementId) {
+    pub(super) fn look(&mut self, list: &ListState, padding: f32, name: &ElementId, kind: &dyn Fn(usize) -> &'static str) {
         let hand = self.hand.take();
         self.climbing_for = climbing_after(self.climbing_for, hand);
         let viewport = list.viewport_bounds();
@@ -250,7 +258,7 @@ impl Jumps {
             }
         }
         if reads && !self.excused && padding == self.padding && let Some(found) = judge(&self.seen, &self.now, hand, self.stable) {
-            self.say(list, name, hand, found, at.item_ix, size);
+            self.say(list, name, hand, (found, kind(found.row)), at.item_ix, size);
         }
         std::mem::swap(&mut self.seen, &mut self.now);
         (self.size, self.padding, self.top) = (size, padding, at.item_ix);
@@ -264,8 +272,9 @@ impl Jumps {
         self.seen.len()
     }
 
-    /// A line for `found`, with what is known of the list: the cause that was said, or that the list went on into another row, or that its width changed.
-    fn say(&self, list: &ListState, name: &ElementId, hand: f32, found: Found, top: usize, size: (f32, f32)) {
+    /// A line for `found` (the frame's jump and the kind of the row that was judged), with what is known of the list: the cause that was said, or that the list went on into another row, or
+    /// that its width changed.
+    fn say(&self, list: &ListState, name: &ElementId, hand: f32, (found, kind): (Found, &'static str), top: usize, size: (f32, f32)) {
         let why = self.why.unwrap_or(if size.0 != self.size.0 {
             "width"
         } else if top != self.top {
@@ -277,7 +286,7 @@ impl Jumps {
         let measured = (top..(top + COUNTED).min(rows)).filter(|row| list.bounds_for_item(*row).is_some()).count();
         let counted = (top + COUNTED).min(rows).saturating_sub(top);
         let height = list.bounds_for_item(top).map_or(0.0, |bounds| f32::from(bounds.size.height));
-        let told = Told { at_ms: crate::switch_timeline::unix_ms(), list: name.to_string(), hand, found, top, height, rows, measured, unmeasured: counted - measured, why };
+        let told = Told { at_ms: crate::switch_timeline::unix_ms(), list: name.to_string(), hand, found, top, height, rows, measured, unmeasured: counted - measured, why, kind };
         tell(told.json());
     }
 }
@@ -382,7 +391,7 @@ mod tests {
     }
 
     fn told(found: Found, why: &'static str) -> Told {
-        Told { at_ms: 1_763_422_045_123, list: "chat-list".into(), hand: 8.0, found, top: 13, height: 412.5, rows: 402, measured: 9, unmeasured: 1, why }
+        Told { at_ms: 1_763_422_045_123, list: "chat-list".into(), hand: 8.0, found, top: 13, height: 412.5, rows: 402, measured: 9, unmeasured: 1, why, kind: "answer" }
     }
 
     #[test]
@@ -461,13 +470,22 @@ mod tests {
         let found = Found { row: 14, moved: -31.54, beyond: -23.5 };
         assert_eq!(
             told(found, "anchor").json(),
-            r#"{"t":1763422045123,"list":"chat-list","hand":8.0,"moved":-31.5,"beyond":-23.5,"row":14,"top":13,"h":412.5,"rows":402,"measured":9,"unmeasured":1,"why":"anchor"}"#
+            r#"{"t":1763422045123,"list":"chat-list","hand":8.0,"moved":-31.5,"beyond":-23.5,"row":14,"kind":"answer","top":13,"h":412.5,"rows":402,"measured":9,"unmeasured":1,"why":"anchor"}"#
         );
         // A name with a quote or a line end in it cannot break the line.
         let mut odd = told(found, "none");
         odd.list = "a\"b\nc".into();
         assert_eq!(odd.json().lines().count(), 1);
         assert!(odd.json().contains(r#""list":"abc""#), "{}", odd.json());
+        // The kind is a word of the table, whatever the list's owner says: every word of it is told as it is, and any other as `other`.
+        for kind in KINDS {
+            let mut one = told(found, "none");
+            one.kind = kind;
+            assert!(one.json().contains(&format!(r#""row":14,"kind":"{kind}","top":13,"#)), "{}", one.json());
+        }
+        let mut words = told(found, "none");
+        words.kind = "the answer about the weather, row 14";
+        assert!(words.json().contains(r#""row":14,"kind":"other","top":13,"#), "a word that is not of the table is not told: {}", words.json());
     }
 
     #[test]

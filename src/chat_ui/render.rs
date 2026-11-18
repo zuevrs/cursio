@@ -229,7 +229,40 @@ impl ChatView {
     }
 }
 
+/// What kind of row `item` is, as one word of `scroll_jumps::KINDS`, for the record of a page that jumped: the line of a run of work is a `run` whatever begins it; an answer (each block of
+/// it) is an `answer`, a thought a `thought`, a call a `tool`, what the person said a `user`; a row that is about a picture (a message that carries one, a call that printed one) is a
+/// `picture`, for such a row takes its height from a file that may come late; what stands at the end of a turn (its footer, the line of its checkpoint, an undo, the git card) is a
+/// `footer`; anything else is `other`. `shown` is how the slot of the item has it.
+pub(super) fn kind_word(item: &Item, shown: Option<Shown>) -> &'static str {
+    if matches!(shown, Some(Shown::Run(_))) {
+        return "run";
+    }
+    match item {
+        Item::Said(_) => "answer",
+        Item::Thought(_) => "thought",
+        Item::Tool(tool) if super::pictures::carries(&tool.details) => "picture",
+        Item::Tool(_) => "tool",
+        Item::User { files, .. } if !files.is_empty() => "picture",
+        Item::User { .. } => "user",
+        Item::Footer { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Git(_) => "footer",
+        Item::Plan(_) | Item::Ask(_) | Item::Note { .. } | Item::Report { .. } | Item::Failure(_) => "other",
+    }
+}
+
 impl ChatView {
+    /// What kind of row the row `row` of the list is (`kind_word`): the rows are numbered as the list has them, the first being the way to the earlier rows while some are left out
+    /// (`self.from`), as the row that draws them reads them.
+    pub(super) fn row_kind(&self, row: usize, cx: &App) -> &'static str {
+        let built = self.from;
+        if built > 0 && row == 0 {
+            return "other";
+        }
+        let at = row - usize::from(built > 0);
+        let ix = self.rows.get(at).map(|entry| entry.ix).or_else(|| chat_msgs::item_at(row, built));
+        let item = ix.and_then(|ix| self.terminal.read(cx).chat().and_then(|log| log.items.get(ix)).map(|item| (ix, item)));
+        item.map_or("other", |(ix, item)| kind_word(item, self.slots.get(ix).map(|slot| slot.shown)))
+    }
+
     /// The frame of the Thread. `Render::render` (`undrawable.rs`) asks for it inside the guard that catches a panic of the drawing: a Thread that cannot be
     /// drawn is a card with Reload, and the window goes on (`build156_when_things_go_away`, D4).
     pub(super) fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -509,6 +542,8 @@ impl ChatView {
             let drawn_item = last_drawn(&self.slots);
             // The view's own handle for the guard of the rows, taken before `row_at` takes the other one.
             let guard = view.clone();
+            // And for the record of a page that jumped, which asks what kind of row a number is (`row_kind`) when a frame jumps and never otherwise.
+            let kinds = view.clone();
             // The row at `at`, and whether it is the end of the last item that has a row.
             let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> (AnyElement, bool) {
                 if built > 0 && at == 0 {
@@ -571,6 +606,7 @@ impl ChatView {
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin + gutter)).pr(px(margin)))
             .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(S5))
             .with_log_room(room)
+            .with_kind(move |row, cx| kinds.read_with(cx, |this, cx| this.row_kind(row, cx)).unwrap_or("other"))
             .with_jump_button_label("Back to the latest")
             // The pill comes up and goes down over `Tempo::LEAVE`; where motion is not wanted it is there or not.
             .with_jump_button_transition(if widgets::moves() { widgets::Tempo::LEAVE.time } else { Duration::ZERO })
