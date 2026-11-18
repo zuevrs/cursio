@@ -7,8 +7,8 @@
 //! (and waited for) when the test ends, however it ends.
 
 use super::tests::aces_of;
-use super::win::{HIGH, MEDIUM, TO_COPY, TOKEN_QUERY, Token, is_elevated, reduced_from, reduced_token};
-use super::{ADMINISTRATORS_SID, SYSTEM_SID, Way, lets_through, spawn_reduced, start_detached_as};
+use super::win::{HIGH, MEDIUM, TO_COPY, TOKEN_QUERY, Token, is_elevated, reduced_from, reduced_token, spawn_with};
+use super::{ADMINISTRATORS_SID, SYSTEM_SID, Spawned, Way, lets_through, spawn_reduced, start_detached_as};
 use crate::testkit::scratch::Scratch;
 use std::io::Read as _;
 use std::process::Command;
@@ -129,8 +129,9 @@ fn the_level_of_integrity_of_a_copy_is_lowered_to_the_level_that_is_asked_and_re
     assert_eq!(own.integrity().unwrap(), before, "and the token that it was made of is as it was");
 }
 
-#[test]
-fn a_program_that_is_started_with_a_reduced_token_has_that_token_and_the_folder_the_environment_and_the_handles_it_was_given() {
+/// Starts this test program again as the child that says what its token is, by the start that `spawn` makes (given the command and the log), waits for it to end, and gives the line that
+/// it said on the log that it was given.
+fn what_a_child_says(spawn: impl FnOnce(&Command, &std::fs::File) -> std::io::Result<Spawned>) -> String {
     let scratch = Scratch::new("token-child");
     let home = scratch.create();
     // A folder that has a space and a name that is not ASCII, as the folder of a person may.
@@ -141,7 +142,7 @@ fn a_program_that_is_started_with_a_reduced_token_has_that_token_and_the_folder_
     let mut command = Command::new(std::env::current_exe().unwrap());
     command.args(["--exact", CHILD_TEST, "--nocapture", "--test-threads=1"]).env(CHILD, &folder).env("CURSIO_TEST_TOKEN_NOTE", "ünï-ö").env_remove("USERNAME").current_dir(&folder);
 
-    let started = spawn_reduced(&command, &log).expect("a program is started with a reduced token");
+    let started = spawn(&command, &log).expect("a program is started with a reduced token");
     let _ending = Ending(started.id());
     let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(60));
     while crate::os_process::seen(started.id() as i32) != Some(false) {
@@ -156,7 +157,28 @@ fn a_program_that_is_started_with_a_reduced_token_has_that_token_and_the_folder_
     }
 
     let said = std::fs::read_to_string(&log_path).unwrap();
-    let line = said.lines().find(|line| line.starts_with("TOKEN ")).unwrap_or_else(|| panic!("the program said what its token is, on the log that it was given: {said}"));
+    said.lines().find(|line| line.starts_with("TOKEN ")).unwrap_or_else(|| panic!("the program said what its token is, on the log that it was given: {said}")).to_string()
+}
+
+#[test]
+fn a_program_that_is_started_with_a_copy_whose_level_was_lowered_is_started_without_a_privilege_to_assign_it_and_has_that_level() {
+    // What an elevated program's copy goes through (its level is lowered, and what it makes is the person's) and is then given to a new program, which the system allows for a copy of the
+    // token that the program has without `SeAssignPrimaryTokenPrivilege`: tried here on a level that any program can lower its copy to.
+    let line = what_a_child_says(|command, log| {
+        let copy = reduced_from(&Token::of_this_program(TO_COPY)?, &[])?;
+        copy.lower_integrity_to(0x1000)?;
+        copy.belong_to_the_person()?;
+        spawn_with(&copy, command, log)
+    });
+    let words: Vec<&str> = line.split(' ').collect();
+    for part in ["elevated=false", "integrity=low", "owner_is_person=true", "in_its_folder=true"] {
+        assert!(words.contains(&part), "`{part}` is not in what the program said: {line}");
+    }
+}
+
+#[test]
+fn a_program_that_is_started_with_a_reduced_token_has_that_token_and_the_folder_the_environment_and_the_handles_it_was_given() {
+    let line = what_a_child_says(spawn_reduced);
     let words: Vec<&str> = line.split(' ').collect();
     let own = Token::of_this_program(TOKEN_QUERY).unwrap().integrity().unwrap();
     let level = format!("integrity={}", level_name(own.min(MEDIUM)));
