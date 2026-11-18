@@ -3904,6 +3904,8 @@ mod tests {
     mod card_words;
     #[cfg(feature = "offscreen")]
     mod one_row_look;
+    #[cfg(feature = "offscreen")]
+    mod helpers_one_row;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));

@@ -5420,3 +5420,5 @@ mod peek_tests;
 mod hand_over_tests;
 #[cfg(test)]
 mod card_marks_tests;
+#[cfg(test)]
+mod helpers_row_tests;
