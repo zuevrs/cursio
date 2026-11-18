@@ -54,7 +54,7 @@ fn on_windows_npms_own_folder_is_a_place_to_look_in_though_the_path_does_not_nam
     assert!(places.contains(&npm), "the places: {places:?}");
 }
 
-/// The nine cards on Windows, in a folder that has a space and letters that are not ASCII in its name (a person called Иван Петров): an agent's program is found by its bare name as `<name>.exe` and as
+/// The cards on Windows, in a folder that has a space and letters that are not ASCII in its name (a person called Иван Петров): an agent's program is found by its bare name as `<name>.exe` and as
 /// `<name>.cmd` (what npm and the agents' own installers put there), the first of the endings of `PATHEXT` winning where both are there. A `.ps1` alone is no program that the system starts by a name
 /// (`CreateProcess` does not run a script of PowerShell, and `PATHEXT` has no `.PS1`), so the card says that it is not installed, which no installer of the nine leaves as the only file (npm and bun write a
 /// `.cmd` or an `.exe` beside it).
@@ -83,7 +83,7 @@ fn each_card_s_program_is_found_as_an_exe_and_as_a_cmd_in_a_folder_with_a_space_
         assert_eq!(find(program, std::slice::from_ref(&both)), Some(both.join(format!("{program}.exe"))), "{id:?}: where both are there the ending that PATHEXT lists first wins");
         seen += 1;
     }
-    assert_eq!(seen, 9, "the nine cards");
+    assert_eq!(seen, crate::vendors::VendorId::ALL.len(), "every card");
 }
 
 /// A `.cmd` shim, which is what npm puts for an agent, in a folder with a space and Cyrillic letters in its name is run by `os_exec::command` with each argument as it was given: a word with a space

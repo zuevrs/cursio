@@ -564,7 +564,8 @@ fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppCo
             let (hooked, _) = crate::install::hooked_in_folder(agent.spec().key, &folder);
             assert!(matches!(hooked, crate::install::Hooked::Yes | crate::install::Hooked::Untrusted(_)), "{agent:?}: {hooked:?}");
         }
-        // And an agent that tells Cursio by itself has nothing of Cursio's in its folder but the skill: nothing is written to watch it. Mended to the new fact: Hermes Agent tells
+        // And an agent that tells Cursio by itself has nothing of Cursio's in its folder but the skill, where it has a folder of skills (omp has one, Antigravity has none
+        // that a page names, and nothing at all is written for it): nothing is written to watch it. Mended to the new fact: Hermes Agent tells
         // Cursio by itself and has no folder of skills either (its card knows none), so nothing at all is in its folder.
         if gets.watching == Watching::Itself {
             let kept = files_under(&agent.spec().default_home_in(&home), &places);
@@ -813,9 +814,9 @@ fn with_no_agent_found_the_marks_are_grey_one_line_says_so_there_is_no_switch_an
         assert!(!names.iter().any(|name| name == gone), "{gone} is drawn where nothing is found: {names:?}");
     }
     assert!(!said.contains("  switch:") && !said.contains("  sentence:"), "{said}");
-    // A mark for each card, and the one action and Continue. Mended to the new fact (the cards of Droid and Hermes Agent): there are eleven cards, and the count said nine.
+    // A mark for each card, and the one action and Continue. Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): there are twelve cards, and the count said nine.
     assert_eq!(names.iter().filter(|name| name.starts_with("welcome-mark-")).count(), Agent::all().len(), "{names:?}");
-    assert_eq!(Agent::all().len(), 11);
+    assert_eq!(Agent::all().len(), 12);
     assert!(names.iter().any(|name| name == "first-tab-install") && names.iter().any(|name| name == "welcome-next"));
     assert!(!said.contains("    install:"), "the lines wait for the click: {said}");
 

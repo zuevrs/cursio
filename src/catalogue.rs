@@ -450,6 +450,9 @@ const META: &[Meta] = &[
     // The name is the card's own, so that the row and the entry cannot drift apart (and the table of bare English in `words_test.rs` is not given a text that is a name).
     Meta { name: crate::vendors::grok::SPEC.display_name, homepage: "https://docs.x.ai/build", install: &[], env: &[], notes: "" },
     Meta { name: "Cursor Agent", homepage: "https://cursor.com/cli", install: &[], env: &[], notes: "" },
+    // A card holds its install line (`vendors/antigravity.rs`): the line is shown, copied or typed, never run by Cursio. The name is the card's own, which is the name
+    // of its row in `agents.rs` that this is joined by.
+    Meta { name: crate::vendors::antigravity::SPEC.display_name, homepage: "https://antigravity.google", install: &[], env: &[], notes: "" },
     Meta {
         name: "GitHub Copilot",
         homepage: "https://github.com/features/copilot/cli",

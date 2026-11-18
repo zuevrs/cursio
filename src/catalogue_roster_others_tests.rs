@@ -1,12 +1,12 @@
-//! The agents that are no card, after the nine in `agent list` (b860). The window offers more than nine agents (the person's own `[[agents]]`, and a
-//! row of the table when its program is found), and a Manager that read `agent_list` saw only the nine, so it could not know that an agent the person
-//! added was there to be started. The rows come after the nine, which stay in the order they had, in the same shape; a program that Cursio does not
-//! know is never run to ask it for a version (it may be anything the person wrote, and `--version` is a promise only a known program keeps).
+//! The agents that are no card, after the cards in `agent list` (b860; the cards were nine then, and are twelve since Antigravity). The window offers more agents than
+//! the cards (the person's own `[[agents]]`, and a row of the table when its program is found), and a Manager that read `agent_list` saw only the cards, so it could
+//! not know that an agent the person added was there to be started. The rows come after the cards, which stay in the order they had, in the same shape; a program
+//! that Cursio does not know is never run to ask it for a version (it may be anything the person wrote, and `--version` is a promise only a known program keeps).
 
 use super::*;
 use crate::config::AgentConfig;
 
-/// How long a stand-in is given to answer: the nine are asked for their versions, as in `catalogue_roster_tests`.
+/// How long a stand-in is given to answer: the cards are asked for their versions, as in `catalogue_roster_tests`.
 const STAND_IN_WITHIN: Duration = Duration::from_secs(60);
 
 /// A folder of the test's own with a `bin` and a `home` in it.
@@ -36,21 +36,24 @@ fn ids_of(roster: &[RosterEntry]) -> Vec<String> {
 // Mended to the new fact (the card of Droid): the cards are ten now, Droid is the last, and the constant keeps the name it had.
 /// The cards, in the order the roster has them. Mended to the new fact: nine when these tests were written (their messages still say "the nine" for them), ten since Droid and eleven since Hermes Agent;
 /// the places below count from the list, so the next card is one name here.
+/// The cards, in the order of the registry. Mended to the new fact (Antigravity, the twelfth card, goes last): the tests below count from the length of this list, so the next card
+/// is a name here and no number in them.
 #[cfg(unix)]
-const THE_CARDS: [&str; 11] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes"];
+const THE_CARDS: [&str; 12] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes", "antigravity"];
 
 #[cfg(unix)]
 #[test]
-fn an_agent_of_the_persons_own_comes_after_the_nine_in_the_same_row_and_its_program_is_never_run() {
+fn an_agent_of_the_persons_own_comes_after_the_cards_in_the_same_row_and_its_program_is_never_run() {
     let (root, bin, home) = place("own");
     let marker = root.join("ran");
     stand_in(&bin, "zq-helper", &marker);
     let config = Config { agents: vec![own("Zq Helper", "zq-helper --fast")], ..Default::default() };
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
     let ids = ids_of(&roster);
-    assert_eq!(&ids[..THE_CARDS.len()], THE_CARDS, "the cards stay in the order they had: {ids:?}");
-    assert_eq!(roster.len(), THE_CARDS.len() + 1, "{ids:?}");
-    let row = &roster[THE_CARDS.len()];
+    let cards = THE_CARDS.len();
+    assert_eq!(&ids[..cards], THE_CARDS, "the cards stay in the order they had: {ids:?}");
+    assert_eq!(roster.len(), cards + 1, "{ids:?}");
+    let row = &roster[cards];
     assert_eq!((row.name.to_string(), row.command.to_string()), ("Zq Helper".to_string(), "zq-helper --fast".to_string()), "the name it was given and the line that starts it, as the person wrote it");
     assert!(row.installed, "its program is on the folders that were looked in");
     assert_eq!(row.version, None, "no version is asked of a program that Cursio does not know");
@@ -65,8 +68,9 @@ fn an_agent_of_the_persons_own_whose_program_is_not_there_is_listed_as_not_insta
     let (root, bin, home) = place("missing");
     let config = Config { agents: vec![own("Gone Helper", "gone-helper")], ..Default::default() };
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
-    assert_eq!(roster.len(), THE_CARDS.len() + 1, "{:?}", ids_of(&roster));
-    let row = &roster[THE_CARDS.len()];
+    let cards = crate::vendors::all().len();
+    assert_eq!(roster.len(), cards + 1, "{:?}", ids_of(&roster));
+    let row = &roster[cards];
     assert_eq!(row.name.to_string(), "Gone Helper");
     assert!(!row.installed, "the person named it, so it is listed, and it is not there");
     assert_eq!(row.version, None);
@@ -113,9 +117,10 @@ fn no_agent_is_listed_twice_and_a_card_is_not_listed_again_under_its_own_name_wi
     };
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
     let ids = ids_of(&roster);
-    assert_eq!(&ids[..THE_CARDS.len()], THE_CARDS, "{ids:?}");
-    assert_eq!(roster.len(), THE_CARDS.len() + 2, "My Claude and Zq Helper are new, once each (this said 10 before b884): {ids:?}");
-    assert_eq!((roster[THE_CARDS.len()].id.to_string(), roster[THE_CARDS.len() + 1].id.to_string()), ("my-claude".to_string(), "zq-helper".to_string()));
+    let cards = THE_CARDS.len();
+    assert_eq!(&ids[..cards], THE_CARDS, "{ids:?}");
+    assert_eq!(roster.len(), cards + 2, "My Claude and Zq Helper are new, once each (this said one fewer before b884): {ids:?}");
+    assert_eq!((roster[cards].id.to_string(), roster[cards + 1].id.to_string()), ("my-claude".to_string(), "zq-helper".to_string()));
     let mut sorted = ids.clone();
     sorted.sort();
     sorted.dedup();

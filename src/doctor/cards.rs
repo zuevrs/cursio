@@ -26,7 +26,7 @@ pub const SCHEMA: u32 = 1;
 /// The methods of `VendorAcpQuirks` that each card overrides, which is what "its quirks are on" means: the trait has a default for each
 /// method and no way to ask which ones a card replaced. `cards_tests` reads the source of every card and fails when a card overrides a
 /// method that is not named here, or the other way round, so this table cannot go stale unseen.
-const QUIRKS: [(VendorId, &[&str]); 11] = [
+const QUIRKS: [(VendorId, &[&str]); 12] = [
     // Mended to the new fact (build226): `warm_initialize` is how long the adapter takes to answer `initialize`, written only on the two cards whose
     // adapters are slow enough to be held ahead of a switch to a Thread (Claude Code here, OpenCode below).
     // Mended to the new fact (b2387): `hidden_commands` names the twelve commands that Claude Code's adapter advertises and its own screen hides; the `/` menu leaves them out.
@@ -86,6 +86,7 @@ const QUIRKS: [(VendorId, &[&str]); 11] = [
     (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another"]),
     // Hermes Agent has none: no recorded turn of it differs from the default words (its card is `NO_QUIRKS`).
     (VendorId::Hermes, &[]),
+    (VendorId::Antigravity, &[]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.
@@ -232,15 +233,16 @@ fn yes_no(value: &Value) -> &'static str {
     if value.as_bool().unwrap_or(false) { "yes" } else { "no" }
 }
 
-/// The same facts in a few lines for each agent, read from the document so that the two cannot disagree.
+/// The same facts in a few lines for each agent, read from the document so that the two cannot disagree. The key column is as wide as the longest key
+/// (`antigravity`), so that the second line of each agent stands under its name.
 pub fn text(document: &Value) -> String {
     let mut out = String::new();
     for agent in document["agents"].as_array().map(Vec::as_slice).unwrap_or_default() {
         let word = |key: &str| agent[key].as_str().unwrap_or("-").to_string();
-        out.push_str(&format!("{:<9} {:<13} acp: {}\n", word("key"), word("display_name"), agent["default_acp_command"].as_str().unwrap_or("none")));
+        out.push_str(&format!("{:<11} {:<13} acp: {}\n", word("key"), word("display_name"), agent["default_acp_command"].as_str().unwrap_or("none")));
         let quirks = agent["acp_quirks"]["on"].as_array().map_or(0, Vec::len);
         out.push_str(&format!(
-            "          tools: {} | starts as a Thread: {} | session files read: {} | sessions asked for: {} | wake: {} | quirks: {} | power floor: {} | hooks: {} | send now: {}\n",
+            "            tools: {} | starts as a Thread: {} | session files read: {} | sessions asked for: {} | wake: {} | quirks: {} | power floor: {} | hooks: {} | send now: {}\n",
             word("tools_door"),
             yes_no(&agent["starts_as_thread"]),
             yes_no(&agent["keeps_local_session_files"]),

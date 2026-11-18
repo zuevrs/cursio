@@ -1,7 +1,7 @@
 //! The reason that the key's refusal gives (`offer`, b2427). The card is asked first and the fork second: an agent whose card has no side is refused for that,
 //! whether or not it said that it can fork a session, because that is the fact that does not change; an agent that has a side is refused for the fork until it
 //! says it can. Before this the fork was asked first, and a Thread of pi or Grok was told that its agent "did not say it can fork a session", as if a word of its
-//! own could open a side for it. One test for each of the eleven cards, with the words that a person is told; `tests.rs` keeps the rest of the order of the reasons.
+//! own could open a side for it. One test for each of the cards, with the words that a person is told; `tests.rs` keeps the rest of the order of the reasons.
 
 use super::offer::{Thread, Why, offer};
 use crate::chat::{ChatLog, Event};
@@ -61,7 +61,7 @@ macro_rules! one_test_for_each_agent {
         )*
 
         // Mended to the new fact (the card of Droid): ten cards, and the list said nine.
-        const TESTED: [VendorId; 11] = [$(VendorId::$vendor),*];
+        const TESTED: [VendorId; 12] = [$(VendorId::$vendor),*];
     };
 }
 
@@ -78,6 +78,7 @@ one_test_for_each_agent! {
     droid_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Droid has a side false,
     // Hermes Agent: its card has no way to ask on the side (`side: NO_SIDE`: no page that was read says one), so it is told that, as pi and Grok are.
     hermes_agent_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Hermes has a side false,
+    antigravity_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Antigravity has a side false,
 }
 
 #[test]

@@ -342,6 +342,8 @@ const LOGOS: &[(&str, &str)] = &[
     logo!("droid"),
     // hermes is drawn for Cursio and taken from nobody: a winged staff (see `assets/logos/NOTICE`).
     logo!("hermes"),
+    // Antigravity's own mark is not in Lobe Icons and is not copied: this is Cursio's drawing, a disc held above a bowl (see `assets/logos/NOTICE`).
+    logo!("antigravity"),
 ];
 
 /// A ring of 24 points that is `percent` full, clockwise from the top, as a plan is that has come so far: the track is faint, the

@@ -20,7 +20,8 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// Mended to the new fact (build264, item 2): the Thread of Claude Code and of Codex starts an npm adapter with `node`, as pi's does, so their cards say they need Node.js.
 /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. No saved page tells how Droid is had on Windows, where its program or its folder is,
 /// or what it asks of the computer, so its row is `Unknown` and empty; its card says where to look in the place of a line (`install_words`, `droid_windows_tests.rs`).
-const PAGES: [Page; 11] = [
+/// Antigravity is the twelfth card, and nothing of Windows is written for it in this change.
+const PAGES: [Page; 12] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
     (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
     (VendorId::Omp, Way::Native, &[], &[], None),
@@ -33,10 +34,11 @@ const PAGES: [Page; 11] = [
     (VendorId::Droid, Way::Unknown, &[], &[], None),
     // Mended to the new fact: Hermes Agent is the eleventh card, and no saved page of it says anything of Windows, so its row says nothing either.
     (VendorId::Hermes, Way::Unknown, &[], &[], None),
+    (VendorId::Antigravity, Way::Unknown, &[], &[], None),
 ];
 
 #[test]
-fn the_nine_cards_say_of_windows_what_the_saved_pages_say_and_nothing_more() {
+fn the_cards_say_of_windows_what_the_saved_pages_say_and_nothing_more() {
     for id in VendorId::ALL {
         let row = PAGES.iter().find(|row| row.0 == id).unwrap_or_else(|| panic!("{id:?} has no row of the pages"));
         let seen = id.spec().windows;

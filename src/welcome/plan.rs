@@ -350,10 +350,12 @@ pub fn told(done: &[Agent], failed: &[Agent]) -> Option<String> {
 #[cfg(test)]
 mod tests {
 
-    /// The agents by their names, for the tables below (`use Agent::*` was a glob of the variants of an enum, and `Agent` is a card now).
+    /// The agents by their names, for the tables below (`use Agent::*` was a glob of the variants of an enum, and `Agent` is a card now). Antigravity, the twelfth card,
+    /// is named by its card, as a card that no list of names knows is.
     #[allow(non_upper_case_globals)]
     mod named {
         use crate::welcome::Agent;
+        pub const Antigravity: Agent = Agent(crate::vendors::VendorId::Antigravity);
         pub const Claude: Agent = Agent::Claude;
         pub const Codex: Agent = Agent::Codex;
         pub const Gemini: Agent = Agent::Gemini;
@@ -391,13 +393,13 @@ mod tests {
     }
 
     #[test]
-    fn each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named() {
+    fn each_agent_gets_what_its_card_says_and_each_reason_for_less_is_named() {
         use named::*;
         use Less::*;
         use Watching::*;
         // (agent, how it is watched, skill, note, why it gets less)
         // Mended to the new fact: Hermes Agent is the eleventh card, so the table has ten rows, for it is in the plan (it tells Cursio by itself) and Droid, which has nothing for Continue to write, is not (the name of the test keeps the nine that it began with).
-        let table: [(Agent, Watching, bool, bool, Vec<Less>); 10] = [
+        let table: [(Agent, Watching, bool, bool, Vec<Less>); 11] = [
             (Claude, Writes, true, true, vec![]),
             (Codex, Writes, true, true, vec![]),
             (Cursor, Writes, true, true, vec![]),
@@ -414,6 +416,9 @@ mod tests {
             // Hermes Agent has no hooks (what its Thread says comes over its protocol) and no folder of skills that was read from its pages, so it tells Cursio by itself
             // and is neither written for nor taught: both reasons for less are named.
             (hermes(), Itself, false, false, vec![TellsItself, NoSkillsFolder]),
+            // Antigravity has no hooks of Cursio's (the format of its own is not known) and no folder of skills that a page names: its Thread tells Cursio how it is, and
+            // nothing is written for it.
+            (Antigravity, Itself, false, false, vec![TellsItself, NoSkillsFolder]),
         ];
         let mut seen = Vec::new();
         for (agent, watching, skill, note, less) in table {
@@ -433,7 +438,8 @@ mod tests {
     fn a_switch_that_is_off_applies_nothing_to_any_agent() {
         let rows = all_ready();
         assert!(plan(&rows, false).agents().is_empty() && !plan(&rows, false).note());
-        assert_eq!(plan(&rows, true).agents().len(), 10, "and on, it is for all ten that Continue can write for (the nine and Hermes Agent, which tells itself), and not for Droid, which has nothing to write");
+        // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): Droid has nothing for Continue to write (no hooks, and it tells nothing of itself), so it is not in the plan, and the nine that were there and the two that tell Cursio by themselves (Hermes Agent and Antigravity) are: eleven of the twelve.
+        assert_eq!(plan(&rows, true).agents().len(), 11, "and on, it is for the eleven that Continue can write for: not for Droid, which has nothing to write");
     }
 
     #[test]

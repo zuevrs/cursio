@@ -27,9 +27,9 @@ One JSON object a line: `{"t": 0.5, "d": "<", "line": "..."}`.
 
 A handshake file also holds the agent's `session/list` question and answer: that is what the recording tool asks, a Thread never does (the Sessions panel does), and the player leaves it out.
 
-## The nine agents
+## The agents
 
-Which of the agents of Cursio have a wire here (nine of them when this table was made, and Droid and Hermes Agent after them), and why the others have none.
+Which of the agents of Cursio have a wire here, and why the others have none.
 `src/acp/tests/recorded_readme.rs` reads this table, and it fails when the table and the files in this folder are not the same.
 
 | Agent | Key | Wires | Not recorded |
@@ -45,6 +45,7 @@ Which of the agents of Cursio have a wire here (nine of them when this table was
 | dsh | `dsh` | `dsh-0.0.1-handshake`, `dsh-0.0.1-pong`, `dsh-0.0.1-cancel` | |
 | Droid | `droid` | none | its answer to `initialize` was read once, with no sign-in, and typed into a test (`src/acp/tests/droid_dialect.rs`); nothing was recorded with the tap, and no signed-in session of it was seen |
 | Hermes Agent | `hermes` | none | no wire of the real program is kept here: its handshake and three turns were looked at once and not scrubbed into a file; the capture under `src/vendors/traces/hermes/` is of a stand-in and is not a recording |
+| Antigravity | `antigravity` | none | its `initialize` was answered by a real `agy acp` and nothing more was asked: no frame of it is kept here, and a turn needs a Google sign-in that only a person can give |
 
 ## Record another
 

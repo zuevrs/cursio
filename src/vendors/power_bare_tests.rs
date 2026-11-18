@@ -91,7 +91,7 @@ fn a_thread_names_its_mode_by_cursio_acp_and_a_side_by_its_setting() {
 }
 
 #[test]
-fn the_other_eight_cards_read_as_they_did_and_only_claude_says_what_a_plain_start_begins_in() {
+fn the_other_cards_read_as_they_did_and_only_claude_says_what_a_plain_start_begins_in() {
     // (key, what a plain start of it asks for, what it is at least): a plain start of the others asks for nothing, and pi has no approval step.
     let table = [
         ("claude", Level::Edits, Level::Edits),
@@ -109,6 +109,8 @@ fn the_other_eight_cards_read_as_they_did_and_only_claude_says_what_a_plain_star
         // Mended to the new fact: Hermes Agent is the eleventh card and has no table of power (what a word of its start line allows is not known: its permission
         // choice is an option of the session), so, like Grok and dsh, a plain start of it is read as Unknown.
         ("hermes", Level::Unknown, Level::Unknown),
+        // Antigravity, the twelfth card: its card says no word of power yet.
+        ("antigravity", Level::Unknown, Level::Unknown),
     ];
     assert_eq!(table.len(), VendorId::ALL.len(), "a card that is not in this table is read by nobody");
     for vendor in VendorId::ALL {

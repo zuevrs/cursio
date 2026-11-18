@@ -1,6 +1,7 @@
-//! The README of the recorded wires (`fix128_recorded_wires`, w6): the way to record another agent, and the table of the nine agents that
+//! The README of the recorded wires (`fix128_recorded_wires`, w6): the way to record another agent, and the table of the agents that
 //! says which have a wire and why the others do not. The table is read here, so that it cannot say a file that is not there, or leave out one
-//! that is: a person who adds a wire to the folder adds a row to the table in the same change, or this fails and says which.
+//! that is: a person who adds a wire to the folder adds a row to the table in the same change, or this fails and says which. (It was the table of
+//! the nine agents until Antigravity became the twelfth card: the heading and the messages say no number now, and the count is the cards'.)
 
 use super::cassette::wire_names;
 use super::wires_guard::wires_folder;
@@ -42,14 +43,14 @@ fn words_in_backticks(cell: &str) -> Vec<String> {
 /// None is wrong when the list is empty.
 fn problems(text: &str, keys: &[(&str, &str)], files: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
-    let nine = table_under(text, "The nine agents");
-    let listed: Vec<(String, String)> = nine.iter().map(|row| (row.first().cloned().unwrap_or_default(), words_in_backticks(row.get(1).map_or("", String::as_str)).first().cloned().unwrap_or_default())).collect();
+    let agents = table_under(text, "The agents");
+    let listed: Vec<(String, String)> = agents.iter().map(|row| (row.first().cloned().unwrap_or_default(), words_in_backticks(row.get(1).map_or("", String::as_str)).first().cloned().unwrap_or_default())).collect();
     let wanted: Vec<(String, String)> = keys.iter().map(|(name, key)| (name.to_string(), key.to_string())).collect();
     if listed != wanted {
-        problems.push(format!("the table of the nine agents has the agents {listed:?}, the cards of Cursio are {wanted:?}"));
+        problems.push(format!("the table of the agents has the agents {listed:?}, the cards of Cursio are {wanted:?}"));
     }
     let mut in_the_table = Vec::new();
-    for row in &nine {
+    for row in &agents {
         let (name, key) = (row.first().map_or("", String::as_str), words_in_backticks(row.get(1).map_or("", String::as_str)).first().cloned().unwrap_or_default());
         let (wires, reason) = (row.get(2).map_or("", String::as_str), row.get(3).map_or("", String::as_str));
         let named = words_in_backticks(wires);
@@ -68,12 +69,12 @@ fn problems(text: &str, keys: &[(&str, &str)], files: &[String]) -> Vec<String> 
     }
     for file in files {
         if !in_the_table.contains(file) {
-            problems.push(format!("the file {file}.jsonl is in the folder and not in the table of the nine agents"));
+            problems.push(format!("the file {file}.jsonl is in the folder and not in the table of the agents"));
         }
     }
     for wire in &in_the_table {
         if !files.contains(wire) {
-            problems.push(format!("the table of the nine agents names {wire}, and there is no such file"));
+            problems.push(format!("the table of the agents names {wire}, and there is no such file"));
         }
     }
     let table = table_under(text, "The files");
@@ -99,24 +100,22 @@ fn problems(text: &str, keys: &[(&str, &str)], files: &[String]) -> Vec<String> 
     problems
 }
 
-/// The nine agents as the cards of Cursio say them: the name of the card and its key, in the order of the Settings page.
-fn the_nine() -> Vec<(&'static str, &'static str)> {
+/// The agents as the cards of Cursio say them: the name of the card and its key, in the order of the Settings page.
+fn the_cards() -> Vec<(&'static str, &'static str)> {
     crate::vendors::all().iter().map(|id| (id.spec().display_name, id.spec().key)).collect()
 }
 
 #[test]
-fn the_table_of_the_nine_agents_is_the_nine_cards_and_names_the_files_that_are_there() {
-    let found = problems(&readme(), &the_nine(), &wire_names());
+fn the_table_of_the_agents_is_the_cards_and_names_the_files_that_are_there() {
+    let found = problems(&readme(), &the_cards(), &wire_names());
     assert!(found.is_empty(), "the README of the wires and the folder do not say the same:\n{}", found.join("\n"));
 }
 
 #[test]
 fn an_agent_that_is_not_recorded_has_its_reason_and_the_two_that_the_owner_has_not_allowed_are_named() {
-    let nine = table_under(&readme(), "The nine agents");
-    // Mended to the new fact (the card of Droid): the table has a row for each card, ten now, and its heading keeps the words it had.
-    // Mended to the new fact: Hermes Agent is the eleventh card, so the table has eleven rows (the name of the test and the heading keep the nine that it began with).
-    assert_eq!(nine.len(), 11, "{nine:?}");
-    let row = |key: &str| nine.iter().find(|row| row.get(1).is_some_and(|cell| cell == &format!("`{key}`"))).unwrap_or_else(|| panic!("no row for {key}: {nine:?}"));
+    let agents = table_under(&readme(), "The agents");
+    assert_eq!(agents.len(), the_cards().len(), "a row for each card: {agents:?}");
+    let row = |key: &str| agents.iter().find(|row| row.get(1).is_some_and(|cell| cell == &format!("`{key}`"))).unwrap_or_else(|| panic!("no row for {key}: {agents:?}"));
     for key in ["cursor", "opencode"] {
         let (wires, why) = (&row(key)[2], &row(key)[3]);
         assert_eq!(wires, "none", "{key} is not recorded");
@@ -129,18 +128,21 @@ fn an_agent_that_is_not_recorded_has_its_reason_and_the_two_that_the_owner_has_n
     // Hermes Agent has a capture of a stand-in and no wire of the program: the table says that, so that nobody takes the capture for a recording.
     assert_eq!(&row("hermes")[2], "none", "no wire of the real program is kept");
     assert!(row("hermes")[3].contains("stand-in") && row("hermes")[3].contains("not a recording"), "{:?}", row("hermes")[3]);
+    // Antigravity: its `initialize` was answered by a real `agy acp`, and a turn waits for a Google sign-in that only a person can give.
+    assert_eq!(&row("antigravity")[2], "none", "no frame of it is kept here");
+    assert!(row("antigravity")[3].contains("sign-in"), "{:?}", row("antigravity")[3]);
 }
 
 #[test]
 fn a_table_that_and_the_files_do_not_say_the_same_is_a_failure_that_says_where() {
     let text = readme();
-    let (keys, files) = (the_nine(), wire_names());
+    let (keys, files) = (the_cards(), wire_names());
     assert!(problems(&text, &keys, &files).is_empty());
     // A file that is in the folder and that the table does not know.
     let mut more = files.clone();
     more.push("claude-9.9.9-turn".to_string());
     let found = problems(&text, &keys, &more).join("\n");
-    assert!(found.contains("claude-9.9.9-turn.jsonl is in the folder and not in the table of the nine agents"), "{found}");
+    assert!(found.contains("claude-9.9.9-turn.jsonl is in the folder and not in the table of the agents"), "{found}");
     assert!(found.contains("not in the table of the files"), "{found}");
     // A file that the table names and that is not there.
     let found = problems(&text.replace("`dsh-0.0.1-cancel`", "`dsh-0.0.1-cancelled`"), &keys, &files).join("\n");

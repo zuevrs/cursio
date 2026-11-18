@@ -13,6 +13,8 @@ One more is from neither, and is not a mark of its owner's:
 
 One more is nobody else's: hermes.svg, a winged staff (a staff with three feathers on each side, in one colour) that was drawn for Cursio. It is not the mark of Hermes Agent or of Nous Research, whose own mark was not copied, and it carries no licence but the repository's own.
 
+One more is not from there and is no one's mark but Cursio's own: antigravity.svg, a disc held above a bowl, two paths in one colour, drawn for Cursio because Lobe Icons has no mark of Google's Antigravity CLI and Google's own mark is not copied or traced. It says which program runs in a pane and nothing more.
+
 The colours that the look `colour` of the agent icons draws them in are each program's own and are written in its card (`src/vendors/`, the line `mark`, with where it was taken from). Gemini's is the blue #3186FF, the fill of the first path of gemini.svg in the set of agent marks of Orchestrator.inc's Agent Orchestrator (https://github.com/OrchestratorInc/agent-orchestrator, Apache-2.0, Copyright 2026 Untrivial): only that one number was kept, and gemini.svg here is still the Lobe Icons path in one colour.
 
 Each logo is a trademark of its owner. It is shown to say which program runs in a pane, as the program is called by its own name, and does not mean that the owner has anything to do with Cursio or approves of it. To show a program by its initials instead, take it out of `auto_logo` in `src/mark.rs`, and its line out of `LOGOS` in `src/assets.rs`, and then its file from here.

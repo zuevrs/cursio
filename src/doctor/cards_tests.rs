@@ -32,7 +32,8 @@ fn the_document_has_one_card_for_each_agent_in_the_order_of_the_settings_page() 
     assert_eq!(found, wanted);
     // Mended to the new fact (the card of Droid): ten cards, and the document has one for each.
     // Mended to the new fact: Hermes Agent is the eleventh card.
-    assert_eq!(found.len(), 11);
+    // Mended to the new fact: Antigravity is the twelfth card.
+    assert_eq!(found.len(), 12);
     // The same keys for every agent: a card that had a key of its own would be a fact that the canary reads for one agent and not for the others.
     let first = keys_of(&agents()[0]);
     for agent in agents() {
@@ -73,9 +74,9 @@ fn each_card_of_the_document_says_what_the_card_in_the_code_says() {
 
 /// What each card says Send now does, written by hand from what the engine does with a waiting message (`Engine::steer_in_agent`): Codex and omp
 /// take it into the turn, Claude Code and OpenCode do when the agent says it can (OpenCode 2's `_session/steering`; 1.19.0 says nothing, so it is asked to
-/// stop), and the other five stop the turn and send the message as a turn of its own.
+/// stop), and the other eight (Droid, Hermes Agent and Antigravity among them: nothing says that their turn takes a message in) stop the turn and send the message as a turn of its own.
 // Mended to the new fact (the card of Droid): a tenth row, and Droid has no request for a message into the turn: it stops the turn and sends the message.
-const SEND_NOW: [(&str, &str, &str); 11] = [
+const SEND_NOW: [(&str, &str, &str); 12] = [
     ("claude", "into_turn_when_agent_says", "takes the message into the turn, only when the agent says it can"),
     ("codex", "into_turn", "takes the message into the turn"),
     ("omp", "into_turn", "takes the message into the turn"),
@@ -89,6 +90,7 @@ const SEND_NOW: [(&str, &str, &str); 11] = [
     ("droid", "stops_and_sends", "stops the turn and sends the message"),
     // Mended to the new fact: Hermes Agent is the eleventh card; its card has no request for a message into the turn, so the turn is stopped and the message sent.
     ("hermes", "stops_and_sends", "stops the turn and sends the message"),
+    ("antigravity", "stops_and_sends", "stops the turn and sends the message"),
 ];
 
 #[test]
@@ -181,7 +183,7 @@ fn doctor_says_the_version_each_adapter_is_pinned_at_in_the_line_that_starts_its
 }
 
 /// The source of each card, to read the methods it overrides: a file that moves or is split is told here, and the table in `cards.rs` follows it.
-const SOURCES: [(VendorId, &str); 11] = [
+const SOURCES: [(VendorId, &str); 12] = [
     (VendorId::Claude, include_str!("../vendors/claude.rs")),
     (VendorId::Codex, include_str!("../vendors/codex.rs")),
     (VendorId::Omp, include_str!("../vendors/omp.rs")),
@@ -193,6 +195,7 @@ const SOURCES: [(VendorId, &str); 11] = [
     (VendorId::Dsh, include_str!("../vendors/dsh.rs")),
     (VendorId::Droid, include_str!("../vendors/droid.rs")),
     (VendorId::Hermes, include_str!("../vendors/hermes.rs")),
+    (VendorId::Antigravity, include_str!("../vendors/antigravity.rs")),
 ];
 
 /// The names of the methods inside the `impl VendorAcpQuirks for ...` block of a card's source: the lines that open with four spaces and `fn`,
@@ -263,10 +266,15 @@ fn nothing_of_the_person_is_in_the_document() {
 fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     let document = cards::document();
     let text = cards::text(&document);
-    // Mended to the new fact (the cards of Droid and Hermes Agent): two lines for each of eleven cards, and dsh's two are still lines 16 and 17.
-    assert_eq!(text.lines().count(), 22, "{text}");
+    // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): two lines for each card, and dsh's two are still lines 16 and 17.
+    assert_eq!(text.lines().count(), 2 * VendorId::ALL.len(), "{text}");
     assert!(text.contains("claude") && text.contains("npx -y @agentclientprotocol/claude-agent-acp"), "{text}");
-    let dsh = text.lines().skip(16).take(2).collect::<Vec<_>>().join("\n");
+    // The second line of each agent stands under its name, also with the longest key (`antigravity`, eleven signs): the key column is as wide as it, and no key is wider.
+    for pair in text.lines().collect::<Vec<_>>().chunks(2) {
+        assert!(pair[0].find(' ').is_some_and(|end| end <= 11), "the key fits its column: {pair:?}");
+        assert!(pair[1].starts_with("            tools:"), "the second line of an agent stands under its name: {pair:?}");
+    }
+    let dsh = text.lines().skip(16).take(2).take(2).collect::<Vec<_>>().join("\n");
     // dsh's card has five quirks since a Stop was seen to leave a background job that an earlier turn began (`local_history`, `stop_leaves_commands`, `stop_left_jobs`,
     // `jobs_kept` and `stop_ends_commands`; it had four with the Stop that left a job of its own turn, and two since fix192 t4), and six since a model that is only another
     // spelling of a route is told by `is_spelling_of_another` (r259): the pin goes to the new fact, it is not loosened.
@@ -279,6 +287,10 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
             && droid.contains("power floor: safe") && droid.contains("hooks: none"),
         "{droid}"
     );
+    // Antigravity, the twelfth card, the last: its Thread is `agy acp`, it takes tools over stdio, and no quirk of its tool results is known.
+    let agy = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
+    assert!(agy.starts_with("antigravity Antigravity   acp: agy acp\n"), "{agy}");
+    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 0"), "{agy}");
 }
 
 #[test]

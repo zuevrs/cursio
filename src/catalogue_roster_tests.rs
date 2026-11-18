@@ -70,11 +70,12 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
 
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
     // Mended to the new fact: Hermes Agent is the eleventh card, so the roster has eleven and it comes last.
-    assert_eq!(roster.len(), 11);
+    // Mended to the new fact: Antigravity is the twelfth card, so the roster has twelve and it comes last.
+    assert_eq!(roster.len(), 12);
     let ids: Vec<&str> = roster.iter().map(|entry| entry.id.as_str()).collect();
     assert_eq!(
         ids,
-        ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes"]
+        ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes", "antigravity"]
     );
 
     let by_id = |id: &str| roster.iter().find(|entry| entry.id == id).unwrap();
@@ -123,13 +124,21 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     assert!(!droid.installed);
     assert_eq!((droid.version.clone(), droid.opens, droid.signed_in, droid.models.clone()), (None, "Thread", "unknown", None));
 
+    // Antigravity is the twelfth card: its program is not there, it opens in a Thread (as every card that is not installed says it would), and nothing is read of a
+    // sign-in that no page says where it is kept (its token is in the system keyring).
+    let antigravity = by_id("antigravity");
+    assert!(!antigravity.installed);
+    assert_eq!((antigravity.command.as_str(), antigravity.name.as_str()), ("agy", "Antigravity"));
+    assert_eq!((antigravity.opens, antigravity.signed_in), ("Thread", "unknown"));
+    assert_eq!(antigravity.models, None);
+
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn terminal_model_flag_is_present_only_where_the_cli_has_one() {
     use crate::vendors::VendorId::*;
-    for vendor in [Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Grok] {
+    for vendor in [Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Grok, Antigravity] {
         assert_eq!(terminal_model_flag(vendor), Some("--model"), "{vendor:?}");
     }
     assert_eq!(terminal_model_flag(Dsh), None);

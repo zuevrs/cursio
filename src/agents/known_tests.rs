@@ -83,6 +83,8 @@ const OLD_KNOWN: &[(&str, &str)] = &[
     ("Hermes Agent (ACP)", acp!("Hermes Agent", "hermes acp")),
     ("Droid (ACP)", acp!("Droid", "droid exec --output-format acp-daemon")),
     ("Goose (ACP)", acp!("Goose", "goose acp")),
+    // Antigravity became a card (its row was a screen only): its chat is the one new row, `agy acp` as the program says it.
+    ("Antigravity (ACP)", acp!("Antigravity", "agy acp")),
     ("Cortex Code (ACP)", acp!("Cortex Code", "cortex acp serve")),
     ("DimCode (ACP)", acp!("DimCode", "dimcode acp")),
     ("Harn (ACP)", acp!("Harn", "harn serve acp")),

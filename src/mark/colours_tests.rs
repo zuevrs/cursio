@@ -8,8 +8,8 @@ use crate::widgets::{Face, Tint};
 
 #[test]
 fn every_agent_has_its_colours_and_where_they_came_from_in_its_card() {
-    // Mended to the new fact (the cards of Droid and Hermes Agent): eleven cards (the card of Hermes Agent says why it has no colour), so a twelfth agent needs its card to say its colours too.
-    assert_eq!(vendors::all().len(), 11, "a twelfth agent needs its card to say its colours too");
+    // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): twelve cards (the card of Hermes Agent says why it has no colour, and Antigravity's says that its mark is one colour of its own), so a thirteenth agent needs its card to say its colours too.
+    assert_eq!(vendors::all().len(), 12, "a thirteenth agent needs its card to say its colours too");
     for &id in vendors::all() {
         let spec = id.spec();
         assert!(spec.mark.source.len() >= 40, "{}: the card says where its colours were sampled, or why it has none", spec.key);

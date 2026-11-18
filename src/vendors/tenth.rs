@@ -16,9 +16,9 @@ pub static HOOKS: TenthHooks = TenthHooks;
 pub struct TenthAsked;
 pub static ASKED: TenthAsked = TenthAsked;
 
-/// The eleven cards of every build and the card of the test, in the order of the registry. The test card kept the name that it had when it was the tenth (mended to the new fact:
-/// Droid and Hermes Agent are the tenth and the eleventh real cards, so the stand-in is the twelfth).
-pub static ALL_WITH: [VendorId; 12] = [
+/// The twelve cards of every build and the card of the test, in the order of the registry. The test card kept the name that it had when it was the tenth (mended to the new fact:
+/// Droid, Hermes Agent and Antigravity are the tenth, eleventh and twelfth real cards, so the stand-in is the thirteenth).
+pub static ALL_WITH: [VendorId; 13] = [
     VendorId::Claude,
     VendorId::Codex,
     VendorId::Omp,
@@ -30,6 +30,7 @@ pub static ALL_WITH: [VendorId; 12] = [
     VendorId::Dsh,
     VendorId::Droid,
     VendorId::Hermes,
+    VendorId::Antigravity,
     VendorId::Tenth,
 ];
 

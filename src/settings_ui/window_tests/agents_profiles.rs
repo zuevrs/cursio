@@ -98,6 +98,7 @@ fn a_profile_that_names_no_agent_of_the_nine_says_so_has_only_remove_and_is_neve
     let odd = cx.update(|cx| view.read(cx).config.profiles[0].clone());
     let why = cx.update(|cx| view.read(cx).profile_grey_words(&odd, &Standing::NoSuchAgent)).expect("it says why");
     // Mended to the new fact: the line does not count the cards any more (it said `the nine`, and there are eleven with Droid and Hermes Agent).
+    // Mended to the new fact (the Antigravity card): the same, and there are twelve cards now, so the words say no number.
     assert_eq!(why, "No agent is called aider: the agents are in the list above");
 }
 
@@ -106,11 +107,11 @@ fn add_opens_a_form_with_the_nine_agents_to_choose_from_and_nothing_else_to_inst
     let (_guard, handle, view) = the_page(cx, "");
     press(cx, handle, &view, "agents-profile-add");
     let boxes = drawn(cx, handle);
-    // The cards of `vendors/` are the only list of agents: a button for each, and no field that names a program. Mended to the new fact: eleven cards with
-    // Droid and Hermes Agent, and the form has its button (the name of the test keeps the nine that it began with).
+    // The cards of `vendors/` are the only list of agents: a button for each, and no field that names a program. Mended to the new fact: twelve cards with
+    // Droid, Hermes Agent and Antigravity, and the form has its button (the name of the test keeps the nine that it began with).
     let keys: Vec<&str> = crate::vendors::all().iter().map(|vendor| vendor.spec().key).collect();
     // Mended to the new fact (the card of Droid): the form has a button for each card, ten now, and the name of the test says nine.
-    assert_eq!(keys.len(), 11, "the eleven cards");
+    assert_eq!(keys.len(), 12, "the twelve cards");
     for key in &keys {
         assert!(boxes.has(&format!("agents-profile-choose-{key}")), "{key} is a button of the form");
     }

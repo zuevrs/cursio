@@ -470,7 +470,8 @@ mod tests {
         } else {
             0
         };
-        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_line_there);
+        // Mended to the new fact (the Antigravity card): the twelfth card begins with no install line either, so three have none (dsh, Hermes Agent and Antigravity; Grok left the list on 2026-11-19).
+        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 3 + no_line_there);
     }
 
     #[test]

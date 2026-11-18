@@ -803,7 +803,7 @@ pub const USAGE: &str = "usage: cursio doctor [--machines] [--machine NAME]
        what is set up for Cursio, and what is not (changes nothing), and then
        how the last five Threads started, stage by stage; --machines tries to
        reach the machines of the config, --machine NAME looks at another
-       computer's; --agents says what the card of each of the nine agents says
+       computer's; --agents says what the card of each agent says
        (the line that starts it, how it takes tools, how it comes back from a
        session, which of its quirks are on) and, after the cards, how each
        agent stands on this computer (installed, signed in, hooks, adapter,

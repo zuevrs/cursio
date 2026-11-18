@@ -31,6 +31,9 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             ("droid", Feed::None, None),
             // Hermes Agent: no page that was read says where its newest version is told or what line updates it, so it has neither.
             ("hermes", Feed::None, None),
+            // Antigravity, the twelfth card: the pages that are kept name no place where its newest version is told and no line that updates it (one of them points to a page
+            // on updating that is not kept), so no feed and no line, as for Grok and dsh.
+            ("antigravity", Feed::None, None),
         ]
     );
 }
