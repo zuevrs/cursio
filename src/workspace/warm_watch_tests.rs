@@ -613,3 +613,67 @@ fn a_holder_that_was_told_to_a_thread_and_that_nobody_took_is_let_go_of_with_its
     }
     assert!(!crate::os_process::is_alive(pid as crate::os_process::Pid), "the holder that nobody took was ended");
 }
+
+// ---- the screen of an agent that is held from the moment it is up (fix471, his A986b)
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_screen_of_opencode_has_its_adapter_started_at_the_first_look_and_claude_codes_waits_for_its_quiet(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    let (_guard, handle, workspace) = screens(cx, &[(91, "opencode", "/w/one"), (92, "claude", "/w/two")]);
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, [(Product::OpenCode, false)], "OpenCode's screen has only just come and an adapter is started for it; Claude Code's is not quiet yet and none is");
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0.len(), 1, "one for each agent, however often it is looked at");
+    age(cx, &workspace, 92, Duration::from_secs(3));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0.len(), 2, "Claude Code's, once its screen has been quiet for two seconds");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_adapter_held_for_an_opencode_screen_is_a_process_that_is_gone_when_the_pane_is_closed_and_not_before(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    let (_guard, handle, workspace) = screens(cx, &[(91, "opencode", "/w/one")]);
+    // A holder that has answered, and a program that runs for it: a test starts no holder of its own.
+    let child = std::process::Command::new("sh").args(["-c", "sleep 30"]).spawn().expect("sh starts");
+    let pid = child.id();
+    seed(cx, &workspace, Product::OpenCode, "/w/one", true);
+    workspace.update(cx, |ws, _| ws.warm.run_last_as(child));
+    look(cx, handle, &workspace);
+    widgets::advance_clock(Duration::from_secs(25 * 60));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, [(Product::OpenCode, true)], "twenty-five minutes at the screen: it is still held");
+    assert!(crate::os_process::is_alive(pid as crate::os_process::Pid), "and it runs");
+    // The pane is closed: the program on it ends, and the pane is a shell again.
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&91].terminal.clone();
+        terminal.update(cx, |terminal, _| terminal.process = Some("zsh".to_string()));
+    });
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "nothing is held for a pane that has no screen of the agent");
+    assert!(!cool(cx, &workspace, Product::OpenCode), "the pane went, the adapter did nothing wrong");
+    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    while crate::os_process::is_alive(pid as crate::os_process::Pid) && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!crate::os_process::is_alive(pid as crate::os_process::Pid), "the process of the holder was ended with it, and is not left to run");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_adapter_held_for_an_opencode_screen_that_nobody_took_is_let_go_of_after_thirty_minutes(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    let (_guard, handle, workspace) = screens(cx, &[(91, "opencode", "/w/one")]);
+    seed(cx, &workspace, Product::OpenCode, "/w/one", true);
+    look(cx, handle, &workspace);
+    widgets::advance_clock(Duration::from_secs(29 * 60));
+    age(cx, &workspace, 91, Duration::from_secs(29 * 60));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, [(Product::OpenCode, true)], "twenty-nine minutes: still held, where an adapter of a quiet screen is let go of after three");
+    widgets::advance_clock(Duration::from_secs(61));
+    age(cx, &workspace, 91, Duration::from_secs(61));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "nobody took it, and the screen has been quiet for as long: it is let go of, and none is started in its place");
+    assert!(!cool(cx, &workspace, Product::OpenCode));
+}
