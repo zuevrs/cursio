@@ -120,10 +120,22 @@ fn the_access_list_of_a_reduced_token_lets_the_person_and_the_system_do_everythi
 }
 
 #[test]
-fn the_sid_of_the_system_is_the_one_that_the_system_has() {
+fn the_sids_of_the_system_and_of_the_administrators_are_the_ones_that_the_system_has() {
     // `S-1-5-18`: revision 1, one number, the authority 5 (six bytes, the last of them the number), and 18 (little-endian).
     assert_eq!(SYSTEM_SID.to_vec(), sid(&[18]));
     assert_eq!(SYSTEM_SID.len(), 8 + 4, "a SID is eight bytes and four for each number");
+    // `S-1-5-32-544`: the groups that every computer has (32), and the administrators among them (544).
+    assert_eq!(ADMINISTRATORS_SID.to_vec(), sid(&[32, 544]));
+}
+
+#[test]
+fn only_an_enabled_group_that_is_not_for_denying_counts_for_what_a_token_may_do() {
+    // The attributes: 1 is mandatory, 2 enabled by default, 4 enabled, 0x10 for denying only.
+    assert!(lets_through(0x7), "an ordinary group of a token is mandatory, enabled by default and enabled");
+    assert!(!lets_through(0x3), "a group that is not enabled does not count");
+    assert!(!lets_through(0x13), "a group of an administrator in the ordinary token of an administrator is for denying only, and is not enabled");
+    assert!(!lets_through(0x17), "one that is for denying only counts for no access even if it were enabled");
+    assert!(!lets_through(0));
 }
 
 fn pair(name: &str, value: &str) -> (OsString, OsString) {

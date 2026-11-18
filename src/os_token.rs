@@ -79,6 +79,19 @@ pub(crate) fn start_by<C, T>(way: Way, context: &mut C, as_is: impl FnOnce(&mut 
 #[cfg(any(windows, test))]
 pub(crate) const SYSTEM_SID: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
 
+/// The SID of the administrators of a computer (`S-1-5-32-544`): revision 1, two numbers, the authority of the system (5), the number 32 (the groups that every computer has) and 544.
+#[cfg(any(windows, test))]
+pub(crate) const ADMINISTRATORS_SID: [u8; 16] = [1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 32, 2, 0, 0];
+
+/// Whether a group with these attributes counts for what its token may do: it is enabled, and is not one that can only deny. A group that is only for denying says what the token may
+/// not do and nothing that it may, which is what the groups of the administrators are in the ordinary token of an administrator, and are not in the token of an elevated program.
+#[cfg(any(windows, test))]
+pub(crate) fn lets_through(attributes: u32) -> bool {
+    const ENABLED: u32 = 0x4;
+    const FOR_DENYING_ONLY: u32 = 0x10;
+    attributes & ENABLED != 0 && attributes & FOR_DENYING_ONLY == 0
+}
+
 /// The access list that lets each of `sids` do what `mask` says and nobody else do anything, as the system keeps one in memory: a header (revision 2, the size of all of it, the number
 /// of entries) and for each SID an entry that allows (its type, its flags, its size, the mask, and the SID). A SID is a multiple of four bytes long, so the list is too, as it must be.
 #[cfg(any(windows, test))]

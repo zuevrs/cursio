@@ -2,7 +2,7 @@
 //! takes none): functions of `advapi32` and `kernel32`. Where a function is declared in another file of Cursio too it is declared the same way (a different declaration is a
 //! `clashing_extern_declarations` warning).
 
-use super::{SYSTEM_SID, Way, acl_of, environment_of, start_by, way};
+use super::{ADMINISTRATORS_SID, SYSTEM_SID, Way, acl_of, environment_of, lets_through, start_by, way};
 use crate::os_conpty::{command_line, environment_block, wide};
 use crate::os_process::DETACHED_FLAGS;
 use std::ffi::c_void;
@@ -20,15 +20,19 @@ const TOKEN_ASSIGN_PRIMARY: u32 = 0x0001;
 const TOKEN_DUPLICATE: u32 = 0x0002;
 pub(super) const TOKEN_QUERY: u32 = 0x0008;
 const TOKEN_ADJUST_DEFAULT: u32 = 0x0080;
-/// `TOKEN_INFORMATION_CLASS`: who the token is of, its owner (what a program that has it makes is owned by), its privileges and its default access list (the one that what a program
-/// makes has when its maker names none), whether it is elevated, and its level of integrity.
+/// What the token of this program is opened for to make a copy of it (`reduced_from`).
+pub(super) const TO_COPY: u32 = TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT;
+/// `TOKEN_INFORMATION_CLASS`: who the token is of, its groups, its owner (what a program that has it makes is owned by), its privileges and its default access list (the one that what
+/// a program makes has when its maker names none), whether it is elevated, and its level of integrity.
 const TOKEN_USER: u32 = 1;
-const TOKEN_OWNER: u32 = 4;
-#[cfg(test)]
+const TOKEN_GROUPS: u32 = 2;
 const TOKEN_PRIVILEGES: u32 = 3;
+const TOKEN_OWNER: u32 = 4;
 const TOKEN_DEFAULT_DACL: u32 = 6;
 const TOKEN_ELEVATION: u32 = 20;
 const TOKEN_INTEGRITY_LEVEL: u32 = 25;
+/// The number that is the first of the `LUID` of `SeChangeNotifyPrivilege`: the one privilege that every program has, and the one that a reduced token keeps.
+const SE_CHANGE_NOTIFY: u32 = 23;
 /// `CreateRestrictedToken`: all the privileges but `SeChangeNotifyPrivilege` are taken away, and the groups that make an administrator become ones that can only deny (what the
 /// system does itself to make the ordinary token of an administrator at sign-in).
 const DISABLE_MAX_PRIVILEGE: u32 = 0x1;
@@ -95,9 +99,10 @@ const _: () = {
     assert!(std::mem::size_of::<ProcessInformation>() == 24);
 };
 
-/// `TOKEN_MANDATORY_LABEL`: the SID of a level of integrity and its attributes.
+/// `SID_AND_ATTRIBUTES`, which is also `TOKEN_MANDATORY_LABEL`: a pointer to a SID and its attributes. It is the label of a level of integrity, and each group that a token has, or
+/// that a copy of it is to have as one that can only deny.
 #[repr(C)]
-struct MandatoryLabel {
+struct SidAndAttributes {
     sid: *const u8,
     attributes: u32,
 }
@@ -158,14 +163,38 @@ unsafe extern "system" {
     ) -> i32;
 }
 
-/// The SID that a buffer that the system filled in holds: `TOKEN_USER`, `TOKEN_OWNER` and `TOKEN_MANDATORY_LABEL` begin with a pointer to the SID, which lies in the same buffer.
-/// A SID is a revision, a count of numbers, six bytes of authority and the numbers.
-fn sid_in(buffer: &[u8]) -> io::Result<Vec<u8>> {
+/// Where in a buffer that the system filled in the pointer that it holds at `at` points: the structs that it makes (`TOKEN_USER`, `TOKEN_GROUPS`, `TOKEN_DEFAULT_DACL`, ...) hold
+/// pointers to what follows them in the same buffer. A pointer that is not into the buffer is an error.
+fn pointed_to(buffer: &[u8], at: usize) -> io::Result<usize> {
+    let wrong = || io::Error::other("the system gave a pointer that is not into what it gave");
+    let pointer = usize::from_ne_bytes(buffer.get(at..at + size_of::<usize>()).and_then(|word| word.try_into().ok()).ok_or_else(wrong)?);
+    pointer.checked_sub(buffer.as_ptr() as usize).filter(|to| *to < buffer.len()).ok_or_else(wrong)
+}
+
+/// The SID that the pointer at `at` of a buffer that the system filled in points at. A SID is a revision, a count of numbers, six bytes of authority and the numbers.
+fn sid_at(buffer: &[u8], at: usize) -> io::Result<Vec<u8>> {
     let wrong = || io::Error::other("the system gave a SID that is not one");
-    let pointer = usize::from_ne_bytes(buffer.get(..size_of::<usize>()).and_then(|word| word.try_into().ok()).ok_or_else(wrong)?);
-    let at = pointer.checked_sub(buffer.as_ptr() as usize).filter(|at| *at < buffer.len()).ok_or_else(wrong)?;
-    let count = usize::from(*buffer.get(at + 1).ok_or_else(wrong)?);
-    buffer.get(at..at + 8 + 4 * count).map(<[u8]>::to_vec).ok_or_else(wrong)
+    let to = pointed_to(buffer, at)?;
+    let count = usize::from(*buffer.get(to + 1).ok_or_else(wrong)?);
+    buffer.get(to..to + 8 + 4 * count).map(<[u8]>::to_vec).ok_or_else(wrong)
+}
+
+/// The SID that a buffer that the system filled in begins with a pointer to: `TOKEN_USER`, `TOKEN_OWNER` and `TOKEN_MANDATORY_LABEL`.
+fn sid_in(buffer: &[u8]) -> io::Result<Vec<u8>> {
+    sid_at(buffer, 0)
+}
+
+/// The bytes as words, which is the memory that the system wants for a SID or an access list that it is given: it reads them as words, and a SID that lies at an address that is not a
+/// multiple of four is refused as an invalid access to memory (a constant array of bytes lies wherever the compiler puts it). The bytes that do not fill the last word are zeros.
+fn as_words(bytes: &[u8]) -> Vec<u32> {
+    bytes
+        .chunks(4)
+        .map(|chunk| {
+            let mut word = [0_u8; 4];
+            word[..chunk.len()].copy_from_slice(chunk);
+            u32::from_ne_bytes(word)
+        })
+        .collect()
 }
 
 /// A token, closed when this is dropped.
@@ -242,14 +271,27 @@ impl Token {
     pub(super) fn default_dacl(&self) -> io::Result<Vec<u8>> {
         let bytes = self.information(TOKEN_DEFAULT_DACL)?;
         let wrong = || io::Error::other("the system gave an access list that is not one");
-        let pointer = usize::from_ne_bytes(bytes.get(..size_of::<usize>()).and_then(|word| word.try_into().ok()).ok_or_else(wrong)?);
-        let at = pointer.checked_sub(bytes.as_ptr() as usize).filter(|at| *at < bytes.len()).ok_or_else(wrong)?;
+        let at = pointed_to(&bytes, 0)?;
         let size = usize::from(u16::from_le_bytes(bytes.get(at + 2..at + 4).and_then(|word| word.try_into().ok()).ok_or_else(wrong)?));
         bytes.get(at..at + size).map(<[u8]>::to_vec).ok_or_else(wrong)
     }
 
+    /// The groups of the token, each as its SID and its attributes (`lets_through` says whether a group counts for access or only against it).
+    pub(super) fn groups(&self) -> io::Result<Vec<(Vec<u8>, u32)>> {
+        let bytes = self.information(TOKEN_GROUPS)?;
+        let wrong = || io::Error::other("the system gave a list of groups that is not one");
+        let count = u32::from_ne_bytes(bytes.get(..4).and_then(|word| word.try_into().ok()).ok_or_else(wrong)?) as usize;
+        // `TOKEN_GROUPS` is a count and then the groups, which begin where a pointer can: each is a pointer to a SID and its attributes.
+        (0..count)
+            .map(|ix| {
+                let at = size_of::<usize>() + ix * size_of::<SidAndAttributes>();
+                let attributes = bytes.get(at + size_of::<usize>()..at + size_of::<usize>() + 4).and_then(|word| word.try_into().ok()).map(u32::from_ne_bytes).ok_or_else(wrong)?;
+                Ok((sid_at(&bytes, at)?, attributes))
+            })
+            .collect()
+    }
+
     /// The first number of each privilege that the token has (the `LUID`s of `TOKEN_PRIVILEGES`: 23 is `SeChangeNotifyPrivilege`), whether it is enabled or not.
-    #[cfg(test)]
     pub(super) fn privileges(&self) -> io::Result<Vec<u32>> {
         let bytes = self.information(TOKEN_PRIVILEGES)?;
         let wrong = || io::Error::other("the system gave a list of privileges that is not one");
@@ -259,16 +301,17 @@ impl Token {
     }
 
     /// Sets the level of integrity of the token, which a program can only lower: a label of a level that is higher than the program's own is refused.
-    fn lower_integrity_to(&self, level: u32) -> io::Result<()> {
+    pub(super) fn lower_integrity_to(&self, level: u32) -> io::Result<()> {
         // The SID of the label: `S-1-16-level`, which is revision 1, one number, the authority of labels (16) and the level.
-        let mut sid = [0_u8; 12];
-        sid[0] = 1;
-        sid[1] = 1;
-        sid[7] = 16;
-        sid[8..].copy_from_slice(&level.to_le_bytes());
-        let label = MandatoryLabel { sid: sid.as_ptr(), attributes: SE_GROUP_INTEGRITY };
+        let mut bytes = [0_u8; 12];
+        bytes[0] = 1;
+        bytes[1] = 1;
+        bytes[7] = 16;
+        bytes[8..].copy_from_slice(&level.to_le_bytes());
+        let sid = as_words(&bytes);
+        let label = SidAndAttributes { sid: sid.as_ptr().cast(), attributes: SE_GROUP_INTEGRITY };
         // SAFETY: `label` and the SID that it points at outlive the call, and the length is that of the label and of the SID, as the call asks.
-        let set = unsafe { SetTokenInformation(self.raw(), TOKEN_INTEGRITY_LEVEL, (&raw const label).cast(), (size_of::<MandatoryLabel>() + sid.len()) as u32) };
+        let set = unsafe { SetTokenInformation(self.raw(), TOKEN_INTEGRITY_LEVEL, (&raw const label).cast(), (size_of::<SidAndAttributes>() + bytes.len()) as u32) };
         if set == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
@@ -277,16 +320,11 @@ impl Token {
     /// person's other programs could not open the server.
     fn belong_to_the_person(&self) -> io::Result<()> {
         let user = self.user()?;
-        // The list is read as words by the system, so it is kept in memory that is aligned as such.
-        let acl = acl_of(&[&user, &SYSTEM_SID], GENERIC_ALL);
-        let mut words = vec![0_u32; acl.len().div_ceil(4)];
-        for (word, chunk) in words.iter_mut().zip(acl.chunks(4)) {
-            let mut bytes = [0_u8; 4];
-            bytes[..chunk.len()].copy_from_slice(chunk);
-            *word = u32::from_ne_bytes(bytes);
-        }
-        self.set_pointer(TOKEN_OWNER, user.as_ptr().cast())?;
-        self.set_pointer(TOKEN_DEFAULT_DACL, words.as_ptr().cast())
+        // The system reads the SID and the list as words, so they are kept in memory that is aligned as such.
+        let acl = as_words(&acl_of(&[&user, &SYSTEM_SID], GENERIC_ALL));
+        let owner = as_words(&user);
+        self.set_pointer(TOKEN_OWNER, owner.as_ptr().cast())?;
+        self.set_pointer(TOKEN_DEFAULT_DACL, acl.as_ptr().cast())
     }
 }
 
@@ -296,19 +334,16 @@ pub fn is_elevated() -> io::Result<bool> {
 }
 
 /// A reduced copy of the token of this program, as primary a token as the original: its privileges are gone but one, its groups that make an administrator can only deny, its
-/// level of integrity is the ordinary one, and what it makes is the person's and the system's (`belong_to_the_person`). It is looked at before it is given: a copy that is still
-/// elevated, or has a level above the ordinary one, is an error, and never a token that is used all the same. (`CreateRestrictedToken` needs no right of an administrator, and
-/// a token that is made from the one that the program has may start a program, `CreateProcessAsUser` says, without `SeAssignPrimaryTokenPrivilege`.)
+/// level of integrity is the ordinary one, and what it makes is the person's and the system's (`belong_to_the_person`). The group of the administrators, where the token has it, is
+/// named to be made one that can only deny besides what `LUA_TOKEN` does of its own, so that the copy does not depend on what that flag counts as an administrator's. The copy is looked
+/// at before it is given: one that is still elevated, has a level above the ordinary one, has a privilege besides the one that every program has, or has the group of the
+/// administrators enabled, is an error, and never a token that is used all the same. (`CreateRestrictedToken` needs no right of an administrator, and a token that is made from the
+/// one that the program has may start a program, `CreateProcessAsUser` says, without `SeAssignPrimaryTokenPrivilege`.)
 pub(super) fn reduced_token() -> io::Result<Token> {
-    let own = during("opening the token of this program", Token::of_this_program(TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT))?;
-    let mut made = null_mut();
-    // SAFETY: the token is open with the rights that the call asks for; no group, privilege or SID is listed (null, and none counted); `made` is written with a handle that is owned from here on.
-    let said = unsafe { CreateRestrictedToken(own.raw(), DISABLE_MAX_PRIVILEGE | LUA_TOKEN, 0, null(), 0, null(), 0, null(), &mut made) };
-    if said == 0 {
-        return during("making the copy of the token", Err(io::Error::last_os_error()));
-    }
-    // SAFETY: as above, the handle was just made and is nobody else's.
-    let reduced = Token(unsafe { OwnedHandle::from_raw_handle(made) });
+    let own = during("opening the token of this program", Token::of_this_program(TO_COPY))?;
+    let groups = during("reading the groups of this program", own.groups())?;
+    let administrators: Vec<&[u8]> = groups.iter().map(|(sid, _)| sid.as_slice()).filter(|sid| *sid == ADMINISTRATORS_SID).collect();
+    let reduced = reduced_from(&own, &administrators)?;
     // A level below the ordinary one stays as it is: a program can only lower its level, and one that is not elevated needs no reduced copy at all.
     if during("reading the level of the copy", reduced.integrity())? > MEDIUM {
         during("lowering the level of the copy", reduced.lower_integrity_to(MEDIUM))?;
@@ -320,7 +355,31 @@ pub(super) fn reduced_token() -> io::Result<Token> {
     if during("looking at the copy", reduced.integrity())? > MEDIUM {
         return Err(io::Error::other("the copy of the token has a level of integrity above the ordinary one"));
     }
+    if let Some(other) = during("looking at the copy", reduced.privileges())?.into_iter().find(|privilege| *privilege != SE_CHANGE_NOTIFY) {
+        return Err(io::Error::other(format!("the copy of the token has the privilege {other} still")));
+    }
+    if during("looking at the copy", reduced.groups())?.iter().any(|(sid, attributes)| sid == &ADMINISTRATORS_SID && lets_through(*attributes)) {
+        return Err(io::Error::other("the copy of the token has the group of the administrators enabled still"));
+    }
     Ok(reduced)
+}
+
+/// The copy of `own` with its privileges taken away but one, with the groups that make an administrator made ones that can only deny (`LUA_TOKEN`), and with the groups of the SIDs in
+/// `deny_only` made so too. A test makes a group that every token has one that can only deny, to see that the call does it and that the groups are read as they are.
+pub(super) fn reduced_from(own: &Token, deny_only: &[&[u8]]) -> io::Result<Token> {
+    let sids: Vec<Vec<u32>> = deny_only.iter().map(|sid| as_words(sid)).collect();
+    let groups: Vec<SidAndAttributes> = sids.iter().map(|sid| SidAndAttributes { sid: sid.as_ptr().cast(), attributes: 0 }).collect();
+    let mut made = null_mut();
+    // SAFETY: the token is open with the rights that the call asks for; the groups are an array of the SIDs that `sids` holds, which outlive the call, and are counted (none is a null
+    // pointer where there are none); no privilege or restricting SID is listed; `made` is written with a handle that is owned from here on.
+    let said = unsafe {
+        CreateRestrictedToken(own.raw(), DISABLE_MAX_PRIVILEGE | LUA_TOKEN, groups.len() as u32, if groups.is_empty() { null() } else { groups.as_ptr().cast() }, 0, null(), 0, null(), &mut made)
+    };
+    if said == 0 {
+        return during("making the copy of the token", Err(io::Error::last_os_error()));
+    }
+    // SAFETY: as above, the handle was just made and is nobody else's.
+    Ok(Token(unsafe { OwnedHandle::from_raw_handle(made) }))
 }
 
 /// The error of one step, with what the step was for in front of the system's words: where a start with a reduced token fails, the person sees which of its steps it was.
