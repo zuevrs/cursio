@@ -157,7 +157,9 @@ fn a_turn_lived_after_a_loaded_session_is_open_while_it_goes_on_and_a_line_when_
         let runs = view.read(cx).runs_describe(cx);
         // Mended to the new fact (b2488, Cursor's words): the fetches are one of the things that were looked at, `3 fetches`.
         assert_eq!(runs.first().map(String::as_str), Some("run 1: Explored 3 fetches, ran 18 commands"), "{runs:?}");
-        assert!(runs.iter().any(|run| run.starts_with("run 25: Worked for 9s")), "the turn that was lived says how long it took: {runs:?}");
+        // Mended to the new fact (b2499): the line says what the turn did, and how long it took is the title of the stamp under its answer.
+        assert!(runs.iter().any(|run| run.starts_with("run 25: Ran 5 commands")), "the turn that was lived says what it did: {runs:?}");
+        assert!(!runs.iter().any(|run| run.contains("Worked for")), "and no line says the time of the turn: {runs:?}");
     })
     .unwrap();
 }

@@ -35,7 +35,7 @@
 //!   `RESERVE` points further than the text goes, and that the kit's own `is_scrolled_up` is true while the page holds (the pill, the
 //!   count of what is new and the line that says `New` are told by `reads_end` instead: see `ChatView::sync` and `render`).
 //!
-//! * The end of a turn shuts the work of it into one line (`Worked for 6m`), and the rows after the message give up their height at
+//! * The end of a turn shuts the work of it into one line (`Ran 4 commands`), and the rows after the message give up their height at
 //!   once or over `Tempo::OPEN`. A room worked out from where the end was before that is not enough: what is left is shorter than the box
 //!   and the list slides its top up to fill it, the message with it (`fix4_page_fold`: 155 pt to 517 in 270 ms in the scene of
 //!   `new_page_fold_gui.sh`, of which the room's own release was 96). The kit gives no way to anchor on a row or to stop that slide

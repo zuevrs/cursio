@@ -1673,9 +1673,8 @@ pub(super) fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: 
 /// What the line of a folded run says, and how many of its calls did not go well. The line does not say that (Cursor's way,
 /// `fix7_thread_look`: a failure is not drawn red and is not counted in the words of a run); the number is for the dump of the Thread
 /// (`ChatView::runs_describe`), where a window test and a script read it. The one thing that the closed line says of a failure is NOT in these words:
-/// that the last command of the turn failed (`turn::last_command_failed`), which `fold_row` draws after them (`fix186` t2).
-///
-/// This is the words of a run that is open, which the tests of the words ask for: the window and the dump ask `fold_words_of_run_in`, with the state that the run is in (b2112).
+/// that the last command of the turn failed (`turn::last_command_failed`), which `fold_row` draws after them (`fix186` t2). The Thread itself asks for the line through
+/// `ChatView::run_line`; this is the same words with no time of the calls told, for the tests of the words.
 #[cfg(test)]
 pub(super) fn fold_words_of_run(
     items: &[Item],
@@ -1685,36 +1684,37 @@ pub(super) fn fold_words_of_run(
     took_secs: Option<u64>,
     child: impl Fn(usize) -> bool,
 ) -> (String, u32) {
-    fold_words_of_run_in(items, ix, count, true, worked, took_secs, child)
+    fold_words_of_run_in(items, ix, count, false, worked, took_secs, child)
 }
 
-/// `fold_words_of_run` for the line as it stands: `open` says whether the run is open. The CLOSED line of a turn whose time is told says the time and
-/// little else (`Worked for 1s`, with the note that the last command failed drawn after it by `fold_row`), and the OPENED run has what was done in its
-/// head (`Worked for 1s · explored 1 file, ran 4 commands +2 -1`): b2039, as Cursor's closed turn is its time and an arrow.
-/// A run with no time told says what was done either way, since a line has to say something. These are the words of the settled line; the line of a batch
-/// that is still open (`fold_phrase_of_run`) says the same in the present.
+/// `fold_words_of_run` for the line as it stands. A run's line says what was done, shut or open (`Explored 1 file, ran 3 commands +2 -1`), as Cursor
+/// 3.30 words each batch of a finished turn (b2499): the time of the whole turn is no longer the closed line (`Worked for 3s`, b2039), it is the title of the stamp under
+/// the answer. `worked` is the time of the turn and is what a run says only where it has no words to say (a line has to say something). A turn that the person's Thread
+/// groups says how long its calls took after the words (`Explored 1 file, ran 3 commands · 14s`, b2111) where `tell_took` is true, once they took a second or more:
+/// `took_secs` is the sum of the calls' own times (`Took::how_long`), and is the time of a thought where the run is thoughts only. These are the words of the settled
+/// line; the line of a batch that is still open (`fold_phrase_of_run`) says the same in the present.
 pub(super) fn fold_words_of_run_in(
     items: &[Item],
     ix: usize,
     count: usize,
-    open: bool,
+    tell_took: bool,
     worked: Option<u64>,
     took_secs: Option<u64>,
     child: impl Fn(usize) -> bool,
 ) -> (String, u32) {
-    let (phrase, failed) = fold_phrase_of_run(items, ix, count, open, false, worked, took_secs, child);
+    let (phrase, failed) = fold_phrase_of_run(items, ix, count, tell_took, false, worked, took_secs, child);
     (phrase.plain(), failed)
 }
 
-/// `fold_words_of_run_in` in its parts (`activity::Phrase`: the action, the details and the stat), for the line that sets each in its own ink. `batch_open`
-/// says that the batch that the run is of is still open (`batch_open`), and the verb that leads is the present one then (`Running 69 commands`): the words are the
-/// same and the verb turns to the past, in place, when the batch settles (b2489).
+/// `fold_words_of_run_in` in its parts (`activity::Phrase`: the action, the details, the stat and how long the calls took), for the line that sets each in its own
+/// ink. `batch_open` says that the batch that the run is of is still open (`batch_open`), and the verb that leads is the present one then (`Running 69 commands`): the
+/// words are the same and the verb turns to the past, in place, when the batch settles (b2489). `tell_took` puts how long the calls took after the stat (b2111).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fold_phrase_of_run(
     items: &[Item],
     ix: usize,
     count: usize,
-    open: bool,
+    tell_took: bool,
     batch_open: bool,
     worked: Option<u64>,
     took_secs: Option<u64>,
@@ -1739,8 +1739,12 @@ pub(super) fn fold_phrase_of_run(
         }
         return (activity::fold_phrase(None, &tally, false), tally.failed);
     }
-    let time = worked.map(worked_words);
-    (if open { activity::fold_phrase(time, &tally, batch_open) } else { activity::closed_phrase(time, &tally, batch_open) }, tally.failed)
+    let phrase = activity::fold_phrase(None, &tally, batch_open);
+    if phrase.is_empty() {
+        return (worked.map(|secs| activity::Phrase::said(worked_words(secs))).unwrap_or(phrase), tally.failed);
+    }
+    let took = took_secs.filter(|&secs| tell_took && secs >= 1).map(crate::elapsed::took_secs);
+    (activity::Phrase { took, ..phrase }, tally.failed)
 }
 
 /// Whether the batch that the run before `end` is of is still open: the agent is at work, and nothing follows the run but what belongs to it (the calls of a helper)
@@ -1755,6 +1759,23 @@ pub(super) fn batch_open(items: &[Item], end: usize, working: bool, child: impl 
 /// it. Only the line of such a run changes its numbers under the eye; the line of a turn that is over, or of an earlier one, says what it said.
 fn run_at_work(items: &[Item], end: usize, working: bool) -> bool {
     working && !items.get(end..).unwrap_or(&[]).iter().any(|item| matches!(item, Item::User { queued: false, .. } | Item::Footer { .. }))
+}
+
+impl ChatView {
+    /// What the line of the run `ix..ix + count` says (the parts of the batch line, `activity::Phrase`), how many of its calls went badly, whether the run is of the turn
+    /// that the agent is still at, and whether the batch it is of is still open: the line that `fold_row` draws and the one that `runs_describe` tells, so that the dump is
+    /// the line. A Thread that groups its calls tells how long the calls of a run took once the run is over (`fold_phrase_of_run`, `tell_took`, b2111): while the agent is
+    /// still adding to it the words count up, and a time that ran with them would be a second number rolling beside the first.
+    pub(super) fn run_line(&self, log: &chat::ChatLog, ix: usize, count: usize, worked: Option<u64>) -> (activity::Phrase, u32, bool, bool) {
+        let child = |at: usize| self.tree.parent(at).is_some();
+        let took: Duration = (ix..ix + count).filter_map(|at| self.took.get(&at).map(Took::how_long)).sum();
+        let working = log.working.is_some();
+        let at_work = run_at_work(&log.items, ix + count, working);
+        let batch = batch_open(&log.items, ix + count, working, child);
+        let tell_took = self.calls == Calls::Grouped && !at_work;
+        let (phrase, failed) = fold_phrase_of_run(&log.items, ix, count, tell_took, batch, worked, Some(took.as_secs()), child);
+        (phrase, failed, at_work, batch)
+    }
 }
 
 /// The inks of the words of a batch line (b2488; Cursor's `ToolCallLine`): the ACTION is the secondary ink, a step brighter than the details; the DETAILS are
@@ -1811,6 +1832,9 @@ fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, 
     if let Some(minus) = phrase.minus() {
         line = line.child(div().flex_none().child(count(minus, inks.minus, "chat-run-minus", "chat-runminus")));
     }
+    if let Some(took) = &phrase.took {
+        line = line.child(named(div().flex_none().text_color(inks.details).child(SharedString::from(format!("\u{b7} {took}"))), move || format!("chat-runtook-{ix}")));
+    }
     line.into_any_element()
 }
 
@@ -1830,12 +1854,9 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
                 .read(cx)
                 .chat()
                 .map(|log| {
-                    let took: Duration = (ix..ix + count).filter_map(|at| this.took.get(&at).map(Took::how_long)).sum();
                     let child = |at: usize| this.tree.parent(at).is_some();
-                    let working = log.working.is_some();
-                    let batch = batch_open(&log.items, ix + count, working, child);
-                    let (phrase, _) = fold_phrase_of_run(&log.items, ix, count, open, batch, worked, Some(took.as_secs()), child);
-                    (phrase, turn::last_command_failed(&log.items, ix, ix + count, child), run_at_work(&log.items, ix + count, working), batch)
+                    let (phrase, _, at_work, batch) = this.run_line(log, ix, count, worked);
+                    (phrase, turn::last_command_failed(&log.items, ix, ix + count, child), at_work, batch)
                 })
                 .unwrap_or_default()
         })

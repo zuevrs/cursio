@@ -108,10 +108,10 @@ fn a_line_that_begins_with_the_time_has_what_was_done_after_it_and_the_stat_at_t
     let phrase = fold_phrase(time(), &tally, true);
     assert_eq!((phrase.head.as_deref(), phrase.stat().as_deref()), (Some("Worked for 1s"), Some("+1 -1")));
     assert_eq!(phrase.words(), "Worked for 1s \u{b7} editing 1 file, explored 1 file, ran 4 commands", "the verb of an open batch is the present one after the time too");
-    assert_eq!(closed_line(time(), &tally), "Worked for 1s", "the closed line is as it was: the time and no more");
-    assert_eq!(closed_phrase(time(), &tally, true), Phrase::said("Worked for 1s".into()));
-    assert_eq!(closed_phrase(None, &tally, false).plain(), tally.words(), "a closed line with no time says what was done");
-    assert_eq!(closed_phrase(None, &tally, true).plain(), tally.phrase(true).plain());
+    // Mended to the new fact (b2499): the closed line was the time and no more (`closed_line`, b2039). The Thread asks for a line with no time now: a closed line says what was
+    // done, as an open one does, and the time of the turn is the title of the stamp under its answer.
+    assert_eq!(fold_phrase(None, &tally, false).plain(), tally.words(), "a line with no time says what was done");
+    assert_eq!(fold_phrase(None, &tally, true).plain(), tally.phrase(true).plain());
     assert_eq!(fold_phrase(time(), &Tally { thoughts: 2, ..Tally::default() }, true), Phrase::said("Worked for 1s".into()), "a turn that only thought has its time and no words");
 }
 

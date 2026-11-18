@@ -20,8 +20,8 @@ fn at_work() -> Vec<Item> {
     vec![person("tidy the parser", false), call("1", "cargo build", "execute"), call("2", "cargo test", "execute"), call("3", "Read src/parser.rs", "read"), call("4", "cargo fmt", "execute")]
 }
 
-fn words(items: &[Item], batch: bool, open: bool, worked: Option<u64>) -> String {
-    fold_phrase_of_run(items, 1, 4, open, batch, worked, None, |_| false).0.plain()
+fn words(items: &[Item], batch: bool, tell_took: bool, worked: Option<u64>) -> String {
+    fold_phrase_of_run(items, 1, 4, tell_took, batch, worked, None, |_| false).0.plain()
 }
 
 #[test]
@@ -29,7 +29,7 @@ fn the_line_of_an_open_batch_says_the_present_verb_and_the_line_of_a_settled_one
     let items = at_work();
     assert_eq!(words(&items, true, true, None), "Exploring 1 file, ran 3 commands");
     assert_eq!(words(&items, false, true, None), "Explored 1 file, ran 3 commands");
-    // The line of a shut run that has no time to say says what is done in the same tense as the open one.
+    // The line of a run that says no time of its calls says what is done in the same tense.
     assert_eq!(words(&items, true, false, None), "Exploring 1 file, ran 3 commands");
     assert_eq!(words(&items, false, false, None), "Explored 1 file, ran 3 commands");
     // A run that is only commands leads with the command's own verb.
@@ -39,10 +39,16 @@ fn the_line_of_an_open_batch_says_the_present_verb_and_the_line_of_a_settled_one
 }
 
 #[test]
-fn the_time_that_a_line_begins_with_is_told_as_it_was_and_the_words_after_it_are_in_the_same_tense_as_the_line() {
+fn the_line_of_a_batch_does_not_begin_with_the_time_of_the_turn_and_the_time_of_its_calls_follows_its_stat_where_it_is_told() {
+    // Mended to the new fact (b2499, b2111): the closed line was the time and no more (`Worked for 45s`, b2039); a line says what was done, shut or open, whatever time is
+    // told of the turn (it is the title of the stamp under the answer), and a Thread that groups its calls tells how long they took after the words once the run is over.
     let items = at_work();
-    assert_eq!(words(&items, false, true, Some(45)), "Worked for 45s \u{b7} explored 1 file, ran 3 commands");
-    assert_eq!(words(&items, false, false, Some(45)), "Worked for 45s", "the closed line of a turn whose time is told is the time and no more");
+    assert_eq!(words(&items, false, true, Some(45)), "Explored 1 file, ran 3 commands");
+    assert_eq!(words(&items, false, false, Some(45)), "Explored 1 file, ran 3 commands");
+    let took = |batch: bool, secs: u64| fold_phrase_of_run(&items, 1, 4, true, batch, None, Some(secs), |_| false).0.plain();
+    assert_eq!(took(false, 14), "Explored 1 file, ran 3 commands \u{b7} 14s");
+    assert_eq!(took(true, 14), "Exploring 1 file, ran 3 commands \u{b7} 14s", "the time of the calls does not change the tense of the words");
+    assert_eq!(took(false, 0), "Explored 1 file, ran 3 commands", "calls that took less than a second say nothing of it");
 }
 
 #[test]
