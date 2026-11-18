@@ -6,7 +6,7 @@ Cursio is a terminal for coding agents. This page is for the app you download. T
 
 **Not in the app:** the coding agents. Install the ones you use, such as Claude Code or Codex. Cursio finds them on your Mac. The browser tools for agents also need a Chromium-based browser that you already have (Chrome, Brave, Edge, Chromium or Vivaldi).
 
-**In one line** (macOS 15+, Apple silicon): run `curl -fsSL https://cursio.dev/install.sh | sh` in Terminal. It checks the release's disk image against its checksum, puts **Cursio** in Applications and clears the mark that makes macOS stop it the first time, so you can skip sections 1 to 3 and open **Cursio** from Applications. It asks for no password and changes no file of your shell.
+**In one line** (macOS 15+, Apple silicon): the installer `release/install.sh` checks the release's disk image against its checksum, puts **Cursio** in Applications and clears the mark that makes macOS stop it the first time, so you can skip sections 1 to 3 and open **Cursio** from Applications. It asks for no password and changes no file of your shell. Nothing serves it from a web address yet, so run it from a copy of the repository with `sh release/install.sh`; until then, take the disk image from the release page, as the sections below say.
 
 ## 1. Download
 
