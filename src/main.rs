@@ -163,6 +163,8 @@ mod text_folding_sorts_tests;
 #[cfg(test)]
 mod term_hostile_stream_tests;
 #[cfg(test)]
+mod term_hostile_places_tests;
+#[cfg(test)]
 mod wall_clock_bound_tests;
 #[cfg(all(test, feature = "gui"))]
 mod term_hostile_window_tests;
