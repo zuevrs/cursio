@@ -263,7 +263,8 @@ pub(crate) fn kept_ago(agent: &str, now: SystemTime) -> Option<String> {
         return None;
     }
     let kept = on_disk(&kept_file()?).remove(agent)?;
-    Some(crate::elapsed::ago_at(now, UNIX_EPOCH + Duration::from_secs(kept.at)))
+    // `at` is a number of a file that a person may have edited: one that no clock holds is 1970 here, and no panic (`asked::time_of`).
+    Some(crate::elapsed::ago_at(now, crate::asked::time_of(kept.at)))
 }
 
 /// How old the list that `listed` gives for this agent is at `now`: none where there is none, no time at all where a Thread of this run said it or a read of this run gave it, and
@@ -273,7 +274,7 @@ pub(crate) fn age_of(agent: &str, now: SystemTime) -> Option<Duration> {
         return Some(Duration::ZERO);
     }
     let kept = on_disk(&kept_file()?).remove(agent)?;
-    Some(now.duration_since(UNIX_EPOCH + Duration::from_secs(kept.at)).unwrap_or_default())
+    Some(now.duration_since(crate::asked::time_of(kept.at)).unwrap_or_default())
 }
 
 /// A test keeps the lists in `dir` until the returned guard is dropped, and finds them there as an earlier run would have left them.
@@ -349,6 +350,8 @@ pub(crate) fn chip_words(agent: &str, value: &str) -> String {
     format!("{}\u{2026}", crate::graphemes::head(&words, CHIP_CHARS - 1))
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
