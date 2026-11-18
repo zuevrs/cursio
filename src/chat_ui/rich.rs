@@ -451,8 +451,11 @@ pub(super) fn chevron(open: bool, moving: Option<motion::Moving>, key: (&'static
 #[derive(IntoElement)]
 pub(super) struct OnLine {
     id: gpui_kit::ElementId,
-    build: Box<dyn FnOnce(bool, AnyElement, &mut Window, &mut App) -> AnyElement>,
+    build: BuildLine,
 }
+
+/// How a line is made once it knows the pointer: given whether the pointer is on it, the layer that finds that out and the window, it gives the line.
+type BuildLine = Box<dyn FnOnce(bool, AnyElement, &mut Window, &mut App) -> AnyElement>;
 
 impl OnLine {
     pub(super) fn new(id: impl Into<gpui_kit::ElementId>, build: impl FnOnce(bool, AnyElement, &mut Window, &mut App) -> AnyElement + 'static) -> Self {

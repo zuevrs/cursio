@@ -51,8 +51,14 @@ fn window(cx: &mut TestAppContext, told: Vec<Event>, width: f32) -> (WindowGuard
     (guard, handle, terminal, view)
 }
 
-/// The lines of the runs that the window drew: the item that each is of, whether its action is swept, and the box of its action, from the top of the Thread down.
-fn verbs(found: &super::message_time::Boxes) -> Vec<(usize, bool, (f32, f32, f32, f32))> {
+/// A box as the window drew it: `(x, y, width, height)`.
+type Square = (f32, f32, f32, f32);
+
+/// The line of a run: the item that it is of, whether its action is swept, and the box of its action.
+type RunLine = (usize, bool, Square);
+
+/// The lines of the runs that the window drew, from the top of the Thread down.
+fn verbs(found: &super::message_time::Boxes) -> Vec<RunLine> {
     let mut lines: Vec<_> = found
         .iter()
         .filter_map(|(name, one)| {
