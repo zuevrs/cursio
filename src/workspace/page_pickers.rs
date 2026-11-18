@@ -309,7 +309,7 @@ impl Workspace {
     pub(super) fn folder_plan(&self, pane: Option<PaneId>, cx: &gpui_kit::App) -> Vec<FolderLine> {
         // A page that is aimed at a Computer lists that Computer's folders: the ones its tabs are in, as it told them to the list of tabs (what this window knows of it), with the one that was
         // chosen ticked, and no chooser (that is this Mac's). A Computer that tells none has none to list, and the list says so.
-        if let Some(aim) = pane.and_then(|id| self.page_aim(id, cx)) {
+        if let Some(aim) = self.aim_of(pane, cx) {
             let known: Vec<PathBuf> = self.machines.read(cx).tabs_of(&aim.computer).iter().filter_map(|row| row.project.clone()).collect();
             return folder_lines(&known, aim.folder.as_deref(), None, false);
         }
@@ -328,7 +328,7 @@ impl Workspace {
     /// The lines of the list of places now: This Mac, the Computers the person has (open or not) in the order Settings keeps them in, and the way to add one.
     /// The tick is where the work will run: the Computer that the page of `pane` is aimed at, else the window's own place.
     pub(super) fn place_plan(&self, pane: Option<PaneId>, cx: &gpui_kit::App) -> Vec<PlaceLine> {
-        let aimed = pane.and_then(|id| self.page_aim(id, cx)).map(|aim| aim.computer);
+        let aimed = self.aim_of(pane, cx).map(|aim| aim.computer);
         let here = aimed.as_deref().or(self.machine.as_deref());
         let machines = self.machines.read(cx);
         let words = self.this_mac_label();
@@ -368,7 +368,10 @@ impl Workspace {
     /// that is gone, or cannot be read, is said in one line and nothing is changed; a folder is remembered as a project as `Open Folder…` remembers it.
     pub(super) fn aim_at_folder(&mut self, pane: Option<PaneId>, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         // The folder of a page that is aimed at a Computer is that Computer's: it is only noted on the page (the Thread under it is this Mac's and is not started again), and the tab that
-        // starts there begins in it.
+        // starts there begins in it. The page of the window with no tab is the same: it has no Thread under it, and no first tab is made here for a folder of a Computer.
+        if pane.is_none() && self.aim_empty_page_at_folder(dir.clone(), cx) {
+            return;
+        }
         if let Some(page) = pane
             && let Some(chat) = self.panes.get(&page).filter(|held| held.page).and_then(|held| held.chat.clone())
             && let Some(mut aim) = chat.read(cx).page_aim().cloned()
@@ -443,6 +446,14 @@ impl Workspace {
         held.chat.as_ref()?.read(cx).page_aim().cloned()
     }
 
+    /// Where the page that the chips of `pane` are on is aimed: the page of the pane's Thread, or, for no pane, the page of the window with no tab (`aim_empty_page`).
+    fn aim_of(&self, pane: Option<PaneId>, cx: &gpui_kit::App) -> Option<PageAim> {
+        match pane {
+            Some(id) => self.page_aim(id, cx),
+            None => self.empty_aim().cloned(),
+        }
+    }
+
     /// A place was chosen in the list of a PAGE: the page is aimed there, or at this Mac again, and nothing else moves (the window stays on the page, no tab opens or goes). The Computer it was
     /// aimed at before keeps the folder that was chosen for it.
     fn aim_page(&mut self, pane: PaneId, name: String, mac: bool, cx: &mut Context<Self>) {
@@ -481,6 +492,11 @@ impl Workspace {
         self.close_tab_menu(window, cx);
         if let Some(page) = pane.filter(|id| self.machine.is_none() && self.panes.get(id).is_some_and(|held| held.page)) {
             self.aim_page(page, name, mac, cx);
+            return;
+        }
+        // The page of the window with no tab, in a window of this Mac, is aimed as the page of a tab is: the window does not go to the Computer, there is no tab to take away.
+        if pane.is_none() && self.machine.is_none() {
+            self.aim_empty_page(name, mac, cx);
             return;
         }
         let here = self.machine.as_deref();
