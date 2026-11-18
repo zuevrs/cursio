@@ -218,7 +218,9 @@ pub fn is_agent_machinery(args: &[String]) -> bool {
 }
 
 /// Whether one argument names a tool's server: a package of the protocol's own set, a package or script whose name says that it serves the protocol
-/// (`mcp-server-git`, `exa-mcp-server`, `chrome-devtools-mcp@latest`, `@playwright/mcp`), or the module of a kernel.
+/// (`mcp-server-git`, `exa-mcp-server`, `chrome-devtools-mcp@latest`, `@playwright/mcp`), the module of a kernel, or `node_repl`, the server that omp and Codex
+/// keep for their code tool and that has no `mcp` in its name (b2646). It is told by its own name, the last part of a path, so that the folder of a project
+/// that is called so, a longer name (`node_repl_demo`) and a script with an extension (`node_repl.js`) stay a person's row.
 fn names_a_tool_server(arg: &str) -> bool {
     let low = arg.to_ascii_lowercase();
     if low.contains("@modelcontextprotocol/") || low.contains("ipykernel_launcher") || low.contains("kernel_gateway") {
@@ -235,5 +237,6 @@ fn names_a_tool_server(arg: &str) -> bool {
             || name.ends_with("_mcp")
             || name.ends_with("-mcp-server")
             || (name == "mcp" && at > 0 && parts[at - 1].starts_with('@'))
+            || (name == "node_repl" && at + 1 == parts.len())
     })
 }
