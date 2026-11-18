@@ -33,6 +33,8 @@
 //!                     why it says so after the name (fix117 h5, `why_not.rs`): `history-file-field` is behind `settings-advanced-terminal`, which
 //!                     is shut; `chat-model-row-opus` is a row of the model menu, which is not open; `ctlinto` says when its holder does not scroll
 //! tapctl theme-1 [first]   always use the realistic tap sequence on the named control
+//!                     (the control's box is looked at again once the pointer has hovered, and the press goes where the control stands then: a row whose
+//!                     parts arrive late moves it, and the press no longer lands on whatever took its place; a control that has not moved costs no frame)
 //! ctld tab-1          the same pressed twice, as a double click is
 //! ctlr tab-disc-0-0   the same with the right button
 //! ctlm overview-card-2   and with the middle one
@@ -920,7 +922,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     if at.len() >= 2 {
                         let held = held_keys(rest);
                         let first = is_first_mouse(rest);
-                        mouse_tap(&window, &shell, cx, point(px(at[0]), px(at[1])), held, first).await;
+                        // A point names no control, so there is nothing to look for again after the hover.
+                        mouse_tap(&window, &shell, cx, point(px(at[0]), px(at[1])), held, first, &|| None).await;
                     }
                 }
                 "rclick" => {
@@ -1112,7 +1115,9 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             if command == "ctl" && (plain_click() || bench_active()) && !first {
                                 mouse_press_release(&window, cx, at, 1, held).await;
                             } else {
-                                mouse_tap(&window, &shell, cx, at, held, first).await;
+                                // The box of the first of the names that is drawn, as the last frame has it: where the tap looks again once the pointer has hovered.
+                                let aim = || names.iter().find_map(|name| crate::probe::drawn_of(name)).map(|(x, y, width, height, ..)| [x, y, width, height]);
+                                mouse_tap(&window, &shell, cx, at, held, first, &aim).await;
                             }
                         }
                         None => {
@@ -3230,9 +3235,26 @@ async fn mouse_drag(
     });
 }
 
+/// How many times a tap takes the pointer again to a control that has moved away from it before it presses where the control stands: a row whose parts come one after the
+/// other moves the controls under it once for each part, and a control that never keeps still is pressed where it was last seen.
+const AIM_TRIES: usize = 4;
+
+/// Where the pointer is to be taken when the control it was taken to has moved away from it: the middle of the control's box (`x, y, width, height`) as the last frame drew it.
+/// `None` when the pointer is still on the control (the press lands on it as it is) or the control is not drawn at all (nothing says where it went, and the press goes where the
+/// pointer is, as it always did).
+fn aim_again(pointer: (f32, f32), now: Option<[f32; 4]>) -> Option<(f32, f32)> {
+    let [x, y, width, height] = now?;
+    let on_it = (x..=x + width).contains(&pointer.0) && (y..=y + height).contains(&pointer.1);
+    (!on_it).then_some((x + width / 2.0, y + height / 2.0))
+}
+
 /// A realistic click: move the pointer in, draw frames while hovering, press the
 /// left button, draw frames while held, release, and draw a frame. When `first_mouse`
 /// is true, the window starts inactive and the click activates it (`first_mouse: true`).
+/// `aim` is the box of the control that the click is meant for, as the last frame drew it
+/// (`None` for a click at a point): a row whose parts arrive while the pointer hovers moves
+/// the control away, and the pointer is then taken to where the control stands, before the
+/// button goes down. A control that has not moved costs no frame and no wait.
 async fn mouse_tap(
     window: &AnyWindowHandle,
     shell: &WeakEntity<Shell>,
@@ -3240,6 +3262,7 @@ async fn mouse_tap(
     position: Point<gpui_kit::Pixels>,
     modifiers: Modifiers,
     first_mouse: bool,
+    aim: &dyn Fn() -> Option<[f32; 4]>,
 ) {
     if first_mouse {
         crate::notify::pretend_active(Some(false));
@@ -3260,6 +3283,18 @@ async fn mouse_tap(
     });
     draw_now(window, cx);
     for _ in 0..4 {
+        cx.background_executor().timer(Duration::from_millis(20)).await;
+        draw_now(window, cx);
+    }
+    // GPUI hits a press against the last frame that was drawn, and nothing is awaited between this look and the press: the box that the frame has now is the one the press meets.
+    let mut position = position;
+    for _ in 0..AIM_TRIES {
+        let Some((x, y)) = aim_again((f32::from(position.x), f32::from(position.y)), aim()) else { break };
+        position = point(px(x), px(y));
+        let _ = window.update(cx, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers }), cx);
+        });
+        draw_now(window, cx);
         cx.background_executor().timer(Duration::from_millis(20)).await;
         draw_now(window, cx);
     }
@@ -3894,3 +3929,5 @@ mod win_pager_tests;
 mod pc_keys_tests;
 #[cfg(test)]
 mod swipe_step_tests;
+#[cfg(test)]
+mod tap_tests;
