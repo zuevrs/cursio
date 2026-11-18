@@ -2,6 +2,7 @@
 //! No real agent runs: a command is `sh -c` with a script, or a script that stands in under the agent's own name in a folder of the test's.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 fn words(line: &[&str]) -> Vec<String> {
