@@ -1,0 +1,103 @@
+//! What follows a folder in a path (`inside_text`, which is `os_paths::inside` on Windows) when the path is a text that an agent wrote and that no disk holds:
+//! the work is that of the folder's length and not the path's, and the answer is the one that the search of every separator gave.
+
+use super::*;
+use crate::testkit::mutate::{Rng, thread_cpu_time};
+use std::time::Duration;
+
+/// What `inside_text` was before its search was bounded: the key of the whole front at every separator of the path in turn, so that a path of a hundred thousand
+/// separators was cut a hundred thousand times, each cut as long as the front (17 s for 100 KB of `/`, and about half an hour for a megabyte).
+fn at_every_separator<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let folder = place_key(folder);
+    path.match_indices(['\\', '/']).find(|&(at, _)| place_key(&path[..=at]) == folder || place_key(&path[..at]) == folder).map(|(at, _)| &path[at + 1..])
+}
+
+/// Runs `work` and fails when it took a tenth of a second of this thread's CPU time: what is asked of a text that no disk holds is a look at the first bytes of it,
+/// which is a matter of microseconds, and the bound is only far enough over that for a machine that is slow and a build that is not optimised.
+fn quick<T>(what: &str, work: impl FnOnce() -> T) -> T {
+    let begun = thread_cpu_time();
+    let out = work();
+    let took = thread_cpu_time().saturating_sub(begun);
+    assert!(took < Duration::from_millis(100), "{what} took {took:?} of CPU time");
+    out
+}
+
+#[test]
+fn a_path_of_many_separators_is_looked_at_in_the_time_of_a_short_one_whatever_its_length_and_is_not_inside_the_folder() {
+    let folder = r"C:\Users\me\proj";
+    // The shapes that the cut at each separator was longest for: only separators, and a name between each two of them (that is no part of the folder's).
+    for (shape, unit) in [("only slashes", "/"), ("only backslashes", "\\"), ("a name and a slash", "a/"), ("a drive's name and a backslash", "C:\\")] {
+        // Each size is four times the one before: the search that cut the path at every separator took sixteen times as long for it (17 s at 100,000 slashes).
+        for units in [1_000, 4_000, 16_000, 64_000, 256_000] {
+            let path = unit.repeat(units);
+            quick(&format!("inside_text of {shape}, {} bytes", path.len()), || {
+                assert_eq!(inside_text(&path, folder), None, "{shape}");
+                // Windows says it through this one: `os_paths::inside` is `inside_text` there, and what a Unix does is as short.
+                assert_eq!(crate::os_paths::inside(&path, folder), None, "{shape}");
+            });
+        }
+    }
+    // The root of a drive keeps its separator in its key, so a run of separators is the one text whose key grows with the run.
+    for units in [4_000, 64_000, 256_000] {
+        let path = "/".repeat(units);
+        quick(&format!("inside_text of {units} slashes in the root of a drive"), || assert_eq!(inside_text(&path, r"C:\"), None));
+    }
+}
+
+#[test]
+fn a_path_that_is_long_after_the_folder_is_found_in_it_and_one_that_is_long_before_it_is_not() {
+    let folder = r"c:\work\app";
+    let tail = "x\\".repeat(100_000);
+    let path = format!(r"C:\Work\App\{tail}");
+    quick("inside_text of a long path under the folder", || {
+        assert_eq!(inside_text(&path, folder), Some(tail.as_str()), "a long way under the folder is the way after it, whole");
+    });
+    // The same folder after more than it can be reached from: no front is it, whatever follows.
+    let lost = format!("{}{folder}\\a.rs", "x\\".repeat(2_000));
+    assert_eq!(inside_text(&lost, folder), None);
+    assert_eq!(at_every_separator(&lost, folder), None);
+    // A folder that is long itself is found by its own length: the last separator of it is as far as the search goes.
+    let long = "dir/".repeat(500);
+    let under = format!("{long}a.rs");
+    assert_eq!(inside_text(&under, &long), Some("a.rs"));
+    assert_eq!(inside_text(&under.to_uppercase(), &long), Some("A.RS"));
+    assert_eq!(inside_text(&under, &long.replace('/', "\\")), Some("a.rs"), "the folder in the other kind of separator is the same place");
+}
+
+/// The pieces that paths and folders are made of for the comparison: the names that make the key of a place unlike its text (capitals, the letters that change
+/// the length of the text when they are made small, the sigma that has two small letters), the drive, the long spellings and every kind of separator.
+const PIECES: [&str; 30] = [
+    "a", "B", "work", "C:", "c:", "D:", "\\", "/", "\\", "/", "\\", "/", "\\\\?\\", "\\\\?\\UNC\\", "UNC", "?", ":", ".", "..", "\u{212a}", "k", "K", "\u{3a3}", "\u{3c3}", "\u{130}", "i",
+    "\u{2126}", "\u{3c9}", " ", "\u{e9}",
+];
+
+fn drawn(rng: &mut Rng, most: usize) -> Vec<&'static str> {
+    (0..rng.below(most + 1)).map(|_| PIECES[rng.below(PIECES.len())]).collect()
+}
+
+#[test]
+fn the_bounded_search_gives_the_answer_of_the_search_of_every_separator_for_any_path_and_folder() {
+    let mut rng = Rng::new(0x1ed_f01d);
+    let (mut found, mut cases) = (0, 0);
+    for round in 0..300_000 {
+        let path_parts = drawn(&mut rng, 14);
+        let path: String = path_parts.concat();
+        // Half of the folders are the front of the path in other letters, so that the search has something to find; the others are drawn.
+        let folder: String = if round % 2 == 0 {
+            let front = path_parts[..rng.below(path_parts.len() + 1)].concat();
+            match rng.below(4) {
+                0 => front.to_uppercase(),
+                1 => front.to_lowercase(),
+                2 => format!("{front}\\"),
+                _ => front.replace('\\', "/"),
+            }
+        } else {
+            drawn(&mut rng, 6).concat()
+        };
+        let slow = at_every_separator(&path, &folder);
+        assert_eq!(inside_text(&path, &folder), slow, "path {path:?} in folder {folder:?}");
+        cases += 1;
+        found += usize::from(slow.is_some());
+    }
+    assert!(found > cases / 20, "the comparison is of answers that are something: {found} of {cases}");
+}
