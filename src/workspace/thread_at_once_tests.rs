@@ -13,7 +13,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 const PRODUCT: Product = Product::Omp;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// The line that starts the Thread of the agent in a tab: a stand-in program, never the agent's own adapter.
 fn stand_in(product: Product) -> String {
@@ -26,7 +26,7 @@ fn session_of(product: Product) -> String {
 }
 
 /// A folder for one run of one test, which is gone before it is made.
-fn folder(name: &str) -> PathBuf {
+pub(super) fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-unwritten-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -34,7 +34,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// Runs `run` on the workspace of the scene, in its window.
-fn with<R>(
+pub(super) fn with<R>(
     cx: &mut TestAppContext,
     handle: AnyWindowHandle,
     workspace: &Entity<Workspace>,
@@ -54,12 +54,12 @@ fn screen_is_up(ws: &Workspace, pane: PaneId, program: &str, root: &Path, cx: &m
 }
 
 /// A window with no tab yet.
-fn empty_window(cx: &mut TestAppContext) -> Scene {
+pub(super) fn empty_window(cx: &mut TestAppContext) -> Scene {
     window(cx, quiet_workspace)
 }
 
 /// A tab that is started with `line` typed into its shell, and the pane in it.
-fn new_tab(cx: &mut TestAppContext, scene: &Scene, root: &Path, line: &str) -> PaneId {
+pub(super) fn new_tab(cx: &mut TestAppContext, scene: &Scene, root: &Path, line: &str) -> PaneId {
     let (root, line) = (root.to_path_buf(), line.to_string());
     with(cx, scene.1, &scene.2, move |ws, window, cx| {
         ws.open_tab(Some(root), Some(line), window, cx);
@@ -407,20 +407,23 @@ fn a_thread_of_an_agent_whose_files_are_not_read_shows_what_was_said_in_the_thre
         chat::PreviewRow { user: true, text: "What changed?".into(), at: None },
         chat::PreviewRow { user: false, text: "Two files.".into(), at: None },
     ];
-    keep_words("oc-session-9", rows.clone());
+    // MENDED to the new fact (fix471, his A986b): OpenCode's card reads its database now, where `sqlite3` is, so it is no longer the agent "whose files are not read" and its
+    // Thread is held back for the read (`thread_at_once_tail_tests`); Cursor Agent, whose record Cursio does not read, is that agent. The point of the test stands.
+    let kept = Product::Cursor;
+    keep_words("cur-session-9", rows.clone());
     keep_words("omp-session-9", rows);
     let line = |name: &str, session: &str| format!("\"$CURSIO_BIN\" acp --name \"{name}\" --resume {session} -- /bin/sh\r");
-    let opencode = new_tab(cx, &scene, &root, &line("OpenCode", "oc-session-9"));
+    let cursor = new_tab(cx, &scene, &root, &line(kept.name(), "cur-session-9"));
     let omp = new_tab(cx, &scene, &root, &line("omp", "omp-session-9"));
     let (said, from_file, left) = with(cx, scene.1, &scene.2, |ws, _, cx| {
         let says = |pane: PaneId| {
             let log = ws.panes[&pane].terminal.read(cx).chat().expect("the Thread is there");
-            (log.previewing(), log.items.len())
+            (log.previewing(), log.items.len(), log.preview_is_old())
         };
-        (says(opencode), says(omp), (super::thread_at_once::take_words("oc-session-9"), super::thread_at_once::take_words("omp-session-9")))
+        (says(cursor), says(omp), (super::thread_at_once::take_words("cur-session-9"), super::thread_at_once::take_words("omp-session-9")))
     });
     let _ = std::fs::remove_dir_all(&root);
-    assert_eq!(said, (true, 2), "the Thread of an agent whose files are not read has the rows that were left, as the rows of its preview");
+    assert_eq!(said, (true, 2, true), "the Thread of an agent whose files are not read has the rows that were left, as the rows of its preview, and they are old words");
     assert!(!from_file.0, "an agent whose files are read has its file's rows, which are read while the shell starts, and not these");
     assert_eq!(left, (None, None), "each Thread took what was kept for its session, so none is left for another");
 }

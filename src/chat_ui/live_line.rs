@@ -25,8 +25,10 @@
 //! (`Facts::steady`), and it goes in the very frame in which the agent is up (`Standing::starts` is false from `Hello { ready: true }` on). Where the
 //! person has said something before the agent is up, which stands in the Thread as a row that waits (`Facts::words_wait`), the line is what that row waits
 //! for, and it comes `COME_AFTER` after those words and not `START_AFTER` after the start. It does not
-//! stand over the rows of a PREVIEW (a session read from its file while the agent comes up, build225): they are the Thread already, and the line would
-//! move them twice, up when it came and down when it went.
+//! stand over the rows of a PREVIEW that the agent's own record gave (a session read from its file or its database while the agent comes up, build225): they are the
+//! Thread already, and the line would move them twice, up when it came and down when it went. It DOES stand over the Thread's own old words, the ones that a Thread of an
+//! agent with no record to read shows when its pane comes back from the agent's screen (fix471): what the person did there is not in them, they are stale, and the line says
+//! so in the words `Reading what OpenCode did on its screen` until the replay takes their place, in the frame that the line goes.
 //!
 //! Two more things make it say what a person is waiting on. A turn that waits on helpers and on nothing else says so (`Waiting on 2 subagents`, and what each was sent
 //! to do), where it used to say the call of the last of them (b2059). And from the frame of a Stop on it says `Stopping the agent` in the place of what the agent did,
@@ -239,8 +241,10 @@ pub(super) struct Standing {
     pub starting: bool,
     /// The agent that was let go of is being brought back: the Thread has its own note of that (`waking Claude Code...`), so the line does not say it twice.
     pub waking: bool,
-    /// A session that was read from its file stands as rows while the agent comes up (`ChatLog::previewing`), and the adapter of the agent is not being put
-    /// on the computer for the first time (`ChatLog::preparing`: those seconds are the line's own to say, there is nothing else that says them).
+    /// A session that was read from its record stands as rows while the agent comes up (`ChatLog::previewing`), and the adapter of the agent is not being put
+    /// on the computer for the first time (`ChatLog::preparing`: those seconds are the line's own to say, there is nothing else that says them). The Thread's OWN old words
+    /// (`ChatLog::preview_is_old`: what it said before its pane went to the agent's screen) are not these: what the person did on that screen is not among them, and the
+    /// line that says the agent is reading it is the one thing that tells that they are not the whole.
     pub previewing: bool,
 }
 
@@ -255,7 +259,7 @@ impl Standing {
             link_down,
             starting: crate::chat_states::takes_words_while_starting(log),
             waking: log.waking,
-            previewing: log.previewing() && log.preparing.is_none(),
+            previewing: log.previewing() && !log.preview_is_old() && log.preparing.is_none(),
         }
     }
 
@@ -608,7 +612,8 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
     let (steady, stepped) = clock_modes();
     let steady = start_steady(steady, stepped, scripted());
     Some(Facts {
-        doing: Some(super::cards::starting_words_for(who, preparing)),
+        // Over the Thread's own old words the line says what the agent is doing for them (`Reading what OpenCode did on its screen`); everywhere else it says that the agent starts.
+        doing: Some(if log.preview_is_old() && preparing.is_none() { super::cards::screen_words_for(who) } else { super::cards::starting_words_for(who, preparing) }),
         secs: 0,
         steady,
         stepped,

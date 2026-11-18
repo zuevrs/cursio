@@ -1913,6 +1913,9 @@ pub struct Preview {
     pub rows: usize,
     /// The session as the agent tells it.
     behind: Box<ChatLog>,
+    /// The rows are what the Thread itself said before its pane went to the agent's own screen (`ChatLog::mark_preview_old`), and not what the agent's own record says: what a person
+    /// did on that screen is not among them, so the Thread says that the agent is reading it (`live_line`), which it does not say over the rows of a record.
+    old: bool,
 }
 
 /// What `tool_mut` has looked through, so that a conversation that is told again from its beginning (a session that was gone back to has no
@@ -2988,7 +2991,20 @@ impl ChatLog {
         self.touch(0);
         // The notes that wait to come back (`carried_notes`) go with the replay, which is put together behind the preview: they are put where its messages are told.
         let behind = ChatLog { carried: std::mem::take(&mut self.carried), ..ChatLog::default() };
-        self.preview = Some(Preview { rows: self.items.len(), behind: Box::new(behind) });
+        self.preview = Some(Preview { rows: self.items.len(), behind: Box::new(behind), old: false });
+    }
+
+    /// The rows of the preview that stands are the words that this session's Thread said before its pane went to the agent's own screen, and not what the agent's record says
+    /// (`Preview::old`): the window calls it right after it told them as a preview, where the record had no rows to give, and only when its own words are what stands.
+    pub fn mark_preview_old(&mut self) {
+        if let Some(preview) = self.preview.as_mut() {
+            preview.old = true;
+        }
+    }
+
+    /// Whether the rows of the preview are old words (`mark_preview_old`): the Thread's own, from before its pane went to the agent's screen.
+    pub fn preview_is_old(&self) -> bool {
+        self.preview.as_ref().is_some_and(|preview| preview.old)
     }
 
     /// The agent could not tell the session (`Event::PreviewKept`): where it told nothing the rows of the preview stay as the session's own rows, and
@@ -3014,7 +3030,7 @@ impl ChatLog {
     /// gone. `swapped` says where each of the rows that went stands among the new ones, found by what it says from the end, so that a person who
     /// had scrolled up is shown the same place after it, and `swaps` is counted for the window to build its list again.
     fn end_preview(&mut self) {
-        let Some(Preview { rows, behind }) = self.preview.take() else { return };
+        let Some(Preview { rows, behind, .. }) = self.preview.take() else { return };
         let behind = *behind;
         let after = self.items.split_off(rows.min(self.items.len()));
         let shown = std::mem::take(&mut self.items);
