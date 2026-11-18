@@ -88,6 +88,15 @@ fn opened(cx: &mut TestAppContext, config: Config) -> Opened {
     Opened { _guard: guard, handle, shell }
 }
 
+/// The config of the tests that ask for the keys: the three that work from any program are set as a Mac has them from the start, on whatever system the test runs. A PC has none
+/// until the switch of the Shortcuts page says so (b1929), so a test that wants them says so itself.
+fn with_the_keys_on(mut config: Config) -> Config {
+    config.hotkey.enabled = true;
+    config.rail.key = crate::config::ANSWER_KEY.to_string();
+    config.quick_entry.key = crate::config::QUICK_KEY.to_string();
+    config
+}
+
 /// The icon and the keys, put on the stand-in system as the config says (what `set_up_summoning` does on a PC for a window that is not a script's).
 fn put_in_place(cx: &mut TestAppContext, o: &Opened) {
     o.shell.update(cx, |shell, cx| {
@@ -149,7 +158,7 @@ fn the_close_button_sends_the_window_away_only_while_the_icon_that_brings_it_bac
 
 #[gpui_kit::test]
 fn a_key_that_another_program_holds_is_told_in_words_and_the_keys_that_are_free_are_had_all_the_same(cx: &mut TestAppContext) {
-    let config = Config { next_waiting: "ctrl-alt-n".to_string(), ..Config::default() };
+    let config = with_the_keys_on(Config { next_waiting: "ctrl-alt-n".to_string(), ..Config::default() });
     let o = opened(cx, config);
     HELD_BY_ANOTHER.with(|held| held.borrow_mut().push(hotkey::Slot::Window));
     as_a_pc(|| put_in_place(cx, &o));
@@ -174,7 +183,7 @@ fn a_key_that_another_program_holds_is_told_in_words_and_the_keys_that_are_free_
 
 #[gpui_kit::test]
 fn a_key_that_is_turned_off_or_not_a_key_asks_nothing_of_the_system_and_the_settings_that_record_a_key_let_go_of_them_all(cx: &mut TestAppContext) {
-    let config = Config { next_waiting: String::new(), ..Config::default() };
+    let config = with_the_keys_on(Config { next_waiting: String::new(), ..Config::default() });
     let o = opened(cx, config);
     put_in_place(cx, &o);
     let asked = logged().iter().filter(|line| line.starts_with("key of ")).count();
@@ -206,7 +215,7 @@ fn a_key_that_is_turned_off_or_not_a_key_asks_nothing_of_the_system_and_the_sett
 // Item 5: the small bar over every window (`quick.rs`) is opened by a key of its own, as the window and the agents are.
 #[gpui_kit::test]
 fn the_key_of_the_quick_entry_bar_is_asked_for_with_the_others_and_a_key_that_another_program_holds_is_told_in_words(cx: &mut TestAppContext) {
-    let o = opened(cx, Config::default());
+    let o = opened(cx, with_the_keys_on(Config::default()));
     HELD_BY_ANOTHER.with(|held| held.borrow_mut().push(hotkey::Slot::QuickEntry));
     as_a_pc(|| put_in_place(cx, &o));
     assert!(logged().contains(&"key of QuickEntry: Ctrl+Alt+Q".to_string()), "the key of the bar is asked of the system with the others: {:?}", logged());

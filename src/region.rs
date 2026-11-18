@@ -719,7 +719,9 @@ mod tests {
     fn the_key_it_comes_with_is_a_key_and_none_of_the_others() {
         use crate::config::Config;
         let config = Config::parse("").unwrap();
-        let keys: Vec<_> = [&config.hotkey.key, &config.voice.key, &config.rail.key, &config.region.key]
+        // Mended to the NEW fact (b1929): a PC has no key for the inbox at the start (`rail.key` is empty there), so what is read in its place is the key that the switch of the
+        // Shortcuts page sets (`config::ANSWER_KEY`), the default of every other system.
+        let keys: Vec<_> = [config.hotkey.key.as_str(), config.voice.key.as_str(), crate::config::ANSWER_KEY, config.region.key.as_str()]
             .into_iter()
             .map(|spec| crate::hotkey::parse(spec).unwrap_or_else(|error| panic!("{spec}: {error}")))
             .collect();

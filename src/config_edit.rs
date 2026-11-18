@@ -211,6 +211,9 @@ pub enum Pick {
     Forget(String),
     /// A shortcut that works from anywhere; none turns it off.
     Shortcut(Shortcut, Option<String>),
+    /// The three shortcuts that work from any program (Show Cursio, Answer agents, Quick Entry), all on or all off: the switch that a PC's Shortcuts page has, where none
+    /// of them is set until it says on (`config::SHOW_KEY`). On puts the keys of `config` in the file; off turns the three off.
+    PcKeys(bool),
     MenuBarIcon(bool),
     Dictation(bool),
     DictationMode(config::VoiceMode),
@@ -668,6 +671,13 @@ impl Pick {
                     (Shortcut::QuickEntry, key) => vec![set("quick_entry", "key", Setting::Text(key.clone().unwrap_or_default()))],
                 }
             }
+            // Show Cursio has a switch of its own in the file (`enabled`), and keeps the key it has, as `Pick::Shortcut(Shortcut::Window, None)` does; the other two are on by a key
+            // and off by none. Nothing else is written: a key that the person chose for Show Cursio stays theirs.
+            Pick::PcKeys(on) => vec![
+                Change::Set { table: "hotkey", key: "enabled", value: Setting::Bool(*on) },
+                Change::Set { table: "rail", key: "key", value: Setting::Text(if *on { config::ANSWER_KEY } else { "" }.to_string()) },
+                Change::Set { table: "quick_entry", key: "key", value: Setting::Text(if *on { config::QUICK_KEY } else { "" }.to_string()) },
+            ],
             Pick::MenubarClick(click) => one(
                 "",
                 "menubar_click",

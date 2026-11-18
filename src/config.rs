@@ -1428,6 +1428,22 @@ pub enum SummonStyle {
     Dropdown,
 }
 
+/// The keys of the three shortcuts that work from any program: Show Cursio, Answer agents and Quick Entry. A Mac and a Linux computer have them from the start. A PC does not
+/// (`KEYS_FROM_ANY_PROGRAM_AT_START`): `Ctrl+Alt` is what a keyboard with an AltGr key sends for the letter that key types (a German `@` is `Ctrl+Alt+Q`, a Polish `ć` is
+/// `Ctrl+Alt+C`), and a key that the program takes for itself, before any window, would take that letter from a person who never asked for a shortcut. The switch of the
+/// Shortcuts page puts the three back (`config_edit::Pick::PcKeys`), and each can be set on its own row as before.
+pub const SHOW_KEY: &str = "ctrl-alt-c";
+pub const ANSWER_KEY: &str = "ctrl-alt-i";
+pub const QUICK_KEY: &str = "ctrl-alt-q";
+
+/// Whether the three keys of `SHOW_KEY` are set when a file says nothing of them: on every system but Windows (b1929).
+const KEYS_FROM_ANY_PROGRAM_AT_START: bool = !cfg!(windows);
+
+/// A key of the three, as it stands when a file says nothing of it: the key, or none (empty is no key) where they are not set from the start.
+fn key_at_start(key: &str) -> String {
+    if KEYS_FROM_ANY_PROGRAM_AT_START { key.to_string() } else { String::new() }
+}
+
 /// The key that shows Cursio from anywhere, and hides it again.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
@@ -1449,8 +1465,8 @@ pub struct HotkeyConfig {
 impl Default for HotkeyConfig {
     fn default() -> Self {
         HotkeyConfig {
-            enabled: true,
-            key: "ctrl-alt-c".to_string(),
+            enabled: KEYS_FROM_ANY_PROGRAM_AT_START,
+            key: SHOW_KEY.to_string(),
             style: SummonStyle::Window,
             height: 0.5,
             hide_on_blur: None,
@@ -1496,7 +1512,7 @@ pub struct QuickEntryConfig {
 
 impl Default for QuickEntryConfig {
     fn default() -> Self {
-        QuickEntryConfig { key: "ctrl-alt-q".to_string() }
+        QuickEntryConfig { key: key_at_start(QUICK_KEY) }
     }
 }
 
@@ -2261,7 +2277,7 @@ impl Default for RailConfig {
             show: RailShow::default(),
             side: RailSide::default(),
             undo: 2.0,
-            key: "ctrl-alt-i".to_string(),
+            key: key_at_start(ANSWER_KEY),
             outside: true,
             tile_keys: true,
             haptics: true,
@@ -7396,8 +7412,10 @@ mod tests {
 
     #[test]
     fn the_quick_entry_key_is_ctrl_alt_q_until_the_file_says_another_or_none() {
-        assert_eq!(Config::default().quick_entry.key, "ctrl-alt-q");
-        assert_eq!(Config::parse("").unwrap().quick_entry.key, "ctrl-alt-q");
+        // Mended to the NEW fact (b1929): on Windows no key is set until the Shortcuts page's switch says so (`Pick::PcKeys`), so the key a file that says nothing has is none there.
+        let at_start = if cfg!(windows) { "" } else { "ctrl-alt-q" };
+        assert_eq!(Config::default().quick_entry.key, at_start);
+        assert_eq!(Config::parse("").unwrap().quick_entry.key, at_start);
         assert_eq!(Config::parse("[quick_entry]\nkey = \"cmd-shift-space\"").unwrap().quick_entry.key, "cmd-shift-space");
         // Empty is no key, which is how it is turned off.
         assert_eq!(Config::parse("[quick_entry]\nkey = \"\"").unwrap().quick_entry.key, "");
@@ -7412,9 +7430,11 @@ mod tests {
     #[cfg(feature = "gui")]
     #[test]
     fn the_quick_entry_key_is_one_the_hotkey_reader_knows_and_no_other_shortcut_has_it() {
+        // Mended to the NEW fact (b1929): the keys of the window, the agents and the bar are none at the start on Windows, so what is read here is the keys that the switch of the
+        // Shortcuts page sets (`SHOW_KEY`, `ANSWER_KEY`, `QUICK_KEY`), which are the defaults of every other system.
         let defaults = Config::default();
-        let key = crate::hotkey::parse(&defaults.quick_entry.key).unwrap();
-        for other in [&defaults.hotkey.key, &defaults.voice.key, &defaults.rail.key, &defaults.region.key] {
+        let key = crate::hotkey::parse(QUICK_KEY).unwrap();
+        for other in [SHOW_KEY, defaults.voice.key.as_str(), ANSWER_KEY, defaults.region.key.as_str()] {
             assert_ne!(crate::hotkey::parse(other).unwrap(), key, "{other}");
         }
     }
@@ -7596,7 +7616,8 @@ mod tests {
     #[test]
     fn the_key_and_the_notifications_are_on_unless_told_otherwise() {
         let config = Config::parse("").unwrap();
-        assert!(config.hotkey.enabled);
+        // Mended to the NEW fact (b1929): the key that shows Cursio from any program is on from the start everywhere but on Windows, where a switch on the Shortcuts page turns it on.
+        assert_eq!(config.hotkey.enabled, !cfg!(windows));
         assert_eq!(config.hotkey.style, SummonStyle::Window);
         assert!(config.menubar.icon);
         assert!(config.notifications.enabled);
@@ -8609,7 +8630,8 @@ mod tests {
     #[test]
     fn an_answer_can_be_taken_back_for_two_seconds_and_the_inbox_has_a_key() {
         let config = Config::parse("").unwrap();
-        assert_eq!((config.rail.undo, config.rail.key.as_str()), (2.0, "ctrl-alt-i"));
+        // Mended to the NEW fact (b1929): the inbox has its key from the start everywhere but on Windows, where none is set until the switch on the Shortcuts page sets it.
+        assert_eq!((config.rail.undo, config.rail.key.as_str()), (2.0, if cfg!(windows) { "" } else { "ctrl-alt-i" }));
         let config = Config::parse("[rail]\nundo = 99\nkey = \"\"").unwrap();
         assert_eq!((config.rail.undo, config.rail.key.as_str()), (10.0, ""));
         assert_eq!(Config::parse("[rail]\nundo = -3").unwrap().rail.undo, 0.0);
@@ -9116,3 +9138,7 @@ mod odd_home_tests;
 mod cursor_glow_tests;
 // A path with the backslashes of Windows in a string in double quotes, told as what it is and at its backslash (b2462): the words are TOML's on every system, and so is the test.
 mod backslash_words_tests;
+
+// The three keys that work from any program at the start: a PC has none until one switch of the Shortcuts page sets them, every other system has them (b1929).
+#[cfg(test)]
+mod pc_keys_tests;

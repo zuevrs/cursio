@@ -3681,6 +3681,23 @@ impl SettingsView {
         items
     }
 
+    /// The switch of a PC's Shortcuts page that puts the three keys that work from any app back (Show Cursio, Answer agents, Quick Entry): none is set at the start on Windows,
+    /// where `Ctrl+Alt` with a letter is what AltGr types on some keyboards (`config::SHOW_KEY`, b1929). It is on while any one of the three is set, and a press on it sets the
+    /// three or takes the three away (`Pick::PcKeys`). A Mac has the keys from the start and has no such row.
+    fn pc_keys_row(&self, cx: &mut Context<Self>) -> Option<Item> {
+        if !mac_only::windows_here() {
+            return None;
+        }
+        let config = &self.config;
+        let on = config.hotkey.enabled || !config.rail.key.trim().is_empty() || !config.quick_entry.key.trim().is_empty();
+        Some(self.row(
+            tr!("Keys that work from any app"),
+            tr!(PC_KEYS_ABOUT),
+            PC_KEYS_WORDS,
+            self.switch("keys-from-any-app", on, Pick::PcKeys, cx),
+        ))
+    }
+
     fn shortcut_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let note = |words: &'static str| Some((SharedString::from(words), self.theme.text_dim));
         let mut items = vec![
@@ -3721,6 +3738,10 @@ impl SettingsView {
                 self.shortcut(Shortcut::Agents, cx),
             ),
         ];
+        // On a PC the page begins with the one switch that puts the three keys back (`pc_keys_row`), above the rows of the keys it sets.
+        if let Some(row) = self.pc_keys_row(cx) {
+            items.insert(1, row);
+        }
         items.extend(self.region_items(cx));
         // The key of dictation is set where dictation is (it is one setting, on one page): here is the way to it. Dictation is a Mac's alone (`mac_only`), and a PC has no
         // key of it to be sent to.
@@ -4101,6 +4122,10 @@ impl SettingsView {
                         None,
                     ),
                 ];
+                // The switch that a PC's page begins with (`pc_keys_row`) is found as the rows are.
+                if mac_only::windows_here() {
+                    entries.insert(0, (tr!("Keys that work from any app"), tr!(PC_KEYS_ABOUT).to_string(), PC_KEYS_WORDS, None));
+                }
                 if self.config.region.enabled && !mac_only::windows_here() {
                     entries.push(("Talk after the picture", String::new(), "voice microphone region screenshot", None));
                 }
@@ -4987,6 +5012,12 @@ fn page_follow_target(scroll: &ScrollHandle, page: Page) -> usize {
         && scroll.bounds_for_item(first).is_some_and(|name| name.top() + scroll.offset().y < scroll.bounds().top());
     if above { first } else { row }
 }
+
+/// What a PC's switch of the three keys that work from any app says under its title, and what a search for it is shown (`SettingsView::pc_keys_row`).
+const PC_KEYS_ABOUT: &str = tr_const!("Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answers agents and Ctrl+Alt+Q opens Quick Entry. They start off: on some keyboards AltGr types a letter, and Windows reads it as Ctrl+Alt");
+
+/// What the search finds that switch by.
+const PC_KEYS_WORDS: &str = "hotkey global keys any app altgr ctrl alt summon answer quick entry";
 
 /// What a shortcut is called: the title of its row, and what the message says when another shortcut has its keys. One list, so
 /// that the two never differ.

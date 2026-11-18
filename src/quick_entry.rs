@@ -1195,7 +1195,8 @@ mod tests {
     fn the_key_of_the_config_is_none_a_key_or_a_reason_and_a_refused_key_is_told_in_one_line() {
         assert_eq!(wanted_key(""), WantedKey::None);
         assert_eq!(wanted_key("   "), WantedKey::None, "spaces are no key");
-        let default = wanted_key(&crate::config::Config::default().quick_entry.key);
+        // Mended to the NEW fact (b1929): a PC has no Quick Entry key at the start, so what is read here is the key that the switch of the Shortcuts page sets (`config::QUICK_KEY`).
+        let default = wanted_key(crate::config::QUICK_KEY);
         assert_eq!(default, WantedKey::Key(Hotkey { code: 0x0C, modifiers: hotkey::CTRL | hotkey::ALT }));
         assert_eq!(wanted_key("opt-space"), WantedKey::Key(Hotkey { code: 0x31, modifiers: hotkey::ALT }));
         assert!(matches!(wanted_key("w"), WantedKey::Invalid(why) if why.contains("ordinary typing")));

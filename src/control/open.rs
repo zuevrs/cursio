@@ -352,7 +352,7 @@ pub(super) fn open(rest: &[String]) -> Done {
 fn open_here(path: &Path, kind: Kind, person: bool, doors: &mut dyn Doors) -> Done {
     if person {
         return match ask_the_window(doors, &Asked::Open(path.to_path_buf()))? {
-            Said::Opened | Said::Shown | Said::Went => Ok(0),
+            Said::Opened | Said::Shown | Said::Went | Said::Forward => Ok(0),
             Said::NotYet => Err("the window does not know that yet: try again".to_string()),
             Said::Refused(words) => Err(words),
         };
