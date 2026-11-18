@@ -564,7 +564,8 @@ impl ChatView {
             && let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref())
         {
             let candidate = cwd.join(raw_path.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"')));
-            if (candidate.exists() || Path::new(raw_path).is_absolute())
+            // A share or a device of Windows is not asked about (the disk would be the network): `apply_hunk` refuses it in its own words.
+            if (crate::os_fs::is_far_from(&candidate, Some(cwd.as_path())) || candidate.exists() || Path::new(raw_path).is_absolute())
                 && let Err(err) = chat_tools::apply_hunk(&cwd, fallback.as_deref(), &hunk, false)
             {
                 self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
@@ -591,7 +592,8 @@ impl ChatView {
             let cleaned = raw_path.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
             let direct = Path::new(cleaned);
             let exists = if direct.is_absolute() {
-                direct.exists()
+                // A share or a device of Windows is not asked about (the disk would be the network): `revert_hunk` refuses it in its own words.
+                crate::os_fs::is_far_from(direct, Some(cwd.as_path())) || direct.exists()
             } else {
                 cwd.join(direct).exists()
                     || cleaned
@@ -768,7 +770,8 @@ impl ChatView {
                     let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
                     let direct = Path::new(cleaned);
                     if direct.is_absolute() {
-                        direct.exists()
+                        // A share or a device of Windows is not asked about (the disk would be the network): the undo refuses it in its own words.
+                        crate::os_fs::is_far_from(direct, Some(cwd.as_path())) || direct.exists()
                     } else {
                         cwd.join(direct).exists()
                             || cleaned

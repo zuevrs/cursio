@@ -1003,6 +1003,10 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
             joined
         }
     };
+    // A share or a device of Windows that the folder is not on is not asked about: the disk would be the network (with the name of the person), to be told after that the path is outside the folder.
+    if crate::os_fs::is_far_from(&candidate, Some(cwd)) {
+        return Err(format!("Refused path outside the folder: {raw}"));
+    }
     if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(format!("Refused symlink path: {raw}"));
     }
@@ -1219,6 +1223,8 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod hostile_fourth;
 #[cfg(test)]
 mod disk_failure_tests;
 #[cfg(test)]
