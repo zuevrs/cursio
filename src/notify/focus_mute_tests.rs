@@ -20,7 +20,8 @@ fn focus_now() -> bool {
     FOCUS.with(Cell::get)
 }
 
-fn hear(state: State) {
+// The seam takes the volume too since `notifications.sound_volume` (b2025): these tests are about the Focus and do not read it.
+fn hear(state: State, _volume: crate::config::SoundVolume) {
     HEARD.with(|heard| heard.borrow_mut().push(state));
 }
 
