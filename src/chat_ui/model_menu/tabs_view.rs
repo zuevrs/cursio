@@ -402,8 +402,8 @@ impl AgentTabs {
         named(row, || "chat-model-tabs".to_string()).into_any_element()
     }
 
-    /// The field's well: the same one the list's own field had, with the magnifier before the words.
-    fn well(&self, theme: &Theme) -> AnyElement {
+    /// The field's well: the same one the list's own field had, with the magnifier before the words and the button that empties them.
+    fn well(&self, theme: &Theme, cx: &App) -> AnyElement {
         let well = div()
             .w_full()
             .h(px(model_search::FIELD))
@@ -417,7 +417,8 @@ impl AgentTabs {
             .bg(theme.sunken)
             .edged(design::edge_on(theme, theme.sunken))
             .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
-            .child(div().flex_1().min_w_0().child(self.field.clone()));
+            .child(div().flex_1().min_w_0().child(self.field.clone()))
+            .children(model_search::clear_button(&self.field, theme, cx));
         named(well, || "chat-model-search".to_string()).into_any_element()
     }
 }
@@ -435,7 +436,7 @@ impl Render for AgentTabs {
         let tabs = self.tab_row(&theme, wash, cx);
         // The tab that says it has no list has no field: there is nothing to search.
         let field = agent_tabs::shows_field(&plan);
-        let well = field.then(|| self.well(&theme));
+        let well = field.then(|| self.well(&theme, cx));
         let list = self.list(&plan, field, &theme, wash, window, cx);
         let keyboard = self.field.read(cx).focus.clone();
         div()
