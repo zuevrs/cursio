@@ -38,3 +38,21 @@ fn a_hook_a_workflow_and_the_folder_of_git_are_private_when_their_names_are_part
         assert_eq!(category("edit", "Edit a file", &change_of(path), &[], folder()).as_deref(), Some("edit"), "{path}");
     }
 }
+
+/// A path of Windows with no drive that begins with `\` is on the disk that the project is on, from the root of it, and one that has a drive and no `\` after it (`D:a.docx`) is in the folder that
+/// the drive is in, which is the root of it for a program that did not go to another: neither is below the project, and `is_rooted` (a drive with its `\`, a share, a `/`) saw neither, so an
+/// edit of `\Users\me\Documents\a.docx` was covered by the "Always allow" of an edit of `src\a.rs`. A Unix has a `\` and a `:` in a name as in any other letter: both are files in the folder.
+#[test]
+fn a_path_from_the_root_of_a_disk_or_from_the_folder_of_a_drive_is_outside_the_project_on_windows() {
+    for path in [r"\Users\me\Documents\a.docx", r"\a.txt", "D:a.docx", "d:a.docx", "C:a.docx", "C:", r"/\a.txt", r"\\server\share\a.txt", r"\\?\C:\a.txt", r"\\.\pipe\a"] {
+        let covered = category("edit", "Edit a file", &change_of(path), &[], folder());
+        // Each of these is a name in the project for a Unix, so what a Unix does is the whole of the difference.
+        let unix = !cfg!(windows) && !path.starts_with('/');
+        assert_eq!(covered.is_some(), unix, "an edit of {path}: {covered:?}");
+    }
+    // The way from the project's own folder, with the folder in front or not, is inside on both.
+    let whole = if cfg!(windows) { r"C:\work\app\src\a.rs" } else { "/work/app/src/a.rs" };
+    for path in [whole, r"src\a.rs", "src/a.rs", "a.rs"] {
+        assert_eq!(category("edit", "Edit a file", &change_of(path), &[], folder()).as_deref(), Some("edit"), "{path}");
+    }
+}
