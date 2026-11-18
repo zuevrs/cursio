@@ -25,6 +25,8 @@ mod window_ground_tests;
 // The look on Windows: the Glass on acrylic and the Classic look on Mica (`build213`).
 #[cfg(test)]
 mod windows_glass_tests;
+// The `higher` step of the setting `text_contrast`: the words of a finished theme taken further from what is behind them (b2025).
+mod text_contrast;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -971,11 +973,16 @@ pub fn readable(fg: Hsla, bg: Hsla, floor: f32) -> Hsla {
     best
 }
 
+/// The end of the scale that words are moved towards to read on these surfaces: white for surfaces that are mostly dark, black for the rest.
+fn pole_of(surfaces: &[Hsla]) -> Hsla {
+    let lit = surfaces.iter().map(|surface| luminance(*surface)).sum::<f32>() / surfaces.len().max(1) as f32;
+    if lit < 0.4 { white() } else { black() }
+}
+
 /// A solid colour moved towards white or black (whichever the surfaces are far from), in small steps and no further
 /// than it takes, until it is at least `least` to 1 against every one of the surfaces.
 fn readable_on(color: Hsla, surfaces: &[Hsla], least: f32) -> Hsla {
-    let lit = surfaces.iter().map(|surface| luminance(*surface)).sum::<f32>() / surfaces.len().max(1) as f32;
-    let towards = if lit < 0.4 { white() } else { black() };
+    let towards = pole_of(surfaces);
     (0..=25)
         .map(|step| mix(color, towards, step as f32 * 0.04))
         .find(|moved| surfaces.iter().all(|surface| contrast(*moved, *surface) >= least))
@@ -1557,6 +1564,8 @@ mod keycap_tests;
 // How far the boxes of a Light look stand from their ground, in numbers: a card's ring, the open tab, a tool's well, a block of code, the field and a card of the Thread.
 #[cfg(test)]
 mod light_grounds_tests;
+// `text_contrast`, the `higher` step: the words of a finished theme in every scheme, as it is, as the Glass and on Mica (b2025).
+mod text_contrast_tests;
 
 #[cfg(test)]
 mod tests {

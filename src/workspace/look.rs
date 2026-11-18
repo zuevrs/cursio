@@ -17,6 +17,8 @@ pub(super) struct Look {
     pub(super) glass: bool,
     /// The setting `terminal.extended_palette`: the terminals' colours 16 to 255 are made from the scheme the window wears (build118 t3).
     pub(super) extended_palette: bool,
+    /// The setting `text_contrast`: how far the words of the window stand from what is behind them (`Theme::with_text_contrast`; b2025).
+    pub(super) text_contrast: crate::config::TextContrast,
     /// How long the last change of scheme took to put on the window.
     pub(super) took: Duration,
     /// The list of looks as the window last looked at it (when it was made, and at each `relook`): a look that this has and the list has not
@@ -31,6 +33,7 @@ impl Look {
             before: None,
             glass,
             extended_palette: false,
+            text_contrast: crate::config::TextContrast::Normal,
             took: Duration::ZERO,
             known: schemes::all(),
         };
@@ -41,6 +44,12 @@ impl Look {
     /// The setting `extended_palette` as a window is made: it is dressed in it from its first frame.
     pub(super) fn with_extended_palette(mut self, on: bool) -> Look {
         self.extended_palette = on;
+        self
+    }
+
+    /// The setting `text_contrast` as a window is made: it is dressed in it from its first frame.
+    pub(super) fn with_text_contrast(mut self, contrast: crate::config::TextContrast) -> Look {
+        self.text_contrast = contrast;
         self
     }
 
@@ -119,7 +128,8 @@ impl Look {
             theme.term = theme.term.with_extended();
         }
         let theme = if self.glassy() { theme.glassy() } else { theme };
-        theme.on(self.backdrop())
+        // The words of the window at the contrast the setting asks come last, on the finished theme, so that `normal` is the look as it always was.
+        theme.on(self.backdrop()).with_text_contrast(self.text_contrast)
     }
 
     /// What the system draws behind the window now, on Windows: the plan for the style asked for, this build of Windows and what the system says of see-through windows
@@ -374,6 +384,17 @@ impl Workspace {
             return;
         }
         self.look.extended_palette = on;
+        let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
+        self.set_scheme(scheme, window, cx);
+    }
+
+    /// The words of the window are at this contrast (`text_contrast`, b2025): the window is dressed again in the scheme it wears, so that the colours of the whole window, the
+    /// settings and the miniatures included, are made again at once. The text of a pane is the terminal's and does not move.
+    pub fn set_text_contrast(&mut self, contrast: crate::config::TextContrast, window: &mut Window, cx: &mut Context<Self>) {
+        if self.look.text_contrast == contrast {
+            return;
+        }
+        self.look.text_contrast = contrast;
         let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
         self.set_scheme(scheme, window, cx);
     }

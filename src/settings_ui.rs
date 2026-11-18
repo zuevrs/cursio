@@ -1738,6 +1738,8 @@ impl SettingsView {
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
         out.push_str(&format!("  this mac name: {:?} (shown as {})\n", self.config.this_mac_name, self.this_mac_shown()));
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
+        out.push_str(&format!("  text contrast: {}\n", self.config.text_contrast.word()));
+        out.push_str(&format!("  sound volume: {}\n", self.config.notifications.sound_volume.word()));
         out.push_str(&format!("  thread background: {}\n", self.config.thread_background.word()));
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
@@ -3852,6 +3854,16 @@ impl SettingsView {
         // against it, no segment is lit and the line under the title says where the rest is told (`fix163`, `config::grid::counts_row`).
         let counts_now = self.config.dock_counts_row();
         let dim = |words: &'static str| (!words.is_empty()).then(|| (SharedString::from(words), self.theme.text_dim));
+        // How loud the tones of the grid's Sound column are (`notifications.sound_volume`, b2025): one volume for the window and not a key that a project may say, so no
+        // `differing`. It is the fourth row of the first card, beside the two switches and the choice that are the masters of the grid's columns, because the rows under the
+        // grid are eight and a card is no more than eight (`LATER_CARDS`); it stands whether the banners are on or not, since a tone is played with them off as well.
+        let sound_volume = self.segments(
+            "sound-volume",
+            &[(tr!("Quiet"), config::SoundVolume::Quiet), (tr!("Normal"), config::SoundVolume::Normal), (tr!("Loud"), config::SoundVolume::Loud)],
+            self.config.notifications.sound_volume,
+            Pick::SoundVolume,
+            cx,
+        );
         let mut items = vec![
             Item::Heading(notify_grid::FIRST_CARD),
             self.differing(
@@ -3884,6 +3896,7 @@ impl SettingsView {
                     cx,
                 ),
             ),
+            self.row(tr!("Sound volume"), notify_grid::sound_volume_about(), notify_grid::SOUND_VOLUME_WORDS, sound_volume),
         ];
         // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.
         items.extend(self.notify_grid_items(told, cx));
@@ -4051,6 +4064,8 @@ impl SettingsView {
                 ("Scheme editor", scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 // After the scheme editor and before the import (the page's order, `terminal_page.rs`).
                 ("Thread background", terminal_page::THREAD_BACKGROUND_ABOUT.to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
+                // After `Thread background` and before the import (the page's order, `terminal_page.rs`).
+                (tr!("Text contrast"), terminal_page::text_contrast_about().to_string(), terminal_page::TEXT_CONTRAST_WORDS, None),
                 (
                     "Import from another terminal",
                     String::new(),
@@ -4073,6 +4088,7 @@ impl SettingsView {
                         "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
                         None,
                     ),
+                    (tr!("Sound volume"), notify_grid::sound_volume_about().to_string(), notify_grid::SOUND_VOLUME_WORDS, None),
                     notify_grid::searchable(),
                     (tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT).to_string(), page_words::FOCUS_MUTE_WORDS, None),
                 ];

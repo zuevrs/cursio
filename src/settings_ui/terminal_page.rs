@@ -263,6 +263,12 @@ pub(super) const BUTTONS_WORDS: &str = "buttons top bar head pane hide show cust
 pub(super) const DENSITY_ABOUT: &str = "Compact makes list and palette rows lower";
 pub(super) const PANE_STYLE_ABOUT: &str = "Compact: a lower pane head and less room";
 pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
+/// What the row `Text contrast` says under its title (`text_contrast`, b2025), one short line as the rows beside it have, and what the search matches it against: the page's
+/// row and the search's table share them. The text of a pane is not this row's: it has its own switch, `Make hard-to-read colours readable`, on the Terminal page.
+pub(super) fn text_contrast_about() -> &'static str {
+    tr!("Higher makes the window\u{2019}s words stand out")
+}
+pub(super) const TEXT_CONTRAST_WORDS: &str = "text contrast higher normal words ink brighter darker legible readable faint dim grey gray washed out low vision accessibility";
 /// What the row `Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`): the page's row and the
 /// search's table share them. The line says what the one look is that the row switches off, in the page's one sentence: no full stop, no more than 72 letters.
 pub(super) const THREAD_BACKGROUND_ABOUT: &str = "Glyphs: a quiet field of letters behind an empty Thread";
@@ -337,6 +343,14 @@ impl SettingsView {
             &[("Glyphs", config::ThreadBackground::Glyphs), ("Off", config::ThreadBackground::Off)],
             config.thread_background,
             Pick::ThreadBackground,
+            cx,
+        );
+        // How far the words of the window stand from what is behind them (`text_contrast`, b2025): every look as it is, or its three steps of words taken further towards white (a dark look) or black.
+        let text_contrast = self.segments(
+            "text-contrast",
+            &[(tr!("Normal"), config::TextContrast::Normal), (tr!("Higher"), config::TextContrast::Higher)],
+            config.text_contrast,
+            Pick::TextContrast,
             cx,
         );
         let ui_scale = self.stepper(
@@ -491,6 +505,9 @@ impl SettingsView {
             // What an empty Thread has behind its room (`design30_thread_glyph_field`): after every row that a script clicks without scrolling, as the
             // rows of this group are.
             self.row("Thread background", THREAD_BACKGROUND_ABOUT, THREAD_BACKGROUND_WORDS, thread_background),
+            // How far the words of the window stand from what is behind them (b2025): the last row of the look's own, after every row that a script clicks without scrolling (a row
+            // above `Light` or `Interface style` would push them down) and before the import.
+            self.row(tr!("Text contrast"), text_contrast_about(), TEXT_CONTRAST_WORDS, text_contrast),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(

@@ -1788,6 +1788,14 @@ impl Shell {
                 }
             }
         }
+        // The contrast of the words of the window (`text_contrast`, b2025): each window dresses itself again, and the settings window follows it below.
+        if new.text_contrast != old.text_contrast {
+            for machine in &self.list {
+                if let Slot::Ready { workspace, .. } = &machine.slot {
+                    workspace.update(cx, |workspace, cx| workspace.set_text_contrast(new.text_contrast, window, cx));
+                }
+            }
+        }
         // `reduce_motion` is the file's word over the system's: said again at once, in the two steps that are taken when the window is
         // brought up (the system is read, then the file's word is put over it).
         if new.reduce_motion != old.reduce_motion && !self.scripted {

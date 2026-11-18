@@ -19,6 +19,12 @@ pub(super) const GRID_ABOUT: &str = "Mark is the dot on a tab. Banner, Badge and
 /// The words that find the grid besides its name.
 pub(super) const GRID_WORDS: &str = "notifications grid states ways working needs you waiting error failed done finished mark tab dot ring banner dock badge number sound tone chime beep quiet";
 
+/// What the row `Sound volume` says under its title (`notifications.sound_volume`, b2025), and the words that find it: the page's row and the search's table share them.
+pub(super) fn sound_volume_about() -> &'static str {
+    tr!("How loud the tones are; the system\u{2019}s volume still applies")
+}
+pub(super) const SOUND_VOLUME_WORDS: &str = "sound volume loud louder quiet quieter softer tone tones chime beep signal level notifications";
+
 /// The two segments of the row `Dock badge counts`.
 pub(super) const DOCK_WAITING: &str = "Waiting";
 pub(super) const DOCK_WAITING_AND_DONE: &str = "Waiting and done";

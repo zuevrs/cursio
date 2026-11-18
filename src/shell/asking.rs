@@ -7,9 +7,10 @@ use crate::workspace::notify_actions::{Command, Declined};
 
 impl Shell {
     /// Plays a tone through the notifier, with the person's switch for a Focus of the Mac as it stands now (`notifications.focus_mute`): where it is off the
-    /// Mac is not asked whether a Focus is on at all.
+    /// Mac is not asked whether a Focus is on at all. The volume of the tones (`notifications.sound_volume`, b2025) is told here too, so that every way to a tone has it.
     pub(super) fn play_tone(&mut self, state: crate::config::grid::State, note: &notify::Note) -> bool {
         self.notifier.set_focus_mute(self.config.notifications.focus_mute);
+        self.notifier.set_volume(self.config.notifications.sound_volume);
         self.notifier.tone(state, note)
     }
 
@@ -86,6 +87,7 @@ impl Shell {
     fn told_asks(&mut self, changes: &[Change], window: &Window, cx: &mut Context<Self>) {
         let away = !notify::window_active(window);
         self.notifier.set_buttons(self.config.notifications.banner_buttons);
+        self.notifier.set_volume(self.config.notifications.sound_volume);
         for change in changes {
             match change {
                 // The ask of a muted tab stays in the queue (the rail and the dot show it) and is told to nobody: no banner and no sound.
