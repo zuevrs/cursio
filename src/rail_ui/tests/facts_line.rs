@@ -81,11 +81,11 @@ fn the_card_reads_head_then_one_line_of_facts_then_the_words_then_the_reply_and_
         assert!(bottom(facts) <= said[1] + 1.0 && bottom(said) <= reply[1] + 1.0, "{facts:?} over {said:?} over {reply:?}");
         // The answer takes the rows it was counted for and no more, though its text was cut once already.
         assert!(is(said[3], rail::LINE * rail::lines_of(&card.agent.last_reply_lines().join("\n"), rail::SAID_LINES) as f64), "{said:?}");
-        // The button is named for what it opens. MENDED to the new fact (design21_rail_card_calm, then design58_rail_modern_look): the field has ONE thing inside it, the send, and
-        // `Open` is a button with its word that stands in the foot UNDER the field, `FOOTER` high.
+        // The button is named for what it opens. MENDED to the new fact (design21_rail_card_calm, design58_rail_modern_look, then build_rail_card_inside_one_look): the field has ONE
+        // thing inside it, the send, and `Open` is the quiet picture of a row's button (`agent_row::BUTTON` across, its words are its tip) in the foot UNDER the field.
         let (open, named) = (seen.of("rail-open"), seen.of("rail-open-thread"));
         assert_eq!(open, named, "the second name is the button's own box");
-        assert!(open[1] >= bottom(reply) + rail::FOOT_GAP as f32 - 1.0 && is(open[3], rail::FOOTER), "{open:?} under {reply:?}");
+        assert!(open[1] >= bottom(reply) + rail::FOOT_GAP as f32 - 1.0 && is(open[3], f64::from(crate::agent_row::BUTTON)), "{open:?} under {reply:?}");
     })
     .unwrap();
     rail::clear_slot_controls();

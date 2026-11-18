@@ -160,7 +160,7 @@ fn the_field_of_the_reply_is_the_threads_field_with_the_radius_of_a_control() {
 }
 
 #[gpui_kit::test]
-fn the_send_is_inside_the_field_and_open_and_seen_are_buttons_with_words_in_the_foot_under_it(cx: &mut gpui_kit::TestAppContext) {
+fn the_send_is_a_round_disc_in_the_field_and_open_and_seen_are_quiet_pictures_in_the_foot_under_it(cx: &mut gpui_kit::TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let card = plain_card(done_thread());
@@ -169,17 +169,23 @@ fn the_send_is_inside_the_field_and_open_and_seen_are_buttons_with_words_in_the_
         window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(rail::card_height(&card) as f32)));
         window.bounds_changed(cx);
         crate::probe::forget_named("rail-");
-        let seen = drawn(window, cx, &["rail-card", "rail-reply", "rail-send", "rail-open", "rail-seen"]);
-        let (reply, send, open, check) = (seen.of("rail-reply"), seen.of("rail-send"), seen.of("rail-open"), seen.of("rail-seen"));
+        let seen = drawn(window, cx, &["rail-card", "rail-reply", "rail-send", "rail-open", "rail-seen", "rail-seen-key"]);
+        let (reply, send, open, check, key) = (seen.of("rail-reply"), seen.of("rail-send"), seen.of("rail-open"), seen.of("rail-seen"), seen.of("rail-seen-key"));
         assert!(send[0] >= reply[0] && right(send) <= right(reply) + 0.5 && send[1] >= reply[1] && bottom(send) <= bottom(reply) + 0.5, "the send is in the field: {send:?} in {reply:?}");
-        // MENDED to the new fact (design58_rail_modern_look): two buttons with words (`Open`, `Seen`), `FOOTER` high, in the foot UNDER the field a gap of `FOOT_GAP` from it, the one
-        // after the other; a picture alone in a box of an icon's size said nothing until the pointer rested on it.
+        // MENDED to the new fact (build_rail_card_inside_one_look, his A992a): the send is the field's own round disc of `ICON_BUTTON` points (it was a square of 28 with a corner of
+        // 6, a second button beside the field's cap), as far from the field's end as from its top and bottom, so that it sits in the round of the corner.
+        assert!(is(send[2], f64::from(crate::controls::ICON_BUTTON)) && is(send[3], f64::from(crate::controls::ICON_BUTTON)), "a round disc of one size: {send:?}");
+        assert!(is(send[1] + send[3] / 2.0 - (reply[1] + reply[3] / 2.0), 0.0), "in the middle of the field's height: {send:?} in {reply:?}");
+        assert!(is(right(reply) - right(send), (REPLY - f64::from(crate::controls::ICON_BUTTON)) / 2.0), "as far from the end as from the top: {send:?} in {reply:?}");
+        // MENDED to the new fact (build_rail_card_inside_one_look, his A992a, after design58_rail_modern_look): `Open` and `Seen` are the quiet pictures of a row's button
+        // (`agent_row::action_button`, `BUTTON` points each, their words are their tips) in the foot UNDER the field a gap of `FOOT_GAP` from it, the one after the other, and the
+        // key of `Seen` is a cap beside its picture, not a box round both.
         assert!(open[1] >= bottom(reply) + FOOT_GAP as f32 - 1.0 && check[1] >= bottom(reply) + FOOT_GAP as f32 - 1.0, "under the field: {reply:?} {open:?} {check:?}");
         assert!(check[0] >= right(open) - 0.5, "Open, then Seen: {open:?} {check:?}");
         for (name, part) in [("open", open), ("seen", check)] {
-            assert!(is(part[3], FOOTER), "{name} is a button of the foot's height: {part:?}");
-            assert!(part[2] > crate::controls::ICON_BUTTON, "{name} has a word and is wider than a square: {part:?}");
+            assert!(is(part[2], f64::from(crate::agent_row::BUTTON)) && is(part[3], f64::from(crate::agent_row::BUTTON)), "{name} is a picture of the row's button size: {part:?}");
         }
+        assert!(key[0] >= right(check) - 0.5, "the cap of Seen is beside it, after it: {check:?} {key:?}");
     })
     .unwrap();
     rail::clear_slot_controls();

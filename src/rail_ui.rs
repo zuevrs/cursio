@@ -2066,35 +2066,14 @@ fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit:
         })
 }
 
-/// A button of the foot under the reply field: its picture, its word and, where it has a key, the key as a cap after the word (`Open`, `Stop`, `Seen  E`). It is the calm
-/// way's quiet button (`design::quiet`: a tone with the words on it and no line round it) and `FOOTER` high. It was a picture alone in a box of `ICON_BUTTON`, which said
-/// nothing until the pointer rested on it.
-fn foot_button(id: &'static str, picture: gpui_kit::Svg, text: &'static str, key: Option<&str>, theme: Theme) -> Stateful<gpui_kit::Div> {
-    let quiet = design::quiet(&theme);
-    div()
-        .id(id)
-        .h(px(FOOTER as f32))
-        .pl(px(10.0))
-        .pr(px(if key.is_some() { 5.0 } else { 10.0 }))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .rounded(px(design::R_CONTROL))
-        .bg(quiet.fill)
-        .cursor_pointer()
-        .hover(move |style| style.bg(quiet.hover))
-        .active(move |style| style.bg(quiet.pressed))
-        .text_size(px(12.0))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(quiet.ink)
-        .child(picture)
-        .child(text)
-        .children(key.map(|key| keycaps::cap(key, quiet.fill, &theme)))
+/// The picture of `Seen` in a button of the foot: the check, in the ink it is given (`agent_row::action_button` asks its picture to draw itself so, as it does of `open_mark`).
+fn check_mark(ink: Hsla) -> gpui_kit::Svg {
+    glyph(assets::CHECK, crate::controls::ICON, ink)
 }
 
 /// What Escape does, at the left of the foot: its cap and the words of what it does, in the faint ink (`close` once a key was pressed in the card, `take it back` while an
-/// answer is held, `dismiss` for one that was refused). It takes the room that the buttons leave.
+/// answer is held, `dismiss` for one that was refused). It takes the room that the buttons leave. The cap stands on the card's own ground, as the cap of `Seen` does beside its
+/// button, and the words are the quiet 11 points of the card's labels (`agent_row::PLACE_SIZE`).
 fn esc_hint(words: &'static str, theme: Theme) -> gpui_kit::Div {
     crate::probe::named(
         div()
@@ -2102,8 +2081,8 @@ fn esc_hint(words: &'static str, theme: Theme) -> gpui_kit::Div {
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(6.0))
-            .text_size(px(11.0))
+            .gap(px(design::XS))
+            .text_size(px(agent_row::PLACE_SIZE))
             .text_color(theme.text_faint)
             .child(keycaps::cap(keycaps::ESC, design::fill(&theme, Tone::Floating), &theme))
             .child(words),
@@ -2111,8 +2090,50 @@ fn esc_hint(words: &'static str, theme: Theme) -> gpui_kit::Div {
     )
 }
 
-/// How much of itself the send has while nothing is written: the primary is always on the card, as the landing's send is, and it is half there until there are words.
-const SEND_AT_REST: f32 = 0.45;
+/// What the field's send is made of: the colours of its fill, of its arrow, and of its fill under the pointer and pressed. They are the Thread's own two looks of its send
+/// (`chat_ui::cards::send_colours`, which only the Thread's files can ask: the four colours are read from the same `Theme` fields here and `tests/send_disc.rs` holds them to
+/// the numbers it has). At rest, with nothing written, it is a step of the text's ink over the card's chip with the quiet ink for the arrow; lit, with words to send, it is the
+/// text's ink with the ground of the pane for the arrow, and pointed at or pressed it goes away from the arrow, not towards it (`controls::deep_states`), so that the arrow reads
+/// on every fill it has. The Thread's colours at rest are see-through tints that lie on its field; no ground of the rail lets what is behind the window through
+/// (`tests/solid_rail.rs`), so here each of them is laid on the field's own ground (`theme::over`), which is what it looks like on in the Thread.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SendLook {
+    fill: Hsla,
+    arrow: Hsla,
+    hover: Hsla,
+    press: Hsla,
+}
+
+fn send_look(theme: &Theme, lit: bool) -> SendLook {
+    let pane = crate::theme::to_hsla(theme.term.bg);
+    if lit {
+        let (hover, press) = crate::controls::deep_states(theme.text, pane);
+        SendLook { fill: theme.text, arrow: pane, hover, press }
+    } else {
+        let field = theme.field_ground();
+        let solid = |tint: Hsla| crate::theme::over(tint, field);
+        SendLook { fill: solid(crate::theme::mix(theme.chip, theme.text, 0.07)), arrow: theme.text_dim, hover: solid(theme.pill_hover), press: solid(design::press(theme)) }
+    }
+}
+
+/// The send, a round disc of `controls::ICON_BUTTON` points in the field's own end with the arrow in it (it was a square of 28 with a corner of 6, filled towards the primary:
+/// a second button beside the field's cap). It is the field's, so it has no ground of its own that is louder than the field when nothing is written. The caller gives the press.
+fn send_disc(theme: Theme, lit: bool) -> Stateful<gpui_kit::Div> {
+    let look = send_look(&theme, lit);
+    div()
+        .id("rail-send")
+        .size(px(crate::controls::ICON_BUTTON))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(look.fill)
+        .hover(move |style| style.bg(look.hover))
+        .active(move |style| style.bg(look.press))
+        .when(lit, |this| this.cursor_pointer())
+        .child(glyph(assets::SEND, crate::controls::ICON, look.arrow))
+}
 
 /// The field the reply is written in, at the card's scale: the Thread's own field (`Theme::field_ground`, one step lighter than the card it stands on, as the
 /// Thread's stands on its page; it was the sunken tone, darker than the card) with its one edge and the radius of a control. An answer in flight is told in
@@ -2406,17 +2427,16 @@ impl CardView {
 
         let tools = rail::tools_of(agent);
         let caps = keycaps::caps_of(card, self.keyed);
-        // The button that shows the pane says `Open`, and its tip says what it shows: `Open in Thread` for a Thread's, `Open in Cursio` for a Terminal's. It has a second
-        // name for scripts, `rail-open-thread` (the arrow stood among a check and a send with no word, and nobody could say what it did).
+        // The button that shows the pane is the arrow out of a box, and its tip says what it shows: `Open in Thread` for a Thread's, `Open in Cursio` for a Terminal's. It has a
+        // second name for scripts, `rail-open-thread`. It is the quiet button of every row (`agent_row::action_button`, as the card over the Thread's field has it), written once.
         let open = {
             let (pill, key) = (pill.clone(), key.clone());
             let open = crate::probe::named(
-                foot_button("rail-open", glyph(assets::OPEN, crate::controls::ICON, theme.text_dim), "Open", None, theme),
+                agent_row::action_button("rail-open", agent_row::open_mark, rail::open_words(agent), None, theme),
                 || "rail-open".into(),
             );
             let open = if agent.how.is_some() { crate::probe::named(open, || "rail-open-thread".into()) } else { open };
-            open.tooltip(widgets::tip(rail::open_words(agent), None, None, theme))
-                .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx))
+            open.on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx))
         };
         let inside = match &card.pending {
             // An answer said to another computer is on its way, and cannot be taken back: it says so, and when it did
@@ -2489,20 +2509,7 @@ impl CardView {
             // of the key that brings the cursor to it. The buttons that are words stand in the foot under it.
             None => {
                 let send = crate::probe::named(
-                    div()
-                        .id("rail-send")
-                        .size(px(crate::controls::CONTROL))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(design::R_SMALL))
-                        // The ONE accent of the card, the main act: the primary is always there, as the landing's send is; before there are words it is a part of itself
-                        // taken solid into the field's ground, which says that it is not yet.
-                        .bg(if has_text { design::primary(&theme).fill } else { crate::theme::mix(theme.field_ground(), design::primary(&theme).fill, SEND_AT_REST) })
-                        .when(has_text, |this| this.cursor_pointer())
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
-                        .child(glyph(assets::SEND, crate::controls::ICON, design::primary(&theme).ink)),
+                    send_disc(theme, has_text).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx))),
                     || "rail-send".into(),
                 );
                 let field = crate::probe::named(
@@ -2510,7 +2517,8 @@ impl CardView {
                         .flex_1()
                         .min_w_0()
                         .gap(px(design::XS))
-                        .pr(px(design::XS))
+                        // The disc is as far from the field's end as from its top and bottom (`REPLY` less the disc, halved), so that it sits in the round of the corner.
+                        .pr(px((REPLY as f32 - crate::controls::ICON_BUTTON) / 2.0))
                         .child(
                             div()
                                 .h_full()
@@ -2538,35 +2546,30 @@ impl CardView {
             Some(held) if matches!(held.stage, rail::Stage::Held | rail::Stage::Kept(_)) => foot.child(esc_hint(design::keys_line::TAKE_BACK.word, theme)),
             Some(held) if matches!(held.stage, rail::Stage::Failed(_)) => foot.child(esc_hint(design::keys_line::DISMISS.word, theme)),
             Some(_) => foot,
-            None => foot
-                .child(if caps.esc { esc_hint(design::keys_line::CLOSE.word, theme) } else { div().flex_1() })
-                .child(open)
-                .when(tools.contains(&Tool::Stop), |this| {
-                    this.child(
-                        crate::probe::named(
-                            foot_button("rail-stop", crate::controls::stop_mark(theme.danger), "Stop", None, theme),
-                            || "rail-stop".into(),
-                        )
-                        .tooltip(widgets::tip("Stop", None, None, theme))
-                        .on_click({
-                            let (pill, key) = (pill.clone(), key.clone());
-                            move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Interrupt(key.clone()), cx)
-                        }),
+            None => {
+                // Stop is quiet like the others and takes the red only under the pointer: the one press of the card that is destructive (`action_button`'s `harm`).
+                let stop = tools.contains(&Tool::Stop).then(|| {
+                    let (pill, key) = (pill.clone(), key.clone());
+                    crate::probe::named(
+                        agent_row::action_button("rail-stop", crate::controls::stop_mark, "Stop", Some(theme.danger), theme),
+                        || "rail-stop".into(),
                     )
-                })
-                .when(tools.contains(&Tool::Seen), |this| {
-                    this.child(
-                        crate::probe::named(
-                            foot_button("rail-seen", glyph(assets::CHECK, crate::controls::ICON, theme.text_dim), "Seen", caps.seen, theme),
-                            || "rail-seen".into(),
-                        )
-                        .tooltip(widgets::tip("Seen", Some("Takes it off the rail"), None, theme))
-                        .on_click({
-                            let (pill, key) = (pill.clone(), key.clone());
-                            move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx)
-                        }),
-                    )
-                }),
+                    .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Interrupt(key.clone()), cx))
+                });
+                let seen = tools.contains(&Tool::Seen).then(|| {
+                    let (pill, key) = (pill.clone(), key.clone());
+                    crate::probe::named(agent_row::action_button("rail-seen", check_mark, "Seen", None, theme), || "rail-seen".into())
+                        .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx))
+                });
+                // The key of Seen is a cap beside its button, on the card's own ground as the Esc at the left stands on it (`keycaps::cap` takes the ground it stands on).
+                let seen_key = seen.as_ref().and_then(|_| caps.seen).map(|key| {
+                    crate::probe::named(keycaps::cap(key, design::fill(&theme, Tone::Floating), &theme), || "rail-seen-key".into())
+                });
+                foot.child(if caps.esc { esc_hint(design::keys_line::CLOSE.word, theme) } else { div().flex_1() })
+                    // The buttons stand against each other as those of the card over the Thread's field do: a picture of `BUTTON` points each.
+                    .child(div().flex().flex_none().items_center().child(open).children(stop).children(seen))
+                    .children(seen_key)
+            }
         };
         div().w_full().flex_none().flex().flex_col().gap(px(FOOT_GAP as f32)).child(inside).child(foot)
     }
@@ -3863,6 +3866,7 @@ mod tests {
     use super::*;
 
     mod calm;
+    mod send_disc;
     mod corner_marks;
     mod facts_plan;
     mod key_caps;
@@ -3884,6 +3888,8 @@ mod tests {
     mod facts_line;
     #[cfg(feature = "offscreen")]
     mod quiet_card;
+    #[cfg(feature = "offscreen")]
+    mod foot_quiet;
     #[cfg(feature = "offscreen")]
     mod lit_plate;
     #[cfg(feature = "offscreen")]
@@ -4468,10 +4474,19 @@ mod tests {
                             at[0] >= edge - 1.0 && at[1] >= bottom(reply) + FOOT_GAP as f32 - 1.0 && bottom(at) <= inner_bottom + 1.0,
                             "{name}: {tool:?} {at:?} in the foot under {reply:?}"
                         );
-                        assert!(is(at[3], FOOTER), "{name}: {tool:?} is a button of the foot's height: {at:?}");
+                        // MENDED to the new fact (build_rail_card_inside_one_look): a button of the foot is the quiet picture of a row's button (`agent_row::BUTTON`), in the middle of the
+                        // foot's height, where it was a box `FOOTER` high.
+                        assert!(is(at[3], f64::from(crate::agent_row::BUTTON)) && is(at[2], f64::from(crate::agent_row::BUTTON)), "{name}: {tool:?} is a picture of the row's button size: {at:?}");
+                        assert!(is(at[1] + at[3] / 2.0 - (bottom(reply) + FOOT_GAP as f32 + FOOTER as f32 / 2.0), 0.0), "{name}: {tool:?} is in the middle of the foot: {at:?}");
                         edge = right(at);
                     }
-                    assert!(is(edge, f64::from(right(surface)) - INSET), "{name}: the last button ends at the card's inside edge {edge} in {surface:?}");
+                    // The key of `Seen` is a cap after its picture, so the last thing of the foot is that cap where the card has one, and the last button where it has not.
+                    if seen.has("rail-seen-key") {
+                        let cap = seen.of("rail-seen-key");
+                        assert!(cap[0] >= edge - 0.5, "{name}: the cap of Seen is after its button: {cap:?} after {edge}");
+                        edge = right(cap);
+                    }
+                    assert!(is(edge, f64::from(right(surface)) - INSET), "{name}: the last of the foot ends at the card's inside edge {edge} in {surface:?}");
                     assert_eq!(tools.last(), Some(&Tool::Send), "{name}");
                     for tool in [Tool::Stop, Tool::Seen] {
                         assert_eq!(seen.has(&format!("rail-{}", tool.name())), tools.contains(&tool), "{name}: {tool:?}");
