@@ -1,0 +1,78 @@
+//! The rows `New Tab: SHELL` of the palette (b2507): one for each shell that a PC has (`os_shell::list`), titled by the shell's name as Windows Terminal says it, with the
+//! place of its program under it. A person finds a row by the name, by the name of the file (`pwsh`, `cmd`, `bash`) and by what it is (`shell`); picking one is kept by the shell's
+//! name, the row is of the kind of the commands, and a script names it by the shell, so that it takes no place among the commands'.
+use super::*;
+use crate::os_shell::list::ListedShell;
+
+fn listed(name: &str, program: &str, args: &[&str]) -> ListedShell {
+    ListedShell { name: name.to_string(), program: PathBuf::from(program), args: args.iter().map(|word| word.to_string()).collect() }
+}
+
+/// The four shells that a PC with PowerShell 7 and Git can have, in the order of the list.
+fn four() -> Vec<ListedShell> {
+    vec![
+        listed("PowerShell", r"C:\Program Files\PowerShell\7\pwsh.exe", &[]),
+        listed("Windows PowerShell", r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", &[]),
+        listed("Command Prompt", r"C:\Windows\System32\cmd.exe", &[]),
+        listed("Git Bash", r"C:\Program Files\Git\bin\bash.exe", &["--login", "-i"]),
+    ]
+}
+
+fn rows() -> Vec<Entry> {
+    four().iter().map(Entry::shell).collect()
+}
+
+/// The titles of the rows that `query` finds, best first.
+fn found(query: &str) -> Vec<String> {
+    let rows = rows();
+    rank(&rows, query).iter().map(|hit| rows[hit.entry].title.clone()).collect()
+}
+
+#[test]
+fn a_shell_of_the_pc_is_a_row_new_tab_with_its_name_and_under_it_the_place_of_its_program() {
+    let rows = rows();
+    let titles: Vec<&str> = rows.iter().map(|row| row.title.as_str()).collect();
+    assert_eq!(titles, ["New Tab: PowerShell", "New Tab: Windows PowerShell", "New Tab: Command Prompt", "New Tab: Git Bash"]);
+    for (row, shell) in rows.iter().zip(four()) {
+        assert_eq!(row.choice, Choice::Shell(shell.clone()));
+        assert_eq!(row.detail.as_deref(), Some(crate::os_paths::shown(&shell.program).as_str()), "{}", shell.name);
+        assert!(!row.urgent && row.tint.is_none() && row.show == Show::Nothing && row.copy.is_none() && row.logo.is_none(), "{}", shell.name);
+    }
+}
+
+#[test]
+fn a_row_of_a_shell_is_of_the_kind_of_the_commands_wears_the_terminals_picture_and_is_kept_by_the_name_of_the_shell() {
+    for (row, name) in rows().iter().zip(["PowerShell", "Windows PowerShell", "Command Prompt", "Git Bash"]) {
+        assert_eq!(row.choice.kind(), Some(Kind::Command), "{name}");
+        assert_eq!(icon_of(row), assets::TERMINAL, "{name}");
+        assert_eq!(row.choice.key(), Some(format!("shell:{name}")), "{name}: what was picked lately is kept by it");
+    }
+    // A script asks for a row by the shell, and the shells take no place among the commands' own (`palette-command-N` stays where it was).
+    let mut counts = HashMap::new();
+    let names: Vec<String> = rows().iter().map(|row| probe_name(&row.choice, &mut counts)).collect();
+    assert_eq!(names, ["palette-shell-powershell", "palette-shell-windows-powershell", "palette-shell-command-prompt", "palette-shell-git-bash"]);
+    assert!(counts.is_empty(), "{counts:?}");
+}
+
+#[test]
+fn a_shell_is_found_by_its_name_by_the_name_of_its_file_and_by_what_it_is() {
+    for (query, first) in [
+        ("pwsh", "New Tab: PowerShell"),
+        ("cmd", "New Tab: Command Prompt"),
+        ("command prompt", "New Tab: Command Prompt"),
+        ("bash", "New Tab: Git Bash"),
+        ("git bash", "New Tab: Git Bash"),
+        ("windows powershell", "New Tab: Windows PowerShell"),
+    ] {
+        assert_eq!(found(query).first().map(String::as_str), Some(first), "{query}");
+    }
+    // Both PowerShells are found by the word they share; the others are not.
+    let mut both = found("powershell");
+    both.sort();
+    assert_eq!(both, ["New Tab: PowerShell", "New Tab: Windows PowerShell"]);
+    // What the four are is found by every one of them, and so is the title they begin with.
+    for query in ["shell", "terminal", "new tab"] {
+        assert_eq!(found(query).len(), 4, "{query}");
+    }
+    assert_eq!(found("zsh"), Vec::<String>::new());
+}

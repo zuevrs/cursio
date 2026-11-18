@@ -676,6 +676,8 @@ impl Workspace {
                     }
                 }),
         );
+        // The shells of this PC, a row `New Tab: SHELL` for each, among the commands (`shell_tab.rs`): New Terminal stays the one that `terminal_command` says.
+        entries.extend(self.shells_here().iter().map(Entry::shell));
         // What runs in this pane, when it is not known to be an agent: it may
         // be told to be one.
         if let Some(program) = self
@@ -847,6 +849,8 @@ impl Workspace {
             Choice::KeyMode(name) => {
                 crate::keymap::listen::enter_mode(window.window_handle(), &name, cx);
             }
+            // A new tab that runs the shell, as the program of `terminal_command` is run (`shell_tab.rs`).
+            Choice::Shell(shell) => self.open_shell_tab(&shell, window, cx),
             Choice::PluginPanel { plugin, panel } => self.plugin_panel_open(&plugin, &panel, window, cx),
             // What `/settings` does in the field of the Thread: the sheet of the agent's settings opens (or goes away) over it.
             Choice::ThreadSettings => {

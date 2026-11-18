@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 // What a person calls the program that a pane runs, and the title that a console gives it before it has said one: only Windows has that title.
 #[cfg(any(windows, test))]
 pub(crate) mod profile;
+// The shells that a PC has, to open a new tab in (b2507): the rows `New Tab: SHELL` of the palette and the lines of the `+` menu. The window is the only caller.
+#[cfg(any(feature = "gui", test))]
+pub(crate) mod list;
 
 /// How the line of a shell is written and handed over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
