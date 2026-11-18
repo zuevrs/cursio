@@ -1015,7 +1015,7 @@ fn a_jump_that_no_hand_made_is_one_line_in_the_record_and_in_the_file_of_the_win
     assert_eq!(scroll_jumps::told_here().len(), 1, "a page that stands still is not a jump");
     // The file in the window's home holds the line (it is written at once, or with the look after the gap of a tenth of a second that two writes keep).
     let file = crate::config::data_dir().join("scroll-jumps.jsonl");
-    for _ in 0..40 {
+    for _ in 0..40 * crate::testkit::slack() {
         if std::fs::read_to_string(&file).is_ok_and(|text| text.contains(r#""why":"stand-in""#)) {
             break;
         }

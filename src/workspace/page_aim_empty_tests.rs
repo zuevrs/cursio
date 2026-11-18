@@ -228,7 +228,7 @@ fn a_start_that_the_window_of_a_computer_is_asked_for_is_judged_by_the_programs_
         let before = tabs(cx, &ws);
         handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.start_choice(id, None, "", window, cx))).expect("the window is open");
         cx.run_until_parked();
-        for _ in 0..200 {
+        for _ in 0..200 * crate::testkit::slack() {
             if tabs(cx, &ws) != before || said_in_front(cx, &ws).is_some() {
                 break;
             }

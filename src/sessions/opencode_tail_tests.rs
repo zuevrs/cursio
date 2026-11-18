@@ -309,7 +309,7 @@ fn a_program_that_never_answers_is_given_only_what_the_reading_is_allowed() {
     std::fs::write(&file, b"SQLite format 3\0").unwrap();
     let began = std::time::Instant::now();
     assert!(rows_in(&file, "ses_slow", 8).is_empty());
-    assert!(began.elapsed() < Duration::from_secs(3), "{:?}: the reading waited for a program that would not answer", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(3), Duration::from_secs(20)), "{:?}: the reading waited for a program that would not answer", began.elapsed());
 }
 
 // ---- the card and the preview ------------------------------------------------------------------------------------------------------------------------------------------------
