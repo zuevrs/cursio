@@ -1261,8 +1261,9 @@ pub fn kid_count(head: &Key) -> usize {
     SLOTS.with(|slots| slots.borrow().kids.get(head).map_or(0, Vec::len))
 }
 
-/// A row of the list of what stands under a slot, and how many of them the card lists when it is open.
-pub const KID_ROW: f64 = 26.0;
+/// A row of the list of what stands under a slot: the height of a row of a list in a card, which is `anatomy::ROW` (28; `agent_row::draw` is that high at the least), the
+/// same for a helper, a pane and a row of the stack of asks. And how many of them the card lists when it is open.
+pub const KID_ROW: f64 = 28.0;
 pub const KIDS_SHOWN: usize = 5;
 
 /// One of the things that stand under an agent on its card: a helper that it told of (a subagent, which has no pane of its own) or a pane that it began (a row
@@ -1502,9 +1503,9 @@ pub struct Stack {
     pub place: Option<(usize, usize)>,
 }
 
-/// How many of the other asks the card lists, and how tall a line of them is.
+/// How many of the other asks the card lists, and how tall a line of them is: the one height of a row of a list in a card (`KID_ROW`, `anatomy::ROW`).
 pub const STACK_SHOWN: usize = 4;
-pub const STACK_ROW: f64 = 26.0;
+pub const STACK_ROW: f64 = KID_ROW;
 
 /// What the card says of the queue, for the agent it is of.
 pub fn stack_of(queue: &crate::waiting::Queue, own: &Key) -> Stack {
@@ -1910,9 +1911,11 @@ pub const CARD_MIN: f64 = 120.0;
 pub const CARD_MAX: f64 = 640.0;
 /// A line of the text the card is written in.
 pub const LINE: f64 = 18.0;
-pub const LABEL: f64 = 16.0;
-/// Between a title (`ASKED`) and what it is over.
+/// The one label of the card, over the stack of asks: `anatomy::label` (11 points, the faint ink, a line of 14), the one quiet style; there is no bold label.
+pub const LABEL: f64 = 14.0;
+/// Between a title (`ASKED`) and what it is over: the ladder's 4 (`design::XS`).
 pub const LABEL_GAP: f64 = 4.0;
+/// The row that opens something (`Thought ›`, `3 helpers ›`): one line of the text the card is written in (`LINE`).
 pub const ACTIVITY: f64 = 18.0;
 /// The ONE line of facts under the head's line: where the agent is, for how long, what its Thread runs on and, last, what the session cost, in a line of `anatomy::SUB_LINE`
 /// (16), the second line of a card (`rail_ui::chips`). It was a row of four chips, 20 high.

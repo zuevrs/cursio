@@ -18,7 +18,7 @@ use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::hand_over::{self, Phase};
 use crate::rail::{
     self, ACTIVITY, Agent, Block, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOT_GAP, FOOTER,
-    HEADER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION, Show,
+    HEADER, INSET, Key, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION, Show,
     Side, Silence, TAIL_LINE, TAIL_PAD, TILE, Tally, Tool,
 };
 use crate::shell::Shell;
@@ -1393,14 +1393,10 @@ impl CardView {
     }
 }
 
+/// The one label of the card, over the stack of asks: `anatomy::label`, the quiet 11 points in the faint ink on a line of 14 (`rail::LABEL`), the same as every other card's
+/// label (`build_rail_card_inside_one_look`, his A992a: it was a second style, 11 points semibold on a line of 16, beside the plain words of the rows).
 fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
-    div()
-        .h(px(LABEL as f32))
-        .text_size(px(11.0))
-        .line_height(px(LABEL as f32))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.text_faint)
-        .child(text.into())
+    anatomy::label(&theme, text)
 }
 
 /// A word of the card that is a button, in the calm way's recipe for one (`widgets::Kind::Quiet`): nothing round it at rest, the wash of the
@@ -1801,7 +1797,9 @@ fn waiting_head(place: Option<(usize, usize)>, others: usize) -> String {
     }
 }
 
-/// The other asks that wait for the user, in the order of the queue: a line each, and a click opens its card.
+/// The other asks that wait for the user, in the order of the queue: a line each, and a click opens its card. A row is the one height of a row of a list in a card
+/// (`rail::STACK_ROW`, `anatomy::ROW`) and has the anatomy of a row of an agent: a mark's box with the dot of what is asked in it, the words in the 12 points of the card's second
+/// size and in regular weight (the kind of ask was semibold, a second bold style), and, as every row that opens something has it, the chevron at the right end.
 fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
     let shown = stack.others.len().min(rail::STACK_SHOWN);
     let left = stack.others.len() - shown;
@@ -1816,34 +1814,34 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
             Asks::SignIn => theme.text_faint,
         };
         let (pill, to) = (pill.clone(), row.key.clone());
-        block = block.child(
-            div()
+        let line = div()
                 .id(("queued", ix))
                 .h(px(rail::STACK_ROW as f32))
                 .flex_none()
-                .px(px(8.0))
                 .flex()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(anatomy::GAP))
                 .rounded(px(design::R_SMALL))
                 .cursor_pointer()
                 .hover_tone(&theme, Tone::Floating)
                 .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
-                .child(div().size(px(7.0)).flex_none().rounded_full().bg(dot))
                 .child(
                     div()
+                        .w(px(agent_row::MARK))
                         .flex_none()
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.text)
-                        .child(row.kind.word()),
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(div().size(px(agent_row::STATE_DOT)).flex_none().rounded_full().bg(dot)),
                 )
+                .child(div().flex_none().text_size(px(anatomy::SUB)).text_color(theme.text).child(row.kind.word()))
                 .child(
                     div()
                         .flex_none()
+                        // What the name of who asks may take of the row; the title has the rest.
                         .max_w(px(120.0))
                         .truncate()
-                        .text_size(px(12.0))
+                        .text_size(px(anatomy::SUB))
                         .text_color(theme.text_dim)
                         .child(SharedString::from(row.who.clone())),
                 )
@@ -1852,20 +1850,25 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(12.0))
+                        .text_size(px(anatomy::SUB))
                         .text_color(theme.text_faint)
                         .child(SharedString::from(row.title.clone())),
-                ),
-        );
+                )
+                .child(crate::probe::named(
+                    chevron_place(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint)),
+                    move || format!("rail-queued-chevron-{}", ix + 1),
+                ));
+        block = block.child(crate::probe::named(line, move || format!("rail-queued-{}", ix + 1)));
     }
     if left > 0 {
         block = block.child(
             div()
                 .h(px(rail::STACK_ROW as f32))
-                .pl(px(23.0))
+                // Under the words of the rows above: the room that a mark and the gap after it take.
+                .pl(px(agent_row::MARK + anatomy::GAP))
                 .flex()
                 .items_center()
-                .text_size(px(12.0))
+                .text_size(px(anatomy::SUB))
                 .text_color(theme.text_faint)
                 .child(SharedString::from(format!("+{left} more"))),
         );
@@ -1925,8 +1928,15 @@ fn opening_words(text: impl Into<SharedString>, ink: Hsla) -> gpui_kit::Div {
     div().flex_1().min_w_0().truncate().text_size(px(12.0)).line_height(px(16.0)).text_color(ink).child(text.into())
 }
 
+/// The one place of the chevron that says a row opens: a box of `agent_row::BUTTON` across at the row's right end with the chevron in the middle of it, so that it stands where
+/// the arrow of an `agent_row::action_button` stands in the rows of the open list (`build_rail_card_inside_one_look`: a chevron of 12 points ended the row, and an arrow of 24
+/// ended another, two places for "this opens").
+fn chevron_place(chevron: gpui_kit::Svg) -> gpui_kit::Div {
+    div().flex_none().w(px(agent_row::BUTTON)).flex().items_center().justify_center().child(chevron)
+}
+
 /// A row of the card that opens something (`Thought`, `Explored 2 files`, `3 helpers done`): `ACTIVITY` high, its words from the start of the row and, at the
-/// right end, the chevron that says it opens (turned down once it is open). One function draws every such row, so that they are one look; its pieces are
+/// right end, the chevron that says it opens (turned down once it is open), in the one place of `chevron_place`. One function draws every such row, so that they are one look; its pieces are
 /// named `{name}-words` and `{name}-chevron` for the scripts. A row that is a button gives `lit`, the ink its words take under the pointer, and its
 /// chevron deepens with them: there is no box round such a row for the pointer to wash.
 fn opening_row(words: impl Into<SharedString>, ink: Hsla, lit: Option<Hsla>, open: bool, name: &'static str, theme: Theme) -> gpui_kit::Div {
@@ -1946,13 +1956,14 @@ fn opening_row(words: impl Into<SharedString>, ink: Hsla, lit: Option<Hsla>, ope
         .items_center()
         .gap(px(design::SM))
         .child(words)
-        .child(crate::probe::named(div().flex_none().child(chevron), move || format!("{name}-chevron")))
+        .child(crate::probe::named(chevron_place(chevron), move || format!("{name}-chevron")))
 }
 
 /// What stands under the agent: the helpers it told of (subagents) and the panes it began, as ONE row that says how many and how they stand (`3 helpers done`)
-/// and is the toggle that opens the list; and, when it is open, a row for each that it lists (`rail::kin_listed`), indented under it, in one look: the mark, the
-/// name, the word for how it stands and the arrow that opens it. A press on the row of a pane opens that pane's card. The arrow shows the pane in the window; a
-/// subagent has no pane of its own, so its arrow shows the pane of its manager, where its helpers are told of (what the card's own Open does).
+/// and is the toggle that opens the list; and, when it is open, a row for each that it lists (`rail::kin_listed`), hung under it, each the one anatomy of a row of an agent
+/// (`agent_row::draw`, as the family card over the Thread's field draws a helper): the mark, the name, the state as a dot and a word in the word's own ink, and the arrow that
+/// opens it at the row's end (`agent_row::action_button`, the one look of a row's buttons). A press on the row of a pane opens that pane's card. The arrow shows the pane in the
+/// window; a subagent has no pane of its own, so its arrow shows the pane of its manager, where its helpers are told of (what the card's own Open does).
 fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
     let head = &agent.key;
     let kin = rail::kin_of(agent);
@@ -1977,6 +1988,9 @@ fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit:
             || "rail-kids-toggle".into(),
         )
     };
+    // The room the words of a row have, as the family card counts it: the card's inside less the hang of the list, the mark, the two gaps, the arrow and the dot before the word.
+    let inside = (CARD_WIDTH - 2.0 * (PAD + INSET)) as f32;
+    let words_room = inside - agent_row::KID - agent_row::MARK - 2.0 * anatomy::GAP - agent_row::BUTTON - agent_row::DOT_ROOM;
     let rows = shown.into_iter().enumerate().map(|(ix, one)| {
         let n = ix + 1;
         // The pane that its arrow shows, and the pane that a press on the row opens (a subagent has none of the second).
@@ -1984,70 +1998,51 @@ fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit:
             rail::Kin::Pane(pane) => (pane.key.clone(), Some(pane.key.clone())),
             rail::Kin::Helper(_) => (head.clone(), None),
         };
-        let mark = match one {
-            rail::Kin::Pane(pane) => rail_tile(pane, 16.0, status_of(pane), theme, Duration::ZERO, false).into_any_element(),
-            rail::Kin::Helper(sub) if sub.done => glyph(assets::CHECK, crate::controls::ICON, theme.text_faint).into_any_element(),
-            rail::Kin::Helper(_) => div().size(px(7.0)).rounded_full().bg(tone(Look::Working, &theme)).into_any_element(),
-        };
+        let look = one.look();
         let word = match one {
             rail::Kin::Pane(pane) => worded(pane),
             rail::Kin::Helper(_) => SharedString::from(one.word()),
         };
+        // How it stands is told by the dot and the word of the row, in the ink that reads as text (what is done is `ok`, what asks `warn`, what failed `danger`: `Status::word_colour`),
+        // and so the mark carries no second dot, and a helper, which has no tile, an empty box that keeps the names of the list in one column.
+        let mut row = agent_row::Row::standing(one.title().to_string(), look, false);
+        row.word = Some(word.to_string());
+        row.status = crate::mark::Status::of(look, look == Look::Done);
+        row.dot = true;
+        row.kid = true;
+        let mark = match one {
+            rail::Kin::Pane(pane) => rail_tile(pane, agent_row::MARK, None, theme, Duration::ZERO, false).into_any_element(),
+            rail::Kin::Helper(_) => div().size(px(agent_row::MARK)).flex_none().into_any_element(),
+        };
         let arrow = {
             let pill = pill.clone();
             crate::probe::named(
-                div()
-                    .id(("kid-open", ix))
-                    .size(px(24.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(design::R_SMALL))
-                    .cursor_pointer()
-                    .hover_tone(&theme, Tone::Sunken)
-                    .pressed_tone(&theme, Tone::Sunken)
-                    .tooltip(widgets::tip(tr!("Open in Cursio"), None, None, theme))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        // The press is the arrow's, and not the row's as well: the row of a pane opens its card.
-                        cx.stop_propagation();
-                        emit(&pill, RailEvent::Reveal(shows.clone()), cx)
-                    })
-                    .child(glyph(assets::OPEN, crate::controls::ICON, theme.text_dim)),
+                agent_row::action_button(("kid-open", ix), agent_row::open_mark, tr!("Open in Cursio"), None, theme).on_click(move |_: &ClickEvent, _, cx| {
+                    // The press is the arrow's, and not the row's as well: the row of a pane opens its card.
+                    cx.stop_propagation();
+                    emit(&pill, RailEvent::Reveal(shows.clone()), cx)
+                }),
                 move || format!("rail-kid-open-{n}"),
             )
         };
-        let row = div()
-            .id(("kid", ix))
-            .h(px(rail::KID_ROW as f32))
-            .flex_none()
-            // Indented under the row above: the list hangs from it.
-            .pl(px(26.0))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .rounded(px(design::R_SMALL))
-            .when_some(opens, |this, to| {
-                let pill = pill.clone();
-                this.cursor_pointer().hover_tone(&theme, Tone::Floating).on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
-            })
-            .child(div().size(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.text)
-                    .child(SharedString::from(one.title().to_string())),
-            )
-            .child(crate::probe::named(
-                div().flex_none().text_size(px(12.0)).text_color(word_tone(one.look(), &theme)).child(word),
-                move || format!("rail-kid-word-{n}"),
-            ))
-            .child(arrow);
-        crate::probe::named(row, move || format!("rail-kid-{n}"))
+        let line = agent_row::draw(
+            &row,
+            words_room,
+            theme,
+            agent_row::Parts {
+                mark,
+                tail: None,
+                actions: vec![arrow.into_any_element()],
+                names: agent_row::Names { word: Some(format!("rail-kid-word-{n}")), ..Default::default() },
+            },
+        )
+        .id(("kid", ix))
+        .flex_none()
+        .when_some(opens, |this, to| {
+            let pill = pill.clone();
+            this.cursor_pointer().hover_tone(&theme, Tone::Floating).on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
+        });
+        crate::probe::named(line, move || format!("rail-kid-{n}"))
     });
     div()
         .flex_none()
@@ -2059,10 +2054,11 @@ fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit:
             this.child(crate::probe::named(
                 div()
                     .h(px(rail::KID_ROW as f32))
-                    .pl(px(26.0))
+                    // Under the names of the rows above: the hang of the list, a mark's box and the gap after it.
+                    .pl(px(agent_row::KID + agent_row::MARK + anatomy::GAP))
                     .flex()
                     .items_center()
-                    .text_size(px(12.0))
+                    .text_size(px(anatomy::SUB))
                     .text_color(theme.text_faint)
                     .child(SharedString::from(tr_f!("+{left} more", left = left))),
                 || "rail-kids-more".into(),
@@ -3870,6 +3866,7 @@ mod tests {
     mod corner_marks;
     mod facts_plan;
     mod key_caps;
+    mod one_label;
     mod open_tile;
     mod state_word;
     // Every test of it draws a window.
@@ -3907,6 +3904,8 @@ mod tests {
     mod one_row_look;
     #[cfg(feature = "offscreen")]
     mod helpers_one_row;
+    #[cfg(feature = "offscreen")]
+    mod inside_look;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
