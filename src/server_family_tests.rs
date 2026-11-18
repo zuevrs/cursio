@@ -763,3 +763,25 @@ fn e_in_powershell_ends_with_the_code_of_the_program_and_with_close_ends_the_pan
     assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
     assert_eq!(ends(&fixture, pane), 4);
 }
+
+#[test]
+fn e_types_the_line_for_the_shell_of_the_one_who_runs_it_and_not_for_the_shell_of_the_tab_and_waits_for_a_program_that_never_ran() {
+    // The tabs of the server are PowerShell's; the one who runs the verb has `SHELL` set to another, as a person in Git Bash (which sets it) or in `cmd` has it.
+    let fixture = Fixture::in_shell("family-e-mismatch", "powershell");
+    let bash = r"C:\Program Files\Git\bin\bash.exe";
+    let cmd = system_shell("cmd").to_string_lossy().into_owned();
+    for (shell, typed) in [(bash.to_string(), "exec sh -c 'cmd /c exit 3'"), (cmd, "cmd /c exit 3 & exit")] {
+        let words = ["-e", "--wait", "--timeout", "5", "cmd", "--", "/c", "exit", "3"];
+        let said = Cli::start(fixture.home(), &words, None, &[("SHELL", &shell)]).finish(Duration::from_secs(60));
+        let pane = exits(&fixture).last().expect("the pane that -e made").0;
+        // FAULT (filed): `-e --wait` spells what it types for the shell that `pty::user_shell` names in the command's own environment (src/control/open.rs,
+        // `typed_to_end_in_the_tab`) and does not ask the server what the tab runs, as `run` does (`started`, src/control/run_verb.rs). The line of another shell
+        // is typed into the PowerShell tab, which does not run it and is at its prompt again, and `-e --wait` is at its end only when the time is up (with no
+        // --timeout, never). When the line is spelt for the tab, this is the line that fails: it ends with 3, the code of the program.
+        assert_eq!((said.code, said.out.as_str()), (124, ""), "FAULT (filed): the line of another shell was typed into the tab: {said:?}");
+        assert_eq!(said.err, format!("cursio: the program in pane {pane} is still running\n"), "{said:?}");
+        fixture.shows(pane, typed);
+        assert_eq!(exited(&fixture, pane), None, "the tab is at its prompt, and the program never ran");
+        assert_eq!(fixture.cursio(&["close", &pane.to_string()]).code, 0);
+    }
+}
