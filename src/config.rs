@@ -3335,6 +3335,22 @@ pub(crate) fn place_in(text: &str, at: usize) -> (usize, usize) {
     (line, column)
 }
 
+/// What a person who wrote a path of Windows in a string in double quotes is told: the backslash begins an escape there (`\U` one of eight digits, `\m` none that exists), which is why
+/// the file is not read, and the two ways to write the path. The other keys of the file are not kept for it: that is a design of its own (`parse_keeping_the_good_keys`).
+const BACKSLASH_BEGINS_AN_ESCAPE: &str = "a backslash begins an escape in a string in double quotes: write the path in single quotes ('C:\\Users\\me'), or write each backslash twice (\"C:\\\\Users\\\\me\")";
+
+/// The byte of the backslash that begins the escape that TOML could not read, where its mistake is one of the two of an escape that a path has (`\Users`: too few digits for the `\U`,
+/// `\my`: no escape of that name), and none for any other mistake. TOML puts the mistake after the backslash (after the name of the escape and the digits that it had); the
+/// backslash is the last one before that on the line. The escape that is a valid one (`\t` in `C:\temp`) is read as it is written, and is no mistake to tell.
+fn backslash_that_begins_an_escape(text: &str, at: usize, words: &str) -> Option<usize> {
+    if !words.starts_with("missing escaped value") && !words.starts_with("too few unicode value digits") {
+        return None;
+    }
+    let before = text.get(..at)?;
+    let backslash = before.rfind('\\')?;
+    (!before[backslash..].contains('\n')).then_some(backslash)
+}
+
 /// Takes out of `table`, or out of what is in it, the innermost entry whose value holds the bytes `span` of the file, so that the entry is
 /// read as not there: the table that holds a wrong value is kept, and the value is what goes. `keys` is given the keys that lead to the
 /// entry. Returns where its value began, or None where no entry holds `span` (the mistake is not at a value). Every entry is looked into,
@@ -4268,9 +4284,15 @@ impl Config {
         }
     }
 
-    /// What is wrong with the text of a config file, in a line: where, and what.
+    /// What is wrong with the text of a config file, in a line: where, and what. A path of Windows in a string in double quotes (`"C:\Users\me"`) is told in words of its own and at its
+    /// backslash (`backslash_that_begins_an_escape`): TOML says what the escape that it found lacks, and not that a backslash begins one there (b2462).
     pub fn mistake_in(text: &str, error: &toml::de::Error) -> String {
-        let (line, column) = place_in(text, error.span().map_or(0, |span| span.start));
+        let at = error.span().map_or(0, |span| span.start);
+        if let Some(backslash) = backslash_that_begins_an_escape(text, at, error.message()) {
+            let (line, column) = place_in(text, backslash);
+            return format!("line {line}, column {column}: {BACKSLASH_BEGINS_AN_ESCAPE}");
+        }
+        let (line, column) = place_in(text, at);
         format!("line {line}, column {column}: {}", error.message())
     }
 
@@ -9092,3 +9114,5 @@ mod odd_home_tests;
 // The key `cursor_glow`: a soft light behind the cursor and a flash of it when the keyboard comes to a pane (b2511).
 #[cfg(test)]
 mod cursor_glow_tests;
+// A path with the backslashes of Windows in a string in double quotes, told as what it is and at its backslash (b2462): the words are TOML's on every system, and so is the test.
+mod backslash_words_tests;

@@ -94,6 +94,8 @@ fn a_path_with_single_backslashes_in_a_setting_is_told_by_its_line_and_a_literal
     println!("a path with single backslashes in a string: {said:?}");
     let said = said.expect("a file that is not TOML is told");
     assert!(said.contains("line 3") && !said.contains("os error"), "{said}");
+    // Mended to the new fact (b2462): it was told in TOML's words (`too few unicode value digits`), and it says now that a backslash begins an escape there, and what to write.
+    assert!(said.contains("line 3, column 13: a backslash begins an escape") && !said.contains("unicode"), "{said}");
     assert_eq!(config.language, Config::default().language, "nothing of a file that is not read is used");
     let literal = odd.file(odd.path(), "literal.toml", "language = \"ru\"\n[font]\nfamily = 'C:\\Users\\Роман\\шрифт'\n");
     let (config, said) = Config::load_from(&literal);
