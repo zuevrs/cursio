@@ -238,14 +238,65 @@ pub(super) fn found_in_store(said: Option<Said>, stored: Option<Stored>) -> Foun
 
 /// The newest user message of the session in OpenCode's database, read by `sqlite3` when there is one to run. The session's id is checked before it goes into the query.
 fn newest_user_message(db: &Path, session: &str) -> Option<Said> {
-    if !db.is_file() || session.is_empty() || !session.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-')) {
+    if !db.is_file() || !is_safe_id(session) {
         return None;
     }
     let query = format!("select time_created as at, data from message where session_id = '{session}' and data like '%\"role\":\"user\"%' order by time_created desc limit 1");
-    let mut command = crate::os_exec::command(crate::agents::on_path("sqlite3"));
-    command.args(["-readonly", "-json"]).arg(db).arg(query);
-    let answer = crate::sessions::codex::run_within(command, ANSWER_WITHIN)?;
-    said_in(&answer)
+    said_in(&sqlite_json(db, &query, ANSWER_WITHIN)?)
+}
+
+/// Whether a session's id may go into a query between quotes as it stands: letters, digits, `_` and `-` only (OpenCode's are `ses_` and letters and digits).
+pub(crate) fn is_safe_id(session: &str) -> bool {
+    !session.is_empty() && session.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
+}
+
+/// OpenCode's database, where the agent keeps it on this computer (`XDG_DATA_HOME` where that says one, else under the person's home): none where the file is not there.
+pub(crate) fn opencode_db() -> Option<PathBuf> {
+    folders().map(|(data, _)| data.join("opencode.db")).filter(|db| db.is_file())
+}
+
+/// Whether the program that reads the database is on this computer (the Mac has one; Windows has none, and the card then says it reads nothing).
+pub(crate) fn has_sqlite3() -> bool {
+    crate::agents::on_path("sqlite3").is_absolute()
+}
+
+/// What `sqlite3` answers, as JSON, to `query` on the database `db`: read-only, within `within` all told, and none where there is no `sqlite3`, the file cannot be opened, the query is refused
+/// (a table or a column that is not there) or the answer is late. Nothing is written and no agent is run.
+///
+/// OpenCode keeps its database in WAL mode, and a read-only open of such a database FAILS while no process has it open (the `-shm` file goes with the last process that closed it, and a read-only
+/// connection cannot make one): that is the state of the file the moment a screen of the agent has ended, which is exactly when a Thread asks. The open is then made again as an immutable one
+/// (`?immutable=1`), which reads the file as it lies and needs neither file; nothing is writing it then, and a file that someone does write is read by the first way.
+pub(crate) fn sqlite_json(db: &Path, query: &str, within: Duration) -> Option<Vec<u8>> {
+    let started = std::time::Instant::now();
+    let program = crate::agents::on_path("sqlite3");
+    let ask = |target: &std::ffi::OsStr, within: Duration| {
+        let mut command = crate::os_exec::command(&program);
+        command.args(["-readonly", "-json"]).arg(target).arg(query);
+        crate::sessions::codex::run_within(command, within)
+    };
+    if let Some(answer) = ask(db.as_os_str(), within) {
+        return Some(answer);
+    }
+    // A first try that used up the time leaves none for a second.
+    let left = within.checked_sub(started.elapsed()).filter(|left| *left >= Duration::from_millis(25))?;
+    ask(immutable_uri(db)?.as_ref(), left)
+}
+
+/// `db` as the URI that opens it immutable: every byte that is not a plain path letter is `%XX`, so that a `?` or a `#` in a folder's name is not taken for the URI's own. None where the path is not
+/// text, and on Windows (a drive and its backslashes are no URI path, and there is no `sqlite3` there to ask).
+fn immutable_uri(db: &Path) -> Option<String> {
+    if !cfg!(unix) {
+        return None;
+    }
+    let mut uri = String::from("file:");
+    for byte in db.to_str()?.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'.' | b'_' | b'-' | b'~' => uri.push(byte as char),
+            other => uri.push_str(&format!("%{other:02X}")),
+        }
+    }
+    uri.push_str("?immutable=1");
+    Some(uri)
 }
 
 /// The message in `sqlite3`'s JSON answer to the query: the row's `at` (milliseconds) and the JSON of its `data`.

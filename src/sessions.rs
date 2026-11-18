@@ -76,6 +76,10 @@ mod windows_folders_tests;
 pub mod cursor_live;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
 pub mod tail;
+// The same for OpenCode, which keeps no file: its last exchanges are read from its database through `sqlite3` (the card's reader, `VendorAskedStore::tail`).
+pub(crate) mod opencode_tail;
+#[cfg(test)]
+pub(crate) mod opencode_fixture;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
 pub use live::{Back, MADE_SLACK, Since, back_to, has_content_here, live_here, live_of, said, said_ids, written_here};

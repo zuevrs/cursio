@@ -187,6 +187,16 @@ impl Workspace {
         Some(product.map_or("agent", |product| product.spec().key).to_string())
     }
 
+    /// Marks `stage` on the start of the pane `id` as of now, when the pane is on the clock: for what only the window can say as it happens and that no look at the pane
+    /// tells (the rows that were read from the agent's own record have just been put on the Thread, `thread_at_once`). The first time of a stage is its time.
+    pub(super) fn mark_start(id: PaneId, stage: Stage) {
+        GOING.with(|all| {
+            if let Some(going) = all.borrow_mut().get_mut(&id) {
+                going.clock.mark(stage, Instant::now().saturating_duration_since(going.pressed).as_millis() as u64);
+            }
+        });
+    }
+
     fn watch_start(&mut self, id: PaneId, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -241,9 +251,19 @@ impl Workspace {
     }
 }
 
+/// Whether the start of the pane `id` is on the clock and has `stage` marked: what the window tests of a start read.
+#[cfg(test)]
+pub(super) fn clock_has(id: PaneId, stage: Stage) -> bool {
+    GOING.with(|all| all.borrow().get(&id).is_some_and(|going| going.clock.has(stage)))
+}
+
 #[cfg(test)]
 #[path = "switch_timeline_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "switch_tail_tests.rs"]
+mod tail_tests;
 
 #[cfg(test)]
 #[path = "switch_preview_tests.rs"]

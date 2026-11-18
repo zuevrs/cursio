@@ -98,11 +98,16 @@ pub enum Stage {
     PromptSent,
     /// The first row that the answer makes (words, a thought or a tool) was told to the window. From `PromptSent` to here is the agent's: its request, the model's first token.
     FirstReply,
+    /// The rows that the window read from the agent's own record (a session file, or OpenCode's database through `sqlite3`) are on the Thread, before the agent is up
+    /// (fix471): what a person did on the agent's own screen, shown at once. A start whose Thread had nothing to read (no record, a shape that was not seen) never has it, and
+    /// shows the words the Thread left, if it left any (`PreviewShown` alone). It stands at the end of the list: it is a mark of the window's, put where the rows arrive,
+    /// and two marks of one millisecond keep the order of the list.
+    TailShown,
 }
 
 impl Stage {
     /// Every stage in the order a start goes through them (the tests pin that order and the one word of each; `from_word` reads it).
-    pub const ALL: [Stage; 23] = [
+    pub const ALL: [Stage; 24] = [
         Stage::Press,
         Stage::Decided,
         Stage::OldEnded,
@@ -126,6 +131,7 @@ impl Stage {
         Stage::UserSaid,
         Stage::PromptSent,
         Stage::FirstReply,
+        Stage::TailShown,
     ];
 
     /// The word of the file and of the trace.
@@ -154,6 +160,7 @@ impl Stage {
             Stage::UserSaid => "user_said",
             Stage::PromptSent => "prompt_sent",
             Stage::FirstReply => "first_reply",
+            Stage::TailShown => "tail_shown",
         }
     }
 
@@ -183,6 +190,7 @@ impl Stage {
             Stage::UserSaid => "first message taken",
             Stage::PromptSent => "prompt handed to the agent",
             Stage::FirstReply => "first row of the answer",
+            Stage::TailShown => "rows of its own record shown",
         }
     }
 
