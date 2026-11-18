@@ -799,15 +799,15 @@ fn twenty_thousand_messages_of_each_kind_that_changes_a_state_in_place_cost_a_bo
 // ---- omp's own protocol: the frames of the bridge, each with a part of it changed
 
 /// A Thread of omp over its own protocol whose first turn is at work, the bridge between the two, and what the bridge wrote to omp.
-struct OmpPlace {
-    talk: Talk,
+pub(super) struct OmpPlace {
+    pub(super) talk: Talk,
     bridge: OmpRpcBridge,
-    to_omp: Vec<String>,
+    pub(super) to_omp: Vec<String>,
     given: usize,
 }
 
 impl OmpPlace {
-    fn new() -> OmpPlace {
+    pub(super) fn new() -> OmpPlace {
         let mut talk = Talk::new(Options { omp_rpc: true, prompt: Some("go".into()), cwd: own_folder(), ..chatty() });
         talk.up();
         assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
@@ -818,7 +818,7 @@ impl OmpPlace {
     }
 
     /// What the engine sent since the last look goes through the bridge, and what the bridge answers to it goes back to the engine.
-    fn pump(&mut self) {
+    pub(super) fn pump(&mut self) {
         while self.given < self.talk.sent.len() {
             let line = self.talk.sent[self.given].to_string();
             self.given += 1;
@@ -831,7 +831,7 @@ impl OmpPlace {
     }
 
     /// A line that omp wrote, as the process layer takes it: a frame that the bridge reads is the messages it makes of it, and what it cannot read is talk.
-    fn hears(&mut self, line: &str) {
+    pub(super) fn hears(&mut self, line: &str) {
         if parse_stdout_frame(line).is_none() {
             self.talk.ev(Ev::Noise(line.to_string()));
             return;
@@ -937,7 +937,12 @@ fn each_once(mut answered: Vec<(String, String)>) -> bool {
 /// A frame of omp reaches the Thread of omp whose turn is at work, and the Thread goes on: it can be stopped, the end of the turn comes once, what was
 /// written back to omp is JSON and answers each request once, and the next message goes.
 fn one_frame_of_omp(frame: &Value) -> Result<(), String> {
-    let mut place = OmpPlace::new();
+    one_frame_of_omp_in(&OmpPlace::new, frame)
+}
+
+/// The same, in a Thread that `make` gives: one that has asked omp for something, so that the frame may be the answer to it.
+pub(super) fn one_frame_of_omp_in(make: &dyn Fn() -> OmpPlace, frame: &Value) -> Result<(), String> {
+    let mut place = make();
     let mut window = Window::default();
     place.hears(&frame.to_string());
     window.take(&mut place.talk);
