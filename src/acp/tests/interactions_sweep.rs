@@ -12,7 +12,9 @@
 
 use super::*;
 use crate::accounts;
+use crate::acp::engine::gate;
 use crate::chat::{ChatLog, Item};
+use crate::checkpoint::{self, Late, Limits};
 use crate::sessions::Product;
 use crate::testkit::scratch::Scratch;
 use std::collections::HashSet;
@@ -57,6 +59,8 @@ struct Rig {
     answered: HashSet<u64>,
     /// The request of the agent that its bridge takes back when the turn ends (`$/cancel_request`), as a question that it does not wait for is.
     withdraws: Option<u64>,
+    /// The folder of a Thread whose snapshots wait at the gate (`engine::gate`) until a cell is done, and the gate; they must stay as long as the Thread.
+    gate: Option<(gate::Hold, Repo)>,
 }
 
 impl Rig {
@@ -65,7 +69,7 @@ impl Rig {
     }
 
     fn with(talk: Talk, profiles: Option<Profiles>) -> Rig {
-        let mut rig = Rig { talk, log: ChatLog::default(), profiles, answered: HashSet::new(), withdraws: None };
+        let mut rig = Rig { talk, log: ChatLog::default(), profiles, answered: HashSet::new(), withdraws: None, gate: None };
         rig.listen();
         rig
     }
@@ -290,6 +294,60 @@ fn a_change_of_model_is_on_its_way() -> Rig {
     rig
 }
 
+// ---- more states: what the snapshot of the folder makes of a turn (`acp/engine/keep.rs`)
+
+/// A Thread, in a folder that is a real git project whose snapshots wait at the gate (`engine::gate`) until the cell is done, which keeps a snapshot that is not
+/// made in the time the agent is held for it (`Late::Kept`, which a Windows PC asks of itself), up and ready. None where git is not here.
+fn in_a_folder_held_at_the_gate(name: &str) -> Option<(Repo, gate::Hold, Talk)> {
+    let project = Repo::new(name)?;
+    let held = gate::hold(&project.dir);
+    let mut talk = begun(Options { cwd: project.dir.clone(), checkpoints: keeps_late(), ..claude() });
+    talk.settles = false;
+    up_with(&mut talk, json!({"loadSession": true}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": session_result()}));
+    Some((project, held, talk))
+}
+
+/// Limits that keep a snapshot that comes late (what a Windows PC asks of itself).
+fn keeps_late() -> Option<fn(&Path) -> Option<Limits>> {
+    Some(|_| Some(Limits { late: Late::Kept, ..Limits::default() }))
+}
+
+/// A turn whose words are told and whose Stop is there, and whose prompt the agent has not heard: it is held until the snapshot of the folder is made
+/// (`keeping.starting`). Where git is not here the Thread is at work.
+fn a_prompt_is_held_for_the_snapshot() -> Rig {
+    let Some((project, held, mut talk)) = in_a_folder_held_at_the_gate("sweep-held") else {
+        println!("SKIPPED: git is not here");
+        return working();
+    };
+    say(&mut talk, "work");
+    held.reached(1);
+    assert!(prompts_sent(&talk).is_empty(), "the agent has heard nothing: the prompt waits for the snapshot");
+    let mut rig = Rig::new(talk);
+    rig.answered.extend([1, 2]);
+    rig.gate = Some((held, project));
+    rig
+}
+
+/// A turn that goes on while the snapshot of its start, which the agent was held for as long as the first of a folder is (`FIRST_WAIT`), is still being made:
+/// the engine keeps it as it comes (`keeping.overdue`) until the turn after this one lets go of it.
+fn a_snapshot_goes_on_after_the_agent_did() -> Rig {
+    let Some((project, held, mut talk)) = in_a_folder_held_at_the_gate("sweep-overdue") else {
+        println!("SKIPPED: git is not here");
+        return working();
+    };
+    say(&mut talk, "work");
+    held.reached(1);
+    talk.later(checkpoint::FIRST_WAIT);
+    talk.ev(Ev::Tick);
+    assert_eq!(prompts_sent(&talk), ["work"], "the agent was let go on without the snapshot");
+    assert!(talk.engine.keep_probe().is_some(), "and the snapshot goes on");
+    let mut rig = Rig::new(talk);
+    rig.answered.extend([1, 2]);
+    rig.gate = Some((held, project));
+    rig
+}
+
 const STATES: &[(&str, Built)] = &[
     ("starting", starting),
     ("opening the session", opening),
@@ -307,6 +365,8 @@ const STATES: &[(&str, Built)] = &[
     ("a question that is not waited for", a_question_that_is_not_waited_for),
     ("a form is paged", a_form_is_paged),
     ("a change of model is on its way", a_change_of_model_is_on_its_way),
+    ("a prompt is held for the snapshot", a_prompt_is_held_for_the_snapshot),
+    ("a snapshot goes on after the agent did", a_snapshot_goes_on_after_the_agent_did),
 ];
 
 // ---- the events
@@ -675,6 +735,16 @@ fn goes_on(rig: &mut Rig, said: &str) -> Vec<String> {
     found
 }
 
+/// The snapshots that were held at the gate come, and are heard as the loop of the program hears them: what the engine does with one that nobody waits for any
+/// more, or that is the start of a turn that is over, leaves nothing stale either. What went wrong with that, if anything.
+fn lets_the_snapshots_come(rig: &mut Rig) -> Vec<String> {
+    let Some((held, _)) = rig.gate.as_ref() else { return Vec::new() };
+    held.release();
+    rig.talk.settle();
+    rig.listen();
+    stale(rig).into_iter().map(|what| format!("after the snapshots came: {what}")).collect()
+}
+
 #[test]
 fn every_state_against_every_event_leaves_a_thread_that_can_go_on_and_says_nothing_twice() {
     let mut problems = Vec::new();
@@ -688,6 +758,7 @@ fn every_state_against_every_event_leaves_a_thread_that_can_go_on_and_says_nothi
                 let mut found = stale(&rig).into_iter().map(|what| format!("right after: {what}")).collect::<Vec<_>>();
                 let said = if *event == "Send" { "new words" } else { "" };
                 found.extend(goes_on(&mut rig, said));
+                found.extend(lets_the_snapshots_come(&mut rig));
                 (line, found)
             }));
             match cell {
