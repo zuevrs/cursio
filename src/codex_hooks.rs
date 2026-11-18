@@ -699,7 +699,6 @@ mod tests {
         assert!(forget(Some("model = "), &keys).is_err());
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_notify_line_from_before_there_were_hooks_goes_with_them() {
         let hooks = found(&added(None));
