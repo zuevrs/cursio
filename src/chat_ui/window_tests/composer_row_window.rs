@@ -274,7 +274,7 @@ fn the_chain_stays_at_every_width_shrinks_from_the_right_and_the_model_is_in_the
     // (Mended for build305, the owner's A910, way C: the chain was gone under 420 points to give the model its room in the bar; the model is in the card's row now and the foot line is a
     // line of its own with the whole card's width, so the chain stays at 400, cut from the right, and the model and the send are never what it takes room from.)
     let long = "feature/".to_string() + &"x".repeat(60);
-    let (_guard, handle, _terminal, _view, _now) = thread_on(cx, &long, None);
+    let (_guard, handle, _terminal, view, _now) = thread_on(cx, &long, None);
     let narrow = step(cx, handle, |window, cx| drawn_at(window, cx, 400.0));
     assert!(narrow.contains_key("chat-where"), "under 420 the chain is still in the foot line: {:?}", names_with(&narrow, "chat-"));
     // (Mended to the new fact, the owner's A959, P2: with nothing written the round button in Send's place is the microphone.)
@@ -288,11 +288,60 @@ fn the_chain_stays_at_every_width_shrinks_from_the_right_and_the_model_is_in_the
         assert!(chain.0 + chain.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{width}: the chain ends inside the card's inner edge: {chain:?} {field:?}");
         assert!(chain.2 <= last + 0.5, "{width}: it only gets narrower as the pane does: {} after {last}", chain.2);
         last = chain.2;
+        // (Mended for his A994 on b1900: in a pane under 420 the chip is the branch's name alone, the narrow Thread's door to the Branch view, so there is no folder to keep its word there.)
+        if view.read_with(cx, |view, _| view.narrow_class()) < crate::chat_ui::narrow::Class::Wide {
+            assert!(!boxes.contains_key("chat-where-folder") && boxes.contains_key("chat-where-branch"), "{width}: the branch alone in a narrow pane: {:?}", names_with(&boxes, "chat-where"));
+            continue;
+        }
         let (folder, branch) = (boxes["chat-where-folder"], boxes.get("chat-where-branch").copied());
         if let Some(branch) = branch {
             assert!(branch.2 >= 0.0 && folder.2 > 0.0, "{width}: the folder keeps its word while the branch gives up its letters first: {folder:?} {branch:?}");
         }
     }
+}
+
+/// How many times the Thread asked the window for the Branch view.
+fn branch_asks(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Rc<Cell<usize>>, gpui_kit::Subscription) {
+    let pressed = Rc::new(Cell::new(0));
+    let counted = pressed.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &ChatEvent, _| {
+            if matches!(event, ChatEvent::Branch(_)) {
+                counted.set(counted.get() + 1);
+            }
+        })
+    });
+    (pressed, listening)
+}
+
+#[gpui_kit::test]
+fn a_narrow_thread_keeps_a_door_to_the_branch_view_the_chip_is_the_branch_alone_and_a_press_opens_the_view(cx: &mut TestAppContext) {
+    // His A994 on b1900: under 420 points of pane the narrow Thread keeps the chip, and the chip says the branch's name alone.
+    let (_guard, handle, _terminal, view, now) = thread_on(cx, "feature/chain", None);
+    let (pressed, _listening) = branch_asks(cx, &view);
+    for width in [380.0f32, 300.0, 240.0] {
+        let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, width));
+        assert!(view.read_with(cx, |view, _| view.narrow_class()) < crate::chat_ui::narrow::Class::Wide, "{width} is a narrow pane");
+        assert!(boxes.contains_key("chat-where"), "{width}: the door is there: {:?}", names_with(&boxes, "chat-"));
+        assert!(boxes.contains_key("chat-where-branch"), "{width}: the branch's name is what the chip says: {:?}", names_with(&boxes, "chat-where"));
+        assert!(!boxes.contains_key("chat-where-folder") && !boxes.contains_key("chat-where-computer"), "{width}: and nothing else of the chain: {:?}", names_with(&boxes, "chat-where"));
+    }
+    click(cx, handle, "chat-where");
+    assert_eq!(pressed.get(), 1, "a press on the narrow chip asks the window for the Branch view, as the chain does");
+    // A worktree has no branch of its own to say: the word that the chain says in its place.
+    *now.borrow_mut() = WhereNow { branch: None, worktree: true };
+    let tree = step(cx, handle, |window, cx| drawn_at(window, cx, 300.0));
+    assert!(tree.contains_key("chat-where-branch") && !tree.contains_key("chat-where-folder"), "the word of a worktree, alone: {:?}", names_with(&tree, "chat-where"));
+    // A wide pane has the chain, folder and branch, as it always had.
+    on_branch(&now, "feature/chain");
+    let wide = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    assert!(wide.contains_key("chat-where-folder") && wide.contains_key("chat-where-branch"), "{:?}", names_with(&wide, "chat-where"));
+    // A folder that is on no branch has no door to keep: the narrow pane has the folder alone, and a press does nothing.
+    *now.borrow_mut() = WhereNow::default();
+    let label = step(cx, handle, |window, cx| drawn_at(window, cx, 300.0));
+    assert!(label.contains_key("chat-where-folder") && !label.contains_key("chat-where-branch"), "{:?}", names_with(&label, "chat-where"));
+    click(cx, handle, "chat-where");
+    assert_eq!(pressed.get(), 1, "a label is not pressed");
 }
 
 // ---- the line that says the folder is on another branch

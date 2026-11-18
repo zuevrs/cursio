@@ -238,7 +238,8 @@ impl ChatView {
 
     /// The chain as an entry of the bar: a rectangle of the ladder as high as the other chips, quiet at rest, a folder, the parts with a small `>` between them, and the dot of the
     /// pull request at the end. A press asks the window to show the Branch view (`ChatEvent::Branch`), from where the chip is. It is the least of the bar's controls: it has the room that
-    /// the others leave and gives up its branch first and then its folder (the parts shrink in that order), and under `slots::WHERE_LEAST` it is not drawn.
+    /// the others leave and gives up its branch first and then its folder (the parts shrink in that order), and under `slots::WHERE_LEAST` it is not drawn. In a pane under `narrow::WIDE_FROM`
+    /// it is the branch's name alone, with the picture of a branch (the narrow Thread's door to the Branch view), where the folder stands on a branch or in a worktree.
     pub(super) fn where_entry(&mut self, cx: &mut Context<Self>) -> Option<slots::Entry> {
         let Some(chain) = self.where_chain(cx) else {
             forget_named("chat-where");
@@ -260,22 +261,33 @@ impl ChatView {
         };
         // The sign between the parts is the caret of the place chip turned (`ICON_SMALL`, the one size of the carets of the line), in the fainter ink.
         let sign = || named(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, faint)), || "chat-where-sign".to_string());
-        let mut parts: Vec<AnyElement> = vec![field::foot_mark(assets::FOLDER, "chat-where-mark", theme).into_any_element()];
-        if let Some(computer) = &chain.computer {
-            parts.push(part(computer.clone(), "chat-where-computer", 3.0).into_any_element());
-            parts.push(sign().into_any_element());
-        }
-        parts.push(part(chain.folder.clone(), "chat-where-folder", 1.0).into_any_element());
-        match &chain.third {
-            Some(Third::Branch(branch)) => {
-                parts.push(sign().into_any_element());
-                parts.push(part(branch.clone(), "chat-where-branch", 100.0).into_any_element());
+        // A narrow Thread keeps a door to the Branch view (his A994 on b1900): under `narrow::WIDE_FROM` the chip is the picture of a branch and the branch's name alone, where the chain gave the branch
+        // up first and showed a folder that opens the same view. A folder that is on no branch and in no worktree has no door, and keeps the chain.
+        let alone = chain.opens && self.narrow_class() < narrow::Class::Wide;
+        // What the third part says: the branch's name, or `Worktree` where the folder is a worktree.
+        let third = match &chain.third {
+            Some(Third::Branch(branch)) => Some(branch.clone()),
+            Some(Third::Worktree) => Some("Worktree".to_string()),
+            None => None,
+        };
+        let mut parts: Vec<AnyElement> = Vec::new();
+        match third {
+            Some(name) if alone => {
+                parts.push(field::foot_mark(assets::GIT_BRANCH, "chat-where-mark", theme).into_any_element());
+                parts.push(part(name, "chat-where-branch", 1.0).into_any_element());
             }
-            Some(Third::Worktree) => {
-                parts.push(sign().into_any_element());
-                parts.push(part("Worktree".to_string(), "chat-where-branch", 100.0).into_any_element());
+            third => {
+                parts.push(field::foot_mark(assets::FOLDER, "chat-where-mark", theme).into_any_element());
+                if let Some(computer) = &chain.computer {
+                    parts.push(part(computer.clone(), "chat-where-computer", 3.0).into_any_element());
+                    parts.push(sign().into_any_element());
+                }
+                parts.push(part(chain.folder.clone(), "chat-where-folder", 1.0).into_any_element());
+                if let Some(name) = third {
+                    parts.push(sign().into_any_element());
+                    parts.push(part(name, "chat-where-branch", 100.0).into_any_element());
+                }
             }
-            None => {}
         }
         if let Some(tone) = chain.tone {
             parts.push(div().flex_none().child(widgets::dot(branch_dot(tone, theme), 6.0)).into_any_element());
