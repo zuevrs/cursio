@@ -10,8 +10,6 @@
 
 #[cfg(windows)]
 use super::*;
-#[cfg(windows)]
-use std::process::Stdio;
 
 /// The test that is run again as a stand-in program (`stand_in_exe`).
 #[cfg(windows)]
