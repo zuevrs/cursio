@@ -1,6 +1,6 @@
 //! The ground under the field of an empty Thread (`glyph_field::surface`), in a window: it is the room's whenever the setting is Glyphs (the letters are motion's, the
-//! ground is not), it comes and goes with the field, its glow takes the light's colour from the look of the agents' marks and stands behind the composer, and the
-//! letters that rest in the middle of the room read four levels over it in every look.
+//! ground is not), it comes and goes with the field, it has no light that rises toward the composer in any look (the glow that stood behind it for a day is out,
+//! the owner's A998b), and the letters that rest in the middle of the room read four levels over it in every look.
 //!
 //! The text system of a test lays out no glyphs, so what the layers painted is read from the records that they leave (`surface::LAST`: the plan that the canvas
 //! painted, `paint::LAST`: the moment and the inks of the field), and the letters' levels are worked out from the engine's own cells and the inks they are drawn in.
@@ -11,7 +11,7 @@ use super::*;
 use crate::chat_ui::glyph_field::engine::{self, CELL_H, CELL_W};
 use crate::chat_ui::glyph_field::paint::{ink, luma, Inks, MARK};
 use crate::chat_ui::glyph_field::rhythm::REST_AFTER;
-use crate::chat_ui::glyph_field::surface::{self, Plan, Stand};
+use crate::chat_ui::glyph_field::surface::{self, Plan};
 use crate::chat_ui::pane;
 use crate::config::{AgentIcons, ThreadBackground};
 use crate::theme::{over, schemes, Appearance, Theme};
@@ -30,11 +30,6 @@ fn redraw(view: &Entity<ChatView>, window: &mut Window, cx: &mut App) -> Option<
     ground()
 }
 
-/// Where the middle of the glow is, in points of the pane.
-fn heart(plan: &Plan) -> (f32, f32) {
-    (plan.glow.core.x + plan.glow.core.w / 2.0, plan.glow.core.y + plan.glow.core.h / 2.0)
-}
-
 fn rgb_of(ink: gpui_kit::Hsla) -> (f32, f32, f32) {
     let ink = ink.to_rgb();
     (ink.r, ink.g, ink.b)
@@ -50,11 +45,10 @@ fn rested(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVi
 }
 
 #[gpui_kit::test]
-fn the_ground_of_a_plain_empty_thread_is_the_lift_the_rim_and_a_glow_that_stands_behind_the_composer(cx: &mut TestAppContext) {
+fn the_ground_of_a_plain_empty_thread_is_the_lift_and_the_rim(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
-    let k = crate::scale::factor();
     widgets::set_agent_icons(AgentIcons::Plain);
     for (width, height) in [(900.0f32, 700.0f32), (640.0, 600.0), (1440.0, 900.0)] {
         cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, width, height).is_some())).unwrap();
@@ -62,19 +56,6 @@ fn the_ground_of_a_plain_empty_thread_is_the_lift_the_rim_and_a_glow_that_stands
         pass(cx, Duration::from_secs(1));
         let plan = cx.update_window(handle, |_, window, cx| redraw(&view, window, cx)).unwrap().expect("a wide pane has the ground");
         assert_eq!(plan.size, (width, height), "it is the whole pane");
-        // The glow is behind the composer: its middle is within the card's box, which the window drew (a name that a script knows).
-        let (x, y) = heart(&plan);
-        let (field_x, field_y, field_w, field_h) = box_of("chat-field").expect("the composer is drawn");
-        assert!(x * k >= field_x && x * k <= field_x + field_w, "{width}x{height}: the glow stands at {x} and the composer at {field_x}..{}", field_x + field_w);
-        assert!(y * k >= field_y - 1.0 && y * k <= field_y + field_h + 1.0, "{width}x{height}: the glow stands at {y} and the composer at {field_y}..{}", field_y + field_h);
-        // Four to six per cent of alpha at its middle, and nothing at 40 per cent of the pane's width from it, in every direction.
-        let at_the_middle = plan.glow_at(x, y);
-        assert!((0.04 - 1e-5..=0.06 + 1e-5).contains(&at_the_middle), "{width}x{height}: {at_the_middle} of alpha at the middle of the glow");
-        for turn in 0..32 {
-            let angle = turn as f32 * std::f32::consts::TAU / 32.0;
-            let far = plan.glow_at(x + 0.40 * width * angle.cos(), y + 0.40 * width * angle.sin());
-            assert!(far < 1e-4, "{width}x{height}: {far} of alpha at 40 per cent of the width, at {turn}/32 of a turn");
-        }
         // The top of the card is lighter than its foot, by two to three per cent of the ink, and the rim is a point along its top edge (in a window that has no card
         // round the Thread the card is the room itself).
         let card = plan.card;
@@ -84,27 +65,75 @@ fn the_ground_of_a_plain_empty_thread_is_the_lift_the_rim_and_a_glow_that_stands
     }
 }
 
+/// How much lighter the ground may be in the middle of the row of the composer than near the pane's edge, in levels of the screen: none. The lift is a ramp from the top
+/// of the card to its foot and has no slope sideways, so along a row it allows nothing, and a hundredth of a level is only the arithmetic's own.
+const ALONG_THE_ROW: f32 = 0.01;
+
 #[gpui_kit::test]
-fn the_glow_is_the_agents_own_colour_in_the_colour_look_and_the_texts_ink_in_the_plain_look(cx: &mut TestAppContext) {
+fn the_ground_has_no_light_that_rises_toward_the_composer_in_any_look_of_the_house_or_of_the_marks(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
-    widgets::set_agent_icons(AgentIcons::Plain);
-    let plain = cx.update_window(handle, |_, window, cx| sized(&view, window, cx, 1024.0, 700.0).map(|field| (field.inks, ground()))).unwrap().expect("drawn");
-    let plan = plain.1.expect("the ground is drawn");
-    assert_eq!(rgb_of(plan.glow.ink), rgb_of(plain.0.neutral), "plain: the text's own ink, a cool neutral with no hue of its own");
-    assert_eq!(rgb_of(plan.lift.ink), rgb_of(plain.0.neutral), "and the lift is the pane's ink");
-    widgets::set_agent_icons(AgentIcons::Colour);
-    let colour = cx.update_window(handle, |_, window, cx| sized(&view, window, cx, 1024.0, 700.0).map(|field| (field.inks, ground()))).unwrap().expect("drawn");
-    let plan = colour.1.expect("the ground is drawn");
-    let agent = gpui_kit::Hsla::from(gpui_kit::rgb(crate::mark::auto_rgb("Claude Code")));
-    assert_eq!(rgb_of(plan.glow.ink), rgb_of(agent), "colour: the agent's own");
-    assert_eq!(rgb_of(plan.lift.ink), rgb_of(colour.0.neutral), "and the lift and the rim are still the pane's ink, never the agent's");
-    assert_ne!(rgb_of(plan.glow.ink), rgb_of(plain.0.neutral));
+    let k = crate::scale::factor();
+    let looks: Vec<(String, Theme)> = schemes::all()
+        .iter()
+        .map(|scheme| (scheme.name.to_string(), Theme::from_scheme(scheme)))
+        .chain([("Cursio Dark, glass".to_string(), Theme::new(Appearance::Dark).glassy()), ("Cursio Light, glass".to_string(), Theme::new(Appearance::Light).glassy())])
+        .collect();
+    assert!(looks.len() >= 18, "{} looks", looks.len());
+    let mut steps: Vec<(f32, String)> = Vec::new();
+    for (width, height) in [(900.0f32, 700.0f32), (640.0, 600.0)] {
+        cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, width, height).is_some(), "the field is drawn")).unwrap();
+        // A second on, so that the arrival is over and the ground is whole.
+        pass(cx, Duration::from_secs(1));
+        for icons in [AgentIcons::Plain, AgentIcons::Colour] {
+            widgets::set_agent_icons(icons);
+            for (name, theme) in &looks {
+                let (plan, composer) = cx
+                    .update_window(handle, |_, window, cx| {
+                        view.update(cx, |view, cx| view.set_theme(*theme, cx));
+                        (redraw(&view, window, cx), box_of("chat-field"))
+                    })
+                    .unwrap();
+                let (plan, (_, field_y, _, field_h)) = (plan.expect("a wide pane has the ground"), composer.expect("the composer is drawn"));
+                // The row through the middle of the composer's card, in points of the pane: in the middle of the pane against near its edge, over the pane's own tone.
+                let row = (field_y + field_h / 2.0) / k;
+                let tone = pane(*theme);
+                let (middle, edge) = (plan.over(tone, width / 2.0, row), plan.over(tone, 0.03 * width, row));
+                let (a, b) = (rgb_of(middle), rgb_of(edge));
+                let channels = (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) * 255.0;
+                let step = (luma(middle) - luma(edge)).abs().max(channels);
+                steps.push((step, format!("{icons:?}, {name}, {width}x{height}")));
+            }
+        }
+    }
+    let (worst, look) = steps.iter().fold((0.0f32, String::new()), |most, (step, look)| if *step > most.0 { (*step, look.clone()) } else { most });
+    assert!(worst <= ALONG_THE_ROW, "{look}: the ground reads {worst:.2} levels lighter in the middle of the row at the composer's height than near the pane's edge");
 }
 
 #[gpui_kit::test]
-fn with_the_setting_off_there_is_no_ground_no_lift_no_rim_no_glow_and_no_letters_and_glyphs_brings_them_back(cx: &mut TestAppContext) {
+fn the_ground_is_the_panes_own_ink_in_both_looks_of_the_marks_and_never_the_agents_colour(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
+    key_to_the_field(cx, handle, &view);
+    cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1024.0, 700.0).is_some())).unwrap();
+    // A second on, so that the arrival is over and the ground is whole.
+    pass(cx, Duration::from_secs(1));
+    let mut grounds = Vec::new();
+    for icons in [AgentIcons::Plain, AgentIcons::Colour] {
+        widgets::set_agent_icons(icons);
+        let (plan, neutral) = cx.update_window(handle, |_, window, cx| (redraw(&view, window, cx), painted().map(|field| field.inks.neutral))).unwrap();
+        let (plan, neutral) = (plan.expect("the ground is drawn"), neutral.expect("the field is drawn"));
+        assert_eq!(rgb_of(plan.lift.ink), rgb_of(neutral), "{icons:?}: the lift is the pane's ink, a neutral with no hue of its own");
+        grounds.push(plan);
+    }
+    let agent = gpui_kit::Hsla::from(gpui_kit::rgb(crate::mark::auto_rgb("Claude Code")));
+    assert_ne!(rgb_of(grounds[1].lift.ink), rgb_of(agent), "never the agent's colour");
+    assert_eq!(grounds[0], grounds[1], "the look of the marks changes nothing in the ground");
+}
+
+#[gpui_kit::test]
+fn with_the_setting_off_there_is_no_ground_no_lift_no_rim_and_no_letters_and_glyphs_brings_them_back(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
@@ -136,7 +165,7 @@ fn a_resting_field_and_a_window_that_may_not_move_stand_on_the_same_ground_a_mov
     widgets::set_agent_icons(AgentIcons::Plain);
     let wanted = |view: &Entity<ChatView>, cx: &mut TestAppContext| {
         let theme = cx.update(|cx| view.read(cx).theme);
-        surface::plan(&Inks::of(&theme, None), (1024.0, 700.0), Stand::Middle, 1.0)
+        surface::plan(&Inks::of(&theme, None), (1024.0, 700.0), 1.0)
     };
     // Moving, a second after it came: the arrival is over, and the ground is whole.
     key_to_the_field(cx, handle, &view);
@@ -159,7 +188,7 @@ fn where_no_motion_is_wanted_the_ground_stands_all_the_same_with_no_letters_and_
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     widgets::set_agent_icons(AgentIcons::Plain);
     let theme = cx.update(|cx| view.read(cx).theme);
-    let wanted = surface::plan(&Inks::of(&theme, None), (1024.0, 700.0), Stand::Middle, 1.0);
+    let wanted = surface::plan(&Inks::of(&theme, None), (1024.0, 700.0), 1.0);
     without_motion(cx, |cx| {
         key_to_the_field(cx, handle, &view);
         let (letters, plan) = cx.update_window(handle, |_, window, cx| (sized(&view, window, cx, 1024.0, 700.0).is_some(), ground())).unwrap();
@@ -199,8 +228,10 @@ fn the_ground_goes_with_the_field_at_the_first_message_and_is_not_made_for_a_pan
     pass(cx, Duration::from_millis(200));
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        let half = ground().expect("the dissolve is not over at 200 ms").glow.peak;
-        let whole = surface::plan(&Inks::of(&view.read(cx).theme, None), (1440.0, 900.0), Stand::Middle, 1.0).glow.peak;
+        // The lift's stronger end (the top in a dark look, the foot in a light one) is what shows how much of the ground is left.
+        let strongest = |plan: Plan| plan.lift.top.max(plan.lift.foot);
+        let half = strongest(ground().expect("the dissolve is not over at 200 ms"));
+        let whole = strongest(surface::plan(&Inks::of(&view.read(cx).theme, None), (1440.0, 900.0), 1.0));
         assert!(half > 0.0 && half < whole, "half way out: {half} of {whole}");
     })
     .unwrap();
