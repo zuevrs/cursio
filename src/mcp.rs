@@ -3400,15 +3400,10 @@ impl Server {
         }
         // A tool that was listed under a short name is called by it; the plugin host knows the full one.
         let full = self.full_plugin_name(name);
-        if self.read_only {
-            let all = self.runner.plugin_tools();
-            if let Some(found) = all.iter().find(|t| t.mcp_name == full)
-                && !found.readonly
-            {
-                return Err(format!(
-                    "{name} is not one of this server's tools: it was started to look and not to touch (read-only)"
-                ));
-            }
+        // At the level that looks and does not touch, a tool is run when the host's list says that it only looks. The host runs what it knows, so a name
+        // that is not in the list, and every name while the host cannot say what it lists (the runner then has none), is not run.
+        if self.read_only && !self.runner.plugin_tools().iter().any(|t| t.mcp_name == full && t.readonly) {
+            return Err(format!("{name} is not one of this server's tools: it was started to look and not to touch (read-only)"));
         }
         match self.runner.call_plugin_tool(&full, given) {
             Ok(res) => {
