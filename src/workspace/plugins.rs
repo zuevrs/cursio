@@ -49,8 +49,10 @@ pub(crate) fn mood_colours(mood: Mood, theme: &Theme) -> (Hsla, Hsla) {
 /// The most of a reason that the pill of a card shows: the rest is under the name, whole.
 const REASON_SHOWN: usize = 38;
 
-/// The first line of `text`, cut to `most` characters with an ellipsis where it was cut.
+/// The first line of `text`, cut to `most` characters with an ellipsis where it was cut. The characters that turn a line round (`wire::is_turning`) are left out: what a plugin says is read from
+/// the left as it was written.
 pub(crate) fn cut(text: &str, most: usize) -> String {
+    let text = crate::wire::without_turning(text);
     let line = text.lines().next().unwrap_or_default().trim();
     if line.chars().count() <= most {
         return line.to_string();
@@ -1287,6 +1289,9 @@ mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "plugins/toast_action_tests.rs"]
 mod toast_action_tests;
+#[cfg(test)]
+#[path = "plugins/text_folding_tests.rs"]
+mod text_folding_tests;
 
 #[cfg(test)]
 mod tests {
