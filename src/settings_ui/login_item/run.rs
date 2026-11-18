@@ -7,8 +7,9 @@
 //! from no other place: the status of the row is read, never repaired, and a Cursio that is not installed (it runs from the folder of a build, so there is no
 //! launcher beside it) has no switch to press. The registry is behind `Run` so that the rules are tested against a stand-in that is a few values in memory, with the
 //! calls it was given written down; the real one (`Registry`) is the calls of `advapi32`, declared here by hand as `access/win32.rs` declares its own. Its
-//! keys are fields, so that a test can point it at a key that is no one's (it reads there, and never writes: the write to the real key is not tried on a computer
-//! that is not the person's).
+//! keys, and the root that they are below, are fields, so that a test can point it at keys that are no one's (it reads there) and at a hive of its own, a file that
+//! is loaded as a key that only the test's process sees, where the real calls write the value and take it away again with the real names. The real key of the person
+//! is written by the switch of the row and by nothing else: no test writes it, since a value there stays at every sign-in.
 //!
 //! Windows has a second thing to say about a program that starts at sign-in: Settings, under Apps and Startup (and Task Manager's list), can turn a value off
 //! without removing it, by a note of its own in `StartupApproved\Run`. A value that the person turned off there does not start the program, so the row says off
@@ -75,6 +76,8 @@ pub(super) fn set_enabled(run: &mut dyn Run, launcher: Option<&Path>, enable: bo
 /// the name that it was given in them, and nothing else.
 #[cfg(windows)]
 pub(super) struct Registry {
+    /// The key that the two below are below: `HKEY_CURRENT_USER`, or the root of a hive that a test made for itself.
+    root: isize,
     run_key: &'static str,
     approved_key: &'static str,
     value: &'static str,
@@ -89,38 +92,39 @@ impl Registry {
 
     /// A registry made for other keys, which a test points at keys that no one has.
     pub(super) fn at(run_key: &'static str, approved_key: &'static str, value: &'static str) -> Registry {
-        Registry { run_key, approved_key, value }
+        Registry { root: native::HKEY_CURRENT_USER, run_key, approved_key, value }
     }
 }
 
 #[cfg(windows)]
 impl Run for Registry {
     fn command(&self) -> Result<Option<String>, String> {
-        native::read_text(self.run_key, self.value)
+        native::read_text(self.root, self.run_key, self.value)
     }
 
     fn turned_off(&self) -> Result<bool, String> {
-        Ok(native::read_first_byte(self.approved_key, self.value)?.is_some_and(|byte| byte & 1 == 1))
+        Ok(native::read_first_byte(self.root, self.approved_key, self.value)?.is_some_and(|byte| byte & 1 == 1))
     }
 
     fn put(&mut self, command: &str) -> Result<(), String> {
-        native::write_text(self.run_key, self.value, command)?;
-        native::delete_value(self.approved_key, self.value)
+        native::write_text(self.root, self.run_key, self.value, command)?;
+        native::delete_value(self.root, self.approved_key, self.value)
     }
 
     fn remove(&mut self) -> Result<(), String> {
-        native::delete_value(self.run_key, self.value)
+        native::delete_value(self.root, self.run_key, self.value)
     }
 }
 
-/// The calls of the registry. Each takes the key below `HKEY_CURRENT_USER` and the name of a value, and says in words why when the system said no.
+/// The calls of the registry. Each takes the key that the others are below (the person's own, `HKEY_CURRENT_USER`, for the real one), the key below it and the name of a
+/// value, and says in words why when the system said no.
 #[cfg(windows)]
 mod native {
     use crate::io_words;
     use std::ffi::c_void;
 
     /// `HKEY_CURRENT_USER`, the predefined key that is the person's own (the constant is a sign-extended 32-bit number).
-    const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+    pub(super) const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
     /// `RRF_RT_REG_SZ` and `RRF_RT_REG_EXPAND_SZ`: only a value that is text is read (a value that names a variable is read as it is written, `RRF_NOEXPAND`).
     const TEXT: u32 = 0x2 | 0x4 | 0x1000_0000;
     /// `RRF_RT_REG_BINARY`.
@@ -136,9 +140,10 @@ mod native {
 
     #[link(name = "advapi32")]
     unsafe extern "system" {
-        // The same declaration as `access/win32.rs` and `browser/win.rs` make (a different one is a `clashing_extern_declarations` warning).
-        fn RegGetValueW(key: isize, sub_key: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, size: *mut u32) -> i32;
-        fn RegCreateKeyExW(
+        // The same declaration as `access/win32.rs` and `browser/win.rs` make (a different one is a `clashing_extern_declarations` warning). The four that the tests of the file
+        // call themselves (to write what the login item never writes: another program's entry, and the note of Settings) are visible to them.
+        pub(super) fn RegGetValueW(key: isize, sub_key: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, size: *mut u32) -> i32;
+        pub(super) fn RegCreateKeyExW(
             key: isize,
             sub_key: *const u16,
             reserved: u32,
@@ -149,9 +154,9 @@ mod native {
             result: *mut isize,
             disposition: *mut u32,
         ) -> i32;
-        fn RegSetValueExW(key: isize, value: *const u16, reserved: u32, kind: u32, data: *const u8, size: u32) -> i32;
+        pub(super) fn RegSetValueExW(key: isize, value: *const u16, reserved: u32, kind: u32, data: *const u8, size: u32) -> i32;
         fn RegDeleteKeyValueW(key: isize, sub_key: *const u16, value: *const u16) -> i32;
-        fn RegCloseKey(key: isize) -> i32;
+        pub(super) fn RegCloseKey(key: isize) -> i32;
     }
 
     fn wide(text: &str) -> Vec<u16> {
@@ -163,13 +168,13 @@ mod native {
         format!("the registry said no ({})", io_words::why(&std::io::Error::from_raw_os_error(said)))
     }
 
-    /// The bytes of the value `name` of `key` that are of the kinds `flags` allows: none where the key or the value is not there. Nothing is written.
-    fn read(key: &str, name: &str, flags: u32) -> Result<Option<Vec<u8>>, String> {
+    /// The bytes of the value `name` of `key` below `root` that are of the kinds `flags` allows: none where the key or the value is not there. Nothing is written.
+    fn read(root: isize, key: &str, name: &str, flags: u32) -> Result<Option<Vec<u8>>, String> {
         let (key, name) = (wide(key), wide(name));
         let mut size = MOST;
         let mut data = vec![0_u8; MOST as usize];
         // SAFETY: the names are NUL-ended and outlive the call; the buffer has the `size` bytes that it says it has; the type is not asked for; the call reads and writes nothing in the registry.
-        let said = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), flags, std::ptr::null_mut(), data.as_mut_ptr().cast(), &mut size) };
+        let said = unsafe { RegGetValueW(root, key.as_ptr(), name.as_ptr(), flags, std::ptr::null_mut(), data.as_mut_ptr().cast(), &mut size) };
         match said {
             0 => {
                 data.truncate((size as usize).min(MOST as usize));
@@ -181,26 +186,26 @@ mod native {
     }
 
     /// The text of the value, without the NUL that ends it.
-    pub(super) fn read_text(key: &str, name: &str) -> Result<Option<String>, String> {
-        let Some(bytes) = read(key, name, TEXT)? else { return Ok(None) };
+    pub(super) fn read_text(root: isize, key: &str, name: &str) -> Result<Option<String>, String> {
+        let Some(bytes) = read(root, key, name, TEXT)? else { return Ok(None) };
         let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
         let end = units.iter().position(|unit| *unit == 0).unwrap_or(units.len());
         Ok(Some(String::from_utf16_lossy(&units[..end])))
     }
 
     /// The first byte of a value that is bytes (what Settings notes in).
-    pub(super) fn read_first_byte(key: &str, name: &str) -> Result<Option<u8>, String> {
-        Ok(read(key, name, BINARY)?.and_then(|bytes| bytes.first().copied()))
+    pub(super) fn read_first_byte(root: isize, key: &str, name: &str) -> Result<Option<u8>, String> {
+        Ok(read(root, key, name, BINARY)?.and_then(|bytes| bytes.first().copied()))
     }
 
-    /// Writes `text` as the value `name` of `key`, which is made if it is not there. This is the one write of the login item, and `Run::put` is its one caller.
-    pub(super) fn write_text(key: &str, name: &str, text: &str) -> Result<(), String> {
+    /// Writes `text` as the value `name` of `key` below `root`, which is made if it is not there. This is the one write of the login item, and `Run::put` is its one caller.
+    pub(super) fn write_text(root: isize, key: &str, name: &str, text: &str) -> Result<(), String> {
         let (key, name, data) = (wide(key), wide(name), wide(text));
         let mut opened = 0_isize;
         // SAFETY: the names are NUL-ended and outlive the calls; no class, no security descriptor and no disposition are given (null); `opened` is a handle that is closed below; the data are the
         // UTF-16 units of the text with the NUL that `REG_SZ` ends with, and the size says their bytes.
         unsafe {
-            let said = RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, std::ptr::null_mut(), NON_VOLATILE, KEY_SET_VALUE, std::ptr::null(), &mut opened, std::ptr::null_mut());
+            let said = RegCreateKeyExW(root, key.as_ptr(), 0, std::ptr::null_mut(), NON_VOLATILE, KEY_SET_VALUE, std::ptr::null(), &mut opened, std::ptr::null_mut());
             if said != 0 {
                 return Err(why(said));
             }
@@ -213,11 +218,11 @@ mod native {
         Ok(())
     }
 
-    /// Takes the value `name` of `key` away; one that is not there (or a key that is not) is already gone.
-    pub(super) fn delete_value(key: &str, name: &str) -> Result<(), String> {
+    /// Takes the value `name` of `key` below `root` away; one that is not there (or a key that is not) is already gone.
+    pub(super) fn delete_value(root: isize, key: &str, name: &str) -> Result<(), String> {
         let (key, name) = (wide(key), wide(name));
         // SAFETY: the names are NUL-ended and outlive the call.
-        let said = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
+        let said = unsafe { RegDeleteKeyValueW(root, key.as_ptr(), name.as_ptr()) };
         if said == 0 || said == NOT_FOUND { Ok(()) } else { Err(why(said)) }
     }
 }
@@ -387,5 +392,131 @@ mod tests {
         let own = Registry::persons_own();
         assert!(own.command().is_ok(), "the Run key of the person can be read: {:?}", own.command());
         assert!(own.turned_off().is_ok(), "and so can the note: {:?}", own.turned_off());
+    }
+
+    #[cfg(windows)]
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        // `RegLoadAppKeyW` (Windows 8 and later) loads a hive that is a file as a key of its own, and needs no right of an administrator.
+        fn RegLoadAppKeyW(file: *const u16, result: *mut isize, access: u32, options: u32, reserved: u32) -> i32;
+    }
+
+    /// A registry of a test's own, so that the calls of the real one are made with the real names and no key of the person is written: a hive that is a file, loaded as a key that only this
+    /// process sees (`REG_PROCESS_APPKEY`: no other process can load it while it is loaded). The system makes the file when it is not there. It is let go of when this is dropped, which is
+    /// before the folder that holds the file is taken away, and a test that is cut short leaves a file in a temporary folder and no key anywhere.
+    #[cfg(windows)]
+    struct Hive {
+        root: isize,
+    }
+
+    #[cfg(windows)]
+    impl Hive {
+        fn load(file: &Path) -> Hive {
+            let file: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(file.as_os_str()).chain(std::iter::once(0)).collect();
+            let mut root = 0_isize;
+            // SAFETY: the name is NUL-ended and outlives the call, and `root` is written with a handle that `drop` closes. 0xF003F is `KEY_ALL_ACCESS`, 1 is `REG_PROCESS_APPKEY`, and the last is reserved.
+            let said = unsafe { RegLoadAppKeyW(file.as_ptr(), &mut root, 0xF_003F, 1, 0) };
+            assert_eq!(said, 0, "a hive of its own is loaded from a file: {}", std::io::Error::from_raw_os_error(said));
+            Hive { root }
+        }
+
+        /// The registry of the login item with the real names of its keys and of its value, below the root of this hive.
+        fn registry(&self) -> Registry {
+            Registry { root: self.root, run_key: RUN_KEY, approved_key: APPROVED_KEY, value: VALUE }
+        }
+
+        /// A value of a kind, or of a name, that the login item never writes: the entry of another program, or the note that Settings makes.
+        fn set(&self, key: &str, name: &str, kind: u32, data: &[u8]) {
+            let (key, name) = (nul_ended(key), nul_ended(name));
+            let mut opened = 0_isize;
+            // SAFETY: the names are NUL-ended and outlive the calls; `opened` is a handle that is closed below; the size is the bytes that `data` has.
+            unsafe {
+                let said = native::RegCreateKeyExW(self.root, key.as_ptr(), 0, std::ptr::null_mut(), 0, 0x2, std::ptr::null(), &mut opened, std::ptr::null_mut());
+                assert_eq!(said, 0, "the key is made: {}", std::io::Error::from_raw_os_error(said));
+                let said = native::RegSetValueExW(opened, name.as_ptr(), 0, kind, data.as_ptr(), data.len() as u32);
+                native::RegCloseKey(opened);
+                assert_eq!(said, 0, "the value is set: {}", std::io::Error::from_raw_os_error(said));
+            }
+        }
+
+        /// The kind (`REG_SZ` is 1, `REG_BINARY` 3) and the size in bytes of a value as it is kept, or none where the key or the value is not there. The data are read into a buffer: asked for
+        /// none, the call says the size that a string needs and adds the room for a NUL that it may have to make, which is two bytes that are not in what was stored.
+        fn kind_and_size(&self, key: &str, name: &str) -> Option<(u32, u32)> {
+            let (key, name) = (nul_ended(key), nul_ended(name));
+            let mut data = [0_u8; 1024];
+            let (mut kind, mut size) = (0_u32, data.len() as u32);
+            // SAFETY: the names are NUL-ended and outlive the call; the buffer has the `size` bytes that it says it has. The flags are `RRF_RT_ANY` and `RRF_NOEXPAND`.
+            let said = unsafe { native::RegGetValueW(self.root, key.as_ptr(), name.as_ptr(), 0xFFFF | 0x1000_0000, &mut kind, data.as_mut_ptr().cast(), &mut size) };
+            (said == 0).then_some((kind, size))
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for Hive {
+        fn drop(&mut self) {
+            // SAFETY: the handle is the one that `load` was given, and is closed once.
+            unsafe { native::RegCloseKey(self.root) };
+        }
+    }
+
+    #[cfg(windows)]
+    fn nul_ended(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// The bytes that a `REG_SZ` value of `text` holds: its UTF-16 units and the NUL that ends it.
+    #[cfg(windows)]
+    fn bytes_of(text: &str) -> Vec<u8> {
+        nul_ended(text).into_iter().flat_map(u16::to_le_bytes).collect()
+    }
+
+    // The write of the real key was never run on a computer that is not the person's, since a value that stays at sign-in is not tried there. The calls that write are the same calls on any root,
+    // so they are run here, whole, on a root of a hive of their own and with the real names: the keys are made below it, the value is written, read back, written over and taken away, and the
+    // values of others, and the note of Settings for another program, are where they were. What this does not show is Windows starting the launcher at sign-in.
+    #[cfg(windows)]
+    #[test]
+    fn the_real_calls_write_and_take_away_the_value_on_a_registry_of_their_own_and_leave_the_values_of_others() {
+        let folder = crate::testkit::scratch::Scratch::new("login-item-hive");
+        let hive = Hive::load(&folder.create().join("hive.dat"));
+        let mut registry = hive.registry();
+        // A folder with a space, and a person whose name is not ASCII: the quotes and the units of UTF-16 must come back as they went.
+        let launcher = Path::new(r"C:\Users\Анна Ли\AppData\Local\Programs\Cursio Install\cursio-launch.exe");
+        let command = command_for(launcher);
+
+        let other = "\"C:\\Other\\other.exe\" --quiet";
+        let off_by_settings = [3, 0, 0, 0, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80];
+        assert_eq!(registry.command(), Ok(None), "no key, no value, and no failure in a registry that has nothing");
+        assert_eq!(registry.turned_off(), Ok(false));
+        assert_eq!(status(&registry, Some(launcher)), LoginItemStatus::NotRegistered);
+        hive.set(RUN_KEY, "Other", 1, &bytes_of(other));
+        hive.set(APPROVED_KEY, "Other", 3, &off_by_settings);
+
+        assert_eq!(set_enabled(&mut registry, Some(launcher), true), Ok(LoginItemStatus::Enabled), "the switch on writes the value, and the status that follows is read back");
+        assert_eq!(registry.command(), Ok(Some(command.clone())), "the command comes back as it was written");
+        assert_eq!(hive.kind_and_size(RUN_KEY, VALUE), Some((1, bytes_of(&command).len() as u32)), "it is text (REG_SZ) of the units of the command and one NUL, and no byte more");
+        assert_eq!(hive.kind_and_size(APPROVED_KEY, VALUE), None, "no note of Settings is made for it");
+
+        // The press of the switch on over a value that names another place writes the launcher of this install over it, and there is still one value of the name.
+        let old = "\"C:\\Old Place\\cursio-launch.exe\"";
+        registry.put(old).unwrap();
+        assert_eq!(registry.command(), Ok(Some(old.to_string())));
+        assert_eq!(set_enabled(&mut registry, Some(launcher), true), Ok(LoginItemStatus::Enabled));
+        assert_eq!(registry.command(), Ok(Some(command.clone())));
+        assert_eq!(hive.kind_and_size(RUN_KEY, VALUE), Some((1, bytes_of(&command).len() as u32)), "the value that was written over is the one value of the name, and no bytes of the old one are left in it");
+
+        // A value that the person turned off in Settings reads off, and the switch on takes the note away and nothing but it.
+        hive.set(APPROVED_KEY, VALUE, 3, &off_by_settings);
+        assert_eq!(status(&registry, Some(launcher)), LoginItemStatus::RequiresApproval);
+        assert_eq!(set_enabled(&mut registry, Some(launcher), true), Ok(LoginItemStatus::Enabled));
+        assert_eq!(hive.kind_and_size(APPROVED_KEY, VALUE), None, "the note of this value is gone");
+        assert_eq!(hive.kind_and_size(APPROVED_KEY, "Other"), Some((3, 12)), "the note for another program is where it was");
+
+        assert_eq!(set_enabled(&mut registry, Some(launcher), false), Ok(LoginItemStatus::NotRegistered), "the switch off takes the value away");
+        assert_eq!(hive.kind_and_size(RUN_KEY, VALUE), None);
+        assert_eq!(native::read_text(hive.root, RUN_KEY, "Other"), Ok(Some(other.to_string())), "the entry of another program is where it was, as it was written");
+        assert_eq!(set_enabled(&mut registry, Some(launcher), false), Ok(LoginItemStatus::NotRegistered), "a value that is gone is gone, and it is no failure");
+        let mut nowhere = Registry { run_key: r"Software\Cursio-trial-no-such-key\Run", approved_key: r"Software\Cursio-trial-no-such-key\StartupApproved\Run", ..hive.registry() };
+        assert_eq!(nowhere.remove(), Ok(()), "and so is a value below a key that is not there");
+        assert_eq!(hive.kind_and_size(r"Software\Cursio-trial-no-such-key\Run", VALUE), None, "which is not made by taking a value away");
     }
 }
