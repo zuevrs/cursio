@@ -123,10 +123,12 @@ pub(super) fn memory_text(row: &ProcRow, theme: Theme) -> gpui_kit::Div {
     div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(crate::project::format_rss(row.memory)))
 }
 
-/// What a Thread's row says of a Stop that was pressed, from the engine's word, and the button that is left (its label, its ink, the id of the element and
-/// the name that scripts press it by): the words are the table's (`PROCESSES`) and the colours the card's own (`state_ink`), the ones a Terminal's row says
-/// them in. Between the ask and the wait there is no button.
-fn thread_stop_words(stop: &StopState, theme: Theme) -> (Option<String>, Hsla, Option<(&'static str, Hsla, &'static str, &'static str)>) {
+/// The button that a Thread's row has left after a Stop: its label, its ink, the id of the element and the name that scripts press it by.
+type StopButton = (&'static str, Hsla, &'static str, &'static str);
+
+/// What a Thread's row says of a Stop that was pressed, from the engine's word, and the button that is left (`StopButton`): the words are the table's
+/// (`PROCESSES`) and the colours the card's own (`state_ink`), the ones a Terminal's row says them in. Between the ask and the wait there is no button.
+fn thread_stop_words(stop: &StopState, theme: Theme) -> (Option<String>, Hsla, Option<StopButton>) {
     let ink = |state| state_ink(state, theme);
     match stop {
         StopState::Running => (None, ink(RowState::Running), Some((PROCESSES.stop, theme.text, "pane-proc-stop-btn", "pane-proc-stop"))),
