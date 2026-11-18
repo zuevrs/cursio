@@ -1,0 +1,77 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ config terminal_command = '"C:\Users\RZuev\scoop\apps\git\current\bin\bash.exe" --login -i'
+#@ env CHERE_INVOKING=1
+#@ env ROW5_DIR=C:\cp\t\pack_win_tests_and_pane_facts_pc\row5
+# Proof 21: Git Bash (bash.exe of Git for Windows, started as a login shell by `terminal_command`; a shell that sends no marks, so a plain pane), the five facts of T04.
+# CHERE_INVOKING keeps the login shell in the folder it was started in. 1 it starts and shows its prompt; 2 a typed line comes back; 3 Ctrl-C stops `sleep 30` and the prompt
+# returns (a Control-C typed as the byte 3, and the key `ctrl-c` of the window's own key path, a second step of its own); 4 a `cd` into a folder with a space and a Cyrillic
+# letter in its name (a repository of its own) is followed by the tab's name, the Files panel's root and the folder of a new split; 5 the window is made narrower and wider
+# again and the prompt is still the last line.
+# Red at the head that this was written on, and they are the findings: the key `ctrl-c` of the window (no byte reaches the console; a Control-C typed as the byte 3 does), and the folder after the `cd` (the Files panel's root and the folder of a split stay where the pane began, and the tab's name too for a shell that sends no title).
+wait 1500
+wait_for dump 30000 UCRT64
+wait 1000
+describe {{OUT}}\g1_describe.txt
+tabnames {{OUT}}\g1_tabnames.txt
+dump {{OUT}}\g1_prompt.txt
+render {{OUT}}\g1_prompt.png
+type echo hello-$MSYSTEM\n
+wait_for dump 10000 hello-UCRT64
+wait 500
+dump {{OUT}}\g2_typed.txt
+type sleep 30\n
+wait 2500
+dump {{OUT}}\g3_running.txt
+key ctrl-c
+wait 2500
+dump {{OUT}}\g3_after_key.txt
+type 
+wait 2500
+dump {{OUT}}\g3_after_byte.txt
+type echo back-$MSYSTEM\n
+wait_for dump 8000 back-UCRT64
+wait 2000
+dump {{OUT}}\g3_back.txt
+resize 900 760
+wait 1500
+type echo narrow-$MSYSTEM\n
+wait_for dump 8000 narrow-UCRT64
+wait 2500
+dump {{OUT}}\g5_narrow.txt
+resize 1500 760
+wait 1500
+type echo wide-$MSYSTEM\n
+wait_for dump 8000 wide-UCRT64
+wait 2500
+dump {{OUT}}\g5_wide.txt
+render {{OUT}}\g5_wide.png
+ctl files
+wait 1500
+describe {{OUT}}\g4_before.txt
+type cd "$(cygpath -u "$ROW5_DIR")/Тест папка"\n
+wait_for dump 10000 папка
+wait 6000
+describe {{OUT}}\g4_describe.txt
+tabnames {{OUT}}\g4_tabnames.txt
+dump {{OUT}}\g4_dump.txt
+ctl pane-split-right-1
+wait 4000
+describe {{OUT}}\g4_split.txt
+render {{OUT}}\g4_split.png
+quit
+#? match g1_prompt.txt UCRT64
+#? match g1_prompt.txt \$\s*$
+#? match g2_typed.txt ^hello-UCRT64$
+#? has g3_running.txt sleep 30
+#? match g3_after_byte.txt \$\s*$
+#? match g3_back.txt ^back-UCRT64$
+#? match g3_after_key.txt \$\s*$
+#? match g5_narrow.txt ^narrow-UCRT64$
+#? match g5_narrow.txt \$\s*$
+#? match g5_wide.txt ^wide-UCRT64$
+#? match g5_wide.txt \$\s*$
+#? match g4_dump.txt \u0422\u0435\u0441\u0442 \u043F\u0430\u043F\u043A\u0430 \(main\)
+#? match g4_tabnames.txt \u0422\u0435\u0441\u0442 \u043F\u0430\u043F\u043A\u0430
+#? match g4_describe.txt files root: \u0422\u0435\u0441\u0442 \u043F\u0430\u043F\u043A\u0430
+#? match g4_split.txt pane 2: .*\[project: \u0422\u0435\u0441\u0442 \u043F\u0430\u043F\u043A\u0430
