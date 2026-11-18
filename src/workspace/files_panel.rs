@@ -839,10 +839,7 @@ impl Workspace {
         }
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root()) else { return };
         let in_front = self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane);
-        let in_project = self
-            .panes
-            .get(&pane)
-            .is_some_and(|held| held.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root)));
+        let in_project = self.panes.get(&pane).is_some_and(|held| super::tasks::pane_in(held.terminal.read(cx).cwd.as_deref(), root));
         if !in_front && !in_project {
             return;
         }

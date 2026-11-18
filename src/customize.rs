@@ -474,7 +474,7 @@ fn canonical(path: &Path) -> PathBuf {
 fn source_of(world: &World, kind: Kind, file: &Path, folder_name: &str, text: &str) -> Source {
     if kind == Kind::Skills {
         let kept = canonical(&world.library.skills_dir());
-        if canonical(file).starts_with(&kept) {
+        if crate::os_fs::is_within(&canonical(file), &kept) {
             return if folder_name == crate::library::BUILTIN_CURSIO_SKILL_NAME { Source::Cursio } else { Source::Library };
         }
         if folder_name == crate::library::BUILTIN_CURSIO_SKILL_NAME && file.parent().is_some_and(|folder| folder.join(crate::library::MARKER).exists()) {
@@ -1032,3 +1032,5 @@ mod tests;
 mod omp_tests;
 #[cfg(test)]
 mod cut_tests;
+#[cfg(all(test, windows))]
+mod deep_paths_tests;

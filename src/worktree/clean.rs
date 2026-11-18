@@ -157,10 +157,11 @@ fn after_the_merge(project: &Path, branch: &str, sha: &str) -> Option<usize> {
     super::ask(project, &["rev-list", "--count", &format!("{sha}..refs/heads/{branch}")]).ok()?.trim().parse().ok()
 }
 
-/// Whether a pane of the window is in `folder` or in a folder of it (both read through the links of the disk, as `/var` is `/private/var`).
+/// Whether a pane of the window is in `folder` or in a folder of it (both read through the links of the disk, as `/var` is `/private/var`). A pane's folder that is gone
+/// stays as its shell spelled it, and the spellings that Windows reads alike are one place (`os_fs::is_within`).
 fn open_in(folder: &Path, open: &[PathBuf]) -> bool {
     let folder = crate::os_fs::canonical(folder).unwrap_or_else(|_| folder.to_path_buf());
-    open.iter().any(|at| crate::os_fs::canonical(at).unwrap_or_else(|_| at.clone()).starts_with(&folder))
+    open.iter().any(|at| crate::os_fs::is_within(&crate::os_fs::canonical(at).unwrap_or_else(|_| at.clone()), &folder))
 }
 
 /// The Tasks of `project` that GitHub merged (`merged`) and whose days are over are looked at, and the safe ones are cleaned away; what stays is

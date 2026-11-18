@@ -5332,6 +5332,12 @@ fn roots_found_line(found: Option<&[std::path::PathBuf]>, any_named: bool) -> Op
     }
 }
 
+/// How many of the projects that a scan found are in `folder`, a folder that was named in the settings: the person typed it, and the scan read the projects from the disk, so the
+/// spellings that Windows reads alike are one place (`os_fs::is_within`).
+fn projects_in(found: &[std::path::PathBuf], folder: &std::path::Path) -> usize {
+    found.iter().filter(|project| crate::os_fs::is_within(project, folder)).count()
+}
+
 /// Whether pressing Escape in Settings should first release keyboard focus from a value field (`history_file` or `fallback`)
 /// while keeping its text, before a second Escape closes the Settings window.
 fn escape_defocuses_field(in_history: bool, in_fallback: bool) -> bool {
