@@ -7151,6 +7151,9 @@ mod layout_writer_tests;
 mod restore_config2_tests;
 
 #[cfg(test)]
+mod restore_state3_tests;
+
+#[cfg(test)]
 mod park_state_tests;
 #[cfg(test)]
 mod viewed_state_tests;
