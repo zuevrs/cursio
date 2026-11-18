@@ -2379,7 +2379,11 @@ impl ChatLog {
                     self.show_mounts(false);
                 }
             }
-            Event::Settings { items } => self.settings = items,
+            Event::Settings { items } => {
+                self.settings = items;
+                // What the agent holds may not be what the line at the end of the Thread says was asked for (`setting_notes`).
+                self.hold_run_note();
+            }
             Event::Commands { items } => self.commands = items,
             Event::User { text, queued: true, files } => {
                 // It waits at the end, behind what the agent is still saying; if a mid-turn steer failed, the message

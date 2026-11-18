@@ -5,6 +5,11 @@
 //! size of the window, a mode). Both go through `ChatLog::note_setting`, so the words are the same whichever door was used (`set_words`), and a Thread that
 //! is read later says where the model changed.
 //!
+//! A Thread in which nobody has written yet has no line for a press (`fix474`, the owner's A998c): the chip under the field already says the value, and on the
+//! first screen the line was noise, which could say the level that was ASKED for where the chip said the level that the agent HOLDS. The value is still the agent's
+//! (its settings carry it); only the line is left out. A command that is typed answers the person there as everywhere, and a press that moves a setting whose line a
+//! typed command wrote changes that line as it does on any Thread.
+//!
 //! A slider moved over five stops asks the agent five times, and a Thread that said each of them would hold five lines for one decision. While the note of
 //! a setting is the LAST thing in the Thread, the next change of that same setting says its words in the place of it, so five stops leave one line with the
 //! last value. A message, an answer, a row of work, a red note or the note of another setting after it ends the run: the next change is a line of its own. A
@@ -14,6 +19,11 @@
 //! The note is written when the agent is asked and not when it answers: the engine tells its settings at once (the chip is already what was asked) and
 //! says nothing when the agent takes the change, so no frame says that it took. What it does say is a refusal, in a red note (`{id} did not change to
 //! {value}: why`), and that note takes the quiet one away, so the Thread never says both (`ChatLog::take_back_refused`).
+//!
+//! What the agent holds can be another value than the one that was asked for (omp holds `high` where its model goes no higher, for the `xhigh` that was asked).
+//! On a Thread in which nobody has written, where a typed command left a line and nothing else says that the level moved, the line says the value that is held
+//! (`ChatLog::hold_run_note`). After the first message the Thread has its own words for what the agent changed by itself (`Thinking: Xhigh → High`, written by
+//! `chat_ui::model_change`), which say more than a line that was changed, so the note stays as it was said.
 
 use super::{ChatLog, Item};
 
@@ -50,7 +60,7 @@ pub struct Called {
 /// What the Thread did with a change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Noted {
-    /// Nothing was written: nothing changed, or the line already says it.
+    /// Nothing was written: nothing changed, or the line already says it, or the change is a press on a Thread in which nobody has written yet.
     Nothing,
     /// A line was written at the end.
     Added,
@@ -71,6 +81,9 @@ pub(crate) struct Run {
     value: String,
     /// The words of the note, which are how the Thread's last item is known for it.
     text: String,
+    /// Whether the agent has told that it holds `value`: the engine does so at once, before the agent answers, so a frame of the settings is the agent's word on the
+    /// change only after one that said the value that was asked, and a frame from before the asking says what the agent held then (`hold_run_note`).
+    told_back: bool,
 }
 
 impl ChatLog {
@@ -79,10 +92,17 @@ impl ChatLog {
         self.settings.iter().find(|setting| setting.id == id).map(|setting| setting.current.as_str())
     }
 
+    /// Whether the Thread is one in which nobody has written: no message of the person stands in it, the one that waits for its turn and the first one that was said before
+    /// the agent was up included.
+    fn nobody_wrote(&self) -> bool {
+        !self.items.iter().any(|item| matches!(item, Item::User { .. }))
+    }
+
     /// The window changed the setting `id` to `value` (titled and said as `called`), which the agent was just told, and `before` is what the setting had when it
     /// was asked. The Thread says it: a new line at the end, or the words of the line that ends the Thread where that is the note of this same setting, or
     /// nothing where the change comes back to what the run began with (the line goes) or says the line again. A press on the row that is lit changes nothing and
-    /// says nothing (`answers` is false); a command that is typed answers always (`answers` is true), as it did before the menus said their changes.
+    /// says nothing (`answers` is false), and a press says nothing either on a Thread in which nobody has written (the chip under the field says the value there);
+    /// a command that is typed answers always (`answers` is true), as it did before the menus said their changes.
     pub fn note_setting(&mut self, id: &str, value: &str, called: &Called, before: Option<&str>, answers: bool) -> Noted {
         let words = set_words(called.what, &called.title);
         if let Some(at) = self.run_note(id, called.what) {
@@ -94,6 +114,7 @@ impl ChatLog {
             }
             let Some(run) = self.setting_run.as_mut() else { return Noted::Nothing };
             run.value = value.to_string();
+            run.told_back = before == Some(value);
             if run.text == words {
                 return Noted::Nothing;
             }
@@ -106,16 +127,61 @@ impl ChatLog {
             self.told += 1;
             return Noted::Replaced;
         }
-        if !answers && before == Some(value) {
+        if !answers && (before == Some(value) || self.nobody_wrote()) {
             return Noted::Nothing;
         }
         self.put(Item::Note { text: words.clone(), bad: false });
-        self.setting_run =
-            Some(Run { id: id.to_string(), what: called.what.to_string(), began: before.map(str::to_string), value: value.to_string(), text: words });
+        self.setting_run = Some(Run {
+            id: id.to_string(),
+            what: called.what.to_string(),
+            began: before.map(str::to_string),
+            value: value.to_string(),
+            text: words,
+            told_back: before == Some(value),
+        });
         Noted::Added
     }
 
-    /// Where what the agent says of the change of `id` that is about to be asked for will stand in the Thread: at the place of the note that the change takes the
+    /// The agent said its settings (called with each frame). The note that ends the Thread says what the window ASKED for, and the chip reads what the agent HOLDS: where
+    /// the two part, a note on a Thread in which nobody has written says the value that is held, in the title that the agent's list gives it. Nothing else in such a Thread
+    /// says that the level moved, and the line would be the one thing there that is not so; after a first message the window says what the agent changed by itself
+    /// (`chat_ui::model_change`), and the note keeps what was said.
+    ///
+    /// The line is changed where it stands: a Thread that gets shorter is read by the window as one that began again. A frame that came before the engine told the value that
+    /// was asked is no answer to the asking (`Run::told_back`), and the refusal of the value that was asked still takes the line away (`take_back_refused` reads `Run::value`,
+    /// which stays what was asked).
+    pub(super) fn hold_run_note(&mut self) {
+        let Some(run) = self.setting_run.as_ref() else { return };
+        let Some(held) = self.settings.iter().find(|setting| setting.id == run.id) else { return };
+        if !run.told_back {
+            if held.current == run.value
+                && let Some(run) = self.setting_run.as_mut()
+            {
+                run.told_back = true;
+            }
+            return;
+        }
+        if held.current == run.value || !self.nobody_wrote() {
+            return;
+        }
+        let (id, what, text) = (run.id.clone(), run.what.clone(), run.text.clone());
+        let words = set_words(&what, held.current_name());
+        if words == text {
+            return;
+        }
+        let Some(at) = self.run_note(&id, &what) else { return };
+        self.touch(at);
+        if !self.put_notes.contains(&words) {
+            self.put_notes.push(words.clone());
+        }
+        self.items[at] = Item::Note { text: words.clone(), bad: false };
+        self.told += 1;
+        if let Some(run) = self.setting_run.as_mut() {
+            run.text = words;
+        }
+    }
+
+    /// Where what the agent will say of the change of `id` that is about to be asked for will stand in the Thread: at the place of the note that the change takes the
     /// words of, or at the end where there is none. A refusal takes that note out and stands in its place (`take_back_refused`), so what reads the Thread for the
     /// refusal of this asking (`effort_card`) looks from here and not from the length that the Thread had.
     pub fn change_from(&self, id: &str, what: &str) -> usize {
