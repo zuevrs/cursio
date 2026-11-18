@@ -122,6 +122,39 @@ fn a_junction_to_a_folder_of_the_project_is_no_file_of_it_and_is_read_as_the_fol
 }
 
 #[test]
+fn a_file_at_a_path_of_more_than_259_letters_is_listed_found_and_read_as_any_other_new_or_committed_and_in_a_folder_that_is_no_repository() {
+    for kind in ["no repository", "new", "committed"] {
+        let odd = Odd::new("project-long");
+        let project = odd.project();
+        let deep = odd.deep_in(&project, 290);
+        odd.file(&project, "short.txt", "short\n");
+        let deep_file = odd.file(&deep, "deep.txt", "deep\n");
+        assert!(deep_file.to_string_lossy().chars().count() > 259, "{deep_file:?}");
+        let name = deep_file.strip_prefix(&project).unwrap().to_string_lossy().replace('\\', "/");
+        if kind != "no repository" {
+            let steps: Vec<&[&str]> = if kind == "new" { vec![&["init", "-q"]] } else { vec![&["init", "-q"], &["add", "-A"], &["commit", "-q", "-m", "first"]] };
+            for args in steps {
+                let Some(said) = odd::git(&project, args) else { return };
+                if !said.status.success() {
+                    println!("SKIPPED: this git does not take a path of 290 letters: {}", String::from_utf8_lossy(&said.stderr));
+                    return;
+                }
+            }
+        }
+        let project = crate::os_fs::canonical(&project).unwrap();
+        let files = files_of(&project);
+        assert_eq!(files, sorted(&[name.as_str(), "short.txt"]), "{kind}: the file at the long path is a file of the project by its path from the root");
+        let real = inside(&project, &name).unwrap_or_else(|why| panic!("{kind}: a file of the project at a long path is read: {why}"));
+        assert_eq!(listed_path(&project, &real), name, "{kind}: the path as the listing writes it is from the root, with `/`");
+        let read = page(&real, None, None, READ_MOST).unwrap();
+        assert_eq!(read.text, "deep\n", "{kind}");
+        assert_eq!(search(&files, "DEEP.txt").into_iter().map(String::as_str).collect::<Vec<_>>(), [name.as_str()], "{kind}");
+        let listed: Vec<String> = crate::disk::list(&deep).entries.iter().map(|entry| entry.name.clone()).collect();
+        assert_eq!(listed, ["deep.txt"], "{kind}: the Files panel lists the folder at the long path");
+    }
+}
+
+#[test]
 fn the_files_panel_lists_a_folder_by_the_names_in_it_and_a_link_in_it_is_a_row_that_is_not_a_folder() {
     let odd = Odd::new("project-list");
     let project = odd.project();

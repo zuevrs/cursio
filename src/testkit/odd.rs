@@ -73,7 +73,12 @@ impl Odd {
     /// The deepest of nested folders, made, whose whole path is `letters` letters long: each folder below this one has a name of 20 letters, and the last has what is left.
     /// The path is spelled as a person writes it (`C:\...`); `verbatim` is the same with the `\\?\` in front.
     pub fn deep(&self, letters: usize) -> PathBuf {
-        let mut path = self.path().to_path_buf();
+        self.deep_in(self.path(), letters)
+    }
+
+    /// The same below `base`: nested folders of 20 letters (the last has what is left) until the whole path is `letters` letters long.
+    pub fn deep_in(&self, base: &Path, letters: usize) -> PathBuf {
+        let mut path = base.to_path_buf();
         let mut number = 0;
         loop {
             let room = letters.saturating_sub(path.to_string_lossy().chars().count() + 1);
