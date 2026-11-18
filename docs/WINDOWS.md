@@ -1,6 +1,6 @@
 # Cursio on Windows: what to know when you write the code
 
-This page is for whoever adds or mends code for Windows. Cursio runs on Windows 10 and 11 now, as a first build that is not signed, and the part below, [What does not work yet](#what-does-not-work-yet), lists what is missing. A change should keep it building. The [reference](REFERENCE.md) says how the code is put together.
+This page is for whoever adds or mends code for Windows. Cursio runs on Windows 11 now, as a first build that is not signed, and the part below, [What does not work yet](#what-does-not-work-yet), lists what is missing. A change should keep it building. The [reference](REFERENCE.md) says how the code is put together.
 
 You need no Windows machine to know whether the code compiles for Windows.
 
