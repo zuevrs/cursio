@@ -785,3 +785,20 @@ fn e_types_the_line_for_the_shell_of_the_one_who_runs_it_and_not_for_the_shell_o
         assert_eq!(fixture.cursio(&["close", &pane.to_string()]).code, 0);
     }
 }
+
+#[test]
+fn run_asks_the_server_what_the_pane_runs_and_types_the_line_for_it_where_the_shell_of_the_one_who_runs_it_is_another() {
+    // The same mismatch as for -e: the pane is PowerShell's and the command line has `SHELL` of Git Bash or of `cmd`. A run sets it right and says what the command wrote.
+    let fixture = Fixture::in_shell("family-run-mismatch", "powershell");
+    let bash = r"C:\Program Files\Git\bin\bash.exe";
+    let cmd = system_shell("cmd").to_string_lossy().into_owned();
+    for shell in [bash.to_string(), cmd] {
+        let words = ["run", "--timeout", "90", "--", "cmd", "/c", "echo", "hello"];
+        let said = Cli::start(fixture.home(), &words, None, &[("SHELL", &shell)]).finish(Duration::from_secs(120));
+        assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "hello\n", ""), "{shell}: {said:?}");
+        let words = ["run", "--timeout", "90", "--", "cmd", "/c", "exit", "3"];
+        let said = Cli::start(fixture.home(), &words, None, &[("SHELL", &shell)]).finish(Duration::from_secs(120));
+        assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (3, "", ""), "{shell}: {said:?}");
+        assert_eq!(fixture.cursio(&["ps"]).out, "no panes\n", "{shell}: the pane of a run is closed when it ends");
+    }
+}
