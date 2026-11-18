@@ -594,3 +594,7 @@ mod close_tests;
 // What `-e --wait` and `-e --close` type for a tab of `cmd` or of PowerShell, and what those lines do in the real shells (the Windows way of them).
 #[cfg(test)]
 mod end_tests;
+
+// `start_cursio` run for real on a PC: a copy of this program in a folder laid out as an install is, a stand-in for the launcher, and what the two say.
+#[cfg(all(test, windows))]
+mod start_tests;
