@@ -23,6 +23,7 @@ mod own_files;
 mod change_hold;
 mod tray;
 mod model_wait;
+mod model_words;
 // What runs under the agent, looked at when a turn begins and after a Stop of it: the program of the pane asks, the engine never does (build230).
 pub(super) mod tree;
 mod command_end;

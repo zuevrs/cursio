@@ -1,4 +1,5 @@
 use super::*;
+use super::model_words::{Named, model_named, not_offered};
 
 /// What a Thread says in `initialize` that it can do for an agent: little, besides asking the user. It depends on the agent's card (`card`), on whether a person is
 /// at a terminal (`interactive`) and on whether the Thread runs commands for the agent (`terminals`), and on nothing else, so that a start made ahead of any Thread
@@ -1265,7 +1266,22 @@ impl Engine {
         let Some(setting) = self.settings.iter().find(|setting| setting.id == id) else {
             return;
         };
-        if setting.current == value || !setting.choices.iter().any(|choice| choice.value == value) {
+        // A model is asked of the agent by the id that its list gives it and by no other word: OpenCode refuses any other in its own sentence (`OpenCode models use provider/model ids`),
+        // which a Thread showed as the agent's answer (b2375). A model said by the name that the list shows is looked up there and the id is what is sent; one that the list does not
+        // hold, or whose name is the name of two, is said so in the Thread and nothing is sent. What is not a model is asked only for a value that the list has, as it always was.
+        let listed: String = if setting.choices.iter().any(|choice| choice.value == value) {
+            value.to_string()
+        } else if setting.id == "model" || setting.category == "model" {
+            match model_named(&setting.choices, value) {
+                Named::One(listed) => listed,
+                Named::Many => return self.model_not_asked(value, true, out),
+                Named::None => return self.model_not_asked(value, false, out),
+            }
+        } else {
+            return;
+        };
+        let value = listed.as_str();
+        if setting.current == value {
             return;
         }
         // The agent is let go of or not up yet (`asleep.rs`): the chip shows what was chosen, and the agent is asked when it has loaded the session.
@@ -1298,6 +1314,14 @@ impl Engine {
         out.push(Out::Agent(request(call, method, params)));
         self.remember_change(call, id, before, value);
         self.set_current(id, value, out);
+    }
+
+    /// A model that was asked for by a word that the list of models does not give an id for is said so in the Thread (a note, red, in the words that the window reads as a model that
+    /// is not there: `model `x` is not offered by A`) and in the screen of the program, and nothing is sent to the agent. `several` is for a name that two models of the list have.
+    fn model_not_asked(&mut self, word: &str, several: bool, out: &mut Vec<Out>) {
+        let note = not_offered(word, several, &self.who);
+        self.line(out, Block::Tool, &format!("{} {note}", self.look.red("\u{2717}")));
+        self.window(out, chat::Event::Note { text: note, bad: true });
     }
 
     pub(super) fn apply_vendor_slash_outcome(&mut self, outcome: crate::vendors::VendorSlashOutcome, out: &mut Vec<Out>) {

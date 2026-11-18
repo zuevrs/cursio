@@ -72,7 +72,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
     ),
     // Mended to the new fact (fix471): `warm_on_screen` says that the adapter is held from the moment the agent's own screen is up; OpenCode and Cursor Agent say it.
     (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words", "warm_on_screen"]),
-    (VendorId::OpenCode, &["steer_into_turn_request", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen"]),
+    (VendorId::OpenCode, &["steer_into_turn_request", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
