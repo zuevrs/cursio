@@ -179,7 +179,24 @@ impl ChatView {
         match door {
             Door::Copy => self.copy_last_answer(cx),
             Door::Skills => self.open_skills(cx),
+            Door::Help => self.put_help(cx),
         }
+    }
+
+    /// `/help`: a card at the end of the Thread lists the commands of this Thread, in the two parts that the `/` menu has: the window's own, and the agent's. It is made of the rows that a bare slash lists
+    /// (`command_rows`), so it says what the menu says, with every command and not the eight that the menu shows at once. The card is the window's own words, no message of the person's and none for
+    /// the agent. Asked again over the very same card, it is not put twice.
+    fn put_help(&mut self, cx: &mut Context<Self>) {
+        let Some(talk) = self.talk(cx) else { return };
+        let skills = self.mentions.skills.clone().unwrap_or_default();
+        let (rows, doors) = self.command_rows(&talk, &skills, "", slash_doors::HELP_MOST, cx);
+        let card = slash_doors::help_of(&talk.who, &rows, &doors);
+        let again = self.terminal.read(cx).chat().and_then(|log| log.items.last()).is_some_and(|last| matches!(last, Item::Help(was) if **was == card));
+        if !again {
+            self.terminal.update(cx, |terminal, cx| terminal.chat_put(Item::Help(Box::new(card)), cx));
+            self.sync(cx);
+        }
+        self.list.update(cx, |list, cx| list.scroll_to_end(cx));
     }
 
     /// The sheet of Customize on its Skills pill, narrowed to the agent of the Thread where the cards know it: what `Manage skills...` at the foot of the `/` menu opens, and `/skills` too (b2400).

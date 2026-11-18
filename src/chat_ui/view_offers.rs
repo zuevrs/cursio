@@ -172,6 +172,17 @@ impl ChatView {
         }
     }
 
+    /// The rows of the `/` menu for what was typed after the slash, and which of them is which of the commands that only the window has (`slash_doors::woven`): what `chat_offer::offers` lists, with the
+    /// window's own `/settings` in a Thread of an agent that has a sheet, in the place of the agent's command of that name. The card of `/help` is made of the same rows, so that it says what the menu says.
+    pub(super) fn command_rows(&self, talk: &chat_offer::Talk, skills: &[chat_offer::Skill], typed: &str, most: usize, cx: &App) -> (Vec<Offer>, Vec<Option<slash_doors::Door>>) {
+        let rows = chat_offer::offers(talk, skills, typed, most);
+        let rows = match self.settings_agent(cx) {
+            Some(vendor) => chat_offer::with_settings(rows, typed, most, vendor.spec().display_name),
+            None => rows,
+        };
+        slash_doors::woven(rows, talk, skills, typed, most)
+    }
+
     /// What is written is read again: what is offered goes with the word that the caret is at the end of. At a `/` that begins the
     /// message: what the window does for the thread itself, the commands of the agent, and the skills and commands that the agents keep
     /// in their folders on this computer, each with whose it is, and, once something is typed, the commands that only the agent's own
@@ -207,14 +218,7 @@ impl ChatView {
             Some(word) if word.kind == OfferKind::Command => {
                 self.want_skills(root.as_deref(), &who, cx);
                 let skills = self.mentions.skills.clone().unwrap_or_default();
-                let rows = chat_offer::offers(&talk, &skills, &word.typed, OFFERS_MOST);
-                // In a thread of omp the window's own `/settings` is among them, in the place of omp's command of that name.
-                let rows = match self.settings_agent(cx) {
-                    Some(vendor) => chat_offer::with_settings(rows, &word.typed, OFFERS_MOST, vendor.spec().display_name),
-                    None => rows,
-                };
-                // The commands that only the window has stand among the window's own (`slash_doors`).
-                let (rows, door_rows) = slash_doors::woven(rows, &talk, &skills, &word.typed, OFFERS_MOST);
+                let (rows, door_rows) = self.command_rows(&talk, &skills, &word.typed, OFFERS_MOST, cx);
                 // What is typed is all of the one command that goes with it: Enter is for sending it.
                 if text.get(word.range.clone()).is_some_and(|typed| chat_offer::is_all_typed(&rows, typed)) {
                     Vec::new()

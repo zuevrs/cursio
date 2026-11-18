@@ -229,8 +229,9 @@ pub(super) fn said_nothing(items: &[Item], history: usize, footer: usize) -> boo
     let turn = &items[run.start..footer];
     turn.iter().any(|item| matches!(item, Item::User { queued: false, .. }))
         && turn.iter().all(|item| match item {
-            // A message that waits for its turn is no row of this one, and the checkpoint, the undo and the card of what git did in the turn before stand under its footer.
-            Item::User { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Git(_) => true,
+            // A message that waits for its turn is no row of this one, and the checkpoint, the undo and the card of what git did in the turn before stand under its footer; the card of the commands that
+            // `/help` made says nothing of the turn either.
+            Item::User { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Git(_) | Item::Help(_) => true,
             Item::Said(text) | Item::Thought(text) => is_blank(text),
             Item::Tool(_) | Item::Plan(_) | Item::Ask(_) | Item::Note { .. } | Item::Report { .. } | Item::Failure(_) | Item::Footer { .. } => false,
         })

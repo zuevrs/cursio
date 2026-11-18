@@ -589,3 +589,4 @@ mod slash_mode_words;
 // the sheet of the skills, a card of the commands of the Thread.
 mod slash_copy;
 mod slash_skills;
+mod slash_help;

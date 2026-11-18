@@ -323,6 +323,8 @@ mod review_chip;
 // The card of what a turn did in git, under the card of the files it changed: the hash, the subject, the pull request, and what its checks said (`b2072`, `b2073`).
 mod git_turn_card;
 pub use git_turn_card::GitAct;
+// The card of the commands of a Thread that `/help` puts at the end of it (b2401): the window's own and the agent's, cut where the agent's are many.
+mod help_card;
 // What the Thread says when the ground under it moves (a compaction, a model that changed, an agent that left programs running, a cold cache, a limit waited out):
 // the small things those rows share.
 mod context_switch;
