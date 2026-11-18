@@ -362,6 +362,9 @@ mod first_thread_tests;
 // `New Manager` of the palette: a Thread that is marked a Manager and briefed, with nothing sent.
 #[cfg(all(test, feature = "offscreen"))]
 mod new_manager_tests;
+// `Make this agent a Manager` of a pane's menu: the mark, and the brief on the agent's line, with one note.
+#[cfg(all(test, feature = "offscreen"))]
+mod manager_make_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod switched_seam_tests;
 #[cfg(all(test, feature = "offscreen"))]

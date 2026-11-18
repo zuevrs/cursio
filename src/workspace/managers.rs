@@ -1,10 +1,12 @@
 //! A manager: an agent that the person marked as the lead of the panes it started. The mark is the person's word, and the server keeps it
-//! (`wire::Request::Manager`, told to every window), so it changes nothing about the pane but what is shown of it: a small badge in the
+//! (`wire::Request::Manager`, told to every window), so the mark itself changes nothing about the pane but what is shown of it: a small badge in the
 //! head of the pane, a feed of what its panes do (a section of its row in the Sessions panel and a strip over the field of its chat), and a
 //! card in the Board that counts them. Any agent can be one: it is a Claude, a Codex or whatever else, with the `cursio` skill.
 //!
-//! Telling it what it is to do is a second, separate act, and the person's: "Brief this Manager" puts the words that say where to read how
-//! (`cursio --skill`) on its line, and never presses Enter (see `manager::brief_words`).
+//! What it is to do is told by the brief, and the person's to send: the words that say where to read how (`cursio --skill`), put on the agent's
+//! line and never sent with Enter (see `manager::brief_words`). "Make this agent a Manager" marks it and puts the brief on its line in one press,
+//! as "New Manager" does for a Thread of its own, so that marking an agent that already runs gives it more than a badge; "Brief this Manager"
+//! puts the words there again.
 //!
 //! A pane that was not started by the manager can be put under it after the fact (`wire::Request::Adopt`): by carrying a row of the Sessions
 //! panel, a tab or the head of a pane onto the row of the manager, or by "Add to Manager" in the menu of the pane, which lists the managers.
@@ -45,6 +47,7 @@ fn manager_label(given: Option<&str>, agent: &str, folder: Option<&str>) -> Opti
 /// What the menu of a pane offers about its being a manager.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ManagerDo {
+    /// The mark, and the brief on the agent's line (`make_manager`).
     Make,
     Unmake,
     Brief,
@@ -114,6 +117,12 @@ fn command_has_panes_tools(command: &str) -> Option<bool> {
     Some(false)
 }
 
+/// What the server is asked to do with the brief of an agent that runs in a terminal: type the words and press nothing (Enter is the person's),
+/// and wait until the agent is idle, as its typing guard does for anything that is typed on a person's behalf.
+pub(super) fn typed_brief(pane: PaneId, words: String) -> Request {
+    Request::Say { pane, text: words, enter: false, from: None, when_idle: true, force: false }
+}
+
 impl Workspace {
     /// Whether the Thread in `pane` has the `panes` MCP tools (`ChatTools::Panes` or `ChatTools::All`), from the `cursio acp`
     /// command it was started with (so a Thread started before `Panes` was default, or under `chat_tools = "none"|"read"`, is
@@ -181,22 +190,40 @@ impl Workspace {
     /// Marks the agent in a pane as a manager, or takes the mark away. It changes nothing about the pane but what is shown of it, and
     /// it is kept with the layout.
     pub(super) fn mark_manager(&mut self, id: PaneId, on: bool, cx: &mut Context<Self>) {
+        if self.mark_quietly(id, on, cx) {
+            let said = if on { "Marked as a Manager" } else { "Manager mark taken away" };
+            self.say(id, said.to_string(), false, cx);
+            cx.notify();
+        }
+    }
+
+    /// The mark of `mark_manager` with no word said of it: true when this call changed it. A pane that is gone, or is as asked already,
+    /// changes nothing; a server that cannot keep the mark says so and nothing is marked; a mark that did not take is no change.
+    fn mark_quietly(&mut self, id: PaneId, on: bool, cx: &mut Context<Self>) -> bool {
         if !self.panes.contains_key(&id) || self.session.is_manager(id) == on {
-            return;
+            return false;
         }
         // A server that does not read it cannot keep the mark: nothing is marked, and nothing is said to have been.
         if !self.session.serves_managers() {
             self.say_here(OLDER_SERVER_SHORT.to_string(), true, cx);
-            return;
+            return false;
         }
         self.session.set_manager(id, on);
         if self.session.is_manager(id) != on {
-            return;
+            return false;
         }
         self.touch(cx);
-        let said = if on { "Marked as a Manager" } else { "Manager mark taken away" };
-        self.say(id, said.to_string(), false, cx);
-        cx.notify();
+        true
+    }
+
+    /// "Make this agent a Manager" of the menu of a pane: the mark, and the brief on the agent's line as `New Manager` leaves it, so that one
+    /// press gives the agent what a Manager is told and not a badge alone. Nothing is sent: Enter is the person's. ONE note says both, since a
+    /// second would take the first one's place. A pane that is a Manager already is left as it is (the menu offers it `Brief this Manager`),
+    /// and where the mark does not take (`mark_quietly`: a server that cannot keep it) nothing is briefed.
+    pub(super) fn make_manager(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mark_quietly(id, true, cx) {
+            self.brief_saying(id, tr!("Marked as a Manager. The brief is on its line: read it, then send").to_string(), window, cx);
+        }
     }
 
     /// Puts the words that tell a manager how to lead on its line, for the person to read and send: where to read how (`cursio --skill`).
@@ -204,6 +231,11 @@ impl Workspace {
     /// server, which does so through its typing guard: not over a question that waits for the person, and not while the agent is at work
     /// (it waits for it to be idle).
     pub(super) fn brief_manager(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.brief_saying(id, "The brief is on its line: read it, then send".to_string(), window, cx);
+    }
+
+    /// `brief_manager` with the note that is said once the words are on the line: `make_manager` has it say the mark too.
+    fn brief_saying(&mut self, id: PaneId, said: String, window: &mut Window, cx: &mut Context<Self>) {
         if !self.session.is_manager(id) {
             return;
         }
@@ -220,9 +252,9 @@ impl Workspace {
         self.reveal(id, window, cx);
         match chat {
             Some(chat) => chat.update(cx, |chat, cx| chat.add_text(&format!("{words} "), window, cx)),
-            None => self.session.request(&Request::Say { pane: id, text: words, enter: false, from: None, when_idle: true, force: false }),
+            None => self.session.request(&typed_brief(id, words)),
         }
-        self.say(id, "The brief is on its line: read it, then send".to_string(), false, cx);
+        self.say(id, said, false, cx);
     }
 
     /// New Manager: a new Thread of the agent that New Thread takes (`new_chat`), marked as a Manager, with the words that tell a Manager how to lead on its line
@@ -261,7 +293,7 @@ impl Workspace {
         self.pane_menu = None;
         self.focus_current(window, cx);
         match what {
-            ManagerDo::Make => self.mark_manager(id, true, cx),
+            ManagerDo::Make => self.make_manager(id, window, cx),
             ManagerDo::Unmake => self.mark_manager(id, false, cx),
             ManagerDo::Brief => self.brief_manager(id, window, cx),
             ManagerDo::Adopt => self.pick_manager_for(id, window, cx),
