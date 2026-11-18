@@ -1,0 +1,24 @@
+# What a person's config.toml says of the settings that came after 2026-11-13, made by hand from the Config of commit f198fb60 (2026-11-16) and the keys
+# that each commit since 73d0e275 added to it (`git log -p 73d0e275..f198fb60 -- src/config.rs`). Read by today's build in src/config/restore_config3_tests.rs.
+language = "ru"
+client_prompt = "off"
+thread_ci_lines = false
+chrome_when_list_away = "always"
+browser_view = "mirror"
+machine_order = ["build", "devbox"]
+
+[rail]
+tile_keys = false
+haptics = false
+peeks = "never"
+
+[orchestration]
+helpers_open = "beside"
+
+[[machine]]
+name = "devbox"
+host = "me@devbox.example.com"
+
+[[machine]]
+name = "build"
+host = "me@build.example.com"
