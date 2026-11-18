@@ -44,18 +44,18 @@ mod in_the_shells {
     const REPORT: &str = r#"{"hook_event_name":"Stop","session_id":"s"}"#;
 
     /// A shell that an agent hands the line of a hook to.
-    enum Shell {
+    enum ShellKind {
         Cmd,
         PowerShell,
         GitBash(PathBuf),
     }
 
-    impl Shell {
+    impl ShellKind {
         fn name(&self) -> &'static str {
             match self {
-                Shell::Cmd => "cmd",
-                Shell::PowerShell => "PowerShell",
-                Shell::GitBash(_) => "Git Bash",
+                ShellKind::Cmd => "cmd",
+                ShellKind::PowerShell => "PowerShell",
+                ShellKind::GitBash(_) => "Git Bash",
             }
         }
 
@@ -63,17 +63,17 @@ mod in_the_shells {
         /// bash's `-c`.
         fn command(&self, line: &str) -> Command {
             match self {
-                Shell::Cmd => {
+                ShellKind::Cmd => {
                     let mut command = Command::new(cmd_program());
                     command.raw_arg(format!("/d /s /c \"{line}\""));
                     command
                 }
-                Shell::PowerShell => {
+                ShellKind::PowerShell => {
                     let mut command = Command::new(system_dir().join("WindowsPowerShell").join("v1.0").join("powershell.exe"));
                     command.args(["-NoProfile", "-NonInteractive", "-Command"]).arg(line);
                     command
                 }
-                Shell::GitBash(bash) => {
+                ShellKind::GitBash(bash) => {
                     let mut command = Command::new(bash);
                     command.arg("-c").arg(line);
                     command
@@ -99,10 +99,10 @@ mod in_the_shells {
     }
 
     /// The shells that this machine has, and a line that says so for the one that it has not.
-    fn shells() -> Vec<Shell> {
-        let mut found = vec![Shell::Cmd, Shell::PowerShell];
+    fn shells() -> Vec<ShellKind> {
+        let mut found = vec![ShellKind::Cmd, ShellKind::PowerShell];
         match git_bash() {
-            Some(bash) => found.push(Shell::GitBash(bash)),
+            Some(bash) => found.push(ShellKind::GitBash(bash)),
             None => println!("SKIPPED: this machine has no Git Bash, and the line is run by cmd and PowerShell only"),
         }
         found
@@ -123,7 +123,7 @@ mod in_the_shells {
     }
 
     /// The line run by `shell` with the report on its standard input; the program of a pane (`CURSIO_BIN`) is `pane`, or none.
-    fn run(shell: &Shell, line: &str, pane: Option<&Path>) -> Ran {
+    fn run(shell: &ShellKind, line: &str, pane: Option<&Path>) -> Ran {
         let mut command = shell.command(line);
         command.env_remove("CURSIO_BIN");
         if let Some(program) = pane {
@@ -161,7 +161,7 @@ mod in_the_shells {
     }
 
     /// Each shell asked at once (a start of PowerShell is half a second), and what is wrong with each of them, as lines.
-    fn in_each(shells: &[Shell], check: impl Fn(&Shell) -> Vec<String> + Sync) -> Vec<String> {
+    fn in_each(shells: &[ShellKind], check: impl Fn(&ShellKind) -> Vec<String> + Sync) -> Vec<String> {
         std::thread::scope(|scope| {
             let asked: Vec<_> = shells.iter().map(|shell| scope.spawn(|| check(shell))).collect();
             asked.into_iter().flat_map(|one| one.join().unwrap()).collect()
@@ -228,7 +228,7 @@ mod in_the_shells {
         let names = ["plain", "a b", "Zoë work", "Иван Петров", "a#b@c", "a{b}", "a,b=c+d~e", "a\u{a0}b", "a\u{2013}b", "it\u{2019}s", "it\u{2018}s", "say \u{201c}hi\u{201d}"];
         let shells = shells();
         // Every shell with every name at once: a start of a shell is most of a second, and there are three shells and a dozen names.
-        let pairs: Vec<(&Shell, usize, &str)> = shells.iter().flat_map(|shell| names.iter().enumerate().map(move |(at, name)| (shell, at, *name))).collect();
+        let pairs: Vec<(&ShellKind, usize, &str)> = shells.iter().flat_map(|shell| names.iter().enumerate().map(move |(at, name)| (shell, at, *name))).collect();
         let faults: Vec<String> = std::thread::scope(|scope| {
             let scratch = &scratch;
             let asked: Vec<_> = pairs.into_iter().map(|(shell, at, name)| scope.spawn(move || place_is_one_word(shell, scratch, at, name))).collect();
@@ -239,7 +239,7 @@ mod in_the_shells {
 
     /// What is wrong with the line when a program and a socket stand in a folder called `name`, in `shell`: the program is run with the words of the hook, is told the report, and nothing is
     /// said. (That a line with no program in its place says nothing is the first test's, in each shell.)
-    fn place_is_one_word(shell: &Shell, scratch: &Path, at: usize, name: &str) -> Vec<String> {
+    fn place_is_one_word(shell: &ShellKind, scratch: &Path, at: usize, name: &str) -> Vec<String> {
         let dir = scratch.join(shell.name().replace(' ', "-")).join(format!("{at} {name}"));
         let (program, socket) = recorder_in(&dir);
         let Some(line) = hook_line_outside("claude", &program.to_string_lossy(), &socket.to_string_lossy()) else {
