@@ -8,7 +8,7 @@
 //! and when an agent is picked. Nothing here writes. How an agent stands is said in the six words of `welcome::stand` alone, and each button does what the old list's
 //! did (`catalogue_sign_in`, `catalogue_run`, `catalogue_check`, the card's own line typed into a new tab), so that the two pages cannot disagree.
 //!
-//! The frames are one function each (`frame_starts`, `frame_cursio`, `frame_has`): the body of each is what a later pack of this page changes.
+//! The frames are one function each (`frame_starts`, `frame_cursio`, `frame_has`): what one of them shows can change without touching the others.
 
 use super::rows::Step;
 use super::*;
@@ -393,10 +393,19 @@ impl SettingsView {
             return items;
         };
         let row = &lines[at];
-        if let Some(data) = self.agent_page_data(row.agent) {
-            items.push(self.frame_starts(data));
-            items.push(self.frame_cursio(data));
-            items.push(self.frame_has(data));
+        let stand = self.agent_page_known(row).stand();
+        let data = self.agent_page_data(row.agent);
+        match stand {
+            // Nothing of an agent that is not here is shown but how to get it.
+            Stand::NotInstalled => items.push(self.agent_page_get(row, cx)),
+            _ => {
+                items.extend((stand == Stand::SignIn).then(|| self.agent_page_sign_in_says(row.agent)));
+                if let Some(data) = data {
+                    items.push(self.frame_starts(data));
+                    items.push(self.frame_cursio(data));
+                    items.push(self.frame_has(data));
+                }
+            }
         }
         items.push(Item::Card { label: profiles_card::PROFILES, words: profiles_card::PROFILES_WORDS, body: self.profiles_card(window, cx).into_any_element() });
         items.push(Item::Card { label: find::FIND_AGENT, words: find::FIND_AGENT_WORDS, body: self.find_card(window, cx).into_any_element() });
@@ -501,10 +510,115 @@ impl SettingsView {
     fn agent_page_has_words(&self, hold: &Hold) -> (Option<String>, Option<(String, Hsla)>) {
         let theme = self.theme;
         match hold {
-            Hold::Reads { count, .. } => (Some(count.to_string()), None),
-            Hold::HasNone(why) => (None, Some((why.to_string(), theme.text_dim))),
+            Hold::Reads { count, .. } if *count > 0 => (Some(count.to_string()), None),
+            Hold::Reads { add_in: Some(place), .. } => (None, Some((tr_f!("Add one in {place}", place = place), theme.text_dim))),
+            Hold::Reads { .. } => (None, Some((tr!("Nothing here yet").to_string(), theme.text_faint))),
+            Hold::HasNone(why) => (None, Some((with_a_capital(why), theme.text_dim))),
             Hold::NotRead => (None, Some((tr!("Not shown here yet").to_string(), theme.text_faint))),
         }
+    }
+
+    // ---- the states -----------------------------------------------------------------------------
+
+    /// The sentence under the head of an agent that is not signed in: where Sign in goes, and the line that signs in there.
+    fn agent_page_sign_in_says(&self, agent: welcome::Agent) -> Item {
+        let theme = self.theme;
+        let says = Self::agent_page_sign_in_text(agent);
+        let body = div().w(px(COLUMN_WIDTH)).max_w_full().flex_none().px(px(controls::MD)).child(named(
+            div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)),
+            || "agent-page-says-sign-in".to_string(),
+        ));
+        Item::Block { label: tr!("Sign in"), words: "sign in login account", body: body.into_any_element() }
+    }
+
+    /// What the sentence says: the window that Sign in opens is the agent's own, and the line is the one its card signs in with.
+    fn agent_page_sign_in_text(agent: welcome::Agent) -> String {
+        let (name, command) = (agent.title(), agent.spec().sign_in);
+        if command.is_empty() {
+            tr_f!("Sign in opens {name}\u{2019}s own screen in a tab, where it signs you in.", name = name)
+        } else {
+            tr_f!("Sign in opens {name}\u{2019}s own screen in a tab, where it signs you in ({command}).", name = name, command = command)
+        }
+    }
+
+    /// What the block of how to get an agent says Cursio does once the agent is here.
+    fn agent_page_set_up_text(agent: welcome::Agent) -> String {
+        tr_f!("Cursio sets itself up for {name} once it is here.", name = agent.title())
+    }
+
+    /// How to get an agent that is not here: each line that is known with Copy, what Cursio does once it is here, and its homepage. Cursio runs none of it.
+    fn agent_page_get(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let (agent, entry) = (row.agent, row.entry);
+        let mono = SharedString::from(self.config.font.family.clone());
+        let lines: Vec<AnyElement> = entry
+            .how_to_install
+            .iter()
+            .enumerate()
+            .map(|(at, hint)| {
+                let copied = self.catalogue.copied.as_ref().is_some_and(|(id, place)| *id == entry.id && *place == at);
+                let (id, name) = (entry.id.clone(), format!("agent-page-copy-{}", at + 1));
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(hint.label.clone())))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .px(px(controls::MD))
+                            .py(px(controls::SM))
+                            .rounded(px(controls::RADIUS_CARD))
+                            .tone(&theme, Tone::Sunken)
+                            .font_family(mono.clone())
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .text_color(theme.text)
+                            .child(SharedString::from(hint.command.clone())),
+                    )
+                    .child(div().flex().child(named(
+                        widgets::button(SharedString::from(name.clone()), if copied { tr!("Copied") } else { tr!("Copy") }, Kind::Secondary, theme)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_copy(&id, at, cx))),
+                        move || name,
+                    )))
+                    .into_any_element()
+            })
+            .collect();
+        let homepage = (!entry.homepage.is_empty()).then(|| {
+            let url = entry.homepage.clone();
+            let mut button = widgets::button("agent-page-homepage", tr!("Open homepage"), Kind::Quiet, theme).on_click({
+                let url = url.clone();
+                cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))
+            });
+            // The address is where the button goes, said where it is pressed and not in a line of the page.
+            button.interactivity().tooltip(widgets::tip_of(url, None, theme));
+            named(button, || "agent-page-homepage".to_string())
+        });
+        let says = Self::agent_page_set_up_text(agent);
+        let body = div()
+            .w(px(COLUMN_WIDTH))
+            .max_w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::SM))
+            .child(rhythm::group_label(tr_f!("Get {name}", name = agent.title()), "", &theme))
+            .child(named(
+                controls::settings_card(&theme).child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .gap(px(controls::MD))
+                        .p(px(controls::MD))
+                        .children(lines)
+                        .child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)), || "agent-page-says-set-up".to_string()))
+                        .children(homepage.map(|button| div().flex().child(button))),
+                ),
+                || "agent-page-frame-get".to_string(),
+            ));
+        Item::Block { label: tr!("Get the agent"), words: "get install npm curl homepage download", body: body.into_any_element() }
     }
 
     // ---- what a script and a test read ------------------------------------------------------------
@@ -523,6 +637,12 @@ impl SettingsView {
         let working = self.row_working(row.entry, &row.line);
         let step = self.row_step(row.entry, &row.line, stand, working.is_some()).filter(|step| !matches!(step, Step::SetUp(_))).map_or("none", Step::label);
         out.push_str(&format!("    picked: {} | {} | {}\n", row.agent.spec().key, rows::word_of(stand, working), step));
+        if stand == Stand::SignIn {
+            out.push_str(&format!("    says: {}\n", Self::agent_page_sign_in_text(row.agent)));
+        }
+        if stand == Stand::NotInstalled {
+            out.push_str(&format!("    get: {} | {} | {}\n", row.agent.title(), row.entry.how_to_install.len(), Self::agent_page_set_up_text(row.agent)));
+        }
         let Some(data) = self.agent_page_data(row.agent) else {
             out.push_str("    data: not read\n");
             return out;
@@ -549,4 +669,10 @@ impl SettingsView {
         }
         out
     }
+}
+
+/// A reason that a card words to follow the name of its agent (`its skills are behind an experimental flag`) stands alone as a line of the page, and a line begins with a capital.
+fn with_a_capital(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
