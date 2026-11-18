@@ -49,6 +49,8 @@ pub(in crate::chat_ui) struct Slot {
     room: Rc<Cell<(f32, f32)>>,
     /// What the hand made of the card, which the window shares between its Threads (`SideMemory`).
     memory: SideMemory,
+    /// Only for the view that draws the rows of a side, never a Thread's own: the Thread that the side is beside, for `Add to the Thread`.
+    pub(super) beside: Option<add_to_thread::Beside>,
 }
 
 struct Open {
@@ -156,7 +158,8 @@ impl ChatView {
         // whose folder is not one in its own, `/` (b713).
         let Some(made) = maker(cx, Start { line: plan.line.clone(), cwd: Some(plan.folder.clone()) }) else { return false };
         let (theme, mono, parent, room, memory) = (self.theme, self.mono.clone(), self.terminal.clone(), self.side.room.clone(), self.side.memory.clone());
-        let card = cx.new(|cx| SideCard::new(made, &plan, parent, theme, mono, room, memory, window, cx));
+        let thread = cx.entity().downgrade();
+        let card = cx.new(|cx| SideCard::new(made, &plan, parent, thread, theme, mono, room, memory, window, cx));
         // The keyboard was in the card (its field, or its close button), and the card goes: the Thread's own field takes it back, or the next Return and the
         // window's keys reach nothing until the person clicks.
         let closed = cx.subscribe_in(&card, window, |this, _, _: &Closed, window, cx| {

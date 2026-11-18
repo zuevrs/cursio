@@ -2012,6 +2012,12 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         if end_of_turn.is_some_and(|end| this.review_is_offered(log, end)) {
             actions.push(Action::Review);
         }
+        // `Add to the Thread` is the window's to add as well: it is the Thread beside the side that takes the words, and only a view of a side's rows knows which. It
+        // stands right after Copy, under a finished answer, while that Thread is at rest.
+        if this.add_to_thread_offered(actual, chat_msgs::in_flight(log, ix), cx) {
+            let after_copy = actions.iter().position(|action| *action == Action::Copy).map_or(0, |at| at + 1);
+            actions.insert(after_copy, Action::AddToThread);
+        }
         let stamped = if by_user { Some(ix) } else { end_of_turn };
         // A thing that was told again from the session's own history shows the time that the session's file gave it, and none where it gave none.
         // The last row of a turn that was told again is no footer, so the file gave no time to its end: the answer has its own (never the moment that
@@ -2044,6 +2050,7 @@ pub(super) fn action_icon(action: Action, copied: bool) -> &'static str {
         Action::Fork => assets::GIT_BRANCH,
         Action::SendNow => assets::PLAY,
         Action::Review => assets::EYE,
+        Action::AddToThread => assets::PASTE,
     }
 }
 
@@ -2055,6 +2062,7 @@ pub(super) fn do_action(view: &WeakEntity<ChatView>, action: Action, ix: usize, 
         Action::Fork => this.fork_message(ix, cx),
         Action::SendNow => this.send_now_message(ix, cx),
         Action::Review => this.open_review_menu(ix, at, window, cx),
+        Action::AddToThread => this.add_to_thread(ix, window, cx),
     })
     .ok();
 }

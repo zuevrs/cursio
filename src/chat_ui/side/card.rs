@@ -108,6 +108,7 @@ impl SideCard {
         made: Made,
         plan: &Plan,
         parent: Entity<Terminal>,
+        thread: WeakEntity<ChatView>,
         theme: Theme,
         mono: SharedString,
         room: Rc<Cell<(f32, f32)>>,
@@ -117,6 +118,8 @@ impl SideCard {
     ) -> Self {
         let Made { terminal, mark } = made;
         let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono.clone(), true, window, cx));
+        // The view of the rows knows the Thread that the side is beside: it is the Thread's field that `Add to the Thread` puts an answer in.
+        view.update(cx, |view, _| view.set_beside(parent.clone(), thread));
         let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder(says::ASK));
         let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
         let listening = vec![

@@ -27,6 +27,9 @@ pub enum Action {
     /// Ask another agent to read this turn (`chat_ui::reviewer`): the button is the window's to add under the last answer of a turn that is over and changed
     /// something, since what it offers is the window's to know (which agents are ready), so `actions` never lists it.
     Review,
+    /// Quote an answer of a side into the Thread's own field, as a draft to edit and send (`chat_ui::side`): the button is the window's to add, under a
+    /// finished answer in the card of a side and only while the Thread is at rest, so `actions` never lists it.
+    AddToThread,
 }
 
 impl Action {
@@ -38,6 +41,7 @@ impl Action {
             Action::Fork => "fork",
             Action::SendNow => "send-now",
             Action::Review => "review",
+            Action::AddToThread => "add-to-thread",
         }
     }
 
@@ -50,6 +54,7 @@ impl Action {
             Action::Fork => "Fork from here",
             Action::SendNow => "Send now",
             Action::Review => "Review with\u{2026}",
+            Action::AddToThread => tr!("Add to the Thread"),
         }
     }
 
@@ -61,6 +66,7 @@ impl Action {
             Action::Fork => Some("Branch a new Thread seeded up to this turn"),
             Action::SendNow => Some("Ask the agent to stop, and say this first. The others stay queued"),
             Action::Review => Some("Another agent reads this turn, and only reads"),
+            Action::AddToThread => None,
         }
     }
 }
