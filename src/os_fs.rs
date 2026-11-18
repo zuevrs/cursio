@@ -441,6 +441,12 @@ pub fn is_far(path: &Path) -> bool {
     matches!(path.components().next(), Some(Component::Prefix(prefix)) if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
 }
 
+/// Whether `path`, which an agent or a program wrote, is far (`is_far`) from the folder `base` that a Thread works in: it is a share or a device that is not below `base`, which may be on a share itself. The disk is not
+/// asked about such a path. Where there is no folder, or an empty one (below which everything is, by the words), every share and device is far.
+pub fn is_far_from(path: &Path, base: Option<&Path>) -> bool {
+    is_far(path) && !base.filter(|base| !base.as_os_str().is_empty()).is_some_and(|base| is_within(path, base))
+}
+
 /// The spelling of a path that Windows does not tell apart: `\` between the folders, lower case, no `\\?\` in front of a path that was made whole,
 /// and no `\` at its end unless the path is a drive's root.
 ///

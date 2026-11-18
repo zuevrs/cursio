@@ -897,6 +897,17 @@ pub(super) fn offered_error(items: &[Item]) -> Option<FailedRun> {
 /// the main thread did (b453). The files of the last 24 asks are the recent ones; what lies behind them is not looked for.
 const MOST_LOOKS: usize = 24;
 
+/// Whether `candidate`, a path that a call named, is a file that is there: a path that is not whole is joined to the folder, where there is one. The disk is not asked about a share or a device of Windows that the
+/// folder is not on (`os_fs::is_far_from`): the path is what an agent wrote, at every update of the Thread, and to ask is to go to the network with the name of the person (and to wait for it, on the thread of the window).
+fn is_a_file_here(candidate: &str, cwd: Option<&Path>) -> bool {
+    let path = Path::new(candidate);
+    let whole = match cwd {
+        Some(cwd) if !path.is_absolute() => cwd.join(path),
+        _ => path.to_path_buf(),
+    };
+    !crate::os_fs::is_far_from(&whole, cwd) && whole.is_file()
+}
+
 /// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
 pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
     // The folder as a path of the disk, from the home that `procinfo::home` says (a test pins its own): the words are `~/proj`, no path (`ChatLog::folder`).
@@ -909,15 +920,7 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
     let looks = std::cell::Cell::new(0usize);
     let is_file = |candidate: &str| {
         looks.set(looks.get() + 1);
-        let path = Path::new(candidate);
-        if path.is_absolute() {
-            path.is_file()
-        } else {
-            match cwd {
-                Some(cwd) => cwd.join(path).is_file(),
-                None => path.is_file(),
-            }
-        }
+        is_a_file_here(candidate, cwd)
     };
     let same_file = |a: &str, b: &str| {
         a == b

@@ -123,3 +123,28 @@ fn a_share_and_a_device_are_far_and_a_drive_is_not() {
         assert!(!is_far(Path::new(path)), "{path}");
     }
 }
+
+/// A share or a device is far from the folder of a Thread unless it is below it: a Thread that works on a share asks about the files of that share and of no other, and one that has no folder, or an empty one,
+/// about none. A Unix has no share: nothing is far from anything.
+#[test]
+fn a_share_is_far_from_a_folder_that_is_not_on_it_and_is_not_far_from_one_that_is() {
+    let share = Some(Path::new(r"\\server\share\proj"));
+    let work = Some(Path::new(r"C:\work"));
+    let cases = [
+        (r"\\server\share\proj\a.rs", share, false),
+        (r"\\SERVER\Share\proj\src\a.rs", share, false),
+        ("//server/share/proj/a.rs", share, false),
+        (r"\\server\share\proj", share, false),
+        (r"\\server\share\other\a.rs", share, true),
+        (r"\\server\share\projx\a.rs", share, true),
+        (r"\\evil.example\share\a.rs", work, true),
+        (r"\\evil.example\share\a.rs", None, true),
+        (r"\\evil.example\share\a.rs", Some(Path::new("")), true),
+        (r"\\.\pipe\a", work, true),
+        (r"C:\work\a.rs", None, false),
+        (r"C:\work\a.rs", share, false),
+    ];
+    for (path, base, far) in cases {
+        assert_eq!(is_far_from(Path::new(path), base), far && cfg!(windows), "{path} from {base:?}");
+    }
+}
