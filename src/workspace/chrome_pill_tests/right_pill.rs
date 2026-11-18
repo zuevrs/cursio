@@ -28,9 +28,11 @@ const ROW_LIMIT: f32 = 56.0;
 /// What is drawn only while the pill is up.
 const WITH_THE_PILL: [&str; 5] = ["chrome-pill", "chrome-pill-caption", "caption-minimize", "caption-maximize", "caption-close"];
 
-/// The controls that stand in the top row, by the start of their probe names (the head's parts, the bar's buttons, the list's head, the scope chip and the first tab of the strip). Boxes that hold
-/// others (a card, a head, the strip) are not here.
-const LEAVES: [&str; 16] = [
+/// The controls that stand in the top row, by the start of their probe names (the head's parts, the bar's buttons, the clock that opens the Sessions panel, the list's head, the scope chip and the first
+/// tab of the strip). Boxes that hold others (a card, a head, the strip) are not here. The clock is the first control at the left of the strip since the strip got it back (his A983b, A983c): a row
+/// that leaves it out reads the scope chip, which stands after it, as the first.
+const LEAVES: [&str; 17] = [
+    "sessions",
     "strip-scope-chip",
     "tab-0",
     "pane-head-tile-",
