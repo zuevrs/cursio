@@ -706,6 +706,8 @@ pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme, after_w
 // The pictures that the title of a read names (`build227`, L3).
 mod read;
 pub(super) use read::{names_in, read_pictures};
+#[cfg(test)]
+mod hostile_fourth;
 
 #[cfg(test)]
 mod tests {
