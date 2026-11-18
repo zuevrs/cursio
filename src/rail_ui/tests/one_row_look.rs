@@ -1,6 +1,7 @@
-//! The rows of the card that open something: `Thought` and `Started 1 subagent` (the card's line of what the agent does) and `2 panes` (the line that opens the
-//! list of the panes under the agent) are one row in one look: as tall as each other, their words in the same place and the same weight, and the chevron that
-//! says "opens" at the right end of each. They had three looks: the panes had the chevron at the left, an indent of their own, bold words and a taller row.
+//! The rows of the card that open something: `Thought` and `Explored 2 files` (the card's line of what the agent does) and `2 helpers` (the row that opens the
+//! list of what stands under the agent: its helpers and the panes it began, his A991g) are one row in one look: as tall as each other, their words in the same place
+//! and the same weight, and the chevron that says "opens" at the right end of each. They had three looks: the panes had the chevron at the left, an indent of their own,
+//! bold words and a taller row. MENDED to the new fact (his A991g): the card no longer says `Started 1 subagent` (the one row says it), so the sample line is another one.
 
 use super::card_words::drawn_card;
 use super::*;
@@ -11,7 +12,7 @@ fn told(mut part: gpui_kit::Div) -> StyleRefinement {
     part.style().clone()
 }
 
-/// The card of an agent that says what it does (`line`) and has two panes under it.
+/// The card of an agent that says what it does (`line`) and has two panes under it, which are two helpers of it.
 fn card_of_a_family(line: &str) -> Card {
     let mut lead = a_family().remove(0);
     lead.activity = Some(line.to_string());
@@ -23,7 +24,7 @@ fn the_rows_that_open_something_are_one_row_one_height_with_the_chevron_at_the_r
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let rows = ["rail-card-activity", "rail-kids-toggle"];
-    for line in ["Thought", "Started 1 subagent"] {
+    for line in ["Thought", "Explored 2 files"] {
         let card = card_of_a_family(line);
         assert_eq!(rail::blocks_of(&card, false).iter().map(rail::Block::name).collect::<Vec<_>>(), ["activity", "kids"], "{line}");
         let all: Vec<String> = rows.iter().flat_map(|row| ["", "-words", "-chevron"].map(|part| format!("{row}{part}"))).collect();
@@ -53,7 +54,7 @@ fn the_rows_that_open_something_are_one_row_one_height_with_the_chevron_at_the_r
 fn the_words_of_a_row_that_opens_something_are_regular_at_twelve_and_not_bold() {
     let theme = Theme::new(crate::theme::Appearance::Dark);
     for ink in [theme.text_dim, theme.warn] {
-        let style = told(opening_words("2 panes", ink));
+        let style = told(opening_words("3 helpers done", ink));
         // A weight that is not set is the regular one; the line of the panes was semibold, and no other row of the card that opens something is.
         assert!(style.text.font_weight.is_none_or(|weight| weight.0 <= FontWeight::NORMAL.0), "{:?}", style.text.font_weight);
         assert!(style.text.font_size == Some(px(12.0).into()), "{:?}", style.text.font_size);

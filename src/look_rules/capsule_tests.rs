@@ -65,7 +65,9 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // MENDED to the new fact (build167, s5): the session cost was the second count, a black chip; it is a word of the card's line of facts now.
     // MENDED to the new fact (design58_rail_modern_look): the state's dot went into the pill of the head (`head.rs`), the person's line is quoted by a bar, and the mark at
     // the corner of a tile is a disc and the ring round it (`corner.rs`).
-    ("src/rail_ui.rs", "count 1, dot 6, bar 5", "the number badge says a count; the rest are dots and bars (the bar that quotes what the person asked among them)"),
+    // MENDED to the new fact (his A991g): the small dots along the rim of a tile for the panes under it are gone (the tile has ONE dot), and the working dot of a helper moved from the block
+    // `Agents` into the list that the one folded row opens: two dots out and one in, so the row is 6 to 5.
+    ("src/rail_ui.rs", "count 1, dot 5, bar 5", "the number badge says a count; the rest are dots and bars (the bar that quotes what the person asked among them)"),
     ("src/rail_ui/corner.rs", "disc 3", "the mark at the corner of a tile: the halo that cuts a disc out of the tile, the ring round it where a person is wanted, and the hollow ring of work that stands still"),
     ("src/rail_ui/head.rs", "state 1, dot 1", "the pill that says how the agent stands at the head of its card, and its dot"),
     ("src/rail_ui/runs.rs", "state 1, dot 1", "the chip that says how a run stands, and its dot"),

@@ -81,13 +81,6 @@ impl AgentsWorking {
         format!("{} {working} of {total} {}", self.name, self.working.to_lowercase())
     }
 
-    /// The head of the rail card's list of helpers: `Agents · 2 working`, or `Agents · 3 done` when none is.
-    pub(crate) fn helpers_head(&self, total: usize, working: usize) -> String {
-        match working {
-            0 => format!("{} \u{b7} {total} done", self.name),
-            n => format!("{} \u{b7} {}", self.name, self.count(n)),
-        }
-    }
 }
 
 pub(crate) const AGENTS_WORKING: AgentsWorking = AgentsWorking { working: "Working", name: "Agents" };
@@ -189,7 +182,7 @@ mod tests {
         assert_eq!(PROCESSES.and_more(3), "and 3 more");
         assert_eq!(AGENTS_WORKING.count(2), "2 working");
         assert_eq!(AGENTS_WORKING.roster(1, 2), "Agents 1 of 2 working");
-        assert_eq!(AGENTS_WORKING.helpers_head(3, 2), "Agents \u{b7} 2 working");
-        assert_eq!(AGENTS_WORKING.helpers_head(3, 0), "Agents \u{b7} 3 done");
+        // The rail card's head `Agents · 2 working` is gone with its block (his A991g): the one row over the helpers says the count in `rail::kids_words`, and takes
+        // the words `2 working` from `count` above.
     }
 }
