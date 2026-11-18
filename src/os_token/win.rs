@@ -116,6 +116,7 @@ struct Pointer {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetCurrentProcess() -> *mut c_void;
+    fn OpenProcess(access: u32, inherit: i32, id: u32) -> *mut c_void;
     fn SetHandleInformation(object: *mut c_void, mask: u32, flags: u32) -> i32;
     fn InitializeProcThreadAttributeList(list: *mut c_void, count: u32, flags: u32, size: *mut usize) -> i32;
     fn UpdateProcThreadAttribute(
@@ -203,9 +204,15 @@ pub(super) struct Token(OwnedHandle);
 impl Token {
     /// The token of this program, opened for what `access` says.
     pub(super) fn of_this_program(access: u32) -> io::Result<Token> {
+        // SAFETY: the handle that `GetCurrentProcess` gives is of this program and needs no closing.
+        Token::of(unsafe { GetCurrentProcess() }, access)
+    }
+
+    /// The token of the program that `process` (a handle that is open) is of, opened for what `access` says.
+    fn of(process: Handle, access: u32) -> io::Result<Token> {
         let mut token = null_mut();
-        // SAFETY: the handle that `GetCurrentProcess` gives is of this program and needs no closing; `token` is written with a handle that is owned from here on.
-        if unsafe { OpenProcessToken(GetCurrentProcess(), access, &mut token) } == 0 {
+        // SAFETY: the handle is open for as long as the call takes; `token` is written with a handle that is owned from here on.
+        if unsafe { OpenProcessToken(process, access, &mut token) } == 0 {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: the handle was just opened and is nobody else's; it is closed once, by the `OwnedHandle`.
@@ -331,6 +338,22 @@ impl Token {
 /// Whether this program is elevated.
 pub fn is_elevated() -> io::Result<bool> {
     Token::of_this_program(TOKEN_QUERY)?.elevated()
+}
+
+/// `PROCESS_QUERY_LIMITED_INFORMATION`: the least that a program is opened for to ask what its token is.
+const QUERY_LIMITED: u32 = 0x0000_1000;
+
+/// Whether the program with this number is elevated, from its token, which is opened for no more than a question and so are the program and the token. An answer that cannot be had (the
+/// number is no program's, or the system does not let this program open the one that has it) is an error and not a no: a caller that is to act on a yes must not take it for one.
+pub fn is_elevated_program(number: u32) -> io::Result<bool> {
+    // SAFETY: a plain call that is given numbers and no memory of this program's.
+    let handle = unsafe { OpenProcess(QUERY_LIMITED, 0, number) };
+    if handle.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the handle was just opened, is nobody else's, and is closed once, by the `OwnedHandle`.
+    let process = unsafe { OwnedHandle::from_raw_handle(handle) };
+    Token::of(process.as_raw_handle(), TOKEN_QUERY)?.elevated()
 }
 
 /// A reduced copy of the token of this program, as primary a token as the original: its privileges are gone but one, its groups that make an administrator can only deny, its
