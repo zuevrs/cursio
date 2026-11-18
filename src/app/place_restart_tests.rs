@@ -90,6 +90,7 @@ fn a_window_that_was_closed_off_every_screen_is_opened_again_whole_in_the_middle
         ("to the left of the screen, where a monitor was", (sx - 3000.0, sy + 10.0)),
         ("above the screen", (sx + 50.0, sy - 3000.0)),
         ("far away", (30_000.0, 20_000.0)),
+        ("where Windows keeps a window that is minimized", (-32_000.0, -32_000.0)),
         ("a strip of 60 points at the right edge", (sx + sw - 60.0, sy + 100.0)),
         ("a strip of 30 points at the bottom edge", (sx + 50.0, sy + sh - 30.0)),
     ];

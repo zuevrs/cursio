@@ -93,6 +93,24 @@ fn layout(state: &State) -> Vec<(String, String)> {
     state.tabs.iter().map(|tab| (tab.name.clone().unwrap_or_default(), shape(&tab.root))).collect()
 }
 
+/// The panes of a layout's node from the first to the last, by the number they were saved with.
+fn leaves_of(node: &NodeState) -> Vec<u32> {
+    match node {
+        NodeState::Leaf { pane, .. } => vec![*pane],
+        NodeState::Split { first, second, .. } => {
+            let mut all = leaves_of(first);
+            all.extend(leaves_of(second));
+            all
+        }
+    }
+}
+
+/// Which pane of the tab called `name` had the keyboard, counted from the first: the numbers of the panes are not the same after a restart, their places are.
+fn focus_of(state: &State, name: &str) -> Option<usize> {
+    let tab = state.tabs.iter().find(|tab| tab.name.as_deref() == Some(name))?;
+    leaves_of(&tab.root).iter().position(|pane| *pane == tab.focused)
+}
+
 /// The three tabs of the day as they stand once the last of them is carried to the front, with the folders that each pane was in.
 fn the_day_in_order(day: &Day) -> Vec<(String, String)> {
     vec![
@@ -126,6 +144,8 @@ fn a_window_that_is_closed_comes_back_from_the_data_folder_with_its_place_its_si
         for (pane, folder) in [71, 72, 73, 74].into_iter().zip(&folders) {
             ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.cwd = Some(folder.clone()));
         }
+        // The keyboard is in the second pane of the split.
+        ws.tabs[1].focused = 73;
         ws.active = 1;
         let last = ws.tabs[2].id;
         ws.move_tab(last, 0, cx);
@@ -147,6 +167,7 @@ fn a_window_that_is_closed_comes_back_from_the_data_folder_with_its_place_its_si
     assert_eq!(kept.window, Some(WindowState { x: 333.0, y: 222.0, width: 905.0, height: 641.0, maximized: false }));
     assert_eq!(layout(&kept), the_day_in_order(&day), "three tabs in the order they were carried to, the second split in two, every pane in its folder");
     assert_eq!(kept.tabs[kept.active].name.as_deref(), Some("двойной"), "the tab that was in front is the one in front, after the carrying");
+    assert_eq!(focus_of(&kept, "двойной"), Some(1), "and the keyboard is in the second pane of its split");
 
     // The next start: a new server (the layout has the number of the old one), the window opened at the place the file kept, and the layout put back.
     let place = kept.window.expect("a place was kept");
@@ -172,6 +193,7 @@ fn a_window_that_is_closed_comes_back_from_the_data_folder_with_its_place_its_si
     assert_eq!(kept_again.window, kept.window, "the place and the size of the window that was opened at them are the same after it is closed");
     assert_eq!(layout(&kept_again), the_day_in_order(&day), "and so are the tabs, the split and the folders");
     assert_eq!(kept_again.tabs[kept_again.active].name.as_deref(), Some("двойной"));
+    assert_eq!(focus_of(&kept_again, "двойной"), Some(1), "the keyboard is in the same pane of the split after it came back and was closed again");
 
     // The windows end with the test, and the layout that they keep is not written once more as the program quits.
     for shell in [&shell, &shell_again] {
