@@ -3,7 +3,8 @@
 //!
 //! The head is a view of its own inside the first menu, as the block of the levels is: the menu holds it and walks to it with the arrows. The keyboard stays in its
 //! field: Up and Down move a lit row in the list (a row never takes the focus), at the ends they hand the walk back to the menu (`TabsEvent::Walk`), Left and Right
-//! walk the tabs while nothing is typed (then they are the caret's), Return takes the lit row and Escape is the menu's. The rows are the ones the library's list had
+//! walk the tabs while nothing is typed (then they are the caret's), Return takes the lit row and Escape is the menu's. The tab of an agent that has no list has no field
+//! (`agent_tabs::shows_field`, the owner's A986f), and the keyboard is then the head's own: its div holds the field's focus handle, so the keys still reach the menu. The rows are the ones the library's list had
 //! (`side_row`, `switch_element`), drawn here in a line of their own, because the library's menu frames itself and a frame inside the frame would be a second one.
 
 use super::*;
@@ -219,7 +220,9 @@ impl AgentTabs {
     /// Left and Right: the next tab, coming round at the ends. Only the field's keys are taken, and only while nothing is typed: with words in the field the keys are
     /// the caret's. Whether the keystroke was used.
     fn walk_tabs(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.query.is_empty() || !self.field.read(cx).focus.is_focused(window) {
+        // Words that stand in a field that is not drawn (the list went while they were typed) are nobody's caret: the keys walk the tabs then.
+        let typed = !self.query.is_empty() && agent_tabs::shows_field(&self.plan(cx));
+        if typed || !self.field.read(cx).focus.is_focused(window) {
             return false;
         }
         let count = self.tabs.items.len() as isize;
@@ -430,14 +433,20 @@ impl Render for AgentTabs {
         }
         self.show_in_use(&plan, window);
         let tabs = self.tab_row(&theme, wash, cx);
-        let well = self.well(&theme);
-        let list = self.list(&plan, &theme, wash, window, cx);
+        // The tab that says it has no list has no field: there is nothing to search.
+        let field = agent_tabs::shows_field(&plan);
+        let well = field.then(|| self.well(&theme));
+        let list = self.list(&plan, field, &theme, wash, window, cx);
+        let keyboard = self.field.read(cx).focus.clone();
         div()
             .id("chat-model-head")
             .w_full()
             .flex()
             .flex_col()
             .key_context("PopupMenu")
+            // Where no field is drawn the keyboard's place is the head itself. The field's focus handle is still the one that is focused, and a handle that no drawn element holds is none: a key
+            // would go to the window and not to the menu, which would hear neither Escape nor Return.
+            .when(!field, |this| this.track_focus(&keyboard))
             .on_action(cx.listener(Self::select_up))
             .on_action(cx.listener(Self::select_down))
             .on_action(cx.listener(Self::confirm))
@@ -448,14 +457,14 @@ impl Render for AgentTabs {
             }))
             .child(tabs)
             .child(named(design::divider(&theme, Tone::Floating), || "chat-model-tabs-rule".to_string()))
-            .child(well)
+            .children(well)
             .child(list)
     }
 }
 
 impl AgentTabs {
-    /// The lit tab's list: a line for each entry of the plan, as a scrolling column.
-    fn list(&self, plan: &[Entry], theme: &Theme, wash: gpui_kit::Hsla, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The lit tab's list: a line for each entry of the plan, as a scrolling column. `field` is whether the head draws its field over it: where it does not, the list has the field's room too.
+    fn list(&self, plan: &[Entry], field: bool, theme: &Theme, wash: gpui_kit::Hsla, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // What a name has the room for: the row of the library's list and this one lose the same to the edges, the check's place and the gap after it.
         let most = self.width;
         // The Thread's own agent's own rows are drawn with what its list always had (the company's mark, the second text of a name that two rows share, the card's words).
@@ -501,6 +510,11 @@ impl AgentTabs {
                 }
                 Entry::Said { words, probe } => {
                     let label = quiet_label_element(words, probe.to_string(), self.live.clone())(window, cx);
+                    lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
+                    continue;
+                }
+                Entry::NoList(words) => {
+                    let label = quiet_label_element(words, "chat-model-nolist".to_string(), self.live.clone())(window, cx);
                     lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
                     continue;
                 }
@@ -589,9 +603,10 @@ impl AgentTabs {
                 .child(div().flex_1().min_w_0().child(content));
             lines.push(line.into_any_element());
         }
-        // The list is as tall for every tab (a tab with fewer rows leaves room): the menu keeps its height while the tabs are walked.
+        // The list is as tall for every tab (a tab with fewer rows leaves room): the menu keeps its height while the tabs are walked, and a tab with no field gives the field's room to its list.
         let shown = self.list_rows(window) as f32;
-        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).h(px(shown * ROW_PITCH - 2.0 + self.foot)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
+        let room = if field { 0.0 } else { agent_tabs::WELL };
+        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).h(px(shown * ROW_PITCH - 2.0 + self.foot + room)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
         named(div().relative().w_full().child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()
     }
 }

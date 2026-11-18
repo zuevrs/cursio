@@ -571,3 +571,5 @@ mod live_line_helper;
 mod cache_hint_window;
 // The model's one list (an agent with nothing under the second hairline) keeps the field of the empty Thread where it stands, as the first menu does (his A984a, fix464).
 mod model_list_field_stays;
+// The first menu's tab of an agent that has no list says why and has no field, and the keys stay the menu's (his A986f, fix468).
+mod model_tab_no_list;

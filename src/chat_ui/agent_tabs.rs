@@ -9,8 +9,9 @@
 //! What the window knows of ANOTHER agent's models is what a Thread of that agent listed, in this run or in an earlier one, or what a read of the agent gave with no Thread at all
 //! (`small_jobs::listed`, `models_probe`: the last list is kept on disk, and a list that is from an earlier run says when it was seen); no card carries a list. Lighting the tab of
 //! an agent that has none asks for the read (`model_menu::tabs_view`), and while it goes on the tab says `Reading the models` with the row that goes on with the agent still under
-//! it. A tab of an agent that told nothing and whose read gave none has no list to show and no list is made up: it has the one row `Continue with Codex`. The last tab is a `+`: the agents that wait for a sign-in, the Terminal and `Add an agent`, which are
-//! not tabs (the owner's A871: the row `All agents` said the tab row again and was the one door to them).
+//! it. A tab of an agent that told nothing and whose read gave none has no list to show and no list is made up: it has a quiet line that says why and what to do (`Entry::NoList`) over
+//! the one row `Continue with Codex`, and no field, there being nothing to search (`shows_field`; the owner's A986f: a field over one row read as models that did not load). The last tab
+//! is a `+`: the agents that wait for a sign-in, the Terminal and `Add an agent`, which are not tabs (the owner's A871: the row `All agents` said the tab row again and was the one door to them).
 
 use super::agent_list::{AgentList, AgentRow};
 use super::model_menu::{self, Part};
@@ -175,6 +176,9 @@ pub(super) enum Entry {
     Quiet(&'static str),
     /// A quiet line that is no row, with a spinner before it: the models of the agent are being read now (`models_probe`), and the row that goes on with the agent stays under it.
     Reading,
+    /// A quiet line that is no row: another agent's tab has no list to show (no Thread of it has told one and none is being read), so it says why and what to do, and the row that
+    /// goes on with the agent stays under it. A tab with this line has no field, there being nothing to search (`shows_field`).
+    NoList(String),
 }
 
 impl Entry {
@@ -240,6 +244,12 @@ pub(super) fn entries(tabs: &Tabs, at: usize, query: &str, facts: &Facts<'_>) ->
     }
 }
 
+/// Whether the head draws its field over the lit tab's list. Every tab has it but the one that says it has no list (`Entry::NoList`): a field over a row that goes on with the agent
+/// searches nothing, and read as models that had not loaded.
+pub(super) fn shows_field(entries: &[Entry]) -> bool {
+    !entries.iter().any(|entry| matches!(entry, Entry::NoList(_)))
+}
+
 fn pick_of(who: &Who, row: &ModelRow) -> Pick {
     Pick { who: who.clone(), value: row.value.clone(), title: row.title.clone(), tip: row.tip.clone(), thinks: row.thinks, current: who.own && row.current }
 }
@@ -268,7 +278,13 @@ fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     if listed.is_empty() {
         // The models are being read: the list says so, and the row that goes on with the agent stays under the line (a person who has no need of a model need not wait for them).
         let reading = who.key.is_some_and(|key| (facts.reading)(key));
-        return if reading { vec![Entry::Reading, Entry::Continue(who.clone())] } else { vec![Entry::Continue(who.clone())] };
+        return if reading {
+            vec![Entry::Reading, Entry::Continue(who.clone())]
+        } else {
+            // Nothing is kept and nothing is being read (a card that has no way to ask for the models, or a read that gave none): a field over the one row searched nothing and read as models
+            // that had not loaded, so the tab says why and what to do, over the row.
+            vec![Entry::NoList(tr_f!("{name} lists its models once a Thread of it is open.", name = who.name)), Entry::Continue(who.clone())]
+        };
     }
     let stars = who.key.map(|key| (facts.starred)(key)).unwrap_or_default();
     let words = model_search::words_of(query);
