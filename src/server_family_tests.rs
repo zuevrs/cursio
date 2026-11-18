@@ -1,5 +1,5 @@
 //! The verbs of the control family against a server that Windows runs, one family to a test (`ps`, `spawn`, `send` and `keys`, `answer`, `wait`, `name`, `close`,
-//! `restart`, `notify`, `tab`): the server is the child of the test, in a home of its own, whose panes start `cmd`, and the program in a pane is a command
+//! `restart`, `notify`, `tab`, and `run`, `read` and `whoami`): the server is the child of the test, in a home of its own, whose panes start `cmd`, and the program in a pane is a command
 //! file of the test's own that says `READY`, and `GOT [LINE]` for every line it is given, and ends at `quit`. The verbs are run by the command line of
 //! `verbs_tests` (the function `main` calls for each, in a program of its own, with its words, output and exit read back).
 //!
@@ -403,4 +403,93 @@ fn tab_opens_a_tab_of_panes_lists_it_and_ends_it_and_says_that_no_window_was_tol
     assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
     assert_eq!(fixture.cursio(&["ps"]).out, "no panes\n");
     assert_eq!(fixture.cursio(&["tab", "ls"]).out, "no tabs\n");
+}
+
+#[test]
+fn run_runs_a_command_in_a_pane_of_its_own_and_says_what_it_wrote_and_the_code_it_ended_with_and_leaves_no_pane_behind() {
+    let fixture = Fixture::new("family-run");
+    let home = fixture.home().to_string_lossy().into_owned();
+
+    // What the command wrote, and the code 0; the pane the run used is closed again.
+    let said = fixture.cursio(&["run", "--timeout", "60", "--cwd", &home, "--", "cmd", "/c", "echo", "hello"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "hello\n", ""), "{said:?}");
+    assert_eq!(fixture.cursio(&["ps"]).out, "no panes\n", "the pane of a run is closed when it ends");
+
+    // The code of the command is the code of the run, and a command that writes nothing gives nothing.
+    let said = fixture.cursio(&["run", "--timeout", "60", "--cwd", &home, "--", "cmd", "/c", "exit", "3"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (3, "", ""), "{said:?}");
+
+    // `--json` says the same in a line of its own.
+    let said = fixture.cursio(&["run", "--json", "--timeout", "60", "--cwd", &home, "--", "cmd", "/c", "echo", "hello"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let ran: serde_json::Value = serde_json::from_str(&said.out).expect("JSON");
+    assert_eq!(ran, serde_json::json!({"exit": 0, "output": "hello\n", "truncated": false, "timed_out": false}), "{said:?}");
+
+    // The folder that is given is the folder the command runs in.
+    let said = fixture.cursio(&["run", "--timeout", "60", "--cwd", &home, "--", "cmd", "/c", "cd"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let folder = fixture.home().file_name().unwrap().to_string_lossy().into_owned();
+    assert!(said.out.trim_end().ends_with(&folder), "the folder the command ran in: {said:?}");
+
+    // A command that is still at it when the time is up is cut off, and the code is 124; what it had written is given, and its pane is closed.
+    let said = fixture.cursio(&["run", "--timeout", "5", "--cwd", &home, "--", "ping", "-n", "60", "127.0.0.1"]);
+    assert_eq!(said.code, 124, "{said:?}");
+    // (`ping` writes its first line in the language of the system, so the one thing in it that is the same in all of them is looked for.)
+    assert!(said.out.contains("127.0.0.1"), "what it wrote before it was cut off: {said:?}");
+    assert_eq!(said.err, "cursio: the command was still running after 5 seconds; its pane was closed\n", "{said:?}");
+    within(Duration::from_secs(30), "the pane of the cut-off run to be gone", || (fixture.cursio(&["ps"]).out == "no panes\n").then_some(()));
+
+    // No command is said, and starts nothing.
+    let said = fixture.cursio(&["run"]);
+    assert_eq!((said.code, said.out.as_str()), (2, ""), "{said:?}");
+    assert_eq!(said.err, "cursio: run wants a command: cursio run [--timeout SECONDS] [--json] -- COMMAND [ARGUMENT...]\n", "{said:?}");
+}
+
+#[test]
+fn read_gives_what_a_pane_shows_also_after_the_program_ended_whoami_says_who_it_is_and_list_and_kill_are_ps_and_close() {
+    let fixture = Fixture::new("family-read");
+    let pane = fixture.pane("looked-at");
+    let number = pane.to_string();
+
+    let said = fixture.cursio(&["read", &number]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    assert!(said.out.lines().any(|line| line.trim_end() == "READY"), "{said:?}");
+    let said = fixture.cursio(&["send", &number, "one"]);
+    assert_eq!(said.code, 0, "{said:?}");
+    fixture.shows(pane, "GOT [one]");
+    // A row has no spaces at its end, and `-n` asks for the last rows only.
+    let said = fixture.cursio(&["read", &number]);
+    assert!(said.out.lines().all(|line| line == line.trim_end()), "{said:?}");
+    let last = fixture.cursio(&["read", "-n", "1", &number]);
+    assert_eq!((last.code, last.err.as_str()), (0, ""), "{last:?}");
+    assert!(last.out.lines().count() <= 1, "{last:?}");
+
+    // The pane is told by its number, in words and as JSON.
+    let said = fixture.cursio(&["whoami", &number]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    assert_eq!(said.out.lines().next(), Some(format!("pane:     {number} (looked-at)").as_str()), "{said:?}");
+    let said = fixture.cursio(&["whoami", "--json", &number]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let who: serde_json::Value = serde_json::from_str(&said.out).expect("JSON");
+    assert_eq!((who["pane"].as_u64(), who["name"].as_str()), (Some(u64::from(pane)), Some("looked-at")), "{said:?}");
+
+    // `list` is `ps`.
+    let listed = fixture.cursio(&["list", "--json"]);
+    assert_eq!(listed.out, fixture.cursio(&["ps", "--json"]).out, "{listed:?}");
+
+    // What the program wrote last is on the screen after it has ended, and after its shell has too: `run` reads a pane that has ended.
+    fixture.cursio(&["send", &number, "quit"]);
+    fixture.shows(pane, "GOT [quit]");
+    let said = fixture.cursio(&["send", &number, "exit"]);
+    assert_eq!(said.code, 0, "{said:?}");
+    let said = fixture.cursio(&["wait", &number, "--for", "exit", "--timeout", "60"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let said = fixture.cursio(&["read", &number]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    assert!(said.out.contains("GOT [quit]"), "the screen of a pane that has ended: {said:?}");
+
+    // `kill` is `close`.
+    let said = fixture.cursio(&["kill", &number]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
+    assert_eq!(fixture.cursio(&["ps"]).out, "no panes\n");
 }
