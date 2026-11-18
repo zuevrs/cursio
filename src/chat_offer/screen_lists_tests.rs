@@ -156,3 +156,32 @@ fn a_name_that_claude_code_advertises_stays_its_own_though_its_screen_has_it_as_
     }
     assert_eq!(said(&talk, &[], "/mobile"), Said::Away("mobile"), "a neighbour that it does not say it has is its screen's");
 }
+
+/// Codex's own screen (backlog b2388): the 49 entries of its `SlashCommand` enum less the 11 that its adapter answers, as the screen spells them. None is on the common list.
+const CODEX_SCREEN: [&str; 38] = [
+    "presets", "daybreak", "ide", "keymap", "setup-default-sandbox", "experimental", "approve", "import", "archive", "delete", "worktree", "app",
+    "init", "recap", "agents", "side", "btw", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage", "debug-config",
+    "title", "statusline", "pets", "apps", "quit", "exit", "feedback", "ps", "stop", "subagents",
+];
+
+#[test]
+fn every_command_of_codexs_screen_is_said_where_it_is_and_none_is_said_to_the_model() {
+    let card = Product::Codex.spec();
+    let talk = thread_of(card, &ADVERTISED);
+    for name in CODEX_SCREEN {
+        for text in typed_forms(name) {
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of Codex's screen, and the Thread has none of it");
+        }
+    }
+    assert_eq!(card.screen_only.len(), CODEX_SCREEN.len(), "the card lists these names and no other");
+}
+
+#[test]
+fn a_name_that_codex_advertises_stays_its_own_though_its_screen_has_it_as_well() {
+    // An adapter that answers `/copy` and `/init` as well: what the agent says it has is the agent's, and a neighbour that it does not say is its screen's.
+    let talk = thread_of(Product::Codex.spec(), &["review", "copy", "init"]);
+    for name in ["review", "copy", "init"] {
+        assert_eq!(said(&talk, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the agent says it has");
+    }
+    assert_eq!(said(&talk, &[], "/export"), Said::Away("export"), "a neighbour that it does not say it has is its screen's");
+}

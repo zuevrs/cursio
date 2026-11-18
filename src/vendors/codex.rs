@@ -201,7 +201,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`codex-2.3.0-handshake.jsonl`).
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::OneShot,
-    screen_only: &[],
+    // The commands of Codex's own screen that its adapter does not answer: the entries of its `SlashCommand` enum less the ones that the adapter advertises.
+    screen_only: &[
+        "presets", "daybreak", "ide", "keymap", "setup-default-sandbox", "experimental", "approve", "import", "archive", "delete", "worktree", "app",
+        "init", "recap", "agents", "side", "btw", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage",
+        "debug-config", "title", "statusline", "pets", "apps", "quit", "exit", "feedback", "ps", "stop", "subagents",
+    ],
 };
 
 /// What kind each of Codex's modes is (`mode_look`), from the words of its own presets (the adapter's options in `chat_options.rs`): Read-only, Workspace access "edit
