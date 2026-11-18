@@ -6,8 +6,10 @@
 
 use super::super::panel_foot_tests::Scaled;
 use super::super::scene_tests::{keyboard, press, scene};
+use super::super::scrim_keyboard_tests::{back_to_the_pane, drawn};
 use super::session_archive_tests::{panel, past, settle};
 use super::*;
+use crate::disk::Change;
 use crate::workspace::notice::Action;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
@@ -23,6 +25,16 @@ fn ask_to_stop_a_clone(cx: &mut TestAppContext, handle: AnyWindowHandle, workspa
 /// Whether the line that waits is up.
 fn waits(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
     cx.update(|cx| workspace.read(cx).notices.waits())
+}
+
+/// A change over the panes, put up as a press on its row puts it up: a folder that git does not know, which says so and reads nothing away from the window. It has the keyboard.
+fn look_at_a_change(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "notes/".to_string(), mark: files::Mark::Untracked }, None, window, cx))
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    drawn(cx, handle);
 }
 
 #[gpui_kit::test]
@@ -73,4 +85,38 @@ fn the_palette_has_the_first_escape_over_a_line_that_waits_and_the_line_has_the_
 
     press(cx, handle, "escape");
     assert!(!waits(cx, &workspace), "the second Escape does not put the line away");
+}
+
+#[gpui_kit::test]
+fn a_change_that_is_looked_at_has_the_first_escape_over_a_line_that_waits_and_the_line_has_the_second(cx: &mut TestAppContext) {
+    let _scaled = Scaled;
+    let (_guard, handle, workspace, _told) = scene(cx);
+    ask_to_stop_a_clone(cx, handle, &workspace);
+    look_at_a_change(cx, handle, &workspace);
+    let stands = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).card_peeking());
+    assert!(stands(cx), "the change is not looked at");
+    assert!(waits(cx, &workspace), "the line that waits went when the change was looked at");
+
+    press(cx, handle, "escape");
+    assert!(!stands(cx), "the first Escape did not put the change away (the line that waits took it: {})", !waits(cx, &workspace));
+    assert!(waits(cx, &workspace), "the first Escape put away the line that is under the change");
+
+    press(cx, handle, "escape");
+    assert!(!waits(cx, &workspace), "the second Escape does not put the line away");
+}
+
+#[gpui_kit::test]
+fn a_change_that_stands_while_the_keyboard_is_in_the_pane_leaves_the_first_escape_to_the_line_that_waits(cx: &mut TestAppContext) {
+    let _scaled = Scaled;
+    let (_guard, handle, workspace, _told) = scene(cx);
+    look_at_a_change(cx, handle, &workspace);
+    ask_to_stop_a_clone(cx, handle, &workspace);
+    back_to_the_pane(cx, handle, &workspace);
+    let stands = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).card_peeking());
+    assert!(stands(cx), "the change went when the keyboard went back to the pane");
+
+    // The change has no Esc to give, for the keyboard is not in it: the key is the line's, as it is with no change at all.
+    press(cx, handle, "escape");
+    assert!(!waits(cx, &workspace), "the Escape of a keyboard that is in the pane did not put the line away");
+    assert!(stands(cx), "the Escape of a keyboard that is in the pane put away a change that the keyboard is not in");
 }

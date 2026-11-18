@@ -433,16 +433,17 @@ impl Workspace {
             if keystroke.key != "escape" || keystroke.modifiers.modified() || window.window_handle() != mine {
                 return;
             }
-            if this.update(cx, |this, cx| this.notice_escaped(cx)).unwrap_or(false) {
+            if this.update(cx, |this, cx| this.notice_escaped(window, cx)).unwrap_or(false) {
                 cx.stop_propagation();
             }
         }));
     }
 
     /// Esc came: the line that waits is put away. What is open over the window has the first Esc (the palette, a form, a menu: each is
-    /// put away by its own), and a line that does not wait is not Esc's. True when the line went, which is when the key is used up.
-    fn notice_escaped(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.notices.waits() || self.escape_has_a_layer() {
+    /// put away by its own), and so has what has the keyboard of the cards (`escape_has_a_layer`); a line that does not wait is not Esc's.
+    /// True when the line went, which is when the key is used up.
+    fn notice_escaped(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        if !self.notices.waits() || self.escape_has_a_layer(window, cx) {
             return false;
         }
         self.notices.dismiss();
@@ -451,9 +452,10 @@ impl Workspace {
     }
 
     /// Whether something that has its own Esc is open, and so has the first one before the line that waits: what is over the window
-    /// (`over_the_window`), and the menu of a session's row.
-    fn escape_has_a_layer(&self) -> bool {
-        self.over_the_window() || self.files.card.has_menu()
+    /// (`over_the_window`), the menu of a session's row, and the card that shows a change while the keyboard is in it (with the keyboard
+    /// in a pane the card has no Esc to give, and the pane's is the line's).
+    fn escape_has_a_layer(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.over_the_window() || self.files.card.has_menu() || (self.card_peeking() && self.peek_focus.contains_focused(window, cx))
     }
 
     /// Whether something that Esc puts away is open over the panes.
