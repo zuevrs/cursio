@@ -841,8 +841,9 @@ impl ChatView {
         }
     }
 
-    /// The words that the bar holds, while one is up: a bar that is not drawn (no words yet, or gone) holds none, and takes no key.
-    fn bar_words(&self) -> Option<String> {
+    /// The words that the bar holds, while one is up: a bar that is not drawn (no words yet, or gone) holds none, and takes no key. They are what is selected in
+    /// the Thread, so the window reads them too, for the menu of the pane and for the key that asks an agent (`Workspace::selected_in`).
+    pub(crate) fn bar_words(&self) -> Option<String> {
         self.picked.as_ref().filter(|picked| !picked.actions.is_empty()).map(|picked| picked.text.clone()).filter(|text| !text.is_empty())
     }
 

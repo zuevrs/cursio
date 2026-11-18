@@ -40,6 +40,9 @@ pub(super) enum LineDo {
     /// A line of the bar's one menu, carried by the `bar-more` of the first head of a window in one row, which has no bar to have it: a line of the window's menu of that head, which has no
     /// line of the pane's (`one_row.rs`).
     Bar(super::bar_menu::MoreDo),
+    /// A line of the menu of a Thread that works on the words that were selected in it when the menu opened (Copy, Ask agent; `Workspace::hold_the_words`). A press on a line of a
+    /// menu is a press on the window, which lets go of selected words (and the bar that holds them) before the line is chosen, so the line is given the words to keep.
+    Words(PaneDo, String),
 }
 
 /// A line of the menu of a pane.
@@ -349,7 +352,7 @@ impl Workspace {
         // A line that cannot be used is greyed on a Mac, with its reason in a tip; a PC's menu leaves it out (`drawn_as`).
         let drawn = |line: Option<MenuLine>| line.filter(|line| drawn_as(windows, line));
         let shows_chat = self.panes.get(&id).is_some_and(Pane::shows_chat);
-        let selected = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
+        let selected = self.selected_in(id, cx).is_some();
         let moves = self.move_lines(id, cx);
         // The pane that is all its tab has takes the tab with it when it is closed: the line says so.
         let alone = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).is_some_and(|tab| self.float.panes(tab).len() == 1);
@@ -419,8 +422,36 @@ impl Workspace {
     fn open_menu_of_pane(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, kind: PaneMenuKind, window: &mut Window, cx: &mut Context<Self>) {
         self.note_focus(id, cx);
         let is_page = self.panes.get(&id).is_some_and(|pane| pane.page);
-        let menu = if self.is_browser_pane(id) || is_page { self.browser_menu_lines(id, cx) } else { pane_menu_lines(kind, self.pane_facts(id, kind, cx)) };
+        let mut menu = if self.is_browser_pane(id) || is_page { self.browser_menu_lines(id, cx) } else { pane_menu_lines(kind, self.pane_facts(id, kind, cx)) };
+        self.hold_the_words(id, &mut menu, cx);
         self.open_menu_lines(id, at, menu, window, cx);
+    }
+
+    /// The words that are selected in a pane, which Copy, Ask agent and the key that asks work on: what the bar over a Thread's selection holds while the pane shows a Thread, else
+    /// what is selected on the pane's screen. The transcript of a Thread is not the terminal that stands under it, and the selection of one is not the other's.
+    pub(super) fn selected_in(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        let pane = self.panes.get(&id)?;
+        match &pane.chat {
+            Some(chat) if pane.shows_chat() => chat.read(cx).bar_words(),
+            _ => pane.terminal.read(cx).selection_text(),
+        }
+    }
+
+    /// Gives the lines of a Thread's menu that work on words (Copy, Ask agent) the words that are selected in it as the menu opens. A press on a line is a press on the window, which
+    /// lets go of the selection (and the bar that holds its words) before the line is chosen, so a line could not read them then. A Terminal's selection is the screen's and stays,
+    /// so its lines read it when they are chosen, as they always did.
+    fn hold_the_words(&self, id: PaneId, menu: &mut PaneMenuLines, cx: &gpui_kit::App) {
+        if !self.panes.get(&id).is_some_and(Pane::shows_chat) {
+            return;
+        }
+        let Some(words) = self.selected_in(id, cx) else { return };
+        for line in menu.groups.iter_mut().flatten() {
+            let what = match line.what {
+                LineDo::Pane(what @ (PaneDo::Copy | PaneDo::Ask | PaneDo::AskWhich)) => what,
+                _ => continue,
+            };
+            line.what = LineDo::Words(what, words.clone());
+        }
     }
 
     /// The menu of a pane that is the Browser (the head's `...`, a right press on its head): what is done to a pane (split it, zoom it, move it to another tab or break it out
@@ -606,6 +637,7 @@ impl Workspace {
                 self.close_pane_menu(window, cx);
                 self.more_do(what, at, window, cx);
             }
+            LineDo::Words(what, words) => self.words_do(what, words, id, window, cx),
         }
     }
 
@@ -619,6 +651,12 @@ impl Workspace {
         match what {
             PaneDo::Copy => {
                 view.update(cx, |view, cx| view.copy_selection(cx));
+            }
+            // A Thread has its field to write in and no screen to paste into: the keyboard goes to the field first and the words go in it, as the key does it there (a copied picture or file
+            // is taken by the field, as it is for the key).
+            PaneDo::Paste if self.panes.get(&pane).is_some_and(Pane::shows_chat) => {
+                self.focus_pane(pane, window, cx);
+                window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);
             }
             PaneDo::Paste => view.update(cx, |view, cx| view.paste_text(cx)),
             PaneDo::Ask | PaneDo::AskWhich => {
@@ -660,6 +698,22 @@ impl Workspace {
             PaneDo::NewFloat => {
                 self.new_floating_pane_over(pane, window, cx);
             }
+        }
+        cx.notify();
+    }
+
+    /// Does what a line of the menu of a Thread says to the words that it holds (`hold_the_words`), and closes the menu. Copy puts them on the clipboard, as the Thread's own Copy does,
+    /// and Ask agent hands them to the agent that takes them, as the key does (`ask_agent_about`).
+    fn words_do(&mut self, what: PaneDo, words: String, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane_menu = None;
+        self.focus_current(window, cx);
+        match what {
+            PaneDo::Copy => cx.write_to_clipboard(ClipboardItem::new_string(words)),
+            PaneDo::Ask | PaneDo::AskWhich => {
+                self.ask_agent_about(pane, Some(words), window, cx);
+            }
+            // Only these three are given words (`hold_the_words`).
+            _ => {}
         }
         cx.notify();
     }
@@ -1098,6 +1152,10 @@ fn changes_line(inside: &str, untracked: bool) -> Option<String> {
     let inside = crate::view::shell_quote(inside)?;
     Some(if untracked { format!("git diff --no-index -- /dev/null {inside}\r") } else { format!("git diff HEAD -- {inside}\r") })
 }
+
+// What the words selected in a Thread do in the menu of its pane: Copy and Ask agent first, and Paste into its field (his A998f, `fix480`).
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_words_tests;
 
 #[cfg(test)]
 mod tests {

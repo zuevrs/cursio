@@ -232,7 +232,6 @@ impl ChatView {
     /// that a row took was never noted) and the pointer has not gone far since (a hand that slides is no click, `edit_box::is_a_click`). The window opens the menu (`ChatEvent::PaneMenu`).
     fn pane_menu_up(&mut self, up: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
         let Some(down) = self.pane_press.take() else { return };
-        if std::env::var_os("FIX476_RED").is_some() { return; } // RED-RUN-ONLY
         let place = |point: gpui_kit::Point<gpui_kit::Pixels>| (f32::from(point.x), f32::from(point.y));
         if super::edit_box::is_a_click(place(down), place(up), false) {
             cx.emit(ChatEvent::PaneMenu(up));

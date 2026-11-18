@@ -327,10 +327,16 @@ impl Workspace {
         self.ask_agent_in(from, window, cx);
     }
 
-    /// Asks an agent about what is selected in `from`, the first of the three ways in to `ask_agent_with`: the bar over the selection, the
-    /// row of the pane's menu and the keys all come here, and what goes on the line is what `ask::text_for` makes of the selection.
+    /// Asks an agent about what is selected in `from` (the words of its Thread while the pane shows one, else those of its screen: `selected_in`), the first of the three ways in to
+    /// `ask_agent_with`: the bar over the selection, the row of the pane's menu and the keys all come here, and what goes on the line is what `ask::text_for` makes of the selection.
     pub(super) fn ask_agent_in(&mut self, from: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let selected = self.panes.get(&from).and_then(|pane| pane.terminal.read(cx).selection_text());
+        let selected = self.selected_in(from, cx);
+        self.ask_agent_about(from, selected, window, cx)
+    }
+
+    /// `ask_agent_in` for words that were taken already: the menu of a Thread keeps the words that were selected when it opened (`Workspace::hold_the_words`), for the press on one of
+    /// its lines lets go of the selection. With no words the foot line of `from` says that nothing is selected.
+    pub(super) fn ask_agent_about(&mut self, from: PaneId, selected: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(text) = selected.and_then(|selected| ask::text_for(ask::Matter::Selection(&selected))) else {
             self.say_for(from, ask::NOTHING_SELECTED.to_string(), true, TROUBLED, cx);
             return false;
