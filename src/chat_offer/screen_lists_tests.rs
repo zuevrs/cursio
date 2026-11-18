@@ -185,3 +185,33 @@ fn a_name_that_codex_advertises_stays_its_own_though_its_screen_has_it_as_well()
     }
     assert_eq!(said(&talk, &[], "/export"), Said::Away("export"), "a neighbour that it does not say it has is its screen's");
 }
+
+/// Cursor Agent's own screen (backlog b2389): it advertises one command, `copy-request-id`, so these 43 names of its screen went to the model as words.
+const CURSOR_SCREEN: [&str; 43] = [
+    "add-dir", "save-workspace", "load-workspace", "goal", "detach", "run-everything", "auto-review", "ask", "debug", "logs", "max-mode", "rename",
+    "summarize", "rewind", "zen-mode", "line-numbers", "show-thinking", "status-indicators", "shell", "about", "setup-terminal", "help", "feedback",
+    "open", "cursor", "open-in-prompt-quality", "team", "quit", "exit", "plugin", "copy", "sandbox", "bedrock", "pq", "rule", "command", "skills",
+    "btw", "static-indicator", "full-conversation", "sync-theme", "context", "usage",
+];
+
+#[test]
+fn every_command_of_cursor_agents_screen_is_said_where_it_is_and_none_is_said_to_the_model() {
+    let card = Product::Cursor.spec();
+    let talk = thread_of(card, &ADVERTISED);
+    for name in CURSOR_SCREEN {
+        for text in typed_forms(name) {
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of Cursor Agent's screen, and the Thread has none of it");
+        }
+    }
+    assert_eq!(card.screen_only.len(), CURSOR_SCREEN.len(), "the card lists these names and no other");
+}
+
+#[test]
+fn a_name_that_cursor_agent_advertises_stays_its_own_though_its_screen_has_it_as_well() {
+    // The one command that it says it has, and a name of its screen that a newer Cursor Agent says too.
+    let talk = thread_of(Product::Cursor.spec(), &["copy-request-id", "rename"]);
+    for name in ["copy-request-id", "rename"] {
+        assert_eq!(said(&talk, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the agent says it has");
+    }
+    assert_eq!(said(&talk, &[], "/summarize"), Said::Away("summarize"), "a neighbour that it does not say it has is its screen's");
+}
