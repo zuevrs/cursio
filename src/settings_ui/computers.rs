@@ -86,6 +86,9 @@ pub(super) enum Mend {
     Update,
     /// Open the line to the advice that stands under it, for a refusal that a second try does not mend.
     SeeHow,
+    /// Type the ssh line of the computer into a new Terminal tab, for a login that only a person can make: Cursio's own ssh never asks for a password, a passphrase or a yes
+    /// (`remote::setup_line`). It carries the line.
+    SetUp(String),
 }
 
 /// What a computer says under its line when it has something to say: one sentence and the one thing to do about it, and, for the open
@@ -1959,10 +1962,14 @@ impl SettingsView {
                 let advice_first = how.is_some()
                     && matches!(needs, Some(remote::Needs::HostKey { changed: true } | remote::Needs::Build))
                     && !self.computers.unfolded.contains(name);
-                let mend = match wake {
+                // A login that ssh could not make without asking (a password, the passphrase of a key, a yes to a host's key that was never trusted) is mended in a terminal,
+                // where it can ask: the strip offers that, and Try again is under the line, for after it.
+                let set_up = needs.filter(|needs| needs.asks_by_hand()).and_then(|_| remote::setup_line(machine));
+                let mend = match (wake, set_up) {
                     _ if missing => Mend::Install,
-                    Some(info) if needs.is_none() && !wake_sent => Mend::Wake(info),
+                    (Some(info), _) if needs.is_none() && !wake_sent => Mend::Wake(info),
                     _ if advice_first => Mend::SeeHow,
+                    (_, Some(line)) => Mend::SetUp(line),
                     _ => Mend::TryAgain,
                 };
                 // What ssh said, as it came: the part before the explanation that `remote::explain` adds to it.
@@ -2000,6 +2007,7 @@ impl SettingsView {
                             Some(Mend::Wake(_)) => " | Wake",
                             Some(Mend::Update) => " | Update there",
                             Some(Mend::SeeHow) => " | See what to do",
+                            Some(Mend::SetUp(_)) => " | Set up in a Terminal tab",
                             None => "",
                         };
                         format!(" | {}{mend}", told.sentence)
@@ -2070,6 +2078,14 @@ impl SettingsView {
                     },
                 )),
                 move || format!("howto-machine-{ix}"),
+            )
+            .into_any_element(),
+            // The line is TYPED into the new tab and not run, as an install's is (`SettingsEvent::TypeInNewTab`): it is seen there and the Return is the person's.
+            Mend::SetUp(line) => named(
+                widgets::button(("setup-machine", ix), tr!("Set up in a Terminal tab"), Kind::Secondary, theme)
+                    .tooltip(tr!("Types the ssh line into a new Terminal tab, where ssh can ask for a password, a passphrase or a yes. Press Return there"))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.clone())))),
+                move || format!("setup-machine-{ix}"),
             )
             .into_any_element(),
         }

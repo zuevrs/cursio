@@ -13,6 +13,7 @@ mod stderr;
 mod sweep;
 mod update;
 mod words;
+mod set_up;
 
 use crate::config::MachineConfig;
 #[cfg(unix)]

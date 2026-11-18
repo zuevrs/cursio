@@ -90,10 +90,12 @@ fn a_computer_is_one_row_of_one_line_with_one_word_for_its_state(cx: &mut TestAp
 fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mut TestAppContext) {
     let cases: [(&str, &str, &str); 6] = [
         // (what ssh said, the host, the probe of the one action)
-        // A key that changed and another build there are not mended by a second try (P3-2): the shut line points to the advice under it.
-        ("me@h0: Permission denied (publickey).", "me@h0", "try-machine"),
+        // A key that changed and another build there are not mended by a second try (P3-2): the shut line points to the advice under it. A login that only a person can
+        // make (a password, a passphrase, a yes to a host's key that was never trusted) is not mended by a second try either: Cursio's ssh never asks, so the strip
+        // offers a terminal where it can, and Try again is under the line.
+        ("me@h0: Permission denied (publickey).", "me@h0", "setup-machine"),
         ("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.", "me@h1", "howto-machine"),
-        ("Host key verification failed.", "me@h2", "try-machine"),
+        ("Host key verification failed.", "me@h2", "setup-machine"),
         ("sh: 1: exec: cursio: not found", "me@h3", "install-machine"),
         ("ssh: connect to host h4 port 22: Operation timed out", "me@h4", "try-machine"),
         ("handshake: the session server speaks version 9", "me@h5", "howto-machine"),
@@ -119,7 +121,7 @@ fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mu
         let first = said.lines().next().unwrap().trim_start_matches("ssh: ");
         assert!(details.is_some_and(|raw| raw.contains(first)), "computer {ix}: what ssh said, as it came, is kept for Details");
         // One action, the one that mends it, beside the sentence and not on the line.
-        let actions: Vec<&str> = ["try-machine", "install-machine", "behind-machine", "machine-wake", "howto-machine"]
+        let actions: Vec<&str> = ["try-machine", "setup-machine", "install-machine", "behind-machine", "machine-wake", "howto-machine"]
             .into_iter()
             .filter(|probe| boxes.has(&format!("{probe}-{ix}")) || (*probe == "machine-wake" && boxes.has("machine-wake")))
             .collect();
@@ -127,7 +129,10 @@ fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mu
         assert!(
             matches!(
                 (action, &mend),
-                (&"install-machine", Some(Mend::Install)) | (&"try-machine", Some(Mend::TryAgain)) | (&"howto-machine", Some(Mend::SeeHow))
+                (&"install-machine", Some(Mend::Install))
+                    | (&"try-machine", Some(Mend::TryAgain))
+                    | (&"howto-machine", Some(Mend::SeeHow))
+                    | (&"setup-machine", Some(Mend::SetUp(_)))
             ),
             "computer {ix}"
         );
@@ -139,7 +144,8 @@ fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mu
     click(cx, handle, "machine-row-0");
     let open = drawn(cx, handle);
     assert!(open.has("machine-how-0") && open.has("details-machine-0") && !open.has("machine-raw-0"), "the advice and Details are under the line: {:?}", open.0.keys().collect::<Vec<_>>());
-    assert!(open.at("try-machine-0").bottom() <= open.at("machine-how-0").y + 1.0, "Try again is the one in the strip, over the advice, and not a second one under it");
+    assert!(open.at("setup-machine-0").bottom() <= open.at("machine-how-0").y + 1.0, "Set up in a Terminal tab is the one in the strip, over the advice");
+    assert!(open.at("try-machine-0").y >= open.at("machine-how-0").bottom() - 1.0, "and Try again, for after the terminal, is under the advice, not a second one over it");
     click(cx, handle, "details-machine-0");
     let raw = drawn(cx, handle);
     assert!(raw.has("machine-raw-0"), "what ssh said is under Details");

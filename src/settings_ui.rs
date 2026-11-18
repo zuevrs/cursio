@@ -145,7 +145,7 @@ pub enum SettingsEvent {
     ReconnectMachine(String),
     /// A tab is to be opened that runs this line (the chat with an agent, or its sign-in), and the settings put away.
     StartChat(String),
-    /// A tab is to be opened with this line typed into its shell and not run (how to install an agent), and the settings put away.
+    /// A tab is to be opened with this line typed into its shell and not run (how to install an agent, or the ssh login of a Computer that only a person can make), and the settings put away.
     TypeInNewTab(String),
     /// The dialog that brings another terminal's settings along is asked for, over the settings.
     Import,
