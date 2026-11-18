@@ -32,3 +32,40 @@ fn the_reports_of_a_wait_are_the_arms_of_report_of_and_the_words_of_its_doc() {
         assert!(doc.contains(&format!("`{name}`")), "the doc of `wait_for` does not name `{name}`");
     }
 }
+
+/// A press on a Copy button is followed by a wait for the text that it should put on the clipboard, and not by a guess of 400 ms: the clipboard is a report like the others, so that
+/// `wait_for` takes it by its name.
+#[test]
+fn a_script_may_wait_for_the_clipboard_to_hold_a_text() {
+    assert_eq!(
+        parse_wait("clipboard 5000 println!(\"hi\");").unwrap(),
+        Wait { kind: "clipboard".into(), limit: Duration::from_millis(5_000), text: "println!(\"hi\");".into() }
+    );
+    let why = parse_wait("clipboards 5000 x").unwrap_err();
+    assert!(why.contains("clipboard"), "the refusal names the words that are taken, `clipboard` among them: {why}");
+}
+
+/// What a wait reads of the clipboard is what the `clipboard` step writes into its file: the text, a picture as its kind and its size, and `<none>` when nothing is on it.
+#[cfg(feature = "offscreen")]
+mod the_clipboard {
+    use super::super::{Waited, report_of, verdict};
+    use crate::shell::Shell;
+    use gpui_kit::{ClipboardItem, Image, ImageFormat, TestAppContext, WeakEntity};
+    use std::time::Duration;
+
+    #[gpui_kit::test]
+    fn what_a_wait_reads_of_the_clipboard_is_what_the_clipboard_step_writes(cx: &mut TestAppContext) {
+        let mut app = cx.to_async();
+        let no_shell = WeakEntity::<Shell>::new_invalid();
+        assert_eq!(report_of("clipboard", &no_shell, &mut app).as_deref(), Some("<none>"), "nothing has been copied");
+        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("println!(\"hi\");".to_string())));
+        let seen = report_of("clipboard", &no_shell, &mut app);
+        assert_eq!(seen.as_deref(), Some("println!(\"hi\");"), "the text that a Copy put there");
+        let (limit, soon) = (Duration::from_millis(5_000), Duration::from_millis(100));
+        assert_eq!(verdict(seen.as_deref(), "println!(\"hi\");", soon, limit), Waited::Found);
+        assert_eq!(verdict(seen.as_deref(), "Some bold and italic words", soon, limit), Waited::Keep, "the clipboard holds another text: the wait goes on");
+        let picture = Image::from_bytes(ImageFormat::Png, vec![0; 69]);
+        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&picture)));
+        assert_eq!(report_of("clipboard", &no_shell, &mut app).as_deref(), Some("<image png 69 bytes>"), "a picture reads as its kind and its size");
+    }
+}
