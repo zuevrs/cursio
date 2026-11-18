@@ -67,6 +67,7 @@ pub(super) fn start_server_with(home: &Path, log: &str, config: &Path, shell: Op
     let mut command = Command::new(std::env::current_exe().unwrap());
     command.args(["--exact", CHILD_TEST, "--nocapture", "--test-threads=1"]).env(CHILD, "1");
     private(&mut command, home)
+        .current_dir(home)
         .env("CURSIO_CONFIG", config)
         .stdin(Stdio::null())
         .stdout(Stdio::from(said.try_clone().unwrap()))
@@ -220,7 +221,8 @@ impl Cli {
     pub(super) fn start(home: &Path, words: &[&str], stdin: Option<&[u8]>, env: &[(&str, &str)]) -> Cli {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command.args(["--exact", CLI_TEST, "--nocapture", "--test-threads=1"]);
-        private(&mut command, home).env(CLI, serde_json::to_string(words).unwrap());
+        // In the home, so that what a pane of a shell writes where it is (PowerShell keeps a cache in the folder that it is in when it is told no profile folder) stays there.
+        private(&mut command, home).current_dir(home).env(CLI, serde_json::to_string(words).unwrap());
         for (name, value) in env {
             command.env(name, value);
         }
