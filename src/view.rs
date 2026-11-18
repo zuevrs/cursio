@@ -1123,6 +1123,11 @@ impl TerminalView {
             }
         }
 
+        // AltGr, which Windows says as Control and Alt held together, with the character that the key makes on a layout that has the key (`@`, `€`, `ł`): the
+        // character is what was pressed, and it reaches the pane as text. Taken for the chord, it would send an Escape and a control code, which no shell takes for the sign.
+        if cfg!(windows) && modifiers.control && modifiers.alt && !modifiers.platform && keystroke.key_char.is_some() {
+            return;
+        }
         let kind = if event.is_held { keys::Event::Repeat } else { keys::Event::Press };
         if let Some(bytes) = keys::encode_event(keystroke, mode, self.option_is_alt(keystroke), kind) {
             self.note_key(keystroke, cx);
@@ -4326,6 +4331,8 @@ mod held_pane_window_tests;
 mod copy_flash_off_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod file_drop_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod altgr_window_tests;
 // The card that asks before a link opens another program (build186, l1).
 #[cfg(all(test, feature = "offscreen"))]
 mod app_link_window_tests;
