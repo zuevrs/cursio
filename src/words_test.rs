@@ -1437,6 +1437,8 @@ mod translations {
     /// three times and are one function (`outside_the_folder`) now: the Thread is 1294 to 1293; and the sample sentences of five files `hostile_fourth.rs` that stood in the folders of the code
     /// (`chat_ui/turn`, `govern`, `pictures`, `chat_tools`, `osc`) were counted as the window's words (18 texts of the Thread) because the name of a test file is `*_tests.rs`, which `is_test_file`
     /// knows: they are `hostile_fourth_tests.rs`, and no row owes anything for them.
+    /// The card of a review that failed says the sentence that the Thread's own failure card says where its table knows the words (`reviewer::run::failed_words`): the bare `it failed` that it said
+    /// instead is gone and no bare one takes its place: Thread goes from 1294 to 1293 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2626),
         ("Settings", 1909),
