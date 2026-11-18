@@ -52,6 +52,7 @@ fn run_words(words: &[String]) -> i32 {
         "--kill-server" => crate::server_cmd::stop(),
         "hook" => crate::hooks::hook_command(rest),
         "status" => crate::hooks::status_command(rest),
+        "schedule" => crate::schedule_cmd::command(rest),
         other => crate::control::run(other, rest).unwrap_or(2),
     }
 }
