@@ -14,6 +14,7 @@ use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat_ui::agent_list;
 use crate::chat_ui::start_page::{self, Chips, PageAim, PageEvent, Sources, StartPage};
+use crate::far::Question;
 use super::agent_switch::is_a_row;
 
 /// The page of the window that has no tab, which the window holds from its first frame as such, with what it hears of it.
@@ -185,15 +186,17 @@ impl Workspace {
             return;
         }
         let cwd = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).cwd.clone());
-        if self.open_choice(id, cwd, window, cx).is_none() {
+        if self.open_choice(id, cwd, None, window, cx).is_none() {
             // An agent that cannot be started says why in the pane, and its install line is copied, as a press on it does without ⌥.
             self.pick_agent(pane, id, false, window, cx);
         }
     }
 
     /// A new tab with what tile `id` says: the Thread of that agent, started in the folder `cwd` and noted as the agent last used there, or the Terminal. The pane that was
-    /// made is the answer; none (and nothing is opened) where the tile names an agent that is not here any more or one that cannot be started.
-    fn open_choice(&mut self, id: &str, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+    /// made is the answer; none (and nothing is opened) where the tile names an agent that is not here any more or one that cannot be started. `there` is what the Computer that
+    /// this window is of says it has (`Told::found`): the agent is started THERE, so it is that, and no folder or program of this Mac's, that it is judged by; none for a window of
+    /// this Mac, and for a Computer that did not say.
+    fn open_choice(&mut self, id: &str, cwd: Option<PathBuf>, there: Option<&HashSet<String>>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         if id == agent_list::BROWSER {
             // A tab of the Browser kind (`browser_view::pane`): the window has one browser, so where a pane of it stands already a tab that is made for the tile is a second view of
             // the same page, which is what the tile asks for.
@@ -207,7 +210,11 @@ impl Workspace {
         }
         let merged = catalogue::merged(&self.config);
         let entry = merged.entries.iter().find(|entry| entry.id == id && entry.kind == EntryKind::Acp).cloned()?;
-        if !catalogue::standing(&entry, &agents::search_dirs(), &self.found).can_start() {
+        let can_start = match there {
+            Some(there) => catalogue::probe(&entry, &[], there).can_start(),
+            None => catalogue::standing(&entry, &agents::search_dirs(), &self.found).can_start(),
+        };
+        if !can_start {
             return None;
         }
         let line = entry.start_line();
@@ -299,7 +306,29 @@ impl Workspace {
     /// The tab that tile `id` names is made in `cwd`, and what was typed is in the field of its Thread: the way of the window with no tab, and of a page of this Mac that was aimed at this
     /// Computer, whose choice the shell brings here (`Shell::start_on`). A tab that cannot be made says so in the window's own line.
     pub(crate) fn start_choice(&mut self, id: &str, cwd: Option<PathBuf>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pane) = self.open_choice(id, cwd, window, cx) else {
+        // The window of a Computer starts an agent THERE, so the agent is judged by the programs that Computer has and not by those of this Mac (`found` is what this Mac has, in every
+        // window): the Computer is asked which it has (it is no question for the thread of the window), and the choice is made when it has said. A Computer that does not say, or whose
+        // Cursio is older and does not know the word, leaves the choice to this Mac's own look, as it was.
+        if self.machine.is_some()
+            && id != agent_list::TERMINAL
+            && id != agent_list::BROWSER
+            && let Some(far) = self.far.clone()
+        {
+            let (id, text) = (id.to_string(), text.to_string());
+            cx.spawn_in(window, async move |this, cx| {
+                let told = cx.background_executor().spawn(async move { far.ask(Question::Askers) }).await;
+                let there: Option<HashSet<String>> = told.ok().and_then(|told| told.found).map(|found| found.into_iter().collect());
+                let _ = this.update_in(cx, |this, window, cx| this.start_choice_judged(&id, cwd, &text, there.as_ref(), window, cx));
+            })
+            .detach();
+            return;
+        }
+        self.start_choice_judged(id, cwd, text, None, window, cx);
+    }
+
+    /// `start_choice`, with what the Computer of the window says it has (`open_choice`).
+    fn start_choice_judged(&mut self, id: &str, cwd: Option<PathBuf>, text: &str, there: Option<&HashSet<String>>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.open_choice(id, cwd, there, window, cx) else {
             self.say_here("That agent cannot be started now".to_string(), true, cx);
             return;
         };

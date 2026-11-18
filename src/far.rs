@@ -137,8 +137,9 @@ pub enum Question {
     },
     /// Where home is: `home`.
     Home,
-    /// Which agents of the chat list the far end can ask about their sessions, by name, as its own card would: `askers`.
-    /// A Cursio that is older does not know the word, and says so.
+    /// Which agents of the chat list the far end can ask about their sessions, by name, as its own card would: `askers`; and which of the
+    /// programs that its chat list needs are on it: `found`, what an agent that is to be started there is judged by.
+    /// A Cursio that is older does not know the word, and says so; one that knows it from before `found` says no `found`.
     Askers,
     /// The sessions that one agent says it has in a folder, the newest first, as `cursio acp --list` prints them:
     /// `listed`, or why there are none (`error`). The agent is told by its name, which the far end finds in its own table;
@@ -211,6 +212,9 @@ pub struct Told {
     pub used: Vec<crate::sessions::UsedTold>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub askers: Vec<asked::AskerTold>,
+    /// The programs of the chat list that are on the far end, by name, in order (`Question::Askers`). None from a far end that does not say: that is not the same as one that has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub listed: Vec<crate::acp::Listed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -337,7 +341,13 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
                 told.error = Some("That is not a file of the project.".to_string());
             }
         }
-        Question::Askers => told.askers = place().askers_told(),
+        Question::Askers => {
+            let place = place();
+            told.askers = place.askers_told();
+            let mut found: Vec<String> = place.found.iter().cloned().collect();
+            found.sort();
+            told.found = Some(found);
+        }
         Question::AskedSessions { dir, agent, click } => match place().ask(dir, agent, *click) {
             Ok(listed) => told.listed = listed,
             Err(why) => told.error = Some(why),
@@ -1806,6 +1816,8 @@ mod tests {
         let told = far.ask(Question::Askers).unwrap();
         let names: Vec<(&str, bool)> = told.askers.iter().map(|one| (one.name.as_str(), one.on_click)).collect();
         assert_eq!(names, [("Cursor Agent", false), ("Fetched", true)], "{told:?}");
+        // And which of the programs that its chat list needs are there, by name, in order: what an agent that is started on that computer is judged by.
+        assert_eq!(told.found, Some(vec!["claude".to_string(), "cursor-agent".to_string(), "npx".to_string()]), "{told:?}");
         // What one of them listed, as it came from the program there, and what is no session that can be gone back to is not one.
         let ask = |agent: &str, click: bool| {
             far.ask_within(
