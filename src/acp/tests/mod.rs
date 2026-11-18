@@ -903,3 +903,5 @@ mod stop_cancel_first;
 mod hostile_wire_parts;
 mod air;
 mod air_later;
+#[cfg(windows)]
+mod odd_picture_tests;
