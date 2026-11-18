@@ -2,7 +2,8 @@
 //!
 //! The adapter (`claude-agent-acp` 0.99.0, `acp-subagents.js` lines 4 to 15 of the copy that was read for `fix137`) picks the
 //! way that it shows a helper from what the client says in `initialize`: with an object `capabilities.subagents` it takes the form of the RFD (a
-//! launch call that is hidden, `subagent_update`, `session_message`), which nothing here reads, and the helper is not on the screen until it ends;
+//! launch call that is hidden, `subagent_update`, `session_message`), of which only `subagent_update` is read (b1518, `engine::subagent_update`: the card of
+//! the helper and its place in the roster; the launch call and the words of the helper are not), so the helper's task and words are not on the screen;
 //! without it the adapter streams the older form, where each call that the helper makes is a call of its own, stamped with the id of the `Task`
 //! call (`_meta.claudeCode.parentToolUseId`), which `child.rs` has always read. So the card of Claude Code does not say `subagents`
 //! (`VendorAcpQuirks::says_subagents`), and every other agent is told what it was told before.

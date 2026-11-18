@@ -658,10 +658,12 @@ impl VendorAcpQuirks for ClaudeQuirks {
 
     /// Claude Code's adapter (`claude-agent-acp` 0.99.0, `acp-subagents.js` 4 to 15) picks how it shows a helper (the `Task` tool) from what the
     /// client says in `initialize`: with an object `capabilities.subagents` it takes the form of the RFD, a launch call that is hidden and then
-    /// `subagent_update` and `session_message`, and none of the three is read here, so the helper was not on the screen until it ended (`fix185`
-    /// t1, b737, found by `research28`). A client that does not say it is streamed the older form, where each call of the helper is a call of its
-    /// own stamped with the id of the `Task` call (`_meta.claudeCode.parentToolUseId`), which `acp::child` reads. So the card keeps the word
-    /// back, in both of its places. Reading the form of the RFD is a larger step, later and not taken here.
+    /// `subagent_update` and `session_message`. Of the three only `subagent_update` is read (`acp::engine::subagent_update`, b1518: the helper's card,
+    /// its calls as its steps and its place in the roster); the launch call and `session_message` are not, so the task of the helper and its own words
+    /// were not on the screen (`fix185` t1, b737, found by `research28`). A client that does not say it is streamed the older form, where each call of
+    /// the helper is a call of its own stamped with the id of the `Task` call (`_meta.claudeCode.parentToolUseId`), which `acp::child` reads, with the
+    /// helper's words in its card. So the card keeps the word back, in both of its places. Reading `session_message` and the child's own words is a
+    /// larger step, later and not taken here.
     fn says_subagents(&self) -> bool {
         false
     }

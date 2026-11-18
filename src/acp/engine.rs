@@ -32,6 +32,7 @@ mod login;
 mod navigate;
 mod air_updates;
 mod air_later;
+mod subagent_update;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 

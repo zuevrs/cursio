@@ -192,7 +192,7 @@ impl Engine {
             }
             if !matches!(
                 text(update, "sessionUpdate"),
-                Some("tool_call" | "tool_call_update" | "subagent_spawned" | "subagent_state_update")
+                Some("tool_call" | "tool_call_update" | "subagent_spawned" | "subagent_state_update" | "subagent_update")
             ) {
                 return;
             }
@@ -254,6 +254,11 @@ impl Engine {
                 self.window(out, chat::Event::Plan { steps: Vec::new() });
             }
             Some("plan") if update.get("entries").and_then(Value::as_array).is_some_and(Vec::is_empty) => self.tell_todos(Vec::new(), out),
+            // A helper in the standard form of subagent sessions: its card, its place in the roster and in the rail (`subagent_update.rs`).
+            Some("subagent_update") => {
+                self.subagent_update(update, child_session, out);
+                return;
+            }
             Some("subagent_spawned" | "async_task_spawned") => {
                 let id = text(update, "subagentId")
                     .or_else(|| text(update, "subagentSessionId"))
