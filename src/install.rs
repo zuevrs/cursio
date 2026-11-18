@@ -1401,11 +1401,8 @@ mod tests {
         value.as_object().unwrap().keys().map(String::as_str).collect()
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_status_line_of_the_user_is_set_aside_and_put_back_byte_for_byte() {
-        #[cfg(unix)]
-        use std::os::unix::fs::PermissionsExt as _;
         let before = "{\n  \"model\": \"opus\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/.claude/statusline.sh\",\n    \"padding\": 0\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls:*)\"\n    ]\n  }\n}\n";
         let (dir, settings, original) = claude_copy("usage-own", Some(before));
         let told = put(&settings, &original, "install");
@@ -1419,7 +1416,12 @@ mod tests {
         // His is set aside as the value it was, for him alone to read.
         let kept: Value = serde_json::from_str(&read(&original)).unwrap();
         assert_eq!(kept, json!({"type": "command", "command": "~/.claude/statusline.sh", "padding": 0}));
-        assert_eq!(std::fs::metadata(&original).unwrap().permissions().mode() & 0o777, 0o600);
+        // (A Windows file has no mode but its read-only mark.)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(std::fs::metadata(&original).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         // The file as it was is kept beside the new one.
         assert_eq!(read(&backup_path(&settings)), before);
         // Back: the same bytes, and nothing of Cursio's left of it.
@@ -1457,7 +1459,6 @@ mod tests {
         let _ = (std::fs::remove_dir_all(&dir), std::fs::remove_dir_all(&dir2));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_file_in_a_format_of_its_own_comes_back_the_same_in_every_value_and_in_its_order() {
         // Tabs, a CRLF, an odd comma, a key that is a comment of sorts, an escape, a float and a big number.
