@@ -604,7 +604,7 @@ impl Tally {
                 _ => words.clone(),
             });
         }
-        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed }
+        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed, took: None }
     }
 
     /// What was done, in a line, in Cursor's words and the way it has settled: `Edited 4 files, explored 4 files, ran 95 commands +26`
@@ -657,7 +657,8 @@ impl Part {
 /// What a batch says of itself, in Cursor's parts so that a place that draws it can set each in its own ink: the ACTION (`Edited`, `Explored`,
 /// `Ran`; the present verb while the batch is open), the DETAILS (`4 files, explored 4 files, ran 95 commands`) and the STAT of the edits
 /// (`+26 -3`: a side that is nothing is left out). A line that begins with what is told of the turn as it is, its time (`Worked for 45s`) or the
-/// title of a thought, has it as the `head`, and what was done follows after a dot. `plain` is the whole as one text.
+/// title of a thought, has it as the `head`, and what was done follows after a dot. `took` is how long the calls of the run took (`14s`, b2111), told after the
+/// stat once the run is over where the Thread groups its calls. `plain` is the whole as one text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Phrase {
     pub head: Option<String>,
@@ -665,6 +666,7 @@ pub struct Phrase {
     pub details: String,
     pub added: u32,
     pub removed: u32,
+    pub took: Option<String>,
 }
 
 impl Phrase {
@@ -710,12 +712,17 @@ impl Phrase {
         }
     }
 
-    /// The whole line as one text: `Edited 4 files, ran 86 commands +68`.
+    /// The whole line as one text: `Edited 4 files, ran 86 commands +68`, and how long the calls took after it where that is told: `Edited 4 files +68 · 14s`.
     pub fn plain(&self) -> String {
-        match (self.words(), self.stat()) {
+        let line = match (self.words(), self.stat()) {
             (words, None) => words,
             (words, Some(stat)) if words.is_empty() => stat,
             (words, Some(stat)) => format!("{words} {stat}"),
+        };
+        match &self.took {
+            Some(took) if line.is_empty() => took.clone(),
+            Some(took) => format!("{line} \u{b7} {took}"),
+            None => line,
         }
     }
 }
@@ -731,6 +738,7 @@ pub fn fold_words(kinds: &[&str]) -> String {
 /// did alone when the turn had more than one run or is still going. `worked` is the words of the time.
 /// Calls that failed in the run are not told (Cursor's way, `fix7_thread_look`): the line of a run in which some did is the line of one
 /// in which none did (`Worked for 1s · explored 1 file, ran 4 commands +1 -1`), and the number is in `Tally::failed`.
+/// The Thread's own lines ask for it with no time (b2499: what a line says is what was done, and how long the turn took is the title of the stamp under its answer).
 /// The text of `fold_phrase`, which is what the window draws; the tests read this.
 #[cfg(test)]
 pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
@@ -744,23 +752,6 @@ pub fn fold_phrase(worked: Option<String>, tally: &Tally, open: bool) -> Phrase 
         Some(time) if !tally.only_thinking() && !phrase.is_empty() => Phrase { head: Some(time), ..phrase },
         Some(time) => Phrase::said(time),
         None => phrase,
-    }
-}
-
-/// What the CLOSED line of a run says (b2039; Cursor's closed turn is its time and an arrow): the time when it is told (`Worked for 1s`), and what
-/// the tools did only where no time is told (a turn of several runs, a session told again), since a line has to say something. What was done and what it changed
-/// (`explored 1 file, ran 4 commands +2 -1`) is the head of the OPENED run: `fold_line`.
-/// The text of `closed_phrase`, which is what the window draws; the tests read this.
-#[cfg(test)]
-pub fn closed_line(worked: Option<String>, tally: &Tally) -> String {
-    worked.unwrap_or_else(|| tally.words())
-}
-
-/// `closed_line` in its parts, for the place that draws it: `open` says that the batch is still open, and what is done is said in the present then.
-pub fn closed_phrase(worked: Option<String>, tally: &Tally, open: bool) -> Phrase {
-    match worked {
-        Some(time) => Phrase::said(time),
-        None => tally.phrase(open),
     }
 }
 

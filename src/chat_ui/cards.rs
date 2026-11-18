@@ -1990,6 +1990,9 @@ pub(super) struct StripFacts {
     pub(super) focus: FocusHandle,
     pub(super) confirm: Option<Vec<String>>,
     pub(super) stamp: Option<String>,
+    /// How long the turn that the stamp ends took, in seconds, for the title of the stamp (b2499: the closed lines say what was done and the time of the whole turn is
+    /// here): the footer's, where the turn has one. A turn that was told again from a session's history has none, and its stamp has no title.
+    pub(super) worked: Option<u64>,
     pub(super) asking: Option<Preview>,
     /// What the question under the message goes on to do: the arrow back, or the edit box that is open on it.
     pub(super) then: Then,
@@ -2030,6 +2033,14 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
             .and_then(|at| this.stamps.get(&at).copied().or_else(|| log.told_time(at)))
             .or_else(|| if told_answer { log.told_time(ix) } else { None })
             .map(|at| clock_words(at, when::wall(), &crate::sessions::utc_offset));
+        let worked = if by_user {
+            None
+        } else {
+            end_of_turn.and_then(|end| match log.items.get(end) {
+                Some(Item::Footer { secs, .. }) => Some(super::list_slots::footer_secs(*secs)),
+                _ => None,
+            })
+        };
         let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
         let then = match this.revert_ask.as_ref().filter(|ask| ask.ix == ix) {
             Some(ask) => ask.then,
@@ -2038,7 +2049,7 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         };
         let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log));
         let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
-        Some(StripFacts { actions, copied, over, focus, confirm, stamp, asking, then, can_edit })
+        Some(StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, can_edit })
     })
     .ok()
     .flatten()
@@ -2162,7 +2173,7 @@ pub(super) fn pointer_here(ix: usize, view: &WeakEntity<ChatView>) -> AnyElement
 /// the time that its turn ended is quiet, right after the last button (one cluster at the left, not a column away at the other edge). What the user
 /// said has its buttons in the corner of its box instead (`user_row`).
 pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let StripFacts { actions, copied, over, focus, confirm, stamp, asking, then, .. } = strip_facts(ix, item, view, cx)?;
+    let StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, .. } = strip_facts(ix, item, view, cx)?;
     if actions.is_empty() {
         return None;
     }
@@ -2185,8 +2196,10 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .collect();
     // The time is quiet words, and no button: it stands right after the last button, so that the strip is ONE cluster at the left (copy, the other buttons, the
     // time) and not the buttons at the left with the time a column away at the other edge (R07; Synara and MonoCode keep their icons and their time together).
+    // Its title says how long the turn took (`Worked for 6m 34s`): the lines of the work say what was done, and the time of the whole turn is said here, where it is looked for.
     let time = stamp.map(|stamp| {
-        let at = div().flex_none().ml(px(S1)).text_size(px(THREAD_META)).text_color(theme.text_faint).child(SharedString::from(stamp));
+        let at = div().id(("msg-stamp", ix)).flex_none().ml(px(S1)).text_size(px(THREAD_META)).text_color(theme.text_faint).child(SharedString::from(stamp));
+        let at = at.when_some(worked, |this, secs| this.tooltip(widgets::tip_of(rows::worked_words(secs), None, theme)));
         named(at, move || format!("msg-time-{ix}")).into_any_element()
     });
     // While a question is under the message, its buttons stay in sight.

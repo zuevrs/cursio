@@ -67,7 +67,8 @@ fn the_line_of_a_run_does_not_tell_the_calls_that_failed_and_the_count_is_kept_f
     let (words, failed) = rows::fold_words_of_run(&items, 1, 4, Some(3), None, |_| false);
     // Mended to the new fact (b1814): the `ls` that went well only looks, so the line counts it with the searches, as its row says `Listed`, and no longer as a third command that
     // ran; the two that did not go well (`cargo build`, and `rg nothing` that ended with 1) are the two commands it says.
-    assert_eq!(words, "Worked for 3s \u{b7} explored 1 file, 1 search, ran 2 commands", "nothing of the two that failed");
+    // Mended again (b2499): the line says what was done and no time of the turn, which is the title of the stamp under the answer.
+    assert_eq!(words, "Explored 1 file, 1 search, ran 2 commands", "nothing of the two that failed");
     assert_eq!(failed, 2, "and the number is kept: one failed, one ended with a code that was not 0");
     // The call that ended its turn badly has the card of the footer, and is not counted in its run as well.
     let ended = vec![user, call("1", "cargo build", "execute", ToolState::Failed, vec![]), Item::Footer { how: How::Failed, words: String::new(), secs: 1 }];

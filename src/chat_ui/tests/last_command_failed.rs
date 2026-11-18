@@ -75,7 +75,8 @@ fn the_words_are_the_ones_the_owner_chose_in_the_quiet_tone_and_the_count_is_sti
     // The line of a run keeps saying nothing of how many failed: the note is a separate thing and the words are what they were.
     let items = vec![user(), fine(), failed(), failed(), said(), footer(How::Fine)];
     let (words, count) = rows::fold_words_of_run(&items, 1, 3, Some(3), None, |_| false);
-    assert_eq!(words, "Worked for 3s \u{b7} ran 3 commands");
+    // Mended to the new fact (b2499): a run's line says what was done and the time of the turn is the title of the stamp under the answer, so the time told here is not in it.
+    assert_eq!(words, "Ran 3 commands");
     assert_eq!(count, 2);
     assert!(last_command_failed(&items, 1, 4, |_| false));
 }
