@@ -29,6 +29,7 @@ fn the_page_for_windows_says_how_many_kinds_of_place_win_rules_holds_and_has_a_l
 }
 
 const FLOW: &str = include_str!("../../.github/workflows/windows.yml");
+const STANDING: &str = include_str!("../browser/standing.rs");
 
 #[test]
 fn the_page_for_windows_says_that_what_github_does_for_windows_is_a_check_that_it_compiles() {
@@ -44,6 +45,17 @@ fn the_page_for_windows_says_that_what_github_does_for_windows_is_a_check_that_i
     }
     let line = PAGE.lines().find(|line| line.starts_with("- ") && line.contains("waits for a machine")).expect("the list of what does not work on Windows names the job that waits for a machine");
     assert!(line.contains("compile"), "the line about GitHub does not say that the check there is one of compiling: {line}");
+}
+
+#[test]
+fn the_page_for_windows_does_not_say_that_settings_cannot_name_the_browsers_on_a_pc() {
+    // `browser::standing` has the port to Windows on (`WINDOWS_BROWSER_PORTED`) and gives a Windows program the name that a person calls it (`chrome.exe` is Google Chrome, `msedge.exe`
+    // Microsoft Edge), and the chips of Settings, Tools, Browser are laid out by those names. The page said, before, that Settings did not list the browsers by name there yet.
+    assert!(
+        STANDING.contains("pub const WINDOWS_BROWSER_PORTED: bool = true;") && STANDING.contains("(\"msedge\", \"Microsoft Edge\")") && STANDING.contains("(\"chrome\", \"Google Chrome\")"),
+        "src/browser/standing.rs no longer names the browsers of a Windows: mend this test and the page together"
+    );
+    assert!(!PAGE.contains("does not list the browsers by name"), "docs/WINDOWS.md says that Settings does not list the browsers by name on a PC, and the code names them");
 }
 
 #[test]
