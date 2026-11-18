@@ -664,6 +664,9 @@ impl Engine {
         // Whether the agent told what was said in the session: it did where it was asked to load it.
         let loaded = std::mem::replace(&mut self.replaying, false);
         self.session = Some(session);
+        // What the chips of the session that was left showed (`account.rs`) is what the Thread shows, and the new session says its own: it is asked for again below.
+        let shown: Vec<(String, String)> =
+            if self.switching.is_some() { self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect() } else { Vec::new() };
         self.learn_settings(&result, out);
         // What the adapter tells of its start is said again as a chunk a moment after this answer: that chunk is a note (`failed.rs`, b745).
         self.adapter.startup = self.vendor().and_then(|card| card.acp_quirks.startup_info(&result));
@@ -708,6 +711,13 @@ impl Engine {
         }
         // Where the agent was begun again on another account, the Thread says so here, above the turn that is the first of the new session.
         self.say_switched(out);
+        // And what the chips showed is asked of it, where it offers that (an account that has not the model of the other keeps its own, with no note of a choice made now), as a Thread
+        // that wakes is asked for what it was (`woke`); the turn that waited begins after that.
+        for (id, value) in shown {
+            if self.settings.iter().any(|setting| setting.id == id && setting.choices.iter().any(|choice| choice.value == value)) {
+                self.change(&id, &value, out);
+            }
+        }
         for words in std::mem::take(&mut self.skipped_mcp_notes) {
             let shown = self.look.dim(&words);
             self.note(out, &shown);
@@ -1284,8 +1294,9 @@ impl Engine {
         if setting.current == value {
             return;
         }
-        // The agent is let go of or not up yet (`asleep.rs`): the chip shows what was chosen, and the agent is asked when it has loaded the session.
-        if self.phase == Phase::Asleep || self.waking {
+        // The agent is let go of or not up yet (`asleep.rs`), or is begun again for another account (`account.rs`): the chip shows what was chosen, and the agent is asked when it has
+        // loaded the session.
+        if self.phase == Phase::Asleep || self.waking || self.switching.is_some() {
             self.set_current(id, value, out);
             return;
         }

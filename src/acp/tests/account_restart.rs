@@ -79,6 +79,11 @@ fn say(talk: &mut Talk, text: &str) {
 
 /// The agent that was begun again answers what is asked of each connection: `initialize`, and a session of its own.
 fn comes_up(talk: &mut Talk, session: &str) {
+    comes_up_saying(talk, session, json!({}));
+}
+
+/// `comes_up` for an agent that says the settings of its session (`omps_options`) in its answer to `session/new`.
+fn comes_up_saying(talk: &mut Talk, session: &str, said: Value) {
     assert_eq!(talk.sent.last().unwrap()["method"], "initialize", "the new connection is greeted first");
     let id = last_id(talk);
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {
@@ -89,7 +94,11 @@ fn comes_up(talk: &mut Talk, session: &str) {
     }}));
     assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
     let id = last_id(talk);
-    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": session}}));
+    let mut result = json!({"sessionId": session});
+    for (key, value) in said.as_object().expect("an object") {
+        result[key] = value.clone();
+    }
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": result}));
 }
 
 /// What the agent says in a session that is not the first.
@@ -462,6 +471,45 @@ fn a_switch_while_a_command_asks_leave_or_a_question_waits_cuts_neither_and_the_
         talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
         comes_up(&mut talk, "s2");
         assert_eq!(prompts(&talk), [pair("s1", "a long job"), pair("s2", "and then this")], "{what}");
+    }
+}
+
+/// What a person chose on the chips of the Thread (the model, here) is the Thread's and not the session's that is left: the agent that is begun again for another account is asked for
+/// it in the new session, as a Thread that wakes is asked for what it was (`woke`), and a choice made while the agent comes up is kept the same. A new session says its own settings, and
+/// a chip fell back to the model the agent begins with, with no note, for the turn that waited.
+#[test]
+fn what_the_person_chose_on_the_chips_is_asked_of_the_agent_that_is_begun_again_for_another_account_also_what_was_chosen_while_it_comes_up() {
+    for (n, when) in ["before the switch", "while the agent comes up"].into_iter().enumerate() {
+        let profiles = Profiles::new(&format!("acct-chips-{n}"));
+        let mut talk = Talk::new(Options { command: vec![PROGRAM.into()], ..chatty() });
+        talk.engine.watch_account(profiles.base.clone(), Product::Claude, Some(profiles.dir("alpha")));
+        talk.up_saying(omps_options());
+        talk.heard();
+        let choose = |talk: &mut Talk| talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+        if n == 0 {
+            choose(&mut talk);
+            let id = last_id(&talk);
+            talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+        }
+        profiles.switch_to("work");
+        say(&mut talk, "and then this");
+        assert_eq!(talk.restarts, 1, "{when}: the agent is begun again for the turn");
+        if n == 1 {
+            choose(&mut talk);
+        }
+        talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+        comes_up_saying(&mut talk, "s2", omps_options());
+        let asked: Vec<(String, String)> = talk
+            .sent
+            .iter()
+            .filter(|sent| sent["method"] == "session/set_config_option" && sent["params"]["sessionId"] == "s2")
+            .map(|sent| (sent["params"]["configId"].as_str().unwrap_or_default().to_string(), sent["params"]["value"].as_str().unwrap_or_default().to_string()))
+            .collect();
+        assert_eq!(asked, [("model".to_string(), "m2".to_string())], "{when}: the model that was chosen is asked of the new session, and nothing else");
+        let methods = talk.sent_methods();
+        assert_eq!(methods[methods.len() - 2..], ["session/set_config_option", "session/prompt"], "{when}: and it is asked before the turn that waited begins");
+        let model = settings_told(&talk.heard()).into_iter().find(|setting| setting.id == "model").expect("the model is a setting");
+        assert_eq!(model.current, "m2", "{when}: the chip says what was chosen");
     }
 }
 

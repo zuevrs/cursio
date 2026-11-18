@@ -91,7 +91,8 @@ impl Engine {
     /// Asks for the agent to be begun again, in a new session, on the account `to`. What belongs to the session that is left is let go of
     /// (as for the omp that falls back: `fallback_to_omp_acp`), and what the Thread shows is kept: the rows, the queue of what waits and the
     /// draft are not touched, and the window is told nothing of it until the new session is up (a `Hello` that is not ready would take back
-    /// the quiet notes of the rows above).
+    /// the quiet notes of the rows above). The chips keep what they show, and what is chosen on them while the agent comes up: the new session is
+    /// asked for it when it is up (`session.rs`).
     fn restart_for_account(&mut self, to: &Path, out: &mut Vec<Out>) {
         self.switching = Some(to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
         self.session = None;
