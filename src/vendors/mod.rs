@@ -220,6 +220,9 @@ mod hermes_tests;
 // Antigravity as a card: its names, how it is started and where it stands in the catalogue (`antigravity.rs`).
 #[cfg(test)]
 mod antigravity_card_tests;
+// Where Antigravity keeps its own things, as far as its pages say, and what is therefore claimed for it (`antigravity_home_tests.rs`).
+#[cfg(test)]
+mod antigravity_home_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
