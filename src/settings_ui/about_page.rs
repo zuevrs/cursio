@@ -72,10 +72,11 @@ pub(super) const CHECKING_LABEL: &str = "Checking\u{2026}";
 pub(super) const SETTINGS_FILE_DETAIL: &str = "The file these settings are kept in; copy where it is to open it in an editor";
 pub(super) const SETTINGS_FILE_WORDS: &str = "settings file path copy config toml location where folder cursio editor open find paste clipboard";
 
-/// What the row `Server` says, offers and asks (`build281_about_server_row`). An update leaves the session server and its panes running, so a new window meets the server of the build
-/// before it (`docs/INSTALL.md`, section 7). Where the window KNOWS that the server is older than itself the row says so in `SERVER_OLDER`, one plain line, and has `SERVER_END`. The press
-/// asks first, in the row (`SERVER_ASK`, then `SERVER_YES` or `SERVER_NO`), and ends nothing until the yes: then the window does what `Quit and End All Panes` does, which quits the app too
-/// (the app does not start itself again), so the question says it.
+/// What the row `Server` says, offers and asks (`build281_about_server_row`, b2275). An update leaves the session server and its panes running, so a new window meets the server of the build
+/// before it (`docs/INSTALL.md`, section 7). Where the window KNOWS that the server is not of its own build the row says so in one plain line (`SERVER_OLDER` for a server that names no build,
+/// `server_other` for one of another build) and has `SERVER_END`. The press asks first, in the row (`SERVER_ASK`, then `SERVER_YES` or `SERVER_NO`), and ends nothing until the yes: then the window
+/// does what `Quit and End All Panes` does, which quits the app too (the app does not start itself again), so the question says it. Under that line, while panes run in a server that outlives the
+/// window, the row says what the two Quits do with them (`quit_line`); nothing is asked at `Quit`.
 pub(super) const SERVER_OLDER: &str = "This server is older than the window. Panes keep running; new abilities may wait for a new server.";
 pub(super) const SERVER_END: &str = "End all panes and restart server";
 pub(super) const SERVER_ASK: &str = "End all panes and quit Cursio? Open it again to start a new server.";
@@ -107,37 +108,74 @@ impl AgentNewer {
     }
 }
 
+/// How the build of the server stands against the build of this window, as far as the window KNOWS it (`server_row`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Apart {
+    /// The same build, a window that runs its panes itself, or a server that was not read: nothing to say and nothing to offer.
+    Not,
+    /// The server named no build, as a server from before the word does: it is older than the window, the one thing the window knows of it.
+    Older,
+    /// The server named another build (b2275): the ids have no order, so the window says that the build is another and never which of the two is the newer.
+    Other,
+}
+
 /// What the row `Server` shows, as the window knows it (`server_row`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ServerRow {
     /// What stands at the right of the title: where the panes run, or the build the server named beside this window's own.
     pub(super) value: String,
-    /// Whether the window KNOWS that the server is older than itself: then the row says so in one line and offers to end all panes.
-    pub(super) older: bool,
+    /// How the build of the server stands against this window's, where the window KNOWS it: then the row says so in one line and offers to end all panes.
+    pub(super) apart: Apart,
 }
 
 /// The row `Server` from what the window was told of what holds its panes (`told`: none where it was told nothing, which is a server that could not be read) and the build of this
 /// window (`ours`, `crate::BUILD`). A server is older only where it named no build, as a server from before the word does (`Build::Older`): the ids of two builds have no order, so a
-/// server of another build is shown with both ids and no more is said of it, and a server that could not be read is not older either. A person is never told something the window does
-/// not know. This is the one place that says it: counting another build as older is this one arm.
+/// server of another build is shown with both ids and said to be of another build, never to be older or newer, and a server that could not be read is neither. A person is never told
+/// something the window does not know. This is the one place that says it: counting another build as older is one arm and nothing else.
 pub(super) fn server_row(told: Option<&Holder>, ours: &str) -> ServerRow {
-    let (value, older) = match told {
-        None => ("Not known".to_string(), false),
-        Some(Holder::ThisWindow) => ("This window".to_string(), false),
-        Some(Holder::Server(Build::Same)) => (format!("{ours} \u{b7} this window {ours}"), false),
-        Some(Holder::Server(Build::Other(id))) => (format!("{id} \u{b7} this window {ours}"), false),
-        Some(Holder::Server(Build::Older)) => (format!("No build named \u{b7} this window {ours}"), true),
+    let (value, apart) = match told {
+        None => ("Not known".to_string(), Apart::Not),
+        Some(Holder::ThisWindow) => ("This window".to_string(), Apart::Not),
+        Some(Holder::Server(Build::Same)) => (format!("{ours} \u{b7} this window {ours}"), Apart::Not),
+        Some(Holder::Server(Build::Other(id))) => (format!("{id} \u{b7} this window {ours}"), Apart::Other),
+        Some(Holder::Server(Build::Older)) => (format!("No build named \u{b7} this window {ours}"), Apart::Older),
     };
-    ServerRow { value, older }
+    ServerRow { value, apart }
 }
 
-/// The words under the title of the row `Server`: the one line that says the server is older, or the question while the row asks; none where there is nothing to say.
-fn server_line(older: bool, asking: bool) -> Option<&'static str> {
-    match (older, asking) {
-        (true, true) => Some(SERVER_ASK),
-        (true, false) => Some(SERVER_OLDER),
-        (false, _) => None,
+/// The one line for a server of another build (b2275): the panes keep running, and what the window's build brings that is new may wait for a server of its own.
+pub(super) fn server_other() -> &'static str {
+    tr!("This server is from another build. Panes keep running; what is new in this build may wait for a new server.")
+}
+
+/// The words under the title of the row `Server` about its build: the one line that says the server is older or of another build, or the question while the row asks; none where
+/// there is nothing to say.
+fn server_line(apart: Apart, asking: bool) -> Option<&'static str> {
+    match (apart, asking) {
+        (Apart::Not, _) => None,
+        (_, true) => Some(SERVER_ASK),
+        (Apart::Older, false) => Some(SERVER_OLDER),
+        (Apart::Other, false) => Some(server_other()),
     }
+}
+
+/// What the two Quits do with the panes that run, in one line (b2275): `Quit (⌘Q) leaves 3 panes running; Quit and End All Panes (⌥⌘Q) ends them`. `quit` and `end` are the keys
+/// that the window binds for the two commands as it shows them (`keymap::live::shown`), and a command with no key is said without its brackets. None where no pane runs.
+pub(super) fn quit_line(panes: usize, quit: &str, end: &str) -> Option<String> {
+    if panes == 0 {
+        return None;
+    }
+    Some(if quit.is_empty() || end.is_empty() {
+        tr_n!(panes, "Quit leaves {n} pane running; Quit and End All Panes ends it", "Quit leaves {n} panes running; Quit and End All Panes ends them")
+    } else {
+        tr_n!(
+            panes,
+            "Quit ({quit}) leaves {n} pane running; Quit and End All Panes ({end}) ends it",
+            "Quit ({quit}) leaves {n} panes running; Quit and End All Panes ({end}) ends them",
+            quit = quit,
+            end = end
+        )
+    })
 }
 
 /// What the page knows of the versions.
@@ -166,6 +204,9 @@ pub(super) struct About {
     /// What the window last told the page of what holds its panes (`SettingsView::set_server`): none until it is told, and the row `Server` says it does not know then. The page keeps it
     /// when it is read again.
     pub(super) server: Option<Holder>,
+    /// How many panes the window last told the page that run (`SettingsView::set_panes_running`, b2275): the row `Server` says what the two Quits do with them while a server outlives the window.
+    /// None until it is told. The page keeps it when it is read again.
+    pub(super) panes: usize,
     /// Whether the row `Server` has asked "End all panes and quit Cursio?" and waits for the yes or the no. `read` starts it again, so a page that is opened again does not ask.
     pub(super) ending: bool,
 }
@@ -189,6 +230,7 @@ impl About {
             told: None,
             said: Vec::new(),
             server: None,
+            panes: 0,
             ending: false,
         };
         if !on || !update_check::agents_half_runs(repo.is_some(), update_check::own_run()) {
@@ -204,7 +246,7 @@ impl About {
             Some(root) if repo.is_some() => download::standing(&record, &installed, root),
             _ => Standing::Nothing,
         };
-        About { installed, newer, agents, path_copied: false, checked: None, checking: false, standing, told: None, said: Vec::new(), server: None, ending: false }
+        About { installed, newer, agents, path_copied: false, checked: None, checking: false, standing, told: None, said: Vec::new(), server: None, panes: 0, ending: false }
     }
 
     /// `read` again, as a page that is opened again reads it: what the file says now, and what the page itself was told (the sentence of a
@@ -216,6 +258,7 @@ impl About {
             told: self.told.clone(),
             said: self.said.clone(),
             server: self.server.clone(),
+            panes: self.panes,
             ..About::read(config)
         }
     }
@@ -223,6 +266,18 @@ impl About {
     /// What is said of the download: the window's own word when it told one, else what the record and the folder say.
     pub(super) fn download(&self) -> &Standing {
         self.told.as_ref().unwrap_or(&self.standing)
+    }
+
+    /// The words under the title of the row `Server`: the line about the build (or the question, while the row asks) and under it what the two Quits do with the panes that run
+    /// (b2275). The second is said only where a server outlives the window (`Holder::Server`: a window that runs its panes itself ends them with it, and has no Quit that leaves
+    /// them) and never while the row asks, when the question is the one thing to read. `Quit` itself asks nothing; this line is all that is said of it.
+    pub(super) fn server_words(&self) -> String {
+        let build = server_line(server_row(self.server.as_ref(), crate::BUILD).apart, self.ending).map(str::to_string);
+        let quits = match self.server {
+            Some(Holder::Server(_)) if !self.ending => quit_line(self.panes, crate::keymap::live::shown("quit"), crate::keymap::live::shown("quit-and-end-sessions")),
+            _ => None,
+        };
+        [build, quits].into_iter().flatten().collect::<Vec<_>>().join("\n")
     }
 }
 
@@ -346,13 +401,21 @@ impl SettingsView {
     }
 
     /// The row `Server`, under the version: what holds this Mac's panes, as the builds of the server and of this window stand side by side. Where the window knows that the server is older
-    /// than itself the row has ONE plain line under its title and a button that ends all panes; the button asks first, in the row, and nothing ends before the yes.
+    /// than itself, or of another build (b2275), the row has ONE plain line under its title and a button that ends all panes; the button asks first, in the row, and nothing ends before the
+    /// yes. Under that line, while panes run in a server that outlives the window, one more says what `Quit` and `Quit and End All Panes` do with them (`About::server_words`).
     fn server_item(&self, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let says = server_row(self.about.server.as_ref(), crate::BUILD);
         let value = named(div().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(says.value)), || "about-server".to_string());
-        if !says.older {
-            return self.row_told("Server", None, SERVER_WORDS, value);
+        let words = self.about.server_words();
+        let told = (!words.is_empty()).then(|| (SharedString::from(words), theme.text_dim));
+        if says.apart == Apart::Not {
+            // Nothing to offer: the builds at the right of the title, and under it what the two Quits do, where panes run.
+            let quits = told.is_some().then_some("about-server-quit");
+            return match self.row_told("Server", told, SERVER_WORDS, value) {
+                Item::Row(row) => Item::Row(Row { detail_name: quits, ..row }),
+                other => other,
+            };
         }
         let asking = self.about.ending;
         let buttons = if asking {
@@ -389,17 +452,28 @@ impl SettingsView {
             .child(value)
             .child(buttons);
         // The control is two lines high, and a row with words under its title gives its control one line of the title's height (the control would stand over the row above and over the
-        // words), so this row grows with its control instead (`row_tall`).
-        let line = server_line(true, asking).unwrap_or_default();
-        match self.row_tall("Server", line, SERVER_WORDS, control) {
-            Item::Row(row) => Item::Row(Row { detail_name: Some(if asking { "about-server-ask" } else { "about-server-older" }), ..row }),
+        // words), so this row grows with its control instead (`RowFit::Tall`, as `row_tall` makes it).
+        let name = match (asking, says.apart) {
+            (true, _) => "about-server-ask",
+            (false, Apart::Older) => "about-server-older",
+            (false, _) => "about-server-other",
+        };
+        match self.row_told("Server", told, SERVER_WORDS, control) {
+            Item::Row(row) => Item::Row(Row { fit: RowFit::Tall, detail_name: Some(name), ..row }),
             other => other,
         }
     }
 
-    /// The window tells the page what holds its panes (`Session::holder`): the row `Server` says it, and where the server is older than the window it says that and has its button.
+    /// The window tells the page what holds its panes (`Session::holder`): the row `Server` says it, and where the server is older than the window, or of another build, it says that and has its button.
     pub fn set_server(&mut self, holder: Holder, cx: &mut Context<Self>) {
         self.about.server = Some(holder);
+        cx.notify();
+    }
+
+    /// The window tells the page how many of its panes run (`Workspace::panes_running`, b2275): where a server outlives the window the row `Server` says that `Quit` leaves them and what
+    /// `Quit and End All Panes` does. A count that is told again replaces the one before; the page is told when it opens, as it is told what holds the panes.
+    pub fn set_panes_running(&mut self, panes: usize, cx: &mut Context<Self>) {
+        self.about.panes = panes;
         cx.notify();
     }
 
@@ -488,8 +562,7 @@ impl SettingsView {
     /// What a search looks through on the page: the same rows, without building a control.
     pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let mut entries = vec![("Version", UPDATE_BY_HAND.to_string(), "about version build number cursio release which", None)];
-        let line = server_line(server_row(self.about.server.as_ref(), crate::BUILD).older, self.about.ending);
-        entries.push(("Server", line.unwrap_or_default().to_string(), SERVER_WORDS, None));
+        entries.push(("Server", self.about.server_words(), SERVER_WORDS, None));
         if let Some((newest, _)) = self.about_newer() {
             entries.push((
                 "A newer version is out",
