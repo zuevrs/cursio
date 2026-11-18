@@ -102,6 +102,8 @@ mod typing_tests;
 mod display_tests;
 #[cfg(all(test, windows))]
 mod matrix_tests;
+#[cfg(all(test, windows))]
+mod resize_loss_tests;
 
 /// A lock that a thread that has died holds is used all the same: the queue is only ever left in a state that is whole.
 #[cfg(any(windows, test))]

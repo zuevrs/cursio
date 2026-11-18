@@ -315,7 +315,7 @@ fn the_program_that_asks_the_console_and_reads_what_the_terminal_types_is_this_t
     say("DONE\r\n");
 }
 
-fn stand_in(which: &str, columns: u16, rows: u16) -> (Process, WinPtyHandle) {
+pub(super) fn stand_in(which: &str, columns: u16, rows: u16) -> (Process, WinPtyHandle) {
     let program = std::env::current_exe().expect("this program has a path").to_string_lossy().into_owned();
     let module = module_path!().split_once("::").map_or("", |(_, path)| path);
     let mut environment = environment();

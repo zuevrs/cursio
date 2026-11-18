@@ -747,7 +747,7 @@ fn advance_without_chat<L: EventListener>(
                 && bytes[after + end_off] == BEL
             {
                 if pos > from {
-                    parser.advance(term, &bytes[from..pos]);
+                    feed(parser, term, &bytes[from..pos]);
                 }
                 from = after + end_off + 1;
                 scan = from;
@@ -757,8 +757,16 @@ fn advance_without_chat<L: EventListener>(
         scan = pos + 1;
     }
     if from < bytes.len() {
-        parser.advance(term, &bytes[from..]);
+        feed(parser, term, &bytes[from..]);
     }
+}
+
+/// Gives the terminal emulator `bytes`. A console of Windows paints its screen again when it is resized, which is met on the way (`os_pty::advance`).
+fn feed<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, bytes: &[u8]) {
+    #[cfg(any(windows, test))]
+    crate::os_pty::advance(parser, term, bytes);
+    #[cfg(not(any(windows, test)))]
+    parser.advance(term, bytes);
 }
 
 /// A program that goes to a screen of its own (an editor with a terminal in it, which says its marks there) or comes back from it
