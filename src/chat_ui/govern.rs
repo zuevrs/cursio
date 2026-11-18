@@ -61,7 +61,8 @@ const PRIVATE: &[&str] = &[
 /// Whether any of these words names something private.
 pub(super) fn touches_private(texts: &[&str]) -> bool {
     texts.iter().any(|text| {
-        let lowered = text.to_lowercase();
+        // The marks with a `/` in them are the folders by their names, and an agent of Windows parts the names of a path with `\`: `.git\hooks\pre-commit` is a hook.
+        let lowered = text.to_lowercase().replace('\\', "/");
         PRIVATE.iter().any(|mark| lowered.contains(mark))
     })
 }
@@ -774,6 +775,9 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
         .into_any_element(),
     )
 }
+
+#[cfg(test)]
+mod hostile_fourth;
 
 #[cfg(test)]
 mod tests {
