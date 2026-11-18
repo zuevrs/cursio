@@ -465,8 +465,9 @@ impl StartPage {
         }
     }
 
-    /// Whether the page is aimed at a Computer, which the cells of agents are drawn by.
-    fn set_aimed(&mut self, aimed: bool, cx: &mut Context<Self>) {
+    /// Whether the page is aimed at a Computer, which the cells of agents are drawn by. The host says it: a Thread that is the page (`ChatView::aim_page`), and the window with no tab
+    /// (`Workspace::aim_empty_page`).
+    pub(crate) fn set_aimed(&mut self, aimed: bool, cx: &mut Context<Self>) {
         if self.aimed != aimed {
             self.aimed = aimed;
             cx.notify();
@@ -1052,6 +1053,13 @@ pub(crate) struct PageAim {
     pub folder: Option<PathBuf>,
 }
 
+/// The chips of a page that is aimed at a Computer (`PageAim`): that Computer, and its folder (`~` until one is chosen: where its shell begins), and no branch, for what is known of a
+/// branch is this Mac's. The page of a Thread says it so (`ChatView::page_chips`), and so does the page of the window with no tab (`Workspace::empty_chips`).
+pub(crate) fn aimed_chips(aim: &PageAim, this_mac: String) -> Chips {
+    let folder = aim.folder.as_deref().map_or_else(|| "~".to_string(), |dir| super::newroom::folder_of(&dir.to_string_lossy()));
+    Chips { folder, branch: None, computer: Some(aim.computer.clone()), this_mac }
+}
+
 /// What a Thread holds while it is a page.
 pub(super) struct PageState {
     pub(super) page: Entity<StartPage>,
@@ -1107,8 +1115,7 @@ impl ChatView {
         let Some(aim) = self.page_aim() else {
             return Chips { folder: facts.folder, branch: facts.branch, computer: facts.computer, this_mac: facts.this_mac };
         };
-        let folder = aim.folder.as_deref().map_or_else(|| "~".to_string(), |dir| super::newroom::folder_of(&dir.to_string_lossy()));
-        Chips { folder, branch: None, computer: Some(aim.computer.clone()), this_mac: facts.this_mac }
+        aimed_chips(aim, facts.this_mac)
     }
 
     /// Where the page is aimed: none while it is for this Mac, and for a Thread that is no page.
