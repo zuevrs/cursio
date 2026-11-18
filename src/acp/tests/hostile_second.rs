@@ -34,7 +34,7 @@ fn own_folder() -> std::path::PathBuf {
 }
 
 /// A Thread of an agent whose first turn is at work, in a folder of its own.
-fn at_work() -> Talk {
+pub(super) fn at_work() -> Talk {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), cwd: own_folder(), ..chatty() });
     talk.up();
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
@@ -44,7 +44,7 @@ fn at_work() -> Talk {
 
 /// Where the Thread is when the message comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Place {
+pub(super) enum Place {
     /// The first turn is at work.
     AtWork,
     /// The first turn ended, and the Thread waits for the person.
@@ -55,7 +55,7 @@ enum Place {
 
 /// How the Thread comes out of it: the person presses Stop (or, at rest and when the session is loaded, goes on), or the agent goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Way {
+pub(super) enum Way {
     Stop,
     Gone,
 }
@@ -103,12 +103,17 @@ fn replaying() -> (Talk, u64) {
 
 /// The message goes to a Thread in `place`, and the Thread comes out of it `way`: the cell of the matrix for one message.
 fn one(message: &Value, place: Place, way: Way) -> Result<(), String> {
-    // A line that is no message is the process layer's (`event_of` says noise); what is given to the engine is a message.
-    let Ev::Agent(parsed) = event_of(message.to_string(), false) else { return Ok(()) };
-    let (mut talk, load) = match place {
+    one_in(&|| match place {
         Place::Replaying => replaying(),
         _ => (at_work(), 0),
-    };
+    }, message, place, way)
+}
+
+/// `one` for a Thread that `make` brings up (with the id of its `session/load` where it is one that loads): an agent that has a card of its own, or one that says more in `initialize`.
+pub(super) fn one_in(make: &dyn Fn() -> (Talk, u64), message: &Value, place: Place, way: Way) -> Result<(), String> {
+    // A line that is no message is the process layer's (`event_of` says noise); what is given to the engine is a message.
+    let Ev::Agent(parsed) = event_of(message.to_string(), false) else { return Ok(()) };
+    let (mut talk, load) = make();
     let mut window = Window::default();
     if place == Place::AtRest {
         ends_turn(&mut talk, 3);
@@ -198,11 +203,19 @@ fn one(message: &Value, place: Place, way: Way) -> Result<(), String> {
 
 /// The cells of one corpus in one place: a cell for each message, which runs its variants and fails with the first that went wrong.
 fn cells(row: &str, corpus: &[(&str, Value)], place: Place, way: Way) {
+    cells_in(row, corpus, place, way, &|| match place {
+        Place::Replaying => replaying(),
+        _ => (at_work(), 0),
+    });
+}
+
+/// `cells` for Threads that `make` brings up.
+pub(super) fn cells_in(row: &str, corpus: &[(&str, Value)], place: Place, way: Way, make: &dyn Fn() -> (Talk, u64)) {
     let mut matrix = Matrix::new(row);
     for (label, message) in corpus {
         let variants = confusions(label, message, 60);
         let size = variants.iter().map(|(_, variant)| variant.to_string().len() as u64).max().unwrap_or(0);
-        matrix.cell(&format!("{label} [{place:?}, {way:?}], {} variants", variants.len()), size, || judged(&variants, |variant| one(variant, place, way)));
+        matrix.cell(&format!("{label} [{place:?}, {way:?}], {} variants", variants.len()), size, || judged(&variants, |variant| one_in(make, variant, place, way)));
     }
     matrix.end();
 }
