@@ -31,7 +31,6 @@ pub enum Asked {
     /// The tab that has this pane to the front.
     Go(u32),
     /// The window itself to the front: what a second Cursio asks of the first (Windows, `first_comes_forward`), which has no window of its own to start.
-    #[cfg_attr(not(any(all(windows, feature = "gui"), test)), allow(dead_code))]
     Show,
 }
 
