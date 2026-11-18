@@ -274,11 +274,19 @@ mod files;
 mod files_list;
 #[cfg(feature = "gui")]
 mod findbar;
+// A readout of the frames on request (`CURSIO_FRAME_LOG`), and the sample of the process while the window does not answer (b2026).
+#[cfg(feature = "gui")]
+mod frame_log;
 // A window that is shown and draws nothing: looked at after a wake, a display change and a change to visible, and nudged (b945).
 #[cfg(feature = "gui")]
 mod frame_watch;
 #[cfg(feature = "gui")]
 mod guide;
+#[cfg(all(feature = "gui", target_os = "macos"))]
+mod hang_watchdog;
+// Whether the Mac is overloaded: the verdict behind the chip over the field (b2026).
+#[cfg(feature = "gui")]
+mod pressure;
 #[cfg(feature = "gui")]
 mod harness;
 #[cfg(feature = "gui")]

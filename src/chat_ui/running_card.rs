@@ -60,16 +60,23 @@ impl ChatView {
         self.tell(&chat::Input::StopRun { pid }, cx);
     }
 
-    /// The card of the chip: one row for each program that was left running, in the order the program told them (the oldest first).
-    pub(super) fn running_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        // What was named in the last frame and is not in this one is not there to be pressed.
-        forget_named("chat-running-");
+    /// The rows of the programs that were left running, in the order the program told them (the oldest first): the rows of the card of `Running 2` and of the card
+    /// of `Mac is busy`, with the same Stop.
+    fn left_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let left: Vec<Left> = self.terminal.read(cx).chat().map(|log| log.running.clone()).unwrap_or_default();
         let home = crate::procinfo::home().map(|path| path.display().to_string());
         let now = if left.is_empty() { 0 } else { now_secs() };
         let view = cx.entity().downgrade();
-        let rows: Vec<AnyElement> = left.iter().map(|each| left_row(each, now, home.as_deref(), &self.mono, theme, &view)).collect();
+        left.iter().map(|each| left_row(each, now, home.as_deref(), &self.mono, theme, &view)).collect()
+    }
+
+    /// The card of the chip: one row for each program that was left running, in the order the program told them (the oldest first).
+    pub(super) fn running_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        // What was named in the last frame and is not in this one is not there to be pressed.
+        forget_named("chat-running-");
+        let theme = self.theme;
+        let rows = self.left_rows(cx);
         let list = div()
             .id("chat-running-list")
             .w_full()
@@ -83,6 +90,32 @@ impl ChatView {
             .child(anatomy::sub(dim(theme)).truncate().child("Left running by the agent"))
             .children(rows);
         self.chrome(named(list, || "chat-running-card".to_string()).into_any_element())
+    }
+
+    /// The card of the chip `Mac is busy` (b2026, F47 of the study of the Thread's feel): the Mac is why things may feel slower, so the card says that, and where the programs
+    /// that the agent left running are not already in the open over the field, under it are those programs, each with its Stop: the rows of the card of `Running 2` and the same press
+    /// (`running_stop`). The tray (`tray.rs`) IS that list, with that Stop, wherever it stands (it does, `REPLACES_CHIP`): the same programs are never said twice, and a card over
+    /// the tray that had Stops of its own would press through to the tray's (a press on `Stop` told the program twice), so with the tray standing the card is the sentence alone and
+    /// the list is the tray's. The programs that a command of the agent is waiting for in its own call are in neither: the engine tells the window of the ones that were left, and
+    /// not of those.
+    pub(super) fn busy_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        // What was named in the last frame and is not in this one is not there to be pressed.
+        forget_named("chat-running-");
+        let theme = self.theme;
+        let rows = if super::tray::stands() { Vec::new() } else { self.left_rows(cx) };
+        let list = div()
+            .id("chat-busy-list")
+            .w_full()
+            .min_w_0()
+            .max_h(px(MOST_HEIGHT))
+            .overflow_y_scroll()
+            .p(px(anatomy::GAP))
+            .flex()
+            .flex_col()
+            .gap(px(anatomy::GAP))
+            .child(named(anatomy::sub(dim(theme)).child(tr!("Things may feel slower. Stop work you no longer need.")), || "chat-busy-words".to_string()))
+            .children(rows);
+        self.chrome(named(list, || "chat-busy-card".to_string()).into_any_element())
     }
 }
 

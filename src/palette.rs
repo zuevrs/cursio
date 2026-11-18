@@ -4413,6 +4413,7 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
 
 impl Render for Palette {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::frame_log::count("palette");
         let theme = self.theme;
         let viewport = crate::scale::viewport(window);
         let width = self.width();

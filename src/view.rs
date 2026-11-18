@@ -3627,6 +3627,7 @@ impl TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::frame_log::count("terminal");
         let theme = self.theme;
         // A pane that moves by the pixel works out where its rows are before anything that stands on them is laid.
         self.advance_smooth(window, cx);

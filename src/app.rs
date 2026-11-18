@@ -118,6 +118,14 @@ pub fn run() {
         access::set_bars(cx.should_auto_hide_scrollbars());
         // What the system says of motion has been read into the app by now.
         widgets::follow_the_system(cx);
+        // The readout of the frames, on request (`CURSIO_FRAME_LOG`), and the verdict on the load of the Mac that the chip over a Thread's field reads (b2026). A scripted run has
+        // neither, except a run that names a file of made-up load, which is how a script shows the chip (`pressure.rs`).
+        if !scripted {
+            crate::frame_log::start(cx);
+        }
+        if !scripted || crate::loadmeter::made_up() {
+            crate::pressure::start(cx);
+        }
         // A scripted run takes its pictures a moment after, and wants them of how things end up: what glides in the
         // kit's own widgets (the knob of a switch, the raised one of a row of choices) is still there too, unless the
         // run was asked to show motion.
@@ -282,6 +290,9 @@ pub fn run() {
             // A window that is shown and draws nothing (b945): after a wake, a display change and a change to visible it is looked at, told in the
             // window's log and nudged. A scripted run has no display link of a screen to be left stopped.
             crate::frame_watch::install(window, cx);
+            // A window that does not answer for five seconds has the stacks of the process sampled before a person quits it (`hang_watchdog.rs`, b2026).
+            #[cfg(target_os = "macos")]
+            crate::hang_watchdog::start(cx);
         }
         // Where the session server could not be reached the programs end with the window, and the window says so once (`connect_or_inside`).
         if no_server.is_some() {
