@@ -19,10 +19,13 @@
 //! as it is now and plays nothing (`motion::Disclosures::look`, `out_of_sight`), so zero is pinned for both.
 //!
 //! The walks that need more than the Thread of `thread_of_turns` are in the files under this one: the record's kind of row (`kind`), a block of code that gains rows over the
-//! view (`code_more`), and the rows that stream or have streamed (`streams`).
+//! view (`code_more`), the rows that stream or have streamed and the turn that ends in the reader's sight (`streams`), when the list measures a row again (`measures`), and
+//! the controls that show what the walks are for (`swipe_control`).
 
 mod code_more;
 mod kind;
+mod measures;
+mod streams;
 mod swipe_control;
 
 use super::follow_and_line::{began, hear};

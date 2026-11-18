@@ -860,7 +860,7 @@ impl ChatView {
             }
         }
         // What the agent wrote since the last look, and any message taken from the queue into the transcript, count for a reader who is away
-        // from the end of the conversation: away is further than a row from it (see `motion::at_the_end`). A turn that the reader sent straight
+        // from the end of the conversation: away is further than a row, or than `motion::NEAR_END` if the row is a tall one, from it (see `motion::at_the_end`). A turn that the reader sent straight
         // into the transcript goes to the end whatever they were reading; a message taken from the queue and what the agent does go there only
         // while the reader is at the end.
         let (came, arrived, took_queued) = motion::arrived_drawn(&log.items, seen.max(from), waiting, self.waiting);
