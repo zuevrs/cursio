@@ -138,6 +138,8 @@ mod paste_files;
 mod pictures;
 mod rest;
 mod rich;
+// The record of a page that jumped (`scroll-jumps.jsonl` in the window's home): a line for each frame in which the rows in sight moved by more than the hand gave them.
+mod scroll_jumps;
 // The log of a hand (`CURSIO_SCROLL_LOG`): a line for each wheel event over the list and for each frame in which the list, the room or the pill changed.
 mod scroll_log;
 // The list of the Thread: the library's scroller with the range of its wheel mask taken with the list's padding in it (`fix162_thread_scroll_jumps`).

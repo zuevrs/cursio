@@ -39,6 +39,10 @@
 //! The list forgets the height of every row when its width changes, so the heights of the rows that were on the screen are read from it just before, in the frame of the change, by a
 //! mark that stands before the list among the children of its box (`reflow::probe`), and the closure that draws a row holds it in a box that goes from that height to the row's
 //! (`reflow::wrap`).
+//!
+//! And the rows over the one at the top are kept as tall as they are when the reader is about to climb into them (`keep_fresh`). The list measures a row over the top once and goes by what
+//! it kept, so a row that was measured in the first frame of a move (a run that opens, a card) or before it changed held that height until the reader reached it, and the page jumped by the
+//! difference in the frame in which he did (`window_tests/scroll_walks.rs`).
 
 use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::base::{ScrollBounce, ScrollBounceMotion, ScrollbarHandle};
@@ -57,6 +61,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use super::scroll_jumps::{Hand, Jumps};
 use super::scroll_log;
 
 pub(in crate::chat_ui) mod jump;
@@ -68,6 +73,45 @@ use wheel::{Landing, Room, Wheel};
 
 /// How far past the box the list builds rows (the library's number).
 const LIST_OVERDRAW: Pixels = px(400.);
+
+/// How long a row that the Thread said changed is measured again in each frame: the move that a disclosure makes (`Tempo::OPEN`) and a little over, so that what the list keeps of
+/// the row is the height that it ends with.
+const SETTLE: Duration = Duration::from_millis(500);
+
+/// How many of those rows are remembered at a time (a Thread that changes more of its rows than this in half a second is streaming, and the rows that count are the last ones).
+const MOST_SETTLING: usize = 32;
+
+/// How many rows over the one at the top the rows that changed are looked for in: the list measures about as many of its own, and the rows over them are not laid out at all.
+const NEAR_ROWS: usize = 12;
+
+/// While a hand takes the list up, the rows over the one at the top that it is about to come to are measured again in each frame in which the top of the row at the top is less
+/// than `WAY_NEAR` points away: this many of them.
+const WAY_ROWS: usize = 3;
+const WAY_NEAR: f32 = 120.0;
+
+#[cfg(test)]
+thread_local! {
+    /// Whether `keep_fresh` does nothing in this thread: the walks that show what it is for turn it off, to see the page jump without it (`window_tests/scroll_walks.rs`).
+    static STALE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The rows over the top are left as the list measured them in this thread, which is what a list without `keep_fresh` does.
+#[cfg(test)]
+pub(in crate::chat_ui) fn leave_stale(stale: bool) {
+    STALE.with(|set| set.set(stale));
+}
+
+/// Whether the rows over the top are left as they were measured (never, outside a test).
+fn left_stale() -> bool {
+    #[cfg(test)]
+    {
+        STALE.with(Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
 
 /// The farthest that a trackpad that goes on past an end of the Thread draws the rows out, in points. The library's own band goes out to 36; the Thread's is
 /// a hint that the end is reached, and the field and the foot under the rows are not to be shoved far by it (`ScrollBounceMotion::with_max_stretch`).
@@ -127,6 +171,10 @@ pub struct MessageScrollerState {
     blank: f32,
     /// What the page keys remember of each other (`jump::Pager`).
     pager: Pager,
+    /// What the hand gave since the last frame, and where the rows in sight stood in it: the record of a page that jumped (`scroll_jumps`).
+    jumps: Jumps,
+    /// The rows that the Thread said changed, and until when each is measured again in every frame (`keep_fresh`).
+    settling: Vec<(Range<usize>, Instant)>,
 }
 
 impl MessageScrollerState {
@@ -145,7 +193,7 @@ impl MessageScrollerState {
             });
         });
 
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default() }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new() }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -194,6 +242,8 @@ impl MessageScrollerState {
         self.list_state.reset(item_count);
         self.list_state.set_follow_mode(FollowMode::Tail);
         self.generation += 1;
+        self.jumps.replaced_from(0);
+        self.settling.clear();
         self.wheel.cancel();
         self.reflow.borrow_mut().clear();
         cx.notify();
@@ -208,6 +258,8 @@ impl MessageScrollerState {
         let neighbor = old_range.start.checked_sub(1);
         // The rows from the place of the splice on are other rows than they were, and what was kept of their heights is of rows that are not there.
         self.reflow.borrow_mut().forget_from(old_range.start);
+        self.jumps.replaced_from(old_range.start);
+        self.settling.retain(|(rows, _)| rows.end <= old_range.start);
         if count != old_range.len() {
             self.wheel.rows_moved_from(old_range.start);
         }
@@ -239,9 +291,39 @@ impl MessageScrollerState {
             return false;
         }
 
+        // A row that is measured again over the one at the top must leave what is in sight where it stands; the record says which it was if the page jumps.
+        self.jumps.cause(if range.end <= self.list_state.logical_scroll_top().item_ix { "remeasure-above" } else { "remeasure" });
+        let until = crate::widgets::now() + SETTLE;
+        self.settling.retain(|(rows, _)| *rows != range);
+        self.settling.push((range.clone(), until));
+        if self.settling.len() > MOST_SETTLING {
+            self.settling.remove(0);
+        }
         self.list_state.remeasure_items(range);
         cx.notify();
         true
+    }
+
+    /// Before a frame is laid out: the rows over the one at the top of the list that the Thread said changed, while they settle, and the rows that a hand which climbs is about to take the
+    /// list into, are measured again, so that what the list keeps of their heights is what they are now. The list measures a row over the top once and goes by that: a row that was measured in
+    /// the first frame of a move, or before it changed, held its old height until the reader reached it, and the list took him into it by that height and laid the row out by its own, which
+    /// moved every row that he was looking at by the difference in the one frame. A row that is measured again in each frame is as tall as the frame before made it, and so is the move into it.
+    fn keep_fresh(&mut self, now: Instant) {
+        self.settling.retain(|(_, until)| *until > now);
+        let top = self.list_state.logical_scroll_top();
+        if top.item_ix == 0 || self.list_state.is_following_tail() || left_stale() {
+            return;
+        }
+        let near = top.item_ix.saturating_sub(NEAR_ROWS);
+        for (rows, _) in &self.settling {
+            let rows = rows.start.max(near)..rows.end.min(top.item_ix);
+            if rows.start < rows.end {
+                self.list_state.remeasure_items(rows);
+            }
+        }
+        if self.jumps.climbing() && f32::from(top.offset_in_item) < WAY_NEAR {
+            self.list_state.remeasure_items(top.item_ix.saturating_sub(WAY_ROWS)..top.item_ix);
+        }
     }
 
     /// The list goes to the row at `index`, if there is one.
@@ -256,6 +338,7 @@ impl MessageScrollerState {
         }
 
         self.list_state.scroll_to(ListOffset { item_ix: index, offset_in_item: px(inset.max(0.0)) });
+        self.jumps.excuse();
         self.wheel.cancel();
         cx.notify();
         true
@@ -271,6 +354,7 @@ impl MessageScrollerState {
     /// The list is taken `distance` points on, later in the conversation when it is more than nothing, earlier when it is less (which also ends the follow of
     /// the end, as a hand's wheel does). It asks for no frame: the one that is being drawn, or the one that asked for it, takes the list from here.
     pub fn scroll_by(&self, distance: f32) {
+        self.jumps.gave(distance);
         self.list_state.scroll_by(px(distance));
     }
 
@@ -278,6 +362,7 @@ impl MessageScrollerState {
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.list_state.set_follow_mode(FollowMode::Tail);
         self.list_state.scroll_to_end();
+        self.jumps.excuse();
         self.wheel.cancel();
         cx.notify();
     }
@@ -370,6 +455,7 @@ impl MessageScrollerState {
         if let Some(first) = first {
             // Too far to be seen: the list is put one page short of the end of the way, and that page is the move.
             self.wheel.cancel();
+            self.jumps.excuse();
             self.list_state.set_offset_from_scrollbar(point(px(0.), px(-first)));
         }
         self.wheel.go(by, land, crate::widgets::now());
@@ -384,6 +470,9 @@ impl MessageScrollerState {
         let step = self.wheel.step(now);
         if step.by != 0.0 {
             self.scroll_by(step.by);
+        }
+        if step.land.is_some() {
+            self.jumps.excuse();
         }
         match step.land {
             Some(Landing::Row { item, inset }) => self.list_state.scroll_to(ListOffset { item_ix: item, offset_in_item: px(inset) }),
@@ -415,6 +504,38 @@ impl MessageScrollerState {
         let _ = self.list_state.clone().measure_all();
     }
 
+    /// From what height to what height, in the window, the list keeps the row `row` as of its last frame: none for a row above the one at the top and for one that
+    /// is not measured. It is where the row is painted, since the list lays out and paints from what it keeps; a test of a walk reads every row from the one at the top
+    /// down in each frame, which no element of the row has to say.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn row_span(&self, row: usize) -> Option<(f32, f32)> {
+        self.list_state.bounds_for_item(row).map(|bounds| (f32::from(bounds.top()), f32::from(bounds.bottom())))
+    }
+
+    /// How tall the list keeps each of the `count` rows over `row`, the nearest first: what it has of them, measured or not (nought for a row that was never in sight).
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn kept_above(&self, row: usize, count: usize) -> Vec<f32> {
+        (row.saturating_sub(count)..row).rev().map(|at| self.place_of(at + 1, 0.0) - self.place_of(at, 0.0)).collect()
+    }
+
+    /// The list is taken `by` points on behind the back of the hand's count and with `why` said as its cause: what a jump that no hand made looks like to the record, for a test
+    /// of it. It asks for no frame; the one that is drawn next sees the rows where they are.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn stand_in_jump(&mut self, by: f32, why: &'static str) {
+        self.jumps.cause(why);
+        self.list_state.scroll_by(px(by));
+    }
+
+    /// The rows in sight are looked at `times` times over, as the frame does once: what a test measures the cost of the record by. How many rows the last look read.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn look_times(&mut self, times: usize) -> usize {
+        let name = ElementId::from("chat-list");
+        for _ in 0..times {
+            self.jumps.look(&self.list_state, self.padding, &name);
+        }
+        self.jumps.rows_read()
+    }
+
     fn valid_range(&self, range: &Range<usize>) -> bool {
         range.start <= range.end && range.end <= self.list_state.item_count()
     }
@@ -430,6 +551,8 @@ struct Padded {
     list: ListState,
     /// The padding over the first row and under the last, together.
     padding: Pixels,
+    /// Where what the hand gives is counted (`scroll_jumps`).
+    hand: Hand,
 }
 
 impl Padded {
@@ -468,6 +591,7 @@ impl ScrollbarHandle for Padded {
         let to = -offset.y;
         let from = -self.list.scroll_px_offset_for_scrollbar().y;
         let taken = end > px(0.) && to > from && to < end && end - to <= px(RETAKE);
+        self.hand.give(f32::from((if taken { end } else { to }) - from));
         self.list.set_offset_from_scrollbar(if taken { point(px(0.), -end) } else { offset });
     }
 
@@ -499,6 +623,8 @@ struct Thumb {
     list: ListState,
     /// The blank under the end of the last row in this frame, in points.
     blank: f32,
+    /// Where what the hand gives is counted (`scroll_jumps`).
+    hand: Hand,
 }
 
 impl ScrollbarHandle for Thumb {
@@ -511,6 +637,7 @@ impl ScrollbarHandle for Thumb {
     }
 
     fn set_offset(&self, offset: Point<Pixels>) {
+        self.hand.give(f32::from(self.list.scroll_px_offset_for_scrollbar().y - offset.y));
         self.list.set_offset_from_scrollbar(offset);
     }
 
@@ -711,15 +838,19 @@ impl RenderOnce for MessageScroller {
         if self.state.update(cx, |state, _| {
             state.padding = padding;
             state.blank = blank;
-            state.wheel_frame(crate::widgets::now())
+            let more = state.wheel_frame(crate::widgets::now());
+            // The rows in sight as the last frame laid them out, moved by what the hand gave since: a page that jumped is told to the record (`scroll_jumps`).
+            state.jumps.look(&state.list_state, padding, &root_id);
+            state.keep_fresh(crate::widgets::now());
+            more
         }) && !crate::widgets::step_mode()
         {
             window.request_animation_frame();
         }
         let glide_state = self.state.clone();
-        let (list_state, scrolled_up, reflow) = {
+        let (list_state, scrolled_up, reflow, hand) = {
             let state = self.state.read(cx);
-            (state.list_state.clone(), state.is_scrolled_up(), state.reflow.clone())
+            (state.list_state.clone(), state.is_scrolled_up(), state.reflow.clone(), state.jumps.hand())
         };
         let show_jump_button = self.jump_button && scrolled_up;
         let jump_button_visibility = if self.jump_button {
@@ -786,7 +917,7 @@ impl RenderOnce for MessageScroller {
         .pt(self.padding.0)
         .pb(self.padding.1);
 
-        let padded = Padded { list: list_state.clone(), padding: self.padding.0 + self.padding.1 };
+        let padded = Padded { list: list_state.clone(), padding: self.padding.0 + self.padding.1, hand: hand.clone() };
         // The band is on where motion is wanted; a run of the tests that measures the hand alone holds it still (`band_still`).
         let band_on = crate::widgets::moves();
         #[cfg(test)]
@@ -817,7 +948,7 @@ impl RenderOnce for MessageScroller {
             // ancestor scroller, and draws the rows out past an end for a pad that goes on past it, over the range that `Padded` gives it, padding and all. Where
             // motion is not wanted it only stops at the ends.
             .child(ScrollBounce::new((root_id.clone(), "bounce"), &padded, rows).enabled(band_on).motion(band()))
-            .vertical_scrollbar(&Thumb { list: list_state.clone(), blank });
+            .vertical_scrollbar(&Thumb { list: list_state.clone(), blank, hand });
 
         div()
             .id(root_id.clone())
