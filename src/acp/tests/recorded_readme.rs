@@ -114,7 +114,8 @@ fn the_table_of_the_nine_agents_is_the_nine_cards_and_names_the_files_that_are_t
 fn an_agent_that_is_not_recorded_has_its_reason_and_the_two_that_the_owner_has_not_allowed_are_named() {
     let nine = table_under(&readme(), "The nine agents");
     // Mended to the new fact (the card of Droid): the table has a row for each card, ten now, and its heading keeps the words it had.
-    assert_eq!(nine.len(), 10, "{nine:?}");
+    // Mended to the new fact: Hermes Agent is the tenth card, so the table has ten rows (the name of the test and the heading keep the nine that it began with).
+    assert_eq!(nine.len(), 11, "{nine:?}");
     let row = |key: &str| nine.iter().find(|row| row.get(1).is_some_and(|cell| cell == &format!("`{key}`"))).unwrap_or_else(|| panic!("no row for {key}: {nine:?}"));
     for key in ["cursor", "opencode"] {
         let (wires, why) = (&row(key)[2], &row(key)[3]);
@@ -125,6 +126,9 @@ fn an_agent_that_is_not_recorded_has_its_reason_and_the_two_that_the_owner_has_n
         assert_eq!(&row(key)[2], "none", "{key} is not recorded");
         assert!(row(key)[3].contains("not installed"), "{key}: {:?}", row(key)[3]);
     }
+    // Hermes Agent has a capture of a stand-in and no wire of the program: the table says that, so that nobody takes the capture for a recording.
+    assert_eq!(&row("hermes")[2], "none", "no wire of the real program is kept");
+    assert!(row("hermes")[3].contains("stand-in") && row("hermes")[3].contains("not a recording"), "{:?}", row("hermes")[3]);
 }
 
 #[test]

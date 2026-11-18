@@ -392,6 +392,8 @@ mod tests {
         assert_eq!(by_name(VendorId::Pi), Verdict::Stay(Why::CardSaysNever));
         assert_eq!(by_name(VendorId::Gemini), Verdict::Stay(Why::CardSaysNever));
         assert_eq!(by_name(VendorId::Grok), Verdict::Stay(Why::CardSaysNever));
+        // Hermes Agent's card says never: nobody has looked at whether `hermes acp` goes back to a session with what was said in it.
+        assert_eq!(by_name(VendorId::Hermes), Verdict::Stay(Why::CardSaysNever));
     }
 
     #[test]

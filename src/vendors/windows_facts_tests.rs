@@ -20,7 +20,7 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// Mended to the new fact (build264, item 2): the Thread of Claude Code and of Codex starts an npm adapter with `node`, as pi's does, so their cards say they need Node.js.
 /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. No saved page tells how Droid is had on Windows, where its program or its folder is,
 /// or what it asks of the computer, so its row is `Unknown` and empty; its card says where to look in the place of a line (`install_words`, `droid_windows_tests.rs`).
-const PAGES: [Page; 10] = [
+const PAGES: [Page; 11] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
     (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
     (VendorId::Omp, Way::Native, &[], &[], None),
@@ -31,6 +31,8 @@ const PAGES: [Page; 10] = [
     (VendorId::Grok, Way::Unknown, &[], &[], None),
     (VendorId::Dsh, Way::Unknown, &[], &[], None),
     (VendorId::Droid, Way::Unknown, &[], &[], None),
+    // Mended to the new fact: Hermes Agent is the tenth card, and no saved page of it says anything of Windows, so its row says nothing either.
+    (VendorId::Hermes, Way::Unknown, &[], &[], None),
 ];
 
 #[test]

@@ -48,6 +48,8 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
     ("dsh", &[("agent", Level::Unknown), ("plan", Level::Safe)]),
     // Mended to the new fact (the card of Droid): a row for it. No mode of a session of Droid is recorded, so its card names none.
     ("droid", &[]),
+    // Hermes Agent: no frame of it was looked at, so no mode is named (its card's power is `NO_POWER`), and a start word decides nothing for it.
+    ("hermes", &[]),
 ];
 
 fn rows_of(key: &str) -> Vec<(&'static str, Level)> {

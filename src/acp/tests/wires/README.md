@@ -29,7 +29,7 @@ A handshake file also holds the agent's `session/list` question and answer: that
 
 ## The nine agents
 
-Which of the nine agents of Cursio have a wire here, and why the others have none.
+Which of the agents of Cursio have a wire here (nine of them when this table was made, and Hermes Agent after them), and why the others have none.
 `src/acp/tests/recorded_readme.rs` reads this table, and it fails when the table and the files in this folder are not the same.
 
 | Agent | Key | Wires | Not recorded |
@@ -44,6 +44,7 @@ Which of the nine agents of Cursio have a wire here, and why the others have non
 | Grok | `grok` | none | not installed on the machine that records |
 | dsh | `dsh` | `dsh-0.0.1-handshake`, `dsh-0.0.1-pong`, `dsh-0.0.1-cancel` | |
 | Droid | `droid` | none | its answer to `initialize` was read once, with no sign-in, and typed into a test (`src/acp/tests/droid_dialect.rs`); nothing was recorded with the tap, and no signed-in session of it was seen |
+| Hermes Agent | `hermes` | none | no wire of the real program is kept here: its handshake and three turns were looked at once and not scrubbed into a file; the capture under `src/vendors/traces/hermes/` is of a stand-in and is not a recording |
 
 ## Record another
 

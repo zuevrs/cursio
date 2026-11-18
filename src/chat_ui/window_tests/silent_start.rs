@@ -131,10 +131,11 @@ fn the_wait_is_what_the_agents_card_says_unless_a_script_shortens_it() {
     for odd in ["", "soon", "-5", "1.5"] {
         assert_eq!(silent_after_of(Some(odd), forty_five), forty_five, "{odd:?}: not a number of milliseconds, so the wait of the card is");
     }
-    // What the cards say: omp 45 s, all the others the default of 20 s.
+    // What the cards say: omp 45 s, and Hermes Agent 45 s too (mended to the new fact: its `initialize` took 5 to 12 s and a session 5 to 13 s where it was timed, so a start of 25 s is a
+    // normal one and the default of 20 s would tell it as silent), all the others the default of 20 s.
     for &vendor in crate::vendors::all() {
         let spec = vendor.spec();
-        let want = if spec.display_name == "omp" { 45 } else { 20 };
+        let want = if spec.display_name == "omp" || spec.display_name == "Hermes Agent" { 45 } else { 20 };
         assert_eq!(spec.typical_start_secs, want, "{}: the seconds that its start may take before its silence is told", spec.display_name);
     }
     assert_eq!(crate::vendors::DEFAULT_TYPICAL_START_SECS, 20);

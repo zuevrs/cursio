@@ -535,7 +535,7 @@ fn files_under(home: &Path, _places: &Places) -> BTreeMap<String, String> {
 #[gpui_kit::test]
 fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppContext) {
     use crate::welcome::plan::Watching;
-    // The nine, each ready, each with a folder: the table is what is true of the files after Continue, agent by agent.
+    // Every card, each ready, each with a folder: the table is what is true of the files after Continue, agent by agent.
     let (home, places) = home_of("table");
     let rows: Vec<Row> = Agent::all().iter().copied().map(ready).collect();
     for &agent in Agent::all() {
@@ -564,10 +564,12 @@ fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppCo
             let (hooked, _) = crate::install::hooked_in_folder(agent.spec().key, &folder);
             assert!(matches!(hooked, crate::install::Hooked::Yes | crate::install::Hooked::Untrusted(_)), "{agent:?}: {hooked:?}");
         }
-        // And an agent that tells Cursio by itself has nothing of Cursio's in its folder but the skill: nothing is written to watch it.
+        // And an agent that tells Cursio by itself has nothing of Cursio's in its folder but the skill: nothing is written to watch it. Mended to the new fact: Hermes Agent tells
+        // Cursio by itself and has no folder of skills either (its card knows none), so nothing at all is in its folder.
         if gets.watching == Watching::Itself {
             let kept = files_under(&agent.spec().default_home_in(&home), &places);
-            assert_eq!(kept.keys().map(String::as_str).collect::<Vec<_>>(), ["skills/cursio"], "{agent:?}: {kept:?}");
+            let wanted: &[&str] = if gets.skill { &["skills/cursio"] } else { &[] };
+            assert_eq!(kept.keys().map(String::as_str).collect::<Vec<_>>(), wanted, "{agent:?}: {kept:?}");
         }
     }
     finish(&home);
@@ -811,9 +813,9 @@ fn with_no_agent_found_the_marks_are_grey_one_line_says_so_there_is_no_switch_an
         assert!(!names.iter().any(|name| name == gone), "{gone} is drawn where nothing is found: {names:?}");
     }
     assert!(!said.contains("  switch:") && !said.contains("  sentence:"), "{said}");
-    // A mark for each card, and the one action and Continue. Mended to the new fact (the card of Droid): there are ten cards, and the count said nine.
+    // A mark for each card, and the one action and Continue. Mended to the new fact (the cards of Droid and Hermes Agent): there are eleven cards, and the count said nine.
     assert_eq!(names.iter().filter(|name| name.starts_with("welcome-mark-")).count(), Agent::all().len(), "{names:?}");
-    assert_eq!(Agent::all().len(), 10);
+    assert_eq!(Agent::all().len(), 11);
     assert!(names.iter().any(|name| name == "first-tab-install") && names.iter().any(|name| name == "welcome-next"));
     assert!(!said.contains("    install:"), "the lines wait for the click: {said}");
 

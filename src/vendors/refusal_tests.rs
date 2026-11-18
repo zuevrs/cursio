@@ -129,8 +129,8 @@ fn the_agents_that_were_seen_draw_a_no_have_its_first_word_and_the_others_say_no
     assert_eq!(words_of(VendorId::Omp), ["Deny"]);
     assert_eq!(words_of(VendorId::OpenCode), ["Reject"]);
     // No real screen of the others' permission ask is kept (Cursor Agent's has no list the window can read, pi asks nothing, dsh, Gemini and
-    // Grok were never seen ask), so a plugin's No at one of them is refused whole rather than pressed by a guess.
-    for id in [VendorId::Pi, VendorId::Cursor, VendorId::Gemini, VendorId::Grok, VendorId::Dsh] {
+    // Grok were never seen ask, and no screen of Hermes Agent was ever looked at), so a plugin's No at one of them is refused whole rather than pressed by a guess.
+    for id in [VendorId::Pi, VendorId::Cursor, VendorId::Gemini, VendorId::Grok, VendorId::Dsh, VendorId::Hermes] {
         assert_eq!(id.spec().refusal(), NO_REFUSAL, "{id:?}");
         assert!(!id.spec().refusal().is_known(), "{id:?}");
     }

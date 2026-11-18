@@ -1,0 +1,123 @@
+//! The cells of the card that are `unknown`: each holds the empty or the quiet value because no saved page and no looked-at turn of the program
+//! says anything, and each has the line that says what would settle it. The table is the count that a report of the card gives, and the test
+//! holds every row to the card, so a cell that gains a fact is a row that goes from here in the same change (and a row that is not empty in
+//! the card is a fact that was written without a line saying where it was read).
+
+use super::hermes;
+use crate::vendors::customize::Cell;
+
+/// A cell of the card and the line that says what would settle it. `unknown: a real Hermes` is what only the program itself can say, and
+/// `unknown: a page` is what a page of its own, saved word for word, would say.
+pub(super) const UNKNOWN: &[(&str, &str)] = &[
+    ("initial_prompt_flag", "unknown: a real Hermes (its page names no flag that takes a first prompt and leaves the screen open)"),
+    ("version_args", "unknown: a real Hermes (how its program prints a version is not saved; `acp --check` is not a version word)"),
+    ("link_keeps_address", "unknown: a real Hermes (how its screen draws a link)"),
+    ("elicit_other_suffix", "unknown: a page (no ask-the-person tool of it is on a saved wire)"),
+    ("mcp_*", "unknown: a page (its page says it has servers and names no file for them; its `initialize` says no `mcpCapabilities`)"),
+    ("skills_subdir", "unknown: a page (it has skills and no saved page names their folder)"),
+    ("prompt_folders", "unknown: a page"),
+    ("outer_session_env", "unknown: a page (no variable that a session of it leaves behind is named)"),
+    ("own_places", "unknown: a real Hermes (a second place under the home)"),
+    ("sessions", "unknown: the database"),
+    ("session", "unknown: a real Hermes (the id that `hermes --resume` takes against the id of an ACP session)"),
+    ("mark.ink", "unknown: a page (no icon of it was sampled, so no colour is written)"),
+    ("power", "unknown: a real Hermes (what a word of a start line changes)"),
+    ("update_feed", "unknown: a page (where its newest version is told, and the line that updates it)"),
+    ("side", "unknown: a real Hermes (a mode that only reads, and what a fork holds of a turn at work)"),
+    ("wake", "unknown: a real Hermes (a recorded handshake that shows a session come back with what was said)"),
+    ("lacks_question_tool", "unknown: a real Hermes"),
+    ("install", "unknown: a page (its own page gives no line to install it)"),
+    ("known_bad", "unknown: a page (no version of it is named as one that does not work)"),
+    ("first_screen.signed_in", "unknown: a real Hermes (the exit codes of `hermes acp --check` and whether it needs a provider)"),
+    ("terminal_model_flag", "unknown: a real Hermes (the help of its screen)"),
+    ("extension", "unknown: a page"),
+    ("rpc_ui", "unknown: a page"),
+    ("refuses_programs", "unknown: a real Hermes"),
+    ("client_terminal", "unknown: a real Hermes (whether it runs its commands through the client's terminal)"),
+    ("draft_frame", "unknown: a real Hermes (how its screen frames what a person has typed)"),
+    ("customize.skills", "unknown: a page"),
+    ("customize.servers", "unknown: a page"),
+    ("customize.rules", "unknown: a page"),
+    ("customize.commands", "unknown: a page"),
+    ("customize.hooks", "unknown: a page"),
+    ("customize.subagents", "unknown: a page"),
+    ("customize.plugins", "unknown: a page"),
+    ("terminal_picks", "unknown: a real Hermes (the help of its screen)"),
+    ("forced_effort", "unknown: a page (no setting that forces a level is named)"),
+    ("windows", "unknown: a page (nothing of it on Windows is saved; only a run on a Windows computer settles it)"),
+    ("session_picks", "unknown: a real Hermes (what its screen records of what a person chose)"),
+    ("mode_look", "unknown: a real Hermes (what `dont_ask` means)"),
+    ("air", "unknown: a page"),
+    ("screen_only", "unknown: a real Hermes (what only its screen can do)"),
+];
+
+#[test]
+fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
+    let spec = hermes();
+    let mut seen = std::collections::HashSet::new();
+    for &(cell, line) in UNKNOWN {
+        assert!(seen.insert(cell), "{cell} is in the table twice");
+        assert!(line.starts_with("unknown: ") && !line.ends_with('.'), "{cell}: the line says what would settle it: {line:?}");
+        let empty = match cell {
+            "initial_prompt_flag" => spec.initial_prompt_flag.is_none(),
+            "version_args" => spec.version_args.is_none(),
+            "link_keeps_address" => spec.link_keeps_address,
+            "elicit_other_suffix" => spec.elicit_other_suffix.is_none(),
+            "mcp_*" => {
+                spec.mcp_config_rel.is_none()
+                    && spec.mcp_config_alt_rels.is_empty()
+                    && !spec.mcp_config_in_home_root
+                    && spec.mcp_shape.is_none()
+                    && !spec.mcp_entry_has_type
+                    && spec.mcp_cli_setup.is_none()
+                    && spec.mcp_project_discovery_rels.is_empty()
+                    && spec.mcp_home_discovery_rels.is_empty()
+                    && !spec.mcp_has_embedded_projects_table
+                    && !spec.mcp_install
+            }
+            "skills_subdir" => spec.skills_subdir.is_none(),
+            "prompt_folders" => spec.prompt_folders.is_empty() && !spec.can_take_session_start_hint,
+            "outer_session_env" => spec.outer_session_env.is_empty(),
+            "own_places" => spec.own_places.is_empty(),
+            "sessions" => spec.sessions.is_none(),
+            "session" => spec.session == crate::vendors::session_facts::SessionFacts::NONE,
+            "mark.ink" => matches!(spec.mark.ink, crate::vendors::MarkInk::Mono),
+            "power" => spec.power == crate::vendors::power::NO_POWER,
+            "update_feed" => spec.update_feed == crate::vendors::update_feed::Feed::None && spec.update_line.is_none(),
+            "side" => spec.side.is_none(),
+            "wake" => !spec.wake.comes_back(),
+            "lacks_question_tool" => !spec.lacks_question_tool,
+            "install" => spec.install.is_empty(),
+            "known_bad" => spec.known_bad.is_empty(),
+            "first_screen.signed_in" => spec.first_screen.signed_in == crate::vendors::first_hour::SignedIn::NOTHING,
+            "terminal_model_flag" => spec.terminal_model_flag.is_none(),
+            "extension" => spec.extension.is_none(),
+            "rpc_ui" => spec.rpc_ui.is_none(),
+            "refuses_programs" => !spec.refuses_programs,
+            "client_terminal" => !spec.client_terminal,
+            "draft_frame" => spec.draft_frame.is_none(),
+            "customize.skills" => matches!(spec.customize.skills, Cell::Unknown),
+            "customize.servers" => matches!(spec.customize.servers, Cell::Unknown),
+            "customize.rules" => matches!(spec.customize.rules, Cell::Unknown),
+            "customize.commands" => matches!(spec.customize.commands, Cell::Unknown),
+            "customize.hooks" => matches!(spec.customize.hooks, Cell::Unknown),
+            "customize.subagents" => matches!(spec.customize.subagents, Cell::Unknown),
+            "customize.plugins" => matches!(spec.customize.plugins, Cell::Unknown),
+            "terminal_picks" => spec.terminal_picks == crate::vendors::terminal_picks::TerminalPicks::NONE,
+            "forced_effort" => spec.forced_effort.is_none(),
+            "windows" => spec.windows == crate::vendors::windows::OnWindows::UNKNOWN,
+            "session_picks" => spec.session_picks == crate::vendors::session_picks::NO_PICKS,
+            "mode_look" => spec.mode_look == crate::vendors::mode_look::NO_MODE_LOOK,
+            "air" => spec.air.is_empty(),
+            "screen_only" => spec.screen_only.is_empty(),
+            other => panic!("a cell of the table that no arm reads: {other}"),
+        };
+        assert!(empty, "{cell} is in the table of what is unknown and the card holds a value for it: say where it was read and take the row out");
+    }
+}
+
+#[test]
+fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
+    // 40 cells that every build has; the three that only the window's build has (`running`, `join`, `model_list`) are not counted here.
+    assert_eq!(UNKNOWN.len(), 40);
+}

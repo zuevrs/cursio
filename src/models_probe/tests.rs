@@ -25,7 +25,8 @@ fn every_card_says_how_its_models_are_read_and_the_plan_is_what_it_says() {
     let start = words(&["agent", "acp"]);
     let plans: Vec<(&'static str, Plan)> = crate::vendors::all().iter().map(|vendor| (vendor.spec().key, plan(vendor.spec(), &start))).collect();
     // Mended to the new fact (the card of Droid): ten cards, and the count said nine.
-    assert_eq!(plans.len(), 10, "one plan for each of the ten cards: {plans:?}");
+    // Mended to the new fact: Hermes Agent is the tenth card, and one plan stands for each card.
+    assert_eq!(plans.len(), 11, "one plan for each of the eleven cards: {plans:?}");
     let said = |key: &str| plans.iter().find(|(own, _)| *own == key).map(|(_, plan)| plan.clone()).unwrap_or_else(|| panic!("{key} has a plan"));
     // Two agents are read over a connection of their own, as a Thread starts them.
     assert_eq!(said("claude"), Plan::OneShot { command: start.clone(), within: ONE_SHOT_WITHIN });
@@ -35,8 +36,9 @@ fn every_card_says_how_its_models_are_read_and_the_plan_is_what_it_says() {
     assert_eq!(said("pi"), Plan::Command { program: "pi", argv: &["--list-models"], parse: Parse::PiTable, within: COMMAND_WITHIN });
     assert_eq!(said("opencode"), Plan::Command { program: "opencode", argv: &["models"], parse: Parse::Slugs, within: COMMAND_WITHIN });
     assert_eq!(said("cursor"), Plan::Command { program: "cursor-agent", argv: &["--list-models"], parse: Parse::IdDashName, within: COMMAND_WITHIN });
-    // Four have no way that is known to leave nothing behind, and the card says why (Droid's page says a command prints the models, and nobody has seen how).
-    for key in ["gemini", "grok", "dsh", "droid"] {
+    // Five have no way that is known to leave nothing behind, and the card says why (Droid's page says a command prints the models, and nobody has seen how). Mended to the new fact: Hermes Agent is the fourth, for its models
+    // come in the answer to `session/new`, and a session that is opened only to read them stays in a person's list.
+    for key in ["gemini", "grok", "dsh", "droid", "hermes"] {
         match said(key) {
             Plan::Nothing { why } => assert!(why.len() > 20, "{key} says why in a line: {why:?}"),
             other => panic!("{key} is not read: {other:?}"),

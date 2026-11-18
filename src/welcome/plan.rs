@@ -350,7 +350,7 @@ pub fn told(done: &[Agent], failed: &[Agent]) -> Option<String> {
 #[cfg(test)]
 mod tests {
 
-    /// The nine agents by their names, for the tables below (`use Agent::*` was a glob of the variants of an enum, and `Agent` is a card now).
+    /// The agents by their names, for the tables below (`use Agent::*` was a glob of the variants of an enum, and `Agent` is a card now).
     #[allow(non_upper_case_globals)]
     mod named {
         use crate::welcome::Agent;
@@ -363,6 +363,10 @@ mod tests {
         pub const OpenCode: Agent = Agent::OpenCode;
         pub const Omp: Agent = Agent::Omp;
         pub const Dsh: Agent = Agent::Dsh;
+        /// The tenth card has no name of its own here (`welcome::Agent` names the nine that were variants, and a card that comes later needs none): it is made from its card.
+        pub fn hermes() -> Agent {
+            Agent::from(crate::vendors::VendorId::Hermes)
+        }
     }
     use super::*;
     use crate::firstrun::Probe;
@@ -392,7 +396,8 @@ mod tests {
         use Less::*;
         use Watching::*;
         // (agent, how it is watched, skill, note, why it gets less)
-        let table: [(Agent, Watching, bool, bool, Vec<Less>); 9] = [
+        // Mended to the new fact: Hermes Agent is the tenth card, so the table has ten rows (the name of the test keeps the nine that it began with).
+        let table: [(Agent, Watching, bool, bool, Vec<Less>); 10] = [
             (Claude, Writes, true, true, vec![]),
             (Codex, Writes, true, true, vec![]),
             (Cursor, Writes, true, true, vec![]),
@@ -406,6 +411,9 @@ mod tests {
             // dsh reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`; this row was `false, false, [NoSkillsFolder]`), so it is taught, and its
             // hook takes the note at the start of a session.
             (Dsh, Writes, true, true, vec![]),
+            // Hermes Agent has no hooks (what its Thread says comes over its protocol) and no folder of skills that was read from its pages, so it tells Cursio by itself
+            // and is neither written for nor taught: both reasons for less are named.
+            (hermes(), Itself, false, false, vec![TellsItself, NoSkillsFolder]),
         ];
         let mut seen = Vec::new();
         for (agent, watching, skill, note, less) in table {
@@ -425,7 +433,7 @@ mod tests {
     fn a_switch_that_is_off_applies_nothing_to_any_agent() {
         let rows = all_ready();
         assert!(plan(&rows, false).agents().is_empty() && !plan(&rows, false).note());
-        assert_eq!(plan(&rows, true).agents().len(), 9, "and on, it is for all nine that Continue can write for, and not the tenth card, which has nothing to write");
+        assert_eq!(plan(&rows, true).agents().len(), 10, "and on, it is for all ten (Hermes Agent is the tenth) that Continue can write for, and not the tenth card, which has nothing to write");
     }
 
     #[test]

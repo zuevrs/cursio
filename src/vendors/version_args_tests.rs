@@ -26,6 +26,8 @@ fn every_card_says_how_its_program_is_asked_for_its_version_or_says_none() {
             ("dsh", FLAG),
             // Mended to the new fact (the card of Droid): no saved page names a flag that prints its version, so nothing reads it.
             ("droid", None),
+            // No page that was read says how Hermes Agent's program prints its version (`hermes acp --check` is not a flag of the program and no version word), so nothing reads it.
+            ("hermes", None),
         ]
     );
 }

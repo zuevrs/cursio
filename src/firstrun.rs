@@ -461,7 +461,7 @@ mod tests {
         // Where there is a command for the state of the sign-in it is only a question.
         assert_eq!(check_of(Agent::Claude).command, Some(&["auth", "status"][..]));
         assert_eq!(check_of(Agent::Codex).command, Some(&["login", "status"][..]));
-        // One agent has no line on any system (dsh: Grok had none until its card named the npm package of the registry's entry, mended to that deliberate change on 2026-11-19);
+        // Two agents have no line on any system (dsh and Hermes Agent: Grok had none until its card named the npm package of the registry's entry, mended to that deliberate change on 2026-11-19; Hermes Agent's card gives no install line because no page that was read has one);
         // on Windows an agent whose card says it has no native way has none either (`vendors::windows`,
         // `build180` t1; no card says it since `build228` t1b: Codex and OpenCode are native there), nor has one whose card says where to look in the place of a line
         // (mended to the new fact, `build264` item 1: Cursor Agent, for which `get_it` has those words), so there the count is those, if any, and the one.
@@ -470,7 +470,7 @@ mod tests {
         } else {
             0
         };
-        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 1 + no_line_there);
+        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_line_there);
     }
 
     #[test]
@@ -740,7 +740,7 @@ mod tests {
         let claude_line = if cfg!(windows) { "@anthropic-ai/claude-code" } else { "claude.ai/install.sh" };
         assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains(claude_line)), "{lines:?}");
         // An agent that has no known way is not given a line made up for it (Grok left this list when its card named the package of the registry's entry, 2026-11-19).
-        assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Dsh)), "{lines:?}");
+        assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Dsh) && *agent != Agent::from(crate::vendors::VendorId::Hermes)), "{lines:?}");
         // What the first screen draws is `get_its`: those lines, and, beside them in the order of the rows, the words of an agent whose card says where to look in the place of a line
         // (Cursor Agent on Windows, with no control to type anything); never a line for it.
         let its = get_its();

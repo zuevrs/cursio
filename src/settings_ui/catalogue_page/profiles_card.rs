@@ -349,7 +349,7 @@ impl SettingsView {
     pub(in crate::settings_ui) fn profile_grey_words(&self, profile: &ProfileConfig, standing: &Standing) -> Option<String> {
         match standing {
             Standing::Ready => None,
-            Standing::NoSuchAgent => Some(format!("No agent is called {}: the nine are in the list above", profile.agent)),
+            Standing::NoSuchAgent => Some(format!("No agent is called {}: the agents are in the list above", profile.agent)),
             Standing::NotHere => {
                 let card = profile.card()?;
                 let hint = self

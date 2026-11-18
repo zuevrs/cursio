@@ -33,12 +33,16 @@ fn own_looks() -> Vec<(VendorId, EffortLook)> {
     looks().into_iter().filter(|(vendor, _)| !TAKES_THE_DEFAULT.contains(vendor)).collect()
 }
 
+// Mended to the new fact: the engine knows nine shows (`Show::ALL`) and Hermes Agent is the tenth card, so it plays a show that an agent before it plays (Comet, dsh's) and is told
+// from that agent by its colours (the pin below), its knob and its ramp. The nine cards that the table began with still play nine different shows; a card after them has no show left
+// to be its own, and a tenth kind is the drawing of the effort card and no work of a card.
 #[test]
-fn every_one_of_the_nine_agents_has_a_look_and_each_plays_a_show_of_its_own() {
+fn every_agent_has_a_look_and_the_first_nine_each_play_a_show_of_their_own() {
     let looks = own_looks();
-    assert_eq!(looks.len(), 9, "the nine agents of the table that have a look of their own");
+    assert_eq!(looks.len(), VendorId::ALL.len(), "every card of the table that have a look of their own has a look");
+    let first_nine: HashSet<Show> = looks.iter().take(Show::ALL.len()).map(|(_, look)| look.show).collect();
+    assert_eq!(first_nine.len(), Show::ALL.len(), "no two of the first nine agents play the same show: {looks:?}");
     let shows: HashSet<Show> = looks.iter().map(|(_, look)| look.show).collect();
-    assert_eq!(shows.len(), 9, "no two agents play the same show: {looks:?}");
     assert_eq!(shows, Show::ALL.iter().copied().collect::<HashSet<_>>(), "and every kind that the engine knows is somebody's");
 }
 
@@ -155,6 +159,8 @@ fn each_agent_has_the_ramp_that_goes_with_its_show() {
         (VendorId::Dsh, Ramp::Dots),
         // Droid takes the calm specks of an agent with no card (mended to the new fact).
         (VendorId::Droid, Ramp::Dots),
+        // Mended to the new fact: Hermes Agent is the tenth card; its strokes are Codex's and pi's, the second of the three looks of the field.
+        (VendorId::Hermes, Ramp::Strokes),
     ];
     for (vendor, ramp) in expected {
         assert!(table.contains(&(vendor, ramp)), "{vendor:?} has the ramp {ramp:?}: {table:?}");

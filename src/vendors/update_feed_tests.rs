@@ -29,6 +29,8 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             ("dsh", Feed::None, None),
             // Mended to the new fact (the card of Droid): no saved page says where its newest version is told or what line updates it.
             ("droid", Feed::None, None),
+            // Hermes Agent: no page that was read says where its newest version is told or what line updates it, so it has neither.
+            ("hermes", Feed::None, None),
         ]
     );
 }
