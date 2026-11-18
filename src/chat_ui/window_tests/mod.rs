@@ -588,3 +588,4 @@ mod slash_mode_words;
 // `/copy`, `/skills` and `/help` are the window's own in a Thread of any agent, where an agent's screen has them (b2398, b2400, b2401): the last answer on the clipboard,
 // the sheet of the skills, a card of the commands of the Thread.
 mod slash_copy;
+mod slash_skills;
