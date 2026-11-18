@@ -20,6 +20,7 @@ fn thread_of(card: &VendorSpec, advertised: &[&str]) -> Talk {
         working: false,
         screen: true,
         git: false,
+        side: false,
     }
 }
 
@@ -126,9 +127,10 @@ fn a_name_on_one_agents_card_is_no_other_agents_screen_command() {
 }
 
 /// Claude Code's own screen, as it spells its commands (backlog b2386): the common list has `plugins` and `memories` where its screen has `plugin` and `memory`, which were
-/// said to the model as words. The 48 names that no list of the window had.
-const CLAUDE_SCREEN: [&str; 48] = [
-    "artifacts", "autofix-pr", "background", "brief", "btw", "bug", "cd", "cloud-plugins", "color", "copy", "daemon", "design-login", "desktop",
+/// said to the model as words. The 48 names that no list of the window had, less `btw`, which is a command of the window's own and is answered before a list is read (b2426,
+/// `side_door_tests`).
+const CLAUDE_SCREEN: [&str; 47] = [
+    "artifacts", "autofix-pr", "background", "brief", "bug", "cd", "cloud-plugins", "color", "copy", "daemon", "design-login", "desktop",
     "exit", "export", "feedback", "focus", "help", "ide", "install", "install-github-app", "loops", "memory", "mobile", "passes", "plugin", "powerup",
     "privacy-settings", "pro-trial-expired", "rate-limit-options", "reload-plugins", "remote-env", "scroll-speed", "session", "setup-bedrock",
     "setup-vertex", "skills", "subtask", "teleport", "terminal-setup", "tui", "ultraplan", "upgrade", "use-case", "web-setup", "wellbeing",
@@ -157,10 +159,11 @@ fn a_name_that_claude_code_advertises_stays_its_own_though_its_screen_has_it_as_
     assert_eq!(said(&talk, &[], "/mobile"), Said::Away("mobile"), "a neighbour that it does not say it has is its screen's");
 }
 
-/// Codex's own screen (backlog b2388): the 49 entries of its `SlashCommand` enum less the 11 that its adapter answers, as the screen spells them. None is on the common list.
-const CODEX_SCREEN: [&str; 38] = [
+/// Codex's own screen (backlog b2388): the 49 entries of its `SlashCommand` enum less the 11 that its adapter answers, as the screen spells them, and less `side` and `btw`, which are
+/// commands of the window's own and are answered before a list is read (b2426, `side_door_tests`). None is on the common list.
+const CODEX_SCREEN: [&str; 36] = [
     "presets", "daybreak", "ide", "keymap", "setup-default-sandbox", "experimental", "approve", "import", "archive", "delete", "worktree", "app",
-    "init", "recap", "agents", "side", "btw", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage", "debug-config",
+    "init", "recap", "agents", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage", "debug-config",
     "title", "statusline", "pets", "apps", "quit", "exit", "feedback", "ps", "stop", "subagents",
 ];
 
@@ -186,13 +189,13 @@ fn a_name_that_codex_advertises_stays_its_own_though_its_screen_has_it_as_well()
     assert_eq!(said(&talk, &[], "/export"), Said::Away("export"), "a neighbour that it does not say it has is its screen's");
 }
 
-/// Cursor Agent's own screen (backlog b2389) less `ask`, which is a command of the window's own and is answered before a list is read (b2396, `ask_mode_tests`): it advertises one
-/// command, `copy-request-id`, so these 42 names of its screen went to the model as words.
-const CURSOR_SCREEN: [&str; 42] = [
+/// Cursor Agent's own screen (backlog b2389) less `ask` and `btw`, which are commands of the window's own and are answered before a list is read (b2396, `ask_mode_tests`; b2426,
+/// `side_door_tests`): it advertises one command, `copy-request-id`, so these 41 names of its screen went to the model as words.
+const CURSOR_SCREEN: [&str; 41] = [
     "add-dir", "save-workspace", "load-workspace", "goal", "detach", "run-everything", "auto-review", "debug", "logs", "max-mode", "rename",
     "summarize", "rewind", "zen-mode", "line-numbers", "show-thinking", "status-indicators", "shell", "about", "setup-terminal", "help", "feedback",
     "open", "cursor", "open-in-prompt-quality", "team", "quit", "exit", "plugin", "copy", "sandbox", "bedrock", "pq", "rule", "command", "skills",
-    "btw", "static-indicator", "full-conversation", "sync-theme", "context", "usage",
+    "static-indicator", "full-conversation", "sync-theme", "context", "usage",
 ];
 
 #[test]

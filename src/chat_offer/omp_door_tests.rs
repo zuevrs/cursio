@@ -21,9 +21,9 @@ fn badges(talk: &Talk, typed: &str) -> Vec<(String, Option<String>)> {
 #[test]
 fn every_row_of_omps_screen_says_that_it_opens_omps_terminal() {
     let talk = thread_of("omp", true);
-    // The common list (`login`, `logout`, `setup`) and omp's own (`btw`, `copy`, `loop`): all of them go to the same place. `/hotkeys` is not in the list any
+    // The common list (`login`, `logout`, `setup`) and omp's own (`tan`, `copy`, `loop`; not `btw`, which is the window's own side since b2426): all of them go to the same place. `/hotkeys` is not in the list any
     // more: since build72_omp_windows_2 (q4) it has a window of its own over the Thread, so its row is no row of the Terminal's (r110 mend, and the line below).
-    for typed in ["log", "set", "btw", "copy", "loop"] {
+    for typed in ["log", "set", "tan", "copy", "loop"] {
         let rows = badges(&talk, typed);
         assert!(!rows.is_empty(), "/{typed} is a command of omp's screen");
         for (title, badge) in rows {
@@ -41,7 +41,7 @@ fn the_other_agents_rows_say_what_they_said_and_a_row_with_nowhere_to_go_has_no_
     }
     // Omp on another computer: its screen cannot be gone to from here, and the row says so, with no door and no name of one.
     let far = thread_of("omp", false);
-    let rows = offers(&far, &[], "btw", 40);
+    let rows = offers(&far, &[], "loop", 40);
     let [Offer::TerminalOnly(away)] = rows.as_slice() else { panic!("one row of omp's screen: {rows:?}") };
     assert_eq!((rows[0].badge(), rows[0].note().as_str()), (None, "Not available in a Thread"));
     assert!(!away.terminal);
@@ -63,10 +63,10 @@ fn the_quiet_note_and_the_row_point_to_the_same_place() {
     }
     let talk = thread_of("omp", true);
     assert_eq!(
-        away_words(&talk.who, "btw", talk.screen),
-        "/btw is a screen of omp's terminal: type /btw and pick Open omp's Terminal, or use Show Terminal."
+        away_words(&talk.who, "loop", talk.screen),
+        "/loop is a screen of omp's terminal: type /loop and pick Open omp's Terminal, or use Show Terminal."
     );
-    let rows = offers(&talk, &[], "btw", 40);
+    let rows = offers(&talk, &[], "loop", 40);
     assert_eq!(rows.iter().map(|row| row.badge()).collect::<Vec<_>>(), [Some("Open omp's Terminal")]);
     // The two words of the label are the name that the card gives the agent and what the pane goes to.
     assert!(OPEN_OMP_TERMINAL.contains(Product::Omp.spec().display_name) && OPEN_OMP_TERMINAL.ends_with("Terminal"));

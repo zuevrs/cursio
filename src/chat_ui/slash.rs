@@ -8,7 +8,11 @@ use crate::chat_offer::{Away, Builtin, Pick, Said, Talk, Tier3Action};
 impl ChatView {
     /// The parts of the thread that the commands read, where there is a thread that a command could be run in.
     pub(super) fn talk(&self, cx: &App) -> Option<Talk> {
-        self.terminal.read(cx).chat().filter(|log| !log.over && log.asked().is_none()).map(|log| Talk { git: self.git_view_now(cx).known, ..Talk::of(log, self.local) })
+        self.terminal
+            .read(cx)
+            .chat()
+            .filter(|log| !log.over && log.asked().is_none())
+            .map(|log| Talk { git: self.git_view_now(cx).known, side: self.side_in_reach(cx), ..Talk::of(log, self.local) })
     }
 
     /// A word of the window's own in the thread: in the tone of a note, which is quiet, and not of an error, which is red.
@@ -83,6 +87,11 @@ impl ChatView {
                 self.open_sheet(sheet, &words, window, cx);
                 true
             }
+            // The side takes words and no files: it is not asked, and the words and the files stay in the field.
+            Said::Own(Builtin::Side, _) => {
+                self.quiet_once(tr!("Ask on the side: it takes words, not files."), cx);
+                true
+            }
             _ => false,
         }
     }
@@ -91,15 +100,21 @@ impl ChatView {
     /// Return pressed again over the words that stayed in the field does not fill the Thread with the same line.
     fn say_where_it_is(&mut self, name: &str, talk: &Talk, cx: &mut Context<Self>) {
         let words = chat_offer::away_words_by(&talk.who, name, talk.screen, self.screen_way(cx));
-        let again = self.terminal.read(cx).chat().and_then(|log| log.items.last()).is_some_and(|last| matches!(last, Item::Note { text, bad: false } if *text == words));
+        self.quiet_once(&words, cx);
+    }
+
+    /// A quiet word of the window's own, not twice in a row: Return pressed again over words that stayed in the field does not fill the Thread with the same line.
+    fn quiet_once(&mut self, words: &str, cx: &mut Context<Self>) {
+        let again = self.terminal.read(cx).chat().and_then(|log| log.items.last()).is_some_and(|last| matches!(last, Item::Note { text, bad: false } if text == words));
         if !again {
-            self.quiet(&words, cx);
+            self.quiet(words, cx);
         }
     }
 
     /// The chosen row of the `/` menu, where it is one that is run and not written into the field: whether it was taken.
     pub(super) fn accept_slash(&mut self, offer: &Offer, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let text = self.composer.read(cx).value().trim().to_string();
+        let to_the_side = matches!(offer, Offer::Builtin(own) if own.which == Builtin::Side);
         let taken = match offer {
             Offer::Pick(pick) => {
                 self.choose(pick, &text, window, cx);
@@ -128,7 +143,8 @@ impl ChatView {
         // A row that opened a window over the Thread (omp's models, its sessions, its settings) gave the keyboard to the window's search, and it
         // stays there: Escape, Return, Tab and the letters are the window's. Taking it back to the field left them with the field under the scrim
         // (found by the e2e of r105: a person who took the `/model` row could type nothing into the window and not close it with Escape).
-        if taken && !self.a_sheet_is_up() {
+        // The row of the side is another: the card that it opened has the keyboard, which is what a person who asked a question there types the question into.
+        if taken && !self.a_sheet_is_up() && !(to_the_side && self.side_is_open()) {
             window.focus(&self.focus, cx);
         }
         taken
@@ -151,6 +167,7 @@ impl ChatView {
                 let Some(switch) = chat_offer::ask_switch(&talk.footer()) else { return };
                 self.run_switch(&switch, [tr!("Ask mode on."), tr!("Ask mode off.")], words, text, window, cx);
             }
+            Builtin::Side => self.run_side(words, text, window, cx),
             Builtin::Fast => {
                 let Some(switch) = chat_offer::fast_switch(&talk.footer()) else { return };
                 let on = match words.to_lowercase().as_str() {
@@ -219,6 +236,16 @@ impl ChatView {
         self.quiet(notes[usize::from(!on)], cx);
         self.spent(text, window, cx);
         self.add_text(words, window, cx);
+    }
+
+    /// `/btw question` and `/side question` (b2426): the card of the side opens with the words as its question (`ask_beside`), and the field is spent as a message that was sent
+    /// spends it. Where no side can be asked of this Thread the Thread says why in one quiet line (the key says the same words in the window's line), and the words stay in the
+    /// field, since nothing was done with them.
+    fn run_side(&mut self, words: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match self.ask_beside(words, window, cx) {
+            Ok(()) => self.spent(text, window, cx),
+            Err(line) => self.quiet_once(&line, cx),
+        }
     }
 
     /// `/model opus`, `/thinking high`, `/mode plan`: the row that the words name is chosen. Where they name none alone, the rows that they

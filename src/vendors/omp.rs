@@ -217,9 +217,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["models", "--json"], parse: super::model_list::Parse::OmpJson },
     // What omp's own screen has and its RPC mode, the way a Thread of omp talks to it, does not answer: typed as words these went to the model as a prompt. The window says
-    // where the screen is and leaves what was typed in the field, since nothing was done with it (`chat_offer::said`).
+    // where the screen is and leaves what was typed in the field, since nothing was done with it (`chat_offer::said`). Not `/btw`, which the window's own side answers first
+    // (`Builtin::Side`).
     screen_only: &[
-        "collab", "join", "leave", "copy", "open", "live", "record", "pause", "quit", "delete", "btw", "tan", "omfg", "cleanse", "debug", "exit",
+        "collab", "join", "leave", "copy", "open", "live", "record", "pause", "quit", "delete", "tan", "omfg", "cleanse", "debug", "exit",
         "restart", "plan-review", "vibe", "guided-goal", "loop", "queue", "agents", "git", "local", "hub", "skills", "seance",
     ],
 };

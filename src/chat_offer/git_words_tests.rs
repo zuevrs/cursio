@@ -13,6 +13,7 @@ fn thread(git: bool, commands: &[&str]) -> Talk {
         working: false,
         screen: true,
         git,
+        side: false,
     }
 }
 
