@@ -1,7 +1,7 @@
 //! The helpers of a Manager in the vertical list, as the list draws them (`design38_helpers_fold`, Form B): each helper is a row of its own, 16 points in,
 //! under the row of its Manager, with a hairline hanging from the Manager's mark down to the last of them; the Manager's row ends with how many helpers it
 //! has and how many of them ask, and, under the pointer, the chevron that folds them. Which row stands under which is the model's (`sidebar_nest`); this
-//! is what the window draws for it. A helper has no branch sign before its name any more (it hangs from its Manager): who began it is what its mark says
+//! is what the window draws for it. A helper has no branch sign before its name, under its Manager or not (it is no git branch): who began it is what its mark says
 //! when it is rested on.
 
 use super::*;
@@ -40,8 +40,13 @@ pub(super) fn helper_ink(nest: &Nest, row: &Row, ink: gpui_kit::Hsla, lit: bool,
     if matches!(nest, Nest::Kid { .. }) && !lit && matches!(row.look, Look::Done | Look::Idle) { theme.text_faint } else { ink }
 }
 
-/// What the line of a script says of a row that has helpers or is one: how many a Manager has and how many ask, and that it is folded and how many are put
-/// away; a helper says `helper`. A row that is neither says nothing.
+/// How the row of a Manager says how many helpers it has: in words, as the card of the agents does (`1 helper`, `3 helpers`), where a branch and a number stood.
+pub(super) fn helpers_words(count: usize) -> String {
+    tr_n!(count, "{n} helper", "{n} helpers")
+}
+
+/// What the line of a script says of a row that has helpers or is one: how many a Manager has (`3 helpers`) and how many ask, and that it is folded and how many
+/// are put away; a helper says `helper`. A row that is neither says nothing.
 pub(super) fn nest_words(nest: &Nest) -> String {
     match nest {
         Nest::Alone => String::new(),
@@ -53,29 +58,21 @@ pub(super) fn nest_words(nest: &Nest) -> String {
                 (true, 0) => " [folded]".to_string(),
                 (true, away) => format!(" [folded, {away} away]"),
             };
-            format!(" | helpers {}{asking}{folded}", family.kids)
+            // The words of the dump are English whatever the window speaks, as the rest of the line is: a script reads them.
+            format!(" | {} helper{}{asking}{folded}", family.kids, if family.kids == 1 { "" } else { "s" })
         }
     }
 }
 
 impl Workspace {
-    /// The end of a Manager's row, after its name: `<branch> 8` for how many helpers it has, and, when some of them ask, a dot and the number in the words of a
+    /// The end of a Manager's row, after its name: `8 helpers` for how many it has, and, when some of them ask, a dot and the number in the words of a
     /// state that needs a person. The count stays while the helpers are folded: it says who is there and who asks. Under the pointer (`pointed`) the chevron
     /// comes after it, and a press on it folds the helpers to the ones that wait or opens them again, which is the Sessions panel's own fold (`toggle_family`).
     pub(super) fn family_end(&self, row: &Row, family: &Family, pointed: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ix = row.place;
-        let number = |words: String, ink: gpui_kit::Hsla| div().text_size(px(11.5)).line_height(px(15.0)).text_color(ink).child(SharedString::from(words));
-        let count = probe::named(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(controls::XS))
-                .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint))
-                .child(number(family.kids.to_string(), theme.text_dim)),
-            move || format!("side-nest-count-{ix}"),
-        );
+        let number = |words: String, ink: gpui_kit::Hsla| div().whitespace_nowrap().text_size(px(11.5)).line_height(px(15.0)).text_color(ink).child(SharedString::from(words));
+        let count = probe::named(div().flex_none().child(number(helpers_words(family.kids), theme.text_dim)), move || format!("side-nest-count-{ix}"));
         let asking = (family.asking > 0).then(|| {
             probe::named(
                 div()

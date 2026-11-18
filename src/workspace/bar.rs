@@ -474,7 +474,6 @@ impl Workspace {
                     label: SharedString::from(name.clone()),
                 };
                 let leaves = self.float.panes(tab);
-                let started_by = self.tab_started_by(ix, cx);
                 // Each pane has a card, which says what it is. The strip draws a stack of them for the tab, the card of the pane in front first and up to
                 // two behind it (one card for a tab of one pane), and says how many panes more than three the tab holds as a quiet `+N` after it
                 // (`mark::stack::more_words`). The panes are the rows of the card that comes when the chip is rested on, and a press on a row brings its
@@ -648,19 +647,6 @@ impl Workspace {
                                 .when(!menu_open, |this| this.tooltip(widgets::tip_of(super::tab_mute::MUTED_TIP.to_string(), None, theme)))
                                 .child(glyph(assets::BELL_OFF, controls::ICON_SMALL, theme.text_faint)),
                             move || format!("tab-mute-{ix}"),
-                        ))
-                    })
-                    // A tab that another pane began (an agent started it) says so with a branch before its name, and whose it is when it is rested on.
-                    .when_some(started_by.filter(|_| !compact), |this, who| {
-                        this.child(probe::named(
-                            div()
-                                .id(("tab-kid", tab.id))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .when(!menu_open, |this| this.tooltip(widgets::tip_of(format!("Started by {who}"), None, theme)))
-                                .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)),
-                            move || format!("tab-kid-{ix}"),
                         ))
                     })
                     .when(!compact, |this| this.child(match field {

@@ -859,8 +859,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::SM))
-            // A card under a head says it was begun, with the branch the tabs and the rows of the Sessions panel have for it.
-            .when(kid, |row| row.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
+            // A card under a head stands in from it and has a smaller title; it has no sign of a git branch: a helper is no branch.
             .children(face.tile)
             .child(
                 div()

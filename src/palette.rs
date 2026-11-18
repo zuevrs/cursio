@@ -3803,7 +3803,8 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Schedule(_) => assets::PLAY,
         Choice::Revision { .. } => assets::HISTORY,
         Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
-        Choice::Family { .. } => assets::GIT_BRANCH,
+        // The two ways along a family go to an agent: the mark of an agent, not the sign of a git branch.
+        Choice::Family { .. } => assets::BOT,
         Choice::PluginCommand { .. } | Choice::PluginPanel { .. } | Choice::KeyMode(_) => assets::ZAP,
         Choice::ThreadSettings | Choice::Setting { .. } => assets::SETTINGS,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
@@ -5263,7 +5264,8 @@ mod tests {
         // places do not count.
         for entry in [&up, &down] {
             assert_eq!(entry.choice.kind().map(Kind::heading), Some("Commands"));
-            assert_eq!(icon_for(&entry.choice), assets::GIT_BRANCH);
+            // Mended to the new fact: a helper is no git branch, so the way to it wears the mark of an agent (it wore the sign of a branch).
+            assert_eq!(icon_for(&entry.choice), assets::BOT);
             assert!(entry.keywords.contains("family"));
         }
         let mut counts = HashMap::new();
