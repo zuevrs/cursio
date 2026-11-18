@@ -163,7 +163,7 @@ A Worktree that cannot be made says why in the Thread and leaves your words in t
 You get to any tab, command, file, session or word you said with a few letters, from one place.
 
 1. Press ⌘P (or ⇧⌘P). Type a word. Return goes to the first row. The groups are Tabs, Sessions, Agents, Commands, Computers, Setup, Projects, Files, History and *In Threads*, the words that were said in your Threads.
-2. Start with a character to narrow the list. `>` is for commands, `@` for agents and sessions, `#` for tabs and projects, `/` for the files of the project, `!` for commands you ran in the shell, and `"` for words said in Threads. `?` alone lists them.
+2. Start with a character to narrow the list. `>` is for commands, `@` for agents and sessions, `#` for tabs and projects, `/` for the files of the project, `!` for commands you ran in the shell, and `"` for words said in Threads. `%` looks inside the files of the project for the words you type, and lists each file that has them with the lines that say them. `?` alone lists them.
 3. Or go straight to one kind: ⇧⌘O tabs, ⌘O projects, ⇧⌘S sessions, ⇧⌘B a file, ⌘R the history of your commands.
 4. The Sessions panel (⌥⌘S) lists the sessions that agents had in the project. A row goes back to its session, and the menu of a row has *Open as Thread*.
 

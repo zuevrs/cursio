@@ -13,6 +13,18 @@ impl Workspace {
         if self.machine.is_some() {
             return;
         }
+        self.preview_open_picking(path, line, window, cx);
+    }
+
+    /// A line of a file that the one search found in the text of the project's files (`%`, `Choice::Text`, b1620): the file is opened in the
+    /// viewer as a row of the tree opens it, on this Mac or on the Computer the project is on (the path is the project's own: it came from
+    /// the search of its files, and not from the output of a pane), and the line is brought into view and picked when the text has come.
+    pub(in crate::workspace) fn preview_open_found_line(&mut self, path: &Path, line: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview_open_picking(path, Some(line), window, cx);
+    }
+
+    /// The file is opened, and the line (from 1) is picked in it when the text has been read; a file that the viewer cannot root is said in a line.
+    fn preview_open_picking(&mut self, path: &Path, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.preview_open(path, window, cx);
         match self.files.card.preview.as_mut().filter(|preview| preview.path == path) {
             Some(preview) => preview.line = line.filter(|line| *line >= 1),

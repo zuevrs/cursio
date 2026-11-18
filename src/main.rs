@@ -152,6 +152,7 @@ mod stop_watch;
 mod suggest;
 mod typeahead;
 mod term_images;
+mod text_find;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]

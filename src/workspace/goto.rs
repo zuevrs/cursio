@@ -169,7 +169,9 @@ impl Workspace {
         let (root, files, no_files) = self.goto_files(cx);
         let (history, no_history) = self.goto_history(cx);
         let (words, no_words) = self.goto_words(cx);
-        Sources { files, root, no_files, history, no_history, words, no_words }
+        // The text of the files (`%`) is looked through where the project is: here, or on the Computer, as the Files tree asks it for the names.
+        let text_in = root.clone().map(|root| crate::palette::TextIn { root, far: self.far.clone() });
+        Sources { files, root, no_files, history, no_history, words, no_words, text_in }
     }
 
     /// The index of the words said in the Threads, as it is now, and why there is none when there is none. When it was never read or is old,

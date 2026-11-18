@@ -826,6 +826,8 @@ impl Workspace {
             Choice::Words(hit) => self.open_found_words(&hit, other, alternate, window, cx),
             // What the quick find of the Files card does.
             Choice::File(path) => self.mention_path(&path, window, cx),
+            // A line of a file that says the words (`%`, b1620): the file is opened in the viewer at that line.
+            Choice::Text { path, line, .. } => self.preview_open_found_line(&path, line, window, cx),
             // These narrow the search and are not run: the palette did it already.
             Choice::More { .. } | Choice::Prefix(_) => {}
             // A switch of the Terminal or Notifications page, set to what the row said.
