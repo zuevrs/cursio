@@ -1,4 +1,4 @@
-//! The keys of a card as caps on the things they press (`design58_rail_modern_look`, way A): `R` in the reply field, `E` on the button that marks it seen, the
+//! The keys of a card as caps on the things they press (`design58_rail_modern_look`, way A): `R` in the reply field, `E` beside the button that marks it seen, the
 //! number of each answer on its row and `Esc` at the foot once a key was pressed in the card. It was ONE line of words under the field (`r reply \u{b7} e
 //! seen`); what each key does is now read where the thing is, and the line is gone. What a card answers to is the same as it was.
 
@@ -33,7 +33,7 @@ pub(super) struct Caps {
     /// On the reply field: the key that puts the cursor in it. A card that asks for a choice has none (its answers are what the keys are for), unless the
     /// choice is a prompt for words.
     pub reply: Option<&'static str>,
-    /// On the button that marks what the agent did as seen: only a card that is done or has failed has one.
+    /// Beside the button that marks what the agent did as seen: only a card that is done or has failed has one.
     pub seen: Option<&'static str>,
     /// On the rows of the answers.
     pub answers: Answers,
