@@ -59,6 +59,7 @@ impl History {
     }
 
     /// A page was seen at `at`. A page of the web goes to the top; the page that is already at the top is only brought up to date. False when nothing changed (and nothing need be written).
+    #[cfg(any(target_os = "macos", test))]
     pub fn visit(&mut self, url: &str, title: &str, at: u64) -> bool {
         let url = url.trim();
         if !allowed_page(url) || url.chars().count() > MOST_URL {
