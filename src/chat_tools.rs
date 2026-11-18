@@ -1054,6 +1054,7 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
         }
     }
     let trailing_newline = content.ends_with('\n');
+    let line_end = line_end_of(content);
     let file_lines: Vec<&str> = content.lines().collect();
     if expected.is_empty() {
         if file_lines.is_empty() {
@@ -1086,11 +1087,17 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
     if updated.is_empty() {
         return Ok(String::new());
     }
-    let mut out = updated.join("\n");
+    let mut out = updated.join(line_end);
     if trailing_newline {
-        out.push('\n');
+        out.push_str(line_end);
     }
     Ok(out)
+}
+
+/// The line end for a text that is put together again from its lines (`str::lines` takes the CR away with the LF): CR LF where most of the line ends of the
+/// text are CR LF, else LF. A file whose lines end in CR LF comes out with CR LF on every line, and not as a file whose every line changed.
+fn line_end_of(text: &str) -> &'static str {
+    if text.matches("\r\n").count() * 2 > text.matches('\n').count() { "\r\n" } else { "\n" }
 }
 
 /// Applies (`reverse = false`) or reverts (`reverse = true`) a single hunk on disk in `cwd`, checking for conflicts first.
@@ -1237,6 +1244,8 @@ mod disk_failure_tests;
 mod command_looks_tests;
 #[cfg(test)]
 mod binary_words_tests;
+#[cfg(test)]
+mod line_ends_tests;
 #[cfg(test)]
 mod made_file_tests;
 #[cfg(test)]
