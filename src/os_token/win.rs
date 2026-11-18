@@ -318,7 +318,7 @@ impl Token {
     /// Makes the person the owner of what a program with the token makes, and the person and the system the ones that may open it (its default access list). The token of an elevated
     /// program names the administrators for both, which a reduced token can only deny: left so, the server could not open the programs of its own panes by their numbers, and the
     /// person's other programs could not open the server.
-    fn belong_to_the_person(&self) -> io::Result<()> {
+    pub(super) fn belong_to_the_person(&self) -> io::Result<()> {
         let user = self.user()?;
         // The system reads the SID and the list as words, so they are kept in memory that is aligned as such.
         let acl = as_words(&acl_of(&[&user, &SYSTEM_SID], GENERIC_ALL));
@@ -465,7 +465,11 @@ impl Spawned {
 /// the command names (this program's own where it names none), and the arguments as the command has them. What `Command` says of its standard handles is not looked at: they are the
 /// two above.
 pub fn spawn_reduced(command: &Command, log: &File) -> io::Result<Spawned> {
-    let token = reduced_token()?;
+    spawn_with(&reduced_token()?, command, log)
+}
+
+/// The start of `spawn_reduced`, with the token that is given: the copy that `reduced_token` made, or one that a test made in another way.
+pub(super) fn spawn_with(token: &Token, command: &Command, log: &File) -> io::Result<Spawned> {
     let nul_ended = |mut units: Vec<u16>| {
         units.push(0);
         units
