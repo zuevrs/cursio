@@ -41,10 +41,9 @@ fn typed_forms(name: &str) -> [String; 3] {
     [format!("/{name}"), format!("/{name} what is this"), format!("/{}", name.to_uppercase())]
 }
 
-/// What a name of the card's list is when it is typed: omp keeps the words in the field, every other agent's is said where it is. Mended to the new fact (b2425): a word of the
-/// side card that a card lists for its menu row (`btw` on four cards, Codex's `side`) is the side's, held for every agent before the list is read (`side_words_tests`).
+/// What a name of the card's list is when it is typed: omp keeps the words in the field, every other agent's is said where it is.
 fn answer(card: &VendorSpec, name: &'static str) -> Said {
-    if card.id == VendorId::Omp || is_side_word(name) { Said::Held(name) } else { Said::Away(name) }
+    if card.id == VendorId::Omp { Said::Held(name) } else { Said::Away(name) }
 }
 
 #[test]
@@ -71,8 +70,6 @@ fn a_card_lists_a_name_once_and_never_one_that_is_answered_before_its_list_is_re
             assert!(!name.is_empty() && name.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-'), "{who}: /{name} is spelled as a screen spells it: lower case, no slash");
             assert!(!card.screen_only[..at].contains(name), "{who}: /{name} is listed twice");
             assert!(!TERMINAL_ONLY.contains(name), "{who}: /{name} is on the common list already, which every agent has");
-            // The one exception is by design (b2425): the words of the side card are answered before the list is read too, and a card may list them all the same, for the row of
-            // the menu, which stays a door to the agent's screen; a typed one is the side's (`answer`).
             // The window's own command of the name is answered first (`said`), so a name that the window runs would never be read from the list: only `/compact`, which the
             // window leaves to the agent, is looked up on the card.
             assert!(Builtin::named(name).is_none_or(Builtin::is_said), "{who}: /{name} is a command of the window's own");
@@ -120,11 +117,7 @@ fn a_name_on_one_agents_card_is_no_other_agents_screen_command() {
         for other in cards().into_iter().filter(|other| other.id != card.id) {
             let talk = thread_of(other, &ADVERTISED);
             // A name that the other agent's own card lists, the common list has, or omp's own windows answer is answered there; the rest is words for its model.
-            // A word of the side card is held in every Thread, whatever the card (b2425).
-            let theirs = card
-                .screen_only
-                .iter()
-                .filter(|name| !other.screen_only.contains(name) && !TERMINAL_ONLY.contains(name) && Sheet::named(&talk, name).is_none() && !is_side_word(name));
+            let theirs = card.screen_only.iter().filter(|name| !other.screen_only.contains(name) && !TERMINAL_ONLY.contains(name) && Sheet::named(&talk, name).is_none());
             for name in theirs {
                 assert_eq!(said(&talk, &[], &format!("/{name} x")), Said::Agent, "{}: /{name} is on the card of {}, not on this one", other.display_name, card.display_name);
             }
@@ -146,10 +139,9 @@ const CLAUDE_SCREEN: [&str; 48] = [
 fn every_command_of_claude_codes_screen_is_said_where_it_is_and_none_is_said_to_the_model() {
     let card = Product::Claude.spec();
     let talk = thread_of(card, &ADVERTISED);
-    // `btw` is on this card for its row of the menu, and typed it is the side's (b2425): `answer` says Held for it, Away for the rest.
     for name in CLAUDE_SCREEN {
         for text in typed_forms(name) {
-            assert_eq!(said(&talk, &[], &text), answer(card, name), "{text:?} is a command of Claude Code's screen, and the Thread has none of it");
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of Claude Code's screen, and the Thread has none of it");
         }
     }
     assert_eq!(card.screen_only.len(), CLAUDE_SCREEN.len(), "the card lists these names and no other");
@@ -176,10 +168,9 @@ const CODEX_SCREEN: [&str; 38] = [
 fn every_command_of_codexs_screen_is_said_where_it_is_and_none_is_said_to_the_model() {
     let card = Product::Codex.spec();
     let talk = thread_of(card, &ADVERTISED);
-    // `side` and `btw` are on this card for their rows of the menu, and typed they are the side's (b2425): `answer` says Held for them, Away for the rest.
     for name in CODEX_SCREEN {
         for text in typed_forms(name) {
-            assert_eq!(said(&talk, &[], &text), answer(card, name), "{text:?} is a command of Codex's screen, and the Thread has none of it");
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of Codex's screen, and the Thread has none of it");
         }
     }
     assert_eq!(card.screen_only.len(), CODEX_SCREEN.len(), "the card lists these names and no other");
@@ -207,10 +198,9 @@ const CURSOR_SCREEN: [&str; 43] = [
 fn every_command_of_cursor_agents_screen_is_said_where_it_is_and_none_is_said_to_the_model() {
     let card = Product::Cursor.spec();
     let talk = thread_of(card, &ADVERTISED);
-    // `btw` is on this card for its row of the menu, and typed it is the side's (b2425): `answer` says Held for it, Away for the rest.
     for name in CURSOR_SCREEN {
         for text in typed_forms(name) {
-            assert_eq!(said(&talk, &[], &text), answer(card, name), "{text:?} is a command of Cursor Agent's screen, and the Thread has none of it");
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of Cursor Agent's screen, and the Thread has none of it");
         }
     }
     assert_eq!(card.screen_only.len(), CURSOR_SCREEN.len(), "the card lists these names and no other");
