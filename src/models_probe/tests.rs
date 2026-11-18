@@ -253,7 +253,7 @@ fn a_command_read_runs_in_a_folder_of_its_own_that_is_taken_away_and_gives_the_m
     let log = dir.join("where.log");
     stand_in(dir, "opencode", &format!("pwd >> '{}'\nprintf '%s\\n' \"$@\" >> '{}'\necho anthropic/claude\necho openai/gpt-5", log.display(), log.display()));
     let plan = command_plan("opencode", &["models"], Parse::Slugs);
-    let read = read_in(&plan, "OpenCode", &[dir.to_path_buf()]).expect("the models");
+    let read = read_in(&plan, "OpenCode", &[dir.to_path_buf()], None).expect("the models");
     assert_eq!(read, rows(&[("anthropic/claude", "anthropic/claude"), ("openai/gpt-5", "openai/gpt-5")]));
     let told = std::fs::read_to_string(&log).unwrap();
     let mut lines = told.lines();
@@ -270,13 +270,70 @@ fn a_command_that_prints_nothing_that_is_a_model_is_no_list_and_a_program_that_i
     let dir = scratch.create();
     stand_in(dir, "pi", "echo 'No models available. Set an API key.'");
     let plan = command_plan("pi", &["--list-models"], Parse::PiTable);
-    assert_eq!(read_in(&plan, "pi", &[dir.to_path_buf()]), Err("it listed no model that could be read".to_string()));
+    assert_eq!(read_in(&plan, "pi", &[dir.to_path_buf()], None), Err("it listed no model that could be read".to_string()));
     stand_in(dir, "pi", "exit 0");
-    assert_eq!(read_in(&plan, "pi", &[dir.to_path_buf()]), Err("it listed no model that could be read".to_string()), "a program that prints nothing is no list either");
-    let missing = read_in(&command_plan("not-installed-anywhere", &["models"], Parse::Slugs), "x", &[dir.to_path_buf()]).expect_err("not found");
+    assert_eq!(read_in(&plan, "pi", &[dir.to_path_buf()], None), Err("it listed no model that could be read".to_string()), "a program that prints nothing is no list either");
+    let missing = read_in(&command_plan("not-installed-anywhere", &["models"], Parse::Slugs), "x", &[dir.to_path_buf()], None).expect_err("not found");
     assert!(missing.contains("not-installed-anywhere") && missing.contains("not found"), "{missing}");
-    let nothing = read_in(&Plan::Nothing { why: "no way is known" }, "x", &[]).expect_err("no plan, no read");
+    let nothing = read_in(&Plan::Nothing { why: "no way is known" }, "x", &[], None).expect_err("no plan, no read");
     assert_eq!(nothing, "no way is known");
+}
+
+/// The login shell of a person as a stand-in: a login of it puts `hidden` on the PATH, as the profile script of a version manager does, and it is then the real `sh` with the words that
+/// are left once the flags of the login (`-l`, `-i`) are taken off, so that it reads no profile of whoever runs the test.
+#[cfg(unix)]
+fn login_shell_with(dir: &Path, hidden: &Path) -> PathBuf {
+    let shells = dir.join("shells");
+    std::fs::create_dir_all(&shells).unwrap();
+    stand_in(&shells, "sh", &format!("PATH='{}':\"$PATH\"\nexport PATH\nwhile [ \"$1\" = -l ] || [ \"$1\" = -i ]; do shift; done\nexec /bin/sh \"$@\"", hidden.display()))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_only_the_login_shell_finds_is_read_through_that_shell() {
+    let scratch = Scratch::new("probe-read-by-shell");
+    let dir = scratch.create();
+    let hidden = dir.join("hidden");
+    std::fs::create_dir_all(&hidden).unwrap();
+    let log = dir.join("words.log");
+    stand_in(&hidden, "opencode", &format!("printf '%s\\n' \"$@\" >> '{}'\necho anthropic/claude\necho openai/gpt-5", log.display()));
+    let shell = login_shell_with(dir, &hidden);
+    let plan = command_plan("opencode", &["models"], Parse::Slugs);
+    // The places that programs are looked for do not have it (the folder that a login adds is not one of them), as for a window that was opened from the Dock.
+    assert!(crate::agents::find("opencode", &[dir.to_path_buf()]).is_none());
+    let read = read_in(&plan, "OpenCode", &[dir.to_path_buf()], Some(&shell)).expect("the models, through the shell");
+    assert_eq!(read, rows(&[("anthropic/claude", "anthropic/claude"), ("openai/gpt-5", "openai/gpt-5")]));
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().collect::<Vec<_>>(), ["models"], "it was run with the words of the card and no other");
+    // With no shell it is what it was, and a shell that does not have the program says the same.
+    let without = read_in(&plan, "OpenCode", &[dir.to_path_buf()], None).expect_err("not found");
+    assert!(without.contains("opencode") && without.contains("not found"), "{without}");
+    let lacking = read_in(&command_plan("not-installed-anywhere", &["models"], Parse::Slugs), "x", &[dir.to_path_buf()], Some(&shell)).expect_err("not found");
+    assert!(lacking.contains("not-installed-anywhere") && lacking.contains("not found"), "{lacking}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_login_shell_is_asked_only_where_the_places_do_not_have_the_program_and_only_if_its_words_are_the_posix_ones() {
+    let scratch = Scratch::new("probe-by-shell-refusals");
+    let dir = scratch.create();
+    let hidden = dir.join("hidden");
+    std::fs::create_dir_all(&hidden).unwrap();
+    stand_in(&hidden, "opencode", "echo anthropic/claude");
+    let shell = login_shell_with(dir, &hidden);
+    let args = words(&["models"]);
+    // Found only by the shell: the shell, and the words that make it run the program (`exec "$0" "$@"`, the program, its words).
+    let (program, line) = by_login_shell("opencode", &args, &[dir.to_path_buf()], Some(&shell)).expect("the shell has it");
+    assert_eq!(program, shell);
+    assert_eq!(line[line.len() - 2..], ["opencode".to_string(), "models".to_string()]);
+    // Where the places have it, the read goes as it always did.
+    assert_eq!(by_login_shell("opencode", &args, &[hidden.clone()], Some(&shell)), None);
+    // A path is asked of no shell, no shell is no way, and a program that the shell does not have is not found.
+    assert_eq!(by_login_shell("/opt/x/opencode", &args, &[], Some(&shell)), None);
+    assert_eq!(by_login_shell("opencode", &args, &[dir.to_path_buf()], None), None);
+    assert_eq!(by_login_shell("not-installed-anywhere", &args, &[dir.to_path_buf()], Some(&shell)), None);
+    // A shell whose words are not the POSIX ones (`exec "$0" "$@"` is theirs) is left alone, and not even asked.
+    let fish = stand_in(&dir.join("shells"), "fish", "exit 1");
+    assert_eq!(by_login_shell("opencode", &args, &[dir.to_path_buf()], Some(&fish)), None);
 }
 
 // ---- what a run knows ------------------------------------------------------------------------
