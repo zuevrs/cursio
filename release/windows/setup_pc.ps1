@@ -12,7 +12,8 @@
 #   3. Rust: rustup and the toolchain that Cargo.toml asks for (1.99.1), with clippy
 #   4. Python 3 (the stand-in agents of the tests are Python scripts)
 #   5. Long paths on, for Windows and for git (a build folder is deep)
-#   6. OpenSSH Server: installed, started, started at every boot, and the firewall opened for port 22
+#   6. OpenSSH Server: installed, started, started at every boot, and the firewall opened for port 22 on Private and Domain networks
+#      (a rule of that name that is there already is left as it is; the output says which networks it is open on)
 #   7. ssh logs in to Windows PowerShell
 #   8. the public key of the file may log in (administrators_authorized_keys, its access list made as sshd wants it)
 #
@@ -169,7 +170,7 @@ Step 'Long paths on, for Windows and for git' {
     }
 }
 
-Step 'OpenSSH Server: installed, started, started at every boot, port 22 open' {
+Step 'OpenSSH Server: installed, started, started at every boot, port 22 open on Private and Domain networks' {
     $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Select-Object -First 1
     if (-not $cap) { throw 'Windows has no OpenSSH.Server capability to install' }
     if ($cap.State -eq 'Installed') {
@@ -180,11 +181,18 @@ Step 'OpenSSH Server: installed, started, started at every boot, port 22 open' {
     }
     Set-Service -Name sshd -StartupType Automatic
     if ((Get-Service -Name sshd).Status -ne 'Running') { Start-Service -Name sshd; Say 'started' } else { Say 'already running' }
-    if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) {
-        Say 'firewall: the rule is already there'
+    $rule = Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue
+    if ($rule) {
+        # Windows makes a rule of this name itself when it adds the OpenSSH capability, for the networks that it chooses. A rule that is there is not changed (it may be a choice
+        # of the person): the output says which networks it is open on, and what to type when this PC is on a network that is not one of them.
+        Say "firewall: the rule is already there and is left as it is; it is open on: $($rule.Profile)"
+        Say 'firewall: ssh reaches this PC on a network of those kinds only (Any is every kind). To see the kind of each network of this PC, type: Get-NetConnectionProfile'
+        Say "firewall: to make one network a Private one, type: Set-NetConnectionProfile -InterfaceAlias 'NAME' -NetworkCategory Private   (NAME is the InterfaceAlias that Get-NetConnectionProfile shows)"
     } else {
-        New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
-        Say 'firewall: the rule was made'
+        # A PC that is taken to a cafe or a hotel is on a Public network there, and does not answer ssh: the rule is for the networks of a home, a workplace and a domain.
+        New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Private,Domain | Out-Null
+        Say 'firewall: the rule was made, open on Private and Domain networks and not on Public ones'
+        Say 'firewall: a network that Windows calls Public is made a Private one with: Set-NetConnectionProfile -InterfaceAlias ''NAME'' -NetworkCategory Private   (see the networks with: Get-NetConnectionProfile)'
     }
 }
 

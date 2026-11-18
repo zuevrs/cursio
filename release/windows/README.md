@@ -211,6 +211,8 @@ on a 64-bit Windows (`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EdgeUpdate\Clients\{
 and from `rr.sh`. Nothing of it was run by the one who wrote it (fix181), but `bash -n` on `rr.sh` and one dry run of it (`rr.sh -n`, which starts nothing), so the
 first person to run it for real mends this text. The suite of e2e scripts itself is not on the PC; [scripts.md](scripts.md) says what is needed to choose from it.
 
+**The way in is ssh, and a firewall rule decides on which networks it is open.** `setup_pc.ps1` makes the rule `OpenSSH-Server-In-TCP` (port 22, inbound) for Private and Domain networks and not for Public ones (`-Profile Private,Domain`); a rule of that name that is there already, which Windows makes itself when it adds the OpenSSH capability, is left as it is, and the output of the script says which networks it is open on (`(Get-NetFirewallRule -Name OpenSSH-Server-In-TCP).Profile` says it at any time). A PC that is on a network that Windows calls Public does not answer ssh from a rule that is for Private and Domain ones: `ssh` times out although `sshd` runs. On the PC, `Get-NetConnectionProfile` lists each network with its `NetworkCategory`, and `Set-NetConnectionProfile -InterfaceAlias NAME -NetworkCategory Private` makes the one named `NAME` (its `InterfaceAlias` in that list) a Private one; without `-InterfaceAlias` the same command would change every network of the PC. [../../docs/WINDOWS_PC.md](../../docs/WINDOWS_PC.md) has it with the other things that fail.
+
 The window's scripted checks run on a Mac. The PC says what only Windows can: does the app start, do the keys and the
 shell panes work, what is drawn. One round, from the Mac, for the branch `BRANCH`:
 

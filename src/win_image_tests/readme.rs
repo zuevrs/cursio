@@ -163,3 +163,51 @@ fn the_download_part_asks_a_person_on_an_intel_mac_or_windows_on_arm_to_open_an_
     let at = |needle: &str| download.find(needle).unwrap_or_else(|| panic!("the Install part has no {needle:?}"));
     assert!(at("You need a Mac with Apple silicon") < at("Intel Mac or Windows on ARM?") && at("Intel Mac or Windows on ARM?") < at("This is an alpha"));
 }
+
+/// The rule that lets ssh in on the small PC is made for the networks that a PC is on at home or at work (Private) and the ones that a domain names (Domain), and for no Public one: a PC that is
+/// taken to a cafe does not answer ssh there. Windows itself makes a rule of this name when the OpenSSH capability is added, for the networks that it chooses, so the usual way through the step
+/// is a rule that is already there: that one is NOT changed (it may be a choice of the person), and the script says which networks it is open on and what to type when the PC is on a network
+/// that is not one of them. The script writes a firewall rule, so it is never run here, only read (and parsed, by whoever edits it: `[System.Management.Automation.Language.Parser]::ParseFile`).
+#[test]
+fn the_rule_for_ssh_is_made_for_private_and_domain_networks_and_a_rule_that_is_there_is_told_and_not_changed() {
+    const SCRIPT: &str = "release/windows/setup_pc.ps1";
+    const RULE: &str = "OpenSSH-Server-In-TCP";
+    // What a person types to see the kind of each network, and to make one network a Private one (`-InterfaceAlias`: the one network, and not every network of the PC).
+    const SEE: &str = "Get-NetConnectionProfile";
+    const MAKE_PRIVATE: &str = "Set-NetConnectionProfile -InterfaceAlias";
+    let script = unix(&read(SCRIPT));
+    let made: Vec<&str> = script.lines().filter(|line| line.contains("New-NetFirewallRule")).collect();
+    assert_eq!(made.len(), 1, "one place makes the rule: {made:?}");
+    for word in [&format!("-Name '{RULE}'") as &str, "-Direction Inbound", "-Protocol TCP", "-Action Allow", "-LocalPort 22", "-Profile Private,Domain"] {
+        assert!(made[0].contains(word), "the rule is made without `{word}`: {}", made[0]);
+    }
+    assert!(!made[0].contains("Public") && !made[0].contains("Any"), "the rule is not made for a Public network, or for every one: {}", made[0]);
+    // The step looks at the rule once, keeps what it found, and tells the networks of a rule that is there from the rule itself; a rule that is not there is the one that is made.
+    let step = script.split("Step 'OpenSSH Server:").nth(1).and_then(|rest| rest.split("\nStep ").next()).expect("the script has the step of the OpenSSH Server");
+    assert!(step.contains(&format!("$rule = Get-NetFirewallRule -Name '{RULE}' -ErrorAction SilentlyContinue")), "the step does not look for the rule by its name once:\n{step}");
+    let (there, none) = step.split("if ($rule) {").nth(1).and_then(|rest| rest.split_once("} else {")).expect("the step has `if ($rule) { ... } else { ... }`");
+    assert!(there.contains("$($rule.Profile)") && there.contains("is already there") && !there.contains("New-NetFirewallRule"), "a rule that is there is told by its own networks, and not made again:\n{there}");
+    assert!(none.contains("New-NetFirewallRule") && none.contains("Private and Domain"), "a rule that is not there is made, and the words say for which networks:\n{none}");
+    for (branch, which) in [(there, "a rule that is there"), (none, "a rule that was made")] {
+        for word in [SEE, MAKE_PRIVATE, "-NetworkCategory Private"] {
+            assert!(branch.contains(word), "the words of {which} do not say `{word}`:\n{branch}");
+        }
+    }
+    // Nothing in the script changes a rule that is there, or a network: a line that names one of these is a line of words, which a person types.
+    for line in script.lines().map(str::trim_start).filter(|line| !line.starts_with('#')) {
+        for change in ["Set-NetFirewallRule", "Remove-NetFirewallRule", "Enable-NetFirewallRule", "Disable-NetFirewallRule", "Rename-NetFirewallRule", "Set-NetFirewallProfile", "Set-NetConnectionProfile"] {
+            assert!(!line.contains(change) || line.starts_with("Say "), "the script changes what is there with `{change}`: {line}");
+        }
+    }
+    assert!(script.contains("and the firewall opened for port 22 on Private and Domain networks"), "the head of the script says it too");
+    // The pages that speak of the firewall say the same: the two kinds of network, and the two things to type.
+    for (page, part) in [("docs/WINDOWS_PC.md", "the page of the people who set up the PC"), (FOLDER_README, "the README of the folder, in the loop with the PC")] {
+        let text = unix(&read(page));
+        for word in ["Private and Domain", SEE, MAKE_PRIVATE, "-NetworkCategory Private"] {
+            assert!(text.contains(word), "{part} ({page}) does not say `{word}`");
+        }
+    }
+    let table = unix(&read("docs/WINDOWS_PC.md"));
+    let row = table.lines().find(|line| line.starts_with("| OpenSSH Server |")).expect("the table of the steps has the row of the OpenSSH Server");
+    assert!(row.contains("Private and Domain"), "the row of the step says for which networks port 22 is open: {row}");
+}
