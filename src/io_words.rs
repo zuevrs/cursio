@@ -118,6 +118,21 @@ pub fn not_started(program: impl Display, error: &Error) -> String {
     }
 }
 
+/// What a program that was to start in the folder `cwd` and did not start is told as. A start in a folder that is no folder fails in the system's words about a path, which name no folder:
+/// Windows says `the directory name is invalid` (error 267), which `why` reads as `part of the path is not a folder` after `cannot run cmd:` and sends a person to look at the program, and a
+/// Unix says `No such file or directory` of the folder as it says it of a program, so that the start is taken for one of a program that is not installed. Where `cwd` is no folder the failure is
+/// the folder's, in the words of every start in a folder (`start_folder::is_folder`: `C:\work is not a folder: it is not there`), and of the kind of a path that is no folder, which nothing
+/// takes for a program that was not found. Where it is a folder, or none was named, the failure is the one it was.
+pub fn start_failure_in(cwd: &std::path::Path, error: Error) -> Error {
+    if cwd.as_os_str().is_empty() {
+        return error;
+    }
+    match crate::start_folder::is_folder(cwd, &cwd.display().to_string()) {
+        Ok(()) => error,
+        Err(words) => Error::new(ErrorKind::NotADirectory, words),
+    }
+}
+
 /// A sentence that says that something is missing or has failed, with the way on after it: `what` is the plain sentence and `next` is what a person does
 /// now (a button's name, a line to paste, a place in Settings), as a sentence of its own. A note of the window has no full stop at its end, so the one at the
 /// end of either is taken off (a card that wants its own puts it back). Every function of the window named `*_missing_words` or `*_failed_words` says its
@@ -264,6 +279,32 @@ mod tests {
         assert_eq!(not_started("git", &os(libc::ENOENT)), "git was not found");
         assert_eq!(not_started("/bin/zsh", &os(libc::EACCES)), "/bin/zsh did not start: permission was denied");
         assert_eq!(not_started("ssh", &os(libc::ENOEXEC)), "ssh did not start: exec format error");
+    }
+
+    /// A start in a folder that is gone fails in the words of a path (Windows: `the directory name is invalid`; a Unix: `No such file or directory`, as it says of a program that is not
+    /// there). They are told as the folder is, with the folder in them, and not as `NotFound`, which `cursio acp` takes for a program that is not installed (code 127).
+    #[test]
+    fn a_start_in_a_folder_that_is_gone_is_told_as_the_folder_and_not_as_the_program() {
+        let dir = std::env::temp_dir().join(format!("cursio-io-words-start-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let gone = dir.join("work");
+        let said = format!("{} is not a folder: it is not there", gone.display());
+        for given in [Error::from(ErrorKind::NotADirectory), Error::from(ErrorKind::NotFound)] {
+            let told = start_failure_in(&gone, given);
+            assert_eq!(told.kind(), ErrorKind::NotADirectory, "{told:?}");
+            assert_eq!(why(&told), said);
+            assert_eq!(not_started("cmd", &told), format!("cmd did not start: {said}"));
+        }
+        // A file is no folder either.
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "text").unwrap();
+        assert_eq!(why(&start_failure_in(&file, Error::from(ErrorKind::NotADirectory))), format!("{} is not a folder", file.display()));
+        // A folder that is there leaves the failure as it was, and so does a start that names no folder.
+        for kind in [ErrorKind::NotFound, ErrorKind::PermissionDenied] {
+            assert_eq!(start_failure_in(&dir, Error::from(kind)).kind(), kind);
+            assert_eq!(start_failure_in(std::path::Path::new(""), Error::from(kind)).kind(), kind);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A program built for the other kind of CPU (an Intel-only build on an Apple chip with no Rosetta, or the reverse) is not run by macOS, which
