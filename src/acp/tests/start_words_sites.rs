@@ -98,7 +98,7 @@ fn a_thread_that_wakes_to_an_agent_that_cannot_be_run_tells_the_engine_why_and_t
 /// What the system says when it is asked to run `program` and cannot, as the loop is told by `spawn`.
 #[cfg(windows)]
 fn refused_to_run(program: &str) -> std::io::Error {
-    std::process::Command::new(program).spawn().err().expect("this is no program that runs")
+    std::process::Command::new(program).spawn().expect_err("this is no program that runs")
 }
 
 #[cfg(windows)]
