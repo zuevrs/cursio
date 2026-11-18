@@ -180,6 +180,24 @@ impl Workspace {
             .count()
     }
 
+    /// How many panes of this window run a program that `Quit` leaves running in the session server (b2275): the panes of the tabs, the floating ones too, and the ones in the pile,
+    /// whose program did not end and was not lost, a shell at its prompt among them (it keeps its folder and its screen). A Browser pane is not one: the shell under it is nobody's
+    /// business. The About page says it in the line under the row `Server` (`Quit leaves N panes running`); `alive_in` is the stricter count that `Opt-Cmd-Q` asks about.
+    pub fn panes_running(&self, cx: &gpui_kit::App) -> usize {
+        self.tabs
+            .iter()
+            .flat_map(|tab| self.float.panes(tab))
+            .chain(self.parked_panes.iter().copied())
+            .filter(|id| {
+                let Some(pane) = self.panes.get(id) else {
+                    return false;
+                };
+                let terminal = pane.terminal.read(cx);
+                terminal.exited.is_none() && !terminal.lost && pane.browser.is_none()
+            })
+            .count()
+    }
+
     /// The panes among `panes` where an agent is working or waiting for an answer, with what each agent is called.
     fn busy_in(&self, panes: &[PaneId], cx: &gpui_kit::App) -> Vec<(Busy, String)> {
         let agents = self.agents(cx);
