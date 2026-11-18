@@ -1014,36 +1014,53 @@ fn a_jump_that_no_hand_made_is_one_line_in_the_record_and_in_the_file_of_the_win
     assert!(text.contains(r#""why":"stand-in""#), "the line is in the file");
 }
 
+/// The best of three runs of `work` on the list, on the thread's own CPU clock (a machine that is busy does not say what the code does not), and the rows that it read.
+fn best_of_three(cx: &mut TestAppContext, list: &Entity<super::super::scroller::MessageScrollerState>, work: impl Fn(&mut super::super::scroller::MessageScrollerState) -> usize) -> (std::time::Duration, usize) {
+    (0..3)
+        .map(|_| {
+            let began = crate::testkit::mutate::thread_cpu_time();
+            let rows = cx.update(|cx| list.update(cx, |list, _| work(list)));
+            (crate::testkit::mutate::thread_cpu_time().saturating_sub(began), rows)
+        })
+        .min()
+        .expect("three runs")
+}
+
+/// What a look may cost beside the reads that it makes (the rows in sight and the list's place, which the list is asked for in every frame anyway), as a multiple: the look sets
+/// two short lists side by side and keeps one of them, and it is held to this so that a file, a lock or a copy that a later edit puts into every frame is seen.
+const LOOK_AT_MOST_TIMES_THE_READS: f64 = 6.0;
+
 #[gpui_kit::test]
 fn the_look_of_a_frame_in_which_nothing_is_wrong_costs_next_to_nothing(cx: &mut TestAppContext) {
     let _front = Front::told();
     let opened = open_the_thread(cx, BIG, Vec::new());
-    const LOOKS: u32 = 5_000;
+    const LOOKS: usize = 20_000;
     let list = cx.update(|cx| opened.view.read(cx).list.clone());
-    // Where the reader stands, row after row of the Thread: the cost of a look is that of the rows that it reads, from one (a tall block that fills the box) to eight.
-    let (mut worst, mut most_rows) = (std::time::Duration::ZERO, 0);
+    // Where the reader stands, row after row of the Thread: the cost of a look is that of the rows that it reads, from one (a tall block that fills the box) to eight. Each place is
+    // measured twice on the same thread, one right after the other: the reads alone, and the look with the same reads in it.
+    let (mut worst, mut most_rows, mut least_rows) = ((0.0_f64, std::time::Duration::ZERO, std::time::Duration::ZERO), 0, usize::MAX);
     for _ in 0..14 {
         for _ in 0..25 {
             send(&opened, cx, pad(PAD * 5.0));
             opened.frame(cx);
         }
-        // The best of three, so that a machine that is busy does not say what the code does not.
-        let (per_look, rows) = (0..3)
-            .map(|_| {
-                let started = std::time::Instant::now();
-                let rows = cx.update(|cx| list.update(cx, |list, _| list.look_times(LOOKS as usize)));
-                (started.elapsed() / LOOKS, rows)
-            })
-            .min()
-            .expect("three runs");
-        if per_look > worst {
-            worst = per_look;
+        let (reading, read) = best_of_three(cx, &list, |list| list.read_times(LOOKS));
+        let (looking, rows) = best_of_three(cx, &list, |list| list.look_times(LOOKS));
+        assert_eq!(rows, read, "the look reads the rows that the reads read");
+        let ratio = looking.as_secs_f64() / reading.as_secs_f64().max(1e-9);
+        if ratio > worst.0 {
+            worst = (ratio, looking, reading);
         }
-        most_rows = most_rows.max(rows);
+        (most_rows, least_rows) = (most_rows.max(rows), least_rows.min(rows));
     }
-    record(&format!("record\tlook_of_a_frame\tworst_per_look_ns\t{}\trows_read\t{most_rows}\t(the tests are built at opt-level 0)", worst.as_nanos()));
+    let (ratio, looking, reading) = worst;
+    record(&format!(
+        "record\tlook_of_a_frame\tcpu_ns_per_look\t{}\tcpu_ns_per_read\t{}\tratio\t{ratio:.2}\trows_read\t{least_rows}..{most_rows}\t(the tests are built at opt-level 0)",
+        looking.as_nanos() / LOOKS as u128,
+        reading.as_nanos() / LOOKS as u128
+    ));
     assert!(most_rows > 1, "the rows in sight were read: {most_rows}");
-    assert!(worst < std::time::Duration::from_micros(150), "a look of the rows in sight in a Thread of four hundred rows takes {worst:?}");
+    assert!(ratio < LOOK_AT_MOST_TIMES_THE_READS, "a look of the rows in sight in a Thread of four hundred rows costs {ratio:.2} times the reads that it makes ({looking:?} and {reading:?} for {LOOKS})");
 }
 
 // ---- the arithmetic of a walk ---------------------------------------------------------------------------------------------------------------
