@@ -34,6 +34,11 @@ pub(super) const CURSOR_TRAIL: (&str, &str) = (
     "A cursor that jumps leaves a short trail of fading cells; not where the system is asked for less motion",
     "cursor trail jump jumps leaves fading cells follow glow streak motion animation reduce terminal pane caret",
 );
+/// What the cursor glow's row says under its title, and the words a search for it goes by (b2511).
+pub(super) const CURSOR_GLOW: (&str, &str) = (
+    tr_const!("A soft light in the cursor's own colour behind it, brighter for a moment when the keyboard comes to a pane; the flash is left out where the system is asked for less motion"),
+    "cursor glow light halo shine bloom flash arrive focus keyboard motion animation reduce terminal pane caret",
+);
 
 /// What the copy flash's row says under its title, and the words a search for it goes by.
 pub(super) const COPY_FLASH: (&str, &str) = (
@@ -934,6 +939,8 @@ impl SettingsView {
         let fade = if fade_matters { fade } else { Switched { el: fade.el.opacity(controls::DISABLED), flip: fade.flip } };
         // The trail is its own switch and needs no blink: it is for a cursor that jumps (`build186`, l3).
         let trail = self.switch("cursor-trail", terminal.cursor_trail, Pick::CursorTrail, cx);
+        // The glow is its own switch too, and needs no blink: it is the light behind a cursor that is drawn solid (b2511).
+        let glow = self.switch("cursor-glow", terminal.cursor_glow, Pick::CursorGlow, cx);
         vec![
             Item::Heading("Cursor"),
             self.row("Shape", CURSOR_SHAPE.0, CURSOR_SHAPE.1, shape),
@@ -942,6 +949,7 @@ impl SettingsView {
             self.row("Blink interval", CURSOR_BLINK_INTERVAL.0, CURSOR_BLINK_INTERVAL.1, interval),
             self.row("Fade", self.fade_words(), CURSOR_FADE.1, fade),
             self.row("Cursor trail", CURSOR_TRAIL.0, CURSOR_TRAIL.1, trail),
+            self.row(tr!("Cursor glow"), tr!(CURSOR_GLOW.0), CURSOR_GLOW.1, glow),
         ]
     }
 
@@ -993,16 +1001,17 @@ impl SettingsView {
     }
 
     /// What the cursor rows say, for tests and scripts: what is chosen, and whether the fade row has the look of what does nothing. The trail is
-    /// said last, so that every older reading of the line (`fade on`, `(dimmed: the blink is off)`) is still in it as it was (`build186`, l4).
+    /// said last, so that every older reading of the line (`fade on`, `(dimmed: the blink is off)`) is still in it as it was (`build186`, l4); the glow follows it for the same reason (b2511).
     pub(super) fn describe_cursor(&self) -> String {
         let terminal = &self.config.terminal;
         format!(
-            "  cursor: shape {}, blink {}, fade {}{}, trail {}\n",
+            "  cursor: shape {}, blink {}, fade {}{}, trail {}, glow {}\n",
             terminal.cursor_shape.word(),
             terminal.cursor_blink.word(),
             if terminal.cursor_fade { "on" } else { "off" },
             if self.fade_matters() { "" } else { " (dimmed: the blink is off)" },
             if terminal.cursor_trail { "on" } else { "off" },
+            if terminal.cursor_glow { "on" } else { "off" },
         )
     }
 

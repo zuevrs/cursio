@@ -1184,6 +1184,9 @@ pub struct TerminalConfig {
     /// Whether a cursor that jumped (to another row, or more than three cells along its own) leaves a short trail of fading cells behind it for 160 ms
     /// (`cursor_trail`, `build186` l3): off unless the file says on. Where motion is not wanted it leaves none.
     pub cursor_trail: bool,
+    /// Whether a cursor that is drawn solid has a soft glow behind it in its own colour, which brightens for about half a second when the keyboard comes to the pane
+    /// (`cursor_glow`, b2511): off unless the file says on. Where motion is not wanted the glow stays and does not flash.
+    pub cursor_glow: bool,
     /// Whether a trackpad may pull a pane a little past the top of its history and past the live screen (24 points at the most), which
     /// springs back within 250 ms of the fingers' lifting. It needs `smooth_scroll`, and a program's own screen is never pulled.
     pub overscroll: bool,
@@ -1343,6 +1346,7 @@ impl Default for TerminalConfig {
             cursor_blink: CursorBlink::Off,
             cursor_fade: true,
             cursor_trail: false,
+            cursor_glow: false,
             overscroll: false,
             remote_echo: true,
             padding: PADDING_USUAL,
@@ -4878,6 +4882,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether a cursor that jumped, to another row or more than three cells along its own, leaves a short trail of fading cells behind it for a moment
 # (160 ms). Off unless you turn it on; where the system is asked for less motion there is none.
 # cursor_trail = false
+# Whether the cursor has a soft glow in its own colour behind it while it is drawn solid, and the glow brightens for about half a second when
+# the keyboard comes to a pane. Off unless you turn it on; where the system is asked for less motion the glow stays and does not flash.
+# cursor_glow = false
 # Whether a trackpad may pull a pane a little past the top of its history and past
 # the live screen (24 points at the most) and let it spring back. It needs the
 # smooth scrolling above, and a program's own screen is never pulled.
@@ -9081,3 +9088,7 @@ mod machine_order_tests;
 // A home with Cyrillic letters, an apostrophe, an ampersand and a space in its name: the settings, the layout, the log and the socket of the server in it (Windows).
 #[cfg(all(test, windows))]
 mod odd_home_tests;
+
+// The key `cursor_glow`: a soft light behind the cursor and a flash of it when the keyboard comes to a pane (b2511).
+#[cfg(test)]
+mod cursor_glow_tests;

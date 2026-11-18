@@ -148,9 +148,12 @@ fn the_keys_of_the_kit_are_what_the_config_says() {
     let config = Config::parse("[terminal]\ncursor_shape = \"rounded\"\ncursor_blink = \"auto\"\ncursor_fade = false").unwrap();
     // Mended to the new fact (`build116`, t5): the keys carry the half of the blink too, which is the usual 530 ms when the file says no speed.
     // Mended again (`build186`, l3): and whether the cursor leaves a trail, which is off when the file says nothing; one that says `cursor_trail = true` is on.
-    assert_eq!(Keys::of(&config.terminal), Keys { shape: CursorShapeSetting::Rounded, blink: CursorBlink::Auto, fade: false, half: HALF, trail: false });
+    // Mended a third time (b2511): and whether it has a glow, which is off when the file says nothing; one that says `cursor_glow = true` is on.
+    assert_eq!(Keys::of(&config.terminal), Keys { shape: CursorShapeSetting::Rounded, blink: CursorBlink::Auto, fade: false, half: HALF, trail: false, glow: false });
     let trailing = Config::parse("[terminal]\ncursor_trail = true").unwrap();
     assert!(Keys::of(&trailing.terminal).trail && !Keys::default().trail);
+    let glowing = Config::parse("[terminal]\ncursor_glow = true").unwrap();
+    assert!(Keys::of(&glowing.terminal).glow && !Keys::default().glow);
 }
 
 fn ms(n: u64) -> Duration {

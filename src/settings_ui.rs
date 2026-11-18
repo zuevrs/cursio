@@ -4293,6 +4293,7 @@ impl SettingsView {
                 ("Blink interval", terminal_page::CURSOR_BLINK_INTERVAL.0.to_string(), terminal_page::CURSOR_BLINK_INTERVAL.1, None),
                 ("Fade", self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
                 ("Cursor trail", terminal_page::CURSOR_TRAIL.0.to_string(), terminal_page::CURSOR_TRAIL.1, None),
+                (tr!("Cursor glow"), tr!(terminal_page::CURSOR_GLOW.0).to_string(), terminal_page::CURSOR_GLOW.1, None),
                 ("Match the program's background", terminal_page::MATCH_BACKGROUND.0.to_string(), terminal_page::MATCH_BACKGROUND.1, None),
                 ("Padding colour", terminal_page::PADDING_COLOUR.0.to_string(), terminal_page::PADDING_COLOUR.1, None),
                 ("Extended palette", terminal_page::EXTENDED_PALETTE.0.to_string(), terminal_page::EXTENDED_PALETTE.1, None),
