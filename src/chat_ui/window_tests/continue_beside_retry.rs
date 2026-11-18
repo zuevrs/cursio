@@ -34,8 +34,8 @@ fn the_last_stopped_line_offers_continue_beside_try_again_and_the_press_tells_th
     let says: Vec<chat::Input> = said_so().into_iter().filter(|input| matches!(input, chat::Input::Say { .. })).collect();
     assert_eq!(says.len(), 1, "Continue says its words once: {says:?}");
     assert!(
-        matches!(&says[0], chat::Input::Say { text, files } if text == "continue" && files.is_empty()),
-        "the plain words that every agent but omp is told (`press_words`), as the person's own message: {says:?}"
+        matches!(&says[0], chat::Input::Say { text, files } if text.starts_with("Continue where you stopped.") && text.contains("still running") && files.is_empty()),
+        "the words that every agent but omp is told (`press_words`: go on, and check before it repeats), as the person's own message: {says:?}"
     );
 }
 
