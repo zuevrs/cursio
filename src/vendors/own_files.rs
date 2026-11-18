@@ -173,6 +173,11 @@ pub(crate) fn owns_in(path: &str, cwd: &str, home: &Path, places: &Places, disk:
     if places.hold(&full, project.as_deref()) {
         return true;
     }
+    // A share or a device of Windows is not asked about, unless the folder of the Thread or the home is on it: the disk would be the network (with the name of the person), for a path that an agent wrote and that
+    // a card asks about at every frame, each new one an ask of its own. By its words it is in no place of an agent's, and so it is not.
+    if crate::os_fs::is_far_from(&full, project.as_deref()) && crate::os_fs::is_far_from(&full, Some(home)) {
+        return false;
+    }
     let Some(real) = disk.follow(&full).filter(|real| *real != full) else { return false };
     let project = project.and_then(|folder| disk.real_folder(&folder));
     places.hold(&real, project.as_deref())
