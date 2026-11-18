@@ -624,3 +624,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+// Undo All takes away a file that the agent made, by the checkpoints of the turn (b2161).
+#[cfg(test)]
+mod made_gone_tests;
