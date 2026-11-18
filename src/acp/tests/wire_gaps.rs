@@ -297,8 +297,10 @@ fn helper_lines(session: &str) -> Vec<(String, Value)> {
 
 #[test]
 fn the_form_of_the_rfd_leaves_no_words_of_the_helper_in_the_parents_answer() {
-    // This form is not read. The card of Claude Code no longer states `subagents` (t1), so its adapter does not send these lines, but an agent that
-    // is told `subagents` and speaks the form would. What must hold is that the helper's own words never become the parent's answer.
+    // This form is read as far as the card of the helper, its place in the roster and its end (`engine::subagent_update`, b1518: MENDED to the new fact;
+    // it was "not read" before), and not further: the words of the helper (`session_message`, its own message chunks) are still left out. The card of Claude
+    // Code no longer states `subagents` (t1), so its adapter does not send these lines, but an agent that is told `subagents` and speaks the form would.
+    // What must hold is that the helper's own words never become the parent's answer.
     let mut talk = thread(&["/opt/fake/agent"]);
     say(&mut talk, "ask a helper");
     talk.heard();
