@@ -549,6 +549,12 @@ pub fn edge(theme: &Theme, on: Tone) -> Hsla {
     if on == Tone::Floating {
         return floating_edge(theme, EDGE_POP, crate::access::increase_contrast());
     }
+    // A card of the settings has the one line of the field and of every card of a Thread (`Theme::outline_of`) in a Light look: 7 per cent of the text on a paper that is a
+    // step from its sheet read 1.17 to 1.29 : 1 of the sheet, under what every other line of a Light look reads (`OUTLINE_LEAST`). The firm ring of Increase contrast
+    // and every Dark look keep the ring they had.
+    if on == Tone::Card && theme.appearance == Appearance::Light && !crate::access::increase_contrast() {
+        return theme.outline_of(fill(theme, on));
+    }
     edge_on(theme, fill(theme, on))
 }
 
@@ -1250,8 +1256,15 @@ mod tests {
                 assert_eq!(edge.a, 1.0, "{name}: the edge on {tone:?} is one solid colour, so that nothing shines through it");
                 // Mended by `halo_and_line`: what floats has 12 per cent of the text (`EDGE_POP`), every other tone the 7 it had.
                 let (share, most) = if tone == Tone::Floating { (EDGE_POP, EDGE_MOST_FLOATING) } else { (0.07, EDGE_MOST) };
-                assert_eq!(edge, mix(own, Hsla { a: 1.0, ..theme.text }, share), "{name}: the edge on {tone:?} is {share} of the text in the fill");
-                if tone != Tone::Floating {
+                // Mended to the new fact: a card in a Light look has the line of the field and of the cards of a Thread (`Theme::outline_of`, the least step of the text that reads
+                // `OUTLINE_LEAST` of the paper), not the 7 per cent that read 1.17 to 1.29 of the sheet. `theme::light_grounds_tests` holds the number; this holds that it is that line.
+                let light_card = tone == Tone::Card && theme.appearance == Appearance::Light;
+                if light_card {
+                    assert_eq!(edge, theme.outline_of(fill(&theme, tone)), "{name}: the edge on a card of a Light look is the outline of the field and of every card");
+                } else {
+                    assert_eq!(edge, mix(own, Hsla { a: 1.0, ..theme.text }, share), "{name}: the edge on {tone:?} is {share} of the text in the fill");
+                }
+                if tone != Tone::Floating && !light_card {
                     assert_eq!(edge, edge_on(&theme, fill(&theme, tone)), "{name}: `edge` is `edge_on` the fill of the tone");
                 }
                 let got = contrast(edge, own);
