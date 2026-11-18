@@ -14,13 +14,9 @@ Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding
 
 ## Install
 
-```sh
-curl -fsSL https://cursio.dev/install.sh | sh
-```
+Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/zuevrs/cursio/releases), open it and drag **Cursio** onto **Applications**. You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. The window itself has been looked at on macOS 26; on macOS 15 the checks ran without a window (offscreen).
 
-The line fetches the release's own disk image, checks it against its checksum and puts **Cursio** in Applications. It asks for no password and changes no file of your shell.
-
-The other way is the disk image. Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/zuevrs/cursio/releases), open it and drag **Cursio** onto **Applications**. You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. The window itself has been looked at on macOS 26; on macOS 15 the checks ran without a window (offscreen).
+There is a one-line installer too, `release/install.sh`. It fetches the release's own disk image, checks it against its checksum and puts **Cursio** in Applications. It asks for no password and changes no file of your shell. Nothing serves it from a web address yet, so for now it runs from a copy of this repository: `sh release/install.sh`.
 
 <!-- intel-dmg -->
 A release has a build for Macs with an Intel processor only when `Cursio-<version>-x86_64.dmg` is on its page, and that file is made when someone asks for it.
