@@ -62,7 +62,7 @@ fn the_row_of_the_menu_copies_the_last_answer_and_the_word_that_was_begun_leaves
         assert!(view.read(cx).offers().is_none(), "and the list is shut");
         assert!(said_so().is_empty(), "{:?}", said_so());
         assert_eq!(quiet_notes(&terminal, cx), ["Copied the last answer."], "a quiet line says it, for the button under the answer may be out of sight");
-        assert_eq!(view.read(cx).recall.said, ["/cop"], "and the arrow up brings back what was typed");
+        assert_eq!(view.read(cx).recall.said.last().map(|said| said.text.as_str()), Some("/cop"), "and the arrow up brings back what was typed");
     })
     .unwrap();
 }
