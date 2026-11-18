@@ -151,7 +151,7 @@ fn what_a_child_says(spawn: impl FnOnce(&Command, &std::fs::File) -> std::io::Re
     }
     // The program says that it has ended a moment before the system lets go of the folder that it ran in, and a folder that a program is in cannot be removed: the test waits for it to
     // be free (the last thing that it needs the folder for), so that the folder of the test is taken away with the test and not left in the temporary folder.
-    let free = Instant::now() + Duration::from_secs(5);
+    let free = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
     while std::fs::remove_dir(&folder).is_err() && Instant::now() < free {
         std::thread::sleep(Duration::from_millis(25));
     }
