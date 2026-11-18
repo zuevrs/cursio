@@ -68,3 +68,32 @@ fn an_extension_that_was_cut_half_way_is_written_over_only_when_it_is_cursios() 
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[test]
+fn a_folder_of_the_extension_that_is_a_link_to_nowhere_is_told_as_a_place_that_is_not_there() {
+    for which in [Which::Pi, Which::OpenCode] {
+        let dir = folder(&format!("gone-{}", which.word()));
+        let path = which.file_in(&dir);
+        let link = path.parent().unwrap().to_path_buf();
+        // The folder of a dotfile manager or of a synced disk, that is not there now: the link is, and leads to nothing.
+        let target = dir.join("synced");
+        std::fs::create_dir_all(&target).unwrap();
+        if let Err(error) = crate::os_fs::link_folder(&target, &link) {
+            println!("SKIPPED: no link can be made here ({error})");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        std::fs::remove_dir_all(&target).unwrap();
+        let (lines, problem) = command_in("install", which, &dir, false);
+        let problem = problem.unwrap_or_else(|| panic!("{}: nothing was said of a folder that leads nowhere: {lines:?}", which.word()));
+        assert!(problem.contains(&path.display().to_string()), "{problem}");
+        assert!(
+            problem.ends_with("it is not there"),
+            "{}: a link that leads nowhere is a place that is not there, and not one that is there already: {problem}",
+            which.word()
+        );
+        assert!(std::fs::symlink_metadata(&link).is_ok_and(|meta| meta.file_type().is_symlink()), "{}: the link was taken away", which.word());
+        assert!(!target.exists(), "{}: something was made where the link leads", which.word());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
