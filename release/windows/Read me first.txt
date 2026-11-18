@@ -45,6 +45,15 @@ To update a Cursio that is already here:
   3. Start cursio-launch.exe. Windows asks about the new build once again (the steps above).
   4. When the new version works, delete the folder of the old one.
 
+To remove it, in this order:
+
+  1. End its programs and the session server: quit with Quit and end all panes (Alt+Shift+Q), or, when no window is open and something
+     of it still runs, run  cursio.cmd --kill-server  in this folder. A folder cannot be deleted while a program of it runs.
+  2. Delete this folder.
+  3. If you put this folder on your PATH, take it off. In PowerShell this is one line, with the path of this folder in the first quotes,
+     written as it is on your PATH (a program that is open keeps the old PATH until it is started again):
+     $old = 'C:\Cursio'; $now = (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames'); Set-ItemProperty -Path 'HKCU:\Environment' -Name Path -Type ExpandString -Value (($now -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $old.TrimEnd('\') }) -join ';')
+
 Your settings (%APPDATA%\cursio\config.toml) and what Cursio keeps (%LOCALAPPDATA%\cursio) are not in this folder and stay where they are.
 
 Check the zip that you downloaded against its .sha256 file:  (Get-FileHash .\cursio-VERSION-windows-x64.zip).Hash
