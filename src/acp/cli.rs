@@ -827,7 +827,8 @@ pub(super) fn start_agent_logged(
             let pid = child.id() as i32;
             // The adapter leads a group of its own (`agent_command`), which nothing holds to this program: the programs it started stay when this program is killed
             // outright, which no code of this program can answer. A gentle holder is one `/bin/sh` of about 2.1 MiB for each adapter and ends the group, asking it
-            // first, when the line to it closes; an adapter that was left without one (the holder did not start) is as it always was.
+            // first, when the line to it closes; on Windows the group is held by a job, which ends it at once when this program is gone. An adapter that was left without
+            // one (the holder did not start, the group could not be held) is as it always was.
             let held = os_process::SharedGuard::new(os_process::guard_group_gently(pid).ok());
             let stdin = child.stdin.take().expect("piped");
             let from_agent = child.stdout.take().expect("piped");
