@@ -941,6 +941,10 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         Builtin::Fast => format!("{who} has no fast mode to switch."),
         Builtin::Plan => format!("{who} has no plan mode to switch."),
         Builtin::Model => format!("{who} has no model to switch."),
+        // OpenCode's screen has a `/thinking` that shows or hides the thinking: the Thread has no level of it to set, and the words must not say that there is no such command.
+        Builtin::Thinking if talk.terminal() == Some(Product::OpenCode) => {
+            tr_f!("{who}'s /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set.", who = who)
+        }
         Builtin::Thinking => format!("{who} has no thinking level to set."),
         Builtin::Mode => format!("{who} has no mode to change."),
         Builtin::Stage => "This folder has no git repository to stage in.".to_string(),

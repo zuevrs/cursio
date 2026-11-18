@@ -215,3 +215,42 @@ fn a_name_that_cursor_agent_advertises_stays_its_own_though_its_screen_has_it_as
     }
     assert_eq!(said(&talk, &[], "/summarize"), Said::Away("summarize"), "a neighbour that it does not say it has is its screen's");
 }
+
+/// OpenCode's own screen (backlog b2390) less `thinking`, which is a command of the window's own and is answered before a list is read (`thinking_is_not_denied_...`). OpenCode's
+/// ACP ends the turn with no prompt and no answer for a `/name` that it does not advertise, so a line typed with one of these showed as sent and nothing came back.
+const OPENCODE_SCREEN: [&str; 21] = [
+    "agents", "connect", "copy", "debug", "editor", "exit", "export", "help", "mcps", "move", "org", "redo", "rename", "sessions", "skills", "themes",
+    "timeline", "timestamps", "variants", "warp", "workspaces",
+];
+
+#[test]
+fn every_command_of_opencodes_screen_is_said_where_it_is_and_none_is_left_to_end_the_turn_with_no_answer() {
+    let card = Product::OpenCode.spec();
+    let talk = thread_of(card, &ADVERTISED);
+    for name in OPENCODE_SCREEN {
+        for text in typed_forms(name) {
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of OpenCode's screen, and the Thread has none of it");
+        }
+    }
+    assert_eq!(card.screen_only.len(), OPENCODE_SCREEN.len(), "the card lists these names and no other");
+}
+
+#[test]
+fn a_name_that_opencode_advertises_stays_its_own_though_its_screen_has_it_as_well() {
+    let talk = thread_of(Product::OpenCode.spec(), &["redo", "export"]);
+    for name in ["redo", "export"] {
+        assert_eq!(said(&talk, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the agent says it has");
+    }
+    assert_eq!(said(&talk, &[], "/themes"), Said::Away("themes"), "a neighbour that it does not say it has is its screen's");
+}
+
+#[test]
+fn thinking_is_not_denied_where_opencodes_screen_has_it_and_is_denied_as_before_where_no_screen_does() {
+    // OpenCode's `/thinking` shows or hides the thinking in its screen: a Thread has no thinking level to set, which is all that the old words were right about.
+    assert_eq!(
+        said(&thread_of(Product::OpenCode.spec(), &ADVERTISED), &[], "/thinking"),
+        Said::Cannot("OpenCode's /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set.".into())
+    );
+    // An agent whose screen has no such command keeps the words that were always said.
+    assert_eq!(said(&thread_of(Product::Codex.spec(), &ADVERTISED), &[], "/thinking"), Said::Cannot("Codex has no thinking level to set.".into()));
+}
