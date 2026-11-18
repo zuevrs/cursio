@@ -13,5 +13,7 @@ mod leaf_help_tests;
 mod os_error_tests;
 mod server_words_tests;
 mod windows_help_tests;
+#[cfg(windows)]
+mod windows_program_words_tests;
 pub(crate) mod shapes_tests;
 mod sessions_find_tests;
