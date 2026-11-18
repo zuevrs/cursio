@@ -47,9 +47,8 @@ fn every_place_a_manager_reads_gives_the_three_forms_and_the_one_rule() {
         }
         // And that the `prompt` of `agent_start` is the helper's first turn. Mended to the new fact (his A984d): it was also "the fastest way to give work, no second
         // call", which a Manager read as a reason to start a helper AGAIN for the next task; no place says it now, and `next_work_words.rs` says where the next work goes.
-        for words in ["first turn"] {
-            assert!(said.contains(words), "{place} does not say {words:?}: {said}");
-        }
+        let words = "first turn";
+        assert!(said.contains(words), "{place} does not say {words:?}: {said}");
     }
 }
 
