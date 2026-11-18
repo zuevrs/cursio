@@ -69,6 +69,11 @@ pub(super) fn judge(name: &str, folder: Option<&Path>, home: Option<&Path>, here
             None => return Verdict::Unavailable,
         },
     };
+    // Nothing is read from another computer: a share or a device of Windows is not asked about, unless it is below the folder of the Thread or the person's home (which may be on a share). To ask is to go to the
+    // network with the name of the person, at each frame of a row that is open, and to wait for it on the thread of the window.
+    if crate::os_fs::is_far_from(&named, folder) && crate::os_fs::is_far_from(&named, home) {
+        return Verdict::Unavailable;
+    }
     // Where the name leads when its links and its `..` are followed: that is what is looked at, and what is drawn.
     let Ok(real) = named.canonicalize() else { return Verdict::Unavailable };
     let inside = folder.and_then(|folder| folder.canonicalize().ok()).is_some_and(|folder| real.starts_with(folder));
