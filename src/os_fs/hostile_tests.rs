@@ -64,6 +64,34 @@ fn a_path_that_is_long_after_the_folder_is_found_in_it_and_one_that_is_long_befo
     assert_eq!(inside_text(&under, &long.replace('/', "\\")), Some("a.rs"), "the folder in the other kind of separator is the same place");
 }
 
+/// A report of a hook gives the folder and the path both, and each can be as long as the report is (a megabyte). The reach of the search is four times the key of the folder, so a folder that is long made the
+/// search long however it was bounded: the key of each front was made, and each as long as the front (a second for 80 KB of each, and the square of it as they grow).
+#[test]
+fn a_folder_and_a_path_that_are_both_long_are_looked_at_in_the_time_of_their_length() {
+    for units in [1_000, 4_000, 16_000, 64_000] {
+        let folder = "a\\".repeat(units);
+        let under = format!("{folder}tail\\x");
+        quick(&format!("inside_text of a path under a folder, {units} names each"), || assert_eq!(inside_text(&under, &folder), Some("tail\\x")));
+        // The names of another place, twice as many: no front of it is the folder, and the key of none is made to know it.
+        let other = "b\\".repeat(units * 2);
+        quick(&format!("inside_text of {} names of another place in a folder of {units}", units * 2), || assert_eq!(inside_text(&other, &folder), None));
+        // A path that is as long as the folder and leaves it at its last name: the one front of the folder's length, and it is not the folder.
+        let leaving = format!("{}b\\x", "a\\".repeat(units - 1));
+        quick(&format!("inside_text of a path that leaves a folder of {units} names at the last"), || assert_eq!(inside_text(&leaving, &folder), None));
+        // The same in the long spelling and in the other kind of separator, and with the folder in capitals: one place.
+        let spelled = format!("//?/UNC/{}", under.replace('\\', "/").to_uppercase());
+        let unc_folder = format!(r"\\{}", folder.to_uppercase());
+        quick(&format!("inside_text of a path in the long spelling of a share, {units} names each"), || {
+            assert_eq!(inside_text(&spelled, &unc_folder), Some("TAIL/X"));
+        });
+    }
+    // The answers are those of the search of every separator, where that can be asked.
+    let folder = "a\\".repeat(300);
+    for path in [format!("{folder}tail\\x"), format!("{}b\\x", "a\\".repeat(299)), "b\\".repeat(600), format!("{}\\\\?\\UNC\\x", "a\\".repeat(150))] {
+        assert_eq!(inside_text(&path, &folder), at_every_separator(&path, &folder), "{}", &path[path.len().saturating_sub(12)..]);
+    }
+}
+
 /// The pieces that paths and folders are made of for the comparison: the names that make the key of a place unlike its text (capitals, the letters that change
 /// the length of the text when they are made small, the sigma that has two small letters), the drive, the long spellings and every kind of separator.
 const PIECES: [&str; 30] = [
