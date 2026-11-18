@@ -1308,6 +1308,8 @@ fn every_phrase_of_the_unified_held_list_is_recognised_by_both_engine_and_chat_s
         "is locked by",
         "locked by another",
         "another process is using",
+        // MENDED to the new fact: dsh's refusal of a session that a write handle holds is a held session too (`held_by_dsh.rs`).
+        "active write handle",
     ];
     assert_eq!(HELD_SESSION_PHRASES, &expected);
 

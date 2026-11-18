@@ -1904,6 +1904,8 @@ macro_rules! held_session_phrases {
             "is locked by",
             "locked by another",
             "another process is using",
+            // dsh's own refusal: `session "<id>" is already owned by an active write handle` (its lease on a session lasts as long as one write handle lives).
+            "active write handle",
         ]
     };
 }
