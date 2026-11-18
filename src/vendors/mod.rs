@@ -12,6 +12,7 @@ pub mod first_hour;
 pub mod session_facts;
 pub mod gemini;
 pub mod grok;
+pub mod hermes;
 pub mod omp;
 pub mod opencode;
 pub mod pi;
@@ -212,6 +213,9 @@ mod droid_slices_tests;
 mod droid_look_tests;
 #[cfg(test)]
 mod droid_windows_tests;
+// What the card of Hermes Agent says and what each of its slices stands on (`hermes.rs`), one file of tests for each item of it.
+#[cfg(test)]
+mod hermes_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -234,6 +238,7 @@ pub enum VendorId {
     Grok,
     Dsh,
     Droid,
+    Hermes,
     /// The card of a test build only (`tenth.rs`): not one of `ALL`, and in `all()` only inside `with_tenth`.
     #[cfg(test)]
     Tenth,
@@ -1485,6 +1490,7 @@ impl VendorId {
         VendorId::Grok,
         VendorId::Dsh,
         VendorId::Droid,
+        VendorId::Hermes,
     ];
 
     /// The static specification for this vendor.
@@ -1500,6 +1506,7 @@ impl VendorId {
             VendorId::Grok => &grok::SPEC,
             VendorId::Dsh => &dsh::SPEC,
             VendorId::Droid => &droid::SPEC,
+            VendorId::Hermes => &hermes::SPEC,
             #[cfg(test)]
             VendorId::Tenth => &tenth::SPEC,
         }
@@ -1724,7 +1731,8 @@ mod tests {
     #[test]
     fn every_vendor_has_a_spec_and_keys_and_binaries_are_unique() {
         // Mended to the new fact (the card of Droid): ten cards, the test said nine.
-        assert_eq!(all().len(), 10);
+        // Mended to the new fact: Hermes Agent is the tenth card.
+        assert_eq!(all().len(), 11);
         let mut keys = HashSet::new();
         let mut tui_binaries = HashSet::new();
         let mut display_names = HashSet::new();
@@ -1828,6 +1836,8 @@ mod tests {
                 VendorId::Dsh,
                 // Mended to the new fact (the card of Droid): a card that no list names comes last.
                 VendorId::Droid,
+                // Mended to the new fact: a card that no list names comes after the ones that are named (Hermes Agent).
+                VendorId::Hermes,
             ]
         );
         let welcome_words: Vec<&str> = crate::welcome::Agent::all()
@@ -1837,7 +1847,7 @@ mod tests {
             .collect();
         assert_eq!(
             welcome_words,
-            vec!["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid"]
+            vec!["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid", "hermes"]
         );
 
         let vendor_order: Vec<&str> = all().iter().map(|v| v.spec().display_name).collect();
@@ -1854,6 +1864,7 @@ mod tests {
                 "Grok",
                 "dsh",
                 "Droid",
+                "Hermes Agent",
             ]
         );
 
@@ -1874,6 +1885,7 @@ mod tests {
                 "Cursor Agent",
                 "Grok",
                 "Droid",
+                "Hermes Agent",
             ]
         );
     }

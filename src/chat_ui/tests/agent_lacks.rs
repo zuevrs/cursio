@@ -6,10 +6,10 @@
 use crate::chat_ui::agent_list::{AgentRow, lacks_in, lacks_line, lacks_of};
 use crate::vendors::{self, VendorId};
 
-/// What each of the nine cards says today, written out. A card that gains a way (a side question, a steer into the turn) loses its word and the line here
+/// What each of the ten cards says today, written out. A card that gains a way (a side question, a steer into the turn) loses its word and the line here
 /// follows it; a card that is new has to be put here (`every_card_is_in_the_table`).
 // Mended to the new fact (the card of Droid): a tenth row. Droid's card has no side (no mode of it is recorded) and no request for a message into the turn, and it says nothing of a plan's usage.
-const TABLE: [(VendorId, &str); 10] = [
+const TABLE: [(VendorId, &str); 11] = [
     (VendorId::Claude, ""),
     (VendorId::Codex, ""),
     (VendorId::Omp, "no usage numbers"),
@@ -21,6 +21,8 @@ const TABLE: [(VendorId, &str); 10] = [
     (VendorId::Grok, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
     (VendorId::Dsh, "stops to send \u{b7} no usage numbers"),
     (VendorId::Droid, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
+    // Hermes Agent, the tenth card: no side question (its card has no way for one), no request for a message into the turn, and no plan usage that it tells.
+    (VendorId::Hermes, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
 ];
 
 #[test]

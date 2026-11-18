@@ -340,6 +340,8 @@ const LOGOS: &[(&str, &str)] = &[
     logo!("omp"),
     // droid is drawn here (see `assets/logos/NOTICE`).
     logo!("droid"),
+    // hermes is drawn for Cursio and taken from nobody: a winged staff (see `assets/logos/NOTICE`).
+    logo!("hermes"),
 ];
 
 /// A ring of 24 points that is `percent` full, clockwise from the top, as a plan is that has come so far: the track is faint, the

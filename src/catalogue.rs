@@ -505,6 +505,8 @@ const META: &[Meta] = &[
         env: &[],
         notes: "",
     },
+    // No line to install it: its own page gives none, and the homepage is where a person is sent to look (`vendors/hermes.rs`).
+    Meta { name: crate::vendors::hermes::NAME, homepage: "https://hermes-agent.nousresearch.com/docs/", install: &[], env: &[], notes: "" },
 ];
 
 /// The one sentence that the row of an agent whose Thread goes through an npm adapter says about Node.js (Claude Code, Codex and pi): the adapter is started with

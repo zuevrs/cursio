@@ -32,8 +32,8 @@ fn a_pc_is_shown_the_npm_line_of_claude_code_and_the_page_of_cursor_agent_never_
     assert_eq!(get_it_for(Agent::Cursor, false), Some(GetIt::Line(cursor.install[0].line)), "another system: its line");
 
     // The agents that have no way anywhere are shown nothing on either system (Grok left this list on 2026-11-19, when its card named the npm package: the new test of its
-    // card, `grok_tune_tests`, says which line it is shown).
-    for agent in [Agent::Dsh] {
+    // card, `grok_tune_tests`, says which line it is shown; Hermes Agent is on it: no page that was read gives a line for it, and none is made up).
+    for agent in [Agent::Dsh, Agent::from(VendorId::Hermes)] {
         for windows in [false, true] {
             assert_eq!(get_it_for(agent, windows), None, "{agent:?} on windows={windows}");
         }

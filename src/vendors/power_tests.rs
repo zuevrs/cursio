@@ -29,7 +29,8 @@ fn every_vendor_has_a_power_table_even_one_that_says_unknown() {
     // Grok and dsh still say nothing, and pi (no approval step at all) was known already, with no word to give.
     // Mended to the new fact (the card of Droid): it has the words of the page of `droid exec` (read on 2026-11-18) and is known.
     assert_eq!(known, ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "droid"]);
-    assert_eq!(unknown, ["grok", "dsh"]);
+    // Mended to the NEW fact: Hermes Agent says nothing of its start words (its permission choice is an option of the session, and no saved word of a start line changes it).
+    assert_eq!(unknown, ["grok", "dsh", "hermes"]);
     for vendor in VendorId::ALL {
         let table = vendor.spec().power;
         if !table.is_known() {

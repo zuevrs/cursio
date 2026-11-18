@@ -34,8 +34,10 @@ fn ids_of(roster: &[RosterEntry]) -> Vec<String> {
 }
 
 // Mended to the new fact (the card of Droid): the cards are ten now, Droid is the last, and the constant keeps the name it had.
+/// The cards, in the order the roster has them. Mended to the new fact: nine when these tests were written (their messages still say "the nine" for them), ten since Hermes Agent;
+/// the places below count from the list, so the next card is one name here.
 #[cfg(unix)]
-const THE_NINE: [&str; 10] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid"];
+const THE_CARDS: [&str; 11] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes"];
 
 #[cfg(unix)]
 #[test]
@@ -46,9 +48,9 @@ fn an_agent_of_the_persons_own_comes_after_the_nine_in_the_same_row_and_its_prog
     let config = Config { agents: vec![own("Zq Helper", "zq-helper --fast")], ..Default::default() };
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
     let ids = ids_of(&roster);
-    assert_eq!(&ids[..10], THE_NINE, "the cards stay in the order they had: {ids:?}");
-    assert_eq!(roster.len(), 11, "{ids:?}");
-    let row = &roster[10];
+    assert_eq!(&ids[..THE_CARDS.len()], THE_CARDS, "the cards stay in the order they had: {ids:?}");
+    assert_eq!(roster.len(), THE_CARDS.len() + 1, "{ids:?}");
+    let row = &roster[THE_CARDS.len()];
     assert_eq!((row.name.to_string(), row.command.to_string()), ("Zq Helper".to_string(), "zq-helper --fast".to_string()), "the name it was given and the line that starts it, as the person wrote it");
     assert!(row.installed, "its program is on the folders that were looked in");
     assert_eq!(row.version, None, "no version is asked of a program that Cursio does not know");
@@ -63,8 +65,8 @@ fn an_agent_of_the_persons_own_whose_program_is_not_there_is_listed_as_not_insta
     let (root, bin, home) = place("missing");
     let config = Config { agents: vec![own("Gone Helper", "gone-helper")], ..Default::default() };
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
-    assert_eq!(roster.len(), 11, "{:?}", ids_of(&roster));
-    let row = &roster[10];
+    assert_eq!(roster.len(), THE_CARDS.len() + 1, "{:?}", ids_of(&roster));
+    let row = &roster[THE_CARDS.len()];
     assert_eq!(row.name.to_string(), "Gone Helper");
     assert!(!row.installed, "the person named it, so it is listed, and it is not there");
     assert_eq!(row.version, None);
@@ -77,11 +79,11 @@ fn a_row_of_the_table_is_listed_when_its_program_is_found_and_not_when_it_is_not
     let (root, bin, home) = place("plain");
     let marker = root.join("ran");
     let none = agent_roster_in(&Config::default(), std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
-    assert_eq!(ids_of(&none), THE_NINE, "no program of the table is there: the nine, and nothing of the forty more that the table knows");
+    assert_eq!(ids_of(&none), THE_CARDS, "no program of the table is there: the cards, and nothing of the forty more that the table knows");
     stand_in(&bin, "aider", &marker);
     let found = agent_roster_in(&Config::default(), std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
-    assert_eq!(found.len(), 11, "{:?}", ids_of(&found));
-    let row = &found[10];
+    assert_eq!(found.len(), THE_CARDS.len() + 1, "{:?}", ids_of(&found));
+    let row = &found[THE_CARDS.len()];
     assert_eq!((row.name.to_string(), row.command.to_string()), ("Aider".to_string(), "aider".to_string()));
     assert!(row.installed);
     assert!(!marker.exists(), "a row of the table is not run for its version either");
@@ -111,9 +113,9 @@ fn no_agent_is_listed_twice_and_a_card_is_not_listed_again_under_its_own_name_wi
     };
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
     let ids = ids_of(&roster);
-    assert_eq!(&ids[..10], THE_NINE, "{ids:?}");
-    assert_eq!(roster.len(), 12, "My Claude and Zq Helper are new, once each (this said 10 before b884, and 11 before the card of Droid): {ids:?}");
-    assert_eq!((roster[10].id.to_string(), roster[11].id.to_string()), ("my-claude".to_string(), "zq-helper".to_string()));
+    assert_eq!(&ids[..THE_CARDS.len()], THE_CARDS, "{ids:?}");
+    assert_eq!(roster.len(), THE_CARDS.len() + 2, "My Claude and Zq Helper are new, once each (this said 10 before b884): {ids:?}");
+    assert_eq!((roster[THE_CARDS.len()].id.to_string(), roster[THE_CARDS.len() + 1].id.to_string()), ("my-claude".to_string(), "zq-helper".to_string()));
     let mut sorted = ids.clone();
     sorted.sort();
     sorted.dedup();

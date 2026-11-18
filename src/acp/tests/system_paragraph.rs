@@ -119,14 +119,14 @@ fn the_words_for_claude_code_and_codex_are_these_at_each_level_and_no_other_agen
         );
         assert_eq!(paragraph(VendorId::Codex, tools, false), Some(format!("{WHERE} {} {ACT}", tools_words(tools))), "Codex with no question tool, {tools:?}");
     }
-    // The other eight have none, whatever they say in `initialize`.
+    // The others have none, whatever they say in `initialize`.
     for agent in VendorId::ALL.into_iter().filter(|agent| !matches!(agent, VendorId::Claude | VendorId::Codex)) {
         for tools in LEVELS {
             assert_eq!(paragraph(agent, tools, true), None, "{agent:?}, {tools:?}");
         }
     }
-    // Mended to the new fact (the card of Droid): ten cards, and Droid has no words (the loop above reads its card with the rest and finds none).
-    assert_eq!(VendorId::ALL.len(), 10, "an eleventh agent has to decide whether it has words, and this test says where");
+    // Mended to the new fact (the cards of Droid and Hermes Agent): eleven cards, and neither has words (the loop above reads each card with the rest and finds none: Droid's has none, and Hermes Agent's handshake says nothing of a system paragraph).
+    assert_eq!(VendorId::ALL.len(), 11, "a twelfth agent has to decide whether it has words, and this test says where");
 }
 
 #[test]

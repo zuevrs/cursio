@@ -40,8 +40,8 @@ fn named<'a>(rows: &'a [Value], name: &str) -> Vec<&'a Value> {
 #[test]
 fn r1_the_list_says_an_entry_that_runs_a_cards_program_under_its_own_name_once_with_the_line_that_starts_it() {
     let (words, rows) = said("r1", &[("Fast Codex", "codex --profile fast")], &["codex"]);
-    // Mended to the new fact (the card of Droid): the cards are ten now, and every count below is one more than it was.
-    assert_eq!(rows.len(), 11, "the ten cards and the entry: {words}");
+    // Mended to the new fact (the cards of Droid and Hermes Agent, all four tests below): the cards are eleven now, so each count is two more than it was and the entries begin at row eleven.
+    assert_eq!(rows.len(), 12, "the eleven cards and the entry: {words}");
     let fast = named(&rows, "Fast Codex");
     assert_eq!(fast.len(), 1, "once in the JSON: {rows:?}");
     assert_eq!((fast[0]["command"].as_str(), fast[0]["installed"].as_bool(), fast[0]["id"].as_str()), (Some("codex --profile fast"), Some(true), Some("fast-codex")));

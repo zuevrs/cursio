@@ -106,6 +106,9 @@ fn the_other_eight_cards_read_as_they_did_and_only_claude_says_what_a_plain_star
         // Mended to the new fact (the card of Droid): a row for it, the nine others being what they were. Its words are those of `droid exec`; a plain start of `droid` asks for none
         // of them, and its floor is the read-only one.
         ("droid", Level::Safe, Level::Safe),
+        // Mended to the new fact: Hermes Agent is the tenth card and has no table of power (what a word of its start line allows is not known: its permission
+        // choice is an option of the session), so, like Grok and dsh, a plain start of it is read as Unknown.
+        ("hermes", Level::Unknown, Level::Unknown),
     ];
     assert_eq!(table.len(), VendorId::ALL.len(), "a card that is not in this table is read by nobody");
     for vendor in VendorId::ALL {

@@ -1446,7 +1446,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_list",
             "List known coding agents",
-            "The nine coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`), then the person's profiles (`profile: true`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them. Call `agent_list` before picking a helper agent or model when the user named none, and ask first before a stronger model than yours, or a paid one when a free one will do.",
+            "The ten coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`, `hermes`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`), then the person's profiles (`profile: true`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them. Call `agent_list` before picking a helper agent or model when the user named none, and ask first before a stronger model than yours, or a paid one when a free one will do.",
             Group::Panes,
             Effect::Reads,
             vec![],
@@ -3167,7 +3167,7 @@ impl Server {
         if has(Group::Panes) {
             words.push_str(
                 "Cursio runs terminal panes, and the coding agents in them (Claude Code, Codex, ...). pane_list shows \
-                 them and how each agent is, and agent_list shows which agents are installed (the nine known ones, and the \
+                 them and how each agent is, and agent_list shows which agents are installed (the ten known ones, and the \
                  ones the person added), signed in, and what models Cursio knows for them: call agent_list before picking an agent or model when the \
                  user did not name one, and ask the person before choosing a stronger model than the one you run on, \
                  or a paid one when a free one will do. Use these tools to hand work to another agent only when the \

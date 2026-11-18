@@ -135,6 +135,8 @@ const HOSTS: &[(&str, &str)] = &[
     ("downloads.cursor.com", "the text that stands before the newest build in the install script of Cursor Agent (`vendors/cursor.rs`, build285): the marker that the line of the script is found by, \
         never requested by Cursio, which asks `cursor.com` and nothing at this host"),
     ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
+    // Mended to the new fact: the card of Hermes Agent names the page of its documentation as its homepage.
+    ("hermes-agent.nousresearch.com", "a homepage of the catalogue (`catalogue.rs`): shown, opened by a click, never fetched"),
     ("aider.chat", "a homepage of the catalogue of agents (`catalogue.rs`): shown, opened by a click"),
     // Mended to a deliberate change (2026-11-19): Grok's row of the catalogue sends a person to the documentation of Grok Build.
     ("docs.x.ai", "a homepage of the catalogue (`catalogue.rs`, Grok's row): the documentation of Grok Build, shown, opened by a click, never fetched"),

@@ -547,12 +547,14 @@ fn reading_the_files_of_every_agent_changes_no_byte_no_time_and_makes_no_folder(
 fn the_cards_of_the_seven_are_whole_and_omp_and_grok_have_no_sheet_of_this_kind() {
     for vendor in VendorId::ALL {
         let spec = vendor.spec();
+        // Mended to the new fact: Hermes Agent is the third card with no sheet. No saved page names a file of its settings that Cursio could read or write, so
+        // the card has none (the name of the test keeps the nine cards that it began with).
         let Some(sheet) = spec.settings_sheet else {
             // Mended to the new fact (the card of Droid): its card has no sheet (`settings_sheet: None`: its pages name a settings file and three of its keys, and none was made into a sheet), as omp and Grok have none.
-            assert!(matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid), "{vendor:?} has no sheet");
+            assert!(matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid | VendorId::Hermes), "{vendor:?} has no sheet");
             continue;
         };
-        assert!(!matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid), "{vendor:?} has one");
+        assert!(!matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid | VendorId::Hermes), "{vendor:?} has one");
         assert_eq!(sheet.door, format!("{} settings", spec.display_name), "{vendor:?}");
         match &sheet.file {
             Some(file) => assert!(!file.names.is_empty(), "{vendor:?}"),

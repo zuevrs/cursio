@@ -1,0 +1,80 @@
+//! Item 2, the card: where it stands in the registry, the words that find it, how it is started and which lists read it.
+
+use super::hermes;
+use crate::config::Config;
+use crate::vendors::{VendorId, all, by_binary, by_key, by_logo, by_name};
+
+#[test]
+fn the_registry_finds_hermes_agent_by_every_word_for_it_and_has_it_after_the_nine_that_were_there_first() {
+    let id = by_key("hermes").expect("a card for Hermes Agent in the registry");
+    for word in ["hermes", "Hermes", "Hermes Agent", "hermes agent (ACP)", "hermes-agent", "HERMES-AGENT"] {
+        assert_eq!(by_key(word), Some(id), "{word:?}");
+    }
+    assert_eq!(by_binary("hermes"), Some(id));
+    assert_eq!(by_binary("/home/me/.local/bin/hermes"), Some(id));
+    // What a Thread of it calls itself is what the program says in `initialize`: its name is `hermes-agent` and a version follows.
+    assert_eq!(by_name("hermes-agent 0.23.2"), Some(id));
+    assert_eq!(by_name("Hermes Agent"), Some(id));
+    assert_eq!(by_logo("cursio/logo-hermes.svg"), Some(id));
+    let place = VendorId::ALL.iter().position(|&vendor| vendor == id).expect("it is one of the cards that every build has");
+    assert!(place >= 9, "a new card comes after the nine that were there first, at {place}");
+    assert_eq!(all().iter().filter(|&&vendor| vendor == id).count(), 1, "once");
+    assert_eq!(VendorId::ALL[..9].iter().map(|vendor| vendor.spec().key).collect::<Vec<_>>(), ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh"], "the nine keep their order");
+}
+
+#[test]
+fn it_is_started_as_its_own_screen_and_as_a_thread_by_the_command_its_page_gives() {
+    let spec = hermes();
+    assert_eq!((spec.key, spec.display_name, spec.chip_label), ("hermes", "Hermes Agent", "Hermes"));
+    assert_eq!((spec.tui_binary, spec.binaries), ("hermes", &["hermes"][..]));
+    assert_eq!(spec.aliases, &["hermes-agent"][..], "its `initialize` names it `hermes-agent`");
+    assert_eq!(spec.default_acp_command, Some("hermes acp"), "its page: `hermes acp` serves the protocol on stdio");
+    assert!(!spec.requires_base_binary_on_path, "`hermes acp` is the program itself and no adapter in front of it");
+    assert!(!spec.starts_as_thread, "it has a screen of its own that is worth a pane, so a new tab of it opens the screen");
+    assert_eq!(spec.initial_prompt_flag, None, "its page names no flag that takes a first prompt");
+    assert_eq!(spec.version_args, None, "no saved page says how its program prints a version, and `acp --check` is not a version word");
+    assert_eq!(spec.typical_start_secs, 45, "`initialize` took 5 to 12 s and a session 5 to 13 s, so the default wait of 20 s would tell a normal start as silent");
+}
+
+#[test]
+fn the_palette_lists_its_screen_and_its_thread_as_one_entry_after_grok() {
+    let list = crate::agents::candidates(&Config::default());
+    let names: Vec<&str> = list.iter().map(|agent| agent.name.as_str()).collect();
+    let (grok, hermes_at) = (names.iter().position(|&name| name == "Grok"), names.iter().position(|&name| name == "Hermes Agent"));
+    let (grok, hermes_at) = (grok.expect("Grok is listed"), hermes_at.unwrap_or_else(|| panic!("Hermes Agent is not listed: {names:?}")));
+    assert!(hermes_at > grok, "its row is the one after Grok's: {names:?}");
+    let entry = &list[hermes_at];
+    assert_eq!(entry.command, "hermes", "the screen is the program itself");
+    assert_eq!(
+        entry.twin.as_deref(),
+        Some("\"$CURSIO_BIN\" acp --name \"Hermes Agent\" -- hermes acp"),
+        "and its other form is `cursio acp` running the card's command"
+    );
+    assert_eq!(names.iter().filter(|&&name| name == "Hermes Agent (ACP)").count(), 0, "the two forms are one entry");
+    assert!(crate::agents::both_ways().contains(&"Hermes Agent"), "the Settings page offers the choice of its form");
+    assert_eq!(crate::agents::chat_command_of("Hermes Agent"), Some("hermes acp"));
+}
+
+#[test]
+fn the_catalogue_has_its_homepage_and_no_line_to_install_it() {
+    let entries = crate::catalogue::builtin();
+    let entry = entries.iter().find(|entry| entry.name == "Hermes Agent").unwrap_or_else(|| panic!("no entry of Hermes Agent in {:?}", entries.iter().map(|e| &e.name).collect::<Vec<_>>()));
+    assert_eq!(entry.homepage, "https://hermes-agent.nousresearch.com/docs/", "where a person is sent to look");
+    assert_eq!(entry.kind, crate::catalogue::Kind::Acp);
+    assert_eq!(entry.command, ["hermes", "acp"]);
+    assert_eq!(entry.needs, "hermes");
+    assert!(entry.how_to_install.is_empty(), "its own page gives no line, and a third party's `curl | bash` is not written for it: {:?}", entry.how_to_install);
+    assert_eq!(entry.id, "hermes-agent");
+}
+
+#[test]
+fn the_first_screen_and_the_settings_page_list_it_as_a_card_in_the_order_of_the_registry() {
+    let word = |agent: &crate::welcome::Agent| agent.word();
+    let words: Vec<&str> = crate::welcome::Agent::all().iter().map(word).collect();
+    let place = words.iter().position(|&word| word == "hermes").unwrap_or_else(|| panic!("the first screen does not list it: {words:?}"));
+    assert!(place >= 9, "a card that the first screen's own order does not name stands after the nine it names: {words:?}");
+    let agent = crate::welcome::Agent::all().iter().find(|agent| agent.word() == "hermes").expect("an agent of the first screen");
+    assert_eq!(agent.title(), "Hermes Agent");
+    assert!(agent.tells_when_it_asks(), "its protocol carries its permission asks");
+    assert_eq!(crate::welcome::Agent::of_program("hermes"), Some(*agent));
+}

@@ -47,7 +47,8 @@ fn skill_agent(agent: welcome::Agent) -> Option<Who> {
 
 /// What can be put into this agent: omp tells Cursio how it is by itself, so it has a skill and no hooks; Gemini and Grok have hooks
 /// and no folder of skills (dsh has one, `~/.dsh/skills`, since `p3_11_dsh_skills`). Whether an agent can have hooks is what its card says, so
-/// an agent whose card has none yet (Droid: its pages name no file for them) is offered nothing, not a switch that cannot be turned.
+/// an agent whose card has none yet (Droid: its pages name no file for them) is offered nothing, not a switch that cannot be turned. Whether an agent has hooks is its card's to say (`hooks`: none for omp,
+/// and for Hermes Agent, which has neither hooks nor a folder of skills), so a card that says none has nothing here and its row says nothing of being set up.
 pub(super) fn can_of(agent: welcome::Agent) -> Can {
     Can { hooks: agent.spec().hooks.is_some(), skill: skill_agent(agent).is_some() }
 }

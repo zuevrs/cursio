@@ -69,11 +69,12 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     };
 
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
-    assert_eq!(roster.len(), 10);
+    // Mended to the new fact: Hermes Agent is the tenth card, so the roster has ten and it comes last.
+    assert_eq!(roster.len(), 11);
     let ids: Vec<&str> = roster.iter().map(|entry| entry.id.as_str()).collect();
     assert_eq!(
         ids,
-        ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid"]
+        ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes"]
     );
 
     let by_id = |id: &str| roster.iter().find(|entry| entry.id == id).unwrap();

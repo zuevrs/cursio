@@ -40,7 +40,7 @@ xattr -dr com.apple.quarantine /Applications/Cursio.app
 
 ## 4. The first screen
 
-The first time, Cursio shows **Welcome to Cursio**. It shows a mark for each of the nine coding agents it knows (Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok and dsh). A dot on each mark says whether that agent is ready (green), has to sign in first (amber) or is not installed on your Mac (grey). An agent that is installed and has not said it is signed out counts as ready. There is one switch: **Let Cursio watch and teach my agents**. The switch is on.
+The first time, Cursio shows **Welcome to Cursio**. It shows a mark for each of the ten coding agents it knows (Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh and Hermes Agent). A dot on each mark says whether that agent is ready (green), has to sign in first (amber) or is not installed on your Mac (grey). An agent that is installed and has not said it is signed out counts as ready. There is one switch: **Let Cursio watch and teach my agents**. The switch is on.
 
 When you click **Continue**, Cursio changes only the settings folders of the agents that are ready (for Claude Code that is `~/.claude`, for Codex `~/.codex`). An agent that is not installed, or that has to sign in first, gets nothing: Cursio never writes to it. Each ready agent gets what its own program can take:
 

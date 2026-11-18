@@ -49,7 +49,7 @@ You get Claude Code, Codex, Gemini CLI and your other agents side by side, each 
 4. To start an agent by name, press ⌘P and type it. Return starts it in a new tab, ⌘Return beside the current pane, and ⌥⌘N starts a Thread.
 5. Tabs run down the left as a list, or along the top: `tabs = "horizontal"` in the config.
 
-Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok and dsh, and others such as Aider, Amp and Droid. A program of yours is an agent too: `[[agents]]` in the config names it ([REFERENCE.md](REFERENCE.md#settings)).
+Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh and Hermes Agent, and others such as Aider, Amp and Droid. A program of yours is an agent too: `[[agents]]` in the config names it ([REFERENCE.md](REFERENCE.md#settings)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/settings-agents-dark.png">
