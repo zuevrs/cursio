@@ -1246,6 +1246,15 @@ fn survey(repo: &Repo) -> Result<Survey> {
         // A repository inside this one is listed as a folder, and kept as the commit it is at.
         let meta = std::fs::symlink_metadata(repo.top.join(crate::os_fs::os_str_from_bytes(path)));
         looks.add(path, meta.as_ref().ok(), true);
+        // On Windows the times above are the write time and the time the file was made, and a write that puts the write time back moves neither: the change time, which does move, is part of the look
+        // (`restored_times`), so that a file written again with as many bytes is not a folder that looks as it did, whose kept tree would be given again. Not for a project of more files than are looked at there.
+        #[cfg(windows)]
+        if paths.len() <= restored_times::MOST_LOOKED_AT
+            && meta.as_ref().is_ok_and(|meta| meta.is_file())
+            && let Some(changed) = restored_times::change_nanos(&repo.top.join(crate::os_fs::os_str_from_bytes(path)))
+        {
+            looks.bytes(&changed.to_le_bytes());
+        }
         let Ok(meta) = meta else { continue };
         if meta.is_file() && meta.len() > limits.max_file {
             left_out.push(path.to_vec());

@@ -169,6 +169,12 @@ fn looked_at(path: &Path) -> Option<Looked> {
     Some(Looked { size: meta.len() as u32, seconds: written.as_secs() as u32, changed: changed_at(&file)? })
 }
 
+/// The change time of the plain file at `path`, in nanoseconds since the epoch: what a write moves whatever is done to the write time after it, so the look of a folder (`Looks`) that has it
+/// is not the look it had before a file was written again with as many bytes and its time put back. None for what is no plain file, cannot be looked at, or has no change time.
+pub(super) fn change_nanos(path: &Path) -> Option<u128> {
+    looked_at(path)?.changed.duration_since(UNIX_EPOCH).ok().map(|since| since.as_nanos())
+}
+
 /// The files of the index at `index` (a copy of the one that git goes by) that git cannot tell are changed, and are: their entry says what the file says (the size and the second of its
 /// write time), and the file's change time is later than the index file's own time, so that it was written after the index was. The names are as the index has them (`/`, no quoting), and
 /// none where nothing is found, the index cannot be read as one, or it has more files than `MOST_LOOKED_AT`.
