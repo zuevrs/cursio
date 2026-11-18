@@ -605,6 +605,11 @@ fn file_path_for(uri: &[u8], this: &str) -> Option<String> {
         }
     }
     let decoded = String::from_utf8(out).ok()?;
+    // On Windows a path that begins with two separators is a share (`file:////host/share/a`, with the host of the address left out, which is then this computer's), a device (`//./pipe/a`) or a long
+    // path (`//?/C:/a`): another computer's file, and to ask the disk whether it is there is to go to the network with the name of the person. A Unix has no share and reads `//a` as `/a`.
+    if cfg!(windows) && matches!(decoded.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..]) {
+        return None;
+    }
     // On Windows the drive is the first part of the path of an address (`/C:/Users/me`), and the folder is the one that has the drive in front. A shell of Unix
     // there (Git Bash, WSL) says its drives its own way (`/c/Users/me`, `/mnt/c/Users/me`): the folder is the same one.
     let decoded = if cfg!(windows) {
@@ -1153,6 +1158,8 @@ mod graphics_query_tests;
 mod this_mac_tests;
 #[cfg(test)]
 mod program_status_tests;
+#[cfg(test)]
+mod hostile_fourth;
 #[cfg(test)]
 mod tests {
     use super::*;
