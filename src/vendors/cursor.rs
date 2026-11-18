@@ -194,13 +194,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::IdDashName },
     // The commands of Cursor Agent's own screen, but `/ask`, which the window's own command answers first (it switches the ask mode, `chat_offer::ask_switch`), and `/btw`, which the
-    // window's own side answers first (`Builtin::Side`). It advertises
-    // `copy-request-id` and no other, so a Thread has none of these.
+    // window's own side answers first (`Builtin::Side`). It advertises `copy-request-id` and no other, so a Thread has none of these. `compact` is one of them though its screen has no
+    // command of that name: it looks a typed name up by a command's id or by the other names the command answers to, and `summarize` answers to `compress` and `compact`, so
+    // `/compact` runs the summary there and is no words for its model (its Thread has nothing that compacts).
     screen_only: &[
         "add-dir", "save-workspace", "load-workspace", "goal", "detach", "run-everything", "auto-review", "debug", "logs", "max-mode",
         "rename", "summarize", "rewind", "zen-mode", "line-numbers", "show-thinking", "status-indicators", "shell", "about", "setup-terminal", "help",
         "feedback", "open", "cursor", "open-in-prompt-quality", "team", "quit", "exit", "plugin", "copy", "sandbox", "bedrock", "pq", "rule",
-        "command", "skills", "static-indicator", "full-conversation", "sync-theme", "context", "usage",
+        "command", "skills", "static-indicator", "full-conversation", "sync-theme", "context", "usage", "compact",
     ],
 };
 

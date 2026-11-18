@@ -955,7 +955,7 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
     if let Some(which) = named {
         if which.is_said() {
             // `/compact` is told to the agent as it was typed, which runs it: unless the agent has no such command and its screen alone has (dsh's Thread ends the turn with no
-            // answer for it), which its card says.
+            // answer for it, and Cursor Agent's screen takes it as the other name of its `/summarize`), which its card says.
             return card_said(talk, skills, name).unwrap_or(Said::Agent);
         }
         // `/btw` and `/side` are the window's wherever the agent has no command of the name: the side's card opens with the words, or the Thread says why no side can be asked
