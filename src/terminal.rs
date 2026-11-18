@@ -957,8 +957,9 @@ impl Terminal {
             },
         );
         let said_pointer = matches!(&event, chat::Event::User { text, queued: false, .. } if crate::handoff::split_pointer(text).is_some());
-        // A refusal takes back the quiet line of the change it refused, and a cut of the rows takes the lines that stood after the cut: the file follows them (`b987`).
-        let may_take_notes = matches!(&event, chat::Event::Note { bad: true, .. } | chat::Event::Truncated { .. });
+        // A refusal takes back the quiet line of the change it refused, a cut of the rows takes the lines that stood after the cut, and the settings that the agent says can change the
+        // words of the line at the end (`ChatLog::hold_run_note`): the file follows them (`b987`).
+        let may_take_notes = matches!(&event, chat::Event::Note { bad: true, .. } | chat::Event::Truncated { .. } | chat::Event::Settings { .. });
         if self.chat.is_none() {
             let log = self.across.make_log(self.pending_seam.take());
             self.chat = Some(log);
@@ -1295,7 +1296,7 @@ impl Terminal {
     }
 
     /// The window changed a setting of the conversation and told the agent: the quiet line that says it, as the conversation keeps it (`ChatLog::note_setting`).
-    /// What was done is told back, and nothing is notified where nothing was.
+    /// What was done is told back, and nothing is notified where nothing was: a press on a Thread in which nobody has written leaves no line (the chip says the value).
     pub fn chat_note_setting(
         &mut self,
         id: &str,
