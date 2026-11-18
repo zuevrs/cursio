@@ -133,14 +133,16 @@ impl Ask {
     /// not have been told of yet, or told of in part: what it says is added
     /// to what is known.
     pub fn of(params: &Value, transcript: &mut Transcript) -> (Ask, Vec<Draw>) {
-        let call = params.get("toolCall").cloned().unwrap_or(Value::Null);
-        let draws = if text(&call, "toolCallId").is_some() {
-            transcript.tool_call(&call)
+        // The call is read where it stands: a copy of it would copy every place and every word of its input again.
+        let null = Value::Null;
+        let call = params.get("toolCall").unwrap_or(&null);
+        let draws = if text(call, "toolCallId").is_some() {
+            transcript.tool_call(call)
         } else {
             Vec::new()
         };
         // The call that the question is about is the one at work under its id (`Transcript::live_id`).
-        let live = text(&call, "toolCallId").map(|id| transcript.live_id(id));
+        let live = text(call, "toolCallId").map(|id| transcript.live_id(id));
         let known = live.as_deref().and_then(|id| transcript.tools.get_mut(id));
         let (title, kind, details, pictures, path, plan) = match known {
             Some(tool) => {

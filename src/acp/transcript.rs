@@ -100,6 +100,8 @@ pub struct Tool {
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
     output: Option<Value>,
     pub(super) locations: Option<Value>,
+    /// How many places the call named past `MOST_PLACES`: they are left out of `locations`, and the call is not one that names one file.
+    pub(super) places_left_out: usize,
     streamed_output: String,
     exit_code: Option<i32>,
     /// Whether the call has said something about what it prints in a telling AFTER its first (`content` or `rawOutput`). What a call says of itself
@@ -285,6 +287,10 @@ pub(super) const MOST_STEPS: usize = 1000;
 pub(super) const MOST_STEP: usize = 2000;
 /// How many tool calls one turn may hold in memory; a runaway agent that starts more is noted once and the rest are left out.
 pub(super) const MOST_TOOLS: usize = 2000;
+/// How many places of one call are kept (`Tool::locations`). The places say which file the call is on (the first that names a path does) and whether it is on one file
+/// at all (a call that names more than a handful is not a read of one); nothing that is shown or decided reads a hundred thousand of them, and a call that names so many
+/// was copied whole each time it was told or asked about. The rest are counted (`Tool::places_left_out`), so that a list that was cut is never taken for a short one.
+pub(super) const MOST_PLACES: usize = 64;
 /// How many jobs of the turns before are kept (`Transcript::keep_jobs`): the newest of them. A session has a handful; an agent that began more and showed none over
 /// does not make the list grow without end.
 const MOST_JOBS: usize = 64;
@@ -1513,7 +1519,9 @@ impl Transcript {
             tool.live |= !new;
         }
         if let Some(locs) = update.get("locations").and_then(Value::as_array).filter(|locs| !locs.is_empty()) {
-            tool.locations = Some(json!({"locations": locs}));
+            // Only the first places are copied and the rest are counted: a list is never copied whole (`MOST_PLACES`).
+            tool.locations = Some(json!({"locations": locs.iter().take(MOST_PLACES).collect::<Vec<_>>()}));
+            tool.places_left_out = locs.len().saturating_sub(MOST_PLACES);
         }
         if let Some(meta) = update.get("_meta").and_then(Value::as_object) {
             if let Some(chunk) = ["terminal_output_delta", "terminal_output", "mcp_output_delta"]

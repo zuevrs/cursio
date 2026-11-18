@@ -8,7 +8,7 @@
 //!
 //! The rule is narrow on purpose, and a read that is anything else is asked as before:
 //! - the call's kind is `read` and it carries no change, and it names exactly ONE path, in its input and its places taken together (a second path
-//!   in either is a card, a path nobody can tell from a word, a card);
+//!   in either is a card, a path nobody can tell from a word, a card, and so are more places than the call keeps);
 //! - the path is absolute and has no `..` in it, whatever it would come back to;
 //! - it is a plain file of its own, and a link is not one, even a link to a file of the same folder;
 //! - with the links of the places before it followed, it stands DIRECTLY in the folder, followed the same way (`/var` and `/private/var` on a
@@ -75,7 +75,8 @@ fn own_file_in(path: &str, folder: &Path) -> Option<PathBuf> {
 
 /// The words of the row of the Thread when `tool` is a read of exactly one file that is Cursio's own in `folder`, and none for anything else.
 pub(super) fn read_of(tool: &Tool, folder: &Path) -> Option<&'static str> {
-    if tool.kind != "read" || tool.content.iter().any(|entry| text(entry, "type") == Some("diff")) {
+    // A call that names more places than are kept (`MOST_PLACES`) names more than a handful, and is not a read of one file whatever the kept ones say.
+    if tool.kind != "read" || tool.places_left_out > 0 || tool.content.iter().any(|entry| text(entry, "type") == Some("diff")) {
         return None;
     }
     let mut named = Vec::new();
