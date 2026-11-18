@@ -153,11 +153,40 @@ pub(super) enum Came {
     You,
 }
 
-/// Whether the reader is at the end of the conversation, for what comes after it: the end is no further below the list than one row
-/// (`end` is how far, and how high the last row is: a scroll of less than a row, as a trackpad makes of itself, has not left the end).
-/// An end that is not in sight is far.
+/// How far below the list the end may be for the reader to be at it, in points: two lines of the Thread's prose. A scroll that a trackpad makes of itself is a few points and a notch of the
+/// wheel is a line. A last row that is tall is no measure of the end: an answer that is written grows its last row by a line in each frame, and the reader who stood 20 points over the end and
+/// let ten lines come in under him was still "within a row" of it, so that the next row of the answer took him to the end, 300 points in one frame, while he read.
+pub(super) const NEAR_END: f32 = 48.0;
+
+/// Whether the reader is at the end of the conversation, for what comes after it: the end is no further below the list than one row, and no further than `NEAR_END`
+/// (`end` is how far, and how high the last row is: a scroll of less than a row, as a trackpad makes of itself, has not left the end, and a scroll of more than a few lines has,
+/// whatever the row). An end that is not in sight is far.
 pub(super) fn at_the_end(end: Option<(f32, f32)>) -> bool {
-    end.is_some_and(|(below, row)| below <= row)
+    end.is_some_and(|(below, row)| below <= reach_of(row))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether the end is as far as the last row is high in this thread, as it was before `NEAR_END`: the walk that shows what the cap was for turns it on
+    /// (`window_tests/scroll_walks/streams.rs`).
+    static ONE_ROW_AWAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The reader is at the end while it is no further than the last row is high (`on`), which is what the list took for the end before `NEAR_END`: for the walk that shows the jump without the cap.
+#[cfg(test)]
+pub(super) fn reach_of_one_row(on: bool) {
+    ONE_ROW_AWAY.with(|set| set.set(on));
+}
+
+/// How far below the list the end of a last row that is `row` high may be for the reader to be at it: the row's height, and no more than `NEAR_END`.
+fn reach_of(row: f32) -> f32 {
+    #[cfg(test)]
+    {
+        if ONE_ROW_AWAY.with(std::cell::Cell::get) {
+            return row;
+        }
+    }
+    row.min(NEAR_END)
 }
 
 /// Whether the list goes to the end for what came: for a turn of the reader's always, and for what the agent does only while the reader is
@@ -671,8 +700,13 @@ mod tests {
         assert!(!goes_to_end(Came::Agent, Some((40.5, 40.0))), "more than a row away has left it");
         assert!(!goes_to_end(Came::Agent, Some((600.0, 90.0))), "scrolled up to read");
         assert!(!goes_to_end(Came::Agent, None), "the end is not even in sight");
-        // A tall last row (a long answer) is a long way to be from the end and still be at it; a short one is a short way.
-        assert!(at_the_end(Some((200.0, 300.0))) && !at_the_end(Some((200.0, 24.0))));
+        // Mended to the new fact (the walks of `scroll_walks/streams.rs` found it, the owner's A986c): a tall last row used to be a long way to be from the end and still be at it (a reader 200
+        // points over a row of 300 was), and a row of an answer that is written is as tall as the answer, so a reader who had let ten lines come in under him was carried to the end, 300 points in
+        // one frame, by the next row. The way is the row's, and no more than `NEAR_END`: a short row is a short way, a tall one is two lines.
+        assert!(!at_the_end(Some((200.0, 300.0))), "200 points over a tall row has left the end");
+        assert!(at_the_end(Some((NEAR_END, 300.0))) && !at_the_end(Some((NEAR_END + 0.5, 300.0))), "a tall row gives two lines and no more");
+        assert!(at_the_end(Some((24.0, 24.0))) && !at_the_end(Some((24.5, 24.0))), "a short row is its own way, as it was");
+        assert!(!at_the_end(Some((200.0, 24.0))));
     }
 
     #[test]

@@ -93,12 +93,20 @@ const WAY_NEAR: f32 = 120.0;
 thread_local! {
     /// Whether `keep_fresh` does nothing in this thread: the walks that show what it is for turn it off, to see the page jump without it (`window_tests/scroll_walks.rs`).
     static STALE: Cell<bool> = const { Cell::new(false) };
+    /// How many times `keep_fresh` has had the list measure rows again in this thread (`window_tests/scroll_walks/measures.rs` says when it may).
+    static KEPT_FRESH: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The rows over the top are left as the list measured them in this thread, which is what a list without `keep_fresh` does.
 #[cfg(test)]
 pub(in crate::chat_ui) fn leave_stale(stale: bool) {
     STALE.with(|set| set.set(stale));
+}
+
+/// How many times `keep_fresh` has had rows measured again in this thread so far.
+#[cfg(test)]
+pub(in crate::chat_ui) fn kept_fresh() -> usize {
+    KEPT_FRESH.with(Cell::get)
 }
 
 /// Whether the rows over the top are left as they were measured (never, outside a test).
@@ -319,10 +327,14 @@ impl MessageScrollerState {
             let rows = rows.start.max(near)..rows.end.min(top.item_ix);
             if rows.start < rows.end {
                 self.list_state.remeasure_items(rows);
+                #[cfg(test)]
+                KEPT_FRESH.with(|count| count.set(count.get() + 1));
             }
         }
         if self.jumps.climbing() && f32::from(top.offset_in_item) < WAY_NEAR {
             self.list_state.remeasure_items(top.item_ix.saturating_sub(WAY_ROWS)..top.item_ix);
+            #[cfg(test)]
+            KEPT_FRESH.with(|count| count.set(count.get() + 1));
         }
     }
 
