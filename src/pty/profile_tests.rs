@@ -1,5 +1,5 @@
-//! A pane of PowerShell as a person has one: started as a pane really starts it (`spawn`, which asks `shellint::prepare` for the line: `-NoLogo -NoExit -Command` and the
-//! script of the marks, and no `-NoProfile`), so that the profile of the person is read in front of the marks. A profile that prints a line and changes the folder, one that
+//! A pane of PowerShell as a person has one: started as a pane really starts it (the line that `shellint::prepare` gives, `-NoLogo -NoExit -Command` and the script of the
+//! marks, and no `-NoProfile`, handed to `spawn_shell` as `spawn` does), so that the profile of the person is read in front of the marks. A profile that prints a line and changes the folder, one that
 //! fails, one that sets its own `prompt` (a plain one, and one that writes to the screen itself as it is called), one that locks the session into the constrained language, and
 //! a policy that lets no profile be read at all: what the pane shows of each, and whether the marks of the prompts (`marks::marks`) are still said.
 //!
@@ -55,15 +55,18 @@ impl Home {
     }
 }
 
-/// Whether the pane that this computer starts is a PowerShell (it is, unless `SHELL` names a Git Bash or the like): only a PowerShell reads a profile of PowerShell's.
-fn a_pane_of_powershell() -> bool {
-    let shell = user_shell();
+/// The PowerShell that a pane starts for a person who has not set `SHELL`: the one that `os_shell::default_shell` finds, PowerShell 7 where this computer has it and Windows
+/// PowerShell where it has not. Only a PowerShell reads a profile of PowerShell's. The `SHELL` of the process that runs the tests is not asked (a program that starts the tests
+/// may have set it to any shell, and a pane of the person's own choice of another shell is not what these tests are about): the pane is started with this shell by `spawn_shell`,
+/// which is what `spawn` does with the shell it has chosen. None where this computer has neither, and the test says so and does nothing.
+fn powershell() -> Option<String> {
+    let shell = crate::os_shell::default_shell().to_string_lossy().into_owned();
     let name = shell_file_name(&shell);
     let yes = name == "powershell" || name == "pwsh";
     if !yes {
-        println!("SKIPPED: the shell of a pane here is {shell}, which reads no profile of PowerShell's");
+        println!("SKIPPED: the first of the shells that a pane falls back to here is {shell}, which reads no profile of PowerShell's");
     }
-    yes
+    yes.then_some(shell)
 }
 
 /// A pane as the program starts one, and the grid of what it gives.
@@ -73,8 +76,9 @@ struct Pane {
 }
 
 impl Pane {
-    /// The pane, begun in `home.start`, with the shell integration on, in the home of the test and under `policy` (the word of `Set-ExecutionPolicy`).
-    fn start(home: &Home, policy: &str) -> Pane {
+    /// The pane of `shell`, begun in `home.start`, with the shell integration on (the line that `shellint::prepare` gives, as `spawn` starts it), in the home of the test and under
+    /// `policy` (the word of `Set-ExecutionPolicy`).
+    fn start(shell: &str, home: &Home, policy: &str) -> Pane {
         let user = home.user.to_string_lossy().into_owned();
         let extra = [
             ("USERPROFILE", user.clone()),
@@ -83,7 +87,8 @@ impl Pane {
             ("PSExecutionPolicyPreference", policy.to_string()),
         ];
         let size = Size { cols: COLUMNS, rows: ROWS, cell_w: 8, cell_h: 16 };
-        let spawned = spawn(Some(&home.start), size, &extra, false, true).unwrap_or_else(|error| panic!("the pane did not start: {error}"));
+        let plan = crate::shellint::prepare(shell, true);
+        let spawned = spawn_shell(shell, Some(&home.start), size, &extra, false, &plan).unwrap_or_else(|error| panic!("the pane did not start: {error}"));
         Pane { spawned, screen: Screen::new(usize::from(COLUMNS), usize::from(ROWS), 1000) }
     }
 
@@ -150,10 +155,10 @@ fn first_command_was_marked(pane: &Pane, exit: i32) {
 
 #[test]
 fn the_start_line_of_a_pane_of_powershell_reads_the_profile_and_says_the_marks_after_it() {
-    if !a_pane_of_powershell() {
+    let Some(shell) = powershell() else {
         return;
-    }
-    let plan = crate::shellint::prepare(&user_shell(), true);
+    };
+    let plan = crate::shellint::prepare(&shell, true);
     assert_eq!(plan.args[..3], ["-NoLogo", "-NoExit", "-Command"], "{:?}", plan.args);
     assert_eq!(plan.args.len(), 4, "the script of the marks is the one word after -Command: {:?}", plan.args);
     assert!(!plan.args.iter().any(|word| word.eq_ignore_ascii_case("-NoProfile")), "a pane of PowerShell reads the profile that the person has: {:?}", plan.args);
@@ -161,13 +166,13 @@ fn the_start_line_of_a_pane_of_powershell_reads_the_profile_and_says_the_marks_a
 
 #[test]
 fn a_profile_that_prints_a_line_and_changes_the_folder_is_read_before_the_marks_and_the_marks_say_the_folder_it_left_the_shell_in() {
-    if !a_pane_of_powershell() {
+    let Some(shell) = powershell() else {
         return;
-    }
+    };
     let home = Home::new("profile-prints-a-line");
     let elsewhere = home.elsewhere.clone();
     let home = home.with_profile(&format!("Write-Host 'Привет из профиля'\r\nSet-Location -LiteralPath '{}'\r\n", elsewhere.display()));
-    let mut pane = Pane::start(&home, "Unrestricted");
+    let mut pane = Pane::start(&shell, &home, "Unrestricted");
     pane.until("a prompt that is marked and says the folder the profile left the shell in", |screen| marked_in(screen, 1, &elsewhere));
     let found = marks::marks(&pane.screen.term);
     let (row, _) = pane.screen.find("Привет из профиля").unwrap_or_else(|| panic!("the line of the profile is on the screen:\n{}", pane.screen.text()));
@@ -181,13 +186,13 @@ fn a_profile_that_prints_a_line_and_changes_the_folder_is_read_before_the_marks_
 
 #[test]
 fn a_profile_that_fails_says_so_where_the_pane_shows_it_and_the_marks_still_come() {
-    if !a_pane_of_powershell() {
+    let Some(shell) = powershell() else {
         return;
-    }
+    };
     // What names an error in every language is the label of its identifier, which PowerShell does not translate.
     for (what, profile, said) in [("throws", "throw 'the profile says no'\r\n", "the profile says no"), ("does not parse", "if (\r\n", "FullyQualifiedErrorId")] {
         let home = Home::new("profile-fails").with_profile(profile);
-        let mut pane = Pane::start(&home, "Unrestricted");
+        let mut pane = Pane::start(&shell, &home, "Unrestricted");
         pane.until(&format!("a prompt that is marked, after a profile that {what}"), |screen| marked_in(screen, 1, &home.start));
         let screen = pane.screen.text();
         assert!(screen.contains(said), "a profile that {what} is told on the screen ({said:?}):\n{screen}");
@@ -203,11 +208,11 @@ fn a_profile_that_fails_says_so_where_the_pane_shows_it_and_the_marks_still_come
 
 #[test]
 fn a_profile_that_sets_its_own_prompt_keeps_it_and_the_marks_go_round_it() {
-    if !a_pane_of_powershell() {
+    let Some(shell) = powershell() else {
         return;
-    }
+    };
     let home = Home::new("profile-prompt").with_profile("function prompt { 'MY-PROMPT> ' }\r\n");
-    let mut pane = Pane::start(&home, "Unrestricted");
+    let mut pane = Pane::start(&shell, &home, "Unrestricted");
     pane.until("a prompt that is marked, in the folder the pane began in", |screen| marked_in(screen, 1, &home.start));
     let found = marks::marks(&pane.screen.term);
     assert_eq!(pane.screen.row(found[0].line.0), "MY-PROMPT>", "the prompt the profile made is the one that is drawn");
@@ -226,12 +231,12 @@ fn a_profile_that_sets_its_own_prompt_keeps_it_and_the_marks_go_round_it() {
 
 #[test]
 fn a_profile_whose_prompt_writes_to_the_screen_itself_has_its_prompt_marked_where_it_ends() {
-    if !a_pane_of_powershell() {
+    let Some(shell) = powershell() else {
         return;
-    }
+    };
     let profile = "function prompt {\r\n    Write-Host '[12:00] ' -NoNewline -ForegroundColor Green\r\n    'MY> '\r\n}\r\n";
     let home = Home::new("profile-prompt-writes").with_profile(profile);
-    let mut pane = Pane::start(&home, "Unrestricted");
+    let mut pane = Pane::start(&shell, &home, "Unrestricted");
     pane.until("a prompt that is marked, in the folder the pane began in", |screen| marked_in(screen, 1, &home.start));
     let found = marks::marks(&pane.screen.term);
     assert_eq!(pane.screen.row(found[0].line.0), "[12:00] MY>", "the prompt is what the profile writes and what it returns");
@@ -245,15 +250,19 @@ fn a_profile_whose_prompt_writes_to_the_screen_itself_has_its_prompt_marked_wher
 
 #[test]
 fn a_profile_that_locks_the_session_into_the_constrained_language_leaves_a_prompt_with_no_marks_and_no_error() {
-    if !a_pane_of_powershell() {
+    let Some(shell) = powershell() else {
         return;
-    }
+    };
     let home = Home::new("profile-constrained").with_profile("$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\r\n");
-    let mut pane = Pane::start(&home, "Unrestricted");
+    let mut pane = Pane::start(&shell, &home, "Unrestricted");
     let prompt = plain_prompt(&home.start);
     pane.until("the prompt of PowerShell", |screen| screen.text().lines().any(|row| row == prompt));
     pane.type_in("$ExecutionContext.SessionState.LanguageMode\r");
-    pane.until("the language mode, and a second prompt", |screen| screen.text().lines().filter(|row| *row == prompt).count() == 2);
+    // The row of the first prompt has the typed line after it, so the second prompt is a row of the prompt alone, below the one that says the language.
+    pane.until("the language mode, and a prompt after it", |screen| {
+        let rows: Vec<String> = screen.text().lines().map(str::to_string).collect();
+        rows.iter().position(|row| row == "ConstrainedLanguage").is_some_and(|at| rows[at + 1..].contains(&prompt))
+    });
     let screen = pane.screen.text();
     assert!(screen.lines().any(|row| row == "ConstrainedLanguage"), "the profile did lock the session:\n{screen}");
     assert!(!screen.contains("FullyQualifiedErrorId"), "the script of the marks does nothing in that language and says nothing of it:\n{screen}");
@@ -263,12 +272,12 @@ fn a_profile_that_locks_the_session_into_the_constrained_language_leaves_a_promp
 
 #[test]
 fn which_policy_lets_the_profile_be_read_is_the_policy_of_the_shell_and_the_marks_come_either_way() {
-    if !a_pane_of_powershell() {
+    let Some(shell) = powershell() else {
         return;
-    }
+    };
     for (policy, read) in [("Restricted", false), ("AllSigned", false), ("RemoteSigned", true), ("Unrestricted", true), ("Bypass", true)] {
         let home = Home::new("profile-policy").with_profile("Write-Host 'LINE-OF-THE-PROFILE'\r\n");
-        let mut pane = Pane::start(&home, policy);
+        let mut pane = Pane::start(&shell, &home, policy);
         pane.until(&format!("a prompt that is marked, under {policy}"), |screen| marked_in(screen, 1, &home.start));
         let screen = pane.screen.text();
         assert_eq!(screen.contains("LINE-OF-THE-PROFILE"), read, "under {policy} the profile is{} read:\n{screen}", if read { "" } else { " not" });
