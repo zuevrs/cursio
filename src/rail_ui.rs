@@ -6,6 +6,7 @@
 //! the panes). `Host` is the shell's part: it keeps the state, and opens,
 //! moves and closes the two windows as the agents come and go.
 
+use crate::agent_row;
 use crate::assets;
 use crate::config::RailPeeks;
 use crate::design::card as anatomy;
@@ -1527,8 +1528,8 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
 }
 
 /// What the card shows of the agent's limits (`5h` and `7d`), with a bar for each, a dot where it is going faster than
-/// its time, and when it resets. What the session cost is not here: it was a black chip in this strip, and it is the last chip of the row
-/// under the head (`chips::row`).
+/// its time, and when it resets. What the session cost is not here: it was a black chip in this strip, and it is the last fact of the line
+/// under the head (`chips::line`).
 fn limits_block(said: Option<&crate::limits::Said>, theme: Theme) -> gpui_kit::Div {
     // Limits that were read a while ago are said in quieter colours (a figure that may have moved), and not in a dimmer card.
     let stale = said.is_some_and(|s| s.old.is_some());
@@ -2132,10 +2133,9 @@ impl CardView {
         let key = agent.key.clone();
         let pill = self.state.clone();
 
-        // At the right of the one line of the head: how it stands, as ONE small pill, a dot and ONE word in the colour that reads as text on the pill's ground
-        // (`head::state_pill`). Where the agent needs the person the word is still `Needs you`, and why (`a permission`) is its tip, named for the scripts as it
-        // was (`rail-reason-*`).
-        let state = head::state_pill(agent, theme);
+        // At the right of the one line of the head: how it stands, as a dot and ONE word in the word's own ink and nothing round them (`head::state`, as `agent_row::draw`
+        // says it). Where the agent needs the person the word is still `Needs you`, and why (`a permission`) is its tip, named for the scripts as it was (`rail-reason-*`).
+        let state = head::state(agent, theme);
 
         let (pinned_now, muted_now) = (agent.is_pinned(), agent.is_muted());
         let pin = {
@@ -2344,8 +2344,8 @@ impl CardView {
                     .child(div().flex_none().w(px(design::SM)).h_full().bg(veil))
                     .child(div().flex_none().h_full().flex().items_center().bg(card).child(tools))
             }));
-        // Under it ONE row of chips: where it is, for how long, what its Thread runs on and, last, what the session cost (`chips::plan` says which of them stand
-        // in the card's inside). The head ends in the quiet rule, which is counted with it (`rail::head_height`).
+        // Under it ONE line of facts: where it is, for how long, what its Thread runs on and, last, what the session cost, in the quiet ink with a dot between them
+        // (`chips::plan` says which of them stand in the card's inside). The head ends in the quiet rule, which is counted with it (`rail::head_height`).
         let inside = (CARD_WIDTH - 2.0 * (PAD + INSET)) as f32;
         div()
             .w_full()
@@ -2354,7 +2354,7 @@ impl CardView {
             .flex_col()
             .gap(px(rail::HEAD_GAP as f32))
             .child(line)
-            .children(rail::facts_line(agent).map(|facts| chips::row(&chips::plan(&facts, inside), theme)))
+            .children(rail::facts_line(agent).map(|facts| chips::line(&chips::plan(&facts, inside), theme)))
             .child(head::rule(&theme).mt(px((rail::RULE_GAP - rail::HEAD_GAP) as f32)))
     }
 
@@ -3868,10 +3868,10 @@ mod tests {
 
     mod calm;
     mod corner_marks;
-    mod fact_chips;
+    mod facts_plan;
     mod key_caps;
     mod open_tile;
-    mod state_pill;
+    mod state_word;
     // Every test of it draws a window.
     #[cfg(feature = "offscreen")]
     mod command_block;

@@ -4,6 +4,8 @@
 //! MENDED to the new fact (design58_rail_modern_look, his A885): the state is ONE small pill in the same line, the facts are ONE row of chips, the two buttons are
 //! buttons with words in a foot under the field, and the line of keys is the caps of the keys on the things they press; each of them still stands in ONE line, ONE row
 //! or ONE foot, and the tests below say so for each.
+//! MENDED to the new fact (build_rail_card_inside_one_look, his A992a): the state is a dot and a word with no ground, the facts are ONE quiet line, and the foot is the quiet pictures of
+//! `agent_row::action_button`; the tests below say each of them over the line that changed.
 
 use super::*;
 use crate::theme::Appearance;
@@ -73,20 +75,20 @@ fn the_head_is_one_line_a_bare_mark_the_title_and_the_state_in_one_word(cx: &mut
             assert!(part[1] >= surface[1] + INSET as f32 - 1.0 && bottom(part) <= surface[1] + (INSET + rail::HEAD_ROW) as f32 + 1.0, "{name} is in the head's row: {part:?}");
         }
         assert!(mark[0] < title[0] && right(title) <= state[0] + 0.5 && right(state) <= close[0] + 0.5, "in this order: {mark:?} {title:?} {state:?} {close:?}");
-        // MENDED to the new fact (design58_rail_modern_look): the state is ONE pill (a dot and a word on a ground of its colour), as tall as a chip's row and no taller,
-        // not a phrase on two lines.
-        assert!(is(state[3], f64::from(head::PILL)), "the pill is {} high: {state:?}", head::PILL);
+        // MENDED to the new fact (build_rail_card_inside_one_look): the state is a dot and ONE word with no ground, one line of the second size of a card (`anatomy::SUB_LINE`) and no
+        // taller (it was a pill of 20 on a ground of its colour), not a phrase on two lines.
+        assert!(is(state[3], f64::from(anatomy::SUB_LINE)), "the state is {} high: {state:?}", anatomy::SUB_LINE);
     })
     .unwrap();
     rail::clear_slot_controls();
 }
 
 #[gpui_kit::test]
-fn the_facts_are_one_row_of_chips_with_the_cost_last_and_no_label(cx: &mut gpui_kit::TestAppContext) {
+fn the_facts_are_one_quiet_line_with_the_cost_last_and_no_label(cx: &mut gpui_kit::TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let card = plain_card(done_thread());
-    // The words: where, for how long, what it runs on, and the cost LAST, in the order of the line; a label (`Model`, `Cost`) is not part of it. A chip says each part.
+    // The words: where, for how long, what it runs on, and the cost LAST, in the order of the line; a label (`Model`, `Cost`) is not part of it. A place in the line says each part.
     let line = rail::facts_line(&card.agent).expect("a line of facts");
     assert_eq!(line.text(), "alpha \u{b7} 39s \u{b7} deepseek-official \u{b7} high \u{b7} $0.22");
     assert_eq!(line.cost.as_deref(), Some("$0.22"));
@@ -99,20 +101,20 @@ fn the_facts_are_one_row_of_chips_with_the_cost_last_and_no_label(cx: &mut gpui_
         let seen = drawn(
             window,
             cx,
-            &["rail-card", "rail-card-title", "rail-card-facts", "rail-card-chip-0", "rail-card-chip-1", "rail-card-chip-2", "rail-card-facts-cost"],
+            &["rail-card", "rail-card-title", "rail-card-facts", "rail-card-fact-0", "rail-card-fact-1", "rail-card-fact-2", "rail-card-facts-cost"],
         );
         let (title, facts, cost) = (seen.of("rail-card-title"), seen.of("rail-card-facts"), seen.of("rail-card-facts-cost"));
-        // MENDED to the new fact (design58_rail_modern_look): ONE row of `CHIPS` under the head, a chip for each part (the model with its effort is ONE chip), and the cost is the
-        // last of them, a chip as tall as the others, inside the row.
-        assert!(is(facts[3], rail::CHIPS), "one row: {facts:?}");
+        // MENDED to the new fact (build_rail_card_inside_one_look): ONE line of `FACTS` under the head with a place for each part (the model with its effort is ONE place), and the
+        // cost is the last of them, in the same line (it was a row of four chips, `CHIPS` high, each in a box of its own).
+        assert!(is(facts[3], rail::FACTS), "one line: {facts:?}");
         assert!(facts[1] >= bottom(title) - 1.0, "under the head: {title:?} then {facts:?}");
-        assert!(is(cost[3], rail::CHIPS - 2.0), "a chip of the row's height less its two points of air: {cost:?}");
-        let chips: Vec<[f32; 4]> = (0..3).map(|ix| seen.of(&format!("rail-card-chip-{ix}"))).collect();
-        assert!(!seen.has("rail-card-chip-3"), "the cost is its own name and not a fourth of the others: {:?}", seen.0.keys().collect::<Vec<_>>());
-        for pair in chips.windows(2) {
-            assert!(pair[0][0] < pair[1][0] && right(pair[0]) <= pair[1][0] + 0.5, "the chips are in the order of the line: {chips:?}");
+        assert!(f64::from(cost[3]) <= rail::FACTS + 0.5, "the cost is no taller than the line: {cost:?}");
+        let parts: Vec<[f32; 4]> = (0..3).map(|ix| seen.of(&format!("rail-card-fact-{ix}"))).collect();
+        assert!(!seen.has("rail-card-fact-3"), "the cost is its own name and not a fourth of the others: {:?}", seen.0.keys().collect::<Vec<_>>());
+        for pair in parts.windows(2) {
+            assert!(pair[0][0] < pair[1][0] && right(pair[0]) <= pair[1][0] + 0.5, "the facts are in the order of the line: {parts:?}");
         }
-        assert!(right(chips[2]) <= cost[0] + 0.5 && right(cost) <= right(facts) + 0.5, "the cost is last: {chips:?} then {cost:?} in {facts:?}");
+        assert!(right(parts[2]) <= cost[0] + 0.5 && right(cost) <= right(facts) + 0.5, "the cost is last: {parts:?} then {cost:?} in {facts:?}");
     })
     .unwrap();
     rail::clear_slot_controls();

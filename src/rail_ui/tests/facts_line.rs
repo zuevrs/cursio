@@ -4,6 +4,8 @@
 //! MENDED to the new fact (design21_rail_card_calm): the line of facts stands UNDER THE HEAD, before the words, and begins with where the agent is and for
 //! how long (`rail::facts_line`), which used to be the line under the name.
 //! MENDED to the new fact (design58_rail_modern_look, his A885): the line is a row of chips (`rail::CHIPS` high, `rail_ui::chips`), and the arrow is `Open`, a button with its word in the foot.
+//! MENDED to the new fact (build_rail_card_inside_one_look, his A992a): the facts are ONE quiet line of `rail::FACTS` (the second line of a card), not four chips, and `Open` is the
+//! quiet picture of `agent_row::action_button` in the foot (its word is its tip).
 
 use super::*;
 
@@ -63,16 +65,17 @@ fn the_card_reads_head_then_one_line_of_facts_then_the_words_then_the_reply_and_
         );
         // The chip is gone, and so is the old line of the model that stood over what it was asked.
         assert!(!seen.has("rail-card-cost") && !seen.has("rail-card-how"), "drawn: {:?}", seen.0.keys().collect::<Vec<_>>());
-        // The cost is the chip that ends the row of facts (MENDED to the new fact, design58_rail_modern_look: it was the text that ended the line, as small as its words).
-        assert!(f64::from(seen.of("rail-card-facts-cost")[3]) <= rail::CHIPS, "{:?}", seen.of("rail-card-facts-cost"));
+        // The cost is the fact that ends the line (MENDED to the new fact, build_rail_card_inside_one_look: it was the last of four chips, and before them the text that ended the line).
+        assert!(f64::from(seen.of("rail-card-facts-cost")[3]) <= rail::FACTS, "{:?}", seen.of("rail-card-facts-cost"));
         // The order from the top: the head, the facts, the words, the reply field.
         assert_eq!(
             y_order(&seen, &["rail-reply", "rail-card-facts", "rail-card-title", "rail-card-last-reply"]),
             ["rail-card-title", "rail-card-facts", "rail-card-last-reply", "rail-reply"]
         );
-        // The facts are one row of chips (MENDED to the new fact, design58_rail_modern_look: one line of a label's height), a gap under the head's line, as wide as the card's inside.
+        // The facts are ONE line (MENDED to the new fact, build_rail_card_inside_one_look: a line of `FACTS`, the second line of a card, where there was a row of chips), a gap under
+        // the head's line, as wide as the card's inside.
         let (said, facts, reply, surface) = (seen.of("rail-card-last-reply"), seen.of("rail-card-facts"), seen.of("rail-reply"), seen.of("rail-card"));
-        assert!(is(facts[3], rail::CHIPS), "{facts:?}");
+        assert!(is(facts[3], rail::FACTS), "{facts:?}");
         assert!(is(facts[1] - surface[1], INSET + rail::HEAD_ROW + rail::HEAD_GAP), "{surface:?} then {facts:?}");
         assert!(is(facts[2], f64::from(surface[2]) - INSET * 2.0), "{facts:?}");
         assert!(bottom(facts) <= said[1] + 1.0 && bottom(said) <= reply[1] + 1.0, "{facts:?} over {said:?} over {reply:?}");
