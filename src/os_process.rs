@@ -761,13 +761,24 @@ pub fn lead_session(command: &mut Command) -> &mut Command {
 }
 
 /// A small program that holds the group of programs of a command to the one that started it, so that nothing of the group outlives that one: see
-/// `guard_group`.
+/// `guard_group`, and `guard_group_gently` for the group of an agent.
 #[cfg(unix)]
 pub struct GroupGuard {
-    /// The holder: a shell that has joined the group and waits for the line to close.
-    holder: Child,
+    /// The holder: a shell that has joined the group and waits for the line to close. None once `drop` has taken it, to wait for its end.
+    holder: Option<Child>,
     /// The write end of the pipe that the holder reads. The system closes it when the program that has it is gone, however it went.
     line: Option<std::process::ChildStdin>,
+    /// How the holder ends the group when the line closes with nothing said on it.
+    way: Way,
+}
+
+/// How a holder ends the group that it holds.
+#[cfg(unix)]
+enum Way {
+    /// At once, by SIGKILL (`guard_group`).
+    Now,
+    /// By SIGTERM, a second, and SIGKILL (`guard_group_gently`). `noted` is its place in `HOLDERS` and the word that stands there, for as long as it stands.
+    Gently { noted: Option<(usize, u64)> },
 }
 
 /// What the holder runs (`sh`, whose `read` and `kill` are its own, so that it starts nothing else): it reads one line of its standard input, a pipe
@@ -776,6 +787,18 @@ pub struct GroupGuard {
 /// the group's number; `kill -s KILL -- "-$1"` is the form that `dash`, `bash` and the `sh` of macOS all take).
 #[cfg(unix)]
 const HOLDER: &str = "IFS= read -r line && exit 0; kill -s KILL -- \"-$1\" 2>/dev/null; exit 0";
+
+/// What the gentle holder runs: the same word at the end of the pipe, and the same line for the holding being over, but a group whose program is gone is
+/// asked to end first (SIGTERM), given a second, and only then killed (`sleep` is the one program that it starts, after the pipe has ended and not before).
+/// It ignores SIGTERM itself from the start, for it is a member of the group and must be there to send the kill when the request does not end the group.
+#[cfg(unix)]
+const GENTLE_HOLDER: &str =
+    "trap '' TERM; IFS= read -r line && exit 0; kill -s TERM -- \"-$1\" 2>/dev/null; sleep 1; kill -s KILL -- \"-$1\" 2>/dev/null; exit 0";
+
+/// What the holder is called by (`$0` of its script): the one word that tells a holder from a program of the agent's, for the places that look at what runs in a
+/// group (`is_holder`).
+#[cfg(unix)]
+const HOLDER_NAME: &str = "cursio-holder";
 
 /// How long a holder that has been told to end is waited for: it ends in a few milliseconds, and one that cannot is not waited for longer.
 #[cfg(unix)]
@@ -790,6 +813,31 @@ fn wait_a_little(child: &mut Child, within: std::time::Duration) {
     }
 }
 
+/// The holders of the groups that gentle guards hold, for the handler of a signal (`stand_down_from_signal`): the group's number in the upper half of a word
+/// and the holder's in the lower (a number is 32 bits), and 0 for a place that is free. One word is read with one load, so a handler never meets the
+/// halves of two, and it takes no lock, which a handler may not.
+#[cfg(unix)]
+static HOLDERS: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::AtomicU64::new(0) }; 8];
+
+/// Starts the holder of the group `pgid` that runs `script`, as a member of that group, and gives it and the write end of the pipe that it reads. It is an
+/// error where there is no group to join (its leader is gone and nobody else is in it) or the holder could not start. The one place that starts a holder.
+#[cfg(unix)]
+fn start_holder(pgid: Pid, script: &str) -> io::Result<(Child, Option<std::process::ChildStdin>)> {
+    use std::os::unix::process::CommandExt as _;
+    if pgid <= 1 { return Err(no_such_process()); }
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", script, HOLDER_NAME, &pgid.to_string()])
+        .env_clear()
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(pgid);
+    let mut holder = command.spawn()?;
+    let line = holder.stdin.take();
+    Ok((holder, line))
+}
+
 /// Holds the group `pgid` to this program, so that its programs do not outlive it whatever happens to it, SIGKILL included, which no code of this
 /// program can answer (b798: a command of the client's terminal ran on when `cursio acp` was killed outright). A holder of its own joins the group as
 /// one of its members and reads a pipe whose write end is this program's: when the system closes it, the holder ends the group. Nothing else can be
@@ -799,19 +847,93 @@ fn wait_a_little(child: &mut Child, within: std::time::Duration) {
 /// start: the caller goes on without one.
 #[cfg(unix)]
 pub fn guard_group(pgid: Pid) -> io::Result<GroupGuard> {
-    use std::os::unix::process::CommandExt as _;
-    if pgid <= 1 { return Err(no_such_process()); }
-    let mut command = Command::new("/bin/sh");
-    command
-        .args(["-c", HOLDER, "cursio-holder", &pgid.to_string()])
-        .env_clear()
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .process_group(pgid);
-    let mut holder = command.spawn()?;
-    let line = holder.stdin.take();
-    Ok(GroupGuard { holder, line })
+    let (holder, line) = start_holder(pgid, HOLDER)?;
+    Ok(GroupGuard { holder: Some(holder), line, way: Way::Now })
+}
+
+/// Holds the group of an agent's adapter to this program as `guard_group` holds a command's, with a holder that is GENTLE: when this program is gone it asks the
+/// group to end (SIGTERM), waits a second, and only then kills what is left. The holder of `guard_group` kills at once, which is right for a command and wrong
+/// for an adapter that needs time to end politely, which it cuts in the middle of its end. The study measured it (research117, b2410) on an adapter that does
+/// not end by the request, where four programs were left and none was after 1.02 s, and on one that needs half a second to end, which finished, where the holder
+/// that kills at once emptied the group in 52 ms and cut that end.
+///
+/// The holder is a member of the group, so it ignores SIGTERM for as long as this program lives: it has to be there to send the kill, and the request that this
+/// program makes to the group when it ends the agent itself is not meant for it. What follows is that a group with its holder in it is never found empty, and a
+/// holder that was not told the holding is over asks the group again, so a caller that ends the group by itself lets go of the holder BEFORE it asks after the
+/// group or signals it (`GroupGuard::stand_down`; `SharedGuard`; a handler of a signal has `stand_down_from_signal`). Where the caller lets go of the guard at
+/// the end of a group that is given time (`Agent::retire`), the holder is kept for that time, and is let go of when it is over.
+///
+/// The cost is one `/bin/sh` of about 2.1 MiB for each adapter, for as long as its group is held. It is not a program that the agent started: `is_holder`
+/// tells it. Windows has no such holder here (a job holds a group there, at once), so this is an error there and the caller goes on without a guard, as it
+/// does where the holder could not start.
+#[cfg(unix)]
+pub fn guard_group_gently(pgid: Pid) -> io::Result<GroupGuard> {
+    let (holder, line) = start_holder(pgid, GENTLE_HOLDER)?;
+    let noted = note_holder(pgid, holder.id());
+    Ok(GroupGuard { holder: Some(holder), line, way: Way::Gently { noted } })
+}
+
+/// Windows holds a group by a job that ends it at once (`guard_group`), and no gentle holder is made there: the caller goes on without one.
+#[cfg(windows)]
+pub fn guard_group_gently(pgid: Pid) -> io::Result<GroupGuard> {
+    let _ = pgid;
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
+/// Puts the holder `holder` of the group `pgid` in the first free place of `HOLDERS`, and says which place and what stands there: none when all are taken, and a
+/// handler of a signal then does without it.
+#[cfg(unix)]
+fn note_holder(pgid: Pid, holder: u32) -> Option<(usize, u64)> {
+    use std::sync::atomic::Ordering;
+    let word = (u64::from(pgid as u32) << 32) | u64::from(holder);
+    HOLDERS.iter().position(|place| place.compare_exchange(0, word, Ordering::AcqRel, Ordering::Acquire).is_ok()).map(|at| (at, word))
+}
+
+/// What the handler of a signal does about the holder of the group `pgid` before it asks the group to end (`acp::cli::ended_by`): the holder is killed and
+/// waited for, a few milliseconds, so that the group is not found alive by it for the second that a holder lives on, nor asked a second time. It is the same
+/// as `GroupGuard::stand_down` for a place that may not lock, allocate or wait for long: the loads, `kill(2)`, `waitpid(2)` and `nanosleep(2)` below are all
+/// async-signal-safe. Nothing is done for a group that has no holder noted (a guard that was let go of, or one that was never made).
+#[cfg(unix)]
+pub fn stand_down_from_signal(pgid: Pid) {
+    use std::sync::atomic::Ordering;
+    for place in &HOLDERS {
+        let word = place.load(Ordering::Acquire);
+        if word == 0 || (word >> 32) as u32 != pgid as u32 {
+            continue;
+        }
+        // Taken out first: the guard that was dropped meanwhile finds it gone, and its holder is not signalled by a number that was given out again.
+        if place.compare_exchange(word, 0, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            continue;
+        }
+        let holder = (word & 0xFFFF_FFFF) as libc::pid_t;
+        // SAFETY: kill, waitpid and nanosleep are async-signal-safe, and `status` is ours. The holder is this program's child, so its number is not given out
+        // again before it is waited for, and the place was taken out of the table before this.
+        unsafe {
+            libc::kill(holder, libc::SIGKILL);
+            let tick = libc::timespec { tv_sec: 0, tv_nsec: 2_000_000 };
+            for _ in 0..50 {
+                let mut status = 0;
+                if libc::waitpid(holder, &mut status, libc::WNOHANG) != 0 {
+                    break;
+                }
+                libc::nanosleep(&tick, std::ptr::null_mut());
+            }
+        }
+    }
+}
+
+/// Whether `args` are the words of a holder that `guard_group` or `guard_group_gently` started (what a listing of the programs of a group says of one): it is
+/// not a program that the agent started, and a place that lists what the agent left running does not list it.
+#[cfg(unix)]
+pub fn is_holder(args: &[String]) -> bool {
+    matches!(args, [shell, flag, _script, name, _group] if shell == "/bin/sh" && flag == "-c" && name == HOLDER_NAME)
+}
+
+/// A holder is a program of Unix: a group on Windows is held by a job, which is in no listing of programs.
+#[cfg(windows)]
+pub fn is_holder(args: &[String]) -> bool {
+    let _ = args;
+    false
 }
 
 #[cfg(unix)]
@@ -819,20 +941,45 @@ impl GroupGuard {
     /// Lets go of the group: the holder is told that the holding is over and ends by itself, and what is left of the group is as it was. For a command
     /// whose leader has ended: what it left running is no longer held to anything.
     pub fn stand_down(mut self) {
+        self.unnote();
         if let Some(mut line) = self.line.take() {
             use std::io::Write as _;
             let _ = line.write_all(b"\n");
         }
-        wait_a_little(&mut self.holder, HOLDER_WAIT);
+        if let Some(holder) = self.holder.as_mut() {
+            wait_a_little(holder, HOLDER_WAIT);
+        }
+    }
+
+    /// Takes the holder's place out of `HOLDERS`, where it stands: before the holder is waited for, for its number is the system's to give out again after that.
+    fn unnote(&mut self) {
+        use std::sync::atomic::Ordering;
+        if let Way::Gently { noted } = &mut self.way
+            && let Some((at, word)) = noted.take()
+        {
+            let _ = HOLDERS[at].compare_exchange(word, 0, Ordering::AcqRel, Ordering::Acquire);
+        }
     }
 }
 
 #[cfg(unix)]
 impl Drop for GroupGuard {
-    /// Closing the line with nothing said on it is what tells the holder to end the group: a guard that is dropped while its group runs ends it.
+    /// Closing the line with nothing said on it is what tells the holder to end the group: a guard that is dropped while its group runs ends it. The holder that
+    /// ends it at once is waited for here; the gentle one takes a second, which a program that drops a guard (a thread that is over, a function that returns) does
+    /// not wait for, and a thread of its own takes the holder's end so that none is left behind as a zombie.
     fn drop(&mut self) {
-        drop(self.line.take());
-        wait_a_little(&mut self.holder, HOLDER_WAIT);
+        self.unnote();
+        let armed = self.line.take().is_some();
+        let Some(mut holder) = self.holder.take() else { return };
+        match self.way {
+            Way::Now => wait_a_little(&mut holder, HOLDER_WAIT),
+            Way::Gently { .. } if armed => {
+                let _ = std::thread::Builder::new().name("holder-wait".into()).spawn(move || {
+                    let _ = holder.wait();
+                });
+            }
+            Way::Gently { .. } => wait_a_little(&mut holder, HOLDER_WAIT),
+        }
     }
 }
 
@@ -880,6 +1027,45 @@ impl Drop for GroupGuard {
         if let Some(job) = self.job.take() {
             windows_process::release(self.leader, &job);
         }
+    }
+}
+
+/// A guard that more than one place may let go of, the first to do so doing it: the thread that writes to an agent lets go of the holder of its group when that
+/// writing is over, what ends the agent by itself finds none left, and `take` moves it elsewhere, so that neither does. It holds none where no guard could be
+/// made (`guard_group_gently` is an error).
+#[derive(Clone, Default)]
+pub struct SharedGuard(std::sync::Arc<std::sync::Mutex<Option<GroupGuard>>>);
+
+impl SharedGuard {
+    pub fn new(guard: Option<GroupGuard>) -> SharedGuard {
+        SharedGuard(std::sync::Arc::new(std::sync::Mutex::new(guard)))
+    }
+
+    /// Takes the guard out, to be let go of by whoever takes it, or kept for as long as that one wants. None where it is gone already.
+    pub fn take(&self) -> Option<GroupGuard> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
+    }
+
+    /// Lets go of the group (`GroupGuard::stand_down`), if nobody has. Nothing is held while that is waited for.
+    pub fn stand_down(&self) {
+        if let Some(guard) = self.take() {
+            guard.stand_down();
+        }
+    }
+
+    /// What lets go of the group when it is dropped, however the place that has it comes to its end: a thread that returns by any of its ways, a function that
+    /// is left early. A drop guard, so that no way out of the place leaves the holder armed.
+    pub fn let_go_at_end(&self) -> LetGo {
+        LetGo(self.clone())
+    }
+}
+
+/// See `SharedGuard::let_go_at_end`.
+pub struct LetGo(SharedGuard);
+
+impl Drop for LetGo {
+    fn drop(&mut self) {
+        self.0.stand_down();
     }
 }
 
