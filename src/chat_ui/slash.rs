@@ -2,6 +2,7 @@
 //! is done here, by what the footer and the panes already have, and is never said to a model as words, which cannot do it. What the `/`
 //! menu offers, and what a message that begins with a slash is, is `chat_offer`'s and has no window; what is done about it is here.
 
+use super::slash_doors::{self, Door};
 use super::*;
 use crate::chat_offer::{Away, Builtin, Pick, Said, Talk, Tier3Action};
 
@@ -39,6 +40,12 @@ impl ChatView {
         }
         let Some(talk) = self.talk(cx) else { return false };
         let skills = self.mentions.skills.clone().unwrap_or_default();
+        // A command that only the window has is run here wherever the agent's screen has one too, unless the agent advertises one of that name (`slash_doors`).
+        if let Some(door) = slash_doors::typed(&talk, &skills, text) {
+            self.spent(text, window, cx);
+            self.run_door(door, cx);
+            return true;
+        }
         match chat_offer::said(&talk, &skills, text) {
             Said::Agent => false,
             Said::Own(which, words) => {
@@ -77,6 +84,12 @@ impl ChatView {
         }
         let Some(talk) = self.talk(cx) else { return false };
         let skills = self.mentions.skills.clone().unwrap_or_default();
+        // A command that only the window has needs no words for the model either: it is run, the words leave the field as they do for a command that was run, and the files stay.
+        if let Some(door) = slash_doors::typed(&talk, &skills, text) {
+            self.spent(text, window, cx);
+            self.run_door(door, cx);
+            return true;
+        }
         match chat_offer::said(&talk, &skills, text) {
             Said::Away(name) | Said::Held(name) => {
                 self.say_where_it_is(name, &talk, cx);
@@ -148,6 +161,38 @@ impl ChatView {
             window.focus(&self.focus, cx);
         }
         taken
+    }
+
+    /// The chosen row of the `/` menu that is one of the commands that only the window has (`slash_doors`): it is run as the typed word is, and the word that was begun leaves the field as a
+    /// command that was run does. The field keeps the keyboard, unless the command opened a window over the Thread that has it.
+    pub(super) fn accept_door(&mut self, door: Door, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.composer.read(cx).value().trim().to_string();
+        self.spent(&text, window, cx);
+        self.run_door(door, cx);
+        if !self.a_sheet_is_up() {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// A command that only the window has, run: what the agent's screen does under its name is done by what the window already holds.
+    fn run_door(&mut self, door: Door, cx: &mut Context<Self>) {
+        match door {
+            Door::Copy => self.copy_last_answer(cx),
+        }
+    }
+
+    /// `/copy`: the last answer goes to the clipboard as the button under it puts it there (the words it shows, as far as they have come into view), and a quiet line says so, since that button
+    /// may be out of sight from where the field is. A Thread with no answer yet says that.
+    fn copy_last_answer(&mut self, cx: &mut Context<Self>) {
+        let last = self.terminal.read(cx).chat().and_then(|log| log.items.iter().rposition(|item| matches!(item, Item::Said(text) if !text.trim().is_empty())));
+        let Some(ix) = last else {
+            self.quiet(tr!("There is no answer to copy yet."), cx);
+            return;
+        };
+        self.copy_message(ix, cx);
+        if self.copied.is_some_and(|(copied, _)| copied == ix) {
+            self.quiet(tr!("Copied the last answer."), cx);
+        }
     }
 
     /// The quiet head over a part of the `/` list: its name in the small words of the list's own foot, with the room that a row has at its side.

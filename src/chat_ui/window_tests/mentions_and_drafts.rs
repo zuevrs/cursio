@@ -138,7 +138,8 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
         // What the window does for the thread comes first (a thread with no settings and no message yet has these three), then the skills.
         // Mended by build11_agent_settings_sheet: Claude Code has a settings sheet now, so the window's `/settings` row stands after the
         // window's own commands (as omp's does), and the skills are one place further.
-        assert_eq!(view.read(cx).offers().unwrap().0, ["/compact", "/new", "/diff", "/settings", "/ship", "/review"]);
+        // Mended by b2398: `/copy` is the window's own and stands after them, so the skills are one place further.
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/compact", "/new", "/diff", "/settings", "/copy", "/ship", "/review"]);
         let mut drawn = false;
         for _ in 0..4 {
             window.render_frame(cx);
@@ -151,7 +152,7 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
         }
         assert!(drawn, "the rows are drawn");
         // The one of another agent's goes along as its file; the one of this agent's is only a word.
-        view.update(cx, |view, cx| view.offer_accept(Some(4), window, cx));
+        view.update(cx, |view, cx| view.offer_accept(Some(5), window, cx));
         assert_eq!(view.read(cx).draft(cx), "/ship ");
         assert_eq!(view.read(cx).attached(), [skill.to_str().unwrap()]);
         view.update(cx, |view, cx| {

@@ -159,3 +159,5 @@ mod model_tab_no_list;
 mod out_of_sight;
 // The room of the line of a turn at work stands (b2503).
 mod live_line_room;
+// The commands that only the window has, where an agent's screen has them too (b2398): which names are doors and where they stand in the `/` menu.
+mod slash_doors;

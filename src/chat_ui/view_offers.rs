@@ -202,6 +202,7 @@ impl ChatView {
             None
         };
         let argument = if usable && word.is_none() { chat_offer::argument_in(&talk, &text, cursor) } else { None };
+        let mut doors = Vec::new();
         let rows = match &word {
             Some(word) if word.kind == OfferKind::Command => {
                 self.want_skills(root.as_deref(), &who, cx);
@@ -212,10 +213,13 @@ impl ChatView {
                     Some(vendor) => chat_offer::with_settings(rows, &word.typed, OFFERS_MOST, vendor.spec().display_name),
                     None => rows,
                 };
+                // The commands that only the window has stand among the window's own (`slash_doors`).
+                let (rows, door_rows) = slash_doors::woven(rows, &talk, &skills, &word.typed, OFFERS_MOST);
                 // What is typed is all of the one command that goes with it: Enter is for sending it.
                 if text.get(word.range.clone()).is_some_and(|typed| chat_offer::is_all_typed(&rows, typed)) {
                     Vec::new()
                 } else {
+                    doors = door_rows;
                     rows
                 }
             }
@@ -280,7 +284,7 @@ impl ChatView {
             None => (word, rows),
         };
         self.offering = match word {
-            Some(word) if !rows.is_empty() => Some(Offering { word, rows, at: 0 }),
+            Some(word) if !rows.is_empty() => Some(Offering { word, rows, doors, at: 0 }),
             _ => None,
         };
         cx.notify();
@@ -588,12 +592,17 @@ impl ChatView {
     /// The chosen offer is put in place of the word that was being written. A file goes along with the message; so does what a
     /// mention names, as a pill, once it is read; and a skill of another agent, as its file.
     pub(super) fn offer_accept(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Offering { word, rows, at: chosen }) = self.offering.take() else {
+        let Some(Offering { word, rows, doors, at: chosen }) = self.offering.take() else {
             return;
         };
         let Some(offer) = rows.get(at.unwrap_or(chosen)).cloned() else {
             return;
         };
+        // A command that only the window has is run, as the window's own are (`slash_doors`).
+        if let Some(door) = doors.get(at.unwrap_or(chosen)).copied().flatten() {
+            self.accept_door(door, window, cx);
+            return;
+        }
         // What the window runs (a command of its own, a value of one, a screen of the agent's) is run and not written into the field.
         if self.accept_slash(&offer, window, cx) {
             return;
@@ -679,14 +688,15 @@ impl ChatView {
         }
         let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
         // A quiet head over each part of the list, where it has more than one, and over the earlier Threads under the files (see `Section::parted`).
-        let parted = chat_offer::Section::parted(&offering.rows);
+        let sections = slash_doors::sections(&offering.rows, &offering.doors);
+        let parted = slash_doors::parted(&sections);
         let mut under = None;
         let mut rows: Vec<AnyElement> = Vec::new();
         for (at, offer) in offering.rows.iter().enumerate().skip(top).take(OFFERS_SHOWN) {
-            if let Some(section) = offer.section().filter(|section| parted && under != Some(*section)) {
+            if let Some(section) = sections[at].filter(|section| parted && under != Some(*section)) {
                 rows.push(self.offer_head(section));
             }
-            under = offer.section();
+            under = sections[at];
             let chosen = at == offering.at;
             let (title, note) = (offer.title(), offer.note());
             // An earlier Thread has a name that can be long and a note that is the point of the row (whose it is, and when). The note of every

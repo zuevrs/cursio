@@ -1,0 +1,104 @@
+//! The commands that an agent's own screen has and that a Thread answers by what the window already holds, never by words for the model (b2398): `/copy` puts the last answer on the clipboard, as
+//! the button under it does. The commands of the window's own that ask the agent for something are `chat_offer::Builtin`'s; these do nothing of the kind, so the agent need not be up for them, and
+//! the `/` menu lists them with the window's own (`woven`). A command or a skill that the agent advertises under the same name is the agent's: no row and no word of ours takes its place.
+
+use crate::chat::Command;
+use crate::chat_offer::{Offer, Section, Skill, Talk};
+
+/// One of the commands that only the window has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Door {
+    /// The last answer goes to the clipboard, as the button under it puts it there.
+    Copy,
+}
+
+impl Door {
+    /// Every door, in the order the `/` menu lists them.
+    pub(super) const ALL: [Door; 1] = [Door::Copy];
+
+    /// The name after the slash.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Door::Copy => "copy",
+        }
+    }
+
+    /// What its row in the `/` menu says of it.
+    pub(super) fn about(self) -> &'static str {
+        match self {
+            Door::Copy => tr!("Copy the last answer"),
+        }
+    }
+
+    /// The door that `name` is, whatever its case.
+    pub(super) fn named(name: &str) -> Option<Door> {
+        Door::ALL.into_iter().find(|door| door.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// Whether the agent has a command called `name`, or a skill is: what is offered or said under that name is theirs (the same question as `chat_offer`'s own `Talk::has`, which that file keeps to
+/// itself).
+fn theirs(talk: &Talk, skills: &[Skill], name: &str) -> bool {
+    talk.commands.iter().any(|command| command.name.eq_ignore_ascii_case(name)) || skills.iter().any(|skill| skill.name.eq_ignore_ascii_case(name))
+}
+
+/// The doors that this Thread answers: every one that no command or skill of the agent has the name of.
+pub(super) fn open_in(talk: &Talk, skills: &[Skill]) -> Vec<Door> {
+    Door::ALL.into_iter().filter(|door| !theirs(talk, skills, door.name())).collect()
+}
+
+/// The door that a message is, where it is the bare name of one and nothing else: `/copy 2` has words after the name, which are no door's, and goes where `chat_offer::said` sends it.
+pub(super) fn typed(talk: &Talk, skills: &[Skill], text: &str) -> Option<Door> {
+    let door = Door::named(text.trim().strip_prefix('/')?)?;
+    (!theirs(talk, skills, door.name())).then_some(door)
+}
+
+/// How well a door's name goes with what was typed after the slash, as `chat_offer` ranks the names of the window's own: 0 for just that name, 1 where it begins with it or nothing was typed, 2
+/// where it has it.
+fn rank(typed: &str, name: &str) -> Option<u8> {
+    if typed.is_empty() {
+        Some(1)
+    } else if name == typed {
+        Some(0)
+    } else if name.starts_with(typed) {
+        Some(1)
+    } else if name.contains(typed) {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+/// The rows of the `/` menu for what was typed after the slash (`chat_offer::offers`, with the row of the agent's settings in), with the doors that go with it among the window's own: after the last
+/// of them, before the agent's. The row that the agent's screen has under a name that is a door's is the door's, so it is not listed twice. The second list says, row by row, which door a row is
+/// (none for every other row): a door's row is an `Offer::Command` as the agent's rows are, which is what the list draws, and the list asks the second where the part that a row stands in and what
+/// choosing it does are not the agent's.
+pub(super) fn woven(mut rows: Vec<Offer>, talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> (Vec<Offer>, Vec<Option<Door>>) {
+    let typed = crate::fold::lower(typed);
+    let mut ours: Vec<(u8, Door)> = open_in(talk, skills).into_iter().filter_map(|door| rank(&typed, door.name()).map(|rank| (rank, door))).collect();
+    ours.sort_by_key(|(rank, _)| *rank);
+    rows.retain(|row| !matches!(row, Offer::TerminalOnly(away) if ours.iter().any(|(_, door)| door.name().eq_ignore_ascii_case(away.name))));
+    let mut doors: Vec<Option<Door>> = vec![None; rows.len()];
+    let at = rows.iter().take_while(|row| matches!(row, Offer::Builtin(_) | Offer::Window(_) | Offer::Settings(_))).count();
+    let (after_rows, after_doors) = (rows.split_off(at), doors.split_off(at));
+    rows.extend(ours.iter().map(|(_, door)| Offer::Command(Command { name: door.name().to_string(), about: door.about().to_string(), hint: None })));
+    doors.extend(ours.iter().map(|(_, door)| Some(*door)));
+    rows.extend(after_rows);
+    doors.extend(after_doors);
+    rows.truncate(most);
+    doors.truncate(most);
+    (rows, doors)
+}
+
+/// The part of the `/` menu that each row stands in, for the quiet heads between the parts: a door's row stands among the window's own, though it is of the shape of the agent's rows, which
+/// is all that `Offer::section` can see of it.
+pub(super) fn sections(rows: &[Offer], doors: &[Option<Door>]) -> Vec<Option<Section>> {
+    rows.iter().enumerate().map(|(at, row)| if doors.get(at).copied().flatten().is_some() { Some(Section::Thread) } else { row.section() }).collect()
+}
+
+/// Whether a quiet head stands over each part of the list: where it has more than one, and over the earlier Threads under the files, as `Section::parted` says for the parts that `Offer::section`
+/// gives, here for the parts as `sections` has them.
+pub(super) fn parted(sections: &[Option<Section>]) -> bool {
+    let parts: Vec<Section> = sections.iter().flatten().copied().collect();
+    parts.windows(2).any(|pair| pair[0] != pair[1]) || parts.contains(&Section::Threads)
+}

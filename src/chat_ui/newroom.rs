@@ -544,14 +544,15 @@ impl ChatView {
         let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
         // A head stands over each part of the list where it has more than one, and over the earlier Threads (see `Section::parted`), as
         // `offers_list` draws them.
-        let parted = chat_offer::Section::parted(&offering.rows);
+        let sections = slash_doors::sections(&offering.rows, &offering.doors);
+        let parted = slash_doors::parted(&sections);
         let mut under = None;
         let mut heads = 0;
-        for offer in offering.rows.iter().skip(top).take(OFFERS_SHOWN) {
-            if parted && offer.section().is_some_and(|section| under != Some(section)) {
+        for section in sections.iter().skip(top).take(OFFERS_SHOWN) {
+            if parted && section.is_some_and(|section| under != Some(section)) {
                 heads += 1;
             }
-            under = offer.section();
+            under = *section;
         }
         Some(list_height(offering.rows.len().saturating_sub(top).min(OFFERS_SHOWN), heads))
     }
