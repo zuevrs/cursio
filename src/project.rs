@@ -133,6 +133,10 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
         return Err(format!("{path} goes up with `..`: give the path from the project's root"));
     }
     let wanted = if given.is_absolute() { given.to_path_buf() } else { root.join(given) };
+    // A share or a device of Windows that the project is not on is not asked about: the disk would be the network (with the name of the person), to be told after that the path is outside the project.
+    if crate::os_fs::is_far_from(&wanted, Some(root.as_path())) {
+        return Err(format!("{path} is outside the project: only the project's own files are read (a link that leads out is not followed)"));
+    }
     let real = crate::os_fs::canonical(&wanted).map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => format!("{path} is not in the project"),
         _ => format!("{path} cannot be read: {}", crate::io_words::why(&error)),
@@ -1202,6 +1206,8 @@ pub fn command(rest: &[String]) -> i32 {
 mod windows_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(test)]
+mod hostile_fourth_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
 #[cfg(test)]
