@@ -22,6 +22,8 @@ fn control(agent: Agent) -> &'static str {
         Agent::Omp => "agent-install-terminal-omp",
         // Mended to the new fact (the card of Droid): it has a card and no named constant, so it is found by its word.
         other if other.word() == "droid" => "agent-install-terminal-droid",
+        // The twelfth card has no constant of its own among the names of `Agent` (the nine that have were there first): it is known by its card.
+        _ if agent.id() == crate::vendors::VendorId::Antigravity => "agent-install-terminal-antigravity",
         _ => panic!("{agent:?} has no install line"),
     }
 }
@@ -37,7 +39,9 @@ fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_
     // row of Cursor Agent has its words in the box and no control. Mended again to a deliberate change (2026-11-19): Grok's card has the npm line of its registry entry, which was
     // seven and six before; its card says nothing of Windows, so its line is shown there as it stands.
     // Mended to the new fact (the card of Droid): its card has a line for a Unix shell and, on Windows, words and no line (as Cursor Agent's has), so nine have a line and, on Windows, still seven.
-    assert_eq!(lines.len(), if cfg!(windows) { 7 } else { 9 }, "the agents that have a line that is known: {lines:?}");
+    // Mended to the new fact (the Antigravity pack, item 4): the twelfth card holds the installer line of a Unix shell too, so ten agents have a line on a Mac and Linux; on Windows it is not shown and the card
+    // names its page, as Cursor Agent's does, so there it stays seven.
+    assert_eq!(lines.len(), if cfg!(windows) { 7 } else { 10 }, "the agents that have a line that is known: {lines:?}");
 
     // The controls wait for the press-down that shows the lines, as the lines do.
     for (agent, _) in &lines {

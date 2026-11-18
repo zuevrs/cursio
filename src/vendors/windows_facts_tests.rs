@@ -20,7 +20,7 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// Mended to the new fact (build264, item 2): the Thread of Claude Code and of Codex starts an npm adapter with `node`, as pi's does, so their cards say they need Node.js.
 /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. No saved page tells how Droid is had on Windows, where its program or its folder is,
 /// or what it asks of the computer, so its row is `Unknown` and empty; its card says where to look in the place of a line (`install_words`, `droid_windows_tests.rs`).
-/// Antigravity is the twelfth card, and nothing of Windows is written for it in this change.
+/// Antigravity is the twelfth card: its card says where to look on a PC (it has the installer of a Unix shell only) and nothing else of Windows is written for it yet.
 const PAGES: [Page; 12] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
     (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
@@ -87,8 +87,8 @@ fn codex_and_opencode_have_native_windows_builds_and_each_card_gives_its_npm_lin
     }
 }
 
-// Mended to the new fact (build264, item 1): a card may also say where to look in the place of a line (`install_words`: Cursor Agent, whose card has a line for a
-// Unix shell only), and then Windows shows no line. Claude Code now names its npm line, as Codex and OpenCode do.
+// Mended to the new fact (build264, item 1): a card may also say where to look in the place of a line (`install_words`: Cursor Agent, and since the Antigravity pack its
+// tenth card, each with a line for a Unix shell only), and then Windows shows no line. Claude Code now names its npm line, as Codex and OpenCode do.
 #[test]
 fn on_windows_a_card_shows_the_line_it_names_for_it_one_that_says_where_to_look_or_has_no_native_way_shows_none_and_every_other_card_is_as_it_was() {
     let names = |lines: &[InstallWay]| lines.iter().map(|way| (way.label, way.line)).collect::<Vec<_>>();
@@ -124,7 +124,7 @@ fn on_windows_a_card_shows_the_line_it_names_for_it_one_that_says_where_to_look_
 
 /// On Windows no card shows a line that only a Unix shell runs (`... | bash`, `brew ...`): `curl` there is the PowerShell command that fetches a page, and Homebrew is not there. Cursor's card has one such
 /// line and no other, and the line of its own installer for Windows could not be read, so none is made up for it: its card says where to look in the place of a line (`install_words`) and Windows
-/// shows it no line. A card that gets such a line fails here.
+/// shows it no line. Antigravity's card is the same (`curl ... | bash` is its one line, and no page that was read has one for a PC). A card that gets such a line fails here.
 #[test]
 fn no_card_shows_a_line_on_windows_that_only_a_unix_shell_runs() {
     for id in VendorId::ALL {
@@ -161,7 +161,14 @@ fn no_row_of_the_agents_page_says_it_needs_wsl_and_a_card_that_has_no_native_way
         // Windows (it has no line there), and the note of its row on the Agents page starts with those words there.
         let wanted = spec.windows.install_words.filter(|_| cfg!(windows));
         assert_eq!(super::windows::words_here(spec), wanted, "{}", spec.display_name);
-        assert_eq!(wanted.is_some(), id == VendorId::Cursor && cfg!(windows), "{}: only Cursor Agent says where to look", spec.display_name);
+        // Mended to the new fact (the Antigravity pack, item 4): the tenth card says where to look on Windows too, its one line being the installer of a Unix shell and no page that was read
+        // having one for a PC. A Mac reads `wanted` as none for every card, so this line is the one that a Windows build of the tests (`pcrun check`) holds the cards to.
+        assert_eq!(
+            wanted.is_some(),
+            (id == VendorId::Cursor || id == VendorId::Antigravity) && cfg!(windows),
+            "{}: only Cursor Agent and Antigravity say where to look",
+            spec.display_name
+        );
         if let Some(words) = wanted {
             assert!(entry.notes.starts_with(words), "{}: the note of its row on the Agents page: {:?}", spec.display_name, entry.notes);
         }

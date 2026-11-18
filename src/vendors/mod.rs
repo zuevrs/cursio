@@ -223,6 +223,9 @@ mod antigravity_card_tests;
 // Where Antigravity keeps its own things, as far as its pages say, and what is therefore claimed for it (`antigravity_home_tests.rs`).
 #[cfg(test)]
 mod antigravity_home_tests;
+// What a person meets in the first hour with Antigravity: its install line, the words a PC is given in its place, its sign-in and what nothing says yet (`antigravity_first_hour_tests.rs`).
+#[cfg(test)]
+mod antigravity_first_hour_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

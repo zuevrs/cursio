@@ -148,7 +148,7 @@ const HOSTS: &[(&str, &str)] = &[
     ("windsurf.com", "the download page of Windsurf (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("zed.dev", "the download pages of Zed and of Zed Preview (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("kiro.dev", "the download page of Kiro (`editor/table.rs`; as `code.visualstudio.com`)"),
-    ("antigravity.google", "the download page of Antigravity (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("antigravity.google", "the download page of the Antigravity editor (`editor/table.rs`; as `code.visualstudio.com`) and, for its coding agent `agy`, the line of its installer that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`vendors/antigravity.rs`; never run by Cursio), the page that the words name on Windows in the place of that line, and a homepage of the catalogue (`catalogue.rs`): shown or opened by a click, never fetched"),
     ("www.sublimetext.com", "the download page of Sublime Text (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("www.jetbrains.com", "the download pages of the JetBrains editors: IntelliJ IDEA, WebStorm, PyCharm, GoLand, RustRover and CLion (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("developer.android.com", "the download page of Android Studio (`editor/table.rs`; as `code.visualstudio.com`)"),
