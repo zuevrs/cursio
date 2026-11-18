@@ -91,7 +91,6 @@ pub enum Go {
 /// responder; a chord is offered to every view of the window and needs no first responder, which is why a window that has lost its keyboard still answers Enter, the arrows and
 /// its shortcuts while no letter gets in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Holder {
     /// The window's own view, or a view that is not a page's: a letter reaches whatever the window shows.
     Window,
@@ -159,28 +158,35 @@ pub fn give_back(window: &Window) {
     system_give_back(window);
 }
 
-#[cfg(all(target_os = "macos", not(any(test, feature = "offscreen"))))]
-fn system_holder_of(window: &Window) -> Holder {
-    macos::holder_of(window)
-}
+/// Whether the keyboard is asked of the system: on a Mac, in the app itself. A test and a scripted run have no such window to ask. A condition of the value and not of the build, so that the
+/// calls to the system are written in every build on a Mac and nothing in `macos` is dead where it is not asked (the dead-code guard allows no attribute for it).
+#[cfg(target_os = "macos")]
+const ASKS_THE_SYSTEM: bool = cfg!(not(any(test, feature = "offscreen")));
 
-#[cfg(not(all(target_os = "macos", not(any(test, feature = "offscreen")))))]
-fn system_holder_of(_window: &Window) -> Holder {
+fn system_holder_of(window: &Window) -> Holder {
+    #[cfg(target_os = "macos")]
+    {
+        if ASKS_THE_SYSTEM {
+            return macos::holder_of(window);
+        }
+    }
+    let _ = window;
     Holder::Window
 }
 
-#[cfg(all(target_os = "macos", not(any(test, feature = "offscreen"))))]
 fn system_give_back(window: &Window) {
-    macos::give_back(window);
+    #[cfg(target_os = "macos")]
+    {
+        if ASKS_THE_SYSTEM {
+            macos::give_back(window);
+        }
+    }
+    let _ = window;
 }
-
-#[cfg(not(all(target_os = "macos", not(any(test, feature = "offscreen")))))]
-fn system_give_back(_window: &Window) {}
 
 /// What the system says of the keyboard of the app's window, for the door's `focus json` (`railstatus`): a window whose letters reach nothing can then say why. The first
 /// responder is what a letter needs: `GPUIView` is where it is typed, and the class of the window itself means nobody has the keyboard.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct KeyFacts {
     /// Whether the app is the one in front. An app that is not gets no key at all.
     pub app_active: bool,
@@ -198,13 +204,13 @@ pub struct KeyFacts {
 }
 
 /// What the system says of the keyboard of the app's window. None in a test, in a scripted run and where there is no such window.
-#[cfg(all(target_os = "macos", not(any(test, feature = "offscreen"))))]
 pub fn keyboard_facts() -> Option<KeyFacts> {
-    macos::keyboard_facts()
-}
-
-#[cfg(not(all(target_os = "macos", not(any(test, feature = "offscreen")))))]
-pub fn keyboard_facts() -> Option<KeyFacts> {
+    #[cfg(target_os = "macos")]
+    {
+        if ASKS_THE_SYSTEM {
+            return macos::keyboard_facts();
+        }
+    }
     None
 }
 

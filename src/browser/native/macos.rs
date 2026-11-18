@@ -189,14 +189,12 @@ fn make_first(window: &AnyObject, view: &AnyObject) {
 }
 
 /// Who has the keyboard of `window`, for a window that has no pages: nobody when the window itself has it.
-#[cfg_attr(any(test, feature = "offscreen"), allow(dead_code))]
 pub fn holder_of(window: &Window) -> Holder {
     let Some(own) = view_of(window) else { return Holder::Window };
     window_of(&own).map_or(Holder::Window, |native| responder_in(&native, None).holder())
 }
 
 /// The keyboard of `window` goes to the window's own view, if nobody has it.
-#[cfg_attr(any(test, feature = "offscreen"), allow(dead_code))]
 pub fn give_back(window: &Window) {
     let Some(own) = view_of(window) else { return };
     let Some(native) = window_of(&own) else { return };
@@ -265,7 +263,6 @@ fn marked_text_of(responder: &AnyObject) -> Option<bool> {
 }
 
 /// What the system says of the keyboard of the app's window, for the door's `focus json`.
-#[cfg_attr(any(test, feature = "offscreen"), allow(dead_code))]
 pub fn keyboard_facts() -> Option<KeyFacts> {
     let app_class = class(c"NSApplication").ok()?;
     // SAFETY: plain reads of the app and its windows on the main thread, where the door answers.
