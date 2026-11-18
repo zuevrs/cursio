@@ -162,6 +162,7 @@ fn the_files_panel_lists_a_folder_by_the_names_in_it_and_a_link_in_it_is_a_row_t
     odd.file(&project, "Файл.txt", "x\n");
     std::fs::create_dir_all(project.join("папка с пробелом").join("вложенная")).unwrap();
     odd.file(&project.join("папка с пробелом"), "внутри.txt", "x\n");
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut links: Vec<String> = Vec::new();
     #[cfg(windows)]
     {
