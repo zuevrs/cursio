@@ -13,6 +13,10 @@
 //! The numbers of a walk are one line of a table: they go to the output and, as the scan's do, to the file that `CURSIO_SCAN_TSV` names. A walk that is green is
 //! pinned at no jump; one that is red is measured and says its number. `CURSIO_WALKS_STALE=1` runs every walk with the rows over the top left as the list measured them
 //! (`scroller::leave_stale`), which is what the list did before it kept them fresh: the table of that run is where the walks are red, and the pins say so.
+//!
+//! The slow hand is eight points a frame; the swipes (`g_swipe_*`) are a trackpad flicked, 64 and 192 points a frame, which is a few rows in each. They are given a Thread
+//! whose runs were opened long ago (zero is pinned) and one whose runs were opened a moment before the reader came, where a row that is first drawn within two seconds of
+//! its change plays the change (`motion::Disclosures`): that part is the most that a row may go beyond the hand, a line and a half, and not zero.
 
 use super::follow_and_line::{began, hear};
 use super::scroll_scan::*;
@@ -152,6 +156,13 @@ fn at_work() -> Vec<Event> {
 
 /// The Thread as a person has it (the work of a turn is one line), at the end, with two runs in four open so that rows of work are among the rows that are walked.
 fn open_the_thread(cx: &mut TestAppContext, pane: (f32, f32), later: Vec<Event>) -> Opened {
+    open_the_thread_after(cx, pane, later, 400)
+}
+
+/// The same, with the runs opened `quiet_ms` before the reader is at the end. A disclosure that changed less than `STALE` (two seconds) before it is first drawn plays the change, and a
+/// row that is laid out only for the list's overdraw is drawn for the first time like any other: the walks that cross such rows are given both a Thread opened a moment ago and one that was
+/// opened long ago.
+fn open_the_thread_after(cx: &mut TestAppContext, pane: (f32, f32), later: Vec<Event>, quiet_ms: u64) -> Opened {
     if std::env::var_os("CURSIO_WALKS_STALE").is_some() {
         super::super::scroller::leave_stale(true);
     }
@@ -177,7 +188,7 @@ fn open_the_thread(cx: &mut TestAppContext, pane: (f32, f32), later: Vec<Event>)
             }
         });
     });
-    opened.settle(cx, 400);
+    opened.settle(cx, quiet_ms);
     opened.to_the_end(cx);
     opened
 }
@@ -900,6 +911,51 @@ fn a_change_of_the_panes_width_in_the_middle_of_a_climb_holds_the_row_at_the_top
     drop(front);
     report(&climb, &opened, cx);
     held(&climb);
+}
+
+/// A brisk swipe of a trackpad, up from the end: `by` points in each of 50 frames, which is a few rows in each frame in this Thread. The walks above are the slow hand (8 points); this is
+/// what the same list does when the hand is some eight and some twenty-four times as quick, in a Thread whose runs were opened `quiet_ms` before the reader came.
+fn swipe_up(cx: &mut TestAppContext, name: &str, by: f32, quiet_ms: u64) -> Walk {
+    let opened = open_the_thread_after(cx, BIG, Vec::new(), quiet_ms);
+    header();
+    let swipe = walk(cx, &opened, name, BIG, 50, PAD_RULES, |_, opened, cx| {
+        send(opened, cx, pad(by));
+        (by, false)
+    });
+    report(&swipe, &opened, cx);
+    assert!(swipe.moved > 0.8 * swipe.gave, "{name}: the list followed the swipe: {} of {}", swipe.moved, swipe.gave);
+    swipe
+}
+
+/// Runs that were opened some seconds before the reader came: every row of them is first drawn long after the change, and a disclosure that is drawn as it is now plays nothing, so the
+/// swipe moves no row in sight by more than the hand gave, whatever the speed of the hand.
+#[gpui_kit::test]
+fn a_swipe_of_sixty_four_points_a_frame_over_runs_opened_long_ago_moves_no_row_by_more_than_the_hand_gave(cx: &mut TestAppContext) {
+    held(&swipe_up(cx, "g_swipe_64_long_ago", 64.0, 2600));
+}
+
+#[gpui_kit::test]
+fn a_swipe_of_a_hundred_and_ninety_two_points_a_frame_over_runs_opened_long_ago_moves_no_row_by_more_than_the_hand_gave(cx: &mut TestAppContext) {
+    held(&swipe_up(cx, "g_swipe_192_long_ago", 192.0, 2600));
+}
+
+/// The most that a row in sight may go beyond what the hand gave when the runs were opened a moment before the reader came (400 ms): the rows of such a run are laid out for the first
+/// time in the 400 points that the list builds over its box, which a swipe crosses in two or three frames, and a disclosure that changed less than two seconds before it is first drawn plays
+/// the change, so each of them eases in from what it was shut at a few points in each frame while the hand crosses it (the thought of a run goes 52, 58, 66 and a line of work 18, 22, 28).
+/// Zero is not asked of it, for the move of a disclosure that is drawn for the first time belongs to the disclosures and not to the list (the walks above of runs opened long ago are
+/// zero): what is pinned is that it is under a line and a half, and the list as it was before `keep_fresh` is 46 points in both of these walks.
+const SWIPE_BEYOND: f32 = 30.0;
+
+#[gpui_kit::test]
+fn a_swipe_of_sixty_four_points_a_frame_over_runs_opened_a_moment_ago_moves_no_row_by_a_line_and_a_half_more_than_the_hand_gave(cx: &mut TestAppContext) {
+    let swipe = swipe_up(cx, "g_swipe_64", 64.0, 400);
+    assert!(swipe.farthest < SWIPE_BEYOND, "{}: no row went beyond what the hand gave by a line and a half: {:+.1} in {} frames of {}", swipe.name, swipe.worst, swipe.jumps, swipe.frames);
+}
+
+#[gpui_kit::test]
+fn a_swipe_of_a_hundred_and_ninety_two_points_a_frame_over_runs_opened_a_moment_ago_moves_no_row_by_a_line_and_a_half_more_than_the_hand_gave(cx: &mut TestAppContext) {
+    let swipe = swipe_up(cx, "g_swipe_192", 192.0, 400);
+    assert!(swipe.farthest < SWIPE_BEYOND, "{}: no row went beyond what the hand gave by a line and a half: {:+.1} in {} frames of {}", swipe.name, swipe.worst, swipe.jumps, swipe.frames);
 }
 
 /// The control of the walks above: the climb into the card of a command that opened over the view, in a list that leaves the rows over the top as it measured them. If this does not
