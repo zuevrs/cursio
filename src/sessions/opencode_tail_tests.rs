@@ -315,9 +315,22 @@ fn a_program_that_never_answers_is_given_only_what_the_reading_is_allowed() {
 // ---- the card and the preview ------------------------------------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn opencode_has_a_preview_where_there_is_a_program_that_reads_and_the_others_are_as_they_were() {
-    assert_eq!(crate::sessions::tail::has_preview(Product::OpenCode), can_read(), "the card reads where `sqlite3` is, and says it does not where it is not");
+fn opencode_has_a_preview_where_there_is_a_database_and_a_program_that_reads_it_and_the_others_are_as_they_were() {
+    // A home in which OpenCode never ran: no database, so nothing to read, whatever programs are on the path.
+    let none = Scratch::new("opencode-tail-card-none");
+    {
+        let _pin = crate::procinfo::pin_home_in_test(none.create().to_path_buf());
+        assert!(!can_read(), "no database is here");
+        assert!(!crate::sessions::tail::has_preview(Product::OpenCode));
+    }
+    // A home that has one: the card reads where `sqlite3` is, and says it does not where it is not.
+    let some = Scratch::new("opencode-tail-card-some");
+    let data = some.create().join(".local/share/opencode");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("opencode.db"), b"SQLite format 3\0").unwrap();
+    let _pin = crate::procinfo::pin_home_in_test(some.path().to_path_buf());
     assert_eq!(can_read(), crate::agents::on_path("sqlite3").is_absolute());
+    assert_eq!(crate::sessions::tail::has_preview(Product::OpenCode), can_read());
     for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
         assert!(crate::sessions::tail::has_preview(product), "{}", product.key());
     }

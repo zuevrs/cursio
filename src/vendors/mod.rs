@@ -1176,7 +1176,7 @@ pub trait VendorAskedStore: Send + Sync {
         false
     }
 
-    /// Whether this card can read the last things said in a session from the agent's own record on THIS computer (OpenCode: its database, through the `sqlite3` program, which a Mac has and Windows has not):
+    /// Whether this card can read the last things said in a session from the agent's own record on THIS computer (OpenCode: its database, through the `sqlite3` program, which a Mac has and Windows has not, and only where OpenCode has made one):
     /// what `sessions::tail::has_preview` asks. The other agents say what they have only when asked, and keep nothing that Cursio reads, so for them the Thread shows what it showed before.
     fn reads_tail(&self) -> bool {
         false

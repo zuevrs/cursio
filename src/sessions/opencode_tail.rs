@@ -10,7 +10,7 @@
 //!
 //! One query by `sqlite3`, read-only (`session_picks_read::sqlite_json`), within `WITHIN`. The reading is gated by its own shape: the query names the tables and the columns it needs and uses SQLite's
 //! JSON functions, so a database that has other ones (a version of OpenCode that was not seen) or a `sqlite3` that has none refuses it, nothing is found, and the Thread shows what it showed before.
-//! A computer with no `sqlite3` (Windows) is told by `can_read`, and the card then reads nothing at all.
+//! A computer with no `sqlite3` (Windows), or on which OpenCode has made no database, is told by `can_read`, and the card then reads nothing at all.
 
 use super::tail::last_of;
 use crate::chat::PreviewRow;
@@ -26,9 +26,11 @@ pub(crate) const WITHIN: Duration = Duration::from_millis(150);
 /// How many text parts of the session are read at the most, the newest of them: a turn that an agent made in hundreds of steps is not read from its first word, and the answer stays small.
 const MOST_PARTS: usize = 600;
 
-/// Whether the program that reads the database is on this computer.
+/// Whether there is a database to read here: the program that reads it is on this computer and OpenCode has made its database in the person's data folder. Where either is not so (Windows has
+/// no `sqlite3`; a computer where OpenCode never ran has no database) the card reads nothing at all, and a Thread that goes back to a session has no read to wait for: it shows at its first
+/// frame what it showed before.
 pub fn can_read() -> bool {
-    has_sqlite3()
+    has_sqlite3() && opencode_db().is_some()
 }
 
 /// The last `exchanges` exchanges of the session `session` in the database of this computer: none (an empty list, and no error) where there is no database, no `sqlite3`, the session is not in it, the

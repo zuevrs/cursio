@@ -38,7 +38,7 @@ const MOST_ROW: usize = 6_000;
 /// and tells nobody, so the preview is told as one event that is far under it. The oldest rows go first.
 const MOST_TEXT: usize = 24 * 1024;
 
-/// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (OpenCode's database, on a computer that has `sqlite3`).
+/// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (OpenCode's database, on a computer that has it and a `sqlite3`).
 pub fn has_preview(product: Product) -> bool {
     matches!(product, Product::Claude | Product::Codex | Product::Omp | Product::Pi) || card_reads(product)
 }

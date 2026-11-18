@@ -3,8 +3,9 @@
 //! `cursio acp --resume ID` reads the last exchanges of the session from the agent's own file on a thread of its own, before the agent has been
 //! started, and tells the window them as rows (`chat::Event::Preview`): the Thread shows what was said at once, in about a tenth of a second,
 //! while the agent comes up and replays the session behind them. When the agent is up, its replay takes the rows' place whole (`ChatLog::end_preview`).
-//! It is for the agents whose files Cursio reads (`sessions::tail::has_preview`); for the others, for a file that is empty, not there or cannot be
-//! read, and for an agent that will not replay the session (it can only go on from it, `Gate::withdraw`) nothing is told and no error is said.
+//! It is for the agents whose record Cursio reads (`sessions::tail::has_preview`: their files, and OpenCode's database where it has made one and `sqlite3` is); for the
+//! others, for a record that is empty, not there or cannot be read, and for an agent that will not replay the session (it can only go on from it,
+//! `Gate::withdraw`) nothing is told and no error is said.
 
 use super::options::Options;
 use super::*;

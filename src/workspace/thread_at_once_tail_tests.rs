@@ -76,22 +76,46 @@ fn a_thread_that_goes_back_to_an_opencode_session_shows_the_rows_of_its_database
 }
 
 #[gpui_kit::test]
-fn a_session_that_the_database_does_not_hold_shows_the_words_that_the_thread_left_as_old_words_and_marks_nothing(cx: &mut TestAppContext) {
-    // Where the agent's record has nothing of the session, a database that is not here, one of a shape that was not seen or no `sqlite3` at all, the Thread falls back to its own words.
-    let home = Scratch::new("tail-window-nodb");
-    let _pin = crate::procinfo::pin_home_in_test(home.create().to_path_buf());
+fn a_session_that_the_database_does_not_hold_shows_the_words_that_the_thread_left_as_old_words_when_the_read_ends_and_marks_nothing(cx: &mut TestAppContext) {
+    if !can_run("a_session_that_the_database_does_not_hold") {
+        return;
+    }
+    // A database that is here and holds another session only: the record is read, says nothing of this session, and the Thread falls back to its own words. The same is done for one of a
+    // shape that was not seen.
+    let _clock = crate::widgets::step_clock_in_test();
+    let home = home_with_session("tail-window-other", "oc-other").expect("the database is made");
+    let _pin = crate::procinfo::pin_home_in_test(home.path().to_path_buf());
     keep_words("oc-win-2", vec![left(true, "What changed?"), left(false, "Two files.")]);
     let root = folder("tail-window-old");
     let scene = empty_window(cx);
     let pane = new_tab(cx, &scene, &root, &line("oc-win-2"));
+    let first = shown(cx, &scene, pane);
     cx.run_until_parked();
     let read = shown(cx, &scene, pane);
     let marked = clock_has(pane, Stage::TailShown);
     let _ = std::fs::remove_dir_all(&root);
+    assert_eq!((first.0, first.3), (false, true), "while the record is read the old words are not shown in its place: {first:?}");
     assert_eq!(read.1, ["user: What changed?", "agent: Two files."], "the words that it said before its pane went to the screen: {read:?}");
     assert_eq!((read.0, read.2, read.3), (true, true, false), "they stand as the preview, are old words, and nothing waits for them");
     assert!(read.4, "the agent is still on its way up, which is what the line over old words says (`start_line_old_words` pins the words)");
     assert!(!marked, "no row of the record was shown, so the clock has no such moment");
+}
+
+#[gpui_kit::test]
+fn where_the_agent_has_made_no_database_the_words_that_the_thread_left_are_shown_at_the_first_frame(cx: &mut TestAppContext) {
+    // No database, so nothing to wait for: the card reads nothing and the Thread is as it was before the card read a database at all (the stand-in agents of the scripted runs are here).
+    let home = Scratch::new("tail-window-nodb");
+    let _pin = crate::procinfo::pin_home_in_test(home.create().to_path_buf());
+    keep_words("oc-win-4", vec![left(true, "What changed?"), left(false, "Two files.")]);
+    let root = folder("tail-window-nodb-root");
+    let scene = empty_window(cx);
+    let pane = new_tab(cx, &scene, &root, &line("oc-win-4"));
+    let first = shown(cx, &scene, pane);
+    let marked = clock_has(pane, Stage::TailShown);
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(first.1, ["user: What changed?", "agent: Two files."], "at its first frame, with no read to wait for: {first:?}");
+    assert_eq!((first.0, first.2, first.3), (true, true, false), "they stand as the preview, are old words, and nothing waits for them");
+    assert!(!marked);
 }
 
 #[gpui_kit::test]
