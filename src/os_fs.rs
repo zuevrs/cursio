@@ -470,10 +470,19 @@ fn keys_within(path: &str, root: &str) -> bool {
 /// path says nothing of where its folder ends in the text (a capital letter may take more bytes than its small one), so it is the text that is
 /// cut, at each separator in turn, and the key of the front is held against the key of the folder: the first front that is equal ends it. A
 /// separator ends a word for `to_lowercase` too, so the key of a front is the front of the key.
+///
+/// The cut is made no further than the folder can reach: the key of a front is made of what is written in it and is no shorter than a third of that
+/// (the Kelvin sign is three bytes and its small letter one); what stands at the end of a front is a run of separators that the key drops (at the root of
+/// a drive it keeps them, one for one), and the most that is dropped in front is the eight bytes of `\\?\UNC\`. So the front that is the folder ends at a
+/// separator that is no further than three times the folder's key and ten bytes (`reach` is four times and sixteen, to be on the safe side), and a
+/// separator that is further is not looked at. Without that a text that an agent wrote (a path of a hundred thousand separators) was cut at each of
+/// them in turn, and each cut was as long as the front: 17 s for 100 KB.
 #[cfg(any(windows, test))]
 pub fn inside_text<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     let folder = place_key(folder);
+    let reach = folder.len() * 4 + 16;
     path.match_indices(['\\', '/'])
+        .take_while(|&(at, _)| at <= reach)
         // With its separator the front of `C:\a` is `C:\`, the root of the drive; without it, `C:`, which is the drive's own current folder.
         .find(|&(at, _)| place_key(&path[..=at]) == folder || place_key(&path[..at]) == folder)
         .map(|(at, _)| &path[at + 1..])
@@ -999,6 +1008,9 @@ mod twins {
 
 #[cfg(test)]
 mod link_tests;
+
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {
