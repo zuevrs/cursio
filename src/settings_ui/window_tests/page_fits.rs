@@ -15,6 +15,11 @@ fn two_line_row() -> f32 {
     2.0 * crate::scale::row_pad(crate::scale::Row::Setting) + super::super::TITLE_LINE + 2.0 + 2.0 * 17.0
 }
 
+/// What a row of a title and a sentence of one line takes: `two_line_row` with one line of the sentence.
+fn one_line_row() -> f32 {
+    2.0 * crate::scale::row_pad(crate::scale::Row::Setting) + super::super::TITLE_LINE + 2.0 + 17.0
+}
+
 /// How far each page that does not quite fit goes down at the narrowest window, 640 wide, in points. Mended to the NEW fact of design51 (his A835, and said here on purpose): the head of
 /// every page has a lead now, a sentence of one or two lines under its title (`rhythm::LEAD_*`), and it stands over the body, so the body of a window of 640 x 900 holds 384 points where
 /// it held 476, and two of the five pages that fitted it go down a little: Computers by 18.5 points and Dictation by 17. At 900 and 1000 points wide every page still fits. The numbers are
@@ -137,6 +142,8 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
     // the head took for the page's lead (the gap under the title, the lead's lines, the room under it: read off the drawn `settings-lead`), the first card has its name over
     // it (a line of `LABEL_LINE` and `LABEL_TO_CARD` under it) and the grid's name has 10 points more room round it (36 over and 8 under, where it was 26 and 4). The bound is the
     // old one with those three added, `grown`, and not a looser number.
+    // Mended to the NEW fact (b2336): the row `Stay quiet in a Focus` stands first under the grid, a title and a sentence of one line at 900, so the page goes down by that row more: the bound is the
+    // old one with `one_line_row()` added, and not a looser number.
     const FIRST_NAME: f32 = rhythm::LABEL_LINE + rhythm::LABEL_TO_CARD;
     const GRID_NAME_MORE: f32 = 10.0;
     let grown = |boxes: &Drawn| rhythm::LEAD_GAP + boxes.at("settings-lead").h + rhythm::LEAD_FOOT + FIRST_NAME + GRID_NAME_MORE;
@@ -150,10 +157,11 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
         let over = can_go(cx, &view);
         grown_at_1000 = grown(&boxes);
         assert!(
-            over > card && over <= card + 100.0 + 64.0 + two_line_row() + grown_at_1000 + 0.5,
-            "the Notifications page of a body of {:?} at {width} goes {over} points down, the grid's card is {card} tall and a row of two lines is {}",
+            over > card && over <= card + 100.0 + 64.0 + two_line_row() + one_line_row() + grown_at_1000 + 0.5,
+            "the Notifications page of a body of {:?} at {width} goes {over} points down, the grid's card is {card} tall, a row of two lines is {} and a row of one line is {}",
             boxes.at("settings-body"),
-            two_line_row()
+            two_line_row(),
+            one_line_row()
         );
         head_gap.push(boxes.at("settings-row-banners").y - boxes.at("settings-body").y);
         by_the_grid = over;

@@ -385,18 +385,20 @@ fn plist_keys(text: &str) -> Vec<String> {
 /// Each entitlement is a power that a signed app has even when a person never agrees to it; Cursio's is the microphone (dictation). None of the
 /// ones that let code be loaded or made at run time, or that drive other programs, is here, and the code names no service that needs one.
 ///
-/// The plist has THREE usage strings and no more: the microphone and speech recognition (dictation) and, since build104 t6, the local network, which
+/// The plist has FOUR usage strings and no more: the microphone and speech recognition (dictation) and, since build104 t6, the local network, which
 /// macOS 15 asks about for a program that a person runs in a Cursio terminal (ssh to a computer on the home network, a server on another machine) as
 /// a child of Cursio, and, since fix157 t3, for Cursio itself when it wakes a computer (`wake.rs`) or connects to one of the person's (`remote.rs`):
 /// with no string the system shows no question and refuses it. It is a usage string, not an entitlement, so the entitlements are
-/// still the microphone alone. The nine other `*UsageDescription` keys of the list below stay forbidden.
+/// still the microphone alone. The fourth, since b2336 (his A994, the Focus mute): `NSFocusStatusUsageDescription`, the sentence of the ONE question that the Mac asks
+/// before Cursio may see whether a Focus is on (`macos::focus_is_on`), so that the tone of the Sound cells stays quiet in a Focus as the system's banners do. It is a usage
+/// string too, and the entitlements are still the microphone alone. The nine other `*UsageDescription` keys of the list below stay forbidden.
 #[test]
 fn the_entitlements_ask_for_the_microphone_alone_and_the_plist_for_nothing_the_code_does_not_use() {
     assert_eq!(plist_keys(&read("release/Cursio.entitlements")), ["com.apple.security.device.audio-input"], "the entitlements are not the microphone alone");
     let bundle = read("bundle.sh");
     let heredoc = bundle.split("<<PLIST").nth(1).and_then(|rest| rest.split("\nPLIST\n").next()).expect("the Info.plist of bundle.sh");
     let keys = plist_keys(heredoc);
-    for need in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "NSLocalNetworkUsageDescription", "LSMinimumSystemVersion", "CFBundleIdentifier"] {
+    for need in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "NSLocalNetworkUsageDescription", "NSFocusStatusUsageDescription", "LSMinimumSystemVersion", "CFBundleIdentifier"] {
         assert!(keys.iter().any(|key| key == need), "Info.plist lacks {need}: {keys:?}");
     }
     for never in [
@@ -412,7 +414,17 @@ fn the_entitlements_ask_for_the_microphone_alone_and_the_plist_for_nothing_the_c
     // (wake-on-LAN, ssh to a Computer), so the words now say what a program in a terminal and Cursio itself ask it for. The first sentence is as agreed.
     let mut usage: Vec<&str> = keys.iter().filter(|key| key.ends_with("UsageDescription")).map(String::as_str).collect();
     usage.sort_unstable();
-    assert_eq!(usage, ["NSLocalNetworkUsageDescription", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"], "the plist has a usage string that was not agreed");
+    // The NEW fact of b2336 (his A994, the Focus mute): the Focus string is allowed, the fourth and the last; this line is mended to it and not loosened, and its words are
+    // the agreed ones.
+    assert_eq!(
+        usage,
+        ["NSFocusStatusUsageDescription", "NSLocalNetworkUsageDescription", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"],
+        "the plist has a usage string that was not agreed"
+    );
+    assert!(
+        heredoc.contains("<key>NSFocusStatusUsageDescription</key><string>Cursio holds its own sounds back while a Focus is on. It asks the Mac only whether one is on, and nothing else about it.</string>"),
+        "the words of the Focus string are not the agreed ones"
+    );
     assert!(
         heredoc.contains(
             "<key>NSLocalNetworkUsageDescription</key><string>A program running in a Cursio terminal wants to use the local network. That may be ssh to a computer at home or a dev server. Cursio itself uses it to wake a computer and to connect to one of yours.</string>"

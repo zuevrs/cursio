@@ -3881,6 +3881,10 @@ impl SettingsView {
         ];
         // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.
         items.extend(self.notify_grid_items(told, cx));
+        // The tone is the grid's Sound column, which has no master: its Focus row stands under the grid and not with the banners' rows. A Mac's own
+        // thing (`mac_only::ABSENT`).
+        let focus = self.switch("told-focus-mute", told.focus_mute, Pick::NotifyFocusMute, cx);
+        items.push(self.row(tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT), page_words::FOCUS_MUTE_WORDS, focus));
         if told.enabled {
             let told_bell = self.switch("told-bell", told.bell, Pick::NotifyBell, cx);
             let told_programs = self.switch("told-programs", told.programs, Pick::NotifyPrograms, cx);
@@ -4064,6 +4068,7 @@ impl SettingsView {
                         None,
                     ),
                     notify_grid::searchable(),
+                    (tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT).to_string(), page_words::FOCUS_MUTE_WORDS, None),
                 ];
                 if self.config.notifications.enabled {
                     entries.extend([

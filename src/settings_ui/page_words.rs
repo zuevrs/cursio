@@ -60,6 +60,9 @@ pub(super) const BANNER_BUTTONS_WORDS: &str = "banner buttons actions allow deny
 /// The row of Notifications that tells a Thread's limit has reset (`notifications.limit_reset`): what the banner is, and the words that find it.
 pub(super) const LIMIT_RESET_ABOUT: &str = "One banner, with Continue, when a Thread that stopped at its agent\u{2019}s limit can go on";
 pub(super) const LIMIT_RESET_WORDS: &str = "limit reset rate usage quota hour week five stopped resume continue go on";
+/// The row of Notifications that keeps the tone quiet in a Focus of the Mac (`notifications.focus_mute`): what it does, and the words that find it.
+pub(super) const FOCUS_MUTE_ABOUT: &str = tr_const!("The tone of Sound stays silent while a Focus of the Mac is on");
+pub(super) const FOCUS_MUTE_WORDS: &str = "focus do not disturb dnd sleep work quiet mute silent sound tone chime beep mac";
 /// The row of Notifications that lets a Thread go on by itself at the reset (`limit_go_on`, build137 t3): what it does, and the words that find it
 /// (what it leaves alone is in the reference and in the settings file's own words). It does not need the banners, so it stands outside the rows that hang under them.
 pub(super) const LIMIT_GO_ON_ABOUT: &str = "A stopped Thread says continue by itself when its limit resets, if the agent said when";

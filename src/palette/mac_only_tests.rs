@@ -55,8 +55,10 @@ fn the_switch_rows_of_windows_leave_out_those_that_only_a_mac_has_and_a_mac_has_
     let left_out: Vec<&str> = mac.iter().filter(|fact| !windows.iter().any(|kept| kept.id == fact.id)).map(|fact| fact.id.as_str()).collect();
     // Mended to the NEW fact (build209, n5 and n6): the protection of password prompts is a Mac's alone, and the Dock badge is not. On Windows the number is laid over
     // the button on the taskbar, so its switch is a command there too (it was the second of two that Windows left out).
-    assert_eq!(left_out, ["auto-secure-input"], "the protection of password prompts is a Mac's alone");
-    assert_eq!(windows.len(), mac.len() - 1);
+    // Mended again to the NEW fact (b2336): the quiet while a Focus is on is a Mac's alone as well (it asks the Mac's Focus, and Windows has no row for it), so its switch is
+    // the second that Windows leaves out, and the list that Windows keeps is two switches shorter than a Mac's.
+    assert_eq!(left_out, ["auto-secure-input", "told-focus-mute"], "the protection of password prompts and the quiet in a Focus are a Mac's alone");
+    assert_eq!(windows.len(), mac.len() - 2);
     for fact in windows.iter().filter(|fact| fact.id != "dock-badge") {
         for line in [fact.title.as_str(), fact.words.as_str()] {
             assert_eq!(names_a_mac(line), None, "{}: `{line}` names a Mac on Windows", fact.id);

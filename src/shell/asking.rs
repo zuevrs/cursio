@@ -6,6 +6,13 @@ use crate::waiting::{self, Change, Place, Route};
 use crate::workspace::notify_actions::{Command, Declined};
 
 impl Shell {
+    /// Plays a tone through the notifier, with the person's switch for a Focus of the Mac as it stands now (`notifications.focus_mute`): where it is off the
+    /// Mac is not asked whether a Focus is on at all.
+    pub(super) fn play_tone(&mut self, state: crate::config::grid::State, note: &notify::Note) -> bool {
+        self.notifier.set_focus_mute(self.config.notifications.focus_mute);
+        self.notifier.tone(state, note)
+    }
+
     /// What every agent that waits says it waits for, on every computer: the panes' (what the chat asks, what omp's dialog asks, what the
     /// agent said of itself) and what a computer that is watched and not open says.
     fn waiting_items(&self, cx: &App) -> Vec<waiting::Item> {
@@ -92,7 +99,7 @@ impl Shell {
                     }
                     if let Some((note, allows)) = self.asks.get(id).map(|waiting| self.banner_of(waiting, cx)) {
                         if toned {
-                            self.notifier.tone(crate::config::grid::State::Needs, &note);
+                            self.play_tone(crate::config::grid::State::Needs, &note);
                         }
                         if banner {
                             self.notifier.ask(id.as_str(), note, fresh, allows.as_deref(), cx);

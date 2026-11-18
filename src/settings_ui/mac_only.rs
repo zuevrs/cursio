@@ -100,7 +100,7 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 5] = [
+const ABSENT: [(Page, &str); 6] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
     (Page::Shortcuts, MacOnly::MenuBarClick.title()),
@@ -108,11 +108,14 @@ const ABSENT: [(Page, &str); 5] = [
     (Page::Rail, "Keys for the tiles"),
     // The soft tap on the trackpad is the Mac's own call too (`NSHapticFeedbackManager`); a Windows page has nothing to tap with.
     (Page::Rail, "Taps for the pull"),
+    // The Focus that the tone keeps quiet in is the Mac's own (`INFocusStatusCenter`, `macos::focus_is_on`); Windows has no answer to give.
+    (Page::Notifications, tr_const!("Stay quiet in a Focus")),
 ];
 
-/// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through.
+/// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is
+/// the one of the window's language (`Stay quiet in a Focus`), so it is told by its English and by its words in that language.
 pub(super) fn absent_on(windows: bool, page: Page, title: &str) -> bool {
-    windows && ABSENT.iter().any(|(there, named)| *there == page && *named == title)
+    windows && ABSENT.iter().any(|(there, named)| *there == page && (*named == title || crate::i18n::text(named) == title))
 }
 
 /// The items of a page as a window has them: all of them anywhere but on Windows, and there without the rows of `ABSENT` (in a group of advanced settings
@@ -134,12 +137,13 @@ pub(super) fn left_out(windows: bool, page: Page, items: Vec<Item>) -> Vec<Item>
         .collect()
 }
 
-/// The switches of the Terminal page that only a Mac has and that the palette would make a command of (`switches::facts`): the protection of password
-/// prompts (the lock that the Mac's keyboard layer keeps). On Windows the palette makes no `Enable` or `Disable` for it. The other lock,
+/// The switches that only a Mac has and that the palette would make a command of (`switches::facts`): the protection of password prompts on the Terminal page
+/// (the lock that the Mac's keyboard layer keeps), and the quiet while a Focus is on, on the Notifications page (b2336: it asks the Mac's Focus, which Windows has
+/// no word for). On Windows the palette makes no `Enable` or `Disable` for either. The other lock,
 /// `secure-keyboard-entry`, has a command of its own, which carries the flag of the command table (`palette::Command::only_on_a_mac`); a test holds the
 /// two to each other. The switch of the Dock badge is not here: since `build209_win_notifications_taskbar` (n5, n6) the number is laid over the button of
 /// the window on the taskbar, so on Windows the switch changes what the window does, and the palette makes its command there as on a Mac.
-const MAC_SWITCHES: [&str; 1] = ["auto-secure-input"];
+const MAC_SWITCHES: [&str; 2] = ["auto-secure-input", "told-focus-mute"];
 
 /// Whether the switch called `id` is one that only a Mac has: the palette makes no command of it on Windows.
 pub(super) fn switch_is_a_macs(id: &str) -> bool {
@@ -229,6 +233,8 @@ mod tests {
                 ("Rail", "Keys for the tiles"),
                 // Mended to the new fact (build275, the pull of the rail): the taps for the pull are the Mac's own call, so their row is hidden on Windows too.
                 ("Rail", "Taps for the pull"),
+                // Mended to the NEW fact (b2336, his A994): the Focus that the tone keeps quiet in is the Mac's own (`INFocusStatusCenter`), so its row is hidden on Windows.
+                ("Notifications", "Stay quiet in a Focus"),
             ]
         );
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");
@@ -245,8 +251,10 @@ mod tests {
     fn the_switch_that_only_a_mac_has_is_this_and_the_dock_badge_is_not_one_of_them() {
         // Mended to the NEW fact (build209, n5 and n6): the Dock badge has its controls on Windows, where the number is laid over the button on the taskbar, so its
         // switch is made a command there too and is no longer in the list (it was the second of two).
-        assert_eq!(MAC_SWITCHES, ["auto-secure-input"]);
+        // Mended to the NEW fact (b2336, his A994): the switch of the Focus is a Mac's alone too, so it is the second of two again.
+        assert_eq!(MAC_SWITCHES, ["auto-secure-input", "told-focus-mute"]);
         assert!(switch_is_a_macs("auto-secure-input"), "the protection of password prompts is a Mac's alone");
+        assert!(switch_is_a_macs("told-focus-mute"), "the Focus is a Mac's alone");
         for id in ["visual-bell", "secure-keyboard-entry", "notifications", "dock-badge", ""] {
             assert!(!switch_is_a_macs(id), "{id}: not in the list (the lock of the keyboard has a command of its own, which the table of the palette flags)");
         }

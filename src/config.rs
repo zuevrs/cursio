@@ -1538,6 +1538,10 @@ pub struct NotificationConfig {
     /// A Thread that stopped because its agent's limit was reached is told of when the limit resets (`workspace::limit_resume`): one
     /// banner at the reset, with `Continue` and `Open`. Off, nothing is kept of such a stop and no banner of the kind is told.
     pub limit_reset: bool,
+    /// The tone of the Sound cells stays quiet while a Focus of the Mac (Do Not Disturb, Work, Sleep, the person's own) is on, as the banners of
+    /// the system do (`notify::Notifier::tone`). The Mac asks once whether Cursio may see that a Focus is on (`macos::focus_is_on`); where the
+    /// answer is no, or where the system has no such Focus, the tone plays as it did. Off, it plays in a Focus too.
+    pub focus_mute: bool,
     // The grid of the page (`config::grid`): one switch for each state of an agent and each way of being told, named `STATE_WAY`.
     // `enabled` is the master of the banner cells and `dock_badge` of the badge cells; what each cell is when the file is silent is
     // `grid::default_of`, which is what Cursio did before the grid, except for the Error and the Done Badge cells: those two are what
@@ -1573,6 +1577,7 @@ impl Default for NotificationConfig {
             agent_idle: 10,
             banner_buttons: true,
             limit_reset: true,
+            focus_mute: true,
             working_mark: default_of(State::Working, Way::Mark),
             working_banner: default_of(State::Working, Way::Banner),
             working_badge: default_of(State::Working, Way::Badge),
@@ -5023,6 +5028,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # A Thread that stopped because its agent's limit was reached is told of once,
 # when the limit resets, with the buttons Continue and Open.
 # limit_reset = true
+# The tone of the Sound cells stays quiet while a Focus of the Mac (Do Not Disturb, Work, Sleep) is on, as the banners
+# of the system do. The Mac asks once whether Cursio may see that a Focus is on; where the answer is no, the tone plays.
+# focus_mute = true
 # The grid of Settings, Notifications: for each state of an agent (working, needs when it asks you for
 # something, error, done) a switch for each way of being told. mark is the dot or the ring on the tab
 # (it is always there), banner is a banner of the system (it needs enabled above), badge is the number
@@ -9142,3 +9150,5 @@ mod backslash_words_tests;
 // The three keys that work from any program at the start: a PC has none until one switch of the Shortcuts page sets them, every other system has them (b1929).
 #[cfg(test)]
 mod pc_keys_tests;
+// The tone of the Sound cells in a Focus of the Mac (`notifications.focus_mute`, b2336).
+mod focus_mute_tests;

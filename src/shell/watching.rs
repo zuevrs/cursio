@@ -386,7 +386,7 @@ impl Shell {
                     self.notifier.deliver(note.clone(), cx);
                 }
                 if crate::config::grid::tone_in(state, settings, settings) {
-                    self.notifier.tone(state, &note);
+                    self.play_tone(state, &note);
                 }
             }
         }

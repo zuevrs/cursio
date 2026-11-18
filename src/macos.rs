@@ -797,6 +797,76 @@ pub fn play_tone(wav: &[u8]) {
 #[cfg(feature = "offscreen")]
 pub fn play_tone(_wav: &[u8]) {}
 
+// `INFocusStatusCenter` is in the Intents framework, which the program links for it (the class is not in AppKit).
+#[cfg(not(feature = "offscreen"))]
+#[link(name = "Intents", kind = "framework")]
+unsafe extern "C" {}
+
+/// `INFocusStatusAuthorizationStatus`: what the person said to the one question the Mac asks about it (`notDetermined` and `authorized`; `restricted` and
+/// `denied` are every other number).
+#[cfg(not(feature = "offscreen"))]
+const FOCUS_UNDECIDED: isize = 0;
+#[cfg(not(feature = "offscreen"))]
+const FOCUS_ALLOWED: isize = 3;
+
+/// The question was put to the person once in this run: asking again would only stack the same card up.
+#[cfg(not(feature = "offscreen"))]
+static FOCUS_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the Mac is in a Focus (Do Not Disturb, Work, Sleep or one of the person's own), as `INFocusStatusCenter` says it to an app that the person allowed to
+/// see it. The first time it is asked, the Mac asks the person (the sentence it shows is `NSFocusStatusUsageDescription` of the bundle's Info.plist) and the answer
+/// of that call is no, since it is not known yet. It is `false` too where the person said no and where the program has no bundle to say why it asks (the Mac ends a
+/// program that asks without). A scripted run never gets here: the notifier is given no way to this call there (`notify::system_focus_is_on`), and the tone plays as it did
+/// before Cursio looked at Focus at all.
+#[cfg(not(feature = "offscreen"))]
+pub fn focus_is_on() -> bool {
+    if MainThreadMarker::new().is_none() {
+        return false;
+    }
+    let bundle = objc2_foundation::NSBundle::mainBundle();
+    let has = |key: &str| bundle.objectForInfoDictionaryKey(&NSString::from_str(key)).is_some();
+    if !has("NSFocusStatusUsageDescription") {
+        return false;
+    }
+    // The class is in the Intents framework that the program links for it, and the bundle that says why it asks is the only one that reaches this line.
+    let center_class = objc2::class!(INFocusStatusCenter);
+    // SAFETY: `+[INFocusStatusCenter defaultCenter]` is the shared center (or nil); `authorizationStatus` is an `NSInteger`; `focusStatus` is an `INFocusStatus` whose
+    // `isFocused` is an `NSNumber`, nil where the Mac does not say; `boolValue` is a `BOOL`. The completion handler of the one question is a heap block that the Mac
+    // copies for as long as it needs it, and it does nothing: the next question about the status reads the answer.
+    unsafe {
+        let center: *mut AnyObject = msg_send![center_class, defaultCenter];
+        if center.is_null() {
+            return false;
+        }
+        let authorization: isize = msg_send![center, authorizationStatus];
+        if authorization == FOCUS_UNDECIDED {
+            if !FOCUS_ASKED.swap(true, Ordering::Relaxed) {
+                let answered = block2::RcBlock::new(|_: isize| {});
+                let _: () = msg_send![center, requestAuthorizationWithCompletionHandler: &*answered];
+            }
+            return false;
+        }
+        if authorization != FOCUS_ALLOWED {
+            return false;
+        }
+        let status: *mut AnyObject = msg_send![center, focusStatus];
+        if status.is_null() {
+            return false;
+        }
+        let focused: *mut AnyObject = msg_send![status, isFocused];
+        if focused.is_null() {
+            return false;
+        }
+        let on: Bool = msg_send![focused, boolValue];
+        on.as_bool()
+    }
+}
+
+#[cfg(feature = "offscreen")]
+pub fn focus_is_on() -> bool {
+    false
+}
+
 /// A soft tap on the trackpad (`NSHapticFeedbackManager`, the "alignment" pattern: the one a thing that snaps to a place gives), at once. A Mac with no Force Touch
 /// trackpad does nothing, as does a call from any thread but the main one. Offscreen builds, which scripts run, have no hand on a trackpad and never tap: a script reads the
 /// record of the taps instead (`Shell::rail_taps`).

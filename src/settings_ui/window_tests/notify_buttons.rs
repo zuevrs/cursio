@@ -12,7 +12,7 @@ fn banners_on() -> Config {
 
 /// The page taken down to a control that may be under the fold, as a script would scroll, and drawn again (the body is the window the page is
 /// seen through and it does not move).
-fn reach(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
+pub(super) fn reach(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));
     let gone = cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y));
