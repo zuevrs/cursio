@@ -288,6 +288,19 @@ fn what_a_person_or_a_tool_runs_is_not_machinery_even_when_its_name_has_mcp_in_i
 }
 
 #[test]
+fn the_node_repl_that_an_agent_keeps_for_its_tools_is_machinery_and_a_folder_or_a_longer_name_is_not() {
+    // b2646: a row `node_repl` (6 MB, with a Stop) stood in the card of a Thread that had left nothing running. The server that omp and Codex name so has no
+    // `mcp` in its name, and no rule knew it. It is told by its own name: the program, or the script of that name, wherever it sits and however it is cased.
+    for kept in ["node_repl", "/Users/me/.omp/bin/node_repl --stdio", "node /Users/me/.codex/bin/node_repl", "NODE_REPL"] {
+        assert!(is_agent_machinery(&line(kept)), "{kept}");
+    }
+    // Only the last part of a path is the server's name: the folder of a project that is called so, a longer name and a script with an extension are a person's.
+    for shown in ["node /Users/me/code/node_repl/server.js", "node_repl_demo", "my-node_repl", "node node_repl.js", "node server.js --about node_repl_notes"] {
+        assert!(!is_agent_machinery(&line(shown)), "{shown}");
+    }
+}
+
+#[test]
 fn a_hostile_text_is_never_machinery_by_accident_and_never_panics() {
     for (name, text) in crate::testkit::hostile::texts() {
         let one = vec![text.clone()];
