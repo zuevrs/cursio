@@ -1015,10 +1015,11 @@ mod on_windows {
         assert_eq!(fs::read_to_string(outside.join("shared.txt")).unwrap(), "shared\n", "what a junction leads to is not the project's to delete");
     }
 
-    /// The undo of a turn in which the agent wrote behind a junction: git reads through it, so the checkpoints have those files as files of the project, and
-    /// what is behind a link may be anywhere, so the undo writes and deletes nothing there and says so.
+    /// The undo of a turn in which the agent wrote behind a junction: git reads through it, but a snapshot leaves out what git lists behind one (`checkpoint::junction_tests`), so the
+    /// checkpoints have none of those files, and what is behind a link may be anywhere: the undo writes and deletes nothing there, and has nothing of it to tell as left (it did tell it while a
+    /// snapshot still held those files).
     #[test]
-    fn the_undo_of_a_turn_that_wrote_behind_a_junction_leaves_what_is_behind_it_and_says_so() {
+    fn the_undo_of_a_turn_that_wrote_behind_a_junction_leaves_what_is_behind_it_and_has_no_record_of_it() {
         let Some(place) = Place::new("unhappy2-junction-undo") else { return };
         let (repo, outside) = project_with_a_junction(&place);
         let start = checkpoint::snapshot(&repo, "audit", "1-start").unwrap();
@@ -1032,7 +1033,7 @@ mod on_windows {
         assert_eq!(fs::read_to_string(outside.join("shared.txt")).unwrap(), "shared, as the agent left it\n", "what is behind a link is not written: {report:?}");
         assert!(outside.join("agent.txt").is_file(), "what is behind a link is not deleted: {report:?}");
         for path in ["link/shared.txt", "link/agent.txt"] {
-            assert!(report.skipped.iter().any(|one| one.path == path), "{path} is told as left: {report:?}");
+            assert!(report.skipped.iter().all(|one| one.path != path), "{path} is in no checkpoint, so it is not told as left: {report:?}");
         }
     }
 
