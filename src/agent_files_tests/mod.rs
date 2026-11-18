@@ -27,5 +27,7 @@ mod json_hooks_tests;
 mod junction_tests;
 mod mcp_list_tests;
 mod mcp_stand_in_tests;
+#[cfg(windows)]
+mod mcp_stand_in_windows_tests;
 mod odd_places_tests;
 mod statusline_tests;
