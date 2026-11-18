@@ -156,6 +156,7 @@ const THE_OVERVIEW: &str = "opens the Board: the steps of Show the Board open it
 const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
 const THE_WINDOW_ITSELF: &str = "asks the system to take the whole window to full screen and back: a window of the test platform only notes it, and nothing of the model moves";
 const NEEDS_TWO_STOPPED: &str = "needs two Threads that a limit stopped and whose limit has reset; the walk has none, so the command only says that nothing waits at a limit";
+const NEEDS_TWO_CUT: &str = "needs two Threads that a restart cut and that are offered to go on; the walk has none, so the command only says that none waits";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
 const A_NEW_MANAGER: &str = "opens a Thread of an agent, marks it a Manager and puts the brief on its line: the agent is a real program, and what the walk counts of New Thread is already drawn";
@@ -276,6 +277,7 @@ fn part_of(command: Command) -> Part {
         OpenFolder => Part::Out(A_DIALOG),
         NewManager => Part::Out(A_NEW_MANAGER),
         ContinueAllStopped => Part::Out(NEEDS_TWO_STOPPED),
+        ContinueAllCut => Part::Out(NEEDS_TWO_CUT),
         // Needs a conversation with something in it.
         AskAgent | UndoLastTurn | HandOff | AskOnTheSide | ContinueFromSummary | BriefManager | PreviousPrompt | NextPrompt | SelectLastOutput
         | CopyLastOutput | SelectBlockOutput | ThreadPreviousPrompt | ThreadNextPrompt => Part::Out(NEEDS_A_TURN),

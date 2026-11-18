@@ -63,6 +63,8 @@ impl Workspace {
             let resume = workspace.clone();
             // Whether the question before a cold resume is asked (`ask_before_cold_resume`, `chat_ui/cold_ask.rs`).
             let cold = workspace.clone();
+            // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
+            let cut = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_hold_source(std::rc::Rc::new(move |cx: &gpui_kit::App| held.upgrade()?.read(cx).turn_hold_of(id)));
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
@@ -98,6 +100,7 @@ impl Workspace {
                 }));
                 chat.set_computers_source(std::rc::Rc::new(move |cx: &gpui_kit::App| computers.upgrade().is_some_and(|workspace| workspace.read(cx).has_other_computer(cx))));
                 chat.set_zoom_source(std::rc::Rc::new(move |cx: &gpui_kit::App| zoom.upgrade().is_some_and(|workspace| workspace.read(cx).zoom_state(id) == Some(false))));
+                chat.set_cut_source(std::rc::Rc::new(move |cx: &gpui_kit::App| cut.upgrade().map_or(0, |workspace| workspace.read(cx).cut_thread_count(cx))));
                 chat.set_isolation_source(std::rc::Rc::new(move |cx: &gpui_kit::App| isolation.upgrade()?.read(cx).isolation_for(id)));
                 chat.set_resume_source(std::rc::Rc::new(move |cx: &gpui_kit::App, thread: &str, row: usize, said: crate::chat_ui::Said| {
                     resume.upgrade().map_or(crate::chat_ui::ResumeState::Unavailable, |workspace| workspace.read(cx).resume_state_of(id, thread, row, said, cx))
@@ -119,6 +122,8 @@ impl Workspace {
                 // A conversation whose program ended is started again in this pane's place, going back to its session (see `chat_states::ended`).
                 ChatEvent::ResumeThread(session) => this.resume_ended_thread(id, session.clone(), window, cx),
                 ChatEvent::ForkThread(session) => this.fork_thread_here(id, session.clone(), window, cx),
+                // `Continue all 3` on the strip of a Thread that a restart cut: every such Thread is told its words, one after the other (`continue_all.rs`).
+                ChatEvent::ContinueAllCut => this.continue_all_cut(cx),
                 // The agent's name in the row over the field of the empty Thread opens the door that the name in the head opens, under itself.
                 ChatEvent::HandOff(at) => this.open_head_door(id, *at, window, cx),
                 // A star in the list of models: written to the config, and told to the other Threads that are open.

@@ -535,6 +535,10 @@ pub enum Command {
     /// The settings, at the Subscriptions page: what each agent says of its plan (the windows of 5 hours, of a week, of a month, and when each resets), and what the agents
     /// used (`build280_subscriptions_place`; the Usage foot of the Sessions panel is gone and this is where its facts are). It has no key of its own.
     OpenSubscriptions,
+    /// Every Thread that a restart cut and that stands offered `Continue where it stopped` is told what the press of its own strip tells it, the lowest pane first and two
+    /// seconds apart: what `Continue all 3` on the strip of such a Thread does (`workspace/continue_all.rs`, b2414). Listed while two or more Threads stand so. It is a press,
+    /// never by itself, and it has no key of its own.
+    ContinueAllCut,
 }
 
 impl Command {
@@ -638,6 +642,7 @@ impl Command {
         Command::NewChatWith,
         Command::NewManager,
         Command::ContinueAllStopped,
+        Command::ContinueAllCut,
         Command::AddChatAgent,
         Command::TogglePromptBar,
         Command::DesignGallery,
@@ -841,6 +846,7 @@ impl Command {
             Command::NewChatWith => tr_const!("New Thread with..."),
             Command::NewManager => tr_const!("New Manager"),
             Command::ContinueAllStopped => tr_const!("Continue all stopped Threads"),
+            Command::ContinueAllCut => tr_const!("Continue all Threads that a restart cut"),
             Command::AddChatAgent => tr_const!("Add a Thread agent..."),
             Command::TeachAgents => tr_const!("Teach my agents about Cursio"),
             Command::TogglePromptBar => tr_const!("Enable prompt bar"),
@@ -1136,6 +1142,7 @@ impl Command {
             | Command::BriefManager
             | Command::NewManager
             | Command::ContinueAllStopped
+            | Command::ContinueAllCut
             | Command::OpenPlugins
             | Command::OpenCustomize
             | Command::CustomizeSkills
@@ -1394,6 +1401,7 @@ impl Command {
             Command::BriefManager => tr_const!("manager lead brief tell teach skill presets team teams how to start agents family type words"),
             Command::NewManager => tr_const!("new manager lead leader orchestrator orchestrate orchestration team teams helpers agents start thread brief family coordinate"),
             Command::ContinueAllStopped => tr_const!("continue all stopped threads thread limit limits reset rate usage quota resume go on again every each agents banner waiting"),
+            Command::ContinueAllCut => tr_const!("continue all threads thread restart restarted update updated cut stopped resume go on again every each agents strip waiting"),
             Command::OpenPlugins => tr_const!("plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page"),
             Command::OpenCustomize => tr_const!("customize agents skills mcp servers rules commands hooks subagents plugins one place configure setup sheet claude codex cursor omp opencode"),
             Command::CustomizeSkills => tr_const!("customize skills skill agents teach folder library give take claude codex cursor omp opencode"),

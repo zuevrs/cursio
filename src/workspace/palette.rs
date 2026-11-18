@@ -658,6 +658,8 @@ impl Workspace {
                     Command::ContinueFromSummary => front.is_some_and(|tab| self.carry_on_offered(tab.focused, cx)),
                     // Where two or more Threads stand stopped by a limit that has reset (`continue_all.rs`): one alone has its own banner and its Retry.
                     Command::ContinueAllStopped => self.has_stopped_threads(cx),
+                    // The same for the Threads that a restart cut, and offered to go on (b2414): one alone has its own strip.
+                    Command::ContinueAllCut => self.has_cut_threads(cx),
                     // The lines of the Mac's menu bar are rows only where the window has no menu bar (`build177`, t4): a Mac's list is what it was.
                     Command::About
                     | Command::Minimize

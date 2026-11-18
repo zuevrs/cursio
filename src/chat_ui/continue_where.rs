@@ -82,20 +82,35 @@ pub(crate) fn died_in_a_turn(log: &ChatLog) -> bool {
     log.over && matches!(Product::named(&log.who), Some(Product::Omp)) && ends_in_a_turn(&log.items, log.history)
 }
 
+/// The second button of the strip, where two or more Threads stand cut by a restart: how many it goes on in, this one among them (b2414).
+pub(crate) fn all_words(count: usize) -> String {
+    tr_f!("Continue all {n}", n = count)
+}
+
+/// Whether the offer stands now for the pane of `terminal`: it was set for this pane, the agent is up and has gone back to its session (omp has told what was said before;
+/// after a restart any agent has, whether it tells the rows or not), nothing waits to be answered, no turn runs, and the person has said nothing here since. It asks the
+/// terminal alone, so that the window can count the Threads that stand so without reading the one that is being drawn.
+pub(crate) fn offered_to_go_on(terminal: &Terminal) -> bool {
+    terminal.continue_offer
+        && terminal.chat().is_some_and(|log| {
+            log.ready
+                && !log.over
+                && log.working.is_none()
+                && log.asked().is_none()
+                && log.resumed.is_some_and(|(loaded, _)| loaded || terminal.restart_cut)
+                && !said_since_back(log)
+        })
+}
+
+/// Whether the offer stands for the pane of `terminal` and it was a restart that cut the turn: what the window counts for `Continue all` (b2414).
+pub(crate) fn cut_and_offered(terminal: &Terminal) -> bool {
+    terminal.restart_cut && offered_to_go_on(terminal)
+}
+
 impl ChatView {
-    /// Whether the offer stands now: it was set for this pane, the agent is up and has gone back to its session (omp has told what was said before; after a restart any agent
-    /// has, whether it tells the rows or not), nothing waits to be answered, no turn runs, and the person has said nothing here since.
+    /// Whether the offer stands now for this Thread (`offered_to_go_on`).
     fn continue_offered(&self, cx: &App) -> bool {
-        let terminal = self.terminal.read(cx);
-        terminal.continue_offer
-            && terminal.chat().is_some_and(|log| {
-                log.ready
-                    && !log.over
-                    && log.working.is_none()
-                    && log.asked().is_none()
-                    && log.resumed.is_some_and(|(loaded, _)| loaded || terminal.restart_cut)
-                    && !said_since_back(log)
-            })
+        offered_to_go_on(self.terminal.read(cx))
     }
 
     /// The offer is put down for good once a turn runs or a message was said here: it was for the Thread as it came back, and a later reload of the
@@ -123,6 +138,15 @@ impl ChatView {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.continue_where_it_stopped(cx))),
             || "chat-continue".to_string(),
         );
+        // Where two or more Threads stand cut by a restart, one press goes on in all of them (b2414): after an update with five Threads at work it was five presses. It is a press,
+        // never by itself, and it is not for a Thread whose own program died in its turn: that one is alone in what happened to it.
+        let all = Some(self.cut_together(cx)).filter(|&count| count >= 2 && self.terminal.read(cx).restart_cut).map(|count| {
+            named(
+                widgets::button("chat-continue-all", all_words(count), widgets::Kind::Secondary, theme)
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::ContinueAllCut))),
+                || "chat-continue-all".to_string(),
+            )
+        });
         let strip = div()
             .w_full()
             .min_w_0()
@@ -132,7 +156,8 @@ impl ChatView {
             .justify_center()
             .gap(px(S3))
             .child(div().text_size(px(META)).text_color(theme.text_dim).child(strip_words(self.terminal.read(cx).restart_cut)))
-            .child(press);
+            .child(press)
+            .children(all);
         Some(named(strip, || "chat-continue-strip".to_string()).into_any_element())
     }
 
@@ -154,12 +179,24 @@ impl ChatView {
     /// The press: the agent is told its words (`press_words`: omp's `WORDS`, every other agent's `GO_ON_WORDS`) as the person's own message. The offer goes with the press when
     /// the words went; a Thread that could not send them (the computer is reconnecting) says so, as it does for every message, and keeps the button for the next press.
     fn continue_where_it_stopped(&mut self, cx: &mut Context<Self>) {
+        self.go_on(cx);
+    }
+
+    /// The press of the strip, made for this Thread by the window's `Continue all` (b2414): the same words, told in the same way, and only while the strip stands, so that a Thread
+    /// whose person went on by hand, or whose agent is not up any more, is told nothing. Whether the words went.
+    pub(crate) fn go_on_after_restart(&mut self, cx: &mut Context<Self>) -> bool {
+        cut_and_offered(self.terminal.read(cx)) && self.go_on(cx)
+    }
+
+    /// The words of the press are told to the agent, and the offer goes where they went. Whether they did.
+    fn go_on(&mut self, cx: &mut Context<Self>) -> bool {
         let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
         let said = self.tell(&chat::Input::Say { text: press_words(&who).to_string(), files: Vec::new() }, cx);
         if said {
             self.terminal.update(cx, |terminal, _| terminal.continue_offer = false);
         }
         cx.notify();
+        said
     }
 }
 
@@ -244,6 +281,12 @@ mod tests {
             assert!(!words.starts_with('/'), "{who}: a message, never a command: the press never types a command into an agent");
         }
         assert!(!WORDS.contains("repeat"), "omp's words stay its own: a real omp ran its cut tool again for them, and were not worded again");
+    }
+
+    #[test]
+    fn the_second_button_says_how_many_threads_it_goes_on_in() {
+        assert_eq!(all_words(2), "Continue all 2");
+        assert_eq!(all_words(12), "Continue all 12");
     }
 
     #[test]

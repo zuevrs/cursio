@@ -28,6 +28,9 @@ pub(crate) const APART: Duration = Duration::from_secs(2);
 /// The line of the window when nothing that a limit stopped is left to go on.
 pub(crate) const NOTHING_STOPPED: &str = "No Thread is waiting at a limit";
 
+/// The line of the window when no Thread that a restart cut is left to go on (`continue_all_cut`).
+pub(crate) const NOTHING_CUT: &str = tr_const!("No Thread is waiting to go on after the restart");
+
 /// Whether two Threads that came were stopped by the same limit.
 fn same_limit(one: &Came, other: &Came) -> bool {
     one.who == other.who && (one.resets_at - other.resets_at).abs() <= SAME_LIMIT
@@ -174,5 +177,84 @@ impl Workspace {
     /// Whether the palette lists `Continue all stopped Threads`: two or more Threads stand stopped by a limit that has reset.
     pub(super) fn has_stopped_threads(&self, cx: &gpui_kit::App) -> bool {
         self.stopped_by_limits(cx).len() >= 2
+    }
+
+    /// The panes of the Threads that a restart cut and that are offered `Continue where it stopped` now, the lowest number first: the strip of each says `Continue all 3` over them
+    /// and the palette lists its row while there are two (b2414). A Thread whose own program died in its turn is not one of them, and neither is one whose person went on by hand.
+    pub(super) fn cut_by_restart(&self, cx: &gpui_kit::App) -> Vec<PaneId> {
+        let mut panes: Vec<PaneId> =
+            self.panes.iter().filter(|(_, pane)| pane.chat.is_some() && crate::chat_ui::continue_where::cut_and_offered(pane.terminal.read(cx))).map(|(id, _)| *id).collect();
+        panes.sort_unstable();
+        panes
+    }
+
+    /// How many Threads stand cut by a restart and offered to go on: what each strip is told (`ChatView::set_cut_source`).
+    pub(super) fn cut_thread_count(&self, cx: &gpui_kit::App) -> usize {
+        self.cut_by_restart(cx).len()
+    }
+
+    /// Whether the palette lists `Continue all Threads that a restart cut`: two or more stand so; one alone has its own strip.
+    pub(super) fn has_cut_threads(&self, cx: &gpui_kit::App) -> bool {
+        self.cut_thread_count(cx) >= 2
+    }
+
+    /// The Thread of `pane` is told what the press of its own strip tells it. Whether it went.
+    fn go_on_in(&mut self, pane: PaneId, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()) else { return false };
+        chat.update(cx, |view, cx| view.go_on_after_restart(cx))
+    }
+
+    /// `Continue all` for the Threads that a restart cut (b2414): each is told what the press of its own strip would tell it (`ChatView::go_on_after_restart`), the Thread with the lowest
+    /// number first, once, and `APART` after the one before, as `continue_these` does it for the Threads that a limit stopped. A Thread that stands cut no more when its turn comes
+    /// (its person pressed its own strip or said something) is skipped with no wait. It is a press and nothing goes by itself; a press while this goes on does not tell a Thread twice.
+    pub(crate) fn continue_all_cut(&mut self, cx: &mut Context<Self>) {
+        let key = |pane: PaneId| format!("cut:{pane}");
+        let cut = self.cut_by_restart(cx);
+        if cut.is_empty() {
+            self.notice(tr!(NOTHING_CUT), true, cx);
+            return;
+        }
+        let panes: Vec<PaneId> = cut.into_iter().filter(|pane| !self.limit_waits.going.contains(&key(*pane))).collect();
+        if panes.is_empty() {
+            self.notice(Declined::Going.words(), true, cx);
+            return;
+        }
+        let mut rest = panes.into_iter();
+        let mut first = false;
+        for pane in rest.by_ref() {
+            if self.go_on_in(pane, cx) {
+                first = true;
+                break;
+            }
+        }
+        let rest: Vec<PaneId> = rest.collect();
+        if !first || rest.is_empty() {
+            return;
+        }
+        self.limit_waits.going.extend(rest.iter().map(|pane| key(*pane)));
+        cx.spawn(async move |this, cx| {
+            // Whether `APART` has gone by since the last word: a Thread that went on by hand while its turn was awaited has had its two seconds already.
+            let mut waited = false;
+            for pane in &rest {
+                let stands = this.update(cx, |this, cx| this.cut_by_restart(cx).contains(pane)).unwrap_or(false);
+                if !stands {
+                    continue;
+                }
+                if !waited {
+                    cx.background_executor().timer(APART).await;
+                    waited = true;
+                }
+                let Ok(said) = this.update(cx, |this, cx| this.go_on_in(*pane, cx)) else { return };
+                if said {
+                    waited = false;
+                }
+            }
+            let _ = this.update(cx, |this, _| {
+                for pane in &rest {
+                    this.limit_waits.going.remove(&format!("cut:{pane}"));
+                }
+            });
+        })
+        .detach();
     }
 }

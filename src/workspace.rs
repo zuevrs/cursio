@@ -785,6 +785,9 @@ mod limit_go_on_window_tests;
 mod continue_all;
 #[cfg(all(test, feature = "offscreen"))]
 mod continue_all_window_tests;
+// One press for every Thread that a restart cut (b2414).
+#[cfg(all(test, feature = "offscreen"))]
+mod continue_cut_window_tests;
 // The row of an agent's update follows the tab that `Update` typed its line into (`build139_agent_update_follows`, t1).
 mod agent_update;
 #[cfg(all(test, feature = "offscreen"))]
