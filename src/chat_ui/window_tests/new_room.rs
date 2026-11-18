@@ -472,18 +472,20 @@ fn a_list_that_would_reach_over_the_head_brings_the_field_down_and_it_is_back_wh
 
 #[gpui_kit::test]
 fn a_list_that_clears_the_head_leaves_the_field_where_it_is_in_a_tall_pane_and_the_row_is_never_covered(cx: &mut TestAppContext) {
+    // Mended for `/copy`, `/skills` and `/help` (b2398, b2400, b2401): the window lists them itself, so a bare `/` has two parts with a head over each, and the list of these eight commands is
+    // 371 points tall (two heads, 48 points, more than it was). The pane that clears it is 960 tall and no longer 836: the list stands 79 points under the top of it.
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![commands(8)]);
     cx.update_window(handle, |_, window, cx| {
-        let _ = drawn(window, cx, 1320.0, 836.0);
+        let _ = drawn(window, cx, 1320.0, 960.0);
         view.update(cx, |view, cx| view.add_text("/", window, cx));
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
-        let open = drawn(window, cx, 1320.0, 836.0);
+        let open = drawn(window, cx, 1320.0, 960.0);
         let (list, field, room) = (at(&open, "chat-offers"), at(&open, "chat-field"), at(&open, "chat-state-room"));
         assert!(list.1 > 40.0, "the list has the head's room over it: {list:?}");
-        assert!(room.1 + 16.0 < field.1 && field.1 > 836.0 / 3.0 && bottom(field) < 836.0 * 2.0 / 3.0, "the field stayed in the middle: {field:?} {room:?}");
+        assert!(room.1 + 16.0 < field.1 && field.1 > 960.0 / 3.0 && bottom(field) < 960.0 * 2.0 / 3.0, "the field stayed in the middle: {field:?} {room:?}");
         assert!(bottom(list) <= field.1 + 0.5, "the list stands over the card of the field");
     })
     .unwrap();
@@ -494,9 +496,11 @@ fn the_rule_that_brings_the_field_down_is_the_height_of_the_list_and_the_room_ov
     // A list stands 8 points over the card, and is `open_list_height` tall: the field comes down where that does not fit between the card and the top of the pane. Mended with build305 (the
     // owner's A910, way C): the place of the card in the middle was a sum of the heights of its block (the row of 32, 3 more, the card and the foot row under it) and the block is no longer that
     // sum at every height, so it is read where the window puts the card with no list open (the frame that the rule itself measures, `anchor`), after the move of the field has ended.
+    // Mended for `/copy`, `/skills` and `/help` (b2398, b2400, b2401): the list of these eight commands is 371 tall now (a head over each of its two parts), which fits over the card from a pane of
+    // about 800 up, so a height of 900 is tried as well, and the line is still crossed.
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![commands(8)]);
     let mut stands = Vec::new();
-    for height in [520.0f32, 580.0, 680.0, 760.0] {
+    for height in [520.0f32, 580.0, 680.0, 760.0, 900.0] {
         let card_top = cx
             .update_window(handle, |_, window, cx| {
                 let closed = settled(window, cx, 900.0, height);
