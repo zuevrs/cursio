@@ -4,7 +4,8 @@
 //!
 //! Three keys of `[terminal]` are behind it: `cursor_shape` (what is drawn: what the program asks for, or one shape that stays), `cursor_blink`
 //! and `cursor_fade`; a fourth, `cursor_trail` (off unless it is asked for, `build186`, l3), lets a cursor that jumped leave a short trail of fading
-//! cells (`trail.rs`). A glide and a pulse are not in the kit (the study's way B).
+//! cells (`trail.rs`); a fifth, `cursor_glow` (off unless it is asked for, b2511), puts a soft light in the cursor's own colour behind a cursor that is
+//! drawn solid and brightens it for a moment when the keyboard comes to the pane (`glow.rs`). A glide and a pulse are not in the kit (the study's way B).
 //!
 //! The blink asks for a frame the way the field of glyphs behind an empty Thread does (`chat_ui/glyph_field/rhythm.rs`): ONE task sleeps until the cursor's
 //! next change and asks for the frame that draws it, and the frame sets the next task. While the cursor does not blink (the setting says no, the
@@ -16,9 +17,10 @@ use crate::design::motion::{self, Curve, Move};
 use crate::view::TerminalView;
 use crate::widgets;
 use alacritty_terminal::vte::ansi::CursorShape;
-use gpui_kit::{App, BorderStyle, Bounds, Context, Hsla, Pixels, Task, Window, fill, outline, point, px, quad, size};
+use gpui_kit::{App, BorderStyle, BoxShadow, Bounds, Context, Corners, Hsla, Pixels, Task, Window, fill, outline, point, px, quad, size};
 use std::time::{Duration, Instant};
 
+pub mod glow;
 pub mod trail;
 
 /// The keys of `[terminal]` that are about the cursor, as the window hands them to each pane.
@@ -32,6 +34,8 @@ pub struct Keys {
     pub half: Duration,
     /// Whether a cursor that jumped leaves a short trail (`cursor_trail`): off unless the file says on.
     pub trail: bool,
+    /// Whether a cursor that is drawn solid has a glow behind it, which brightens when the keyboard comes to the pane (`cursor_glow`): off unless the file says on.
+    pub glow: bool,
 }
 
 impl Keys {
@@ -43,6 +47,7 @@ impl Keys {
             fade: config.cursor_fade,
             half: Duration::from_millis(u64::from(config.blink_half_ms())),
             trail: config.cursor_trail,
+            glow: config.cursor_glow,
         }
     }
 }
@@ -139,11 +144,16 @@ pub struct Drawn {
     pub radius: Pixels,
     /// The ink, with the opacity of this moment of the blink in it: none at all while the cursor is dark.
     pub color: Hsla,
+    /// The glow behind the cursor (`cursor_glow`): none unless the key is on and the keyboard is in the pane.
+    pub glow: Option<glow::Shine>,
 }
 
 impl Drawn {
-    /// A filled block goes under the text, which is drawn again over it in the colour of the cursor's text.
+    /// The glow of a cursor that is drawn solid goes first, over the page; a filled block goes under the text, which is drawn again over it in the colour of the cursor's text.
     pub fn paint_under(&self, window: &mut Window) {
+        if let Some(shine) = self.glow.filter(|_| !self.paint.hollow && !self.is_dark()) {
+            self.paint_glow(shine, window);
+        }
         if self.paint.fills_cell() && !self.is_dark() {
             window.paint_quad(match self.paint.form {
                 Form::Rounded => quad(self.cell, self.radius, self.color, 0.0, gpui_kit::transparent_black(), BorderStyle::Solid),
@@ -173,6 +183,46 @@ impl Drawn {
     fn is_dark(&self) -> bool {
         self.color.a <= 0.0
     }
+
+    /// The glow: the window's own drop shadow of the part of the cell that the form covers (so no shader of ours), in the cursor's colour with the opacity of this moment of the blink in it,
+    /// blurred by `shine.blur` and grown by `shine.spread`. It lies over the page and under the text, so nothing that is written is dimmed by it.
+    fn paint_glow(&self, shine: glow::Shine, window: &mut Window) {
+        let area = covers(self.paint.form, self.cell);
+        let color = Hsla { a: self.color.a * shine.strength, ..self.color };
+        let shadow = BoxShadow { color, offset: point(px(0.0), px(0.0)), blur_radius: px(shine.blur), spread_radius: px(shine.spread), inset: false };
+        // The window puts what it draws in order by the box that each thing was given, and the box of a shadow is the rectangle it comes from and not the light round it: a thing that
+        // was drawn before and lies only in that light (a run of coloured cells beside the cursor) is drawn over the glow, which then stands cut where that thing is. In a layer as large
+        // as the whole reach of the light the glow is over everything that was drawn under it, and under the text, which is drawn after it.
+        let reach = px(shine.reach());
+        window.paint_layer(area.dilate(reach), |window| window.paint_drop_shadows(area, Corners::all(self.radius), &[shadow]));
+        #[cfg(all(test, feature = "offscreen"))]
+        GLOWED.with(|last| *last.borrow_mut() = Some(Glowed { area, radius: self.radius, color, blur: shine.blur, spread: shine.spread, reach }));
+    }
+}
+
+/// What `Drawn::paint_glow` was given, for the tests of the window: the test platform keeps a record of the quads that were painted and none of a shadow.
+#[cfg(all(test, feature = "offscreen"))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Glowed {
+    pub area: Bounds<Pixels>,
+    pub radius: Pixels,
+    pub color: Hsla,
+    pub blur: f32,
+    pub spread: f32,
+    /// How far past `area` the layer that the glow was painted in reaches.
+    pub reach: Pixels,
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+std::thread_local! {
+    /// The last glow that a frame painted on this thread (a window is one thread), until a test takes it.
+    static GLOWED: std::cell::RefCell<Option<Glowed>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What was painted as a glow since the last look, and forgotten: none where no frame painted one.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn take_glowed() -> Option<Glowed> {
+    GLOWED.with(|last| last.borrow_mut().take())
 }
 
 /// The whole period of the blink at the usual speed, there and back: a second and 60 thousandths, the caret of Tern's editor (`sf-blink 1.06s`). A
@@ -374,7 +424,7 @@ struct Lit {
     began: Instant,
 }
 
-/// What a pane keeps for its cursor: the keys of the config, the blink's life and the trail that is fading, if one is.
+/// What a pane keeps for its cursor: the keys of the config, the blink's life, the trail that is fading, if one is, and the flash of the glow, if it is seen.
 #[derive(Default)]
 pub struct Cursor {
     pub keys: Keys,
@@ -386,6 +436,10 @@ pub struct Cursor {
     running: bool,
     /// The trail of the last jump while it is still seen: none at rest, so a pane that has not jumped lately holds nothing and asks for nothing.
     trail: Option<Lit>,
+    /// Whether the last frame that had a cursor had the keyboard in this pane with the window in front: a frame that has it when the one before had not is an arrival.
+    here: bool,
+    /// When the keyboard last came to the pane while a glow was wanted, which is where the flash of the glow counts from: none at rest, so a pane that has had no arrival lately holds nothing.
+    flashed: Option<Instant>,
     /// The time of the clock that the task is asleep until, and the task: dropping it is how it is called off.
     asleep: Option<(Instant, Task<()>)>,
     /// How many times a task has woken to ask for a frame, for the tests that say that nothing else did.
@@ -404,11 +458,12 @@ impl Cursor {
         self.cell = None;
         self.running = false;
         self.trail = None;
+        self.flashed = None;
         self.asleep = None;
     }
 
     /// How much of the cursor to draw in this frame (all of it, none, or some while it fades), and (as a side effect) the one task that will ask
-    /// for the next frame: the blink's next change, or the next step of a trail that is fading, whichever comes first.
+    /// for the next frame: the blink's next change, the next step of a trail that is fading or the next step of the flash of the glow, whichever comes first.
     pub fn frame(&mut self, facts: Facts, cx: &mut Context<TerminalView>) -> f32 {
         let now = clock(cx);
         let blinking = widgets::moves() && facts.keyboard_here && facts.in_front && !facts.hollow && blinks(self.keys.blink, facts.asked_blinking);
@@ -421,13 +476,14 @@ impl Cursor {
         if moved {
             self.leave_a_trail(from, &facts, now);
         }
+        self.arrive(&facts, now);
         let since = now.saturating_duration_since(self.anchor.unwrap_or(now));
         let beat = beat_by(self.keys.half, blinking, self.keys.fade, since);
-        let wait = match (beat.next, self.trail_wait(now)) {
-            (Next::After(blink), Some(trail)) => Some(blink.min(trail)),
-            (Next::After(blink), None) => Some(blink),
-            (Next::Nothing, trail) => trail,
+        let blink_wait = match beat.next {
+            Next::After(blink) => Some(blink),
+            Next::Nothing => None,
         };
+        let wait = [blink_wait, self.trail_wait(now), self.flash_wait(now)].into_iter().flatten().min();
         match wait {
             Some(wait) => {
                 let due = now + wait;
@@ -474,6 +530,40 @@ impl Cursor {
         };
         let age = now.saturating_duration_since(lit.began);
         lit.cells.iter().map(|cell| (*cell, trail::alpha(cell.weight, age))).filter(|(_, alpha)| *alpha > 0.0).collect()
+    }
+
+    /// Whether the keyboard is in this pane in the frame that `facts` tells of: if it came in this one (the frame before had it not), and a glow is wanted that can be seen, the glow flashes.
+    /// Every frame that has a cursor says whether the keyboard is here, whatever the key says, so that a glow that is turned on in a pane that already had the keyboard does not flash for
+    /// it, and a program that hides its cursor and shows it again (the frames in between have none) does not flash at each showing. No flash for a cursor that is an outline (it has no light
+    /// to brighten) or where motion is not wanted: the glow itself stays.
+    fn arrive(&mut self, facts: &Facts, now: Instant) {
+        let here = facts.keyboard_here && facts.in_front;
+        let came = here && !self.here;
+        self.here = here;
+        if came && self.keys.glow && widgets::moves() && !facts.hollow {
+            self.flashed = Some(now);
+        }
+    }
+
+    /// How long it is to the next frame of the flash that is fading, none when there is none. A flash that has run out, or that the setting or the system's wish for less motion no longer
+    /// allows, is let go here, so that a pane at rest holds nothing and asks for nothing.
+    fn flash_wait(&mut self, now: Instant) -> Option<Duration> {
+        let age = now.saturating_duration_since(self.flashed?);
+        let wait = if self.keys.glow && widgets::moves() { glow::next_frame(age) } else { None };
+        if wait.is_none() {
+            self.flashed = None;
+        }
+        wait
+    }
+
+    /// The glow behind the cursor in the frame at `now` (`glow::shine`): none while the key is off, and none while the keyboard is not in the pane (a pane that lost it, or a window that is
+    /// not in front, has no light). The flash is in it while it is seen and where motion is wanted.
+    pub fn glow_at(&self, now: Instant) -> Option<glow::Shine> {
+        if !self.keys.glow || !self.here {
+            return None;
+        }
+        let age = self.flashed.filter(|_| widgets::moves()).map(|began| now.saturating_duration_since(began));
+        Some(glow::shine(age))
     }
 
     /// Sets the one task: it sleeps `wait`, and then asks for a frame.
@@ -525,3 +615,6 @@ mod rex_blink_tests;
 // The geometry of the short trail of a cursor that jumped (`build186`, l3), as data.
 #[cfg(test)]
 mod trail_tests;
+// The numbers of the glow behind a cursor (`cursor_glow`, b2511), as data.
+#[cfg(test)]
+mod glow_tests;

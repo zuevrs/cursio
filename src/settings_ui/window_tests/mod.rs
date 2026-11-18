@@ -451,3 +451,5 @@ mod tab_list_row;
 mod page_leads;
 // The one line that pi's row has when pi is here: its tools are kept by pi-acp and not handed to pi (b2086).
 mod tools_pi_note;
+// The switch `Cursor glow` of the Terminal page (b2511).
+mod cursor_glow_row;

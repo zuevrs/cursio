@@ -291,6 +291,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "cursor-glow",
+        page: Page::Terminal,
+        named: tr_const!("cursor glow"),
+        words: "cursor glow light halo shine flash",
+        on: |config| config.terminal.cursor_glow,
+        pick: Pick::CursorGlow,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "font-ligatures",
         page: Page::Terminal,
         named: "font ligatures",
@@ -492,7 +502,7 @@ impl Source {
 
     fn named(self) -> String {
         match self {
-            Source::Row(row) => row.named.to_string(),
+            Source::Row(row) => tr!(row.named).to_string(),
             Source::Cell(state, way) => format!("{} {}", state.title().to_lowercase(), way.word()),
         }
     }

@@ -1093,6 +1093,11 @@ impl Element for TerminalElement {
                 1.0
             }
         };
+        // The glow behind a cursor that is drawn solid (`cursor_glow`, off unless it is asked for), and the flash of it that the keyboard's coming gives: what `cursor_kit` says it is at this moment.
+        let glow = cursor_paint.filter(|paint| !paint.hollow).and_then(|_| {
+            let now = cursor_kit::clock(cx);
+            self.view.read(cx).cursor.glow_at(now)
+        });
         let cursor = cursor_info.zip(cursor_paint).map(|((row, col, _, cluster, wide, is_bold), paint)| {
             let width = if wide { 2.0 * cell_w } else { cell_w };
             let cursor_bounds = Bounds::new(cell_at(row, col), size(px(width), px(cell_h)));
@@ -1116,7 +1121,7 @@ impl Element for TerminalElement {
                 );
                 (cell_at(row, col), line)
             });
-            CursorPaint { drawn: cursor_kit::Drawn { paint, cell: cursor_bounds, radius: px(radius), color }, glyph }
+            CursorPaint { drawn: cursor_kit::Drawn { paint, cell: cursor_bounds, radius: px(radius), color, glow }, glyph }
         });
 
         // The trail of a cursor that jumped (`cursor_trail`): the cells it crossed, in the cursor's own ink at the strength the trail has now. None for a

@@ -357,6 +357,8 @@ pub enum Pick {
     CursorFade(bool),
     /// Whether a cursor that jumped leaves a short trail of fading cells (`terminal.cursor_trail`: off unless the file says on).
     CursorTrail(bool),
+    /// Whether a cursor that is drawn solid has a soft glow behind it, which flashes when the keyboard comes to the pane (`terminal.cursor_glow`: off unless the file says on).
+    CursorGlow(bool),
     /// Whether Secure Keyboard Entry is on all the time while Cursio has the keyboard (`secure_keyboard_entry`: off unless the file says it is on).
     SecureKeyboardEntry(bool),
     /// Whether Secure Keyboard Entry comes on by itself while a pane waits for a password (`auto_secure_input`: on unless the file says not).
@@ -812,6 +814,7 @@ impl Pick {
             Pick::CursorBlink(blink) => one("terminal", "cursor_blink", Setting::Text(blink.word().to_string())),
             Pick::CursorFade(on) => one("terminal", "cursor_fade", Setting::Bool(*on)),
             Pick::CursorTrail(on) => one("terminal", "cursor_trail", Setting::Bool(*on)),
+            Pick::CursorGlow(on) => one("terminal", "cursor_glow", Setting::Bool(*on)),
             Pick::SecureKeyboardEntry(on) => one("", "secure_keyboard_entry", Setting::Bool(*on)),
             Pick::AutoSecureInput(on) => one("", "auto_secure_input", Setting::Bool(*on)),
             Pick::SearchThreads(on) => one("", "search_threads_mb", Setting::Int(if *on { i64::from(crate::session_index::DEFAULT_MB) } else { 0 })),

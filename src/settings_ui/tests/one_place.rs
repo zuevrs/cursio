@@ -62,6 +62,7 @@ fn the_switches() -> Vec<Switch> {
         boolean("notify_commands", Pick::NotifyCommands, |config| config.terminal.notify_commands),
         boolean("cursor_fade", Pick::CursorFade, |config| config.terminal.cursor_fade),
         boolean("cursor_trail", Pick::CursorTrail, |config| config.terminal.cursor_trail),
+        boolean("cursor_glow", Pick::CursorGlow, |config| config.terminal.cursor_glow),
         boolean("smooth_scroll", Pick::SmoothScroll, |config| config.terminal.smooth_scroll),
         boolean("overscroll", Pick::Overscroll, |config| config.terminal.overscroll),
         boolean("remote_echo", Pick::RemoteEcho, |config| config.terminal.remote_echo),
