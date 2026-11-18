@@ -235,6 +235,13 @@ pub(super) fn line_text(bytes: &[u8], page: Option<u32>) -> String {
     page.and_then(|page| in_page(bytes, page)).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
 }
 
+/// What a program of the person's printed, as text, for a place outside the engine that tells it (`mcp_setup`): as it is when it is UTF-8, else in the code page of
+/// this computer's console (`line_text`). A batch file is run by the system's command interpreter, which says what it cannot do in the language and the code page of
+/// the computer, and that is not UTF-8.
+pub(crate) fn program_text(bytes: &[u8]) -> String {
+    line_text(bytes, oem_page())
+}
+
 /// A line of an agent's error output, where its talk is, as text.
 fn talk_text(bytes: &[u8]) -> String {
     line_text(bytes, oem_page())

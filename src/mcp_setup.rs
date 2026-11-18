@@ -392,7 +392,7 @@ const LINE_MOST: usize = 240;
 /// (what a program says when it fails may repeat a line of the file it could not read), the controls gone (an escape would be run by
 /// the terminal that shows it), cut at a whole cluster with an ellipsis.
 fn first_line(bytes: &[u8]) -> String {
-    let text = crate::report::redact(String::from_utf8_lossy(bytes).trim());
+    let text = crate::report::redact(crate::acp::program_text(bytes).trim());
     let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
     let spaced: String = line.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
     let line = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -430,7 +430,7 @@ pub(crate) fn run(program: &Path, words: &[String]) -> Result<String, String> {
     let until = Instant::now() + crate::gitops::GRACE;
     let (out, err) = (out.take(until), err.take(until));
     if status.success() {
-        return Ok(String::from_utf8_lossy(&out.bytes).trim().to_string());
+        return Ok(crate::acp::program_text(&out.bytes).trim().to_string());
     }
     let why = [first_line(&err.bytes), first_line(&out.bytes)].into_iter().find(|why| !why.is_empty());
     Err(why.unwrap_or_else(|| format!("it failed ({})", status.code().unwrap_or(-1))))
