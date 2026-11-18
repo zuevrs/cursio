@@ -54,6 +54,7 @@ use std::time::{Duration, Instant};
 
 mod app_link;
 mod echo;
+mod file_drag;
 mod smooth;
 
 /// How often the history scrolls while a selection is dragged past the edge of the pane.
@@ -3658,6 +3659,7 @@ impl Render for TerminalView {
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
             .on_scroll(cx.listener(Self::scroll_wheel))
             .on_drop(cx.listener(Self::drop_paths))
+            .on_drag_move::<ExternalPaths>(file_drag::wake_the_pointer)
             .child(TerminalElement::new(cx.entity(), self.focus.clone()));
         // What stands on rows of the pane: inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`), the strip of ticks
         // at the left edge and the chips of a block for a shell that says where its commands are, the row that stands for the rows of
@@ -4322,6 +4324,8 @@ mod size_note_window_tests;
 mod held_pane_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_flash_off_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod file_drop_window_tests;
 // The card that asks before a link opens another program (build186, l1).
 #[cfg(all(test, feature = "offscreen"))]
 mod app_link_window_tests;
