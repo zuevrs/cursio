@@ -87,6 +87,21 @@ pub enum Go {
     Stop,
 }
 
+/// Who has the window's keyboard, as far as the pages are concerned. A letter is typed through the window's own view (GPUI's) and reaches nothing when that view is not the first
+/// responder; a chord is offered to every view of the window and needs no first responder, which is why a window that has lost its keyboard still answers Enter, the arrows and
+/// its shortcuts while no letter gets in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub enum Holder {
+    /// The window's own view, or a view that is not a page's: a letter reaches whatever the window shows.
+    Window,
+    /// A view of a page that is drawn: a letter reaches the page.
+    Page,
+    /// Nobody: the window itself has it, or a page that is hidden or taken out. A system view that has the keyboard and is hidden or taken out of the window leaves it with the
+    /// window itself, and a letter typed then is heard by nothing.
+    Nobody,
+}
+
 /// What a system's web view is asked to do. One view for each tab of the person's, all in one place on the window (the page card's rectangle), one of them shown.
 pub trait Host {
     /// Puts the pages in `bounds` (the window's own points) and shows them, or hides them when there is nothing to put them in. Asked once for each frame that draws the page card
@@ -107,10 +122,15 @@ pub trait Host {
     fn script(&self, tab: TabId, source: &str);
     /// Opens the page's inspector. False where there is none.
     fn inspect(&self, tab: TabId) -> bool;
-    /// The keyboard goes to the page (`on`), or comes back to the window's own view.
+    /// The keyboard goes to the page (`on`), or comes back to the window's own view. Coming back is done wherever the keyboard is that is not the window's own view: a page that
+    /// has it, and also the window itself, which has it when a page that held it was hidden or taken out.
     fn focus(&self, on: bool);
     /// Whether the keyboard is the page's now.
     fn has_focus(&self) -> bool;
+    /// Who has the keyboard now. A host that cannot tell nobody from the window's own view says what `has_focus` says.
+    fn holder(&self) -> Holder {
+        if self.has_focus() { Holder::Page } else { Holder::Window }
+    }
     /// Takes away what the person's browser has kept: cookies, logins, caches.
     fn clear_data(&self);
 }
