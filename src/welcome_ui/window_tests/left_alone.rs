@@ -2,8 +2,12 @@
 //! the first screen: the agent is set up as far as it can be, nothing is red and the first Continue goes on. A skills folder that cannot be written is still a failure, with its
 //! line. Settings, Agents says what was left alone, in the row of the agent (`agents_page::setup_of`).
 
+// Every test of this file makes a link, which needs a Unix, so the imports are a Unix's too: Windows would count them unused.
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::library::Agent as Who;
+#[cfg(unix)]
 use crate::vendors::VendorId;
 
 /// The folder where an agent reads skills, in the test's own home: none for an agent that has no such folder.
