@@ -491,15 +491,41 @@ fn keys_within(path: &str, root: &str) -> bool {
 /// separator that is no further than three times the folder's key and ten bytes (`reach` is four times and sixteen, to be on the safe side), and a
 /// separator that is further is not looked at. Without that a text that an agent wrote (a path of a hundred thousand separators) was cut at each of
 /// them in turn, and each cut was as long as the front: 17 s for 100 KB.
+///
+/// Nor is the key of a front made for every separator that is reached: that was the same cut for a folder of a hundred kilobytes (it is the folder's length that gives the reach), and a
+/// report of a hook may give a folder and a path of half a megabyte each. The key of a front is told by its length as the text is walked once: the letters of it in their small forms (a
+/// `/` is a `\`), and the same to the last letter that is no separator (where the key of a front ends, as it drops the separators at its end), less the four bytes that a `\\?\` in front
+/// loses and the six that a `\\?\UNC\` does. A front is made into its key where that length is the folder's, and the first separator of a run is the one that asks (the key of the rest is the
+/// same); the front of a drive's root, which keeps its separators, is asked at each separator that gives its length.
 #[cfg(any(windows, test))]
 pub fn inside_text<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     let folder = place_key(folder);
     let reach = folder.len() * 4 + 16;
-    path.match_indices(['\\', '/'])
-        .take_while(|&(at, _)| at <= reach)
-        // With its separator the front of `C:\a` is `C:\`, the root of the drive; without it, `C:`, which is the drive's own current folder.
-        .find(|&(at, _)| place_key(&path[..=at]) == folder || place_key(&path[..at]) == folder)
-        .map(|(at, _)| &path[at + 1..])
+    // The key of what comes before the char: all of it (`whole`), and as far as the last letter that is no separator (`letters`).
+    let (mut whole, mut letters, mut after_separator) = (0usize, 0usize, false);
+    for (at, c) in path.char_indices() {
+        if at > reach {
+            break;
+        }
+        let separator = matches!(c, '\\' | '/');
+        if separator {
+            let lost = [0usize, 4, 6];
+            let by_letters = !after_separator && lost.iter().any(|&lost| letters.checked_sub(lost) == Some(folder.len()));
+            let by_whole = lost.iter().any(|&lost| {
+                letters.checked_sub(lost).is_some_and(|kept| kept <= 2) && [whole, whole + 1].iter().any(|&length| length.checked_sub(lost) == Some(folder.len()))
+            });
+            // With its separator the front of `C:\a` is `C:\`, the root of the drive; without it, `C:`, which is the drive's own current folder.
+            if (by_letters || by_whole) && (place_key(&path[..=at]) == folder || place_key(&path[..at]) == folder) {
+                return Some(&path[at + 1..]);
+            }
+        }
+        whole += if separator { 1 } else { c.to_lowercase().map(char::len_utf8).sum::<usize>() };
+        if !separator {
+            letters = whole;
+        }
+        after_separator = separator;
+    }
+    None
 }
 
 /// The real path of a place, as `fs::canonicalize` says it: the links followed, the `.` and `..` gone. Windows says it in the long spelling
