@@ -108,7 +108,7 @@ fn the_calls_of_the_helper_are_steps_of_its_card_and_its_idle_state_ends_the_car
     assert_eq!(tool(&log, CHILD).state, chat::ToolState::Done);
     assert_eq!(told.iter().filter(|event| matches!(event, chat::Event::ToolEnded { id, .. } if id == CHILD)).count(), 1, "{told:?}");
     assert_eq!(log.subagents.iter().map(|sub| sub.status).collect::<Vec<_>>(), [plan::AgentStatus::Completed]);
-    assert!(talk.told.iter().filter_map(|told| told.subagent.as_ref()).last().is_some_and(|note| note.done), "{:?}", talk.told);
+    assert!(talk.told.iter().filter_map(|told| told.subagent.as_ref()).next_back().is_some_and(|note| note.done), "{:?}", talk.told);
 }
 
 #[test]
