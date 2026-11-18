@@ -58,12 +58,17 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&git_bytes(dir, args)).trim_end().to_string()
 }
 
+/// What the hook of a project that refuses every commit says why in (`Repo::refuse_commits`), in Cyrillic letters: none of them has a composed and a decomposed spelling.
+const REFUSAL: &str = "коммиты сегодня закрыты: сначала почините проверку";
+
 /// A project on `main` with a remote beside it (a bare repository, not pushed to yet), and the config of the project itself says who commits, that no hook runs and that
 /// nothing is signed, and how line ends are read: `autocrlf` is the value of `core.autocrlf`.
 struct Repo {
     _scratch: Scratch,
     work: PathBuf,
     remote: PathBuf,
+    /// The folder that `core.hooksPath` of the project names: nothing is in it, so that no hook runs, until a test puts one there.
+    hooks: PathBuf,
 }
 
 impl Repo {
@@ -99,12 +104,23 @@ impl Repo {
             git(&work, &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]);
         }
         // A config file reads a backslash as the start of an escape, and git on Windows reads a path with slashes as well.
-        let hooks = hooks.to_string_lossy().replace('\\', "/");
-        for (key, value) in [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false"), ("core.hooksPath", hooks.as_str()), ("core.autocrlf", autocrlf)] {
+        let hooks_path = hooks.to_string_lossy().replace('\\', "/");
+        for (key, value) in [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false"), ("core.hooksPath", hooks_path.as_str()), ("core.autocrlf", autocrlf)] {
             git(&work, &["config", "--local", key, value]);
         }
         git(&work, &["remote", "add", "origin", &remote.to_string_lossy()]);
-        Repo { _scratch: scratch, work, remote }
+        Repo { _scratch: scratch, work, remote, hooks }
+    }
+
+    /// A hook of the project that refuses every commit and says why (`REFUSAL`): a script for the `sh` that git runs its hooks with on every system, which on Windows
+    /// reads the first line of a file that has no mode to run by.
+    fn refuse_commits(&self) {
+        let hook = self.hooks.join("pre-commit");
+        let script = format!("#!/bin/sh\necho '{REFUSAL}' >&2\nexit 1\n");
+        #[cfg(unix)]
+        crate::testkit::stage::executable(&hook, script);
+        #[cfg(not(unix))]
+        std::fs::write(&hook, script).expect("a hook is written");
     }
 
     /// The branch that the project is on, which is how git named it where it was not named.
@@ -530,4 +546,56 @@ fn the_buttons_give_a_project_that_has_no_commit_yet_its_first_commit_and_its_fi
     println!("AFTER THE FIRST PUSH:\n{said}");
     assert!(said.contains(&format!("ship note: Pushed {branch} to origin, and it follows it now")), "the panel says what the push did:\n{said}");
     assert!(!said.contains("ship problem:"), "{said}");
+}
+
+/// Stage all, and then the commit, asked of `cursio git` in a project whose hook refuses every commit and says why in Cyrillic letters (`Repo::refuse_commits`): the answer is
+/// the hook's, its words come whole, nothing is committed, and what was staged is staged still.
+#[test]
+fn a_commit_asked_of_cursio_git_in_a_project_whose_hook_refuses_every_commit_comes_back_with_the_hooks_words_in_cyrillic_whole_and_commits_nothing() {
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: git is not here");
+        return;
+    }
+    let repo = Repo::new("real-repo-cli-refused", "false");
+    repo.change_the_files();
+    let root = repo.work.clone();
+    ask(&Place::Here, &root, &Do::StageAll).expect("Stage all is done");
+    repo.refuse_commits();
+    let head = repo.head();
+    let refused = ask(&Place::Here, &root, &Do::Commit { message: MESSAGE.to_string(), amend: false }).expect_err("the hook refuses the commit");
+    let gitops::Error::Hook { output } = &refused else { panic!("the answer is the hook's, and it is {refused:?}") };
+    assert!(output.contains(REFUSAL), "the hook's words come whole: {output:?}");
+    assert_eq!(repo.head(), head, "nothing was committed");
+    assert_eq!(repo.staged(), staged_lines(), "what was staged is staged still");
+}
+
+/// The Commit button pressed in a project whose hook refuses every commit and says why in Cyrillic letters: the panel tells that a hook stopped the commit, in the hook's
+/// words and whole; nothing is committed, what was staged is staged still, and what was written in the box stays there for the next try.
+#[cfg(feature = "offscreen")]
+#[gpui_kit::test]
+fn the_commit_button_tells_the_words_in_cyrillic_of_a_hook_that_refuses_every_commit_and_commits_nothing(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: git is not here");
+        return;
+    }
+    let repo = Repo::new("real-repo-buttons-refused", "false");
+    repo.change_the_files();
+    repo.refuse_commits();
+    let head = repo.head();
+    let (_guard, handle, view) = panel_on(cx, &repo.work);
+    until(cx, handle, &view, "the files that git says have changed", |ws, _| ws.files.card.ship.read.as_ref().is_some_and(|read| read.status.files.len() == 6));
+    click(cx, handle, "ship-", "ship-stage-all");
+    until(cx, handle, &view, "everything staged", |ws, _| ws.files.card.ship.busy.is_none() && ws.files.card.ship.staged() == 5);
+    let message = view.read_with(cx, |ws, _| ws.files.card.ship.message.clone().expect("the commit box is made"));
+    cx.update_window(handle, |_, window, cx| message.update(cx, |message, cx| message.set_value(MESSAGE.to_string(), window, cx))).expect("the window is open");
+    until(cx, handle, &view, "a commit that is ready", |ws, cx| ws.ship_blocked(cx).is_none());
+    click(cx, handle, "ship-", "ship-commit");
+    until(cx, handle, &view, "the hook's words told", |ws, _| ws.files.card.ship.busy.is_none() && ws.files.card.ship.problem.is_some());
+    let said = described(cx, &view);
+    println!("AFTER THE REFUSED COMMIT:\n{said}");
+    assert!(said.contains(&format!("ship problem: a git hook stopped it: {REFUSAL}")), "the panel tells that a hook stopped the commit, in the hook's words:\n{said}");
+    assert!(said.contains(&format!("[output: {REFUSAL}]")), "and what the hook printed is there, whole:\n{said}");
+    assert_eq!(repo.head(), head, "nothing was committed");
+    assert_eq!(repo.staged(), staged_lines(), "what was staged is staged still");
+    view.read_with(cx, |ws, cx| assert_eq!(ws.ship_text(cx), MESSAGE, "what was written stays in the box for the next try"));
 }
