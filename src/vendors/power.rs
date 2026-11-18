@@ -483,8 +483,13 @@ fn split_line(line: &str) -> Vec<Vec<String>> {
     commands
 }
 
-/// Whether a word is the option that makes a shell run the next word as its script (`-c`, `-lc`, `-ic`).
+/// Whether a word is the option that makes a shell run the next word as its script: `-c`, `-lc`, `-ic` of a Unix shell, `/c` and `/k` of cmd, and
+/// `-Command` of PowerShell with the shorter spellings that it tells apart (`-c`, `-com`), in any case.
 fn is_script_flag(word: &str) -> bool {
+    let lower = word.to_ascii_lowercase();
+    if matches!(lower.as_str(), "/c" | "/k") || lower.strip_prefix('-').is_some_and(|name| !name.is_empty() && "command".starts_with(name)) {
+        return true;
+    }
     word.len() > 1 && word.starts_with('-') && !word.starts_with("--") && word[1..].chars().all(|ch| ch.is_ascii_alphabetic()) && word.contains('c')
 }
 
@@ -500,10 +505,10 @@ fn commands_of(line: &str, depth: usize, into: &mut Vec<Vec<String>>) {
                 break;
             }
             let program = crate::os_paths::last_part(word);
-            if crate::procinfo::is_shell(program)
-                && let Some(script) = words[at + 1..].windows(2).take(WORDS).find(|pair| is_script_flag(&pair[0])).map(|pair| pair[1].clone())
-            {
-                scripts.push(script);
+            // `powershell.exe` is the shell that `powershell` is. Every option that takes a script is read: a word that only looks like one
+            // (`-ExecutionPolicy Bypass`) may stand before the real one (`-Command "..."`).
+            if crate::procinfo::is_shell(super::without_program_extension(program)) {
+                scripts.extend(words[at + 1..].windows(2).take(WORDS).filter(|pair| is_script_flag(&pair[0])).take(PROGRAMS).map(|pair| pair[1].clone()));
             }
             if program == "eval" && at + 1 < words.len() {
                 scripts.push(words[at + 1..].iter().take(WORDS).cloned().collect::<Vec<_>>().join(" "));
