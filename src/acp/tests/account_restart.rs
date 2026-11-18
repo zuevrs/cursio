@@ -439,6 +439,32 @@ fn the_turn_that_waits_for_the_restart_waits_in_the_queue_in_its_place_and_can_b
     assert_eq!((talk.restarts, prompts(&talk)), (1, vec![pair("s1", "one"), pair("s2", "four")]));
 }
 
+#[test]
+fn a_switch_while_a_command_asks_leave_or_a_question_waits_cuts_neither_and_the_answer_goes_to_the_agent_that_asked_before_the_turn_that_waits_begins_the_agent_again() {
+    let question = json!([{"id": "which", "prompt": "And now?", "options": [{"id": "a", "label": "Left"}]}]);
+    for (n, what) in ["a command asks leave", "a question asks"].into_iter().enumerate() {
+        let profiles = Profiles::new(&format!("acct-ask-{n}"));
+        let mut talk = thread_on(&profiles, "alpha");
+        say(&mut talk, "a long job");
+        talk.update(call("t1", "Run the tests", "execute", "in_progress"));
+        talk.hears(if n == 0 { permission_request(70, "t1", &ALLOW_OR_NOT) } else { cursor_asks(71, question.clone()) });
+        let (ask, ..) = ask_of(&talk.heard());
+        // The person switches (or a rotation of another Thread does) while the card waits, and says what is to come after the turn.
+        profiles.switch_to("work");
+        say(&mut talk, "and then this");
+        assert_eq!(talk.restarts, 0, "{what}: the turn that waits for a person is not cut for the account");
+        assert_eq!(talk.sent_methods(), ["initialize", "session/new", "session/prompt"], "{what}: nothing more is said to the agent");
+        talk.says(if n == 0 { chat::Input::Answer { ask, choice: Some(0) } } else { chat::Input::Pick { ask, chosen: vec![0], text: None } });
+        assert_eq!(talk.sent_methods().last().map(String::as_str), Some("(answer)"), "{what}: the answer goes to the agent that asked");
+        assert_eq!(talk.restarts, 0, "{what}: and the turn is still the old agent's");
+        prompt_ends(&mut talk);
+        assert_eq!(talk.restarts, 1, "{what}: the turn that waited is the one that begins the agent again, once");
+        talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+        comes_up(&mut talk, "s2");
+        assert_eq!(prompts(&talk), [pair("s1", "a long job"), pair("s2", "and then this")], "{what}");
+    }
+}
+
 // ---- the engine with a program that runs
 
 /// A program that stands in for Claude's adapter: it answers `initialize`, opens a session of its own for each `session/new` (named by its own
