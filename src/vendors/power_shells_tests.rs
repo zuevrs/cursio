@@ -34,3 +34,28 @@ fn the_script_that_a_windows_shell_is_given_is_read_as_the_script_that_a_unix_sh
         assert_eq!(asks(line), Level::Unknown, "{line}");
     }
 }
+
+#[test]
+fn a_line_is_read_also_the_way_that_powershell_and_cmd_read_it_where_a_pane_may_hold_one_of_them() {
+    // On Windows the shell of a pane is PowerShell or cmd. There a backslash is a part of a path and no escape (a Unix shell drops it and joins the
+    // letters, so `C:\Users\me\claude.cmd` is the one word `C:Usersmeclaude.cmd`, which is no agent's), and a backtick (PowerShell) or a caret (cmd)
+    // only quotes the letter after it (a Unix shell reads a backtick as the end of a command, and a caret as a letter), so a line is read both ways
+    // and asks for what the higher reading says. A Unix reads the one way only, and these lines ask for nothing that is known there.
+    let wants = if cfg!(windows) { Level::Full } else { Level::Unknown };
+    for line in [
+        r"C:\Users\me\AppData\Roaming\npm\claude.cmd --dangerously-skip-permissions",
+        r"C:\Users\me\AppData\Roaming\npm\codex.cmd --dangerously-bypass-approvals-and-sandbox",
+        r".\claude.cmd --dangerously-skip-permissions",
+        "cla`ude --dangerously-skip-permissions",
+        "cla^ude --dangerously-skip-permissions",
+        r#"cmd /c "C:\Users\me\bin\cla^ude.exe --dangerously-skip-permissions""#,
+    ] {
+        assert_eq!(asks(line), wants, "{line}");
+    }
+    // What was read before is read still: a plain start everywhere, and a path in quotes, which keeps its backslashes and is a path to the agent
+    // only where a backslash separates (a Unix reads the name that stands after the last slash, and there is none).
+    assert_eq!(asks(r#"& "C:\Users\me\AppData\Roaming\npm\claude.cmd" --dangerously-skip-permissions"#), wants);
+    assert_eq!(asks("claude --dangerously-skip-permissions"), Level::Full);
+    // A line that names a path and no agent asks for nothing.
+    assert_eq!(asks(r"notepad C:\notes\claude.txt"), Level::Unknown);
+}

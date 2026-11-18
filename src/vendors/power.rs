@@ -523,12 +523,25 @@ fn commands_of(line: &str, depth: usize, into: &mut Vec<Vec<String>>) {
     }
 }
 
+/// Every command a line holds, as a shell reads it: the Unix way (`commands_of`), and on Windows, where the shell of a pane is PowerShell or cmd, also
+/// the way of those two. There a backslash is a part of a path and no escape (the Unix way drops it and joins the letters, so a path to an agent is no
+/// agent's name), and a backtick (PowerShell) or a caret (cmd) only quotes the letter after it (the Unix way reads one as the end of a command, the other
+/// as a letter). A line asks for what the higher of the two readings says, so that nothing that the first one finds is lost.
+fn commands_in(line: &str) -> Vec<Vec<String>> {
+    let mut commands = Vec::new();
+    commands_of(line, 0, &mut commands);
+    if cfg!(windows) && line.contains(['\\', '`', '^']) {
+        let flat: String = line.chars().filter(|ch| !matches!(ch, '`' | '^')).map(|ch| if ch == '\\' { '/' } else { ch }).collect();
+        commands_of(&flat, 0, &mut commands);
+    }
+    commands
+}
+
 /// What the words of a start line ask for, as the highest level among the agents it names and Cursio's `--approve all`. A line that names
 /// no agent of a card, or only agents whose cards say nothing, asks for nothing that is known: `Unknown`. A plain start of a known agent is `Safe`,
 /// except where the card says what a start that names no mode begins in (`PowerTable::bare`, Claude Code's `Edits`, build224).
 pub fn asked_by(line: &str) -> Level {
-    let mut commands = Vec::new();
-    commands_of(line, 0, &mut commands);
+    let commands = commands_in(line);
     let mut asked = Level::Unknown;
     for words in &commands {
         let spelled = spell(words);
@@ -547,8 +560,7 @@ pub fn asked_by(line: &str) -> Level {
 /// words of the line. `Unknown` for a line that names no agent of a card, or only agents whose cards say nothing. It is what decides whether a
 /// helper may change files without asking, and so whether it is given a Worktree of its own (`helper_worktree.rs`); no cap reads it.
 pub fn level_by(line: &str) -> Level {
-    let mut commands = Vec::new();
-    commands_of(line, 0, &mut commands);
+    let commands = commands_in(line);
     let mut level = Level::Unknown;
     for words in &commands {
         let spelled = spell(words);
@@ -567,8 +579,7 @@ pub fn level_by(line: &str) -> Level {
 /// which is a line of the shell and not the words of a process. The highest of what each command of the line reads as. `Unknown` for a line that
 /// names no agent of a card, which no caller may take for a low level.
 pub fn level_now_by(line: &str, mode: Option<&str>) -> Level {
-    let mut commands = Vec::new();
-    commands_of(line, 0, &mut commands);
+    let commands = commands_in(line);
     commands.iter().filter_map(|words| reading_of(words, mode)).fold(Level::Unknown, |level, reading| level.join(reading.level))
 }
 
