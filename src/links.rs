@@ -28,6 +28,8 @@ mod ends_tests;
 mod odd_names_tests;
 #[cfg(all(test, windows))]
 mod place_tests;
+#[cfg(all(test, windows))]
+mod backslash_tests;
 pub mod paths;
 #[cfg(test)]
 mod paths_tests;

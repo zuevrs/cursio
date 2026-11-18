@@ -28,9 +28,10 @@ pub struct Written {
 }
 
 /// What a path is written with: letters and digits of any script (a folder may be called anything), the few marks that file names have, and `:` for
-/// the line. A space, a quote, a bracket, a comma and an emoji end a path, so `(src/a.js:10:5)` is `src/a.js:10:5` and `a.rs, b.rs` is two.
+/// the line. A space, a quote, a bracket, a comma and an emoji end a path, so `(src/a.js:10:5)` is `src/a.js:10:5` and `a.rs, b.rs` is two. On Windows the `\` that
+/// separates the folders is one of them: `src\main.rs:12:5` is one path, and not the path `main.rs` of the pane's own folder.
 fn in_path(ch: char) -> bool {
-    ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/' | '+' | '@' | '~' | ':')
+    ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/' | '+' | '@' | '~' | ':') || (cfg!(windows) && ch == '\\')
 }
 
 /// The path that is written around the character `at` of a line of text, if one is: the run of path characters that holds it, without the full
@@ -90,11 +91,20 @@ fn split_place(token: &str) -> (&str, Option<u32>, Option<u32>) {
     (token, None, None)
 }
 
+/// What follows the drive of a Windows path (`C:` with a separator after it), or all of it where it has none: the colon of a drive is no colon of a line.
+fn after_the_drive(path: &str) -> &str {
+    match path.as_bytes() {
+        [drive, b':', b'/' | b'\\', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &path[2..],
+        _ => path,
+    }
+}
+
 /// Whether the words can be a file's path at all, which is what makes the disk worth asking: no colon in the path itself (what is after one is a line, and
-/// `https://`, `mailto:` and `std::vec` are not files), not only dots and slashes, not a folder written with its slash at the end; a `/` in it, or an
-/// extension, or a line after it and a name that begins with a letter (`Makefile:12`).
+/// `https://`, `mailto:` and `std::vec` are not files; on Windows the colon after a drive's letter is the drive's), not only dots and slashes, not a folder written with its
+/// slash at the end; a `/` in it (a `\` on Windows), or an extension, or a line after it and a name that begins with a letter (`Makefile:12`).
 fn looks_like_a_path(path: &str, with_line: bool) -> bool {
-    if path.is_empty() || path.contains(':') || path.chars().all(|ch| matches!(ch, '.' | '/' | '~')) {
+    let separator = |ch: char| ch == '/' || (cfg!(windows) && ch == '\\');
+    if path.is_empty() || after_the_drive(path).contains(':') || path.chars().all(|ch| matches!(ch, '.' | '~') || separator(ch)) {
         return false;
     }
     let name = crate::os_paths::last_part(path);
@@ -102,7 +112,7 @@ fn looks_like_a_path(path: &str, with_line: bool) -> bool {
         return false;
     }
     let extension = name.trim_start_matches('.').contains('.') || (name.starts_with('.') && name.chars().count() > 1);
-    path.contains('/') || extension || (with_line && name.starts_with(|ch: char| ch.is_alphabetic() || ch == '_'))
+    path.contains(separator) || extension || (with_line && name.starts_with(|ch: char| ch.is_alphabetic() || ch == '_'))
 }
 
 /// The path with its `.` taken out and its `..` taken in, by its words alone, with nothing asked of the disk.
