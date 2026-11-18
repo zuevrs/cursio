@@ -1,11 +1,11 @@
 //! The strip after a restart (`build288_restart_tells_the_truth`, the study of what survives a restart): a Thread that was in a turn when its session server
 //! went (the machine was restarted, the program was killed) is carried on, and offers `Continue where it stopped` whatever its agent is, with the line that says
-//! the restart cut the turn. The press says `continue` as the person's own message, and nothing is ever said by itself. No agent runs: the Thread is told what the
+//! the restart cut the turn. The press says the words of going on and checking (b2412) as the person's own message, and nothing is ever said by itself. No agent runs: the Thread is told what the
 //! agent would tell, and what it says back is read where the window sends it (`said_so`). The strip of an omp that died in a turn is `continue_where.rs`.
 
 use super::*;
 use crate::chat::{Event, How};
-use crate::chat_ui::continue_where::{CONTINUE, PLAIN_WORDS};
+use crate::chat_ui::continue_where::{CONTINUE, press_words};
 use std::collections::BTreeMap;
 
 type Seen = BTreeMap<String, (f32, f32, f32, f32)>;
@@ -61,7 +61,7 @@ fn has_strip(seen: &Seen) -> bool {
 }
 
 #[gpui_kit::test]
-fn a_thread_that_a_restart_cut_offers_the_strip_whatever_its_agent_is_and_the_press_says_continue_once(cx: &mut TestAppContext) {
+fn a_thread_that_a_restart_cut_offers_the_strip_whatever_its_agent_is_and_the_press_says_its_words_once(cx: &mut TestAppContext) {
     forget_told();
     let (_guard, handle, terminal, view) = chat_window(cx, true, back("Codex", true));
     let plain = redrawn(cx, handle, &view);
@@ -79,8 +79,8 @@ fn a_thread_that_a_restart_cut_offers_the_strip_whatever_its_agent_is_and_the_pr
     let said = said_so();
     assert_eq!(said.len(), 1, "one press says one thing, once: {said:?}");
     assert!(
-        matches!(&said[0], chat::Input::Say { text, files } if text == PLAIN_WORDS && text == "continue" && files.is_empty()),
-        "the plain word as the person's own message, and not omp's words or a command: {said:?}"
+        matches!(&said[0], chat::Input::Say { text, files } if text == press_words("Codex") && text.contains("still running") && !text.starts_with('/') && files.is_empty()),
+        "the words that go on and ask the agent to check before it repeats, as the person's own message, and not omp's words or a command: {said:?}"
     );
     assert!(!offered(cx, &terminal), "the press is the one try: the offer goes with it");
     assert!(!has_strip(&redrawn(cx, handle, &view)), "and the strip with it");

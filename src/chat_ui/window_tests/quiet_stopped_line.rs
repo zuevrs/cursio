@@ -75,5 +75,8 @@ fn continue_on_the_last_stopped_line_still_tells_the_agent_to_go_on(cx: &mut Tes
     })
     .unwrap();
     let says: Vec<chat::Input> = said_so().into_iter().filter(|input| matches!(input, chat::Input::Say { .. })).collect();
-    assert!(matches!(says.as_slice(), [chat::Input::Say { text, files }] if text == "continue" && files.is_empty()), "Continue told the agent to go on: {says:?}");
+    assert!(
+        matches!(says.as_slice(), [chat::Input::Say { text, files }] if text.starts_with("Continue where you stopped.") && text.contains("still running") && files.is_empty()),
+        "Continue told the agent to go on, and to check before it repeats (b2412): {says:?}"
+    );
 }

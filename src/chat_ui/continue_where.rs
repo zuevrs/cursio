@@ -16,7 +16,7 @@
 //!
 //! A restart cuts the turn of EVERY agent that was in one (`build288_restart_tells_the_truth`, the study of what survives a restart): the layout says that the Thread was in a
 //! turn (`SavedAgent::in_turn`), and the Thread that the carry-on brings back offers the same strip, with the line that says the restart cut it
-//! (`Terminal::restart_cut`, `CUT_BY_RESTART`). The press says `continue` to any agent but omp, whose own words stay (`press_words`), and nothing is ever sent by itself.
+//! (`Terminal::restart_cut`, `CUT_BY_RESTART`). The press says `GO_ON_WORDS` to any agent but omp, whose own words stay (`press_words`), and nothing is ever sent by itself.
 //! What was cut in the middle of a turn of an agent that tells no rows of its session is offered too: the agent remembers it.
 
 use super::*;
@@ -38,12 +38,17 @@ pub(crate) fn strip_words(cut_by_restart: bool) -> &'static str {
     if cut_by_restart { CUT_BY_RESTART } else { STOPPED }
 }
 
-/// What the press says to every agent but omp: the plain word that a person types to have an agent go on, as their own message and never a command.
-pub(crate) const PLAIN_WORDS: &str = "continue";
+/// What the press says to every agent but omp (b2412): to go on, and to check before it repeats. The plain word `continue` that stood here made a real omp run its cut tool again
+/// (`WORDS`), and any agent may do the same with a command that its cut turn began and that finished, or still runs, while nobody looked: it is asked to check that the step did not
+/// take effect and is not still running before it repeats one that changes anything, and to say so where it cannot tell (T3 Code words its continuation after a restart so). It is the
+/// person's own message in the Thread, as the plain word was, and never a command.
+pub(crate) const GO_ON_WORDS: &str = tr_const!(
+    "Continue where you stopped. Your last turn was cut short, so a command or other step that it started may have finished or may still be running. Before you repeat one that changes anything, check that it did not take effect and is not still running; if you cannot tell, say so instead of repeating it."
+);
 
-/// What the press says to the agent of this Thread: omp has its own plain words (`WORDS`), which a real omp ran the cut tool again for; every other agent is told `continue`.
+/// What the press says to the agent of this Thread: omp has its own plain words (`WORDS`), which a real omp ran the cut tool again for; every other agent is told `GO_ON_WORDS`.
 pub(crate) fn press_words(who: &str) -> &'static str {
-    if matches!(Product::named(who), Some(Product::Omp)) { WORDS } else { PLAIN_WORDS }
+    if matches!(Product::named(who), Some(Product::Omp)) { WORDS } else { tr!(GO_ON_WORDS) }
 }
 
 /// Whether anything but a note stands after the rows that the agent told at the load (`history`): a message of the person's, or a turn that ran since. The notes that the
@@ -146,7 +151,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The press: the agent is told its plain words (`press_words`: omp's `WORDS`, every other agent's `continue`) as the person's own message. The offer goes with the press when
+    /// The press: the agent is told its words (`press_words`: omp's `WORDS`, every other agent's `GO_ON_WORDS`) as the person's own message. The offer goes with the press when
     /// the words went; a Thread that could not send them (the computer is reconnecting) says so, as it does for every message, and keeps the button for the next press.
     fn continue_where_it_stopped(&mut self, cx: &mut Context<Self>) {
         let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
@@ -228,12 +233,17 @@ mod tests {
     }
 
     #[test]
-    fn omp_is_told_its_own_words_and_every_other_agent_is_told_continue() {
+    fn omp_is_told_its_own_words_and_every_other_agent_is_asked_to_check_before_it_repeats() {
         assert_eq!(press_words("omp"), WORDS);
         for who in ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "Gemini CLI", "an agent of the person's own", ""] {
-            assert_eq!(press_words(who), "continue", "{who}");
+            let words = press_words(who);
+            // Mended to the new fact (b2412): the plain `continue` is gone for every agent but omp; the words go on and ask the agent to check what its cut turn began.
+            assert!(words.starts_with("Continue where you stopped."), "{who}: it still says to go on: {words}");
+            assert!(words.contains("did not take effect") && words.contains("still running"), "{who}: it asks to check that what the cut turn began is not done or running: {words}");
+            assert!(words.contains("say so instead of repeating it"), "{who}: and to say so where it cannot tell: {words}");
+            assert!(!words.starts_with('/'), "{who}: a message, never a command: the press never types a command into an agent");
         }
-        assert!(!PLAIN_WORDS.starts_with('/'), "a message, never a command: the press never types a command into an agent");
+        assert!(!WORDS.contains("repeat"), "omp's words stay its own: a real omp ran its cut tool again for them, and were not worded again");
     }
 
     #[test]

@@ -300,7 +300,7 @@ fn a_thread_that_was_in_a_turn_is_saved_as_one_and_so_is_one_nobody_spoke_in(cx:
 }
 
 #[gpui_kit::test]
-fn a_thread_that_a_restart_cut_in_a_turn_offers_to_go_on_and_the_press_says_continue_once(cx: &mut TestAppContext) {
+fn a_thread_that_a_restart_cut_in_a_turn_offers_to_go_on_and_the_press_says_its_words_once(cx: &mut TestAppContext) {
     let _store = no_accounts("restart-cut");
     // The pane's server is a stand-in that is closed: what the press says is read where the window sends it, and the link is said to be up.
     let _link = crate::terminal::pretend_link_up();
@@ -330,7 +330,10 @@ fn a_thread_that_a_restart_cut_in_a_turn_offers_to_go_on_and_the_press_says_cont
 
     click(cx, scene.handle, "chat-continue", "chat-continue");
     let said = crate::chat_ui::ChatView::said_so();
-    assert!(matches!(said.as_slice(), [crate::chat::Input::Say { text, files }] if text == "continue" && files.is_empty()), "one press says `continue` once: {said:?}");
+    assert!(
+        matches!(said.as_slice(), [crate::chat::Input::Say { text, files }] if text.starts_with("Continue where you stopped.") && text.contains("still running") && files.is_empty()),
+        "one press says the words of going on and checking once (b2412): {said:?}"
+    );
     assert!(!cx.update(|cx| scene.ws.read(cx).panes[&pane].terminal.read(cx).continue_offer), "and the offer goes with it");
 }
 
