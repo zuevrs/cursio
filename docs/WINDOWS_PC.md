@@ -51,7 +51,7 @@ changes nothing that is already done.
 | Rust | `rustup`, the 1.99.1 toolchain with clippy, as the default | The version `Cargo.toml` asks for |
 | Python 3 | `winget install Python.Python.3.12` | The stand-in agents of the tests are Python scripts |
 | Long paths | The Windows switch, and `git config --system core.longpaths true` | A build folder is deep |
-| OpenSSH Server | The Windows capability, started at every boot, port 22 open in the firewall | The way in |
+| OpenSSH Server | The Windows capability, started at every boot, port 22 open in the firewall for Private and Domain networks and not for Public ones (a rule of that name that is there already is left as it is, and the output says which networks it is open on) | The way in |
 | ssh shell | `HKLM:\SOFTWARE\OpenSSH` `DefaultShell` is Windows PowerShell | `ssh` then opens PowerShell, not `cmd` |
 | The key | Appends the public keys of the file to `%ProgramData%\ssh\administrators_authorized_keys` and gives that file the access list sshd demands (Administrators and SYSTEM only) | Login by key |
 
@@ -95,6 +95,13 @@ The output of the first says `parent elevated=true`, and the tests that follow i
   Put `C:\Program Files\Git\bin` before System32 in the machine's PATH. The script says so at the end when it sees this.
 - **ssh asks for a password or refuses the key**: run the script again (it mends the access list of the key file), then read
   `Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 20` on the PC.
+- **ssh times out although `sshd` runs on the PC**: the firewall lets port 22 in on Private and Domain networks only, and Windows calls
+  most new networks Public until a person changes it. The line `firewall: the rule is already there ... it is open on: ...` of the script
+  says which networks the rule is open on (`(Get-NetFirewallRule -Name OpenSSH-Server-In-TCP).Profile` says it at any time). On the PC,
+  in a PowerShell as administrator, `Get-NetConnectionProfile` lists each network with its `NetworkCategory`; make the one that the Mac
+  reaches the PC by a Private one with `Set-NetConnectionProfile -InterfaceAlias 'Ethernet' -NetworkCategory Private` (`Ethernet` is the
+  `InterfaceAlias` of that network in the list: the same command without `-InterfaceAlias` would change every network of the PC). The script
+  does not change a rule that is there, and does not change a network.
 - **A German or other localized Windows**: the script gives the groups by their numbers, not their names, for that reason.
 
 ## After it
