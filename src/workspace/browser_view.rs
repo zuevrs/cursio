@@ -46,6 +46,9 @@ mod native_tests;
 mod pane_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod seat_tests;
+// The head of a Browser pane as the head of a Thread (b2357).
+#[cfg(all(test, feature = "offscreen"))]
+mod head_like_thread_tests;
 use area::Pick;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
 
@@ -2169,7 +2172,8 @@ impl Workspace {
                 seat()
                     .children(self.browser_remote_ports_bar(cx))
                     .children(self.browser_local_ports_bar(cx))
-                    .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(how).named("state-browser-idle")))
+                    // Two lines and no picture, as the empty room of a Thread says its words (b2357): the head over it has the globe already.
+                    .child(page(block(Phase::Empty, "Open a page".to_string()).hint(how).named("state-browser-idle")))
                     .child(self.browser_status(cx))
                     .into_any_element()
             }
@@ -2330,9 +2334,10 @@ impl Workspace {
     }
 
     /// The bar: back, forward, reload (or stop), and the address, then (`tools`) the buttons that read the page for an agent and the one that opens it outside. It is `height`
-    /// high: the card's 34, or the head's where the bar is the head of a pane. The address is typed in the bar where `typing` (the one field is in one place: a bar that is not
-    /// the one that draws the page, in a tab that has two panes of the Browser, only says it).
-    fn browser_address(&self, live: bool, height: f32, tools: bool, typing: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// high, the head's, and it is the row of a Thread's head (b2357): its buttons wear the quiet ink of the frame, the address is plain text in the head until the keyboard is in
+    /// it, and the tools (the pane and the group of the head's own band, `pane_view::with_head`) come with the pointer on the head and stay while a way of picking is on. The address
+    /// is typed in the bar where `typing` (the one field is in one place: a bar that is not the one that draws the page, in a tab that has two panes of the Browser, only says it).
+    fn browser_address(&self, live: bool, height: f32, tools: Option<(PaneId, SharedString)>, typing: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let loading = live && self.browser.at.loading;
         let editing = typing && self.browser.field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
@@ -2340,6 +2345,7 @@ impl Workspace {
         let reload = if loading {
             probe::named(
                 controls::icon_button("browser-reload", assets::CLOSE, theme)
+                    .chrome()
                     .tooltip(widgets::tip("Stop loading", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::InputStop))),
                 || "browser-reload".to_string(),
@@ -2347,6 +2353,7 @@ impl Workspace {
         } else {
             probe::named(
                 controls::icon_button("browser-reload", assets::RELOAD, theme)
+                    .chrome()
                     .tooltip(widgets::tip("Reload", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Reload))),
                 || "browser-reload".to_string(),
@@ -2355,27 +2362,27 @@ impl Workspace {
         div()
             .flex_none()
             .h(px(height))
-            .px(px(8.0))
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
             .child(probe::named(
                 controls::icon_button("browser-back", assets::ARROW_LEFT, theme)
+                    .chrome()
                     .tooltip(widgets::tip("Back", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Back))),
                 || "browser-back".to_string(),
             ))
             .child(probe::named(
                 controls::icon_button("browser-forward", assets::ARROW_RIGHT, theme)
+                    .chrome()
                     .tooltip(widgets::tip("Forward", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Forward))),
                 || "browser-forward".to_string(),
             ))
             .child(reload)
-            .child(div().w(px(4.0)))
             .child(probe::named(
-                // The one well of the bar: sunken, and the ring only while the address is being typed.
-                controls::field_well(&theme, if editing { FieldState::Focused } else { FieldState::Rest })
+                // The address is plain text in the head; it takes the well and the ring only while it is being typed (`FieldState::Quiet` has the box of the other, so no letter moves).
+                controls::field_well(&theme, if editing { FieldState::Focused } else { FieldState::Quiet })
                     .id("browser-url")
                     .flex_1()
                     .min_w_0()
@@ -2392,7 +2399,6 @@ impl Workspace {
                             }
                         }),
                     )
-                    .child(glyph(assets::GLOBE, controls::ICON, theme.text_dim))
                     .child(match (&self.browser.field, editing) {
                         (Some(field), true) => div()
                             .flex_1()
@@ -2411,10 +2417,18 @@ impl Workspace {
                     }),
                 || "browser-url".to_string(),
             ))
-            .when(tools, |bar| {
+            .children(tools.map(|(pane, head)| {
                 // The person's own pages have the pick of an element and the menu; the two that read the agent's pictures (the inspector, the area) are for the pictures.
                 let pictures = !self.native_person();
-                bar.child(div().w(px(4.0)))
+                // The tools come with the pointer on the head, as the parts of a Thread's head do, and stay drawn while a way of picking is on (it is what the page is doing)
+                // and where the head waits for no group (a menu of the pane is open and the pointer is on that).
+                let kept = head.is_empty() || self.browser.annotate.is_on() || self.browser.inspect_mode || self.browser.pick.is_on();
+                let row = div()
+                    .id(("browser-tools", pane))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
                     .child(self.browser_annotate_button(cx))
                     .children(pictures.then(|| {
                         self.browser_mode_button(
@@ -2446,13 +2460,15 @@ impl Workspace {
                     .children(external_page(&self.browser.at.url).filter(|_| !self.native_person()).map(|_| {
                         probe::named(
                             controls::icon_button("browser-open-outside", assets::OPEN, theme)
+                                .chrome()
                                 .tooltip(widgets::tip("Open this page in your browser", Some("Where your passkeys, security keys and saved passwords work"), None, theme))
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_open_page_outside(cx))),
                             || "browser-open-outside".to_string(),
                         )
                     }))
-                    .children(self.native_menu_button(cx))
-            })
+                    .children(self.native_menu_button(cx));
+                super::pane_view::seen(super::pane_view::with_head(row, &head, kept))
+            }))
     }
 
     /// The card over the foot of the page that says what this block cannot do and offers the person's own browser: the page asked for a passkey or a
@@ -2531,6 +2547,7 @@ impl Workspace {
         match state {
             InspectState::Ready | InspectState::On => probe::named(
                 controls::icon_button(slug, icon, theme)
+                    .chrome()
                     .selected(state == InspectState::On)
                     .tooltip(tip)
                     .on_click(on_click),

@@ -1065,6 +1065,8 @@ pub enum FieldState {
     Focused,
     /// What is in it is refused: the well takes a little of the red, and the line that says why is written under it.
     Refused,
+    /// The text of a head that is a field only while it is typed in: no well and no edge, in the box that `Focused` has, so that the ring comes without a letter moving (b2357).
+    Quiet,
 }
 
 /// The well a text is typed in: sunken, a control tall, with the corners of one and the edge of the design round it (`design::edge`: one
@@ -1077,6 +1079,7 @@ pub fn field_well(theme: &Theme, state: FieldState) -> Div {
         FieldState::Rest => well.tone(theme, Tone::Well).edge(theme, Tone::Well),
         FieldState::Focused => well.tone(theme, Tone::Well).shadow(focus_ring(theme)),
         FieldState::Refused => well.bg(design::refused(theme)).edged(design::edge_on(theme, design::refused(theme))),
+        FieldState::Quiet => well,
     }
 }
 

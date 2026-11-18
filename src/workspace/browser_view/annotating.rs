@@ -458,7 +458,7 @@ impl Workspace {
         let on_click = cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_browser_annotate(window, cx));
         match state {
             Stand::Ready | Stand::On => probe::named(
-                controls::icon_button("browser-annotate", assets::ANNOTATE, theme).selected(state == Stand::On).tooltip(tip).on_click(on_click),
+                controls::icon_button("browser-annotate", assets::ANNOTATE, theme).chrome().selected(state == Stand::On).tooltip(tip).on_click(on_click),
                 || "browser-annotate".to_string(),
             )
             .into_any_element(),
