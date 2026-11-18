@@ -3,8 +3,9 @@
 //! breath, and the most lit cell) leaves them what the look asks of them, and under the plain look nothing that the field draws has a hue. The greeting and the
 //! field's text are all the text's colours (`text`, `text_dim`, `text_faint`) over the pane, so the table asks it of the
 //! words by colour and of the whole pane: the place of the room's words changes with the window, the ink under them cannot be stronger than the field's strongest.
-//! Since design63 the letters stand on the room's ground (the lift and the glow of `surface`), and the table lays the most of it that the words ever stand under
-//! beneath the strongest ink: `Inks::under_words`, which the tests of `surface` hold the plan to.
+//! Since design63 the letters stand on the room's ground (the lift of `surface`; the glow behind the composer that it had for a day is out, the owner's A998b, so the
+//! words that stood nearest the composer stand under the lift alone), and the table lays the most of it that the words ever stand under beneath the strongest ink:
+//! `Inks::under_words`, which the tests of `surface` hold the plan to. The bar is the one it was: the same contrast of the same words, over a ground with less in it.
 
 use super::engine::{BREATH, Cell, Field, Moment, Ring, Wake, grid, seconds_of, static_of};
 use super::paint::{Inks, ink};
@@ -107,14 +108,15 @@ fn the_strongest_ink_of_the_whole_show_leaves_the_words_what_the_look_asks_of_th
         let ground = pane(*theme);
         for agent in [None, Some(0xD97757u32)] {
             let inks = Inks::of(theme, agent);
-            // The pane as it is at the worst of the words' places: lifted at the top and lit by the glow as much as the words ever stand under.
-            let lit_ground = over(Hsla { a: inks.under_words(), ..inks.neutral }, ground);
+            // The pane as it is at the worst of the words' places: lifted as much as the words ever stand under (the lift's stronger end). The glow is out (A998b), so
+            // what the words nearest the composer stood under, a share of it over the lift, is not asked any more; nothing else of the bar is touched.
+            let lifted_ground = over(Hsla { a: inks.under_words(), ..inks.neutral }, ground);
             let (mut worst_neutral, mut worst_lit) = (0.0f32, 0.0f32);
             for frame in &frames {
                 // The strongest neutral ink of the frame, with the scheme's own ratio: the candidates are asked and the strongest kept.
                 let strongest = frame.strongest.iter().map(|seen| ink(&inks, seen.weight, seen.gain, 0.0, seen.presence)).max_by(|a, b| a.a.total_cmp(&b.a)).expect("a frame has candidates");
                 worst_neutral = worst_neutral.max(strongest.a);
-                let neutral_under = over(strongest, lit_ground);
+                let neutral_under = over(strongest, lifted_ground);
                 for (what, word) in [("dim", theme.text_dim), ("faint", theme.text_faint)] {
                     let word = Hsla { a: 1.0, ..word };
                     let least = contrast(word, ground).min(FAINT_LEAST);
@@ -128,7 +130,7 @@ fn the_strongest_ink_of_the_whole_show_leaves_the_words_what_the_look_asks_of_th
                     let lit = ink(&inks, seen.weight, seen.gain, light, seen.presence);
                     worst_lit = worst_lit.max(lit.a);
                     let text = Hsla { a: 1.0, ..theme.text };
-                    let reads = contrast(text, over(lit, lit_ground));
+                    let reads = contrast(text, over(lit, lifted_ground));
                     assert!(reads >= 3.0, "{name} ({agent:?}): the text reads {reads:.2} over the most lit cell of the show (light {light:.2})");
                 }
                 if agent.is_none() {

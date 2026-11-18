@@ -9,8 +9,8 @@
 //! window is in front and the pane has the keyboard, rests after twenty seconds of quiet and then asks for nothing), `wake` keeps what the clicks have done
 //! (the field answers a click on the room: a ring begins at the place of the click and travels out, as in the owner's video, `build246_glyph_field_pointer`),
 //! `paint` is the one canvas under everything that draws it, with the inks, and `surface` is the ground under the letters (a soft lift from the top of the room
-//! to its foot, a thin light along its top edge and a glow behind the composer: the owner's A949h, "the background is simple") which, unlike the letters, is
-//! the same in a frame that moves and in one that stands still.
+//! to its foot and a thin light along its top edge: the owner's A949h, "the background is simple"; the glow that stood behind the composer for a day is out, his
+//! A998b) which, unlike the letters, is the same in a frame that moves and in one that stands still.
 
 use crate::config::ThreadBackground;
 
@@ -20,7 +20,7 @@ pub(super) mod engine;
 pub(super) mod paint;
 /// When the field moves and when it rests, and what asks the window for a frame.
 pub(super) mod rhythm;
-/// The ground under the letters: the lift, the rim and the glow behind the composer.
+/// The ground under the letters: the lift and the rim.
 pub(super) mod surface;
 /// What the clicks have done over the pane: the rings they send out.
 pub(super) mod wake;

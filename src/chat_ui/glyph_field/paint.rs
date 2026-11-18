@@ -14,14 +14,14 @@
 //! `agent_icons` is `colour`, and, where it is `plain` (the default), the text's colour at a higher alpha, a brighter neutral with no hue.
 //!
 //! THE FLOOR AND THE GROUND (design63, the owner's A949h: the background was "simple"). A glyph that stands whole reads at least `FLOOR_LEVELS` of the screen over the
-//! pane (`Inks::floor`: `ink` never gives a cell less, so the quiet middle is quiet and not a ghost), and the room has a ground under its letters (`surface`: a lift,
-//! a rim and a glow, in the pane's own ink). All of it is ink under the words, so it draws on one budget: the words keep what the look asks of them under the ground
+//! pane (`Inks::floor`: `ink` never gives a cell less, so the quiet middle is quiet and not a ghost), and the room has a ground under its letters (`surface`: a lift
+//! and a rim, in the pane's own ink). All of it is ink under the words, so it draws on one budget: the words keep what the look asks of them under the ground
 //! and the strongest glyph together (`Inks::under_words`), and a scheme whose words bear little has less, in this order of keeping: the floor, the ground, the
 //! strongest glyph.
 
 use super::engine::{self, BREATH, CELL_H, CELL_W, CHARS, Cell, Field, SIZES, Static};
 use super::rhythm::{self, Heard, Shown};
-use super::surface::{self, Stand};
+use super::surface;
 use crate::chat_ui::{ChatView, pane};
 use crate::config::AgentIcons;
 use crate::probe;
@@ -62,11 +62,6 @@ const TINT_FULL: f32 = 0.5;
 /// measured in): the owner's desk read +2 to +3 in the lower third of the room and asked for four, and the half level over it is for the pixel that is rounded.
 const FLOOR_LEVELS: f32 = 4.5;
 
-/// The glow's alpha at its middle, four to six per cent: where the light is the text's own ink (`plain`) and where it is an agent's colour (dimmer than the text,
-/// so it takes more), each in a dark look and in a light one.
-const GLOW_PLAIN: (f32, f32) = (0.05, 0.04);
-const GLOW_COLOUR: (f32, f32) = (0.06, 0.05);
-
 /// The inks of the field for a theme and a look of the agents' marks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Inks {
@@ -86,8 +81,6 @@ pub struct Inks {
     pub lift: (f32, f32),
     /// The ground's rim: its ink, with the alpha it has along the top edge.
     pub rim: Hsla,
-    /// The ground's glow: its ink, which is the light's (the agent's colour or the text's), with the alpha it has at its middle.
-    pub glow: Hsla,
 }
 
 /// Whether the words of the Thread keep what they read on the pane when a glyph of the text's colour at `alpha` is under them: the dim and the faint
@@ -112,12 +105,6 @@ pub fn luma(colour: Hsla) -> f32 {
     (0.299 * colour.r + 0.587 * colour.g + 0.114 * colour.b) * 255.0
 }
 
-/// What lies under the words at the worst of their places, as one alpha of the text's ink: the lift (its stronger end) and the share of the glow that the words nearest
-/// to the composer stand under (`surface::WORDS_GLOW`).
-fn under_the_words(lift: f32, glow: f32) -> f32 {
-    stack(lift, surface::WORDS_GLOW * glow)
-}
-
 impl Inks {
     /// The inks for `theme`, with the light in the agent's colour `agent` (the number `mark::auto_rgb` gives) where the look of the marks is colour, and in
     /// the text's own where it is none.
@@ -131,17 +118,11 @@ impl Inks {
         };
         // The floor: the alpha at which the text's ink steps `FLOOR_LEVELS` of luma away from the pane.
         let floor = FLOOR_LEVELS / (luma(neutral) - luma(pane(*theme))).abs().max(1.0);
-        let glow_wanted = match (agent.is_some(), dark) {
-            (false, true) => GLOW_PLAIN.0,
-            (false, false) => GLOW_PLAIN.1,
-            (true, true) => GLOW_COLOUR.0,
-            (true, false) => GLOW_COLOUR.1,
-        };
         // The words stand under the ground and the glyphs together, and are asked in turn. The faintest glyph that the floor allows (with the breath on it) keeps
-        // its room first; the ground takes what it wants of the rest, a share of it that is taken down a twentieth at a time; and the strongest glyph has what is
-        // left of that, found the same way, and never less than the floor. (The room's middle, where the words stand, wears `GAIN_MIDDLE` of the glyphs' ink, but a
-        // narrow pane's words stand at its rim too.)
-        let holds = |share: f32, glyph: f32| words_hold(theme, stack(under_the_words(surface::LIFT * share, glow_wanted * share), glyph));
+        // its room first; the ground, which is the lift alone since the glow went (the owner, 2026-11-18, A998b), takes what it wants of the rest, a share of it that is
+        // taken down a twentieth at a time; and the strongest glyph has what is left of that, found the same way, and never less than the floor. (The room's middle,
+        // where the words stand, wears `GAIN_MIDDLE` of the glyphs' ink, but a narrow pane's words stand at its rim too.)
+        let holds = |share: f32, glyph: f32| words_hold(theme, stack(surface::LIFT * share, glyph));
         let share = (0..=20).map(|step| 1.0 - step as f32 * 0.05).find(|share| holds(*share, floor * (1.0 + BREATH))).unwrap_or(0.0);
         let held = (0..=20).map(|step| high * (1.0 - step as f32 * 0.05)).find(|alpha| holds(share, *alpha * (1.0 + BREATH))).unwrap_or(0.0).max(floor);
         let lift = surface::LIFT * share;
@@ -154,14 +135,13 @@ impl Inks {
             floor,
             lift: if dark { (lift, 0.0) } else { (0.0, lift) },
             rim,
-            glow: Hsla { a: glow_wanted * share, ..lit },
         }
     }
 
-    /// What lies under the words of the room at the worst of their places, as one alpha of the text's ink (the glyphs come over it).
+    /// What lies under the words of the room at the worst of their places, as one alpha of the text's ink: the lift at its stronger end (the glyphs come over it).
     #[cfg(test)]
     pub fn under_words(&self) -> f32 {
-        under_the_words(self.lift.0.max(self.lift.1), self.glow.a)
+        self.lift.0.max(self.lift.1)
     }
 }
 
@@ -391,9 +371,9 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
 
 /// What the Thread's frame gives the room's background: the moment to draw is worked out (and the one task that asks for the next frame is set,
 /// `rhythm::Glyphs::frame`) and the layers are made: the ground (`surface`) and over it the field. `on` is whether this frame is a room that has the field: a plain
-/// empty Thread whose agent is up. `middle` is whether its composer stands in the middle of the pane, which is where the glow is behind it. Where the room is not
-/// one, no layer is made at all (but for the 400 ms in which a field that was on dissolves, and the ground with it), so no mark is put in the tree.
-pub fn room(view: &mut ChatView, on: bool, who: &str, middle: bool, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
+/// empty Thread whose agent is up. Where the room is not one, no layer is made at all (but for the 400 ms in which a field that was on dissolves, and the ground
+/// with it), so no mark is put in the tree.
+pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     let setting = super::background() == crate::config::ThreadBackground::Glyphs;
     let moves = crate::widgets::moves();
     // A run that may not move draws no letters, and the setting `off` draws nothing: the field is simply gone, with no dissolving.
@@ -419,8 +399,7 @@ pub fn room(view: &mut ChatView, on: bool, who: &str, middle: bool, window: &mut
         return Vec::new();
     };
     let inks = Inks::of(&view.theme, light_of(who, crate::widgets::agent_icons()));
-    let stand = if middle { Stand::Middle } else { Stand::Foot(view.field_room()) };
-    let mut layers = vec![surface::layer(inks, stand, ground)];
+    let mut layers = vec![surface::layer(inks, ground)];
     match shown {
         Some(shown) => {
             let seed = u64::from(view.terminal.read(cx).pane_id());
