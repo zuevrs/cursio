@@ -79,6 +79,7 @@ use crate::wire::AgentState;
 pub use self::child::{Stage, stage_of};
 pub use self::cli::command;
 pub(crate) use self::cli::exit_words;
+pub(crate) use self::cli::program_text;
 // The band of a Thread reads the code back from the note that the engine made of it.
 #[cfg(feature = "gui")]
 pub(crate) use self::cli::exit_code_of;

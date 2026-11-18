@@ -318,3 +318,16 @@ fn the_batch_file_of_an_agent_is_run_and_not_the_file_beside_it_that_a_shell_of_
     assert_eq!(ok.len(), 1);
     assert!(!ok[0].bad && ok[0].text.starts_with("Claude Code: Cursio's tools are on its list"), "{ok:?}");
 }
+
+#[test]
+fn what_the_command_interpreter_says_of_a_command_that_is_not_there_is_told_in_the_letters_it_was_said_in() {
+    let scratch = Scratch::new("agent-files-mcp-win-oem");
+    let dir = scratch.create().to_path_buf();
+    // The batch file of an agent whose program was taken away from the computer: the command interpreter says that it cannot find it, in the words and the code
+    // page of the computer (a Russian one prints in 866), which is not UTF-8 and is told as a row of replacement characters when it is read as if it were.
+    let program = quick_stand_in(&dir, "claude", "cursio-no-such-program-here");
+    let said = mcp_setup::run(&program, &[]).unwrap_err();
+    assert!(!said.contains('\u{fffd}'), "a line of replacement characters is no words: {said:?}");
+    assert!(said.contains("cursio-no-such-program-here"), "the line says which command it was: {said:?}");
+    one_line(&said).unwrap_or_else(|fault| panic!("({fault}): {said:?}"));
+}
