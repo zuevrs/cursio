@@ -166,7 +166,7 @@ fn folder_inside<'a>(root: &Path, path: &'a Path) -> Result<&'a Path, String> {
 /// not written over: `create_new` and `create_dir` refuse it.
 fn make_entry(root: &Path, path: &Path, make: Make) -> Result<(), String> {
     let parent = folder_inside(root, path)?;
-    std::fs::create_dir_all(parent).map_err(|error| format!("The folder was not made: {}", crate::io_words::why(&error)))?;
+    std::fs::create_dir_all(parent).map_err(|error| format!("The folder was not made: {}", crate::io_words::why_at(parent, &error)))?;
     let made = match make {
         Make::File => std::fs::OpenOptions::new().write(true).create_new(true).open(path).map(drop),
         Make::Folder => std::fs::create_dir(path),
@@ -175,7 +175,7 @@ fn make_entry(root: &Path, path: &Path, make: Make) -> Result<(), String> {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             "There is something with that name already".to_string()
         } else {
-            format!("The {} was not made: {}", make.word(), crate::io_words::why(&error))
+            format!("The {} was not made: {}", make.word(), crate::io_words::why_at(path, &error))
         }
     })
 }
@@ -534,16 +534,16 @@ mod tests {
         names.iter().map(|name| PathBuf::from(format!("/work/app/{name}"))).collect()
     }
 
-    #[cfg_attr(windows, ignore = "a name that is too long is told on Windows in the sentence of the system's own language (error 123), where this test reads the English words of a Unix")]
     #[test]
     fn a_file_or_folder_that_the_disk_will_not_make_says_why_in_plain_words() {
         let root = std::env::temp_dir().join(format!("cursio-make-entry-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        // A name that is longer than any disk takes.
+        // A name that is longer than any disk takes: a Unix says so in the words of the system, and Windows gives it no kind of its own (error 123), so the path says it.
         let long = "n".repeat(300);
-        assert_eq!(make_entry(&root, &root.join(&long), Make::File), Err("The file was not made: file name too long".to_string()));
-        assert_eq!(make_entry(&root, &root.join(&long), Make::Folder), Err("The folder was not made: file name too long".to_string()));
+        let words = if cfg!(windows) { "the name is too long" } else { "file name too long" };
+        assert_eq!(make_entry(&root, &root.join(&long), Make::File), Err(format!("The file was not made: {words}")));
+        assert_eq!(make_entry(&root, &root.join(&long), Make::Folder), Err(format!("The folder was not made: {words}")));
         // A file where the folders have to be made.
         std::fs::write(root.join("in-the-way"), "x").unwrap();
         let said = make_entry(&root, &root.join("in-the-way").join("a").join("b.rs"), Make::File);
