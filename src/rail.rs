@@ -2126,14 +2126,42 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// What the card says in its box of words, as it is drawn: the text of `said_of` cut to the rows that were counted for it (`one_mark`).
+pub fn said_on_card(card: &Card) -> Option<String> {
+    said_of(card).map(|said| one_mark(&said, SAID_LINES))
+}
+
+/// Whether `words` are already said inside `above`: whole words of it, in one line however `above` breaks its lines. A text the window cut (it ends
+/// its helpers' words with an ellipsis) may end in the middle of a word of `above`; one it did not cut ends where a word of `above` ends, so `ok` is
+/// not in `book` and not in `okay`. What is only an ellipsis, or nothing, says nothing that could be said again.
+fn stands_in(words: &str, above: &str) -> bool {
+    const CUT: char = '\u{2026}';
+    let words = one_line(words);
+    let bare = words.trim_end_matches(CUT).trim_end();
+    if bare.is_empty() {
+        return false;
+    }
+    let cut = bare.len() < words.len();
+    let above = one_line(above);
+    above.match_indices(bare).any(|(at, found)| {
+        let before = above[..at].chars().next_back();
+        let after = above[at + found.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && (cut || !after.is_some_and(char::is_alphanumeric))
+    })
+}
+
 /// What a helper's row says under its name: what it did last, else (while it works) what it was asked, in the words of `plain_words` and in one line.
-/// The words `done` and `starting` are the state's, and the row says them in its word.
-pub fn helper_says(sub: &Subagent) -> Option<String> {
+/// The words `done` and `starting` are the state's, and the row says them in its word. What the card says above the row (`above`: `said_on_card`) is
+/// not said again under it: the row says what the helper was asked, or nothing but its name, when its last words are in it.
+pub fn helper_says(sub: &Subagent, above: Option<&str>) -> Option<String> {
     let words = |text: &Option<String>| text.as_deref().map(|text| one_line(&plain_words(text))).filter(|line| !line.is_empty());
-    match (sub.done, words(&sub.activity), words(&sub.task)) {
-        (_, Some(step), _) => Some(step),
-        (false, None, Some(task)) => Some(task),
-        _ => None,
+    let said_above = |words: &String| above.is_some_and(|above| stands_in(words, above));
+    let (step, task) = (words(&sub.activity), words(&sub.task));
+    match step {
+        Some(step) if !said_above(&step) => Some(step),
+        Some(_) => task.filter(|task| !said_above(task)),
+        None if !sub.done => task.filter(|task| !said_above(task)),
+        None => None,
     }
 }
 
