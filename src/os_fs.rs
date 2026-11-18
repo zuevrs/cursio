@@ -433,6 +433,14 @@ pub fn is_within(path: &Path, root: &Path) -> bool {
     }
 }
 
+/// Whether a path of Windows leaves the disks of this computer: a share (`\\host\share\a`, `//host/share/a`, `\\?\UNC\host\share\a`) or a device (`\\.\pipe\a`, `\\?\GLOBALROOT\a`, a volume by its
+/// number). To ask the disk about one is to go to the network, with the name of the person and a hash of the password, or to an object of the system that may never answer. A path with a drive, in the
+/// short spelling or the long one, is of this computer, and a Unix has no such path: every one is as it was.
+pub fn is_far(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    matches!(path.components().next(), Some(Component::Prefix(prefix)) if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+}
+
 /// The spelling of a path that Windows does not tell apart: `\` between the folders, lower case, no `\\?\` in front of a path that was made whole,
 /// and no `\` at its end unless the path is a drive's root.
 ///
