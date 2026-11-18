@@ -713,13 +713,18 @@ pub fn own_group(command: &mut Command) -> &mut Command {
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
 }
 
+/// The flags of `CreateProcess` that `detached` gives: the start of the standalone server with a reduced token (`os_token`) makes the same program as `spawn_detached` does, so it says them
+/// by this and not by flags of its own.
+#[cfg(windows)]
+pub(crate) const DETACHED_FLAGS: u32 = CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS;
+
 /// Makes the program that `command` starts outlive the console and the window that started it: no console at all (`DETACHED_PROCESS`), so that
 /// closing the console it was started from does not end it, and a process group of its own, so that a Ctrl+C typed there does not reach it. It is
 /// the flags of what the standalone server is started with, by `spawn_detached`.
 #[cfg(windows)]
 pub fn detached(command: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt as _;
-    command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS)
+    command.creation_flags(DETACHED_FLAGS)
 }
 
 /// Starts the program of `command` detached (`detached`) and holding nothing of what started this program: what `server::start_daemon` starts the standalone

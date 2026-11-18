@@ -7025,6 +7025,9 @@ fn start_daemon() -> std::io::Result<()> {
         .create(true)
         .append(true)
         .open(config::log_path())?;
+    // Windows: the log once more, for the start of a program that is elevated (`os_token`), which gives the server the log itself and does not take it from `command`.
+    #[cfg(windows)]
+    let log_again = log.try_clone()?;
     let mut command = Command::new(std::env::current_exe()?);
     command
         .arg("--daemon")
@@ -7050,9 +7053,11 @@ fn start_daemon() -> std::io::Result<()> {
     // console that the window was started from does not reach the server; and no console at all, so that closing that console does not end it.
     // The server writes its own pid beside its key file once it holds the socket (`note_pid`). And it holds none of the standard handles of this program:
     // a shell that reads what `cursio ...` says through a pipe (`x=$(cursio ...)`, the tool of an agent) would else wait for the end of the pipe for as
-    // long as the server lives, which is what `os_process::spawn_detached` keeps from it.
+    // long as the server lives, which is what the start in `os_token` keeps from it. That start is the one that gives a program the token of whoever runs it, and a program that is
+    // elevated (an administrator's terminal, or the ssh session of an administrator) a reduced copy of its token instead: a server that stays with an administrator's token would
+    // give every pane of it that token too, and a way up to any program of the person's that can read its key. Where the copy cannot be made the server is not started.
     #[cfg(windows)]
-    crate::os_process::spawn_detached(&mut command)?;
+    crate::os_token::start_detached(&mut command, &log_again)?;
     #[cfg(not(windows))]
     command.spawn()?;
     Ok(())
