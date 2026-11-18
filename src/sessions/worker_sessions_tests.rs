@@ -30,7 +30,7 @@ struct Ticket {
 
 impl Ticket {
     fn sessions(&self) -> PathBuf {
-        self.dir.join(".dsh/sessions")
+        self.dir.join(".dsh").join("sessions")
     }
 
     fn asked(&self) -> PathBuf {
@@ -47,8 +47,9 @@ fn ticket(name: &str) -> Ticket {
     // The folders are told as the disk spells them (a temporary folder on a Mac is behind a link).
     let dir = crate::os_fs::canonical(keep.create()).unwrap();
     let project = dir.join("app");
-    let folder = dir.join("work/fix-login");
-    let admin = project.join(".git/worktrees/fix-login");
+    // Joined a part at a time: a `/` inside one part is a second spelling of the separator on Windows, and the cache of what dsh said is named by the text of the folder.
+    let folder = dir.join("work").join("fix-login");
+    let admin = project.join(".git").join("worktrees").join("fix-login");
     std::fs::create_dir_all(&admin).unwrap();
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::create_dir_all(dir.join("asked")).unwrap();
