@@ -508,3 +508,6 @@ mod tests {
         assert!(said.trim_end_matches('\u{2026}').chars().count().is_multiple_of(5), "whole families only: {said}");
     }
 }
+
+#[cfg(test)]
+mod far_time_tests;
