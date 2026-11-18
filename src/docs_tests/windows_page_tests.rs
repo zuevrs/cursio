@@ -28,6 +28,24 @@ fn the_page_for_windows_says_how_many_kinds_of_place_win_rules_holds_and_has_a_l
     assert_eq!(listed, held, "docs/WINDOWS.md says `{says}` and lists {listed}");
 }
 
+const FLOW: &str = include_str!("../../.github/workflows/windows.yml");
+
+#[test]
+fn the_page_for_windows_says_that_what_github_does_for_windows_is_a_check_that_it_compiles() {
+    // The job `windows_check` of the workflow compiles for Windows on a push to `main`, on every pull request of this repository and once a week, so a page that says that nothing on
+    // GitHub checks Windows is wrong, and so is one that says it is done on every push: a branch with no pull request is not looked at. What waits for a machine is the other job.
+    assert!(
+        FLOW.contains("windows_check:") && FLOW.contains("  push:") && FLOW.contains("    branches: [main]") && FLOW.contains("  pull_request:") && FLOW.contains("check.sh headless"),
+        ".github/workflows/windows.yml no longer compiles for Windows on a push to main and on every pull request: mend this test and the page together"
+    );
+    assert!(!PAGE.contains("Nothing on GitHub checks Windows"), "docs/WINDOWS.md says that nothing on GitHub checks Windows, and a job of .github/workflows/windows.yml compiles for it");
+    for line in PAGE.lines().filter(|line| line.contains("every push")) {
+        assert!(line.contains("`main`"), "docs/WINDOWS.md says `every push`, and the workflow runs on a push to `main` and on a pull request only: {line}");
+    }
+    let line = PAGE.lines().find(|line| line.starts_with("- ") && line.contains("waits for a machine")).expect("the list of what does not work on Windows names the job that waits for a machine");
+    assert!(line.contains("compile"), "the line about GitHub does not say that the check there is one of compiling: {line}");
+}
+
 #[test]
 fn the_page_for_windows_does_not_quote_the_numbers_of_the_file_of_the_check() {
     // The line of `.github/windows-errors.txt` goes down in the rounds that mend, so a page that quotes it is wrong at the next one: it names the file and what its numbers are.
