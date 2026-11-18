@@ -50,6 +50,9 @@ pub(in crate::chat_ui) use slot::Slot;
 mod tests;
 #[cfg(test)]
 mod names_tests;
+// The reason that the key's refusal gives: the card is asked before the fork (b2427).
+#[cfg(test)]
+mod refusal_tests;
 #[cfg(test)]
 mod running_tests;
 #[cfg(test)]
