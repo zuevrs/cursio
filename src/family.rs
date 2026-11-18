@@ -416,13 +416,19 @@ impl Bar {
         self.kids.is_empty() && self.refused.is_none()
     }
 
+    /// How each pane stands as its row says it, with no line of the feed to ask: a helper whose Thread is on its way up (`Event::Starting`) is at work, as
+    /// the dot of its row is, though its Thread has not said a word and so stands as nothing (`Look::Idle`).
+    fn standing(&self) -> Vec<Look> {
+        self.kids.iter().map(|kin| self.event_of(kin, None).look()).collect()
+    }
+
     /// The head of the roster: how many the chat started and how they stand (`2 working, 1 needs you`); with none started, the refusal is
-    /// the head. A roster of panes that none of which works, asks, failed or finished says only how many.
+    /// the head. A roster of panes that none of which works, asks, failed or finished says only how many. A helper that is starting counts as at work.
     pub fn head(&self) -> String {
         if self.kids.is_empty() {
             return self.refused.clone().unwrap_or_default();
         }
-        let looks: Vec<Look> = self.kids.iter().map(|kin| kin.look).collect();
+        let looks = self.standing();
         if let Some(words) = self.over_words() {
             return words;
         }
@@ -726,6 +732,8 @@ pub fn refusal_hint(note: &str) -> Option<String> {
 
 #[cfg(test)]
 mod cost_tests;
+#[cfg(test)]
+mod head_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
