@@ -32,6 +32,10 @@ pub(super) struct Guard {
     /// From the `ESC` of a string that may still be cancelled to the end of the bytes that were given: or the few bytes (`ESC`, `ESC ]`,
     /// `ESC ] 5`) of what is too short to be told yet. Empty when nothing is held.
     held: Vec<u8>,
+    /// What `held` is, when it is a string of the kinds that are held whose kind and `;` have been read and that has no end yet. More bytes that end nothing
+    /// are added to it as they are and it is not looked through again: a program writes a string a few bytes at a time and a pipe hands it on as it comes,
+    /// and what is held (a megabyte at the most) joined to each piece and read from its first byte would be copied and read once for each of them.
+    open: bool,
 }
 
 impl Guard {
@@ -43,6 +47,12 @@ impl Guard {
             give(bytes);
             return;
         }
+        // More of a string that is held, and no end in it: it is held as well, and what was held is not read again.
+        if self.open && self.held.len() + bytes.len() <= HELD_MOST && !bytes.iter().any(|&byte| matches!(byte, BEL | ESC | CAN | SUB)) {
+            self.held.extend_from_slice(bytes);
+            return;
+        }
+        self.open = false;
         let joined;
         let work: &[u8] = if self.held.is_empty() {
             bytes
@@ -96,6 +106,7 @@ impl Guard {
                 None if work.len() - start <= HELD_MOST => {
                     give(&work[from..start]);
                     self.held.extend_from_slice(&work[start..]);
+                    self.open = true;
                     return;
                 }
                 // Too long to hold: it goes on as it comes.
