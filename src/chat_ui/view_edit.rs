@@ -147,7 +147,8 @@ impl ChatView {
                     hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
                         let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
                         let direct = Path::new(cleaned);
-                        if direct.is_absolute() { direct.exists() } else { cwd.join(direct).exists() }
+                        // A share or a device of Windows is not asked about (the disk would be the network): the undo refuses it in its own words.
+                        if direct.is_absolute() { crate::os_fs::is_far_from(direct, Some(cwd.as_path())) || direct.exists() } else { cwd.join(direct).exists() }
                     })
                 });
                 if any_exists {
