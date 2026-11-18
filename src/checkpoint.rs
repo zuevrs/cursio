@@ -3353,3 +3353,5 @@ mod restored_index_tests;
 mod odd_names_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
+#[cfg(all(test, windows))]
+mod long_path_tests;
