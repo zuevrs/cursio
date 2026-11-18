@@ -1,0 +1,78 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env ROW4_STANDIN=C:\cp\t\pack_win_tests_and_pane_facts_pc\row4\right_edge.ps1
+# Proof 19: what a pane draws of a right-hand prompt and a table. A stand-in program (a PowerShell script of the PC's own, ROW4_STANDIN, no install) is run in the pane at four widths of
+# the window (1180, 900, 1500 and 700 points; the window is resized BEFORE each run, a resize while it prints is proof 17's). It prints a line of 404 letters that the grid wraps by itself,
+# a prompt line whose time is put at the last column by cursor addressing, in three ways (save the cursor, move to the last column less the time's length, print, restore) and the same
+# line by plain padding, a table of box-drawing letters in 24-bit colours (bold and underline in it), and a line of wide letters (Japanese, fullwidth Latin, an emoji; two cells each) with
+# its time at the edge, once by addressing and once by padding. The grid (`dump`) must hold: the time on the last column (the time's line has as many letters as the first row of the
+# wrapped line, which is as wide as the grid is), the four lines of the prompt the same text, the table's eight lines with the right corners and edges, the two wide lines the same text,
+# nothing lost, and the shell's prompt back after the end. The colours are read from the pictures (`render`), by eye and by their exact pixels (the swatch cells are the exact colour that
+# was printed); the checks of this file are the ones of the text.
+wait 1500
+wait_for dump 20000 project>
+type powershell -NoProfile -ExecutionPolicy Bypass -File $env:ROW4_STANDIN W1\n
+wait_for dump 60000 END-ROW4 W1
+wait 800
+dump {{OUT}}\w1.txt
+render {{OUT}}\w1.png
+window {{OUT}}\win_1.txt
+resize 900 760
+wait 1500
+type Clear-Host\n
+wait 800
+type powershell -NoProfile -ExecutionPolicy Bypass -File $env:ROW4_STANDIN W2\n
+wait_for dump 60000 END-ROW4 W2
+wait 800
+dump {{OUT}}\w2.txt
+render {{OUT}}\w2.png
+window {{OUT}}\win_2.txt
+resize 1500 760
+wait 1500
+type Clear-Host\n
+wait 800
+type powershell -NoProfile -ExecutionPolicy Bypass -File $env:ROW4_STANDIN W3\n
+wait_for dump 60000 END-ROW4 W3
+wait 800
+dump {{OUT}}\w3.txt
+render {{OUT}}\w3.png
+window {{OUT}}\win_3.txt
+resize 700 760
+wait 1500
+type Clear-Host\n
+wait 800
+type powershell -NoProfile -ExecutionPolicy Bypass -File $env:ROW4_STANDIN W4\n
+wait_for dump 60000 END-ROW4 W4
+wait 800
+dump {{OUT}}\w4.txt
+render {{OUT}}\w4.png
+window {{OUT}}\win_4.txt
+quit
+#? has win_1.txt 1180 760
+#? has win_2.txt 900 760
+#? has win_3.txt 1500 760
+#? has win_4.txt 700 760
+#? match w1.txt ^END-ROW4 W1 width=\d+\nPS C:\\.*project>
+#? match w2.txt ^END-ROW4 W2 width=\d+\nPS C:\\.*project>
+#? match w3.txt ^END-ROW4 W3 width=\d+\nPS C:\\.*project>
+#? match w4.txt ^END-ROW4 W4 width=\d+\nPS C:\\.*project>
+#? match w1.txt ^(?<c>[A-Z0-9])+$[\s\S]*?^(?=PS C:\\work\\project> git status +12:34:56$)(?<-c>[^\r\n])+(?(c)(?!))$
+#? match w2.txt ^(?<c>[A-Z0-9])+$[\s\S]*?^(?=PS C:\\work\\project> git status +12:34:56$)(?<-c>[^\r\n])+(?(c)(?!))$
+#? match w3.txt ^(?<c>[A-Z0-9])+$[\s\S]*?^(?=PS C:\\work\\project> git status +12:34:56$)(?<-c>[^\r\n])+(?(c)(?!))$
+#? match w4.txt ^(?<c>[A-Z0-9])+$[\s\S]*?^(?=PS C:\\work\\project> git status +12:34:56$)(?<-c>[^\r\n])+(?(c)(?!))$
+#? match w1.txt ^(PS C:\\work\\project> git status +12:34:56)\n\1\n\1\n\1$
+#? match w2.txt ^(PS C:\\work\\project> git status +12:34:56)\n\1\n\1\n\1$
+#? match w3.txt ^(PS C:\\work\\project> git status +12:34:56)\n\1\n\1\n\1$
+#? match w4.txt ^(PS C:\\work\\project> git status +12:34:56)\n\1\n\1\n\1$
+#? match w1.txt ^\u250C\u2500{12}\u252C\u2500{12}\u252C\u2500{12}\u2510\n\u2502 name {7}\u2502 colour {5}\u2502 value {6}\u2502\n\u251C\u2500{12}\u253C\u2500{12}\u253C\u2500{12}\u2524\n\u2502 red {8}\u2502 {12}\u2502 255,0,0 {4}\u2502\n\u2502 green {6}\u2502 {12}\u2502 0,255,0 {4}\u2502\n\u2502 blue {7}\u2502 {12}\u2502 0,0,255 {4}\u2502\n\u2502 bold {7}\u2502 under {6}\u2502 both {7}\u2502\n\u2514\u2500{12}\u2534\u2500{12}\u2534\u2500{12}\u2518$
+#? match w2.txt ^\u250C\u2500{12}\u252C\u2500{12}\u252C\u2500{12}\u2510\n\u2502 name {7}\u2502 colour {5}\u2502 value {6}\u2502\n\u251C\u2500{12}\u253C\u2500{12}\u253C\u2500{12}\u2524\n\u2502 red {8}\u2502 {12}\u2502 255,0,0 {4}\u2502\n\u2502 green {6}\u2502 {12}\u2502 0,255,0 {4}\u2502\n\u2502 blue {7}\u2502 {12}\u2502 0,0,255 {4}\u2502\n\u2502 bold {7}\u2502 under {6}\u2502 both {7}\u2502\n\u2514\u2500{12}\u2534\u2500{12}\u2534\u2500{12}\u2518$
+#? match w3.txt ^\u250C\u2500{12}\u252C\u2500{12}\u252C\u2500{12}\u2510\n\u2502 name {7}\u2502 colour {5}\u2502 value {6}\u2502\n\u251C\u2500{12}\u253C\u2500{12}\u253C\u2500{12}\u2524\n\u2502 red {8}\u2502 {12}\u2502 255,0,0 {4}\u2502\n\u2502 green {6}\u2502 {12}\u2502 0,255,0 {4}\u2502\n\u2502 blue {7}\u2502 {12}\u2502 0,0,255 {4}\u2502\n\u2502 bold {7}\u2502 under {6}\u2502 both {7}\u2502\n\u2514\u2500{12}\u2534\u2500{12}\u2534\u2500{12}\u2518$
+#? match w4.txt ^\u250C\u2500{12}\u252C\u2500{12}\u252C\u2500{12}\u2510\n\u2502 name {7}\u2502 colour {5}\u2502 value {6}\u2502\n\u251C\u2500{12}\u253C\u2500{12}\u253C\u2500{12}\u2524\n\u2502 red {8}\u2502 {12}\u2502 255,0,0 {4}\u2502\n\u2502 green {6}\u2502 {12}\u2502 0,255,0 {4}\u2502\n\u2502 blue {7}\u2502 {12}\u2502 0,0,255 {4}\u2502\n\u2502 bold {7}\u2502 under {6}\u2502 both {7}\u2502\n\u2514\u2500{12}\u2534\u2500{12}\u2534\u2500{12}\u2518$
+#? match w1.txt ^(\u65E5\u672C\u8A9E\u306E\u30C6\u30AD\u30B9\u30C8\uFF21\uFF22\uFF23\uD83D\uDE00 end +12:34:56)\n\1$
+#? match w2.txt ^(\u65E5\u672C\u8A9E\u306E\u30C6\u30AD\u30B9\u30C8\uFF21\uFF22\uFF23\uD83D\uDE00 end +12:34:56)\n\1$
+#? match w3.txt ^(\u65E5\u672C\u8A9E\u306E\u30C6\u30AD\u30B9\u30C8\uFF21\uFF22\uFF23\uD83D\uDE00 end +12:34:56)\n\1$
+#? match w4.txt ^(\u65E5\u672C\u8A9E\u306E\u30C6\u30AD\u30B9\u30C8\uFF21\uFF22\uFF23\uD83D\uDE00 end +12:34:56)\n\1$
+#? exists w1@*x.png
+#? exists w2@*x.png
+#? exists w3@*x.png
+#? exists w4@*x.png
