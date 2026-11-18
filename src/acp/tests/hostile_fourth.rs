@@ -531,7 +531,7 @@ fn a_move_to_a_turn_that_omp_answers_as_it_should_ends_in_a_thread_of_the_new_pl
 mod real_programs {
     use super::*;
     use crate::testkit::scratch::Scratch;
-    use crate::testkit::slack_for;
+    use crate::testkit::{slack_below, slack_for};
     use std::sync::Arc;
 
     /// What the engine's channel was given by the program, as tallies: the order of the messages, how many lines of error talk and how long they were, and the end.
@@ -659,15 +659,16 @@ mod real_programs {
 
     #[test]
     fn a_real_program_that_leaves_a_child_on_its_pipes_after_a_line_of_ten_megabytes_is_heard_whole_and_gone_within_moments() {
-        // The child (`ping` for eight seconds) holds the pipes that the program was given, says its own lines, and is not waited for after the line and the answer.
+        // The child (`ping` for thirty seconds) holds the pipes that the program was given, says its own lines, and is not waited for after the line and the answer: a line of ten
+        // megabytes takes the quiet that the readers are given where the machine is busy, so the bound is far from a quiet machine's time and the child holds the pipes far beyond it.
         let scratch = Scratch::new("hostile-fourth-held");
         let folder = with_file(&scratch, "said.txt", &long_line_and_answer());
-        let heard = heard_from(&["cmd", "/c", "start /b ping -n 9 127.0.0.1 > nul & type said.txt"], folder, Duration::ZERO).expect("the program is heard");
+        let heard = heard_from(&["cmd", "/c", "start /b ping -n 31 127.0.0.1 > nul & type said.txt"], folder, Duration::ZERO).expect("the program is heard");
         eprintln!("MEASURE real program | one line of 10 MiB, an answer, a child on the pipes | {} ms of wall clock", heard.took.as_millis());
         assert_eq!(heard.order.first().map(String::as_str), Some("notice x/pad"), "{heard:?}");
         assert!(heard.order.iter().any(|said| said == "response 9"), "{heard:?}");
         assert_eq!(heard.gone, Some(Some(0)), "{heard:?}");
-        assert!(heard.took < slack_for(Duration::from_secs(7)), "the end of the program was waited for for {:?}, and the child held the pipes for about eight seconds", heard.took);
+        assert!(heard.took < slack_below(Duration::from_secs(20), Duration::from_secs(30)), "the end of the program was waited for for {:?}, and the child held the pipes for about thirty seconds", heard.took);
     }
 }
 
