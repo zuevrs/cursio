@@ -196,8 +196,16 @@ impl Workspace {
     // ---- making and ending them ----------------------------------------------------------------------------------------------------
 
     /// Called with every frame: makes the native pages when a pane of the Browser is drawn and the file asks for them (and the system can), lets go of them when the file no
-    /// longer does, and puts what the window knows into the web view: where the keyboard is, and whether an element is being picked.
+    /// longer does, and puts what the window knows into the web view: where the keyboard is, and whether an element is being picked. A window that has no pages is asked once, too,
+    /// whether the keyboard fell to the window itself, as it does when a page that had it is taken out: no letter reaches anything then, while the window's chords still do.
     pub(in crate::workspace) fn native_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.native_follow_pages(window, cx);
+        if self.browser.native.is_none() && web::holder_of(window) == web::Holder::Nobody {
+            web::give_back(window);
+        }
+    }
+
+    fn native_follow_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let said = self.config.browser_view;
         if self.browser.native_seen.map(|(seen, _)| seen) != Some(said) {
             // The system is asked what it can do only where the file wants native pages: a window of the pictures never opens WebKit.
@@ -331,8 +339,11 @@ impl Workspace {
         let Some(native) = self.browser.native.as_mut() else { return };
         let drawn = shown && native.source == Source::Person && native.sheet.is_none() && !blank;
         let want = drawn && page_has;
-        if native.host.has_focus() != want {
-            native.host.focus(want);
+        // Who has the keyboard is asked, not only whether the page has it: a page that was hidden or taken out while it had the keyboard left it with the window itself, which
+        // hears no letter, and that is put right whether the page is wanted or not.
+        match (want, native.host.holder()) {
+            (true, web::Holder::Page) | (false, web::Holder::Window) => {}
+            (on, _) => native.host.focus(on),
         }
         let pick = drawn && picking;
         if pick != native.picking {

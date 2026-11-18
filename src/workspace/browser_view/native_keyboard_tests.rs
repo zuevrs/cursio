@@ -5,7 +5,7 @@
 //! keeps the same rule: a page that is hidden or ended while it has the keyboard leaves it with nobody, unless the keyboard was given back first.
 use super::*;
 use crate::browser::native::model::TabId;
-use crate::browser::native::{Go, Host};
+use crate::browser::native::{Go, Holder, Host, seam};
 use crate::config::BrowserView;
 use crate::palette::Command;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -74,6 +74,15 @@ impl Host for StandIn {
     }
     fn has_focus(&self) -> bool {
         self.0.held.get()
+    }
+    fn holder(&self) -> Holder {
+        if self.0.held.get() {
+            Holder::Page
+        } else if self.0.lost.get() {
+            Holder::Nobody
+        } else {
+            Holder::Window
+        }
     }
     fn clear_data(&self) {}
 }
@@ -156,4 +165,46 @@ fn a_closed_pane_gives_the_keyboard_back_in_that_frame(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn a_setting_changed_to_pictures_gives_the_keyboard_back_in_that_frame(cx: &mut TestAppContext) {
     went_back_in_that_frame(cx, "the setting changed to pictures", |ws, _, _| ws.config.browser_view = Some(BrowserView::Mirror));
+}
+
+#[gpui_kit::test]
+fn a_keyboard_that_fell_to_the_window_is_given_back_by_the_next_frame(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, seen) = a_page_with_the_keyboard(cx);
+    // The window's focus goes somewhere else (the address field stands for the Thread's own) and, in the same breath, the system takes the page out of the window and puts it back, as
+    // the window's composition does whenever its layers change: whoever had the keyboard in it has lost it, and the window itself has it. No frame comes between the two (a frame
+    // may be drawn as soon as an update ends, and it would give the keyboard back before the page lost it), and the page did not give it back in a frame of its own.
+    handle
+        .update(cx, |_, window, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.browser_edit_address(window, cx);
+                assert!(seen.held.get(), "the page still has the keyboard: {:?}", seen.asked.borrow());
+                seen.hide_or_take_out();
+                assert!(seen.lost.get(), "the keyboard fell to the window itself");
+            })
+        })
+        .expect("the window is open");
+    frame(cx, handle);
+    assert!(!seen.lost.get(), "the keyboard stayed with the window itself, which hears no letter ({:?})", seen.asked.borrow());
+    assert_eq!(seen.gave_back.get(), 1, "the keyboard was given back to the window's own view, once ({:?})", seen.asked.borrow());
+    assert_eq!(seen.asked.borrow().last(), Some(&false), "the page was not asked to take it again ({:?})", seen.asked.borrow());
+}
+
+#[gpui_kit::test]
+fn a_window_with_no_pages_is_asked_each_frame_whether_the_keyboard_fell_to_the_window(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = kit::window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[SHELL], "shell", window, cx);
+        ws
+    });
+    assert!(!cx.update(|cx| ws.read(cx).native_active()), "this window has no pages");
+    let seen = Rc::new(Seen::default());
+    let _keyboard = seam::install(Rc::new(StandIn(seen.clone())));
+    frame(cx, handle);
+    assert!(seen.asked.borrow().is_empty(), "the keyboard is with the window's own view, and a frame leaves it there ({:?})", seen.asked.borrow());
+    seen.lost.set(true);
+    frame(cx, handle);
+    assert!(!seen.lost.get(), "the keyboard stayed with the window itself, which hears no letter ({:?})", seen.asked.borrow());
+    assert_eq!(seen.gave_back.get(), 1, "the keyboard was given back to the window's own view, once ({:?})", seen.asked.borrow());
+    frame(cx, handle);
+    assert_eq!(seen.gave_back.get(), 1, "and a frame after that leaves it there ({:?})", seen.asked.borrow());
 }

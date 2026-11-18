@@ -188,6 +188,23 @@ fn make_first(window: &AnyObject, view: &AnyObject) {
     let _: Bool = unsafe { msg_send![window, makeFirstResponder: view] };
 }
 
+/// Who has the keyboard of `window`, for a window that has no pages: nobody when the window itself has it.
+#[cfg_attr(any(test, feature = "offscreen"), allow(dead_code))]
+pub fn holder_of(window: &Window) -> Holder {
+    let Some(own) = view_of(window) else { return Holder::Window };
+    window_of(&own).map_or(Holder::Window, |native| responder_in(&native, None).holder())
+}
+
+/// The keyboard of `window` goes to the window's own view, if nobody has it.
+#[cfg_attr(any(test, feature = "offscreen"), allow(dead_code))]
+pub fn give_back(window: &Window) {
+    let Some(own) = view_of(window) else { return };
+    let Some(native) = window_of(&own) else { return };
+    if responder_in(&native, None).holder() == Holder::Nobody {
+        make_first(&native, &own);
+    }
+}
+
 /// A line of text made safe to put in a page of HTML.
 fn escaped(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
