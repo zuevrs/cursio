@@ -675,6 +675,12 @@ fn cut(line: &str, most: usize) -> String {
 }
 
 impl VendorAcpQuirks for CursorQuirks {
+    /// Held from the moment its screen is up, as OpenCode's is, once `warm_initialize` gives a time for it (fix471, his A986b). It gives none: how long Cursor Agent's adapter takes
+    /// to answer `initialize` was never measured with the real agent, so nothing is held for it yet and this says only what is to be done when a number is written.
+    fn warm_on_screen(&self) -> bool {
+        true
+    }
+
     fn handle_custom_rpc(
         &self,
         method: &str,

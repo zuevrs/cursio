@@ -136,7 +136,8 @@ mod claude_level_tests;
 mod claude_names_tests;
 // What a session's own record says its picks are, laid over what a switch held, and the flag that starts the screen in the Thread's mode.
 pub mod session_picks;
-mod session_picks_read;
+// The readers of the picks, and the one way OpenCode's database is asked (`sqlite3`, read-only, with a time to answer in): the Thread's tail of OpenCode (`sessions::opencode_tail`) asks it too.
+pub(crate) mod session_picks_read;
 // What the lines of Claude Code's and Codex's own screens say that a person chose on them before sending a message (no file exists yet).
 pub mod session_picks_screen;
 mod session_picks_cursor;
@@ -1030,6 +1031,16 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// Whether the adapter of this agent is started at the moment a pane goes to the agent's own screen and held for as long as the pane is there (at the most
+    /// `workspace::warm::SCREEN_HOLD`), and not only after the screen has been quiet for two seconds and for three minutes (fix471, his A986b: a person who types on
+    /// OpenCode's screen, reads its answer and goes back to the Thread comes back before any quiet that its screen has, and paid the whole 3.65 s of `initialize` after the
+    /// press). The adapter is asked `initialize` and nothing else; the Thread that comes back loads the session on it. It needs a `warm_initialize` time as well, which is
+    /// what says that holding one is worth its memory, so a card that says true here and has none (Cursor Agent: its time was never measured) holds nothing yet. False
+    /// for every other agent: the others are held after a quiet, as before.
+    fn warm_on_screen(&self) -> bool {
+        false
+    }
+
     /// Whether the description that this agent gives a model says that the model's row is only another spelling of a row the list has already (dsh's router
     /// words it `Same route as ...; spelling kept for existing configs.`). Such a row stays in the list, since an old config may still name it, and the window
     /// draws what tells it from its twins in the quietest ink (`chat_ui::model_menu::repeats`): nothing is hidden. False for every other agent.
@@ -1163,6 +1174,18 @@ pub trait VendorAskedStore: Send + Sync {
     /// it is the ordinary empty room. None is known for the other agents, which is what this says.
     fn is_placeholder(&self, _title: &str) -> bool {
         false
+    }
+
+    /// Whether this card can read the last things said in a session from the agent's own record on THIS computer (OpenCode: its database, through the `sqlite3` program, which a Mac has and Windows has not):
+    /// what `sessions::tail::has_preview` asks. The other agents say what they have only when asked, and keep nothing that Cursio reads, so for them the Thread shows what it showed before.
+    fn reads_tail(&self) -> bool {
+        false
+    }
+
+    /// The last `exchanges` exchanges of the session `id`, read from the agent's own record the moment a Thread is asked to go back to it (`sessions::tail`): the words of the person and of the agent, as
+    /// the replay says them, so that the replay takes their place without a change. Empty where the record is not there, is in a shape that was not seen, or has nothing said in it.
+    fn tail(&self, _id: &str, _exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        Vec::new()
     }
 }
 

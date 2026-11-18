@@ -285,6 +285,12 @@ impl VendorAcpQuirks for OpenCodeQuirks {
         Some(std::time::Duration::from_millis(2500))
     }
 
+    /// Held from the moment its screen is up (fix471, his A986b): on his own trip `initialize` took 3.65 s after the press back to the Thread, and the screen was not quiet
+    /// for the two seconds that the rule of a quiet screen asks.
+    fn warm_on_screen(&self) -> bool {
+        true
+    }
+
     /// OpenCode 2 takes a message into the turn that runs (PR #54394; `service.ts` and `turn.ts` of its `packages/cli/src/acp`, read at 2.2.7): `_session/steering`
     /// with the session and the prompt answers `injected`, or `promptRequired` with the reason `noRunningTurn` when no turn is at work, and it needs no opt-in to say
     /// that, so the request has no `_meta` (Claude Code's adapter wants one). It says so at the top of its `initialize` answer (`_meta.steering.supported`) and the
@@ -395,6 +401,15 @@ impl VendorAskedStore for OpenCodeSessions {
     /// it was made, in ISO form, with or without milliseconds) until a first prompt names it; `session/load` of such a session replays nothing, as it has nothing.
     fn is_placeholder(&self, title: &str) -> bool {
         is_new_session_title(title)
+    }
+
+    /// OpenCode keeps no session file; its messages are in its database, which `sqlite3` reads (`sessions::opencode_tail`).
+    fn reads_tail(&self) -> bool {
+        crate::sessions::opencode_tail::can_read()
+    }
+
+    fn tail(&self, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        crate::sessions::opencode_tail::rows(id, exchanges)
     }
 }
 
