@@ -1042,6 +1042,10 @@ pub enum ChatEvent {
     ResumeAtReset { thread: String, row: usize, resets_at: i64 },
     /// `Cancel` on the line that says `Resuming at 18:40`: the ask of this conversation is taken back.
     CancelResume { thread: String },
+    /// The right button was let go on the Thread where nothing inside it took the press (the room that no row fills, the strip between two rows, what is round the field, the foot):
+    /// the window opens the menu that a Terminal's right button opens, at the place given (`Workspace::open_pane_menu`). A message, a block of code, a picture, a link and a row keep
+    /// their own menus, and the field keeps the system's.
+    PaneMenu(gpui_kit::Point<gpui_kit::Pixels>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1285,6 +1289,9 @@ pub struct ChatView {
     picked: Option<cursor::Picked>,
     /// What is selected in his words, which the kit's selection does not hold (see `selection::HisWords`).
     his_pick: Option<selection::HisPick>,
+    /// Where the right button went down on the Thread with nothing inside taking it: the menu of the pane opens where the button comes up, if that is not far from here
+    /// (`pane_menu_up`). Kept from the press to the release, because a message opens its own menu on the press and leaves the release to bubble up to the root.
+    pane_press: Option<gpui_kit::Point<gpui_kit::Pixels>>,
     /// Command-F in the chat: what is looked for and which rows say it (see `find`), the field that it is typed in, and how much of the
     /// conversation was told when the rows were last looked at.
     find: find::Find,
@@ -1912,6 +1919,7 @@ impl ChatView {
             spans,
             picked: None,
             his_pick: None,
+            pane_press: None,
             find: find::Find::default(),
             find_field,
             find_told: told_at_first,

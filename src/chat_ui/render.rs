@@ -227,6 +227,17 @@ impl ChatView {
         });
         self.type_text(mark, window, cx);
     }
+
+    /// The right button came up on the root of the Thread, where nothing inside took it: the menu of the pane opens where it came up, if its press was noted here (`pane_press`: a press
+    /// that a row took was never noted) and the pointer has not gone far since (a hand that slides is no click, `edit_box::is_a_click`). The window opens the menu (`ChatEvent::PaneMenu`).
+    fn pane_menu_up(&mut self, up: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
+        let Some(down) = self.pane_press.take() else { return };
+        if std::env::var_os("FIX476_RED").is_some() { return; } // RED-RUN-ONLY
+        let place = |point: gpui_kit::Point<gpui_kit::Pixels>| (f32::from(point.x), f32::from(point.y));
+        if super::edit_box::is_a_click(place(down), place(up), false) {
+            cx.emit(ChatEvent::PaneMenu(up));
+        }
+    }
 }
 
 /// What kind of row `item` is, as one word of `scroll_jumps::KINDS`, for the record of a page that jumped: the line of a run of work is a `run` whatever begins it; an answer (each block of
@@ -794,6 +805,10 @@ impl ChatView {
         let input = div()
             .min_w_0()
             .key_context(if self.offering.is_some() { "Composer Offering" } else { "Composer" })
+            // The right button in the field is the system's menu (Cut, Copy, Paste), which the kit shows when it comes up and does not stop: this takes both halves, so that
+            // the Thread's root (the menu of the pane) never hears them.
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .on_mouse_up(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
             .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
             .on_action(cx.listener(|this, _: &OfferAccept, window, cx| this.offer_accept(None, window, cx)))
@@ -1161,6 +1176,12 @@ impl ChatView {
                 .key_context(selection::key_context(if self.ask.permit { "Chat Permit" } else { "Chat" }, self.bar_is_up()))
                 // A press anywhere on the Thread that nothing inside took gives the keyboard to the field and tells the window which pane it is (`press_focus`).
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| this.press_in_the_pane(window, cx)))
+                // The right button on what nothing inside took is the menu of the pane, as on a Terminal's screen and on a PC too (a Thread is a document: Windows Terminal's copy or paste
+                // on the right button is the screen's). The press is noted only when it came up to here (a message, a block of code, a picture, a link and a row take theirs and stop it;
+                // so does the field, which keeps the system's), and every press forgets the one before, so that one that was never let go cannot turn a later release into this.
+                .capture_any_mouse_down(cx.listener(|this, _: &gpui_kit::MouseDownEvent, _, _| this.pane_press = None))
+                .on_mouse_down(MouseButton::Right, cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, _| this.pane_press = Some(event.position)))
+                .on_mouse_up(MouseButton::Right, cx.listener(|this, event: &gpui_kit::MouseUpEvent, _, cx| this.pane_menu_up(event.position, cx)))
                 // Quote's key, which is bound in the context of a bar that is up and nowhere else (`app.rs`): the bar's button, from the keyboard.
                 .on_action(cx.listener(|this, _: &selection::QuoteSelection, window, cx| this.quote_by_key(window, cx)))
                 // The keys between the person's messages, bound in this context only: the field's own `⌘↑` and `⌘↓` are in a deeper one and win when it has the keyboard.

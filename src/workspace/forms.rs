@@ -235,6 +235,8 @@ impl Workspace {
                 // `Resume at 18:40` on the limit line, and `Cancel` on the line that waits: the Thread goes on by itself at its reset, or does not (`limit_go_on/hand.rs`).
                 ChatEvent::ResumeAtReset { thread, row, resets_at } => this.resume_at_reset(id, thread, *row, *resets_at, cx),
                 ChatEvent::CancelResume { thread } => this.cancel_resume(thread, cx),
+                // The right button on the Thread where no row, card or field took it: the short menu that a Terminal's screen has, with the Thread's lines (Paste, the pane's group, Close).
+                ChatEvent::PaneMenu(at) => this.open_pane_menu(id, *at, window, cx),
                 // `Switch anyway` on the card that says what a switch ends: the switch that was asked for is made by the same door, which lets this one by. Whatever came of it, the Thread
                 // that is still in the pane is told it was answered, so that a leave that came to nothing does not stay for a later switch.
                 ChatEvent::SwitchAnyway { id: agent, model, from_tabs } => {

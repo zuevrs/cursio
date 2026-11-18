@@ -623,3 +623,5 @@ mod busy_chip;
 // The button that the card of a session that is gone has besides Try again reaches the window as what it means: a new Thread (b2231).
 // The two buttons that the card of a start that went wrong has besides Try again reach the window as what they mean: a new Thread, and the Agents page (b2231, b2232).
 mod dead_end_ways;
+// The right button on a Thread where no row, card or field takes it asks the window for the menu of the pane, once, and a message, a block of code, a link and the field keep theirs (his A998f, fix476).
+mod thread_pane_menu;
