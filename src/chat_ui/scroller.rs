@@ -536,6 +536,29 @@ impl MessageScrollerState {
         self.jumps.rows_read()
     }
 
+    /// The reads that a look makes of the list and nothing else (its box, its place, whether it follows its end, and the rows in sight down to the foot of the box), `times` times
+    /// over, and how many rows the last of them read: the yardstick that a test sets the cost of `look_times` beside, on the same thread right before it.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn read_times(&self, times: usize) -> usize {
+        let mut read = 0;
+        for _ in 0..times {
+            let viewport = self.list_state.viewport_bounds();
+            let at = self.list_state.logical_scroll_top();
+            let (head, foot) = (f32::from(viewport.top()), f32::from(viewport.bottom()));
+            std::hint::black_box((self.list_state.is_following_tail(), self.list_state.max_offset_for_scrollbar()));
+            read = 0;
+            for row in at.item_ix..(at.item_ix + super::scroll_jumps::LOOKED).min(self.list_state.item_count()) {
+                let Some(bounds) = self.list_state.bounds_for_item(row) else { break };
+                read += 1;
+                std::hint::black_box(f32::from(bounds.top()) - head);
+                if f32::from(bounds.bottom()) >= foot {
+                    break;
+                }
+            }
+        }
+        read
+    }
+
     fn valid_range(&self, range: &Range<usize>) -> bool {
         range.start <= range.end && range.end <= self.list_state.item_count()
     }

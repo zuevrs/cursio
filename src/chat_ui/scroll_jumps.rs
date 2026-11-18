@@ -42,7 +42,7 @@ use std::time::{Duration, Instant};
 pub(super) const BEYOND: f32 = 3.0;
 
 /// How many rows are read in each frame, from the one at the top of the list down (fewer when the foot of the list comes first): the rows in sight of a Thread are a handful.
-const LOOKED: usize = 8;
+pub(super) const LOOKED: usize = 8;
 
 /// The most lines the file holds: past it the older half goes.
 const MOST_LINES: usize = 200;
