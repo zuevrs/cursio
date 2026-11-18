@@ -1063,6 +1063,9 @@ pub enum ChatEvent {
     /// `Not now` on the question before a cold resume (`cold_ask.rs`): the window closes this Thread's pane as a press on its own x does; `repeated` is the second press on the card, which
     /// the window needs for a tab that it asks twice about.
     NotNow { repeated: bool },
+    /// `Continue all 3` on the strip of a Thread that a restart cut (`continue_where`, b2414): every Thread of the window that the restart cut and that is offered `Continue where it
+    /// stopped` still is told its words, one after the other, two seconds apart (`Workspace::continue_all_cut`). Nothing is ever sent by itself: this is a press.
+    ContinueAllCut,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

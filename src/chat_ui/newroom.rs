@@ -38,6 +38,10 @@ pub(crate) type DoorSource = Rc<dyn Fn(&App) -> bool>;
 /// person hid the button.
 pub(crate) type ScreenWaySource = Rc<dyn Fn(&App) -> crate::chat_offer::ScreenWay>;
 
+/// How many Threads of the window a restart cut and that are offered `Continue where it stopped` now, asked of the window at each frame (it knows the panes; the Thread knows
+/// itself only): two or more make the strip say `Continue all 3` (`continue_where`).
+pub(crate) type CountSource = Rc<dyn Fn(&App) -> usize>;
+
 /// Where the field stands in the pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stand {
@@ -254,6 +258,8 @@ pub(super) struct Placing {
     screen_way: Option<ScreenWaySource>,
     /// Whether the window has a computer open besides this Mac (see `DoorSource`); none until the window has said: there is none.
     computers: Option<DoorSource>,
+    /// How many Threads stand cut by a restart and offered to go on (see `CountSource`); none until the window has said: the Thread stands alone.
+    cut: Option<CountSource>,
     /// Whether `Zoom pane` would do something for this pane now (see `DoorSource`, `give_up`); none until the window has said: it would.
     zoom: Option<DoorSource>,
     /// What the chip that says where the work will run says (`isolation`); none until the window has said: there is no chip.
@@ -418,6 +424,17 @@ impl ChatView {
     /// that tells one place from another (`room_row`).
     pub fn set_computers_source(&mut self, source: DoorSource) {
         self.placing.computers = Some(source);
+    }
+
+    /// The window tells how to ask how many Threads stand cut by a restart and offered to go on (see `CountSource`). Without it the Thread stands alone, and its strip has
+    /// one button.
+    pub fn set_cut_source(&mut self, source: CountSource) {
+        self.placing.cut = Some(source);
+    }
+
+    /// How many Threads of the window stand cut by a restart and offered `Continue where it stopped` now, this one among them, as the window says; none where it has not said.
+    pub(super) fn cut_together(&self, cx: &App) -> usize {
+        self.placing.cut.as_ref().map_or(0, |count| count(cx))
     }
 
     /// The window tells how to ask whether this pane has a zoom to offer (it is not alone in its tab, and not zoomed already): the card of a Thread that
