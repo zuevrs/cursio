@@ -516,6 +516,21 @@ impl Builtin {
         Builtin::ALL.into_iter().find(|builtin| builtin.names().iter().any(|own| own.eq_ignore_ascii_case(name)))
     }
 
+    /// The word that this Thread's agent has for the command, besides its names (b2397): what OpenCode calls its agents are `build` and `plan`, the modes of its footer, so its
+    /// `/agents` is the window's `/mode`. Claude Code's and Codex's `/agents` list their subagents and omp's browses them: each is theirs. The word is the command's only where
+    /// the Thread has the command to run (`alias_named`); where it has none, the word is the screen's that the card lists.
+    pub fn alias_in(self, talk: &Talk) -> Option<&'static str> {
+        match (self, talk.terminal()) {
+            (Builtin::Mode, Some(Product::OpenCode)) => Some("agents"),
+            _ => None,
+        }
+    }
+
+    /// The names it answers to in this Thread: its own, and the word that the agent has for it (`alias_in`).
+    pub fn names_in(self, talk: &Talk) -> impl Iterator<Item = &'static str> {
+        self.names().iter().copied().chain(self.alias_in(talk))
+    }
+
     /// It is said to the agent as words, and not run here: the agent does it (the context ring says `/compact` the same way).
     pub fn is_said(self) -> bool {
         matches!(self, Builtin::Compact)
@@ -840,13 +855,13 @@ fn card_said(talk: &Talk, skills: &[Skill], name: &str) -> Option<Said> {
 pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
     let typed = crate::fold::lower(typed);
     let own: Vec<Builtin> = builtins(talk).into_iter().filter(|which| !(which.is_git() && talk.has(skills, which.names()[0]))).collect();
-    let taken = |name: &str| own.iter().any(|which| which.names().iter().any(|known| known.eq_ignore_ascii_case(name)));
+    let taken = |name: &str| own.iter().any(|which| which.names_in(talk).any(|known| known.eq_ignore_ascii_case(name)));
     let footer = talk.footer();
     let mut first: Vec<(u8, usize, Offer)> = Vec::new();
     for (at, which) in own.iter().enumerate() {
         // The name that goes best with what was typed; the first of them where they go alike. What the window says of its own is not looked
         // into: `/set` is for `/settings`, whatever `/thinking` says of itself.
-        let best = which.names().iter().filter_map(|name| rank_of(&typed, name, "").map(|rank| (rank, *name))).min_by_key(|(rank, _)| *rank);
+        let best = which.names_in(talk).filter_map(|name| rank_of(&typed, name, "").map(|rank| (rank, name))).min_by_key(|(rank, _)| *rank);
         if let Some((rank, name)) = best {
             first.push((rank, at, Offer::Builtin(Own { which: *which, name, now: now_of(*which, &footer) })));
         }
@@ -914,7 +929,8 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
         return Said::Agent;
     }
     // `ask` is a word of the window's only where the agent has an ask mode to switch; for every other agent it is words, as it always was.
-    if let Some(which) = Builtin::named(name).filter(|which| *which != Builtin::Ask || has_ask_mode(talk)) {
+    let named = Builtin::named(name).filter(|which| *which != Builtin::Ask || has_ask_mode(talk)).or_else(|| alias_named(talk, name));
+    if let Some(which) = named {
         if which.is_said() {
             // `/compact` is told to the agent as it was typed, which runs it: unless the agent has no such command and its screen alone has (dsh's Thread ends the turn with no
             // answer for it), which its card says.
@@ -987,14 +1003,29 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
     }
 }
 
+/// The command of the window's own that `name` is in this Thread by the word of the agent's own screen for it (`Builtin::alias_in`), where the Thread can run it now.
+fn alias_named(talk: &Talk, name: &str) -> Option<Builtin> {
+    let found = Builtin::ALL.into_iter().find(|which| which.alias_in(talk).is_some_and(|alias| alias.eq_ignore_ascii_case(name)))?;
+    builtins(talk).contains(&found).then_some(found)
+}
+
 /// The value that is being typed after a command of the window's own that lists values (`/model opu`), when the text goes on to its end
 /// and the cursor is there: the command, and the word with the range of what was typed after the name.
 pub fn argument_at(text: &str, cursor: usize) -> Option<(Builtin, Word)> {
+    argument_of(text, cursor, Builtin::named)
+}
+
+/// `argument_at` in a Thread, where the agent's own word for a command lists its values as the command does (`/agents ` of OpenCode lists the modes, b2397).
+pub fn argument_in(talk: &Talk, text: &str, cursor: usize) -> Option<(Builtin, Word)> {
+    argument_at(text, cursor).or_else(|| argument_of(text, cursor, |name| alias_named(talk, name)))
+}
+
+fn argument_of(text: &str, cursor: usize, find: impl Fn(&str) -> Option<Builtin>) -> Option<(Builtin, Word)> {
     if cursor != text.len() || text.contains('\n') {
         return None;
     }
     let (name, after) = text.strip_prefix('/')?.split_once(char::is_whitespace)?;
-    let which = Builtin::named(name).filter(|which| which.has_picks())?;
+    let which = find(name).filter(|which| which.has_picks())?;
     let typed = after.trim_start();
     Some((which, Word { kind: Kind::Argument, range: text.len() - typed.len()..text.len(), typed: typed.to_string() }))
 }
@@ -1442,6 +1473,8 @@ mod hidden_names_tests;
 mod screen_lists_tests;
 #[cfg(test)]
 mod ask_mode_tests;
+#[cfg(test)]
+mod opencode_agents_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

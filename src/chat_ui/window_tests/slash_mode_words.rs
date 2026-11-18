@@ -45,3 +45,25 @@ fn ask_switches_the_mode_of_cursor_agent_both_ways_and_says_so_and_is_never_said
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn agents_of_opencode_sets_the_mode_that_the_words_name_and_lists_the_modes_where_they_name_none(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = thread_of(cx, "OpenCode", settings(fixtures::opencode(), "build"));
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        write_and_send(&view, "/agents plan", window, cx);
+        assert_eq!(said_so(), [Input::Set { id: "mode".into(), value: "plan".into() }], "the mode is switched as `/mode plan` does, and no word of it is said");
+        assert_eq!(view.read(cx).draft(cx), "", "the field is emptied, as a message that was sent empties it");
+        let notes = quiet_notes(&terminal, cx);
+        assert!(notes.len() == 1 && notes[0].contains("plan"), "the Thread says so: {notes:?}");
+        // With no words the modes are listed, after the word as the person wrote it, and the pick that is chosen is set in the same way.
+        forget_told();
+        write_and_send(&view, "/agents", window, cx);
+        assert_eq!(view.read(cx).draft(cx), "/agents ", "the list is of the word that was typed, not of the window's name for it");
+        let rows = view.read(cx).offers().expect("the modes are listed").0;
+        let plan = rows.iter().position(|row| row.to_lowercase().contains("plan")).expect("plan is one of them");
+        view.update(cx, |view, cx| view.offer_accept(Some(plan), window, cx));
+        assert_eq!(said_so(), [Input::Set { id: "mode".into(), value: "plan".into() }]);
+    })
+    .unwrap();
+}

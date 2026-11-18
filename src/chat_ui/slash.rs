@@ -244,7 +244,10 @@ impl ChatView {
             self.quiet(&format!("No {noun} has these words."), cx);
             return;
         }
-        let said = format!("/{} {words}", which.names()[0]);
+        // The word that was typed stays where it is the agent's own for the command (`/agents` of OpenCode), as the person wrote it.
+        let typed = text.trim_start().strip_prefix('/').and_then(|rest| rest.split_whitespace().next()).unwrap_or_default();
+        let name = which.alias_in(talk).filter(|alias| alias.eq_ignore_ascii_case(typed)).unwrap_or(which.names()[0]);
+        let said = format!("/{name} {words}");
         self.composer.update(cx, |input, cx| {
             input.set_value(said.clone(), window, cx);
             input.set_cursor_position(end_of(&said), window, cx);

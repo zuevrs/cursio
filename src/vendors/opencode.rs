@@ -202,7 +202,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["models"], parse: super::model_list::Parse::Slugs },
     // The commands of OpenCode's own screen, but `/thinking`, which the window's own command answers first (`chat_offer::cannot`). OpenCode's ACP ends the turn with no answer
-    // for a `/name` that it does not advertise (`compact` apart), so a line typed with one of these showed as sent and nothing came back.
+    // for a `/name` that it does not advertise (`compact` apart), so a line typed with one of these showed as sent and nothing came back. `agents` is the window's `/mode` where the
+    // Thread has a mode to change (`Builtin::alias_in`, b2397), and stays here for the Thread that has none.
     screen_only: &[
         "agents", "connect", "copy", "debug", "editor", "exit", "export", "help", "mcps", "move", "org", "redo", "rename", "sessions", "skills",
         "themes", "timeline", "timestamps", "variants", "warp", "workspaces",

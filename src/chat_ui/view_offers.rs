@@ -201,7 +201,7 @@ impl ChatView {
         } else {
             None
         };
-        let argument = if usable && word.is_none() { chat_offer::argument_at(&text, cursor) } else { None };
+        let argument = if usable && word.is_none() { chat_offer::argument_in(&talk, &text, cursor) } else { None };
         let rows = match &word {
             Some(word) if word.kind == OfferKind::Command => {
                 self.want_skills(root.as_deref(), &who, cx);
