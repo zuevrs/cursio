@@ -8,7 +8,7 @@
 //! is decided by `model::navigation`, never here.
 
 use super::model::{self, Caps, Change, Navigation, Place, Refusal, TabId};
-use super::{Event, Events, Go, Holder, Host};
+use super::{Event, Events, Go, Holder, Host, KeyFacts};
 use block2::{DynBlock, RcBlock};
 use gpui_kit::{Bounds, Pixels, Window, px};
 use objc2::rc::{Allocated, Retained};
@@ -202,6 +202,93 @@ pub fn give_back(window: &Window) {
     let Some(native) = window_of(&own) else { return };
     if responder_in(&native, None).holder() == Holder::Nobody {
         make_first(&native, &own);
+    }
+}
+
+/// The class of an object, as the runtime names it.
+fn class_name(object: &AnyObject) -> String {
+    object.class().name().to_string_lossy().into_owned()
+}
+
+/// Whether a window is one of GPUI's own (`GPUIWindow`, `GPUIPanel`).
+fn is_gpui(window: &AnyObject) -> bool {
+    class_name(window).starts_with("GPUI")
+}
+
+/// The first of the app's own windows (a `GPUIWindow` before a panel), for when the system names no key or main window.
+fn first_gpui_window(app: &AnyObject) -> Option<Retained<AnyObject>> {
+    // SAFETY: `windows` is an array of the app's windows, read by `count` and `objectAtIndex:` on the main thread.
+    unsafe {
+        let windows: Option<Retained<AnyObject>> = msg_send![app, windows];
+        let windows = windows?;
+        let count: usize = msg_send![&*windows, count];
+        let find = |wanted: &str| {
+            (0..count).find_map(|index| {
+                let window: Option<Retained<AnyObject>> = msg_send![&*windows, objectAtIndex: index];
+                window.filter(|window| class_name(window) == wanted)
+            })
+        };
+        find("GPUIWindow").or_else(|| find("GPUIPanel"))
+    }
+}
+
+/// Whether a responder is a view of a page of the Browser: it, or a view above it, is a web view.
+fn in_web_view(responder: &AnyObject) -> bool {
+    let (Ok(web), Ok(view_class)) = (class(c"WKWebView"), class(c"NSView")) else { return false };
+    // SAFETY: `isKindOfClass:` and `superview` are asked of views only (the first is checked), and the chain of parents is read to its top, which is at most a few dozen deep.
+    unsafe {
+        let is_view: Bool = msg_send![responder, isKindOfClass: view_class];
+        if !is_view.as_bool() {
+            return false;
+        }
+        let mut at: Option<Retained<AnyObject>> = Retained::retain(responder as *const AnyObject as *mut AnyObject);
+        for _ in 0..64 {
+            let Some(view) = at else { return false };
+            let is_web: Bool = msg_send![&*view, isKindOfClass: web];
+            if is_web.as_bool() {
+                return true;
+            }
+            at = msg_send![&*view, superview];
+        }
+        false
+    }
+}
+
+/// Whether a responder holds marked text. Not asked of GPUI's own views: they answer through the window's update, which is in progress while the door answers.
+fn marked_text_of(responder: &AnyObject) -> Option<bool> {
+    if is_gpui(responder) || !responds(responder, sel!(hasMarkedText)) {
+        return None;
+    }
+    // SAFETY: the responder answers `hasMarkedText`, which was just asked.
+    let marked: Bool = unsafe { msg_send![responder, hasMarkedText] };
+    Some(marked.as_bool())
+}
+
+/// What the system says of the keyboard of the app's window, for the door's `focus json`.
+#[cfg_attr(any(test, feature = "offscreen"), allow(dead_code))]
+pub fn keyboard_facts() -> Option<KeyFacts> {
+    let app_class = class(c"NSApplication").ok()?;
+    // SAFETY: plain reads of the app and its windows on the main thread, where the door answers.
+    unsafe {
+        let app: Retained<AnyObject> = msg_send![app_class, sharedApplication];
+        let active: Bool = msg_send![&*app, isActive];
+        let key: Option<Retained<AnyObject>> = msg_send![&*app, keyWindow];
+        let key = key.filter(|window| is_gpui(window));
+        let main: Option<Retained<AnyObject>> = msg_send![&*app, mainWindow];
+        let window = key.clone().or_else(|| main.filter(|window| is_gpui(window))).or_else(|| first_gpui_window(&app));
+        let none = || "none".to_string();
+        let Some(window) = window else {
+            return Some(KeyFacts { app_active: active.as_bool(), key_window: false, window: none(), first_responder: none(), in_page: false, marked_text: None });
+        };
+        let responder: Option<Retained<AnyObject>> = msg_send![&*window, firstResponder];
+        Some(KeyFacts {
+            app_active: active.as_bool(),
+            key_window: key.is_some(),
+            window: class_name(&window),
+            first_responder: responder.as_deref().map_or_else(none, class_name),
+            in_page: responder.as_deref().is_some_and(in_web_view),
+            marked_text: responder.as_deref().and_then(marked_text_of),
+        })
     }
 }
 

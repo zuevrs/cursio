@@ -177,6 +177,37 @@ fn system_give_back(window: &Window) {
 #[cfg(not(all(target_os = "macos", not(any(test, feature = "offscreen")))))]
 fn system_give_back(_window: &Window) {}
 
+/// What the system says of the keyboard of the app's window, for the door's `focus json` (`railstatus`): a window whose letters reach nothing can then say why. The first
+/// responder is what a letter needs: `GPUIView` is where it is typed, and the class of the window itself means nobody has the keyboard.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct KeyFacts {
+    /// Whether the app is the one in front. An app that is not gets no key at all.
+    pub app_active: bool,
+    /// Whether one of the app's windows is the key window.
+    pub key_window: bool,
+    /// The class of the window that was asked: the key window, else the main one, else the first of the app's own.
+    pub window: String,
+    /// The class of that window's first responder, `none` when it has none.
+    pub first_responder: String,
+    /// Whether the first responder is a view of a page of the Browser.
+    pub in_page: bool,
+    /// Whether the first responder holds marked text, a character that is still being composed. Nothing for GPUI's own view: it answers through the window's update, which is in
+    /// progress while the door answers, and it would say no whatever the truth is.
+    pub marked_text: Option<bool>,
+}
+
+/// What the system says of the keyboard of the app's window. None in a test, in a scripted run and where there is no such window.
+#[cfg(all(target_os = "macos", not(any(test, feature = "offscreen"))))]
+pub fn keyboard_facts() -> Option<KeyFacts> {
+    macos::keyboard_facts()
+}
+
+#[cfg(not(all(target_os = "macos", not(any(test, feature = "offscreen")))))]
+pub fn keyboard_facts() -> Option<KeyFacts> {
+    None
+}
+
 /// What a window test puts in the place of the system's answer about the keyboard of a window that has no pages: a host of its own, that the keyboard is asked of.
 #[cfg(test)]
 pub(crate) mod seam {

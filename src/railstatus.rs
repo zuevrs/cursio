@@ -6,6 +6,7 @@
 //! from the command line, and answers it in words, or as JSON for a script. A scripted run has no window system to
 //! ask, and says so.
 
+use crate::browser::native::KeyFacts;
 use crate::open_door::Door;
 use crate::railplan::{PanelPlan, Policy, behaviour_words, level_words};
 use serde_json::{Value, json};
@@ -13,7 +14,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 // Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
 #[cfg(windows)]
 use crate::os_socket::Stream as UnixStream;
@@ -176,13 +177,65 @@ impl Facts {
     }
 }
 
-/// What the window says to a question, given what it knows. The question is a line: `status`, or `status json`.
+/// The keyboard of the window, for a script (`focus json`): what a letter needs to reach the window, as the system has it. A letter is typed through the window's own view
+/// (`first_responder` is `GPUIView` then) and reaches nothing when the window itself has the keyboard, while a chord still does; the app not being in front, and secure keyboard
+/// entry that some program holds, are the other things that keep keys from a window.
+fn focus_json(scripted: bool, keys: Option<KeyFacts>, secure_input: bool) -> String {
+    let value = match (scripted, keys) {
+        (true, _) => json!({ "scripted": true, "note": "no window system" }),
+        (false, None) => json!({ "scripted": false, "note": "no window to ask" }),
+        (false, Some(keys)) => json!({
+            "scripted": false,
+            "app_active": keys.app_active,
+            "key_window": keys.key_window,
+            "window": keys.window,
+            "first_responder": keys.first_responder,
+            "in_page": keys.in_page,
+            "marked_text": keys.marked_text,
+            "secure_input": secure_input,
+        }),
+    };
+    let mut text = serde_json::to_string_pretty(&value).unwrap_or_default();
+    text.push('\n');
+    text
+}
+
+/// What the window says to a question, given what it knows. The question is a line: `status`, `status json`, or `focus json`.
 pub fn answer(question: &str, facts: impl FnOnce() -> Facts) -> String {
     match question.split_whitespace().collect::<Vec<_>>().as_slice() {
         ["status"] => facts().words(),
         ["status", "json"] => facts().json(),
+        ["focus", "json"] => {
+            let scripted = facts().scripted;
+            let keys = if scripted { None } else { crate::browser::native::keyboard_facts() };
+            focus_json(scripted, keys, !scripted && crate::secure_input::system().is_enabled())
+        }
         _ => format!("cursio: the window has no answer to {question:?}\n"),
     }
+}
+
+/// How long the window's main thread is given to make the answer of `focus json`: a window whose main thread takes longer than this is hung, which is not the same fault as a
+/// keyboard path that is dead while the thread answers at once.
+const MAIN_THREAD_LIMIT: Duration = Duration::from_secs(2);
+
+/// Whether a question is the one that is told how long the main thread took.
+fn asks_focus(question: &str) -> bool {
+    question.split_whitespace().eq(["focus", "json"])
+}
+
+/// The answer to `focus json` with how long the main thread took to make it, `main_thread_ms`. The facts are made on the window's main thread (the door only hands the question to it),
+/// so the time from the question to the answer, seen from the door's thread, is how long that thread took to come to it. `null` after `MAIN_THREAD_LIMIT`, and when what came back is not
+/// the facts (the window is closing, or it did not answer in time): a line that says so stands in `note`.
+fn with_main_thread_ms(answer: &str, took: Duration) -> String {
+    let (mut value, answered) = match serde_json::from_str::<Value>(answer) {
+        Ok(value @ Value::Object(_)) => (value, true),
+        _ => (json!({ "note": answer.trim() }), false),
+    };
+    let ms = (answered && took < MAIN_THREAD_LIMIT).then(|| took.as_millis() as u64);
+    value["main_thread_ms"] = json!(ms);
+    let mut text = serde_json::to_string_pretty(&value).unwrap_or_default();
+    text.push('\n');
+    text
 }
 
 /// The most of a question that the window reads. The rail's questions are a few words, and a path that `cursio .` asks it to open is
@@ -233,7 +286,12 @@ fn serve_at(path: &Path, reply: impl Fn(&str) -> String + Send + 'static) -> std
             let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
             let mut line = String::new();
             if BufReader::new(&stream).take(QUESTION_MOST).read_line(&mut line).is_ok() {
-                let _ = (&stream).write_all(answer_to(&line, &reply).as_bytes());
+                let asked = Instant::now();
+                let mut text = answer_to(&line, &reply);
+                if asks_focus(&line) {
+                    text = with_main_thread_ms(&text, asked.elapsed());
+                }
+                let _ = (&stream).write_all(text.as_bytes());
             }
         }
     })?;
@@ -408,6 +466,68 @@ mod tests {
     fn a_question_that_is_not_known_is_told_so() {
         assert!(answer("fly", Facts::default).contains("no answer to \"fly\""));
         assert!(answer("", Facts::default).contains("no answer"));
+    }
+
+    fn keys(first_responder: &str) -> KeyFacts {
+        KeyFacts { app_active: true, key_window: true, window: "GPUIWindow".to_string(), first_responder: first_responder.to_string(), in_page: false, marked_text: None }
+    }
+
+    #[test]
+    fn the_door_says_who_has_the_keyboard() {
+        let json: Value = serde_json::from_str(&focus_json(false, Some(keys("GPUIView")), false)).unwrap();
+        assert_eq!(json["scripted"], false);
+        assert_eq!(json["app_active"], true);
+        assert_eq!(json["key_window"], true);
+        assert_eq!(json["window"], "GPUIWindow");
+        assert_eq!(json["first_responder"], "GPUIView");
+        assert_eq!(json["in_page"], false);
+        assert!(json["marked_text"].is_null(), "{json}");
+        assert_eq!(json["secure_input"], false);
+        // The window itself having the keyboard, where no letter is heard, is told by the class of the window.
+        let lost: Value = serde_json::from_str(&focus_json(false, Some(keys("GPUIWindow")), true)).unwrap();
+        assert_eq!(lost["first_responder"], "GPUIWindow");
+        assert_eq!(lost["secure_input"], true);
+    }
+
+    #[test]
+    fn a_scripted_run_and_a_window_that_cannot_be_asked_say_so_to_the_focus_question() {
+        let scripted: Value = serde_json::from_str(&answer("focus json", Facts::scripted)).unwrap();
+        assert_eq!(scripted["scripted"], true);
+        assert_eq!(scripted["note"], "no window system");
+        // A test has no window system either: nothing is asked of it.
+        let none: Value = serde_json::from_str(&answer("focus json", Facts::default)).unwrap();
+        assert_eq!(none["scripted"], false);
+        assert_eq!(none["note"], "no window to ask");
+        assert!(answer("focus", Facts::default).contains("no answer"));
+    }
+
+    #[test]
+    fn the_time_the_main_thread_took_is_told_and_is_null_after_two_seconds() {
+        let facts = focus_json(false, Some(keys("GPUIView")), false);
+        let quick: Value = serde_json::from_str(&with_main_thread_ms(&facts, Duration::from_millis(37))).unwrap();
+        assert_eq!(quick["main_thread_ms"], 37);
+        assert_eq!(quick["first_responder"], "GPUIView");
+        let slow: Value = serde_json::from_str(&with_main_thread_ms(&facts, Duration::from_millis(2100))).unwrap();
+        assert!(slow["main_thread_ms"].is_null(), "{slow}");
+        assert_eq!(slow["first_responder"], "GPUIView", "what the window said is still there");
+        // A reply that is not the facts (the app gives up on the window after three seconds) is a note, and no time.
+        let silent: Value = serde_json::from_str(&with_main_thread_ms("the window did not answer in time\n", Duration::from_millis(3000))).unwrap();
+        assert!(silent["main_thread_ms"].is_null(), "{silent}");
+        assert_eq!(silent["note"], "the window did not answer in time");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_focus_question_is_told_how_long_the_main_thread_took() {
+        let dir = std::env::temp_dir().join(format!("cursio-wf{}", std::process::id()));
+        let path = dir.join("w.sock");
+        serve_at(&path, |question| if question == "focus json" { focus_json(false, Some(keys("GPUIView")), false) } else { format!("you asked: {question}\n") }).unwrap();
+        let told: Value = serde_json::from_str(&ask_at(&path, "focus json").unwrap()).unwrap();
+        let ms = told["main_thread_ms"].as_u64().expect("a number: the reply came at once");
+        assert!(ms < 2000, "{told}");
+        assert_eq!(told["first_responder"], "GPUIView");
+        assert_eq!(ask_at(&path, "status json").unwrap(), "you asked: status json\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
