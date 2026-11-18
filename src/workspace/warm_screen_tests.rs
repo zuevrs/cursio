@@ -54,7 +54,8 @@ fn plan_at(now: u64, panes: &[Pane], held: &[Held]) -> Vec<Action> {
 
 fn plan_with_last(now: u64, panes: &[Pane], held: &[Held], last: Option<&Last>) -> Vec<Action> {
     let stamp_now = |_: Product, _: &Path| 7;
-    let world = World { now: secs(now), on: true, front: Front::Here, panes, held, card: &card, on_screen: &on_screen, stamp_now: &stamp_now, cool_until: &[], last };
+    // The first Thread of a window is `warm_first_tests`'s: none of these scenes has one.
+    let world = World { now: secs(now), on: true, front: Front::Here, panes, held, card: &card, on_screen: &on_screen, stamp_now: &stamp_now, cool_until: &[], last, first: None };
     plan(&world)
 }
 

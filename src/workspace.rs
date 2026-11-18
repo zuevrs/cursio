@@ -344,6 +344,9 @@ mod warm_tests;
 // The adapter held from the moment the agent's own screen is up (`warm_on_screen`, fix471).
 #[cfg(test)]
 mod warm_screen_tests;
+// The first Thread of a window, which has no Thread before it to follow (b2408): the rule as data.
+#[cfg(test)]
+mod warm_first_tests;
 // What the window says when something is missing or has failed, with its way on (`build262`): the sentences as data.
 #[cfg(test)]
 mod next_step_tests;
@@ -357,6 +360,9 @@ mod pane_margin_press_tests;
 mod warm_watch;
 #[cfg(all(test, feature = "offscreen"))]
 mod warm_watch_tests;
+// The same, the window's side: the agent that a press of New Thread takes is the one that is held for (b2408).
+#[cfg(all(test, feature = "offscreen"))]
+mod warm_first_watch_tests;
 // `Continue from a summary`: a new session of the same agent in the pane's place, with a summary in its field (`build55_carry_on_summary`).
 mod carry_summary;
 #[cfg(all(test, feature = "offscreen"))]
