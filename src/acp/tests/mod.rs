@@ -924,3 +924,4 @@ mod tool_update_copies;
 // OpenCode's models are asked for by their ids, and its refusal of any other word is a failure of the model and not an answer (b2375).
 // A picture at a path with parentheses in it is taken in with its words (b2468).
 mod places_bound;
+mod held_by_dsh;
