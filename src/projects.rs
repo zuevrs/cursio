@@ -406,11 +406,12 @@ pub struct Recents {
 }
 
 impl Recents {
-    /// What was kept: each once, and no more than are kept.
+    /// What was kept: each once, and no more than are kept. A folder is once whatever its spelling where the system reads two spellings as one
+    /// (`C:\Work` and `c:/work` on Windows).
     pub fn new(saved: &[PathBuf]) -> Recents {
         let mut list: Vec<PathBuf> = Vec::new();
         for path in saved {
-            if !list.contains(path) {
+            if !list.iter().any(|known| crate::os_fs::same_place(known, path)) {
                 list.push(path.clone());
             }
         }
@@ -424,10 +425,10 @@ impl Recents {
 
     /// Makes a project the latest. Whether the order changed is the answer.
     pub fn touch(&mut self, root: &Path) -> bool {
-        if self.list.first().is_some_and(|first| first == root) {
+        if self.list.first().is_some_and(|first| crate::os_fs::same_place(first, root)) {
             return false;
         }
-        self.list.retain(|path| path != root);
+        self.list.retain(|path| !crate::os_fs::same_place(path, root));
         self.list.insert(0, root.to_path_buf());
         self.list.truncate(MOST);
         true
@@ -436,7 +437,7 @@ impl Recents {
     /// Knows a project without it being the latest: it goes behind the
     /// others, when there is room. Whether it was new is the answer.
     pub fn know(&mut self, root: &Path) -> bool {
-        if self.list.len() >= MOST || self.list.iter().any(|path| path == root) {
+        if self.list.len() >= MOST || self.list.iter().any(|path| crate::os_fs::same_place(path, root)) {
             return false;
         }
         self.list.push(root.to_path_buf());
@@ -446,7 +447,7 @@ impl Recents {
     /// Lets a project go, as when its folder is not there any more.
     pub fn forget(&mut self, root: &Path) -> bool {
         let before = self.list.len();
-        self.list.retain(|path| path != root);
+        self.list.retain(|path| !crate::os_fs::same_place(path, root));
         self.list.len() != before
     }
 }
@@ -456,8 +457,8 @@ impl Recents {
 /// is left out without a word: it is no error to have moved or deleted a project, and it comes back when the folder does.
 pub fn listed(recent: &[PathBuf], scanned: &[PathBuf]) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = Vec::new();
-    for root in recent.iter().chain(scanned.iter().filter(|root| !recent.contains(root))) {
-        if root.is_dir() && !all.contains(root) {
+    for root in recent.iter().chain(scanned.iter().filter(|root| !recent.iter().any(|known| crate::os_fs::same_place(known, root)))) {
+        if root.is_dir() && !all.iter().any(|known| crate::os_fs::same_place(known, root)) {
             all.push(root.clone());
         }
     }
@@ -1121,3 +1122,6 @@ mod windows_paths_tests;
 
 #[cfg(test)]
 mod folder_check_tests;
+
+#[cfg(test)]
+mod text_folding_tests;
