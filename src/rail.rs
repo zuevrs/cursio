@@ -260,9 +260,12 @@ impl Agent {
         self.subagents.iter().filter(|sub| !is_kid_note(&self.key, sub)).collect()
     }
 
-    /// How many helpers it has at work.
+    /// How many helpers it has at work, the number on the foot of its tile: the subagents it told of that have not ended and the panes it began that
+    /// are at work. A pane that is under it is counted as the pane it is, once (its note is not a helper, see `helpers`): a tile that has one dot
+    /// has no other sign of what works under it.
     pub fn helpers_at_work(&self) -> usize {
-        self.helpers().iter().filter(|sub| !sub.done).count()
+        let panes = SLOTS.with(|slots| slots.borrow().kids.get(&self.key).map_or(0, |rows| rows.iter().filter(|row| row.look == Look::Working).count()));
+        self.helpers().iter().filter(|sub| !sub.done).count() + panes
     }
 
     pub fn machine(&self) -> Option<&str> {
@@ -1225,8 +1228,7 @@ pub fn slot_of(agents: &[Agent], key: &Key) -> Option<usize> {
 }
 
 /// Notes which panes stand under which slot, from the agents as they are now (under the head of each, in the order of
-/// `agents`): the card lists them, and the tile has a dot for each. The rail's window calls it whenever it is given the
-/// agents.
+/// `agents`): the card lists them. The tile has no dot for them. The rail's window calls it whenever it is given the agents.
 pub fn set_family(agents: &[Agent]) {
     let mut kids: std::collections::HashMap<Key, Vec<Agent>> = std::collections::HashMap::new();
     for (at, agent) in agents.iter().enumerate() {
@@ -3099,7 +3101,9 @@ mod tests {
         set_family(&agents);
         // Panes 2 and 3 are rows now. Pane 9 is on no row, so its note is all there is of it.
         assert_eq!(ids(&parent), ["Explore", "pane-9"]);
-        assert_eq!(parent.helpers_at_work(), 2, "a kid at work is not counted twice, and one that finished is not counted at all");
+        // MENDED to the new fact (his A991g): the number on the tile counts what works under it, the panes it began too, now that their dots are gone from the tile.
+        // `Explore` and `pane-9` are at work, and pane 2 is at work as the pane it is: once, and not as well by its note; pane 3 has finished and is not counted at all.
+        assert_eq!(parent.helpers_at_work(), 3);
         assert_eq!(helpers_height(&parent), LABEL + 4.0 + HELPER * 2.0);
         assert_eq!(kid_count(&(None, 1)), 2);
 
@@ -3107,7 +3111,7 @@ mod tests {
         let mut only = agent(1, Look::Working);
         only.subagents = vec![helper("pane-2", false), helper("pane-3", false)];
         assert_eq!(helpers_height(&only), 0.0);
-        assert_eq!(only.helpers_at_work(), 0);
+        assert_eq!(only.helpers_at_work(), 1, "the one pane at work under it, and its note is no second helper");
         let card = Card { agent: only, menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         assert!(!blocks_of(&card, false).contains(&Block::Helpers));
         assert!(blocks_of(&card, false).contains(&Block::Kids));

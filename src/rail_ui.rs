@@ -549,11 +549,11 @@ fn level_tone(level: rail::Level, theme: &Theme) -> Hsla {
 /// (`lit_plate`, one piece that glides from tile to tile) with the glyph on it: a tile that has only the neutral ground has none of its own then
 /// (`tile_fill`), as the landing's open tile is (build161 item 3). `ground` is how much of its own ground the tile has (`ground_of`): all of it (1),
 /// none (0: the plate is under it), or a part while the plate goes by, which is the tile with its ground, as clear as the plate is far, under the
-/// tile without. `kids` is how the panes that stand under it are (see `rail::arrange`): a dot on its lower left for each.
+/// tile without. It has ONE dot, its own: the panes that stand under it (see `rail::arrange`) and the helpers it told of have no dot on the tile, their one
+/// row is in its card (`kids_view`), and the number of them at work is the one thing the tile says of them.
 fn item(
     agent: &Agent,
     chip: Option<&str>,
-    kids: &[Look],
     ground: f32,
     group: &SharedString,
     theme: Theme,
@@ -587,7 +587,7 @@ fn item(
                     .child(SharedString::from(chip.to_string())),
             );
         }
-        // The helpers it has at work (its subagents): how many, as a number on the lower right corner of its tile.
+        // The helpers it has at work (the subagents it told of and the panes it began): how many, as a number on the lower right corner of its tile.
         let helpers = agent.helpers_at_work();
         if helpers > 0 {
             tile = tile.child(
@@ -628,7 +628,7 @@ fn item(
             .child(div().absolute().top_0().left_0().opacity(ground).child(tile_with(false)))
             .child(tile_with(true))
     };
-    let mut item = div()
+    div()
         .relative()
         .size(px(DOT as f32))
         .flex_none()
@@ -637,11 +637,7 @@ fn item(
         .justify_center()
         .rounded(px(design::R_CONTROL))
         .when(ground > 0.0, |this| this.group_hover(group.clone(), move |style| style.bg(hover)))
-        .child(tile);
-    for dot in satellites(kids, DOT as f32, group, &theme) {
-        item = item.child(dot);
-    }
-    item
+        .child(tile)
 }
 
 /// The ring of the open tile's plate, a point inside its edge: the design's edge (7 per cent of the text) of the plate's OWN colour, so it stands on the
@@ -703,37 +699,6 @@ fn ground_of(top: Option<f32>, ix: usize) -> f32 {
 /// another value makes the cards' `anatomy::CORNER` ambiguous for it.
 const STANDS_OUT: f32 = 5.0;
 
-/// How many dots a tile shows for the panes that stand under it: the rest are in its card.
-const SATELLITES: usize = 3;
-
-/// A dot on the lower left of an item for each pane that stands under it (up to `SATELLITES`), in the colour of how it
-/// stands. They lie along the rim, from the bottom round to the left; the corners of the tile that other things use
-/// (the computer's chip above, the helpers below on the right) stay free. Each is named after its slot, `rail-slot-0-dot-1`.
-fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> Vec<gpui_kit::Div> {
-    // The dot's own radius; named apart from the module's `RADIUS` (the pill's corner) so that the corner is read where it is defined.
-    const SATELLITE_RADIUS: f32 = 4.0;
-    let middle = size / 2.0;
-    kids.iter()
-        .take(SATELLITES)
-        .enumerate()
-        .map(|(at, look)| {
-            let angle = (112.0 + 27.0 * at as f32).to_radians();
-            let (x, y) = (middle + (middle + 1.0) * angle.cos(), middle + (middle + 1.0) * angle.sin());
-            let name = format!("{group}-dot-{}", at + 1);
-            crate::probe::named(
-                div()
-                    .absolute()
-                    .left(px(x - SATELLITE_RADIUS))
-                    .top(px(y - SATELLITE_RADIUS))
-                    .size(px(SATELLITE_RADIUS * 2.0))
-                    .rounded_full()
-                    .bg(tone(*look, theme)),
-                move || name.clone(),
-            )
-        })
-        .collect()
-}
-
 /// A slot of the pill: the item of an agent, which is all of it: what the tile is, is told by the bubble that comes when the
 /// pointer rests on it (`TipView`), and not by words under it. The whole slot is what the pointer picks. The tile whose card is open
 /// has no tooltip: a tooltip is drawn inside the window it hangs from, which is the pill's own 68 points, and was cut at its edge
@@ -742,7 +707,6 @@ fn slot(
     ix: usize,
     agent: &Agent,
     chip: Option<&str>,
-    kids: &[Look],
     ground: f32,
     theme: Theme,
     clock: Duration,
@@ -758,7 +722,7 @@ fn slot(
             .flex()
             .flex_col()
             .items_center()
-            .child(item(agent, chip, kids, ground, &group, theme, clock)),
+            .child(item(agent, chip, ground, &group, theme, clock)),
         move || format!("rail-slot-{}", ix + 1),
     )
 }
@@ -829,7 +793,7 @@ fn peek_view(
         .flex()
         .items_center()
         .justify_center()
-        .child(div().group(group.clone()).child(item(agent, None, &[], 1.0, &group, theme, clock)));
+        .child(div().group(group.clone()).child(item(agent, None, 1.0, &group, theme, clock)));
     let words = div()
         .absolute()
         .left(px(room.x as f32))
@@ -1003,8 +967,7 @@ impl Render for Pill {
             let drop_pill = pill.clone();
             let drop_key = key.clone();
             let takes = rail::takes_a_drop(agent);
-            let kids: Vec<Look> = rail::kid_rows(&key).iter().map(|kid| kid.look).collect();
-            slot(ix, agent, chips[ix].as_deref(), &kids, ground, theme, clock)
+            slot(ix, agent, chips[ix].as_deref(), ground, theme, clock)
                 .cursor(cursor_of(rail::hand(true, carried)))
                 // Files dragged over the tile light it, and files let go on it go to its reply. Only a tile whose card has a reply listens: a drop on another
                 // is left to the window, as a drop on any other glass is.
@@ -5185,7 +5148,7 @@ mod tests {
 
     #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
-    fn a_pane_that_another_began_is_a_dot_on_its_parents_circle_and_a_line_in_its_card(cx: &mut gpui_kit::TestAppContext) {
+    fn a_pane_that_another_began_has_no_dot_on_its_parents_tile_and_a_line_in_its_card(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;
         let _turn = one_at_a_time();
         rail::clear_slot_controls();
@@ -5216,25 +5179,20 @@ mod tests {
             (pill, card)
         });
 
-        // The pill: a tile for each of the two heads, and a dot on the first for each of the two panes under it.
+        // The pill: a tile for each of the two heads and NO dot on the first for the two panes under it (MENDED to the new fact, his A991g: the tile has the one
+        // dot of its own state; the small dots that lay along its rim, `rail-slot-0-dot-N`, said the panes again, and the card says them in its one row).
         cx.update_window(pill_handle, |_, window, cx| {
             let (w, h) = rail::rail_size(heads.len());
             window.resize(gpui_kit::size(px(w as f32), px(h as f32)));
             window.bounds_changed(cx);
             crate::probe::forget_named("rail-");
             window.render_frame(cx);
-            let seen = drawn(window, cx, &["rail-slot-1", "rail-slot-2", "rail-slot-0-dot-2"]);
+            let seen = drawn(window, cx, &["rail-slot-1", "rail-slot-2"]);
             assert!(!seen.has("rail-slot-3"), "a pane that another began has no tile: {:?}", seen.0.keys().collect::<Vec<_>>());
             let (first, second) = (seen.of("rail-slot-1"), seen.of("rail-slot-2"));
             assert!(is(second[1] - first[1], DOT + rail::DOT_GAP), "{first:?} {second:?}");
-            assert!(seen.has("rail-slot-0-dot-1") && !seen.has("rail-slot-0-dot-3") && !seen.has("rail-slot-1-dot-1"));
-            // The dots lie on the first tile, at its lower left, and not outside the slot.
-            for name in ["rail-slot-0-dot-1", "rail-slot-0-dot-2"] {
-                let dot = seen.of(name);
-                assert!(dot[0] >= first[0] - 6.0 && right(dot) <= right(first) + 1.0, "{name}: {dot:?} in {first:?}");
-                assert!(dot[1] >= first[1] && bottom(dot) <= first[1] + DOT as f32 + 6.0, "{name}: {dot:?} in {first:?}");
-                assert!(dot[0] + dot[2] / 2.0 < first[0] + first[2] / 2.0, "{name}: the dots are on the left: {dot:?} {first:?}");
-            }
+            let dots: Vec<&String> = seen.0.keys().filter(|name| name.contains("-dot-")).collect();
+            assert!(dots.is_empty(), "no small dot lies on a tile for the panes under it: {dots:?}");
         })
         .unwrap();
 
