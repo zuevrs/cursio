@@ -4,19 +4,126 @@
 //! A test has no `cursio` to run, so the command line is THIS test program started again with `--exact` and told by its environment which words to run
 //! (`CURSIO_TEST_CLI`, the words as a JSON list): the child calls the function that `main` calls for the verb, and what it writes on its standard output and
 //! error, and the number it ends with, are what a person's terminal gets. Its standard output holds what the test harness says first (the name of the test) and
-//! last, and what the verb wrote is between two marks. The server is the child that `windows_tests` starts, in a home of its own, with the profile and the
-//! temporary folders pointed into it, and it is ended when the test ends, however it ends.
+//! last, and what the verb wrote is between two marks. The server is this test program too, started again as the server (`CURSIO_TEST_VERBS_SERVER`), in a home of
+//! its own, with the profile and the temporary folders pointed into it, and it is ended when the test ends, however it ends.
 //!
 //! The one thing that a test cannot do as the command line does is to start the server by `start_daemon`: that starts `current_exe --daemon`, and the program
 //! that these tests are is no server when it is given that. `server start` is run with the starter of this file in its place, which starts the same child as the
-//! other tests do, detached, with what it says going to the log of the data folder, where the real one writes it.
+//! other tests of this file do, detached, with what it says going to the log of the data folder, where the real one writes it.
 
-use super::windows_tests::{CHILD, CHILD_TEST, Started, ended, held, places, start_server_with, status, system_shell, within};
 use super::*;
 use crate::testkit::scratch::Scratch;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
+
+/// Set in the child that is to be the server.
+const CHILD: &str = "CURSIO_TEST_VERBS_SERVER";
+const CHILD_TEST: &str = "server::verbs_tests::a_child_is_the_session_server_when_the_test_that_started_it_asks";
+
+/// What a child that is this test program says and does when `CURSIO_TEST_VERBS_SERVER` is set: it says what console it has (a console program that was started
+/// detached has none), and is the session server until it ends. A server that finds another there ends at once, and so does this. It does nothing in a plain run of
+/// the tests.
+#[test]
+fn a_child_is_the_session_server_when_the_test_that_started_it_asks() {
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetConsoleWindow() -> isize;
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+    }
+    let mut list = [0u32; 64];
+    // SAFETY: both calls only read the state of the console of this program, and the list has the room that it is told it has.
+    let (window, programs) = unsafe { (GetConsoleWindow(), GetConsoleProcessList(list.as_mut_ptr(), list.len() as u32)) };
+    // On a line of its own: the harness has printed the name of the test, without a line end, before it runs.
+    println!("\nCONSOLE window={} programs={programs}", window != 0);
+    run_daemon().expect("the server to run");
+    println!("\nENDED: there was a server already");
+}
+
+/// A server that a test started: ended, and waited for, when this is dropped, so that a test that fails leaves no program behind it.
+pub(super) struct Started(Child);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The data folder of the servers that are started in `home`, the key file in it, and the file of the server's number.
+pub(super) fn places(home: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let data = home.join("data");
+    (data.clone(), data.join("server.json"), data.join("server.pid"))
+}
+
+/// Starts the server with the flags that `start_daemon` starts it with (`os_process::detached`: no console, a group of its own, nothing to read from), with what it
+/// says going to `home\NAME`, over the data folder of `places`, the config file that is given (the schedules that it has are the server's to keep) and the shell that
+/// its panes start (`SHELL`, which the person's environment may have set to any, and which is not the test's to inherit).
+pub(super) fn start_server_with(home: &Path, log: &str, config: &Path, shell: Option<&Path>) -> Started {
+    let said = std::fs::File::create(home.join(log)).unwrap();
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", CHILD_TEST, "--nocapture", "--test-threads=1"]).env(CHILD, "1");
+    private(&mut command, home)
+        .env("CURSIO_CONFIG", config)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(said.try_clone().unwrap()))
+        .stderr(Stdio::from(said));
+    if let Some(shell) = shell {
+        command.env("SHELL", shell);
+    }
+    crate::os_process::detached(&mut command);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    Started(crate::catalogue::spawn_until(&mut command, until).expect("this test program starts again"))
+}
+
+/// What the command line is told by the server whose key file is at `key_file` when it asks `cursio --list`: how many panes there are, or none when nothing answers.
+pub(super) fn status(key_file: &Path) -> Option<usize> {
+    match ask_at(key_file, Request::List, Duration::from_secs(2)) {
+        Ok(Some(Reply::Panes(panes))) => Some(panes.len()),
+        _ => None,
+    }
+}
+
+/// Polls `look` until it gives something, for `limit` (more on a slow machine), and says what was waited for when it does not.
+pub(super) fn within<T>(limit: Duration, what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+    let until = Instant::now() + crate::testkit::slack_for(limit);
+    loop {
+        if let Some(found) = look() {
+            return found;
+        }
+        assert!(Instant::now() < until, "waited {limit:?} for {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// How `server` ended, waiting for it to.
+fn ended(server: &mut Started) -> ExitStatus {
+    within(Duration::from_secs(30), "the server to end", || server.0.try_wait().unwrap())
+}
+
+/// A client that stays connected to the server at `key_file` until it is dropped. A server with no pane, no schedule and no client ends itself after five seconds
+/// (`run_daemon`), and a test that a busy PC slows by that much between its steps would find the server gone: a test that wants the server to be there holds one,
+/// and one that wants it to end does not.
+fn held(key_file: &Path) -> UnixStream {
+    let mut stream = UnixStream::connect(key_file).expect("the server to be reached");
+    stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false })).expect("the greeting to be sent");
+    // A client counts from the moment that the server has welcomed it.
+    wire::read_raw(&mut BufReader::new(stream.try_clone().expect("the connection to be shared"))).expect("the welcome");
+    stream
+}
+
+/// A shell of Windows, by the folder that every Windows has it in: which shell the panes of a server start is the test's to say, and neither the PATH's nor the
+/// environment's of the PC that it runs on.
+pub(super) fn system_shell(name: &str) -> PathBuf {
+    let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join("System32");
+    match name {
+        "cmd" => system.join("cmd.exe"),
+        _ => system.join("WindowsPowerShell").join("v1.0").join("powershell.exe"),
+    }
+}
 
 /// Set in the child that is to be the command line: the words it runs, as a JSON list.
 const CLI: &str = "CURSIO_TEST_CLI";

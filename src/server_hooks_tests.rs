@@ -6,8 +6,7 @@
 //! `ps --json`, and `wait --for STATE`, which is what a script reads it with.
 
 use super::family_tests::Fixture;
-use super::verbs_tests::{Cli, Said};
-use super::windows_tests::status;
+use super::verbs_tests::{Cli, Said, status};
 use super::*;
 use serde_json::{Value, json};
 use std::path::Path;
