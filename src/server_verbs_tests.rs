@@ -251,8 +251,13 @@ const NO_SERVER: &str = "cursio: no session server is running (open Cursio, or s
 
 /// Starts the server of `home`, whose panes start `cmd`, and waits until it answers; a client is held, so that it stays however slow the PC is.
 pub(super) fn server_of(home: &Path) -> (Started, PathBuf, UnixStream) {
+    server_with(home, "cmd")
+}
+
+/// The same for a server whose panes start `shell` (`cmd`, or `powershell` for the one that Windows has).
+pub(super) fn server_with(home: &Path, shell: &str) -> (Started, PathBuf, UnixStream) {
     let (_, key_file, _) = places(home);
-    let server = start_server_with(home, "first.log", &home.join("no-config.toml"), Some(&system_shell("cmd")));
+    let server = start_server_with(home, "first.log", &home.join("no-config.toml"), Some(&system_shell(shell)));
     within(Duration::from_secs(60), "the server to answer", || status(&key_file));
     let client = held(&key_file);
     (server, key_file, client)
