@@ -765,6 +765,10 @@ mod win_layout_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_doors_tests;
 
+// Where a window that was saved is opened again on a PC: its own place, and a place off every screen put whole in the middle of the main one.
+#[cfg(all(test, windows, feature = "offscreen"))]
+mod place_restart_tests;
+
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_edit_tests;
 
@@ -792,10 +796,6 @@ mod no_server_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod field_ctrl_pn_tests;
-
-// Where a window that was saved is opened again on a PC: its own place, and a place off every screen put whole in the middle of the main one.
-#[cfg(all(test, windows, feature = "offscreen"))]
-mod place_restart_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
