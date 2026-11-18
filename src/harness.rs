@@ -17,6 +17,8 @@
 //! rclick 400 300      a right click at window coordinates (points)
 //! drag 100 200 300 200   a drag with the left button; add `alt` to hold ⌥ (it takes a rectangle), or `shift`
 //! hold 100 200 300 200   the same drag, not let go: it is held there (`key escape` lets go, `click` drops it)
+//! drop 400 300 /a/x.txt "/b c/y"   files let go at a point of the window as a file manager lets them go (they come in over the point, move on it and are let go): what is
+//!                     under the point takes them as it takes a hand's drop, a pane, a Thread's field, the strip of tabs. Paths split at blanks, a name in double quotes keeps its own
 //! dclick 100 200 [triple] [drag 300 220]   a double click, or a triple one; with `drag` the last press is taken to the second point before
 //!                     it is let go (a selection that goes on by words, or by paragraphs)
 //! scroll 400 300 -5   wheel at a point; positive is up; add `alt`, `shift`, `ctrl` or `cmd` to hold that key
@@ -240,7 +242,7 @@ use crate::shell::Shell;
 use crate::summon::Command;
 use crate::workspace::Workspace;
 use gpui_kit::{
-    AnyWindowHandle, App, Capslock, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    AnyWindowHandle, App, Capslock, Entity, ExternalPaths, FileDropEvent, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
     Point, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, WeakEntity, point, px,
 };
@@ -859,6 +861,18 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                     });
                 }
+                // Files let go at a point as a file manager lets them go: what is under the point takes them as it takes a hand's drop.
+                "drop" => match drop_request(rest) {
+                    Ok((at, paths)) => {
+                        for event in drop_events(at, paths) {
+                            let _ = window.update(cx, |_, window, cx| {
+                                window.dispatch_event(PlatformInput::FileDrop(event), cx);
+                            });
+                            draw_now(&window, cx);
+                        }
+                    }
+                    Err(why) => eprintln!("cursio: {why}"),
+                },
                 // What the person would choose in the dialog the app is waiting on (Open Folder...): the paths, or none for Cancel.
                 "answer_paths" => {
                     let paths: Vec<std::path::PathBuf> = split_words(rest).into_iter().map(std::path::PathBuf::from).collect();
@@ -3427,6 +3441,22 @@ fn numbers(text: &str) -> Vec<f32> {
         .collect()
 }
 
+/// What a `drop` step asks for: the point, and the paths that are let go there.
+fn drop_request(rest: &str) -> Result<(Point<gpui_kit::Pixels>, Vec<std::path::PathBuf>), String> {
+    let words = split_words(rest);
+    let [x, y, paths @ ..] = words.as_slice() else { return Err("drop wants X Y and a path".to_string()) };
+    let (Ok(x), Ok(y)) = (x.parse::<f32>(), y.parse::<f32>()) else { return Err(format!("drop wants numbers for X and Y, not {x:?} {y:?}")) };
+    if paths.is_empty() {
+        return Err("drop wants a path to let go".to_string());
+    }
+    Ok((point(px(x), px(y)), paths.iter().map(std::path::PathBuf::from).collect()))
+}
+
+/// The three events of a drop from a file manager as the system tells them to GPUI: the paths come in over the point, the pointer moves on it, and they are let go.
+fn drop_events(at: Point<gpui_kit::Pixels>, paths: Vec<std::path::PathBuf>) -> [FileDropEvent; 3] {
+    [FileDropEvent::Entered { position: at, paths: ExternalPaths(paths.into()) }, FileDropEvent::Pending { position: at }, FileDropEvent::Submit { position: at }]
+}
+
 /// Words separated by spaces; a word in double quotes may have some in it.
 fn split_words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
@@ -3715,6 +3745,24 @@ mod tests {
         assert_eq!(strip_backdrop(Some(" #0F1014 ")), 0x0f1014);
         assert_eq!(strip_backdrop(Some("dark")), 0xd7dae0, "a word that is no colour is the default, not black");
         assert_eq!(strip_backdrop(Some("")), 0xd7dae0);
+    }
+
+    #[test]
+    fn a_drop_names_the_point_and_the_paths_and_comes_in_moves_on_and_is_let_go_there() {
+        let (at, paths) = drop_request(r#"400 300.5 /a/x.txt "/b c/y.txt""#).unwrap();
+        assert_eq!((f32::from(at.x), f32::from(at.y)), (400.0, 300.5));
+        assert_eq!(paths, [std::path::PathBuf::from("/a/x.txt"), std::path::PathBuf::from("/b c/y.txt")], "a name in quotes keeps its blank");
+        for bad in ["", "400", "400 300", "x 300 /a", "400 y /a"] {
+            assert!(drop_request(bad).is_err(), "{bad:?} is no drop");
+        }
+        let events = drop_events(at, paths.clone());
+        match &events {
+            [FileDropEvent::Entered { position: came, paths: carried }, FileDropEvent::Pending { position: over }, FileDropEvent::Submit { position: let_go }] => {
+                assert!(*came == at && *over == at && *let_go == at, "all three are at the point");
+                assert_eq!(carried.paths(), paths.as_slice(), "the paths that come in are the paths that are let go");
+            }
+            other => panic!("a drop is three events, in that order: {other:?}"),
+        }
     }
 
     #[test]
