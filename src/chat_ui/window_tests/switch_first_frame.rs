@@ -94,7 +94,7 @@ fn a_message_said_in_the_first_frames_of_a_switch_waits_for_the_new_agent_and_go
         assert!(said_so().is_empty(), "and the new agent is told nothing before it is up");
     })
     .unwrap();
-    // Mended by build240 (his A709): the line of a start comes two seconds after the start began, in a switch as in a new Thread; the chip of the queue
+    // Mended by build240 (his A709): the line of a start comes `START_AFTER` (six seconds since fix478, his A998d) after the start began, in a switch as in a new Thread; the chip of the queue
     // is there from the first frame.
     crate::widgets::advance_clock(crate::chat_ui::live_line::START_AFTER);
     let later = settled(cx, handle, &view, 860.0, 700.0);

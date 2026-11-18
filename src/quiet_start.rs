@@ -3,7 +3,8 @@
 //!
 //! An agent that is on its way up is not a thing to tell a person about: every new tab said `Starting X…` for a few seconds and took it back, and each of those
 //! lines was noise that a person had to read to know that nothing was wrong. The field is there at once and takes words; the line of the start comes only when
-//! the start is no ordinary one (`live_line::START_AFTER`, two seconds from its beginning, and the room and the pill that need that line come with it); and a
+//! the start is no ordinary one (`live_line::START_AFTER`, six seconds from its beginning since fix478, his A998d, where it was two and the starts of his own window take
+//! 3.6 to 4.7 s, and the room and the pill that need that line come with it); and a
 //! start that goes on for too long is not a popup but a card in the Thread that stays (`chat_states::words::DID_NOT_START`).
 //!
 //! What is here is the other half of the quiet: the card of the wait for a saved session that Cursio cannot read here (Cursor Agent and OpenCode keep their

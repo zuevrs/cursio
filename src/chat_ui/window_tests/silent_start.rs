@@ -37,7 +37,7 @@ pub(super) fn drawn(window: &mut Window, cx: &mut App) -> Boxes {
     boxes_drawn()
 }
 
-/// The window after the line of the start has come: it comes `live_line::START_AFTER` after the start began (build240, his A709: two seconds; it came 300
+/// The window after the line of the start has come: it comes `live_line::START_AFTER` after the start began (fix478, his A998d: six seconds; build240, his A709: two; it came 300
 /// ms after the first frame, build81 b3), so this draws a first frame, lets that time of the motion clock go by and returns the frame in which the
 /// line is there. The count and the wait for the silent line are of the start (`Starting::already`), and the start began at the first frame here.
 pub(super) fn drawn_with_the_line(window: &mut Window, cx: &mut App) -> Boxes {
@@ -226,7 +226,7 @@ fn watched_start(cx: &mut TestAppContext, events: Vec<Event>, body: impl FnOnce(
         let seen = looks.clone();
         let _watch = cx.update(|cx| cx.observe(&view, move |_, _| seen.set(seen.get() + 1)));
         cx.update_window(handle, |_, window, cx| {
-            // Mended by build81 b3 and again by build240: the line of the start is built two seconds after the start began, and the look is asked for by
+            // Mended by build81 b3 and again by build240 and fix478: the line of the start is built six seconds after the start began, and the look is asked for by
             // the line, so the frame in which the line comes is drawn first.
             drawn_with_the_line(window, cx);
         })
@@ -261,17 +261,18 @@ fn the_window_is_asked_for_a_frame_when_the_count_of_a_start_changes_and_not_bet
     }
     watched_start(cx, vec![Event::Reset, Event::Hello { who: "pi".into(), cwd: "/w".into(), ready: false, session: None }], |cx, looks, step| {
         let before = looks.get();
-        // Mended by build240: the count is of the start (6 s into it) and the line comes at `START_AFTER`, so five seconds into the start are three more.
-        step(cx, Duration::from_secs(5) - START_AFTER);
-        assert_eq!(looks.get(), before, "the window is left alone until the count begins");
-        step(cx, Duration::from_millis(1100));
-        assert_eq!(looks.get(), before + 1, "and is asked for one frame when it does");
-        for second in 7..=19 {
+        // Mended by build240 and again by fix478 (his A998d): the count is of the start and the line comes at `START_AFTER`, six seconds into it, where the count
+        // begins too, so the line is drawn with its `6s` from its first frame (`watched_start` leaves the clock there) and the first change of the count is the `7s`.
+        step(cx, Duration::from_millis(800));
+        assert_eq!(looks.get(), before, "the window is left alone until the count changes");
+        step(cx, Duration::from_millis(300));
+        assert_eq!(looks.get(), before + 1, "and is asked for one frame when it does, 7 s into the start");
+        for second in 8..=19 {
             step(cx, Duration::from_secs(1));
-            assert_eq!(looks.get(), before + 1 + (second - 6), "one frame for the count of each second, as it is {second} s into the start");
+            assert_eq!(looks.get(), before + 1 + (second - 7), "one frame for the count of each second, as it is {second} s into the start");
         }
         step(cx, Duration::from_secs(1));
-        assert_eq!(looks.get(), before + 1 + 14, "and the end of the wait asks for no frame of its own: the count's is the one");
+        assert_eq!(looks.get(), before + 1 + 13, "and the end of the wait asks for no frame of its own: the count's is the one");
     });
 }
 

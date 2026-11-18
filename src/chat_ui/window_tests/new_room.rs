@@ -666,7 +666,7 @@ fn while_the_agent_starts_the_field_is_already_in_the_middle_and_does_not_move_w
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, _view) = slash_window(cx, starting);
     cx.update_window(handle, |_, window, cx| {
-        // Mended by build81 b3 and again by build240 (his A709): the line of the start comes two seconds after the start began (`live_line::START_AFTER`):
+        // Mended by build81 b3 and again by build240 (his A709): the line of the start comes `START_AFTER` after the start began (two seconds then, six since fix478, his A998d; `live_line::START_AFTER`):
         // the first frame has the field and no line, and the field stands where it will stand when the line has come and when the agent is up.
         let first = drawn(window, cx, 900.0, 700.0);
         assert!(!first.contains_key("chat-starting"), "the first frame says nothing yet: {:?}", names_of(&first));

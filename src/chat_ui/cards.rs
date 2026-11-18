@@ -178,7 +178,9 @@ pub(super) fn screen_words_for(who: &str) -> String {
     tr_f!("Reading what {who} did on its screen", who = who)
 }
 
-/// From how long into a start the line counts its seconds (fix209): before it a start is only a start, and a counter that reads `2s` is noise.
+/// From how long into a start the line counts its seconds (fix209): before it a start is only a start, and a counter that reads `2s` is noise. The line itself
+/// comes at `live_line::START_AFTER`, the same six seconds (fix478, his A998d), and its count is of the start and not of its own first frame, so it is drawn with its
+/// count from the first frame it has: `Starting omp… 6s`. The value did not change; the two meet.
 pub(super) const COUNT_FROM: Duration = Duration::from_secs(6);
 
 /// `starting_words_for` with the seconds that the start has gone on once it is a long one: `Starting omp… 14s` from `COUNT_FROM` on, written as the

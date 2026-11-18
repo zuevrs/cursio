@@ -6,7 +6,7 @@
 //! installing (npx, 1st)  nothing      its line     its line     its line               its line (the seconds go on), and NO silent line
 //! started, `initialize`  nothing      Starting X   Starting X   Starting X + silent    the same
 //!   or `session/new`     (to the window the two are one row: the Thread is not ready)
-//! ready                  nothing of either line, at any time (build240, his A709: the first two seconds of a start are quiet for the first two rows too:
+//! ready                  nothing of either line, at any time (build240, his A709, and fix478, his A998d: the first six seconds of a start are quiet for the first two rows too:
 //!                        `live_line::START_AFTER`, and the seconds of the table are counted from the start)
 //! failed (Over)          nothing of either line, at any time (the band of the end says it)
 //! ```
@@ -42,7 +42,7 @@ fn drawn(window: &mut Window, cx: &mut App) -> Boxes {
     boxes_drawn()
 }
 
-/// The window after the line of the start has come (`live_line::START_AFTER` after the start began: two seconds, build240; it was 300 ms).
+/// The window after the line of the start has come (`live_line::START_AFTER` after the start began: six seconds, fix478; two, build240; it was 300 ms).
 fn drawn_with_the_line(window: &mut Window, cx: &mut App) -> Boxes {
     drawn(window, cx);
     widgets::advance_clock(START_AFTER);
@@ -57,7 +57,7 @@ fn tell(cx: &mut App, terminal: &Entity<Terminal>, event: Event) {
 }
 
 #[gpui_kit::test]
-fn a_start_that_is_started_shows_nothing_for_two_seconds_then_its_line_and_the_silent_line_after_twenty(cx: &mut TestAppContext) {
+fn a_start_that_is_started_shows_nothing_for_six_seconds_then_its_line_and_the_silent_line_after_twenty(cx: &mut TestAppContext) {
     // Mended by build240 (his A709): the table's seconds are counted from the start, and the line comes at `START_AFTER` (it was there from the first
     // second; the silent line is of the start's age too, so it comes at 20 s and not 20 s after the line).
     let (_guard, handle, _terminal, view) =
@@ -70,7 +70,7 @@ fn a_start_that_is_started_shows_nothing_for_two_seconds_then_its_line_and_the_s
             gone = secs;
             let boxes = drawn(window, cx);
             let line = boxes.contains_key("chat-starting");
-            assert_eq!(line, steady() || secs >= START_AFTER.as_secs(), "{secs} s: nothing for the first two seconds and the line of the start after: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert_eq!(line, steady() || secs >= START_AFTER.as_secs(), "{secs} s: nothing for the first six seconds and the line of the start after: {:?}", boxes.keys().collect::<Vec<_>>());
             assert_eq!(view.read(cx).starting_describe(cx).as_deref(), Some("Starting Claude Code\u{2026}"), "{secs} s");
             let silent = boxes.contains_key("chat-starting-silent");
             assert_eq!(silent, !steady() && secs >= 21, "{secs} s: the silent line is under it from 20 s on, and in no picture that is the same every time");

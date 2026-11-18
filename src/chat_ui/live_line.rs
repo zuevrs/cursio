@@ -20,8 +20,8 @@
 //!
 //! The same line says that the agent is on its way up (build81, `b3`: `Starting Claude Code...`, or `Getting Claude Code ready (first time only)...`
 //! while its adapter is put on the computer). It is the ONE place of those words while a Thread opens ready: the field's grey words are the ordinary
-//! ones, and the pill on the field's edge no longer says them over a conversation. It comes after its own `START_AFTER`, two seconds from the beginning
-//! of the start (an agent that is up in less than that shows nothing at all; build240), it is told the time and reads no clock, it is no row, a run of pictures has it from its first frame
+//! ones, and the pill on the field's edge no longer says them over a conversation. It comes after its own `START_AFTER`, six seconds from the beginning
+//! of the start (an agent that is up in less than that shows nothing at all; build240, and six seconds since fix478), it is told the time and reads no clock, it is no row, a run of pictures has it from its first frame
 //! (`Facts::steady`), and it goes in the very frame in which the agent is up (`Standing::starts` is false from `Hello { ready: true }` on). Where the
 //! person has said something before the agent is up, which stands in the Thread as a row that waits (`Facts::words_wait`), the line is what that row waits
 //! for, and it comes `COME_AFTER` after those words and not `START_AFTER` after the start. It does not
@@ -75,9 +75,11 @@ pub(super) const ROLL: Duration = widgets::Tempo::ROLL.time;
 const ENTRY_RISE: f32 = 3.0;
 /// How long a START is quiet (build240, his A709: «может тогда не показывать что они грузятся при открытии?», and his answer after the study of ten
 /// apps, which show nothing at the open of a Thread): the line of the start comes this long after the start began, and the room and the pill that need
-/// that line to have come come with it. Two seconds is where a Thread that was opened and typed in has had its agent come up, for most agents, so the
-/// line only says what is not usual; the turn's own line keeps its `COME_AFTER`, for a call that is over in a third of a second is not a thing to hide.
-pub(super) const START_AFTER: Duration = Duration::from_secs(2);
+/// that line to have come come with it. It was two seconds, and the starts of his own window take 3.6 to 4.7 s (omp, Claude Code, Codex), so `Starting omp…`
+/// stood for one or two seconds of each of them and was taken back (fix478, his A998d, the second time he asked): six seconds is longer than any of those, and is
+/// where the line begins to count its seconds (`cards::COUNT_FROM`), so it comes as `Starting omp… 6s` and only says what is not usual. The turn's own line
+/// keeps its `COME_AFTER`, for a call that is over in a third of a second is not a thing to hide.
+pub(super) const START_AFTER: Duration = Duration::from_secs(6);
 /// The most that the verb and what it is done to may be, in chars cut at a whole cluster (the box cuts a long path with an ellipsis).
 const VERB_MOST: usize = 24;
 const REST_MOST: usize = 200;

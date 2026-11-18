@@ -167,7 +167,7 @@ fn the_facts_of_a_start_say_whether_words_wait_in_the_thread() {
 }
 
 #[test]
-fn the_line_of_a_start_with_words_waiting_comes_a_third_of_a_second_after_them_and_not_two_seconds_after_the_start() {
+fn the_line_of_a_start_with_words_waiting_comes_a_third_of_a_second_after_them_and_not_six_seconds_after_the_start() {
     let base = Instant::now();
     let mut live = Live::default();
     // The start has gone on for 500 ms with nothing said: no line, as it has always been.
@@ -181,27 +181,29 @@ fn the_line_of_a_start_with_words_waiting_comes_a_third_of_a_second_after_them_a
 }
 
 #[test]
-fn a_start_with_nothing_said_keeps_its_two_seconds() {
+fn a_start_with_nothing_said_keeps_its_six_seconds() {
+    // Mended by fix478 (his A998d): the quiet of a start is six seconds (it was two).
     let base = Instant::now();
     let mut live = Live::default();
     assert!(live.lay(Some(&start(false)), at(base, 0), false).line.is_none());
     assert!(live.lay(Some(&start(false)), at(base, 1999), false).line.is_none(), "{COME_AFTER:?} is the words' wait and not the start's");
+    assert!(live.lay(Some(&start(false)), at(base, 5999), false).line.is_none(), "and two seconds is the quiet that it was, not the one that it is");
     assert!(live.lay(Some(&start(false)), at(base, START_AFTER.as_millis() as u64), false).line.is_some());
 }
 
 #[test]
-fn words_that_come_late_in_a_start_find_the_line_there_already_and_one_that_comes_just_before_the_two_seconds_is_not_late_by_them() {
+fn words_that_come_late_in_a_start_find_the_line_there_already_and_one_that_comes_just_before_the_six_seconds_is_not_late_by_them() {
     let base = Instant::now();
     let mut live = Live::default();
     assert!(live.lay(Some(&start(false)), at(base, 0), false).line.is_none());
-    // At 1.8 s the words come; at 2 s the start's own wait is over and the line stands, 100 ms before the words' own 300 would have.
-    assert!(live.lay(Some(&start(true)), at(base, 1800), false).line.is_none());
-    assert!(live.lay(Some(&start(true)), at(base, 2000), false).line.is_some(), "the start's wait ends it");
+    // At 5.8 s the words come; at 6 s the start's own wait is over and the line stands, 100 ms before the words' own 300 would have (fix478: it was 1.8 s and 2 s).
+    assert!(live.lay(Some(&start(true)), at(base, 5800), false).line.is_none());
+    assert!(live.lay(Some(&start(true)), at(base, 6000), false).line.is_some(), "the start's wait ends it");
     // A line that stood is not taken away by the words that came after it.
     let mut live = Live::default();
     assert!(live.lay(Some(&start(false)), at(base, 0), false).line.is_none());
-    assert!(live.lay(Some(&start(false)), at(base, 2100), false).line.is_some());
-    assert!(live.lay(Some(&start(true)), at(base, 2200), false).line.is_some(), "it stays");
+    assert!(live.lay(Some(&start(false)), at(base, 6100), false).line.is_some());
+    assert!(live.lay(Some(&start(true)), at(base, 6200), false).line.is_some(), "it stays");
 }
 
 #[test]

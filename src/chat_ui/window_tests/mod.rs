@@ -612,3 +612,5 @@ mod live_line_rows;
 mod live_line_pitch;
 // The running mark of six dots in front of the words of the live line (his A991e).
 mod live_line_mark;
+// The quiet of a start is six seconds, longer than the starts that a person's own window has (his A998d, fix478): nothing of it is told in the first six, the line comes with its count.
+mod start_quiet_six;

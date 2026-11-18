@@ -69,20 +69,21 @@ fn the_line_names_the_agent_by_the_command_before_the_agent_has_said_who_it_is_a
 }
 
 #[test]
-fn it_comes_two_seconds_after_the_start_began_and_goes_in_the_frame_in_which_the_agent_is_up() {
+fn it_comes_six_seconds_after_the_start_began_and_goes_in_the_frame_in_which_the_agent_is_up() {
     let (mut live, t0) = (Live::default(), Instant::now());
     let facts = facts_for_frame(&over_old_words("OpenCode"), false, false, None);
-    for ms in [0, 300, 1_000, 1_999] {
-        assert!(live.lay(facts.as_ref(), at(t0, ms), true).line.is_none(), "not yet at {ms} ms: an agent that is up in less than two seconds shows nothing");
+    // Mended by fix478 (his A998d): the quiet is six seconds (it was two), so the moments of the old quiet say nothing too.
+    for ms in [0, 300, 1_000, 1_999, 2_000, 5_999] {
+        assert!(live.lay(facts.as_ref(), at(t0, ms), true).line.is_none(), "not yet at {ms} ms: an agent that is up in less than six seconds shows nothing");
     }
-    let shown = live.lay(facts.as_ref(), at(t0, START_AFTER.as_millis() as u64), true).line.expect("there at two seconds");
+    let shown = live.lay(facts.as_ref(), at(t0, START_AFTER.as_millis() as u64), true).line.expect("there at six seconds");
     assert_eq!((shown.line.verb.as_str(), shown.line.rest.as_str()), ("Reading", "what OpenCode did on its screen"));
     assert_eq!(shown.line.time, None, "no time is told");
     // The agent says that it is up: its replay takes the place of the old words (`end_preview`), and the line is gone in that very frame.
     let mut up = over_old_words("OpenCode");
     up.apply(hello("OpenCode", true));
     assert!(!up.previewing() && !up.preview_is_old(), "the old words went with the replay");
-    assert!(live.lay(facts_for_frame(&up, false, false, None).as_ref(), at(t0, 2_600), true).line.is_none(), "gone in the frame of the hello");
+    assert!(live.lay(facts_for_frame(&up, false, false, None).as_ref(), at(t0, 6_600), true).line.is_none(), "gone in the frame of the hello");
 }
 
 #[test]
