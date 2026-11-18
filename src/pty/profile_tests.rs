@@ -1,7 +1,8 @@
 //! A pane of PowerShell as a person has one: started as a pane really starts it (the line that `shellint::prepare` gives, `-NoLogo -NoExit -Command` and the script of the
 //! marks, and no `-NoProfile`, handed to `spawn_shell` as `spawn` does), so that the profile of the person is read in front of the marks. A profile that prints a line and changes the folder, one that
-//! fails, one that sets its own `prompt` (a plain one, and one that writes to the screen itself as it is called), one that locks the session into the constrained language, and
-//! a policy that lets no profile be read at all: what the pane shows of each, and whether the marks of the prompts (`marks::marks`) are still said.
+//! fails, one that sets its own `prompt` (a plain one, one that writes to the screen itself as it is called, and ones of more than one row), one that turns on strict mode and
+//! stops at every error, one that locks the session into the constrained language, and a policy that lets no profile be read at all: what the pane shows of each, and whether
+//! the marks of the prompts (`marks::marks`) are still said.
 //!
 //! The person here is made up. The shell is given a home of the test's own (`USERPROFILE`, with `APPDATA` and `LOCALAPPDATA` under it), which is where it looks for the profile
 //! and where it keeps the history of the lines typed to it, so no file of a real person is read or written, and the execution policy is the one the test says: a shell that
@@ -285,6 +286,56 @@ fn which_policy_lets_the_profile_be_read_is_the_policy_of_the_shell_and_the_mark
         pane.type_in("'typed under a policy'\r");
         pane.until(&format!("a second prompt, marked, under {policy}"), |screen| marked_in(screen, 2, &home.start));
         first_command_was_marked(&pane, 0);
+        pane.finish();
+    }
+}
+
+#[test]
+fn a_profile_that_turns_on_strict_mode_and_stops_at_every_error_has_its_prompts_marked_and_no_error_of_the_marks() {
+    let Some(shell) = powershell() else {
+        return;
+    };
+    // Two lines that people keep in a profile: a variable that was never set is an error, and any error ends what runs. The prompt and the line that is read are functions that run under both.
+    let home = Home::new("profile-strict").with_profile("Set-StrictMode -Version Latest\r\n$ErrorActionPreference = 'Stop'\r\n");
+    let mut pane = Pane::start(&shell, &home, "Unrestricted");
+    pane.until("a prompt that is marked, in the folder the pane began in", |screen| marked_in(screen, 1, &home.start));
+    let found = marks::marks(&pane.screen.term);
+    assert_eq!(pane.screen.row(found[0].line.0), plain_prompt(&home.start), "the prompt is the one of PowerShell");
+    pane.type_in("'typed in strict mode'\r");
+    pane.until("a second prompt, marked", |screen| marked_in(screen, 2, &home.start));
+    first_command_was_marked(&pane, 0);
+    pane.type_in("Get-Item -LiteralPath 'there is no such file for the test'\r");
+    pane.until("a third prompt, marked", |screen| marked_in(screen, 3, &home.start));
+    let found = marks::marks(&pane.screen.term);
+    assert_eq!(found[1].exit, Some(1), "a command that fails is marked as one that failed: {found:?}");
+    let screen = pane.screen.text();
+    assert!(screen.contains("there is no such file for the test"), "the error of the command is told:\n{screen}");
+    assert!(!screen.contains("__cursio"), "no variable of the script of the marks is told of as one that is not set:\n{screen}");
+    pane.finish();
+}
+
+#[test]
+fn a_profile_whose_prompt_is_more_than_one_row_is_marked_from_its_first_row_and_the_command_is_typed_where_the_last_row_ends() {
+    let Some(shell) = powershell() else {
+        return;
+    };
+    // The prompts that themes give: a row of its own above the one the command is typed on, and an empty row in front of it. Each is the one text that the prompt returns.
+    for (what, profile, rows, typed_at) in [
+        ("two rows", "function prompt { \"THE-FIRST-ROW`r`nTHE-SECOND> \" }\r\n", ["THE-FIRST-ROW", "THE-SECOND>"], "THE-SECOND> "),
+        ("an empty row first", "function prompt { \"`r`nTHE-ONLY> \" }\r\n", ["", "THE-ONLY>"], "THE-ONLY> "),
+    ] {
+        let home = Home::new("profile-prompt-rows").with_profile(profile);
+        let mut pane = Pane::start(&shell, &home, "Unrestricted");
+        pane.until(&format!("a prompt that is marked, of {what}"), |screen| marked_in(screen, 1, &home.start));
+        let found = marks::marks(&pane.screen.term);
+        let at = found[0].line.0;
+        assert_eq!(found[0].up, 1, "{what}: the prompt began one row above the one it ends on:\n{}", pane.screen.text());
+        assert_eq!(usize::from(found[0].column), typed_at.chars().count(), "{what}: the command is typed where the last row of the prompt ends");
+        assert_eq!((pane.screen.row(at - 1), pane.screen.row(at)), (rows[0].to_string(), rows[1].to_string()), "{what}: the rows of the prompt");
+        pane.type_in("'typed after a prompt of more rows'\r");
+        pane.until(&format!("a second prompt, marked, of {what}"), |screen| marked_in(screen, 2, &home.start));
+        first_command_was_marked(&pane, 0);
+        assert_eq!(marks::marks(&pane.screen.term)[1].up, 1, "{what}: the prompt is as many rows each time");
         pane.finish();
     }
 }
