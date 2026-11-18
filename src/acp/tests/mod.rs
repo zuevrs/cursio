@@ -922,3 +922,4 @@ mod async_tasks;
 // What the transcript copies each time that an agent tells of a call again: a telling that says what is held is not copied for each telling (b2714).
 mod tool_update_copies;
 // OpenCode's models are asked for by their ids, and its refusal of any other word is a failure of the model and not an answer (b2375).
+// A picture at a path with parentheses in it is taken in with its words (b2468).
