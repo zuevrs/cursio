@@ -75,7 +75,7 @@ impl World {
     }
 }
 
-/// A line of a tab as one word: the model's title, `[group]`, `-`, `(fast)`, `continue:Name`, `<none>` or `"quiet"`; a model of another agent than the tab's is
+/// A line of a tab as one word: the model's title, `[group]`, `-`, `(fast)`, `continue:Name`, `nolist:words`, `<none>` or `"quiet"`; a model of another agent than the tab's is
 /// told as `Agent/title`.
 fn words(lines: &[Entry], with_agent: bool) -> Vec<String> {
     lines
@@ -88,6 +88,7 @@ fn words(lines: &[Entry], with_agent: bool) -> Vec<String> {
             Entry::Model(pick) => pick.title.clone(),
             Entry::Continue(who) => format!("continue:{}", who.name),
             Entry::Reading => "reading".to_string(),
+            Entry::NoList(words) => format!("nolist:{words}"),
             Entry::Door(door) => format!("door:{}", door.id()),
             Entry::Said { words, probe } => format!("{probe}:{words}"),
             Entry::Nothing => "<none>".to_string(),
@@ -216,7 +217,11 @@ fn a_tab_of_an_agent_that_told_no_models_has_one_row_that_goes_on_with_it_for_ev
                 && !other.own
             {
                 let lines = World::default().entries(&tabs, at, "", &control);
-                assert_eq!(lines, [Entry::Continue(other.clone())], "{who}: {} has told nothing, so no list is made up for it", other.name);
+                // MENDED to the new fact (his A986f, «дсх чет не подгружает модели»): the pin said that the tab of an agent that told nothing is the one row alone. A field over one row read as models
+                // that had not loaded, so the row now stands under a quiet line that says why, and the tab has no field (`model_tab_no_list` pins the rest). Still no list is made up.
+                let said = Entry::NoList(format!("{} lists its models once a Thread of it is open.", other.name));
+                assert_eq!(lines, [said, Entry::Continue(other.clone())], "{who}: {} has told nothing, so no list is made up for it", other.name);
+                assert!(!shows_field(&lines), "{who}: {} has nothing to search", other.name);
                 // The query changes nothing there: the row is not a model.
                 assert_eq!(World::default().entries(&tabs, at, "gpt", &control), lines);
             }
@@ -239,7 +244,8 @@ fn a_tab_of_an_agent_that_listed_models_in_this_run_has_them_with_the_starred_fi
     };
     assert!(!pick.current && !pick.who.own && pick.who.id == "codex", "a model of another agent is never the one that is on");
     let gemini = tabs.items.iter().position(|tab| matches!(tab, Tab::Agent(who) if who.name == "Gemini CLI")).unwrap();
-    assert!(matches!(world.entries(&tabs, gemini, "", &control).as_slice(), [Entry::Continue(_)]), "the agent that told nothing next to it still has none");
+    // MENDED to the new fact (his A986f): the agent that told nothing next to it still has no list, and its row now stands under the line that says why.
+    assert!(matches!(world.entries(&tabs, gemini, "", &control).as_slice(), [Entry::NoList(_), Entry::Continue(_)]), "the agent that told nothing next to it still has none");
 }
 
 #[test]
@@ -404,7 +410,12 @@ fn a_tab_of_another_agent_says_when_a_list_of_an_earlier_run_was_seen_and_says_n
     assert_eq!(words(&kept.entries(&tabs, at, "o3", &control), false), ["chat-model-dated:As Codex listed them 3d ago", "o3"], "a word narrows the models, and the date stays");
     let fresh = World::default().lists("Codex", &[("gpt-5", "GPT-5")]);
     assert_eq!(words(&fresh.entries(&tabs, at, "", &control), false), ["GPT-5"], "a list of this run is as new as the run and carries no date");
-    assert_eq!(words(&World::default().entries(&tabs, at, "", &control), false), ["continue:Codex"], "an agent that never listed has the one row that goes on with it");
+    // MENDED to the new fact (his A986f): an agent that never listed has the row that goes on with it under the line that says why it has no list.
+    assert_eq!(
+        words(&World::default().entries(&tabs, at, "", &control), false),
+        ["nolist:Codex lists its models once a Thread of it is open.", "continue:Codex"],
+        "an agent that never listed has the one row that goes on with it"
+    );
 }
 
 #[test]
@@ -432,8 +443,9 @@ fn a_tab_whose_models_are_being_read_says_so_and_keeps_the_row_that_goes_on_with
     let lines = reading.entries(&tabs, codex, "", &control);
     assert!(!lines[0].is_row() && lines[1].is_row(), "{lines:?}");
     // Another agent's tab has no part in it, and an agent whose read is not going on (never asked, failed, or ended with nothing) has only the row.
-    assert_eq!(words(&reading.entries(&tabs, gemini, "", &control), false), ["continue:Gemini CLI"]);
-    assert_eq!(words(&World::default().entries(&tabs, codex, "", &control), false), ["continue:Codex"]);
+    // MENDED to the new fact (his A986f): the row of such an agent stands under the line that says it has no list, as `model_tab_no_list` pins; the line is no row, so the row is still the one place a press does something.
+    assert_eq!(words(&reading.entries(&tabs, gemini, "", &control), false), ["nolist:Gemini CLI lists its models once a Thread of it is open.", "continue:Gemini CLI"]);
+    assert_eq!(words(&World::default().entries(&tabs, codex, "", &control), false), ["nolist:Codex lists its models once a Thread of it is open.", "continue:Codex"]);
 }
 
 #[test]
