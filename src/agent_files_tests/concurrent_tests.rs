@@ -250,7 +250,8 @@ fn an_install_and_an_uninstall_at_the_same_moment_leave_a_whole_file_in_one_stat
 /// Watches the two files of dsh from a thread of its own while `work` runs, and counts the moments in which it could take the turn of the
 /// folder and found one of the two files there and not the other: a moment in which a second Cursio would have been let in between the
 /// two steps. The state is read again under the turn, which nobody else can change then, so a file that was only on its way is not counted.
-/// (A Unix only: it asks for the lock of the folder itself, and a Windows has none: `install::open_turn`.)
+/// (A Unix asks for the lock of the folder itself; a Windows has none, and its turn is a lock on a file of Cursio's own that stands for the folder, which
+/// `half_moments` below asks for as a second Cursio does.)
 #[cfg(unix)]
 fn half_moments(place: &Place, work: impl FnOnce()) -> usize {
     use std::os::fd::AsRawFd as _;
@@ -283,7 +284,35 @@ fn half_moments(place: &Place, work: impl FnOnce()) -> usize {
     })
 }
 
-#[cfg(unix)]
+/// The same on a Windows, where the turn of a folder is a lock on a file of Cursio's own (`install::open_turn`): the watcher asks for it with `install::hold`, as a
+/// second Cursio does, and has it when the writer lets go of it.
+#[cfg(windows)]
+fn half_moments(place: &Place, work: impl FnOnce()) -> usize {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (patch, plugin) = (place.files[0].clone(), place.files[1].clone());
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let watcher = scope.spawn(|| {
+            let half = || std::fs::read_to_string(&patch).is_ok_and(|text| crate::plugins::dsh::has(Some(&text)) == Ok(true)) != plugin.exists();
+            let mut seen = 0;
+            while !stop.load(Ordering::Relaxed) {
+                if !half() {
+                    continue;
+                }
+                let turn = crate::install::hold(&patch);
+                if half() {
+                    seen += 1;
+                }
+                drop(turn);
+            }
+            seen
+        });
+        work();
+        stop.store(true, Ordering::Relaxed);
+        watcher.join().expect("the watcher panicked")
+    })
+}
+
 #[test]
 fn an_install_and_an_uninstall_of_dsh_keep_the_turn_of_the_folder_from_the_first_of_the_two_files_to_the_last() {
     // dsh does not start with a plugin it cannot load, and `dsh_install` puts the plugin in first for that. Each file was changed under the
@@ -291,7 +320,8 @@ fn an_install_and_an_uninstall_of_dsh_keep_the_turn_of_the_folder_from_the_first
     // install then added its block (or the other way round): a patch file that names a plugin that is not there. A second Cursio can be let
     // in only where the turn is free, so what is asked is that the turn is never free while one of the two is there and the other is not.
     let case = dsh_case();
-    let rounds = 200;
+    // (A write takes about a tenth of a second on a Windows laptop, with the flush, the rename and a scanner that looks at the file: 200 rounds are 40 seconds there, and 40 meet the same turns.)
+    let rounds = if cfg!(windows) { 40 } else { 200 };
     let (mut in_install, mut in_uninstall) = (0, 0);
     for _ in 0..rounds {
         let scratch = Scratch::new("agent-files-dsh-turn");
