@@ -810,6 +810,19 @@ impl OmpPlace {
     pub(super) fn new() -> OmpPlace {
         let mut talk = Talk::new(Options { omp_rpc: true, prompt: Some("go".into()), cwd: own_folder(), ..chatty() });
         talk.up();
+        OmpPlace::around(talk)
+    }
+
+    /// The same for an omp that says in `initialize` what it can do (`omp_capabilities`: a session can be gone back to).
+    pub(super) fn capable() -> OmpPlace {
+        let mut talk = Talk::new(Options { omp_rpc: true, prompt: Some("go".into()), cwd: own_folder(), ..chatty() });
+        up_with(&mut talk, omp_capabilities());
+        assert_eq!(talk.sent[1]["method"], "session/new");
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+        OmpPlace::around(talk)
+    }
+
+    fn around(talk: Talk) -> OmpPlace {
         assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
         let given = talk.sent.len() - 1;
         let mut place = OmpPlace { talk, bridge: OmpRpcBridge::new(), to_omp: Vec::new(), given };
