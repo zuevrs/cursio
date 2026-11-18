@@ -89,6 +89,16 @@ const ROWS: &[Row] = &[
         rate: Rate::Timer(Motion::DOT_FPS),
         reason: "the grid changes one dot at a time and 12 a second is how it is meant to look; a faster timer would only redraw the same grid",
     },
+    // His A991e: the mark of six dots in front of the words of the live line (`work_motion::line_mark`).
+    Row {
+        file: "src/work_motion.rs",
+        calls: 2,
+        what: "the mark of six dots in front of the live line, which makes a turn in 950 ms in six steps while the line speaks",
+        when: When::Seen,
+        rate: Rate::Timer(Motion::DOT_FPS),
+        reason: "six steps in 950 ms are about 6 a second, so 12 a second shows each step in the frame it falls in and no refresh of the display is needed; it asks only while it is \
+                 drawn (while the line speaks), where motion is wanted (`widgets::moves`) and the clock is not stepped by hand, and the grid of the same pace is `widgets.rs`'s",
+    },
     Row {
         file: "src/widgets/shimmer.rs",
         calls: 2,
@@ -557,6 +567,7 @@ fn the_rows_of_the_timers_are_the_numbers_of_the_code() {
     let asked = |file: &str, what: &str| ROWS.iter().find(|row| row.file == file && row.what.starts_with(what)).map(|row| row.rate);
     assert_eq!(asked("src/widgets.rs", "the pulse"), Some(Rate::Timer(Motion::PULSE_FPS)));
     assert_eq!(asked("src/widgets.rs", "the grid of dots"), Some(Rate::Timer(Motion::DOT_FPS)));
+    assert_eq!(asked("src/work_motion.rs", "the mark of six dots"), Some(Rate::Timer(Motion::DOT_FPS)));
     assert_eq!(asked("src/widgets/shimmer.rs", "the word that shimmers"), Some(Rate::Timer(SHIMMER_FPS)));
     // The ripples of the window with no tab are pinned beside their own code (`empty_window_tests`): the pace of the pulse.
     assert_eq!(asked("src/workspace/empty_window.rs", "the ripples"), Some(Rate::Timer(Motion::PULSE_FPS)));

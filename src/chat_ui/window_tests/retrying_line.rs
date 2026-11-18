@@ -73,8 +73,9 @@ fn a_wait_has_its_line_in_the_frame_it_is_told_in_with_the_count_the_try_and_a_s
         assert!(boxes.contains_key(name), "{name} is drawn: {:?}", names(&boxes));
     }
     assert!(lies_in(boxes["chat-live-stop"], line), "the Stop is inside the line: {:?} in {line:?}", boxes["chat-live-stop"]);
+    // MENDED to the new fact (b2492, his A987a): the air over the line is `AIR` (12) where it was 4, so the slack of this pin (the air and 8 points) goes up with it: it was 0 to 12.
     let air = line.1 - (last.1 + last.3);
-    assert!((0.0..=12.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
+    assert!((0.0..=crate::chat_ui::live_line::AIR + 8.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
     assert!(line.3 <= 28.0, "one line, not a box of lines: {line:?}");
     assert!(!boxes.contains_key("chat-edge"), "the line says the wait and the pill does not say the work beside it (A933a)");
 }

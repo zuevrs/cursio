@@ -142,11 +142,16 @@ fn a_helper_pane_that_works_is_named_where_the_line_knows_nothing_better() {
     let planning = Facts { doing: Some("Planning next moves".into()), ..nothing() };
     assert_eq!(planning.clone().helped_by(|| names(&["reviewer"])).said().as_deref(), Some("Helper: reviewer"));
     assert_eq!(planning.helped_by(Vec::new).said().as_deref(), Some("Planning next moves"), "no helper at work: the words stay");
-    // What the agent does has words of its own, and they stay, and so does its writing; the roster is not even asked for.
-    for own in ["Reading src/main.rs", "Writing", "Thinking \u{b7} Mapping the loader"] {
+    // What the agent does has words of its own, and they stay; the roster is not even asked for. (`Writing src/a.rs` is a call that writes a file; the word `Writing` alone was the
+    // agent's own text until b2493.)
+    for own in ["Reading src/main.rs", "Writing src/a.rs", "Thinking \u{b7} Mapping the loader"] {
         let busy = Facts { doing: Some(own.into()), ..nothing() };
         assert_eq!(busy.helped_by(|| panic!("asked for the panes of a line that has its words")).said().as_deref(), Some(own));
     }
+    // MENDED to the new fact (b2493, his A987a): the agent's own text says the work by streaming, the line is silent under it (`Facts::writes`) and no helper is named over the text;
+    // the roster is not asked for either.
+    let writing = Facts { writes: true, ..nothing() };
+    assert_eq!(writing.helped_by(|| panic!("asked for the panes of a line that is silent under the text")).said(), None);
     // A Stop says the stop, and the line of a start has no helper to name.
     let stopping = Facts { stopped: crate::chat_ui::live_line::Stopped::Told, ..nothing() };
     assert_eq!(stopping.helped_by(|| names(&["reviewer"])).said().as_deref(), Some("Stopping the agent"));

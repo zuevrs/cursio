@@ -24,10 +24,11 @@ fn named(boxes: &Drawn, prefix: &str) -> Vec<String> {
     boxes.keys().filter(|name| name.starts_with(prefix)).cloned().collect()
 }
 
-/// A second of frames, so that the words that a change waits for (`HOLD`) are taken and the old verb has gone out.
+/// A second and a half of frames, so that the words that a change waits for (`HOLD`) are taken and the old verb has gone out. MENDED to the new fact of b2491 (his A987a, Cursor's
+/// `minHoldMs`): the words that stand stay 1200 ms, then the next roll in over 300, where it was a second of frames for a hold of 300.
 fn settled(window: &mut Window, cx: &mut App) -> Drawn {
     let mut last = frames_of(window, cx);
-    for _ in 0..10 {
+    for _ in 0..15 {
         last = at(window, cx, 100);
     }
     last

@@ -41,14 +41,15 @@ struct Scene {
     tabs: Vec<u64>,
 }
 
-/// A Thread whose agent has been at work for a while on the build, as `rest_asks_window_tests` has it.
+/// A Thread whose agent has been at work for a while on the build, as `rest_asks_window_tests` has it. MENDED to the new fact (b2493, his A987a «Writing нет»): it had the agent's own
+/// text as its last row, under which the line said `Writing`; the line says no word there now (the text is the sign that the agent works), so the turn is told as it stands before the
+/// agent has said anything, where the line says `Planning next moves`: these tests are about the line that stands, and so is it.
 fn at_work(who: &str) -> Vec<Event> {
     vec![
         Event::Reset,
         Event::Hello { who: who.into(), cwd: ROOT.into(), ready: true, session: Some(format!("one-working-{who}")) },
         Event::User { text: "Fix the build.".into(), queued: false, files: Vec::new() },
         Event::Started,
-        Event::Said { text: "Looking at the build.".into(), fresh: true },
         Event::Working { doing: None, secs: 4 },
     ]
 }

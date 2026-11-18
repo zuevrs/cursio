@@ -606,3 +606,9 @@ mod family_head_sign;
 mod family_row_look;
 // The first menu of the model on the chip of an agent with one list or with nothing to choose, where more than one agent is ready (his A994, b2224, b2257 and b2320).
 mod one_list_tabs;
+// The live line says nothing where its call is a row in sight, and no `Writing` where the agent's text streams (his A987a, b2490 and b2493).
+mod live_line_rows;
+// The pitch under the batch line, 36 points, and the same room from the first frame of the line to the last (his A987a, b2492).
+mod live_line_pitch;
+// The running mark of six dots in front of the words of the live line (his A991e).
+mod live_line_mark;

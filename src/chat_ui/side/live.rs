@@ -7,8 +7,8 @@
 use super::*;
 use crate::chat_ui::live_line::{self, Shown};
 
-/// How tall the line's box is: the Thread's own (`live_line::ROOM` less the air over it).
-pub(super) const LINE: f32 = live_line::ROOM - 4.0;
+/// How tall the line's box is: the Thread's own (`live_line::ROOM` less the air over it, which grew from 4 to 12 with the room, b2492: the box is the 24 that it was).
+pub(super) const LINE: f32 = live_line::ROOM - live_line::AIR;
 
 /// The line as the card draws it, at the text edge of the rows over it (the card's own side padding, and `TEXT_IN` as in the Thread). It fades in as
 /// the Thread's does; where motion is not wanted it is there whole.

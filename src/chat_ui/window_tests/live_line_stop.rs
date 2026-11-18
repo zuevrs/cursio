@@ -101,6 +101,7 @@ fn in_a_narrow_pane_the_words_give_way_to_the_stop_and_the_line_stays_one_line(c
     let boxes = drawn(cx, handle, &view, 300.0, 700.0);
     let (line, stop, words) = (boxes["chat-live-line"], boxes["chat-live-stop"], boxes["chat-live-quiet"]);
     assert!(lies_in(stop, line), "the Stop is whole inside the line at 300 points: {stop:?} in {line:?}");
-    assert!(line.3 <= 28.0 && words.3 <= 20.0, "one line, the words cut and not wrapped: {line:?} {words:?}");
+    // MENDED to the new fact (b2492, his A987a): one line of the 14-point words is 22 high (it was 17 in 12.5); two would be 44.
+    assert!(line.3 <= 28.0 && words.3 <= 24.0, "one line, the words cut and not wrapped: {line:?} {words:?}");
     assert!(words.0 + words.2 <= stop.0 + 1.0, "the words end before the Stop begins: {words:?} then {stop:?}");
 }

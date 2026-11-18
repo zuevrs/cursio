@@ -4,7 +4,8 @@
 //! place of the program that puts something in motion for as long as it is drawn is a row below:
 //!
 //! - what MOVES: a `spinner(` (the arc), a `dot_grid(` or `dot_grid_at(` (the dotted loader), a `Shimmer::new(` (a word with a band that sweeps), a `breathing(` (a
-//!   dot that pulses) or a `.repeat()` (an animation that begins again for as long as it is on the screen), counted in the program of each file;
+//!   dot that pulses), a `line_mark(` (the mark of six dots that turns in front of the words of the live line, his A991e) or a `.repeat()` (an animation that begins
+//!   again for as long as it is on the screen), counted in the program of each file;
 //! - what ASKS: a call of `work_motion::dots`, `work_motion::moves_for` or `work_motion::rail_dots`, which says which place of the window it is (`Place::Tab`,
 //!   `Head`, `Pill`, `Line`, `Rail`, `Elsewhere`): those are the places that tell an agent's work and that take the one rule, `moves_for`;
 //! - and the REASON that the thing may move: it asks the rule, or it is no agent's work (a load, a connection, a save), or it is inside the rows of a Thread and is
@@ -26,6 +27,7 @@ const MOVERS: &[(&str, &[&str])] = &[
     ("dots", &["dot_grid(", "dot_grid_at("]),
     ("shimmer", &["Shimmer::new("]),
     ("breathing", &["breathing("]),
+    ("mark", &["line_mark("]),
 ];
 
 /// An animation that begins again when it ends: counted as the text, in a line that is not a comment.
@@ -37,7 +39,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/chat_states.rs", "spinner 1", "-", "the wait of a session that loads, which says that it loads: no agent is at work in it"),
     ("src/chat_ui/cards.rs", "spinner 1", "-", "the card of an agent that is on its way up: a start, with no live line yet, and the pill's own start is the other"),
     ("src/chat_ui/isolation.rs", "spinner 1", "-", "a worktree that is being made for the Thread: a job of the machine and not the agent's work"),
-    ("src/chat_ui/live_line.rs", "shimmer 1", "line 1", "the live line: the one thing that moves for the Thread in front"),
+    // MENDED to the new fact (his A991e): the live line has the mark of six dots in front of its words, a second thing that moves in the line's own place and in no other row.
+    ("src/chat_ui/live_line.rs", "mark 1, shimmer 1", "line 1", "the live line: the one thing that moves for the Thread in front, its verb swept and the mark of six dots before the words"),
     // MENDED to the new fact (build322): the first menu's tab of an agent whose models are being read draws the arc once, in the line `Reading the models`.
     ("src/chat_ui/model_menu/tabs_view.rs", "spinner 1", "-", "the wait of a read of another agent's models for its tab of the first menu: a job of the machine that ends by itself, and no agent is at work in a Thread"),
     ("src/chat_ui/omp_settings/sheet.rs", "spinner 1", "-", "a setting of omp that is being saved: a write, not the agent's work"),
@@ -57,7 +60,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/tsp_view.rs", "breathing 1", "-", "the dot that omp's own screen draws for a document it shows: the program tells its work there, in its own surface"),
     ("src/widgets.rs", "repeat 2", "-", "the beat of the arc and of the breathing dot, and the cycle of the dotted loader: what every mover above is made of"),
     ("src/widgets/shimmer.rs", "repeat 1", "-", "the sweep of a shimmer: what every shimmer above is made of"),
-    ("src/work_motion.rs", "dots 2", "-", "the one place that draws the loader that the tabs, the heads, the pill and the rail ask for"),
+    // MENDED to the new fact (his A991e): `line_mark` draws the six dots of the live line, which turn once in 950 ms for as long as the line speaks, so the file has a repeat.
+    ("src/work_motion.rs", "dots 2, repeat 1", "-", "the one place that draws the loader that the tabs, the heads, the pill and the rail ask for, and the mark of the live line"),
     ("src/workspace/browser_view.rs", "breathing 2", "-", "the dot of a page that the agent drives: the browser pane has no live line"),
     ("src/workspace/empty_window.rs", "repeat 1", "-", "the ripple of the window that has no tab: no agent in it"),
     ("src/workspace/float/frame.rs", "-", "head 1", "the head of a floating pane asks the rule"),

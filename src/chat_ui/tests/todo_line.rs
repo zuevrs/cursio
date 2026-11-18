@@ -131,13 +131,15 @@ fn the_line_says_updating_todos_while_the_call_that_updates_the_list_goes_on_and
 #[test]
 fn updating_todos_comes_before_the_words_that_stood_before_the_call_and_never_before_a_call_that_is_a_row() {
     // The agent wrote, then updated its list: it does not write now.
+    // MENDED to the new fact (b2493, his A987a «Writing нет»): the text that stood last said `Writing` and says no word now; the line is silent under it (`Facts::writes`).
+    let writes = |log: &ChatLog| facts_of_log(log, false, None).expect("the line may stand").writes;
     let mut log = at_work();
     log.apply(Event::Said { text: "I will make a list.".into(), fresh: true });
-    assert_eq!(says(&log).as_deref(), Some("Writing"));
+    assert_eq!((says(&log), writes(&log)), (None, true));
     begins(&mut log, "t1", "Update todos", "other");
-    assert_eq!(says(&log).as_deref(), Some("Updating todos"));
+    assert_eq!((says(&log).as_deref(), writes(&log)), (Some("Updating todos"), false), "the line says the update, and is no more silent under the text");
     ends(&mut log, "t1", "Update todos");
-    assert_eq!(says(&log).as_deref(), Some("Writing"), "and the words that were the last are the words again");
+    assert_eq!((says(&log), writes(&log)), (None, true), "and the words that were the last are the words again: none, with the text as the sign");
     // The same after a thought that is the last item.
     let mut log = at_work();
     log.apply(Event::Thought { text: "**Planning the list**\n\nThree steps.".into() });

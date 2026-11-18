@@ -115,14 +115,26 @@ fn an_answer_that_grows_while_the_line_stands_under_it_takes_the_line_down_with_
     drawn(cx, handle, &view);
     pass(300);
     drawn(cx, handle, &view);
-    // The first words of the answer come and the Thread settles under them: the line stands under the answer and nothing moves any more.
+    // The first words of the answer come and the Thread settles under them. MENDED to the new fact (b2493, his A987a «Writing нет»): the line is silent under the agent's own text
+    // (it said `Writing` and stood under it), so for the line to stand under an answer that grows, the press of a Stop makes it speak (`Stopping the agent`, from the frame of the press
+    // on, and the answer goes on while the agent is on its way out): then it stands under the answer and nothing moves any more.
     hear(cx, handle, &terminal, &view, vec![Event::Said { text: "The first paragraph of the answer.".into(), fresh: true }]);
     for _ in 0..40 {
         frame(cx, handle, &view);
     }
     pass(500);
+    assert!(!drawn(cx, handle, &view).contains_key("chat-live-line"), "the text says the work, so no line stands under the answer that is being written");
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.stop_for_test(cx));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    for _ in 0..40 {
+        frame(cx, handle, &view);
+    }
+    pass(500);
     let settled = drawn(cx, handle, &view);
-    assert!(settled.contains_key("chat-live-line"), "the line stands under the answer that is being written");
+    assert!(settled.contains_key("chat-live-line"), "the line stands under the answer that is being written once a Stop is pressed");
     let rest = seen(0, &settled, "chat-said-");
     assert!(rest.gap >= 0.0 && rest.over <= 0.01, "at rest the line is under the answer, not over it: {rest:?}");
 

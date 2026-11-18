@@ -96,8 +96,9 @@ fn the_line_is_not_there_at_the_first_frame_and_comes_two_seconds_after_it_under
     let line = boxes["chat-live-line"];
     let last = boxes["msg-box-0"];
     assert!(says(&boxes).is_some_and(|words| words.starts_with("starting-claude-code")), "it says that the agent starts: {:?}", names(&boxes));
+    // MENDED to the new fact (b2492, his A987a): the air over the line is `AIR` (12) where it was 4, so the slack of this pin (the air and 8 points) goes up with it: it was 0 to 12.
     let air = line.1 - (last.1 + last.3);
-    assert!((0.0..=12.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
+    assert!((0.0..=crate::chat_ui::live_line::AIR + 8.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
     assert!(line.3 <= 28.0, "one line, not a box of lines: {line:?}");
     assert!(!boxes.contains_key("chat-edge"), "the pill does not say it again over a Thread that has rows: {:?}", names(&boxes));
     assert!(!boxes.contains_key("chat-starting"), "nor does the room, which is for an empty Thread: {:?}", names(&boxes));

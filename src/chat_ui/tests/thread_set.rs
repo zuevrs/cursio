@@ -38,6 +38,14 @@ pub(in crate::chat_ui) const ROW_GAPS: &[Allowed] = &[
     allowed(0.0, "flush", "a row that ends a turn takes no room (`Kind::End`), and a note and the line of what failed stand against each other"),
     allowed(S1, "S1", "inside a run of work: the line and its calls, and the calls among themselves (`Work` after `Work`, and the group's `--step-gap`)"),
     allowed(list_slots::NOTE, "NOTE", "a note stands this far from the row it is made of (`list_slots::NOTE`)"),
+    // b2492 (his A987a): the line of the agent at work hangs `AIR` under the end of the row above it, so that it stands 36 from the line of a row of work that is 24 high, as Cursor's does.
+    Allowed {
+        pt: crate::chat_ui::live_line::AIR,
+        name: "AIR",
+        why: "the live line hangs this far under the end of the row above it (`live_line::AIR`): 36 points from the top of a row of 24 to the top of the line, Cursor's pitch",
+        before: Some("chat-live-line"),
+        after: None,
+    },
     allowed(list_slots::STEP, "STEP", "the room between rows: Cursor's `AGENT_TRANSCRIPT_ROW_GAP_PX`, 14 (`list_slots::STEP`)"),
     allowed(list_slots::STRIP_HANG, "STRIP_HANG", "the copy line hangs under an answer, and what takes no room of its own stands under the line (`list_slots::STRIP_HANG`)"),
     allowed(
@@ -143,7 +151,7 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
     // A new number is a new row, and a person who adds one changes the count here on purpose.
     assert_eq!(
         (ROW_GAPS.len(), BLOCK_GAPS.len(), BULLET_GAPS.len(), DOCK_GAPS.len(), LEFTS.len(), RIGHTS.len()),
-        (6, 4, 1, 1, 4, 1),
+        (7, 4, 1, 1, 4, 1),
         "the sets are small: a number that is new has its reason written in its set"
     );
 }

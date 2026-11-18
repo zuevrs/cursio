@@ -3,7 +3,7 @@
 //! frame. `window_tests::live_line` draws it.
 
 use crate::chat::{ChatLog, Event, Item, Retrying, Tool, ToolState};
-use crate::chat_ui::live_line::{Facts, Live, QUIET_FROM, ROOM, Standing, doing_of, facts as facts_of_log, quiet_words, words};
+use crate::chat_ui::live_line::{Facts, HOLD, Live, QUIET_FROM, ROOM, Standing, doing_of, facts as facts_of_log, quiet_words, words, writing};
 use std::time::{Duration, Instant};
 
 fn at(base: Instant, ms: u64) -> Instant {
@@ -151,7 +151,8 @@ fn a_thought_that_was_the_last_word_is_thinking_and_what_is_between_the_calls_sa
     let thinking = vec![user(), tool("read", "Read a.rs", ToolState::Done), Item::Thought("hm".into())];
     assert_eq!(doing_of(&thinking).as_deref(), Some("Thinking"));
     assert_eq!(doing_of(&[user()]).as_deref(), Some("Planning next moves"), "just sent: nothing has come since the message");
-    assert_eq!(doing_of(&[user(), Item::Said("here".into())]).as_deref(), Some("Writing"), "an answer that comes: the agent writes");
+    // MENDED to the new fact (b2493, his A987a «Writing нет»): an answer that comes said `Writing`, and now it says no word: the text is the sign that the agent works.
+    assert_eq!(doing_of(&[user(), Item::Said("here".into())]), None, "an answer that comes: the agent writes, and the line is silent");
     assert_eq!(doing_of(&[user(), tool("read", "Read a.rs", ToolState::Done)]).as_deref(), Some("Planning next moves"), "a call that ended is no call that goes on");
     assert_eq!(doing_of(&[]), None);
 }
@@ -176,8 +177,9 @@ fn a_step_of_a_helper_is_not_what_the_agent_does() {
 // ---- what the turn knows where no call goes on and no thought is the last word (fix450, his A937c) ---------------------------------------
 //
 // `Working` was all that the line had to say between the calls and before the first word, where Cursor and the others say what the turn is at: the
-// words are `Planning next moves` (nothing has come since the message, or the last row is the result of a call and none goes on), `Writing` (the last
-// row is the agent's own text), and `Working` only for a turn that is none of these. All three are plain data over the items of the Thread.
+// words are `Planning next moves` (nothing has come since the message, or the last row is the result of a call and none goes on), no word at all where the last
+// row is the agent's own text (it said `Writing` until b2493: the text is the sign), and `Working` only for a turn that is none of these. All are plain data over the
+// items of the Thread.
 
 #[test]
 fn a_message_that_has_just_been_sent_has_the_agent_planning_its_next_moves() {
@@ -205,16 +207,25 @@ fn a_call_that_ended_with_no_other_row_after_it_has_the_agent_planning_its_next_
 }
 
 #[test]
-fn the_agents_own_text_as_the_last_row_has_the_agent_writing() {
-    assert_eq!(doing_of(&[user(), Item::Said("Here is".into())]).as_deref(), Some("Writing"));
+fn the_agents_own_text_as_the_last_row_has_no_word_and_the_turn_is_writing() {
+    // MENDED to the new fact (b2493, his A987a «Writing нет»): this said `Writing` for each of these turns. The line says no word while the answer streams (Cursor draws no
+    // status then: the text is the sign), so `doing_of` has none, and `writing` says that it is the text that tells the work.
+    let text = vec![user(), Item::Said("Here is".into())];
+    assert_eq!(doing_of(&text), None);
+    assert!(writing(&text));
     // The text is the last row whatever came before it, a call that ended or a thought.
     let after_a_call = vec![user(), tool("read", "Read a.rs", ToolState::Done), Item::Said("It reads".into())];
-    assert_eq!(doing_of(&after_a_call).as_deref(), Some("Writing"));
+    assert_eq!(doing_of(&after_a_call), None);
+    assert!(writing(&after_a_call));
     let after_a_thought = vec![user(), Item::Thought("hm".into()), Item::Said("So".into())];
-    assert_eq!(doing_of(&after_a_thought).as_deref(), Some("Writing"));
-    // A verb alone is the whole line: nothing is said that it is done to.
-    let line = words(true, Some("Writing"), 2).expect("the agent is at work");
-    assert_eq!((line.verb.as_str(), line.rest.as_str()), ("Writing", ""));
+    assert_eq!(doing_of(&after_a_thought), None);
+    assert!(writing(&after_a_thought));
+    // Where something else is the last row, or a call goes on, the agent is not writing: those keep their own words.
+    assert!(!writing(&[user()]), "a message just sent: the agent plans");
+    assert!(!writing(&[user(), tool("read", "Read a.rs", ToolState::Done)]), "a call that ended: the agent plans");
+    assert!(!writing(&[user(), Item::Thought("hm".into())]), "a thought is the last word: the agent thinks");
+    assert!(!writing(&[user(), Item::Said("Let me look.".into()), tool("read", "Read a.rs", ToolState::Running)]), "a call that goes on says what it does");
+    assert!(!writing(&[]));
 }
 
 #[test]
@@ -239,13 +250,15 @@ fn a_message_that_waits_to_be_sent_is_no_part_of_the_turn_and_a_call_that_goes_o
     let waiting = || Item::User { text: "and this too".into(), queued: true, files: Vec::new() };
     // What the person wrote while the agent works waits at the end of the list, where the log keeps it until the turn is over (`ChatLog::tail`): the last
     // thing of the turn is what came before it.
-    assert_eq!(doing_of(&[user(), Item::Said("here".into()), waiting()]).as_deref(), Some("Writing"));
+    // MENDED to the new fact (b2493): the text that came before the message that waits is still the last word, and it says no word (it said `Writing`).
+    assert_eq!(doing_of(&[user(), Item::Said("here".into()), waiting()]), None);
+    assert!(writing(&[user(), Item::Said("here".into()), waiting()]));
     assert_eq!(doing_of(&[user(), tool("read", "Read a.rs", ToolState::Done), waiting(), waiting()]).as_deref(), Some("Planning next moves"));
     assert_eq!(doing_of(&[user(), waiting()]).as_deref(), Some("Planning next moves"), "nothing has come since the message that began the turn");
     // A call that goes on is never planning, with a message that waits under it or not.
     let running = vec![user(), tool("execute", "cargo test", ToolState::Running), waiting()];
     assert_ne!(doing_of(&running).as_deref(), Some("Planning next moves"), "the call that goes on is what the agent does");
-    assert_ne!(doing_of(&running).as_deref(), Some("Writing"));
+    assert!(!writing(&running), "and it is no writing either");
 }
 
 /// A Thread of an agent that is up and at work on a message, and what the engine told with `Working` last (none, or its own words).
@@ -370,17 +383,21 @@ fn a_call_that_is_over_in_a_blink_does_not_change_the_words() {
 }
 
 #[test]
-fn a_call_that_lasts_gives_the_line_its_words_after_they_have_stood_for_three_hundred_milliseconds() {
+fn a_call_that_lasts_gives_the_line_its_words_after_the_words_that_stand_have_stood_for_twelve_hundred_milliseconds() {
+    // MENDED to the new fact (b2491, his A987a, Cursor's `minHoldMs`): the hold is 1200 ms from the frame in which the words that stand came in (the line came at 300 ms, so the
+    // call's words take their place at 1500 ms); it was 300 ms, counted from the frame that first saw the call's words. The point of the test stands: the new words wait.
+    assert_eq!(HOLD, Duration::from_millis(1200), "Cursor's minHoldMs");
     let (mut live, t0) = (Live::default(), Instant::now());
     let quiet = facts(None, 0);
     let reading = facts(Some("Reading src/a.rs"), 0);
     live.lay(Some(&quiet), t0, true);
     live.lay(Some(&quiet), at(t0, 300), true);
     let held = live.lay(Some(&reading), at(t0, 400), true);
-    assert_eq!(held.line.unwrap().line.verb, "Working", "the words are held for 300 ms");
+    assert_eq!(held.line.unwrap().line.verb, "Working", "the words are held for 1200 ms");
     assert!(held.frames, "and the frame that ends the hold is asked for");
-    assert_eq!(live.lay(Some(&reading), at(t0, 699), true).line.unwrap().line.verb, "Working");
-    let shown = live.lay(Some(&reading), at(t0, 700), true).line.unwrap();
+    assert_eq!(live.lay(Some(&reading), at(t0, 700), true).line.unwrap().line.verb, "Working", "300 ms are no longer enough");
+    assert_eq!(live.lay(Some(&reading), at(t0, 1499), true).line.unwrap().line.verb, "Working");
+    let shown = live.lay(Some(&reading), at(t0, 1500), true).line.unwrap();
     assert_eq!((shown.line.verb.as_str(), shown.line.rest.as_str()), ("Reading", "src/a.rs"));
 }
 
@@ -567,16 +584,30 @@ fn a_call_that_goes_on_a_thought_or_a_wait_has_no_quiet_words() {
 
 #[test]
 fn the_silence_of_a_turn_that_plans_or_writes_is_said_as_it_is_for_one_that_works() {
-    // fix450: the line says `Planning next moves` and `Writing` where it said `Working`, and the notice of a silent agent is for those too: it is for every
-    // line that says no more than that the agent is at work, and for no line that says what a call or a thought is at.
-    for words in ["Planning next moves", "Writing"] {
+    // fix450: the line says `Planning next moves` where it said `Working`, and the notice of a silent agent is for it too: it is for every line that says no more than that the
+    // agent is at work, and for no line that says what a call or a thought is at.
+    {
+        let words = "Planning next moves";
         let (mut live, t0) = (Live::default(), Instant::now());
         up_at(&mut live, t0, &heard(Some(words), 0, 3));
         assert_eq!(quiet_of(&mut live, &heard(Some(words), 59, 3), at(t0, 59_000)), None, "{words}: not before a minute");
         assert_eq!(quiet_of(&mut live, &heard(Some(words), 60, 3), at(t0, 60_000)).as_deref(), Some("no word from Claude Code for 1m"), "{words}");
         assert_eq!(quiet_of(&mut live, &heard(Some(words), 61, 4), at(t0, 61_000)), None, "{words}: anything told takes the notice away in that frame");
     }
-    // The verb `Writing` is also the word of a call that writes a file, which is a call's own words and no silence.
+    // MENDED to the new fact (b2493): the agent's own text was `Writing` here and the notice was said over it as for the others; the line is silent under the text now (`Facts::writes`)
+    // and keeps its room, and the notice of a silent minute is the one thing it may still say there: it comes in its own frame at a minute and goes in the frame that anything is told.
+    let (mut live, t0) = (Live::default(), Instant::now());
+    let writes = |secs, news| Facts { writes: true, ..heard(None, secs, news) };
+    live.lay(Some(&writes(0, 3)), t0, true);
+    let laid = live.lay(Some(&writes(0, 3)), at(t0, 300), true);
+    assert!(laid.line.is_none() && laid.quiet, "the text says the work: no line: {laid:?}");
+    let kept = live.lay(Some(&writes(1, 3)), at(t0, 2000), true);
+    assert!(kept.line.is_none() && kept.quiet && kept.room == ROOM, "and the room that the line would have is kept, so that nothing moves when it speaks: {kept:?}");
+    assert!(live.lay(Some(&writes(59, 3)), at(t0, 59_000), true).line.is_none(), "not before a minute");
+    let notice = live.lay(Some(&writes(60, 3)), at(t0, 60_000), true).line.expect("a silence that a text cannot say is said by the line");
+    assert_eq!(notice.line.quiet.as_deref(), Some("no word from Claude Code for 1m"));
+    assert!(live.lay(Some(&writes(61, 4)), at(t0, 61_000), true).line.is_none(), "anything told takes the notice away in that frame, and the text says the work again");
+    // The verb `Writing` is the word of a call that writes a file, which is a call's own words and no silence.
     let (mut live, t0) = (Live::default(), Instant::now());
     up_at(&mut live, t0, &heard(Some("Writing src/a.rs"), 0, 3));
     assert_eq!(quiet_of(&mut live, &heard(Some("Writing src/a.rs"), 100, 3), at(t0, 100_000)), None, "a call that goes on says what it does: that is not silence");
