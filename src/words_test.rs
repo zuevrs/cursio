@@ -1438,7 +1438,7 @@ mod translations {
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the
         // new row and its list say is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 356 to 349.
-                // Lowered by 4 more with the `Open` and `Stop` of a helper's row as two pictures whose tips are asked for through `tr!` (his A992b, build_helpers_one_box_no_sign), over the 349 above:
+        // Lowered by 4 more with the `Open` and `Stop` of a helper's row as two pictures whose tips are asked for through `tr!` (his A992b, build_helpers_one_box_no_sign), over the 349 above:
         // 349 to 345 (settle_batch_1118q2 added the two lowerings; the scanner of this file says the true number).
         ("Rail, Manager, Board", 345),
         // Lowered with `chat_states::errors_form` (2026-11-16, over the 283 that the words of a provider with no balance left made, A937): the branches and word lists that said the line of a failure left `chat_states.rs` for one table, and its new sentences are asked for through `tr!`; the row is what is left, 283 to 260. Six of the 260 are the leads and ends of `errors_form::OWN`: the sentences of the engine that a line is known by, a pattern and no text that a person reads.
