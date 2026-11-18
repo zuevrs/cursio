@@ -98,14 +98,14 @@ fn plain(text: &str) -> String {
     out
 }
 
-/// Whether a word can be the value of a model: no blank and no control character, no longer than an id is.
+/// Whether a word can be the value of a model: no blank, no control character and none that turns the text round, no longer than an id is.
 fn is_id(word: &str) -> bool {
-    !word.is_empty() && word.chars().count() <= MOST_ID && !word.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+    !word.is_empty() && word.chars().count() <= MOST_ID && !word.chars().any(|ch| ch.is_whitespace() || ch.is_control() || crate::wire::is_turning(ch))
 }
 
 /// A name as one short line: the blanks are one, nothing that acts on the screen is kept.
 fn clean(name: &str) -> String {
-    let line = name.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    let line = crate::wire::without_turning(name).split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
     crate::graphemes::head(&line, MOST_NAME).to_string()
 }
 
@@ -510,3 +510,5 @@ impl Job {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_folding_tests;
