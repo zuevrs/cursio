@@ -26,7 +26,7 @@ fn weather_card(reply: &str, task: Option<&str>) -> Card {
 }
 
 /// A window with the card in it, drawn at the height the card counts, and what it drew of the names in `wanted`.
-fn drawn_card(cx: &mut gpui_kit::TestAppContext, card: &Card, wanted: &[&str]) -> Seen {
+pub(super) fn drawn_card(cx: &mut gpui_kit::TestAppContext, card: &Card, wanted: &[&str]) -> Seen {
     let state = cx.new(|_| RailState {
         theme: Theme::new(crate::theme::Appearance::Dark),
         mono: "Menlo".into(),

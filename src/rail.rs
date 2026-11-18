@@ -1264,17 +1264,18 @@ pub const KID_ROW: f64 = 26.0;
 pub const KIDS_SHOWN: usize = 5;
 
 /// How tall what the card says of the panes under its agent is: one line (how many, and how they stand), which is the
-/// toggle, and when it is open a line for each pane it lists and for the ones it does not.
+/// toggle and is a row of `ACTIVITY` high like every row of the card that opens something, and when it is open a line
+/// for each pane it lists and for the ones it does not.
 pub fn kids_height(head: &Key) -> f64 {
     let all = kid_count(head);
     if all == 0 {
         return 0.0;
     }
     if !is_expanded(head) {
-        return KID_ROW;
+        return ACTIVITY;
     }
     let shown = all.min(KIDS_SHOWN);
-    KID_ROW * (1 + shown + usize::from(all > shown)) as f64
+    ACTIVITY + KID_ROW * (shown + usize::from(all > shown)) as f64
 }
 
 /// What the line over the panes under a slot says: how many there are, and how many of them want the user or failed.
@@ -3393,17 +3394,19 @@ mod tests {
         assert_eq!(names(&blocks_of(&head, false)), ["kids"]);
         // Folded: one line. Opened: that line, and a line for each pane it lists and one for those it does not.
         let bare = Card { agent: agent(20, Look::Working), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
-        assert_eq!(kids_height(&(None, 1)), KID_ROW);
+        // MENDED to the new fact: the line that opens the list is a row of `ACTIVITY` high, as every row of the card that opens something is
+        // (`Thought`, `Started 1 subagent`); it was a `KID_ROW`, and the panes under it still are.
+        assert_eq!(kids_height(&(None, 1)), ACTIVITY);
         // A body of its own: its block and the gap that parts it from the composer. MENDED to the new fact (design21_rail_card_calm): the line under the
         // head and the line over the composer are gone, so a section brings one gap of `PART` and no hairline.
         let folded = card_height(&bare) + body_height(&[Block::Kids], &head) + PART;
         assert_eq!(card_height(&head), folded);
         assert!(toggle_expanded(&(None, 1)));
         assert!(is_expanded(&(None, 1)));
-        assert_eq!(kids_height(&(None, 1)), KID_ROW * (1 + KIDS_SHOWN + 1) as f64);
+        assert_eq!(kids_height(&(None, 1)), ACTIVITY + KID_ROW * (KIDS_SHOWN + 1) as f64);
         assert_eq!(card_height(&head), folded + KID_ROW * (KIDS_SHOWN + 1) as f64);
         assert!(!toggle_expanded(&(None, 1)));
-        assert_eq!(kids_height(&(None, 1)), KID_ROW);
+        assert_eq!(kids_height(&(None, 1)), ACTIVITY);
         // A pane that is under another has no list of its own, and a slot that has nothing under it has no line.
         assert_eq!(kids_height(&(None, 3)), 0.0);
         assert!(!names(&blocks_of(&card(&agents[1]), false)).contains(&"kids"));

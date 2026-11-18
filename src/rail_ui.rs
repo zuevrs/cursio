@@ -2017,24 +2017,11 @@ fn block_view(
             crate::probe::named(prose(text.clone(), theme, tone, agent.look == Look::Waiting), move || name.to_string()).into_any_element()
         }
         // What it does now or has done (`Thought`, `Reading rail.rs`), as a quiet row with the chevron of a row that opens, as the Thread's own thought has.
-        Block::Activity(text) => div()
-            .h(px(ACTIVITY as f32))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(design::SM))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.0))
-                    .line_height(px(16.0))
-                    .text_color(theme.text_dim)
-                    .child(SharedString::from(text.clone())),
-            )
-            .child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint)))
-            .into_any_element(),
+        Block::Activity(text) => crate::probe::named(
+            opening_row(text.clone(), theme.text_dim, None, false, "rail-card-activity", theme),
+            || "rail-card-activity".into(),
+        )
+        .into_any_element(),
         Block::Helpers => helpers_of(card, tone, pill, theme).into_any_element(),
         Block::Question(text) => question_of(text.clone(), theme).into_any_element(),
         Block::Options => match &card.menu {
@@ -2054,6 +2041,35 @@ fn block_view(
     }
 }
 
+/// The words of a row that opens something: 12 points in the regular weight, in `ink`, one line, an ellipsis where it is cut.
+fn opening_words(text: impl Into<SharedString>, ink: Hsla) -> gpui_kit::Div {
+    div().flex_1().min_w_0().truncate().text_size(px(12.0)).line_height(px(16.0)).text_color(ink).child(text.into())
+}
+
+/// A row of the card that opens something (`Thought`, `Started 1 subagent`, `2 panes`): `ACTIVITY` high, its words from the start of the row and, at the
+/// right end, the chevron that says it opens (turned down once it is open). One function draws every such row, so that they are one look; its pieces are
+/// named `{name}-words` and `{name}-chevron` for the scripts. A row that is a button gives `lit`, the ink its words take under the pointer, and its
+/// chevron deepens with them: there is no box round such a row for the pointer to wash.
+fn opening_row(words: impl Into<SharedString>, ink: Hsla, lit: Option<Hsla>, open: bool, name: &'static str, theme: Theme) -> gpui_kit::Div {
+    let group = SharedString::from(format!("{name}-group"));
+    let words = crate::probe::named(
+        opening_words(words, ink).when_some(lit, |this, lit| this.group_hover(group.clone(), move |style| style.text_color(lit))),
+        move || format!("{name}-words"),
+    );
+    let chevron = glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, crate::controls::ICON_SMALL, theme.text_faint)
+        .when(lit.is_some(), |this| this.group_hover(group.clone(), move |style| style.text_color(theme.text_dim)));
+    div()
+        .group(group)
+        .h(px(ACTIVITY as f32))
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .child(words)
+        .child(crate::probe::named(div().flex_none().child(chevron), move || format!("{name}-chevron")))
+}
+
 /// The panes that the agent's pane began, which stand under its tile: one line that says how many and how they stand,
 /// and is the toggle that opens the list; and, when it is open, a line for each pane that is indented under it, with a
 /// click that opens that pane's card.
@@ -2065,19 +2081,11 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
     let asking = kids.iter().any(|kid| kid.look == Look::Waiting);
     let toggle = {
         let (pill, head) = (pill.clone(), head.clone());
+        let (ink, lit) = if asking { (theme.warn, theme.warn) } else { (theme.text_dim, theme.text) };
         crate::probe::named(
-            div()
+            opening_row(rail::kids_words(&kids), ink, Some(lit), open, "rail-kids-toggle", theme)
                 .id("rail-kids-toggle")
-                .h(px(rail::KID_ROW as f32))
-                .w_full()
-                .flex_none()
-                .px(px(8.0))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .rounded(px(design::R_SMALL))
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Floating)
                 .on_click(move |_: &ClickEvent, _, cx| {
                     rail::toggle_expanded(&head);
                     // The card is taller or shorter by it: the shell puts the windows in order again, as it does for a pin.
@@ -2085,22 +2093,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                         cx.emit(RailEvent::Step(0));
                         cx.notify();
                     });
-                })
-                .child(glyph(
-                    if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT },
-                    crate::controls::ICON_SMALL,
-                    theme.text_dim,
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if asking { theme.warn } else { theme.text_dim })
-                        .child(SharedString::from(rail::kids_words(&kids))),
-                ),
+                }),
             || "rail-kids-toggle".into(),
         )
     };
@@ -2112,7 +2105,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                 .id(("kid", ix))
                 .h(px(rail::KID_ROW as f32))
                 .flex_none()
-                // Under the words of the line above, not under its arrow: the list hangs from it.
+                // Indented under the line above: the list hangs from it.
                 .pl(px(26.0))
                 .pr(px(8.0))
                 .flex()
@@ -3997,6 +3990,8 @@ mod tests {
     #[cfg(feature = "offscreen")]
     mod solid_rail;
     mod card_words;
+    #[cfg(feature = "offscreen")]
+    mod one_row_look;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
@@ -5269,7 +5264,8 @@ mod tests {
         };
         let seen = draw_card(cx);
         assert!(!seen.has("rail-kid-1"), "folded, there is the line and no list");
-        assert!(is(seen.of("rail-kids-toggle")[3], rail::KID_ROW), "{:?}", seen.of("rail-kids-toggle"));
+        // MENDED to the new fact: the line is as tall as the other rows that open something (`rail::ACTIVITY`), and the panes under it are `KID_ROW` each.
+        assert!(is(seen.of("rail-kids-toggle")[3], rail::ACTIVITY), "{:?}", seen.of("rail-kids-toggle"));
 
         // A click on the line opens the list: the shell is asked to put the windows in order again (the card is taller).
         events.borrow_mut().clear();
@@ -5281,7 +5277,7 @@ mod tests {
         // The list hangs from the line: its rows are indented under it, and each is a row of the one height.
         let (line, first, second) = (seen.of("rail-kids-toggle"), seen.of("rail-kid-1"), seen.of("rail-kid-2"));
         assert!(is(first[3], rail::KID_ROW) && is(second[1] - first[1], rail::KID_ROW), "{first:?} {second:?}");
-        assert!(is(first[1] - line[1], rail::KID_ROW), "{line:?} {first:?}");
+        assert!(is(first[1] - line[1], rail::ACTIVITY), "{line:?} {first:?}");
 
         // A click on a row opens the card of that pane: the one that asks is the first.
         events.borrow_mut().clear();
