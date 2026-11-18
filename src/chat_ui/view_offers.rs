@@ -186,7 +186,7 @@ impl ChatView {
         // A question that waits is answered in the field, and the message is not what is written.
         let restarting = self.restarting;
         let (talk, usable) = match self.terminal.read(cx).chat() {
-            Some(log) if (log.ready || restarting) && !log.over && log.asked().is_none() => (chat_offer::Talk { git: self.git_view_now(cx).known, ..chat_offer::Talk::of(log, self.local) }, true),
+            Some(log) if (log.ready || restarting) && !log.over && log.asked().is_none() => (chat_offer::Talk { git: self.git_view_now(cx).known, side: text.starts_with('/') && self.side_in_reach(cx), ..chat_offer::Talk::of(log, self.local) }, true),
             _ => (chat_offer::Talk::default(), false),
         };
         // An agent that is on its way has told no commands yet: the `/` list waits for it, but the files of the folder are the window's own and

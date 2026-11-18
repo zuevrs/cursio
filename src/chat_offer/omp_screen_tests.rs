@@ -15,6 +15,10 @@ const STUDY_LEAK: [&str; 29] = [
 /// reached the model, so it is not a leak and is not in the list.
 const ANSWERED_BY_THE_BRIDGE: &str = "goal";
 
+/// The one of them that the window answers itself since b2426: `/btw` is the side of the Thread (`Builtin::Side`, `side_door_tests`), a command of the window's own that is answered
+/// before a list is read, so it is no longer on omp's card and no longer held.
+const ANSWERED_BY_THE_SIDE: &str = "btw";
+
 fn thread_of(who: &str, commands: &[&str]) -> Talk {
     let mut log = ChatLog { who: who.into(), ready: true, ..ChatLog::default() };
     log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }];
@@ -30,19 +34,19 @@ fn skill(name: &str) -> Skill {
 fn every_name_of_the_studys_list_that_leaked_is_held_and_never_said_to_the_model() {
     let talk = thread_of("omp", &["compact", "mcp"]);
     let mut leaked = 0;
-    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE) {
+    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE && **name != ANSWERED_BY_THE_SIDE) {
         leaked += 1;
         for text in [format!("/{name}"), format!("/{name} what is this"), format!("/{}", name.to_uppercase()), format!("  /{name}  ")] {
             assert_eq!(said(&talk, &[], &text), Said::Held(name), "{text:?} is a command of omp's screen, and the Thread has none of it");
         }
     }
-    assert_eq!(leaked, 28, "the study's 29 rows less the one that the bridge answers");
+    assert_eq!(leaked, 27, "the study's 29 rows less the one that the bridge answers and the one that the side answers");
     let listed = Product::Omp.spec().screen_only;
-    assert_eq!(listed.len(), 28);
+    assert_eq!(listed.len(), 27);
     for name in listed {
         assert!(STUDY_LEAK.contains(name), "{name} is not a row of the study's list");
     }
-    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE) {
+    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE && **name != ANSWERED_BY_THE_SIDE) {
         assert!(listed.contains(name), "{name} is a row of the study's list and is not held");
     }
 }
@@ -100,11 +104,11 @@ fn the_slash_list_has_them_as_doors_to_omps_screen_once_something_is_typed_and_n
 fn the_note_says_where_the_command_is_and_never_says_it_is_a_message() {
     let on_this_computer = thread_of("omp", &[]);
     assert_eq!(
-        away_words(&on_this_computer.who, "btw", on_this_computer.screen),
-        "/btw is a screen of omp's terminal: type /btw and pick Open omp's Terminal, or use Show Terminal."
+        away_words(&on_this_computer.who, "loop", on_this_computer.screen),
+        "/loop is a screen of omp's terminal: type /loop and pick Open omp's Terminal, or use Show Terminal."
     );
     // On another computer the window cannot open omp's screen: it says that it is not to be had in a Thread.
     let far = Talk { screen: false, ..thread_of("omp", &[]) };
-    assert_eq!(away_words(&far.who, "btw", far.screen), "/btw is not available in a Thread with omp.");
-    assert_eq!(said(&far, &[], "/btw x"), Said::Held("btw"), "the word is held there as well");
+    assert_eq!(away_words(&far.who, "loop", far.screen), "/loop is not available in a Thread with omp.");
+    assert_eq!(said(&far, &[], "/loop x"), Said::Held("loop"), "the word is held there as well");
 }

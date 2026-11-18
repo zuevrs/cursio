@@ -25,7 +25,7 @@ fn mode() -> Setting {
 }
 
 fn thread_of(who: &str, settings: Vec<Setting>) -> Talk {
-    Talk { who: who.into(), ready: true, settings, commands: Vec::new(), last_user: Some(1), working: false, screen: true, git: false }
+    Talk { who: who.into(), ready: true, settings, commands: Vec::new(), last_user: Some(1), working: false, screen: true, git: false, side: false }
 }
 
 #[test]

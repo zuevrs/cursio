@@ -240,9 +240,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`claude-0.99.0-handshake.jsonl`). No command of the program prints its models.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::OneShot,
-    // The commands of Claude Code's own screen, as it spells them: the common list has `plugins` and `memories`, and its screen says `plugin` and `memory`. None runs in a Thread.
+    // The commands of Claude Code's own screen, as it spells them: the common list has `plugins` and `memories`, and its screen says `plugin` and `memory`. None runs in a Thread
+    // but `/btw`, which the window's own side answers first (`Builtin::Side`).
     screen_only: &[
-        "artifacts", "autofix-pr", "background", "brief", "btw", "bug", "cd", "cloud-plugins", "color", "copy", "daemon", "design-login", "desktop",
+        "artifacts", "autofix-pr", "background", "brief", "bug", "cd", "cloud-plugins", "color", "copy", "daemon", "design-login", "desktop",
         "exit", "export", "feedback", "focus", "help", "ide", "install", "install-github-app", "loops", "memory", "mobile", "passes", "plugin",
         "powerup", "privacy-settings", "pro-trial-expired", "rate-limit-options", "reload-plugins", "remote-env", "scroll-speed", "session",
         "setup-bedrock", "setup-vertex", "skills", "subtask", "teleport", "terminal-setup", "tui", "ultraplan", "upgrade", "use-case", "web-setup",

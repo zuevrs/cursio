@@ -88,6 +88,32 @@ impl ChatView {
         })
     }
 
+    /// Whether a side can be asked of this Thread now, or one is open: what the `/` menu lists `/btw` for. The facts are those of the doors of the palette and the pane's menu
+    /// (`side_offer`), asked for the menu.
+    pub(crate) fn side_in_reach(&self, cx: &App) -> bool {
+        self.side.open.is_some() || self.side_offer(cx).is_ok()
+    }
+
+    /// `/btw question` and `/side question` (b2426): the card of the side opens, or the one that is open is used, and it is asked the words as Return in its own field asks them
+    /// (`SideCard::ask_with`: at once where the side is up, when it is up where it opens); with none the card only opens and has the keyboard. Where this Thread may not have a
+    /// side now (`side_offer`), or the window could not start the pane, nothing is asked and the line that says why is the answer, for the Thread's own quiet line.
+    pub(crate) fn ask_beside(&mut self, question: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.side.open.is_none()
+            && let Some(why) = self.side_refusal(cx)
+        {
+            return Err(tr_f!("Ask on the side: {why}.", why = why));
+        }
+        if !self.ask_on_the_side(window, cx) {
+            return Err(NOT_OPENED.to_string());
+        }
+        if !question.is_empty()
+            && let Some(open) = &self.side.open
+        {
+            open.card.update(cx, |card, cx| card.ask_with(question, window, cx));
+        }
+        Ok(())
+    }
+
     /// Why this Thread may not be asked something on the side now, in the words of `Why` (the key says it in the window's own line: the palette
     /// and the menu of the pane do not show the door at all). None where it may.
     pub(crate) fn side_refusal(&self, cx: &App) -> Option<String> {

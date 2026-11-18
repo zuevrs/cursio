@@ -1,6 +1,6 @@
 //! The commands that only omp's own screen has, typed and sent in a Thread of omp (the names on omp's card, `VendorSpec::screen_only`; the study
-//! `research18_tern_omp_surfaces`, backlog b288): 28 names that omp's RPC mode does not answer and that were said to the model as words.
-//! Now none is: the Thread says where the command is, in one quiet line, and the words stay in the field, since nothing was done with
+//! `research18_tern_omp_surfaces`, backlog b288): 27 names that omp's RPC mode does not answer and that were said to the model as words (a 28th, `/btw`, is the window's own side
+//! since b2426: `side/typed_btw.rs`). Now none is said to it: the Thread says where the command is, in one quiet line, and the words stay in the field, since nothing was done with
 //! them. No agent runs: what the window says to its agent is read from `said_so`.
 
 use super::*;
@@ -24,7 +24,7 @@ fn a_typed_command_of_omps_screen_is_never_said_to_the_model_and_the_words_stay_
     let (seen, _listening) = watch_events(&view, cx);
     forget_told();
     cx.update_window(handle, |_, window, cx| {
-        for name in ["btw", "queue", "copy", "plan-review", "collab", "exit"] {
+        for name in ["loop", "queue", "copy", "plan-review", "collab", "exit"] {
             let text = format!("/{name} what is this");
             write_and_send(&view, &text, window, cx);
             assert!(said_so().is_empty(), "/{name} does not reach the model: {:?}", said_so());
@@ -47,15 +47,15 @@ fn the_same_command_sent_again_over_the_words_that_stayed_is_said_once(cx: &mut 
     let (_guard, handle, terminal, view) = omp_thread(cx);
     forget_told();
     cx.update_window(handle, |_, window, cx| {
-        write_and_send(&view, "/btw one more thing", window, cx);
+        write_and_send(&view, "/queue one more thing", window, cx);
         view.update(cx, |view, cx| view.send(window, cx));
         view.update(cx, |view, cx| view.send(window, cx));
     })
     .unwrap();
-    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("btw")], "Return over the same words does not fill the Thread");
+    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("queue")], "Return over the same words does not fill the Thread");
     // Another command is another line.
     cx.update_window(handle, |_, window, cx| write_and_send(&view, "/loop 5m check the build", window, cx)).unwrap();
-    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("btw"), where_it_is("loop")]);
+    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("queue"), where_it_is("loop")]);
     assert!(said_so().is_empty(), "{:?}", said_so());
 }
 
@@ -65,13 +65,13 @@ fn a_command_of_omps_screen_with_a_file_in_the_message_is_no_more_said_to_the_mo
     forget_told();
     view.update(cx, |view, _| view.files.push(Attached { path: "/w/notes.txt".into(), size: 12, lines: Some(1), pill: None }));
     cx.update_window(handle, |_, window, cx| {
-        write_and_send(&view, "/btw what does this say", window, cx);
-        assert_eq!(view.read(cx).draft(cx), "/btw what does this say", "the words stay");
+        write_and_send(&view, "/queue what does this say", window, cx);
+        assert_eq!(view.read(cx).draft(cx), "/queue what does this say", "the words stay");
         assert_eq!(view.read(cx).files.len(), 1, "and so does the file");
     })
     .unwrap();
     assert!(said_so().is_empty(), "{:?}", said_so());
-    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("btw")]);
+    assert_eq!(quiet_notes_of(&terminal, cx), [where_it_is("queue")]);
 }
 
 #[gpui_kit::test]

@@ -350,6 +350,13 @@ impl SideCard {
         cx.notify();
     }
 
+    /// A question that comes from the Thread's own field (`/btw question`, b2426): it is put in this card's field and asked as Return in it asks: at once where the side is up, held
+    /// until it is up where it opens, and not at all where it failed (the words stay in the field, and `Try again` asks them).
+    pub(super) fn ask_with(&mut self, question: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.set_value(question.to_string(), window, cx));
+        self.ask(window, cx);
+    }
+
     /// The card says something under what it holds, where nothing was typed to say it of: a door that is shut (`Try again` with the Thread not open to a side).
     pub(super) fn say(&mut self, words: String, cx: &mut Context<Self>) {
         self.said = Some(words.into());

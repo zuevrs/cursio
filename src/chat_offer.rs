@@ -447,11 +447,14 @@ pub enum Builtin {
     /// `/ask`: ask mode of an agent that has one (Cursor Agent's: it answers and changes nothing), switched on and off as plan mode is (b2396). It is the window's only where the
     /// agent has an ask mode (`has_ask_mode`); for any other agent `/ask` is words, as it always was.
     Ask,
+    /// `/btw` and `/side`: a question asked on the side, in a card over the pane that reads a fork of this Thread's session and puts nothing in the Thread (`Ask on the side`, b2426).
+    /// It is the window's wherever the agent has no command of either name, and the Thread says why where no side can be asked (`Talk::side`, `ChatView::run_side`).
+    Side,
 }
 
 impl Builtin {
     /// All of them, in the order that the menu lists them.
-    pub const ALL: [Builtin; 13] = [
+    pub const ALL: [Builtin; 14] = [
         Builtin::Model,
         Builtin::Thinking,
         Builtin::Mode,
@@ -465,6 +468,7 @@ impl Builtin {
         Builtin::Diff,
         Builtin::Stage,
         Builtin::Commit,
+        Builtin::Side,
     ];
 
     /// The names it answers to, its own first.
@@ -483,6 +487,7 @@ impl Builtin {
             Builtin::Stage => &["stage"],
             Builtin::Commit => &["commit"],
             Builtin::Ask => &["ask"],
+            Builtin::Side => &["btw", "side"],
         }
     }
 
@@ -502,6 +507,7 @@ impl Builtin {
             Builtin::Stage => "Stage the files this Thread changed",
             Builtin::Commit => "Commit the files this Thread changed",
             Builtin::Ask => tr!("Switch ask mode on or off"),
+            Builtin::Side => tr!("Ask on the side"),
         }
     }
 
@@ -509,6 +515,12 @@ impl Builtin {
     /// exist: a person who has one keeps it, and the window offers its own only where nothing of the name is there already.
     pub fn is_git(self) -> bool {
         matches!(self, Builtin::Stage | Builtin::Commit)
+    }
+
+    /// The agent's own command of a name of it, and a skill of that name, are theirs where they exist: a person who has one keeps it, and the window offers its own only where
+    /// nothing of the name is there already. It is so for the two steps of git and for the two words of the side.
+    pub fn gives_way(self) -> bool {
+        self.is_git() || self == Builtin::Side
     }
 
     /// The one that goes by `name`, in any case.
@@ -699,6 +711,9 @@ pub struct Talk {
     pub screen: bool,
     /// The folder of the Thread is a git repository that git has said how it stands (`/stage` and `/commit` are for such a folder).
     pub git: bool,
+    /// A side can be asked of this Thread now, or one is open (`/btw` is listed): the window says it, since what it takes is the pane's (the folder, the way to start the side's
+    /// program) and the agent's card (`ChatView::side_in_reach`).
+    pub side: bool,
 }
 
 impl Talk {
@@ -713,6 +728,7 @@ impl Talk {
             working: log.working.is_some(),
             screen: Product::named(&log.who).is_some_and(|product| product.has_screen(local)),
             git: false,
+            side: false,
         }
     }
 
@@ -776,6 +792,9 @@ pub fn builtins(talk: &Talk) -> Vec<Builtin> {
             Builtin::Diff => true,
             // In a repository, and where the agent has no command of the name (a skill of the name is looked for where the skills are known).
             Builtin::Stage | Builtin::Commit => talk.git && !talk.has(&[], builtin.names()[0]),
+            // Where the window says that a side can be asked: the menu lists it as a door, and not where it would only refuse (typed, it says why). Which of its two words are left
+            // for it is `offers`'s to say, name by name.
+            Builtin::Side => talk.side,
         })
         .collect()
 }
@@ -854,14 +873,17 @@ fn card_said(talk: &Talk, skills: &[Skill], name: &str) -> Option<Said> {
 /// the agent's screen, once something is typed that they begin with.
 pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
     let typed = crate::fold::lower(typed);
-    let own: Vec<Builtin> = builtins(talk).into_iter().filter(|which| !(which.is_git() && talk.has(skills, which.names()[0]))).collect();
-    let taken = |name: &str| own.iter().any(|which| which.names_in(talk).any(|known| known.eq_ignore_ascii_case(name)));
+    // A name that the agent or a skill has a command of is theirs, for the two steps of git and the two words of the side (`Builtin::gives_way`): the window offers its own under the
+    // names that are left, so that a Thread whose agent has a `/side` is still offered `/btw`.
+    let answers = |which: Builtin, name: &str| !(which.gives_way() && talk.has(skills, name));
+    let own: Vec<Builtin> = builtins(talk).into_iter().filter(|which| which.names_in(talk).any(|name| answers(*which, name))).collect();
+    let taken = |name: &str| own.iter().any(|which| which.names_in(talk).any(|known| known.eq_ignore_ascii_case(name) && answers(*which, known)));
     let footer = talk.footer();
     let mut first: Vec<(u8, usize, Offer)> = Vec::new();
     for (at, which) in own.iter().enumerate() {
         // The name that goes best with what was typed; the first of them where they go alike. What the window says of its own is not looked
         // into: `/set` is for `/settings`, whatever `/thinking` says of itself.
-        let best = which.names_in(talk).filter_map(|name| rank_of(&typed, name, "").map(|rank| (rank, name))).min_by_key(|(rank, _)| *rank);
+        let best = which.names_in(talk).filter(|name| answers(*which, name)).filter_map(|name| rank_of(&typed, name, "").map(|rank| (rank, name))).min_by_key(|(rank, _)| *rank);
         if let Some((rank, name)) = best {
             first.push((rank, at, Offer::Builtin(Own { which: *which, name, now: now_of(*which, &footer) })));
         }
@@ -936,6 +958,11 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
             // answer for it), which its card says.
             return card_said(talk, skills, name).unwrap_or(Said::Agent);
         }
+        // `/btw` and `/side` are the window's wherever the agent has no command of the name: the side's card opens with the words, or the Thread says why no side can be asked
+        // (`ChatView::run_side`), and what was typed is never words for the model. Whether a side can be asked is the window's to know, so it is not asked here.
+        if which == Builtin::Side {
+            return if talk.has(skills, name) { Said::Agent } else { Said::Own(which, words.to_string()) };
+        }
         if builtins(talk).contains(&which) && !(which.is_git() && talk.has(skills, name)) {
             return Said::Own(which, words.to_string());
         }
@@ -999,7 +1026,7 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         Builtin::Mode => format!("{who} has no mode to change."),
         Builtin::Stage => "This folder has no git repository to stage in.".to_string(),
         Builtin::Commit => "This folder has no git repository to commit in.".to_string(),
-        Builtin::Compact | Builtin::Diff => format!("/{} is not available in this Thread.", which.names()[0]),
+        Builtin::Compact | Builtin::Diff | Builtin::Side => format!("/{} is not available in this Thread.", which.names()[0]),
     }
 }
 
@@ -1476,6 +1503,8 @@ mod ask_mode_tests;
 #[cfg(test)]
 mod opencode_agents_tests;
 #[cfg(test)]
+mod side_door_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::{Choose, Item};
@@ -1851,7 +1880,7 @@ mod tests {
     /// A thread of `who` whose screen is there wherever the agent is one that Cursio knows: the fact is the stand-in's, so that no test of the
     /// menu reads the dsh home of the person who runs it (`dsh_screen_tests` says what happens where dsh has none).
     fn talk(who: &str, settings: Vec<Setting>, commands: Vec<Command>) -> Talk {
-        Talk { who: who.into(), ready: true, settings, commands, last_user: Some(1), working: false, screen: Product::named(who).is_some(), git: false }
+        Talk { who: who.into(), ready: true, settings, commands, last_user: Some(1), working: false, screen: Product::named(who).is_some(), git: false, side: false }
     }
 
     fn claude() -> Talk {
@@ -1911,9 +1940,9 @@ mod tests {
         // Nothing to switch, nothing yet to go back to: what is left is what needs nothing of the thread.
         let fresh = Talk { last_user: None, ..talk("Claude", vec![], vec![]) };
         assert_eq!(builtins(&fresh), [Builtin::Compact, Builtin::New, Builtin::Diff]);
-        // Every one of them, for an agent that has what they need: a mode called ask is what `/ask` needs (b2396).
+        // Every one of them, for an agent that has what they need: a mode called ask is what `/ask` needs (b2396), and a side that can be asked is what `/btw` needs (b2426).
         let with_ask = setting("mode", "mode", "default", &[("default", "Default"), ("acceptEdits", "Accept Edits"), ("plan", "Plan"), ("ask", "Ask")]);
-        let every = Talk { git: true, ..talk("Codex", vec![models(), levels(), with_ask, setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]) };
+        let every = Talk { git: true, side: true, ..talk("Codex", vec![models(), levels(), with_ask, setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]) };
         assert_eq!(builtins(&every), Builtin::ALL.to_vec());
         // The two steps of git are the window's only where git has said how the folder stands: in a folder that is no repository there is nothing to stage.
         let no_git = builtins(&Talk { git: false, ..every });

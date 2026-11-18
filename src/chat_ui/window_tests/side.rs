@@ -20,6 +20,7 @@ mod keyboard_back;
 mod sheet_above_field;
 mod hand;
 mod node_words;
+mod typed_btw;
 
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
