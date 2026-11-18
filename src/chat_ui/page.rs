@@ -188,6 +188,9 @@ struct Held {
     /// The turn is over and the room that the answer did not use is kept (see `frame`): the flag that names the message is cleared, the
     /// room goes when the reader scrolls or sends.
     over: bool,
+    /// Where the end of the last row was when the room was kept: the end can come down after that (what is left of the answer comes into view once its turn is over,
+    /// `reveal`; the line that ends the turn may be drawn a frame after the turn is seen to be over), and the air that the list keeps under it is looked at again (`air_taken`).
+    end_kept: f32,
     /// The room of the last frame, and how many items the conversation had in it: a row that comes is the last row, and its end is not
     /// drawn yet in the frame that lays it out (see `frame`).
     room: f32,
@@ -254,6 +257,13 @@ impl Held {
     /// answered has its row now, where it waited with none).
     fn row_came(&self, frame: &Frame) -> bool {
         frame.items != self.items || frame.last != self.last
+    }
+
+    /// The turn is over and its room is kept, and the end has come down since then (`end_kept`) into the air that the list keeps under its last row, yet is in plain
+    /// view: the line of buttons of the last answer stands in that row, so it would be under the strip over the field. The end is then to go to the follow, as it
+    /// does for an answer that outgrows the room while the turn works; an end that went out of sight is not (`outgrown` says it for it).
+    fn air_taken(&self, frame: &Frame) -> bool {
+        frame.end.is_some_and(|end| end > self.end_kept + SIGHT && end <= frame.bottom + SIGHT && self.outgrown(frame))
     }
 
     /// The turn is over: whether the work of it folds, and the room that the page leaves while it does. When the work of a turn folds into one
@@ -598,6 +608,7 @@ impl Page {
             blind: 0,
             worked: false,
             over: false,
+            end_kept: 0.0,
             room: 0.0,
             items: 0,
             last: None,
@@ -738,10 +749,20 @@ impl Page {
         Some(room)
     }
 
+    /// The turn is over and the end of the list is in plain view without the air that the list keeps under its last row: the room is used up, and the end goes to
+    /// the follow (`take_hand_over`), with no room under it in this very frame, or the list would be put to the end of the room that is about to go.
+    fn end_to_the_follow(&mut self) -> Option<f32> {
+        self.let_go(Why::Over);
+        self.hand_over = true;
+        Some(0.0)
+    }
+
     /// The frame of the list that is being made: the room that the page wants under the end, or none when it holds no more (it let go in
     /// this frame, or did not hold). The message is where its line is until the reader moves the list; a turn that is over leaves the
-    /// room that it did not use, if the end of it is in sight, and lets go if it is not (an answer that is longer than the box has no
-    /// room under it to keep). Where the work of the turn folds, that is decided only after the fold (`Held::fold_room`).
+    /// room that it did not use, if the end of it is in sight with the air that the list keeps under it, hands the end to the follow if the end is in sight
+    /// and the air is not, or is taken later by the end coming down once the turn is over (`Held::air_taken`), and lets go if the end is not in
+    /// sight (an answer that is longer than the box has no room under it to keep). Where the work of the turn folds, that is decided only after the fold
+    /// (`Held::fold_room`).
     pub(super) fn frame(&mut self, frame: &Frame) -> Option<f32> {
         let held = self.held.as_mut()?;
         if held.owner >= frame.items {
@@ -781,7 +802,12 @@ impl Page {
                 // the answer is in sight (the room that it did not use is kept) or the page is let go of.
                 Fold::Settled => {}
                 Fold::Never => match frame.end {
-                    Some(end) if end <= frame.bottom + SIGHT => held.over = true,
+                    // The end is in plain view with the `S5` of air that the list keeps under its last row: the room that the answer did not use is kept.
+                    Some(end) if !held.outgrown(frame) => (held.over, held.end_kept) = (true, end),
+                    // The end is in plain view but the air under it is not: the answer left less than the list keeps under its last row, whose line of buttons would be under the strip
+                    // over the field, with the end of the list short of where it is put to rest. That is the room used up, as it is for an answer that outgrows it while the turn works
+                    // (below): the end goes to the follow.
+                    Some(end) if end <= frame.bottom + SIGHT => return self.end_to_the_follow(),
                     // The row that ends the turn (its footer) is the last, and has not been drawn: it is looked at in the next frame.
                     None if held.row_came(frame) => {}
                     _ => {
@@ -790,6 +816,10 @@ impl Page {
                     }
                 },
             }
+        } else if held.over && held.air_taken(frame) {
+            // The end came down after the room was kept (what is left of the answer came into view, or the line that ends the turn was drawn a frame after the turn was seen
+            // to be over): the same as above, a frame later.
+            return self.end_to_the_follow();
         }
         // The answer of a turn that goes on is longer than the room: the page is let go of and the list follows the end, as it does for any turn.
         if held.landed && frame.working && held.outgrown(frame) {
