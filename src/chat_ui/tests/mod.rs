@@ -162,3 +162,5 @@ mod live_line_room;
 // The commands that only the window has, where an agent's screen has them too (b2398): which names are doors and where they stand in the `/` menu.
 mod slash_doors;
 mod page_over_air;
+// The first menu of the model on the chip of an agent with one list or with nothing to choose, where the tabs are (his A994, b2224, b2257 and b2320).
+mod chip_opens_in_thread;

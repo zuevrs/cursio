@@ -4,8 +4,8 @@
 //! what a session would tell it.
 
 use super::agent_switch::model_goes_along;
-use super::limit_continue_window_tests::{Scene, THREE, at_its_limit, no_accounts, settle, thread_now};
-use crate::chat::Item;
+use super::limit_continue_window_tests::{Scene, THREE, at_its_limit, controls, no_accounts, settle, thread_now};
+use crate::chat::{Choose, Event, Item, Setting};
 use crate::chat_ui::ChatEvent;
 use gpui_kit::TestAppContext;
 
@@ -107,5 +107,36 @@ fn the_row_that_goes_on_with_an_agent_that_listed_none_asks_for_the_new_threads_
         matches!(wish_of(cx, &scene), crate::chat_ui::agent_tabs::Wish::Asked(_)),
         "a row with no model asks for the first menu of the new Thread: {:?}",
         wish_of(cx, &scene)
+    );
+}
+
+/// What an agent that is up says of itself in these tests: hello, ready, and the model it starts with and the one other that it has (the order of `fork_carry_window_tests::comes_up`).
+fn up_with_two_models(cwd: &str, session: &str) -> [Event; 3] {
+    let choose = |value: &str, name: &str| Choose { value: value.into(), name: name.into(), note: String::new(), group: String::new() };
+    let model = Setting { id: "model".into(), name: "Model".into(), category: "model".into(), current: "auto".into(), choices: vec![choose("auto", "Auto"), choose("pro", "Pro")], note: String::new() };
+    [Event::Reset, Event::Settings { items: vec![model] }, Event::Hello { who: "Codex".into(), cwd: cwd.into(), ready: true, session: Some(session.into()) }]
+}
+
+#[gpui_kit::test]
+fn the_first_menu_that_the_switch_wished_is_open_once_the_new_agent_is_up_and_its_chip_is_drawn(cx: &mut TestAppContext) {
+    let _store = no_accounts("model-tabs-wish-opens");
+    let scene = at_its_limit(cx, "model-tabs-wish-opens", "Claude Code", &THREE, false, true);
+    let codex = entry_of(cx, &scene, "Codex").id;
+    ask(cx, &scene, ChatEvent::PickAgentModel { id: codex, model: None, alt: false });
+    assert!(matches!(wish_of(cx, &scene), crate::chat_ui::agent_tabs::Wish::Asked(_)), "the switch asked for the first menu: {:?}", wish_of(cx, &scene));
+    let (pane, _) = thread_now(cx, &scene);
+    let cwd = scene._home.project().to_string_lossy().into_owned();
+    cx.update(|cx| {
+        let terminal = scene.ws.read(cx).panes[&pane].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&up_with_two_models(&cwd, "model-tabs-wish-opens-codex"), cx));
+    });
+    let before = wish_of(cx, &scene);
+    let seen = controls(cx, &scene);
+    let after = wish_of(cx, &scene);
+    let draft = cx.update(|cx| thread_of_the_tab(&scene, cx).read(cx).has_draft(cx));
+    assert!(seen.contains("chat-setting-model:"), "the new agent said what it has, so the chip of its model is drawn:\n{seen}");
+    assert!(
+        seen.contains("chat-model-menu:"),
+        "no model went along, so the first menu of the new Thread opens by itself at the chip's first draw (the wish was {before:?} before the draw and is {after:?} after it; a draft: {draft}):\n{seen}"
     );
 }

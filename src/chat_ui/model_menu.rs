@@ -136,6 +136,18 @@ pub(super) fn opens_with(rows: &[Row], extras: usize) -> Opens {
     if extras > 0 { Opens::Menu } else { opens(rows) }
 }
 
+/// What the chip opens in a Thread that the window can switch to another agent (`ChatView::chip_opens`; his A994 on b2224, b2257 and b2320): where more than one agent is ready (`tabbed`,
+/// what the button of the chip last found: none before it was asked, which leaves the chip as it is on its own) an agent that has one list to show has the first menu with its row of tabs,
+/// as every other agent has, and an agent with nothing to choose has it while the window wishes it opened (`wished`: the first menu opens by itself after a switch, for every agent), and is
+/// a label again once it is shut. The rule that one list is a chip of its own gives way where the tabs are; where they are not (one agent is ready) it stands.
+pub(super) fn opens_in_thread(own: Opens, tabbed: Option<bool>, wished: bool) -> Opens {
+    match (own, tabbed) {
+        (Opens::List(_), Some(true)) => Opens::Menu,
+        (Opens::Nothing, Some(true)) if wished => Opens::Menu,
+        (other, _) => other,
+    }
+}
+
 /// What makes the list that opens beside a row.
 type SideList = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 /// What a press on a row does.
@@ -1432,7 +1444,22 @@ struct HostState {
 /// What is told when the menu opens or shuts: whether it is open now.
 type OpenChange = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 /// What the button of the first menu keeps of whether its menu had a row of agent tabs, and when it learned it (`ChatView::menu_tabbed` reads it).
-type TabbedMemo = Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>;
+pub(super) type TabbedMemo = Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>;
+
+/// Asks the list of agents whether the first menu has its row of tabs (`agent_tabs::tabs`: two agents are ready) and keeps the answer for `TABS_KEEP`, since the list is a look at the disk and a
+/// chip is drawn at every frame. A change is a reason to draw the Thread again with the new plan. The list reads every Thread of the window, so this is asked where none is being drawn: by the
+/// button of a chip that is the first menu when it is drawn, and, for a chip that is not (`ChatView::chip_opens`), after the draw.
+pub(super) fn refresh_tabbed(memo: &TabbedMemo, source: &AgentsSource, view: &WeakEntity<ChatView>, cx: &mut App) {
+    if memo.get().is_some_and(|(at, _)| at.elapsed() < super::newroom::TABS_KEEP) {
+        return;
+    }
+    let was = memo.get().map(|(_, tabbed)| tabbed);
+    let tabbed = source(cx).as_ref().and_then(agent_tabs::tabs).is_some();
+    memo.set(Some((std::time::Instant::now(), tabbed)));
+    if was != Some(tabbed) {
+        view.update(cx, |_, cx| cx.notify()).ok();
+    }
+}
 
 /// A button that opens the first menu over itself, as the library's `dropdown_menu` does for a `PopupMenu`: the menu is made when it opens
 /// and again every time, so that it says what the agent says now, and it is let go of when it shuts.
@@ -1505,15 +1532,8 @@ impl RenderOnce for ModelMenuButton {
         let (control, extras, agents, list_rows, live, view) = (self.control, self.extras, self.agents, self.list_rows, self.live, self.view);
         // Whether there is a row of tabs is told to the Thread, for the plan of the menu's height. The list of agents reads every Thread of the window, so it is asked here, where the
         // Thread's own draw is over, and once a second at most; a change is a reason to draw the chip again with the new plan.
-        if let (Some(memo), Some(source)) = (&self.tabbed, &agents)
-            && memo.get().is_none_or(|(at, _)| at.elapsed() >= super::newroom::TABS_KEEP)
-        {
-            let was = memo.get().map(|(_, tabbed)| tabbed);
-            let tabbed = source(cx).as_ref().and_then(agent_tabs::tabs).is_some();
-            memo.set(Some((std::time::Instant::now(), tabbed)));
-            if was != Some(tabbed) {
-                view.update(cx, |_, cx| cx.notify()).ok();
-            }
+        if let (Some(memo), Some(source)) = (&self.tabbed, &agents) {
+            refresh_tabbed(memo, source, &view, cx);
         }
         // A menu the window wished open opens at this draw (the Thread is told, as a press tells it, so that the room makes way) and is held open until it is dismissed.
         let mut held = false;
