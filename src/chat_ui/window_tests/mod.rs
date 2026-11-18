@@ -616,3 +616,5 @@ mod live_line_mark;
 mod start_quiet_six;
 // The card of a long command that is at work follows the line that is being written, and a command that is over is cut at its head.
 mod command_follow;
+// The search of the first menu of the model has the button that empties it, in the menu of the Thread's own list and under the row of tabs.
+mod model_search_clear;

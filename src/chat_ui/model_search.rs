@@ -194,13 +194,29 @@ fn field_item(field: &Entity<Field>, live: LiveTheme, walk: Rc<Cell<Option<usize
             .bg(theme.sunken)
             .edged(design::edge_on(&theme, theme.sunken))
             .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
-            .child(div().flex_1().min_w_0().child(field.clone()));
+            .child(div().flex_1().min_w_0().child(field.clone()))
+            .children(clear_button(&field, &theme, cx));
         named(well, || "chat-model-search".to_string())
     })
     .disabled(true)
     // An icon that shows nothing: a menu keeps the place before its words that a check takes only while some row is checked, and the
     // row that is checked may be searched away. With this one the rows stay where they are as the words are typed.
     .icon(gpui_kit::component::Icon::empty())
+}
+
+/// The button that empties the search, at the end of its well while there are words in it (`chat-model-search-clear` to a script): a press empties the field, so the list comes
+/// back whole, and the keyboard stays in the field for the next words. The well of the menu's own list and the one under the row of tabs have the one button.
+pub(super) fn clear_button(field: &Entity<Field>, theme: &Theme, cx: &App) -> Option<AnyElement> {
+    if field.read(cx).text().is_empty() {
+        return None;
+    }
+    let field = field.clone();
+    let button = crate::controls::small_button("chat-model-search-clear", assets::CLOSE, *theme).on_click(move |_: &ClickEvent, window, cx| {
+        field.update(cx, |field, cx| field.clear(window, cx));
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    Some(named(button, || "chat-model-search-clear".to_string()).into_any_element())
 }
 
 #[cfg(test)]

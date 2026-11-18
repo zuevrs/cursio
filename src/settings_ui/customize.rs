@@ -294,6 +294,14 @@ impl SettingsView {
         field.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
+    /// The button in the search of the page: the words go, so the whole list is back, and the keyboard stays in the field for the next ones.
+    fn customize_search_clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let field = self.customize.search.clone();
+        field.update(cx, |field, cx| field.clear(window, cx));
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    }
+
     /// Escape on the page puts away what is nearest first: the words in the search, the menu of places, the form, the open row. False when
     /// there is nothing of the page to put away, and the settings are for it: also with the keyboard in the empty search, where the sheet
     /// opens it (fix269), so that ONE Escape puts the sheet away, as it does from the settings' own search while that is empty.
@@ -518,6 +526,14 @@ impl SettingsView {
         let theme = self.theme;
         let focus = self.customize.search.read(cx).focus.clone();
         let state = if focus.is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
+        // The button that empties the search is there while it has words in it.
+        let clear = (!self.customize.search.read(cx).text().is_empty()).then(|| {
+            named(
+                controls::small_button("customize-search-clear", assets::CLOSE, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.customize_search_clear(window, cx))),
+                || "customize-search-clear".to_string(),
+            )
+        });
         let search = named(
             controls::field_well(&theme, state)
                 .id("customize-search")
@@ -529,7 +545,8 @@ impl SettingsView {
                     cx.stop_propagation();
                 })
                 .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
-                .child(div().flex_1().min_w_0().child(self.customize.search.clone())),
+                .child(div().flex_1().min_w_0().child(self.customize.search.clone()))
+                .children(clear),
             || "customize-search".to_string(),
         );
         let scope = named(
@@ -994,3 +1011,6 @@ fn short_words(words: &str, has: bool, ours: bool) -> String {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;
+// The button that empties the search of the page.
+#[cfg(all(test, feature = "offscreen"))]
+mod search_clear_tests;
