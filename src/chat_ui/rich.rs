@@ -740,7 +740,11 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let words = if capped { well::more_words(well::lines_below(lines, kept)) } else { all_words(kept, left) };
     let all = binary.is_none().then(|| (opens_to_more(lines, &tool.whole, MOST_DETAIL) || capped, words, MOST_DETAIL));
     let (details, whole) = (plain(lines), plain(&tool.whole));
-    let chips = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
+    let mut chips: Vec<AnyElement> = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
+    // A command at work may be sent to the background where the agent's steer does that (b1699): the one action of its row.
+    if look.state == ToolState::Running {
+        chips.extend(command_background::offer(look.ix, look.theme, look.view, cx));
+    }
     // A command that the row says in fewer words than it was worded in (its shell and its folder taken away, or what it looks at) opens, even
     // if it printed nothing: the card keeps what ran.
     let raw = said.raw;

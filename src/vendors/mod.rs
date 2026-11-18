@@ -809,6 +809,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// Whether a message taken into the turn that is at work moves the command that the turn waits for to the background and lets it go on, as Claude Code's adapter does
+    /// (`steer_into_turn_request`: the result of the command begins `Command was moved to the background`, seen with the real adapter): the Thread then offers `Move to background`
+    /// on the row of that command (b1699). `false` is the default: the steer of another agent is a message, and what it does to a command that runs is not said.
+    fn steer_moves_command_to_background(&self) -> bool {
+        false
+    }
+
     /// The `_meta` that the hidden one-off session of Cursio's own (`acp::write_within`: a subject line, a pull request's text) puts in its
     /// `session/new`, for an agent that has a way to be told to start lighter than a Thread does (Claude Code's adapter: `tools: []`
     /// offers no built-in tool, which is most of the input of a short question there). `None`, the default, is the request as it always

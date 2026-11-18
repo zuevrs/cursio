@@ -638,3 +638,7 @@ mod window_chip;
 // The `+` of the field offers the windows of other apps where the capture is on (b2604).
 #[cfg(not(all(windows, not(test))))]
 mod attach_window;
+// How long a finished turn took is the title of the stamp under its answer (b2499).
+mod turn_time_title;
+// `Move to background` on the row of a command that is at work, where the agent's steer moves it (b1699).
+mod command_background;

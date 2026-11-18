@@ -34,6 +34,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
         VendorId::Claude,
         &[
             "steer_into_turn_request",
+            "steer_moves_command_to_background",
             "one_off_session_meta",
             "stop_leaves_commands_note",
             "stop_ends_commands",

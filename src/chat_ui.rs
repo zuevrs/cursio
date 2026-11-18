@@ -352,6 +352,8 @@ mod window_chip;
 // `Attach <app>` and `Choose another window` of the `+`: the capture of a window by hand, for the Thread whose field it is (b2604). A PC has no such capture.
 #[cfg(not(all(windows, not(test))))]
 mod attach_window;
+// `Move to background` on the row of a command that is at work, where the agent's steer moves it (b1699).
+mod command_background;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
