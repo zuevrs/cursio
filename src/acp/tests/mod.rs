@@ -925,3 +925,6 @@ mod tool_update_copies;
 // A picture at a path with parentheses in it is taken in with its words (b2468).
 mod places_bound;
 mod held_by_dsh;
+// The adapter's group is held by a job on Windows, so a `cursio acp` that is killed outright leaves nothing of its agent (b2484; `adapter_group` is the same on a Unix).
+#[cfg(windows)]
+mod adapter_job;

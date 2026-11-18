@@ -869,8 +869,7 @@ pub fn guard_group(pgid: Pid) -> io::Result<GroupGuard> {
 /// the end of a group that is given time (`Agent::retire`), the holder is kept for that time, and is let go of when it is over.
 ///
 /// The cost is one `/bin/sh` of about 2.1 MiB for each adapter, for as long as its group is held. It is not a program that the agent started: `is_holder`
-/// tells it. Windows has no such holder here (a job holds a group there, at once), so this is an error there and the caller goes on without a guard, as it
-/// does where the holder could not start.
+/// tells it. Windows holds the group by a job and has no such holder (see the function of that system below).
 #[cfg(unix)]
 pub fn guard_group_gently(pgid: Pid) -> io::Result<GroupGuard> {
     let (holder, line) = start_holder(pgid, GENTLE_HOLDER)?;
@@ -878,11 +877,15 @@ pub fn guard_group_gently(pgid: Pid) -> io::Result<GroupGuard> {
     Ok(GroupGuard { holder: Some(holder), line, way: Way::Gently { noted } })
 }
 
-/// Windows holds a group by a job that ends it at once (`guard_group`), and no gentle holder is made there: the caller goes on without one.
+/// Holds the group of an agent's adapter to this program on Windows as a command's group is held (`guard_group`): by the job that has the adapter and everything that it
+/// starts, which the system ends when this program is gone, however it went, so that a `cursio acp` that is killed outright (`TerminateProcess`, which nothing of it answers)
+/// leaves nothing of its agent running (b2484). A job has nobody to ask, so there is no second here for an adapter that needs time to end by itself, as a Unix holder gives:
+/// the group ends at once when this program is killed. When this program ends the group itself (`Agent::retire`, `terminate_group`) it is ended as it is on any group that is
+/// held, and a guard that is let go of (`GroupGuard::stand_down`) leaves the group as it was, as on a Unix. It is an error where the group cannot be held (its leader is gone,
+/// or the system would not put it in a job): the caller goes on without a guard, as it does where a Unix holder could not start.
 #[cfg(windows)]
 pub fn guard_group_gently(pgid: Pid) -> io::Result<GroupGuard> {
-    let _ = pgid;
-    Err(io::Error::from(io::ErrorKind::Unsupported))
+    guard_group(pgid)
 }
 
 /// Puts the holder `holder` of the group `pgid` in the first free place of `HOLDERS`, and says which place and what stands there: none when all are taken, and a
@@ -1037,7 +1040,7 @@ impl Drop for GroupGuard {
 
 /// A guard that more than one place may let go of, the first to do so doing it: the thread that writes to an agent lets go of the holder of its group when that
 /// writing is over, what ends the agent by itself finds none left, and `take` moves it elsewhere, so that neither does. It holds none where no guard could be
-/// made (`guard_group_gently` is an error).
+/// made (a holder that did not start, a group that could not be held).
 #[derive(Clone, Default)]
 pub struct SharedGuard(std::sync::Arc<std::sync::Mutex<Option<GroupGuard>>>);
 
