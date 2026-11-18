@@ -1750,7 +1750,7 @@ impl ChatView {
                     .tab_stop(true)
                     .key_context(crate::controls::stop_context("chat-above-commit"))
                     .child("Commit")
-                    .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view.clone()))
+                    .dropdown_framed(Anchor::BottomLeft, commit_menu(theme, view.clone()))
                     .into_any_element(),
             };
             let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());

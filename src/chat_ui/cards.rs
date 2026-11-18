@@ -1648,7 +1648,7 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                         let chip = error_button(Button::new(("chat-error-model", ix)).label(label), theme, cx)
                             .key_context(crate::controls::stop_context("chat-error-model"))
                             .dropdown_caret(true)
-                            .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu::list_menu(model_menu::Part::Model, &control, live, view));
+                            .dropdown_framed(Anchor::BottomLeft, model_menu::list_menu(model_menu::Part::Model, &control, live, view));
                         action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
                     }
                     None => action_els.push(retry_button(theme, view, cx)),
