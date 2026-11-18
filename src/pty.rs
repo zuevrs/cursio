@@ -969,5 +969,7 @@ mod tests {
 mod windows_tests;
 #[cfg(all(test, windows))]
 mod prompt_tests;
+#[cfg(all(test, windows))]
+mod profile_tests;
 #[cfg(all(test, unix))]
 mod shell_wait_tests;

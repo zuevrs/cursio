@@ -1,0 +1,281 @@
+//! A pane of PowerShell as a person has one: started as a pane really starts it (`spawn`, which asks `shellint::prepare` for the line: `-NoLogo -NoExit -Command` and the
+//! script of the marks, and no `-NoProfile`), so that the profile of the person is read in front of the marks. A profile that prints a line and changes the folder, one that
+//! fails, one that sets its own `prompt` (a plain one, and one that writes to the screen itself as it is called), one that locks the session into the constrained language, and
+//! a policy that lets no profile be read at all: what the pane shows of each, and whether the marks of the prompts (`marks::marks`) are still said.
+//!
+//! The person here is made up. The shell is given a home of the test's own (`USERPROFILE`, with `APPDATA` and `LOCALAPPDATA` under it), which is where it looks for the profile
+//! and where it keeps the history of the lines typed to it, so no file of a real person is read or written, and the execution policy is the one the test says: a shell that
+//! another one starts is told the policy of that one by `PSExecutionPolicyPreference`, and the same variable tells it here. Nothing of Windows is set. A profile is written
+//! where Windows PowerShell and PowerShell 7 each look, so the pane that this computer starts reads it, whichever that is.
+
+use super::windows_tests::patience;
+use super::*;
+use crate::marks;
+use crate::os_conpty::screen::Screen;
+use crate::testkit::scratch::Scratch;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// Wide enough that no line of an error or of a prompt with a long folder in it is folded.
+const COLUMNS: u16 = 240;
+const ROWS: u16 = 40;
+
+/// The place of a person of the test: a home with a blank in its name, as one can have, and two folders for a shell to be in.
+struct Home {
+    _scratch: Scratch,
+    user: PathBuf,
+    start: PathBuf,
+    elsewhere: PathBuf,
+}
+
+impl Home {
+    fn new(name: &str) -> Home {
+        let scratch = Scratch::new(name);
+        let root = scratch.create().to_path_buf();
+        let user = root.join("a person");
+        let (start, elsewhere) = (root.join("start folder"), root.join("another folder"));
+        for folder in [user.join("Documents"), user.join(r"AppData\Roaming"), user.join(r"AppData\Local"), start.clone(), elsewhere.clone()] {
+            std::fs::create_dir_all(&folder).expect("a folder is made in the scratch folder");
+        }
+        Home { _scratch: scratch, user, start, elsewhere }
+    }
+
+    /// The same home with `text` as its profile (the one for this host and this person), written where each of the two PowerShells reads it. A byte order mark is in
+    /// front, so that Windows PowerShell reads the file as UTF-8 and not in the code page of the computer.
+    fn with_profile(self, text: &str) -> Home {
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(text.as_bytes());
+        for shell in ["WindowsPowerShell", "PowerShell"] {
+            let folder = self.user.join("Documents").join(shell);
+            std::fs::create_dir_all(&folder).expect("a folder is made in the scratch folder");
+            std::fs::write(folder.join("Microsoft.PowerShell_profile.ps1"), &bytes).expect("the profile is written");
+        }
+        self
+    }
+}
+
+/// Whether the pane that this computer starts is a PowerShell (it is, unless `SHELL` names a Git Bash or the like): only a PowerShell reads a profile of PowerShell's.
+fn a_pane_of_powershell() -> bool {
+    let shell = user_shell();
+    let name = shell_file_name(&shell);
+    let yes = name == "powershell" || name == "pwsh";
+    if !yes {
+        println!("SKIPPED: the shell of a pane here is {shell}, which reads no profile of PowerShell's");
+    }
+    yes
+}
+
+/// A pane as the program starts one, and the grid of what it gives.
+struct Pane {
+    spawned: Spawned,
+    screen: Screen,
+}
+
+impl Pane {
+    /// The pane, begun in `home.start`, with the shell integration on, in the home of the test and under `policy` (the word of `Set-ExecutionPolicy`).
+    fn start(home: &Home, policy: &str) -> Pane {
+        let user = home.user.to_string_lossy().into_owned();
+        let extra = [
+            ("USERPROFILE", user.clone()),
+            ("APPDATA", format!(r"{user}\AppData\Roaming")),
+            ("LOCALAPPDATA", format!(r"{user}\AppData\Local")),
+            ("PSExecutionPolicyPreference", policy.to_string()),
+        ];
+        let size = Size { cols: COLUMNS, rows: ROWS, cell_w: 8, cell_h: 16 };
+        let spawned = spawn(Some(&home.start), size, &extra, false, true).unwrap_or_else(|error| panic!("the pane did not start: {error}"));
+        Pane { spawned, screen: Screen::new(usize::from(COLUMNS), usize::from(ROWS), 1000) }
+    }
+
+    /// Reads what the shell gives into the grid until `done` says that what is waited for is there. The failure says what was waited for and what the screen has.
+    fn until(&mut self, what: &str, done: impl Fn(&Screen) -> bool) {
+        let deadline = Instant::now() + patience();
+        let mut buffer = [0u8; 8192];
+        loop {
+            if done(&self.screen) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "no {what} within {:?}; the screen has:\n{}", patience(), self.screen.text());
+            match self.spawned.master.read_timeout(&mut buffer, 100) {
+                Some(0) => panic!("the shell ended before {what}; the screen has:\n{}", self.screen.text()),
+                Some(count) => self.screen.feed(&buffer[..count]),
+                None => {}
+            }
+        }
+    }
+
+    fn type_in(&self, text: &str) {
+        let mut keyboard = &self.spawned.master;
+        keyboard.write_all(text.as_bytes()).expect("the keys go in");
+    }
+
+    /// `exit`, and the shell ends with it (a shell that does not is ended by the drop, which kills it).
+    fn finish(mut self) {
+        self.type_in("exit\r");
+        let deadline = Instant::now() + patience();
+        loop {
+            if self.spawned.child.try_wait().expect("the shell can be asked").is_some() {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the shell did not end after `exit`; the screen has:\n{}", self.screen.text());
+            let mut buffer = [0u8; 8192];
+            if let Some(count) = self.spawned.master.read_timeout(&mut buffer, 50).filter(|count| *count > 0) {
+                self.screen.feed(&buffer[..count]);
+            }
+        }
+    }
+}
+
+/// Whether the folder that a shell said is this one: Windows does not tell `C:\X` from `c:\x\`.
+fn is_folder(said: &str, folder: &Path) -> bool {
+    said.trim_end_matches('\\').eq_ignore_ascii_case(folder.to_string_lossy().trim_end_matches('\\'))
+}
+
+/// Whether the marks in the grid are exactly as many as `count`, the last of them in `folder`.
+fn marked_in(screen: &Screen, count: usize, folder: &Path) -> bool {
+    let found = marks::marks(&screen.term);
+    found.len() == count && found.last().and_then(|mark| mark.cwd.as_deref()).is_some_and(|said| is_folder(said, folder))
+}
+
+/// The prompt that PowerShell draws where nobody has made another: `PS`, the folder and `>`, with no blank at the end (a row of the grid has none).
+fn plain_prompt(folder: &Path) -> String {
+    format!("PS {}>", folder.display())
+}
+
+/// What a command typed at the first prompt came to, as the mark of that prompt has it: it began, it ended, and with `exit`.
+fn first_command_was_marked(pane: &Pane, exit: i32) {
+    let found = marks::marks(&pane.screen.term);
+    assert!(found[0].started.is_some() && found[0].ended.is_some() && found[0].exit == Some(exit), "the command typed at the first prompt is marked as run, ending with {exit}: {found:?}\n{}", pane.screen.text());
+}
+
+#[test]
+fn the_start_line_of_a_pane_of_powershell_reads_the_profile_and_says_the_marks_after_it() {
+    if !a_pane_of_powershell() {
+        return;
+    }
+    let plan = crate::shellint::prepare(&user_shell(), true);
+    assert_eq!(plan.args[..3], ["-NoLogo", "-NoExit", "-Command"], "{:?}", plan.args);
+    assert_eq!(plan.args.len(), 4, "the script of the marks is the one word after -Command: {:?}", plan.args);
+    assert!(!plan.args.iter().any(|word| word.eq_ignore_ascii_case("-NoProfile")), "a pane of PowerShell reads the profile that the person has: {:?}", plan.args);
+}
+
+#[test]
+fn a_profile_that_prints_a_line_and_changes_the_folder_is_read_before_the_marks_and_the_marks_say_the_folder_it_left_the_shell_in() {
+    if !a_pane_of_powershell() {
+        return;
+    }
+    let home = Home::new("profile-prints-a-line");
+    let elsewhere = home.elsewhere.clone();
+    let home = home.with_profile(&format!("Write-Host 'Привет из профиля'\r\nSet-Location -LiteralPath '{}'\r\n", elsewhere.display()));
+    let mut pane = Pane::start(&home, "Unrestricted");
+    pane.until("a prompt that is marked and says the folder the profile left the shell in", |screen| marked_in(screen, 1, &elsewhere));
+    let found = marks::marks(&pane.screen.term);
+    let (row, _) = pane.screen.find("Привет из профиля").unwrap_or_else(|| panic!("the line of the profile is on the screen:\n{}", pane.screen.text()));
+    assert!(row < found[0].line.0, "the line of the profile is above the first prompt, which is on row {}; the screen has:\n{}", found[0].line.0, pane.screen.text());
+    assert_eq!(pane.screen.row(found[0].line.0), plain_prompt(&elsewhere), "the prompt is the one of PowerShell, in the folder the profile went to");
+    pane.type_in("'typed after the profile'\r");
+    pane.until("a second prompt, marked", |screen| marked_in(screen, 2, &elsewhere));
+    first_command_was_marked(&pane, 0);
+    pane.finish();
+}
+
+#[test]
+fn a_profile_that_fails_says_so_where_the_pane_shows_it_and_the_marks_still_come() {
+    if !a_pane_of_powershell() {
+        return;
+    }
+    // What names an error in every language is the label of its identifier, which PowerShell does not translate.
+    for (what, profile, said) in [("throws", "throw 'the profile says no'\r\n", "the profile says no"), ("does not parse", "if (\r\n", "FullyQualifiedErrorId")] {
+        let home = Home::new("profile-fails").with_profile(profile);
+        let mut pane = Pane::start(&home, "Unrestricted");
+        pane.until(&format!("a prompt that is marked, after a profile that {what}"), |screen| marked_in(screen, 1, &home.start));
+        let screen = pane.screen.text();
+        assert!(screen.contains(said), "a profile that {what} is told on the screen ({said:?}):\n{screen}");
+        let found = marks::marks(&pane.screen.term);
+        assert_eq!(pane.screen.row(found[0].line.0), plain_prompt(&home.start), "a profile that {what}: the prompt is the one of PowerShell");
+        assert_eq!(found[0].exit, None, "the failure of the profile is no command's end");
+        pane.type_in("1 + 1\r");
+        pane.until(&format!("a second prompt, marked, after a profile that {what}"), |screen| marked_in(screen, 2, &home.start));
+        first_command_was_marked(&pane, 0);
+        pane.finish();
+    }
+}
+
+#[test]
+fn a_profile_that_sets_its_own_prompt_keeps_it_and_the_marks_go_round_it() {
+    if !a_pane_of_powershell() {
+        return;
+    }
+    let home = Home::new("profile-prompt").with_profile("function prompt { 'MY-PROMPT> ' }\r\n");
+    let mut pane = Pane::start(&home, "Unrestricted");
+    pane.until("a prompt that is marked, in the folder the pane began in", |screen| marked_in(screen, 1, &home.start));
+    let found = marks::marks(&pane.screen.term);
+    assert_eq!(pane.screen.row(found[0].line.0), "MY-PROMPT>", "the prompt the profile made is the one that is drawn");
+    assert_eq!(usize::from(found[0].column), "MY-PROMPT> ".chars().count(), "the mark says the command is typed where that prompt ends");
+    assert_eq!(found[0].up, 0);
+    pane.type_in("'typed at the prompt of the profile'\r");
+    pane.until("a second prompt, marked", |screen| marked_in(screen, 2, &home.start));
+    first_command_was_marked(&pane, 0);
+    pane.type_in("cmd /c exit 3\r");
+    pane.until("a third prompt, marked", |screen| marked_in(screen, 3, &home.start));
+    let found = marks::marks(&pane.screen.term);
+    assert_eq!(found[1].exit, Some(1), "a command that fails is marked as one that failed: {found:?}");
+    assert_eq!(pane.screen.row(found[2].line.0), "MY-PROMPT>", "the prompt of the profile is drawn again at each prompt");
+    pane.finish();
+}
+
+#[test]
+fn a_profile_whose_prompt_writes_to_the_screen_itself_has_its_prompt_marked_where_it_ends() {
+    if !a_pane_of_powershell() {
+        return;
+    }
+    let profile = "function prompt {\r\n    Write-Host '[12:00] ' -NoNewline -ForegroundColor Green\r\n    'MY> '\r\n}\r\n";
+    let home = Home::new("profile-prompt-writes").with_profile(profile);
+    let mut pane = Pane::start(&home, "Unrestricted");
+    pane.until("a prompt that is marked, in the folder the pane began in", |screen| marked_in(screen, 1, &home.start));
+    let found = marks::marks(&pane.screen.term);
+    assert_eq!(pane.screen.row(found[0].line.0), "[12:00] MY>", "the prompt is what the profile writes and what it returns");
+    assert_eq!(usize::from(found[0].column), "[12:00] MY> ".chars().count(), "the mark says the command is typed where the whole prompt ends");
+    assert_eq!(found[0].up, 0, "the prompt is one row, whatever part of it was written before the mark that says where it begins");
+    pane.type_in("'typed after a prompt that writes'\r");
+    pane.until("a second prompt, marked", |screen| marked_in(screen, 2, &home.start));
+    first_command_was_marked(&pane, 0);
+    pane.finish();
+}
+
+#[test]
+fn a_profile_that_locks_the_session_into_the_constrained_language_leaves_a_prompt_with_no_marks_and_no_error() {
+    if !a_pane_of_powershell() {
+        return;
+    }
+    let home = Home::new("profile-constrained").with_profile("$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\r\n");
+    let mut pane = Pane::start(&home, "Unrestricted");
+    let prompt = plain_prompt(&home.start);
+    pane.until("the prompt of PowerShell", |screen| screen.text().lines().any(|row| row == prompt));
+    pane.type_in("$ExecutionContext.SessionState.LanguageMode\r");
+    pane.until("the language mode, and a second prompt", |screen| screen.text().lines().filter(|row| *row == prompt).count() == 2);
+    let screen = pane.screen.text();
+    assert!(screen.lines().any(|row| row == "ConstrainedLanguage"), "the profile did lock the session:\n{screen}");
+    assert!(!screen.contains("FullyQualifiedErrorId"), "the script of the marks does nothing in that language and says nothing of it:\n{screen}");
+    assert!(marks::marks(&pane.screen.term).is_empty(), "no prompt is marked in a session that may not call methods:\n{screen}");
+    pane.finish();
+}
+
+#[test]
+fn which_policy_lets_the_profile_be_read_is_the_policy_of_the_shell_and_the_marks_come_either_way() {
+    if !a_pane_of_powershell() {
+        return;
+    }
+    for (policy, read) in [("Restricted", false), ("AllSigned", false), ("RemoteSigned", true), ("Unrestricted", true), ("Bypass", true)] {
+        let home = Home::new("profile-policy").with_profile("Write-Host 'LINE-OF-THE-PROFILE'\r\n");
+        let mut pane = Pane::start(&home, policy);
+        pane.until(&format!("a prompt that is marked, under {policy}"), |screen| marked_in(screen, 1, &home.start));
+        let screen = pane.screen.text();
+        assert_eq!(screen.contains("LINE-OF-THE-PROFILE"), read, "under {policy} the profile is{} read:\n{screen}", if read { "" } else { " not" });
+        assert_eq!(screen.contains("UnauthorizedAccess"), !read, "under {policy} the shell {} of a profile that it may not run:\n{screen}", if read { "says nothing" } else { "tells" });
+        pane.type_in("'typed under a policy'\r");
+        pane.until(&format!("a second prompt, marked, under {policy}"), |screen| marked_in(screen, 2, &home.start));
+        first_command_was_marked(&pane, 0);
+        pane.finish();
+    }
+}
