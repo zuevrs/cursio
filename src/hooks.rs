@@ -1491,10 +1491,34 @@ mod tests {
         Some((path, release))
     }
 
+    /// The same on a Windows, where the socket is `os_socket`'s: a loopback port with a key (`Listener::bind` writes the file that names it).
+    #[cfg(windows)]
+    fn stalled(name: &str) -> Option<(PathBuf, std::sync::mpsc::Sender<()>)> {
+        let dir = crate::testkit::scratch::socket_folder(&format!("hook-{name}"), "cursio.sock");
+        let path = dir.join("cursio.sock");
+        let listener = match crate::os_socket::Listener::bind(&path) {
+            Ok(listener) => listener,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                println!("SKIPPED: this place does not let a program listen on a socket ({error})");
+                return None;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            if let Some(Ok(stream)) = listener.incoming().next() {
+                let mut reader = std::io::BufReader::new(stream);
+                let _ = crate::wire::read_raw(&mut reader);
+                let _ = crate::wire::read_raw(&mut reader);
+                let _ = held.recv();
+            }
+        });
+        Some((path, release))
+    }
+
     /// The point of the hook's deadline, which the test above leaves to `tell_within` (b430): an agent outside Cursio is not held up by a server
     /// that hears the word and never answers. The call gives up and says so; it does not wait for ever. It runs on a thread of its own, so that a
     /// hook that did wait fails this test in its own words after thirty seconds and does not stand in it. No clock bounds how long the call took.
-    #[cfg(unix)]
     #[test]
     fn a_hook_that_tells_a_server_that_never_answers_gives_up_at_its_deadline_and_does_not_wait_for_ever() {
         let Some((path, release)) = stalled("silent") else { return };
@@ -1536,6 +1560,35 @@ mod tests {
                     .min()
                     .unwrap();
                 assert!(best < Duration::from_millis(100), "{best:?}");
+            }
+            Err(error) => println!("SKIPPED: no socket here ({error})"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A Windows says that a port that nobody listens at refuses a connection after about two seconds (it asks again before it gives up), and the file of a server that
+    /// is gone, whose process number a program that runs has taken since (a Windows hands numbers out again soon), names such a port. The hook of an agent outside Cursio
+    /// gives itself `OUTSIDE_WITHIN` for all it says to the server; the connect is within it as the write and the read are, and does not wait for the refusal.
+    #[cfg(windows)]
+    #[test]
+    fn a_hook_that_finds_the_file_of_a_server_that_listens_no_more_gives_up_at_its_deadline_and_not_at_the_refusal_of_the_system() {
+        let dir = crate::testkit::scratch::socket_folder("hook-refused", "gone.sock");
+        let gone = dir.join("gone.sock");
+        match crate::os_socket::Listener::bind(&gone) {
+            Ok(listener) => {
+                let file = std::fs::read(&gone).unwrap();
+                drop(listener);
+                // The file stays as the server left it (with the number of this process, which runs, and the port that nobody listens at now).
+                if !gone.exists() {
+                    std::fs::write(&gone, file).unwrap();
+                }
+                let report = json!({"hook_event_name": "Stop", "session_id": "s"});
+                let started = std::time::Instant::now();
+                let told = tell_outside("claude", &gone, &report, with_session(claude(&report), &report));
+                let took = started.elapsed();
+                assert!(told.is_err(), "nothing listens at the port of the file: {told:?}");
+                let most = crate::testkit::slack_below(Duration::from_secs(1), Duration::from_secs(2));
+                assert!(took < most, "the hook waited {took:?} for a port that refuses, where it gives itself {OUTSIDE_WITHIN:?}");
             }
             Err(error) => println!("SKIPPED: no socket here ({error})"),
         }
