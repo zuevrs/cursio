@@ -92,7 +92,7 @@ fn a_new_file_that_another_writer_is_making_beside_the_settings_is_not_taken_awa
     let dir = kit::folder("install-other-writer");
     let path = dir.join("settings.json");
     std::fs::write(&path, OLD).unwrap();
-    // The writer of the MCP lists (and a Cursio of an earlier build) makes its new file at `settings.json.cursio-new`. One that is there is
+    // A Cursio of an earlier build (and the writer of the MCP lists, until each of its writes had a name of its own) makes its new file at `settings.json.cursio-new`. One that is there is
     // half written by a writer that is at work now: a writer that goes on with no turn (its wait is over, or the folder cannot be locked)
     // must neither take it away nor put it in place, or the other one's change is lost and it says that it was written.
     let theirs = dir.join("settings.json.cursio-new");
