@@ -423,7 +423,7 @@ pub enum Command {
     /// The two interface styles, Glass and Classic, as a page of two names with the one in use marked (`interface_style`, build119).
     ChangeInterfaceStyle,
     /// The list of the vertical tabs is not drawn beside the panes: it comes over them when the pointer is at the left edge of the window
-    /// (`tabs_hide = "auto"`, the row `Auto-hide the tab list` of Settings, Appearance; `build124` t2). Listed while the tabs are vertical and the list stands.
+    /// (`tabs_hide = "auto"`, the choice `Hidden at the edge` of the row `Tab list` of Settings, Appearance; `build124` t2). Listed while the tabs are vertical and the list stands.
     HideTabListUntilNeeded,
     /// The list of the vertical tabs stands beside the panes again (`tabs_hide = "never"`). Listed while the list hides.
     AlwaysShowTabList,
