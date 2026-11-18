@@ -23,6 +23,7 @@ fn project(odd: &Odd) -> Option<PathBuf> {
 }
 
 /// A task of the project, made the way `cursio worktree new` makes one (the files, and no setup).
+#[cfg(windows)]
 fn task(dir: &Path, name: &str) -> Made {
     let found = look(dir).unwrap_or_else(|why| panic!("the project is looked at: {why}"));
     let wanted = plan(&found, name, None, &Options::default()).unwrap_or_else(|why| panic!("a plan: {why}"));
