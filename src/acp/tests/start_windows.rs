@@ -139,6 +139,30 @@ fn an_npx_line_runs_the_cmd_that_npm_makes_through_cmd_with_its_words_whole_and_
     assert!(printed.contains(&"CONSOLE window=false programs=2".to_string()), "the program under `cmd` has the console of its own with no window, shared with `cmd` alone: {printed:?} {errors:?}");
 }
 
+/// Where npm keeps `npx.cmd` is a folder with a blank in it (`C:\Program Files\nodejs`, which the installer of Node makes for everyone), and the folder of the npm of one person
+/// is under the name that person has, with the blanks and the letters of it. The same stand-in as above, started by the whole way to it, with the words that have a blank and an `&`.
+#[cfg(windows)]
+#[test]
+fn an_npx_cmd_in_a_folder_with_blanks_and_cyrillic_letters_is_run_with_its_words_whole_and_its_number_comes_back() {
+    let root = crate::testkit::scratch::fresh("start-windows-npx-folders");
+    let script = NPX_CMD.replace("THE_PROBE", THE_PROBE).replace("SPEAK", SPEAK);
+    for folder in [root.join("Program Files").join("nodejs"), root.join("Иван Петров").join("AppData").join("Roaming").join("npm")] {
+        std::fs::create_dir_all(&folder).unwrap();
+        stand_in_exe(&folder, "probe");
+        std::fs::write(folder.join("npx.cmd"), &script).unwrap();
+        let mut command = npx_line();
+        command[0] = folder.join("npx.cmd").to_string_lossy().into_owned();
+        let (printed, errors, ended) = started(&command, &folder, Some("a line said to it & more"));
+        assert_eq!(ended, Some(7), "{folder:?}: the number that the batch file ends with comes back; it printed {printed:?} and wrote {errors:?}");
+        for (number, word) in command[1..].iter().enumerate() {
+            let wanted = format!("ARG{}=[{word}]", number + 1);
+            assert!(printed.contains(&wanted), "{folder:?}: the word {word:?} came whole, as {wanted}: {printed:?} {errors:?}");
+        }
+        assert!(printed.contains(&"GOT=[a line said to it & more]".to_string()), "{folder:?}: the line that was said to it reached it: {printed:?}");
+        assert!(printed.contains(&"CONSOLE window=false programs=2".to_string()), "{folder:?}: no window for it: {printed:?} {errors:?}");
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn an_exe_found_by_its_bare_name_gets_every_word_whole_a_console_of_its_own_with_no_window_and_the_number_it_ends_with_comes_back() {
