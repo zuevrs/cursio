@@ -1,0 +1,390 @@
+//! The verbs of the control family against a server that Windows runs, one family to a test (`ps`, `spawn`, `send` and `keys`, `answer`, `wait`, `name`, `close`,
+//! `restart`, `notify`, `tab`): the server is the child of the test, in a home of its own, whose panes start `cmd`, and the program in a pane is a command
+//! file of the test's own that says `READY`, and `GOT [LINE]` for every line it is given, and ends at `quit`. The verbs are run by the command line of
+//! `verbs_tests` (the function `main` calls for each, in a program of its own, with its words, output and exit read back).
+//!
+//! What no server alone can show is not made to look as if it were shown. `answer` has nothing to answer where no agent asks, and its answer to a
+//! pane that asks needs the screen of an agent (NEEDS AN AGENT); a banner (`notify`) and the front of a tab (`tab go`) are the window's, and the verbs say that no
+//! window was told (NEEDS A WINDOW). Each test says which of its lines is the one that has the other half.
+
+use super::verbs_tests::{Said, cursio, server_of};
+use super::windows_tests::{Started, within};
+use super::*;
+use crate::testkit::scratch::Scratch;
+use std::path::Path;
+
+/// A server in a home of its own with a client held (it ends itself otherwise), and the verbs run against it.
+struct Fixture {
+    // Dropped in this order: the client, then the server, then the folder they are in.
+    _client: UnixStream,
+    _server: Started,
+    key_file: PathBuf,
+    scratch: Scratch,
+}
+
+impl Fixture {
+    fn new(label: &str) -> Fixture {
+        let scratch = Scratch::new(label);
+        let home = scratch.create().to_path_buf();
+        let (server, key_file, client) = server_of(&home);
+        Fixture { _client: client, _server: server, key_file, scratch }
+    }
+
+    fn home(&self) -> &Path {
+        self.scratch.path()
+    }
+
+    fn cursio(&self, words: &[&str]) -> Said {
+        cursio(self.home(), words)
+    }
+
+    /// The program of the test that runs in a pane.
+    fn program(&self) -> String {
+        let file = self.home().join("echo.cmd");
+        let text = "@echo off\r\necho READY\r\n:again\r\nset \"LINE=\"\r\nset /p LINE=\r\necho GOT [%LINE%]\r\nif /i \"%LINE%\"==\"quit\" exit /b 0\r\ngoto again\r\n";
+        std::fs::write(&file, text).unwrap();
+        file.to_string_lossy().into_owned()
+    }
+
+    /// What the pane shows now, asked of the server as `read` asks it.
+    fn screen(&self, pane: u32) -> String {
+        let mut line = Line::over(UnixStream::connect(&self.key_file).expect("the server")).expect("the greeting");
+        match line.call(&Request::Read { pane, lines: 0, marked: false }).expect("an answer") {
+            Reply::Text { text, .. } => text,
+            other => panic!("the server answered {other:?}"),
+        }
+    }
+
+    /// Waits until the pane shows `needle`.
+    fn shows(&self, pane: u32, needle: &str) {
+        let mut last = String::new();
+        within(Duration::from_secs(60), &format!("pane {pane} to show {needle:?}"), || {
+            last = self.screen(pane);
+            last.contains(needle).then_some(())
+        });
+        let _ = last;
+    }
+
+    /// The name of the folder that the shell of `pane` is in, as the shell itself says it (`cmd` writes the name from a `for`), under a tag of its own.
+    fn folder_of(&self, pane: u32, tag: &str) -> String {
+        let said = self.cursio(&["send", &pane.to_string(), &format!("for %I in (.) do @echo {tag}=%~nxI")]);
+        assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+        let start = format!("{tag}=");
+        within(Duration::from_secs(60), &format!("pane {pane} to say its folder as {tag}"), || {
+            self.screen(pane).lines().find_map(|line| line.trim_end().strip_prefix(start.as_str()).map(str::to_string))
+        })
+    }
+
+    /// A pane that runs the program of the test, named `name`, in the home folder, once it says READY.
+    fn pane(&self, name: &str) -> u32 {
+        let program = self.program();
+        let said = self.cursio(&["spawn", "--name", name, "--cwd", &self.home().to_string_lossy(), "--run", &program]);
+        assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+        let pane: u32 = said.out.trim().parse().unwrap_or_else(|_| panic!("the number of the pane: {said:?}"));
+        self.shows(pane, "READY");
+        pane
+    }
+}
+
+#[test]
+fn ps_says_no_panes_where_there_are_none_and_a_row_for_a_pane_and_its_json() {
+    let fixture = Fixture::new("family-ps");
+    let said = fixture.cursio(&["ps"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "no panes\n", ""), "{said:?}");
+    let said = fixture.cursio(&["ps", "--json"]);
+    assert_eq!((said.code, said.out.trim(), said.err.as_str()), (0, "[]", ""), "{said:?}");
+
+    let pane = fixture.pane("standin");
+    let said = fixture.cursio(&["ps"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let (header, row) = (said.out.lines().next().unwrap(), said.out.lines().nth(1).expect("a row"));
+    assert!(header.starts_with("PANE") && ["NAME", "PROGRAM", "STATE", "FOLDER"].iter().all(|column| header.contains(column)), "{said:?}");
+    assert!(row.starts_with(&pane.to_string()) && row.contains("standin"), "{said:?}");
+
+    assert_eq!(row.split_whitespace().take(4).collect::<Vec<_>>(), [pane.to_string().as_str(), "standin", "cmd", "-"], "{said:?}");
+    let said = fixture.cursio(&["ps", "--json"]);
+    assert_eq!(said.code, 0, "{said:?}");
+    let panes: serde_json::Value = serde_json::from_str(&said.out).expect("ps --json is JSON");
+    assert_eq!(panes.as_array().map(Vec::len), Some(1), "{said:?}");
+    assert_eq!((panes[0]["pane"].as_u64(), panes[0]["name"].as_str()), (Some(u64::from(pane)), Some("standin")), "{said:?}");
+    assert!(panes[0]["program"].as_str().is_some_and(|program| !program.is_empty()), "the program in front of the pane: {said:?}");
+    assert_eq!(panes[0]["exited"], serde_json::Value::Null, "{said:?}");
+    // FAULT (filed): the pane was started in this folder (`--cwd`) and `ps` tells none, here, for any pane. A Mac asks the system for the folder of the program
+    // in front (`procinfo::foreground`); on Windows that tells no folder, and the server's look at the panes (`watch_panes`) then puts that nothing in place of
+    // the folder that the pane began in, in less than a second. A shell that says where it is (`taps.cwd`, which `restart` reads) is not read by `ps`. When the
+    // folder is told, this line is the one that fails: it becomes the folder, here and in `tab ls`.
+    assert_eq!(panes[0]["folder"], serde_json::Value::Null, "{said:?}");
+}
+
+#[test]
+fn spawn_starts_a_pane_that_runs_the_program_and_a_key_that_was_used_before_gives_the_same_pane() {
+    let fixture = Fixture::new("family-spawn");
+    let program = fixture.program();
+    let home = fixture.home().to_string_lossy().into_owned();
+
+    // A pane with nothing to run is a shell, and its number is all that is said.
+    let shell = fixture.cursio(&["spawn", "--name", "plain", "--cwd", &home]);
+    assert_eq!((shell.code, shell.err.as_str()), (0, ""), "{shell:?}");
+    let shell_pane: u32 = shell.out.trim().parse().expect("a number");
+
+    let key = ["spawn", "--idem", "once", "--name", "runs", "--cwd", &home, "--run", &program];
+    let first = fixture.cursio(&key);
+    assert_eq!((first.code, first.err.as_str()), (0, ""), "{first:?}");
+    let pane: u32 = first.out.trim().parse().expect("a number");
+    assert_ne!(pane, shell_pane);
+    fixture.shows(pane, "READY");
+    // The same key is the same pane, and no other is started.
+    let second = fixture.cursio(&key);
+    assert_eq!((second.code, second.out.trim(), second.err.as_str()), (0, pane.to_string().as_str(), ""), "{second:?}");
+    let listed = fixture.cursio(&["ps", "--json"]);
+    let panes: serde_json::Value = serde_json::from_str(&listed.out).unwrap();
+    assert_eq!(panes.as_array().map(Vec::len), Some(2), "{listed:?}");
+
+    // `--json` says the number and where it started.
+    let json = fixture.cursio(&["spawn", "--json", "--cwd", &home]);
+    assert_eq!((json.code, json.err.as_str()), (0, ""), "{json:?}");
+    let said: serde_json::Value = serde_json::from_str(&json.out).expect("JSON");
+    assert!(said["pane"].as_u64().is_some_and(|number| number > u64::from(pane)), "{json:?}");
+
+    // A folder that is not there is said, in the words of the system's without its number, and starts nothing.
+    let nowhere = fixture.cursio(&["spawn", "--cwd", &format!("{home}\\no-such-folder")]);
+    assert_eq!((nowhere.code, nowhere.out.as_str()), (2, ""), "{nowhere:?}");
+    assert_eq!(nowhere.err, format!("cursio: {home}\\no-such-folder is not a folder: it is not there\n"), "{nowhere:?}");
+    assert_eq!(fixture.cursio(&["ps", "--json"]).out.matches("\"pane\"").count(), 3, "nothing was started for it");
+}
+
+#[test]
+fn send_types_into_a_pane_with_or_without_the_return_and_keys_presses_keys_and_says_which_is_no_key() {
+    let fixture = Fixture::new("family-send");
+    let pane = fixture.pane("standin");
+    let number = pane.to_string();
+
+    let said = fixture.cursio(&["send", &number, "hello", "there"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
+    fixture.shows(pane, "GOT [hello there]");
+
+    // Without the Return the line is typed and waits; `keys` presses the Return, and the program gets the line.
+    let said = fixture.cursio(&["send", "--no-enter", &number, "typed"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let said = fixture.cursio(&["keys", &number, "enter"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
+    fixture.shows(pane, "GOT [typed]");
+
+    // A text from the standard input.
+    let said = super::verbs_tests::Cli::start(fixture.home(), &["send", &number, "-"], Some(b"piped in\n"), &[]).finish(Duration::from_secs(60));
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    fixture.shows(pane, "GOT [piped in]");
+
+    // What a Windows program pipes in ends its line with CR LF, which is one line end.
+    let said = super::verbs_tests::Cli::start(fixture.home(), &["send", &number, "-"], Some(b"piped crlf\r\n"), &[]).finish(Duration::from_secs(60));
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    fixture.shows(pane, "GOT [piped crlf]");
+    let said = fixture.cursio(&["send", &number, "after"]);
+    assert_eq!(said.code, 0, "{said:?}");
+    fixture.shows(pane, "GOT [after]");
+    let screen = fixture.screen(pane);
+    let between = screen.split("GOT [piped crlf]").nth(1).and_then(|rest| rest.split("GOT [after]").next()).expect("the lines in between");
+    // FAULT (filed): `send -` takes a line feed off the end of what is piped in and not a carriage return (`control.rs`, `send`, and the same in
+    // `agent prompt -`), so the CR that a Windows pipe adds stays in the text and is a Return of its own: the program is given an empty line after the
+    // line that was sent. A Mac pipes a line feed alone and gives the line once. When this is mended, this is the line that fails: it says no `GOT []`.
+    assert_eq!(between.matches("GOT []").count(), 1, "the line that nobody typed: {screen}");
+
+    // Letters of any alphabet are typed as they are.
+    let said = fixture.cursio(&["send", &number, "Привет,", "мир"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    fixture.shows(pane, "GOT [Привет, мир]");
+
+    // What is no key is said, and nothing is pressed; a pane that is not there is said as well.
+    let said = fixture.cursio(&["keys", &number, "enterr"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (2, "", "cursio: enterr is not a key\n"), "{said:?}");
+    let said = fixture.cursio(&["send", "999", "text"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (2, "", "cursio: there is no pane 999 (`cursio ps` lists them)\n"), "{said:?}");
+}
+
+#[test]
+fn answer_says_that_nothing_is_asked_of_a_pane_with_no_agent_in_it() {
+    let fixture = Fixture::new("family-answer");
+    let pane = fixture.pane("standin");
+    let number = pane.to_string();
+    // The half that needs no agent: a screen that asks nothing is said to ask nothing, with the way to read it, and nothing is pressed.
+    let said = fixture.cursio(&["answer", &number]);
+    assert_eq!(said.code, 1, "{said:?}");
+    assert_eq!(said.out, "");
+    assert_eq!(said.err, format!("cursio: nothing is being asked in pane {pane} (what it shows is in `cursio read {pane}`)\n"));
+    let said = fixture.cursio(&["answer", &number, "1"]);
+    assert_eq!((said.code, said.out.as_str()), (1, ""), "{said:?}");
+    assert!(said.err.contains("nothing is being asked"), "{said:?}");
+    // NEEDS AN AGENT: what an agent's question looks like on the screen (the options, and the one that is picked) is what `answer` reads; a program of the
+    // test that drew one would be a made-up agent, and what is proved by it is the drawing.
+}
+
+#[test]
+fn wait_times_out_on_a_plain_shell_is_quiet_when_the_screen_stops_and_tells_the_end_of_the_shell() {
+    let fixture = Fixture::new("family-wait");
+    let pane = fixture.pane("standin");
+    let number = pane.to_string();
+
+    // No agent says how it is, so there is nothing for the default wait to wait for: it runs out of time, and says why.
+    let said = fixture.cursio(&["wait", &number, "--timeout", "2"]);
+    assert_eq!((said.code, said.out.as_str()), (124, ""), "{said:?}");
+    assert_eq!(said.err, "cursio: not in time; the pane has no agent to wait for (it is a plain shell)\n");
+
+    // `--for quiet` watches the screen: it ends five seconds after the last change. The screen is made to change while the wait looks at it.
+    let wait = super::verbs_tests::Cli::start(fixture.home(), &["wait", &number, "--for", "quiet", "--timeout", "90"], None, &[]);
+    for count in 1..=5 {
+        std::thread::sleep(Duration::from_secs(1));
+        let said = fixture.cursio(&["send", &number, &format!("tick{count}")]);
+        assert_eq!(said.code, 0, "{said:?}");
+    }
+    let said = wait.finish(Duration::from_secs(120));
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "quiet\n", ""), "{said:?}");
+    fixture.shows(pane, "GOT [tick5]");
+
+    // The program ends, then the shell: the pane has exited with its code, which is what `--for exit` waits for.
+    fixture.cursio(&["send", &number, "quit"]);
+    fixture.shows(pane, "GOT [quit]");
+    let said = fixture.cursio(&["send", &number, "exit"]);
+    assert_eq!(said.code, 0, "{said:?}");
+    let said = fixture.cursio(&["wait", &number, "--for", "exit", "--timeout", "60"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let listed = fixture.cursio(&["ps"]);
+    assert!(listed.out.contains("exited 0"), "the pane says how it ended: {listed:?}");
+    // The default wait on a pane that has exited ends 3, whatever it says.
+    let said = fixture.cursio(&["wait", &number, "--timeout", "10"]);
+    assert_eq!(said.code, 3, "{said:?}");
+}
+
+#[test]
+fn name_gives_a_pane_a_name_and_takes_it_away() {
+    let fixture = Fixture::new("family-name");
+    let pane = fixture.pane("first");
+    let number = pane.to_string();
+    let listed = |fixture: &Fixture| -> serde_json::Value { serde_json::from_str(&fixture.cursio(&["ps", "--json"]).out).unwrap() };
+
+    // The words are one name, written the way a name is written: spaces become hyphens.
+    let said = fixture.cursio(&["name", &number, "a", "new", "name"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
+    assert_eq!(listed(&fixture)[0]["name"].as_str(), Some("a-new-name"));
+    // By its name as well as by its number.
+    let said = fixture.cursio(&["name", "a-new-name", "again"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    assert_eq!(listed(&fixture)[0]["name"].as_str(), Some("again"));
+    // A name that another pane has is not to be had, and the pane keeps its own.
+    let other = fixture.cursio(&["spawn", "--name", "other", "--cwd", &fixture.home().to_string_lossy()]);
+    assert_eq!((other.code, other.err.as_str()), (0, ""), "{other:?}");
+    let said = fixture.cursio(&["name", other.out.trim(), "again"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (2, "", "cursio: a pane is already called again\n"), "{said:?}");
+    // No words is no name.
+    let said = fixture.cursio(&["name", &number]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    assert_eq!(listed(&fixture)[0]["name"], serde_json::Value::Null);
+    let said = fixture.cursio(&["name", "999", "x"]);
+    assert_eq!((said.code, said.out.as_str()), (2, ""), "{said:?}");
+}
+
+#[test]
+fn close_ends_a_pane_and_says_when_there_is_none_of_that_number() {
+    let fixture = Fixture::new("family-close");
+    let pane = fixture.pane("standin");
+    let number = pane.to_string();
+    let said = fixture.cursio(&["close", &number]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
+    let listed = fixture.cursio(&["ps"]);
+    assert_eq!(listed.out, "no panes\n", "{listed:?}");
+    let again = fixture.cursio(&["close", &number]);
+    assert_eq!((again.code, again.out.as_str()), (2, ""), "{again:?}");
+    assert_eq!(again.err, format!("cursio: there is no pane {number} (`cursio ps` lists them)\n"), "{again:?}");
+}
+
+#[test]
+fn restart_gives_a_fresh_shell_in_the_place_of_a_shell_and_says_no_to_a_pane_that_was_started_with_a_program() {
+    let fixture = Fixture::new("family-restart");
+    let work = fixture.home().join("wk-restart");
+    std::fs::create_dir(&work).unwrap();
+
+    // A pane that was started with a program is that program's and not a shell's: it is said so, and the program goes on.
+    let started = fixture.pane("program");
+    let said = fixture.cursio(&["restart", &started.to_string()]);
+    assert_eq!((said.code, said.out.as_str()), (2, ""), "{said:?}");
+    assert_eq!(said.err, "cursio: that pane runs an agent or a program that was started for it, not a shell\n", "{said:?}");
+    assert!(fixture.screen(started).contains("READY"));
+
+    // A shell is ended and another begins, which has the number that the pane is given, its name and the folder.
+    let spawned = fixture.cursio(&["spawn", "--name", "keeps", "--cwd", &work.to_string_lossy()]);
+    assert_eq!((spawned.code, spawned.err.as_str()), (0, ""), "{spawned:?}");
+    let pane: u32 = spawned.out.trim().parse().expect("a number");
+    assert_eq!(fixture.folder_of(pane, "BEFORE"), "wk-restart");
+    let said = fixture.cursio(&["restart", &pane.to_string()]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let new: u32 = said.out.trim().parse().unwrap_or_else(|_| panic!("the number of the new pane: {said:?}"));
+    assert_ne!(new, pane);
+    let listed: serde_json::Value = serde_json::from_str(&fixture.cursio(&["ps", "--json"]).out).unwrap();
+    assert_eq!(listed.as_array().map(Vec::len), Some(2), "the old pane is gone and the program's is not: {listed}");
+    let kept = listed.as_array().unwrap().iter().find(|row| row["pane"].as_u64() == Some(u64::from(new))).expect("the new pane");
+    assert_eq!(kept["name"].as_str(), Some("keeps"), "{listed}");
+    assert!(!listed.as_array().unwrap().iter().any(|row| row["pane"].as_u64() == Some(u64::from(pane))), "{listed}");
+    assert_eq!(fixture.folder_of(new, "AFTER"), "wk-restart", "the shell that begins is in the folder of the one that ended");
+
+    // The words that say it as data.
+    let again = fixture.cursio(&["restart", "--json", &new.to_string()]);
+    assert_eq!((again.code, again.err.as_str()), (0, ""), "{again:?}");
+    let said: serde_json::Value = serde_json::from_str(&again.out).expect("JSON");
+    assert_eq!(said["restarted"].as_u64(), Some(u64::from(new)), "{again:?}");
+}
+
+#[test]
+fn notify_with_no_window_says_so_and_ends_3_and_says_the_same_as_data() {
+    let fixture = Fixture::new("family-notify");
+    fixture.pane("standin");
+    let said = fixture.cursio(&["notify", "build", "is", "done"]);
+    assert_eq!((said.code, said.out.as_str()), (3, ""), "{said:?}");
+    assert!(said.err.starts_with("cursio: no window is open to show it"), "{said:?}");
+    let said = fixture.cursio(&["notify", "--json", "--title", "Build", "done"]);
+    assert_eq!(said.code, 3, "{said:?}");
+    let told: serde_json::Value = serde_json::from_str(&said.out).expect("JSON");
+    assert_eq!((told["told"].as_bool(), told["windows"].as_u64(), told["title"].as_str(), told["text"].as_str()), (Some(false), Some(0), Some("Build"), Some("done")), "{said:?}");
+    // No words, and a pane that is not there, are misuse.
+    let said = fixture.cursio(&["notify"]);
+    assert_eq!((said.code, said.out.as_str()), (2, ""), "{said:?}");
+    assert!(said.err.contains("notify what?"), "{said:?}");
+    let said = fixture.cursio(&["notify", "--pane", "999", "words"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (2, "", "cursio: there is no pane 999 (`cursio ps` lists them)\n"), "{said:?}");
+    // NEEDS A WINDOW: the banner that a window shows, and the `told 1 window` that ends 0, are the window's half.
+}
+
+#[test]
+fn tab_opens_a_tab_of_panes_lists_it_and_ends_it_and_says_that_no_window_was_told_to_show_it() {
+    let fixture = Fixture::new("family-tab");
+    let program = fixture.program();
+    let home = fixture.home().to_string_lossy().into_owned();
+    let said = fixture.cursio(&["tab", "ls"]);
+    assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "no tabs\n", ""), "{said:?}");
+
+    let said = fixture.cursio(&["tab", "new", "--name", "pair", "--cwd", &home, "--", &program, "--", &program]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let (head, panes) = said.out.trim().split_once(": panes ").unwrap_or_else(|| panic!("tab N (name): panes A B: {said:?}"));
+    let (tab, panes): (u32, Vec<u32>) = (
+        head.strip_prefix("tab ").and_then(|rest| rest.split(' ').next()).and_then(|number| number.parse().ok()).expect("the number of the tab"),
+        panes.split(' ').map(|pane| pane.parse().expect("a number")).collect(),
+    );
+    assert!(head.ends_with("(pair)") && panes.len() == 2, "{said:?}");
+    for pane in &panes {
+        fixture.shows(*pane, "READY");
+    }
+    let listed = fixture.cursio(&["tab", "ls"]);
+    assert_eq!((listed.code, listed.err.as_str()), (0, ""), "{listed:?}");
+    assert!(listed.out.starts_with(&format!("tab {tab} (pair): panes {} {}", panes[0], panes[1])), "{listed:?}");
+    let json = fixture.cursio(&["tab", "ls", "--json"]);
+    let tabs: serde_json::Value = serde_json::from_str(&json.out).expect("JSON");
+    assert_eq!((tabs[0]["tab"].as_u64(), tabs[0]["panes"].as_array().map(Vec::len)), (Some(u64::from(tab)), Some(2)), "{json:?}");
+
+    // NEEDS A WINDOW: the tab comes to the front in a window; with none open the verb says that none was told, and nothing moves.
+    let go = fixture.cursio(&["tab", "go", &tab.to_string()]);
+    assert_eq!((go.code, go.out.as_str()), (2, ""), "{go:?}");
+    assert!(go.err.starts_with(&format!("cursio: tab {tab}: no window was told")), "{go:?}");
+
+    let said = fixture.cursio(&["tab", "close", &tab.to_string()]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    assert_eq!(fixture.cursio(&["ps"]).out, "no panes\n");
+    assert_eq!(fixture.cursio(&["tab", "ls"]).out, "no tabs\n");
+}
