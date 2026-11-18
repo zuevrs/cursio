@@ -1198,6 +1198,10 @@ mod build_stamp_tests;
 #[cfg(any(windows, test))]
 mod os_token;
 
+// What Windows ends a program with when it crashes or cannot be loaded, said in hex and in words (`b2228`): a plain table, so that a test on any system holds it.
+#[cfg(any(windows, test))]
+mod win_exit_words;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -189,6 +189,17 @@ fn an_agent_that_ends_before_it_lists_says_what_it_said_last_and_one_that_ends_a
     assert_eq!(reader.finish().map(|rows| rows.len()), Ok(2));
 }
 
+/// The status that Windows ends a program with (0xC0000135, a library that it needs was not found: -1073741515) is said as every other place of the agent's end says it
+/// (`acp::exit_words`), and not as a negative number; elsewhere a code is its number.
+#[test]
+fn an_agent_that_the_system_ended_before_it_lists_says_its_status_in_words_and_not_as_a_negative_number() {
+    let mut reader = making(json!({}));
+    reader.gone(Some(-1073741515), &[]);
+    let why = reader.finish().expect_err("the agent ended");
+    let code = if cfg!(windows) { "0xC0000135, a library it needs was not found" } else { "-1073741515" };
+    assert_eq!(why, format!("the agent ended (exit code {code}) before it listed its models"));
+}
+
 #[test]
 fn no_answer_in_the_time_there_is_is_a_failed_read_before_the_models_and_no_failure_after_them() {
     let mut reader = making(json!({}));

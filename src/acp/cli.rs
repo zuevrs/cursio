@@ -1308,35 +1308,14 @@ pub(super) fn told_of_a_wake_that_failed(program: &str, error: &std::io::Error) 
 
 /// The exit code of an agent's program as a Thread says it, after `exit code `. A program says a small number of its own (1, 2, 127), and it is that number. On Windows the
 /// system itself ends a program that crashed, or that could not be loaded, with a status of 32 bits whose top bits say that it is one, and `ExitStatus::code` gives it as a
-/// signed number (`-1073741515`) that nobody can look up: it is said in hex, as the system's own documents write it, and with its name where it has one. Elsewhere a code is
-/// a number.
+/// signed number (`-1073741515`) that nobody can look up: it is said in hex, as the system's own documents write it, and with its name where it has one (`win_exit_words`, a plain
+/// table that a test on any system holds). Elsewhere a code is a number.
 pub(crate) fn exit_words(code: i32) -> String {
     #[cfg(windows)]
-    if let Some(words) = status_words(code) {
+    if let Some(words) = crate::win_exit_words::words(code) {
         return words;
     }
     code.to_string()
-}
-
-/// A status that Windows ended a program with (the top four bits `C` are an error, `8` a warning) as `0xC0000135, a library it needs was not found`, and as `0xC0000374` where
-/// it has no name here; none for any other code, which is a program's own.
-#[cfg(windows)]
-fn status_words(code: i32) -> Option<String> {
-    const NAMED: [(u32, &str); 5] = [
-        (0xC000_0005, tr_const!("access violation")),
-        (0xC000_013A, tr_const!("stopped with Ctrl-C")),
-        (0xC000_0135, tr_const!("a library it needs was not found")),
-        (0xC000_0409, tr_const!("stack buffer overrun")),
-        (0xC000_00FD, tr_const!("stack overflow")),
-    ];
-    let status = code as u32;
-    if !matches!(status >> 28, 0x8 | 0xC) {
-        return None;
-    }
-    Some(match NAMED.iter().find(|(known, _)| *known == status) {
-        Some(&(_, name)) => format!("0x{status:08X}, {}", tr!(name)),
-        None => format!("0x{status:08X}"),
-    })
 }
 
 /// The code that `exit_words` put first in `text`, as the number it was (what follows it up to the closing bracket is its name, and is let go of): the one place that reads

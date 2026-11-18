@@ -6,14 +6,16 @@ use super::start_words_run::heard_of;
 use super::start_words_run::{red_words, told_by};
 use super::*;
 
-/// The statuses of the row, as `ExitStatus::code` gives them (the 32 bits as a signed number), and what Windows says of each: five with their names, and one that has none here
-/// (a corrupted heap).
-fn statuses() -> [(i32, &'static str); 6] {
+/// The statuses of the row, as `ExitStatus::code` gives them (the 32 bits as a signed number), and what Windows says of each: six with their names, and one that has none here
+/// (a corrupted heap). The table itself, on any system, is held by the test of `win_exit_words`.
+fn statuses() -> [(i32, &'static str); 7] {
     [
         (0xC000_0005_u32 as i32, "0xC0000005, access violation"),
         (0xC000_013A_u32 as i32, "0xC000013A, stopped with Ctrl-C"),
         (0xC000_0135_u32 as i32, "0xC0000135, a library it needs was not found"),
-        (0xC000_0409_u32 as i32, "0xC0000409, stack buffer overrun"),
+        (0xC000_0142_u32 as i32, "0xC0000142, a library it needs did not start"),
+        // It said `stack buffer overrun` (b2244), which is the system's name for one of the faults that end a program this way; the words are now what every one of them is (b2228).
+        (0xC000_0409_u32 as i32, "0xC0000409, it stopped itself after a fatal error"),
         (0xC000_00FD_u32 as i32, "0xC00000FD, stack overflow"),
         (0xC000_0374_u32 as i32, "0xC0000374"),
     ]

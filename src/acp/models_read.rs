@@ -182,7 +182,7 @@ impl Reader {
             return;
         }
         let mut why = match code {
-            Some(code) => format!("the agent ended (exit code {code}) before it listed its models"),
+            Some(code) => format!("the agent ended (exit code {}) before it listed its models", crate::acp::exit_words(code)),
             None => "the agent ended before it listed its models".to_string(),
         };
         if let Some(last) = log.iter().rev().find(|line| !line.trim().is_empty()) {
