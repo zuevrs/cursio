@@ -1,5 +1,5 @@
-//! What the git of one turn costs, from the snapshot that is made before the agent hears the prompt to the row that says how many files the turn changed (b1603). Each question of
-//! git is a program that is started (15 to 45 ms where a Mac has one that watches it), and the prompt waits for the start's. `start_of` and `end_of` are the work of the
+//! What the git of one turn costs, from the snapshot that is made when the turn begins to the row that says how many files the turn changed (b1603). Each question of
+//! git is a program that is started (15 to 45 ms where a Mac has one that watches it), and what the agent asks for its first tool waits for the start's. `start_of` and `end_of` are the work of the
 //! engine's thread, so what they ask is what a turn asks. The starts are counted by what `checkpoint::starts` writes down (the word of each, in the order of the calls, by the
 //! folder), so the numbers are the same on every machine, which a clock is not.
 //!

@@ -1,13 +1,15 @@
-//! The checkpoints of a chat's turns (see `checkpoint`): the files of the project are kept as they stand before the agent is told of a
-//! prompt, and again when the turn is over, so that what the agent did in the turn is told apart from what the person did, and can be
-//! taken back. They are made only where the owner asked for them (`Options::checkpoints`), and by a thread of their own: the engine's
-//! handler never waits for the disk (fix156). What a person typed is on the screen, and the Stop button is there, before the first file
-//! is read; the prompt is held until the snapshot of the start is made or has had `HOOK_WAIT`, which is as long as a hook of an agent in a
-//! pane waits, or `FIRST_WAIT` for the first snapshot that the Thread asks, which makes the folder's store. A project that is slower than that
-//! goes on without a snapshot, the footer says so (quietly, once: `keep_slow`), and what comes late is cleared away by its own thread. Where the
-//! limits say that a late one is kept (`checkpoint::Late::Kept`, a Windows PC's) the wait is only how long the agent is held: the snapshot goes
-//! on, nothing is said while it does, and when it comes it is the start of the turn, which has its end and its row then (`overdue_polled`), a turn
-//! that was over before it came too.
+//! The checkpoints of a chat's turns (see `checkpoint`): the files of the project are kept as they stand when a turn begins, and again when
+//! the turn is over, so that what the agent did in the turn is told apart from what the person did, and can be taken back. They are made
+//! only where the owner asked for them (`Options::checkpoints`), and by a thread of their own: the engine's handler never waits for the disk
+//! (fix156). What a person typed is on the screen, and the Stop button is there, before the first file is read, and the agent is told of the
+//! message at once (b2160): a turn that only talks waits for nothing. What the agent is not given before the snapshot of the start is made
+//! (or has had `HOOK_WAIT`, which is as long as a hook of an agent in a pane waits, or `FIRST_WAIT` for the first snapshot that the Thread
+//! asks, which makes the folder's store) is the answer to its first request for a tool, to be let run one or to run a command: no tool of a
+//! turn begins before the files are read, so the way back starts from them exactly (`keep_holds_ask`). A project that is slower than that goes
+//! on without a snapshot, the footer says so (quietly, once: `keep_slow`), and what comes late is cleared away by its own thread. Where the
+//! limits say that a late one is kept (`checkpoint::Late::Kept`, a Windows PC's) the wait is only how long the agent's request is held: the
+//! snapshot goes on, nothing is said while it does, and when it comes it is the start of the turn, which has its end and its row then
+//! (`overdue_polled`), a turn that was over before it came too.
 //! The end of a turn is told as over at once (`Done`, the footer, the words of the agent); the row under it, which says how many files the turn
 //! changed, comes when the snapshot of the end is made or has had `END_WITHIN` (when it has not, the footer says so too), and what would be
 //! told between the two waits for it, because the row must be right under the turn's line (`chat_checkpoint::last_kept`).
@@ -186,14 +188,14 @@ pub(super) struct Keeping {
     /// A turn whose way back was lost is said once as a row (red, it failed), and not at each turn; it is said again after a checkpoint was
     /// made, for then it is news. That undo is off is the quiet word of the footer, which is told when it changes (`set_quiet`).
     lost_said: bool,
-    /// The turn that was just begun, while the snapshot of its start is made: its words are told and it is at work, and its prompt is held
-    /// for the snapshot (`keep_start`, `keep_poll`).
+    /// The turn that was just begun, while the snapshot of its start is made: its words are told, it is at work and the agent has its prompt;
+    /// what the agent asks of the window to carry out its first tool is held for the snapshot (`keep_start`, `keep_holds_ask`, `keep_poll`).
     starting: Option<Starting>,
     /// The turn that was just over, while the snapshot of its end is made: it is told as over, and its row comes when the snapshot is made
     /// (`keep_end`, `keep_poll`).
     ending: Option<Ending>,
-    /// The snapshot of the start of the turn that goes on, or that was just over, which the prompt did not wait for and which goes on all the same
-    /// (`Late::Kept`). It is the start of that turn when it comes (`overdue_polled`); the turn after it lets go of it (`keep_lets_go_of_overdue`).
+    /// The snapshot of the start of the turn that goes on, or that was just over, which what the agent asked for its first tool did not wait for and
+    /// which goes on all the same (`Late::Kept`). It is the start of that turn when it comes (`overdue_polled`); the turn after it lets go of it (`keep_lets_go_of_overdue`).
     overdue: Option<Overdue>,
     /// This Thread has asked the first snapshot of a turn's start (fix156 t7): the one that makes the folder's store, which is waited for
     /// `FIRST_WAIT`. The ones after it keep `HOOK_WAIT`. It stays set whatever became of the first (made, lost or stopped): a late one is
@@ -210,26 +212,22 @@ struct Open {
     start: checkpoint::Checkpoint,
 }
 
-/// A turn whose prompt is held for the snapshot of its start.
+/// A turn whose start is being kept: the agent has the prompt, and what it asks of the window to carry out a tool waits for the snapshot.
 struct Starting {
     job: Job<Start>,
     scope: String,
     root: PathBuf,
     limits: Limits,
-    /// What goes to the agent when the snapshot is made, or has had its time.
-    id: u64,
-    session: String,
-    prompt: Saying,
-    /// What was to go to the agent after the prompt and was made while it is held: it goes behind it, in its order (`keep_hold`).
-    behind: Vec<Out>,
-    /// The messages that a person pressed Send now on while the prompt is held: the press is of a turn that is at work, and is looked at when
-    /// the prompt has gone (`send_now`).
-    presses: Vec<(usize, String)>,
-    /// Where in the lines of the call that held the prompt the lines that are to go behind it begin; none for a call after that one.
-    mark: Option<usize>,
+    /// What the agent asked while the snapshot is made, in the order it asked (`keep_holds_ask`): it is read as if it had just come when the
+    /// snapshot is made, or has had its time (`start_polled`), and is answered as given up when the turn ends or is stopped first.
+    held: Vec<Message>,
 }
 
-/// The snapshot of a turn's start that was not made in the time the prompt was held for it, and that is made all the same.
+/// How many requests of the agent wait for the start of a turn at most. An agent asks for a tool, and waits for the answer: a few are a
+/// batch of calls that it began together. What comes after this many is not held, and goes through as it came.
+const MOST_HELD: usize = 64;
+
+/// The snapshot of a turn's start that was not made in the time what the agent asked was held for it (or before the turn was over), and that is made all the same.
 struct Overdue {
     job: Job<Start>,
     scope: String,
@@ -314,19 +312,15 @@ fn clear_away(root: PathBuf, orphan: checkpoint::Checkpoint) {
     std::thread::spawn(move || checkpoint::discard(&root, &orphan));
 }
 
-/// What is said to omp about its own queue of messages, which is of a turn that is at work and means nothing to an agent that was never told of
-/// the turn.
-fn is_for_the_turn(line: &Out) -> bool {
-    matches!(line, Out::Agent(line) if ["omp/follow_up", "omp/promote_queued_message", "omp/remove_queued_message"].iter().any(|method| line.contains(method)))
-}
-
 impl Engine {
-    /// A turn begins: its words are told and it is at work already (the caller has done that), and the files are kept as they are before the
-    /// agent hears the prompt, for what it does with them is what the checkpoint is to tell apart. The snapshot is made on a thread and the
-    /// prompt is held for it, no longer than a hook of an agent in a pane waits (`HOOK_WAIT`), or `FIRST_WAIT` for the first one that this
-    /// Thread asks: one that is slower is lost, the footer says so, and the turn goes on without one (and is not given an end), unless the limits keep
-    /// a late one (`Late::Kept`): that one goes on with the turn, says nothing, and is the start of the turn when it comes (`overdue_polled`). Where
-    /// the chat keeps no checkpoints the prompt goes at once.
+    /// A turn begins: its words are told and it is at work already (the caller has done that), and the agent is told of the message at once
+    /// (b2160). The files are kept as they are when it begins, for what the agent does with them is what the checkpoint is to tell apart: the
+    /// snapshot is made on a thread, and what the agent asks of the window to carry out its first tool is held for it (`keep_holds_ask`), no longer
+    /// than a hook of an agent in a pane waits (`HOOK_WAIT`), or `FIRST_WAIT` for the first one that this Thread asks: one that is slower is
+    /// lost, the footer says so, and the turn goes on without one (and is not given an end), unless the limits keep a late one (`Late::Kept`):
+    /// that one goes on with the turn, says nothing, and is the start of the turn when it comes (`overdue_polled`). A turn that is over before
+    /// the snapshot is made asked for no tool of the window, and is given none (`keep_start_over`). Where the chat keeps no checkpoints nothing
+    /// is held.
     pub(super) fn keep_start(&mut self, id: u64, session: String, prompt: Saying, out: &mut Vec<Out>) {
         self.keeping.open = None;
         // A turn begins when the one before is over and has let go of what it waited for: this is for a turn that was given up inside.
@@ -341,7 +335,7 @@ impl Engine {
         };
         let (scope, root) = (scope_of_session(&session), self.opts.cwd.clone());
         // The first snapshot that this Thread asks is the one that makes the folder's store, and is waited for longer: nothing that the person sees
-        // waits for it, only the start of the agent, once. It is not counted where checkpoints are off (above), for nothing is asked then.
+        // waits for it, only the first tool of the agent, once. It is not counted where checkpoints are off (above), for nothing is asked then.
         let within = if std::mem::replace(&mut self.keeping.asked, true) { checkpoint::HOOK_WAIT } else { checkpoint::FIRST_WAIT };
         let job = {
             let (scope, root, limits, clear) = (scope.clone(), root.clone(), limits.clone(), root.clone());
@@ -353,10 +347,11 @@ impl Engine {
             };
             Job::begin(self.now, within, self.events.clone(), move || start_of(&scope, &root, &limits), spare)
         };
-        self.keeping.starting = Some(Starting { job, scope, root, limits, id, session, prompt, behind: Vec::new(), presses: Vec::new(), mark: Some(out.len()) });
+        self.keeping.starting = Some(Starting { job, scope, root, limits, held: Vec::new() });
+        self.prompt_goes(id, &session, &prompt, out);
     }
 
-    /// The agent is up and has been told nothing: the store of the folder is warmed while the person reads or types (`checkpoint::warm`), so that the first prompt
+    /// The agent is up and has been told nothing: the store of the folder is warmed while the person reads or types (`checkpoint::warm`), so that the first tool of the first turn
     /// does not wait for every file to be read into it. Once for each engine, and only where checkpoints are kept; a Thread that has asked a snapshot has nothing to warm.
     pub(super) fn keep_warms(&mut self) {
         if self.keeping.asked || std::mem::replace(&mut self.keeping.warmed, true) {
@@ -395,7 +390,7 @@ impl Engine {
             Poll::Made(made) => Some(made),
             Poll::Late => None,
         };
-        let Some(Starting { job, scope, root, limits, id, session, prompt, behind, presses, .. }) = self.keeping.starting.take() else {
+        let Some(Starting { job, scope, root, limits, held }) = self.keeping.starting.take() else {
             return;
         };
         match made {
@@ -410,15 +405,13 @@ impl Engine {
             Some(Ok(None)) => {}
             Some(Err(error)) => self.keep_failed(&error, false, out),
         }
-        self.prompt_goes(id, &session, &prompt, out);
-        out.extend(behind);
-        // The turn is at work now, and what a person pressed meanwhile is looked at as if it had been pressed after the prompt.
-        for (at, text) in presses {
-            self.send_now(at, &text, out);
+        // What the agent asked for its tools meanwhile is read now, as it came and in its order: the files are kept, or are not going to be.
+        for message in held {
+            self.agent_said(message, out);
         }
     }
 
-    /// The snapshot that the prompt did not wait for (`Late::Kept`) is made: it is the start of the turn, so undo works here (`keep_works`: a word that
+    /// The snapshot that the turn did not wait for (`Late::Kept`) is made: it is the start of the turn, so undo works here (`keep_works`: a word that
     /// said it did not is taken away). A turn that goes on has its end kept when it ends; one that was over meanwhile has its end kept now, and its row
     /// comes under its line when that is made (`end_polled`). One that failed says its own reason, as it does on time.
     fn overdue_polled(&mut self, out: &mut Vec<Out>) {
@@ -464,25 +457,68 @@ impl Engine {
         }
     }
 
-    /// What the engine does last of each event: while the prompt is held for the snapshot, what was to go to the agent in this call goes behind
-    /// the prompt, in its order. The lines are those from where the hold began (what is before it is what the prompt follows), or from the
-    /// first for a call after that one.
-    pub(super) fn keep_hold(&mut self, out: &mut Vec<Out>) {
+    /// What the agent asks of the window to carry out a tool of its turn (to be let run it, or to run its command) while the files of the turn are
+    /// still being kept: it waits for the answer to that, so the answer waits for the snapshot, and no tool of the turn begins before the files are
+    /// read (the way back starts from them exactly; b2160). Everything else that the agent says goes through as it comes, and so does a request
+    /// that would be one too many (`MOST_HELD`). None where the message is held: it is read when the snapshot is made, or has had its time.
+    pub(super) fn keep_holds_ask(&mut self, message: Message) -> Option<Message> {
+        let serves_terminals = self.serves_terminals();
+        let Some(starting) = self.keeping.starting.as_mut() else {
+            return Some(message);
+        };
+        let carries_out_a_tool = match &message {
+            Message::Request { method, .. } => method == "session/request_permission" || (method == "terminal/create" && serves_terminals),
+            _ => false,
+        };
+        if !carries_out_a_tool || starting.held.len() >= MOST_HELD {
+            return Some(message);
+        }
+        starting.held.push(message);
+        None
+    }
+
+    /// What was held for the start is answered as the protocol answers a request that is given up: a leave to run a tool is `cancelled`, any
+    /// other request is taken back. For a turn that is stopped, that failed or that is over: the agent asks no more of this turn, and waits for
+    /// no answer that it does not get.
+    pub(super) fn keep_answers_held(&mut self, out: &mut Vec<Out>) {
         let Some(starting) = self.keeping.starting.as_mut() else {
             return;
         };
-        let from = starting.mark.take().unwrap_or(0).min(out.len());
-        let mut kept = Vec::new();
-        let mut rest = Vec::with_capacity(out.len());
-        for (at, line) in std::mem::take(out).into_iter().enumerate() {
-            if at >= from && matches!(line, Out::Agent(_)) {
-                kept.push(line);
-            } else {
-                rest.push(line);
+        for message in std::mem::take(&mut starting.held) {
+            if let Message::Request { id, method, .. } = message {
+                out.push(Out::Agent(if method == "session/request_permission" { reply(&id, cancelled()) } else { refuse_given_up(&id) }));
             }
         }
-        *out = rest;
-        starting.behind.extend(kept);
+    }
+
+    /// The agent took back a request of its own that was held for the start (`$/cancel_request`): it is not read when the snapshot is made, and
+    /// is answered as ACP says that a request taken back is. True where it was one that waited.
+    pub(super) fn keep_drops_held(&mut self, wanted: &Value, out: &mut Vec<Out>) -> bool {
+        let Some(starting) = self.keeping.starting.as_mut() else {
+            return false;
+        };
+        let Some(at) = starting.held.iter().position(|message| matches!(message, Message::Request { id, .. } if id == wanted)) else {
+            return false;
+        };
+        starting.held.remove(at);
+        out.push(Out::Agent(refuse_given_up(wanted)));
+        true
+    }
+
+    /// The turn is over, and the snapshot of its start was not made in the time it took (the agent said all that it had to say with no tool of
+    /// the window's to carry out, or it was stopped): what was held is answered, and the snapshot is let go of, which its thread clears away if
+    /// it comes. The turn has no end to keep and no row, as one whose start was lost has none. Where the limits keep a late snapshot
+    /// (`Late::Kept`) it is the start of this turn all the same, and gives the turn its end and its row when it comes, as it did when the prompt
+    /// waited for it (`overdue_polled`).
+    pub(super) fn keep_start_over(&mut self, out: &mut Vec<Out>) {
+        self.keep_answers_held(out);
+        if self.keeping.starting.as_ref().is_some_and(|starting| starting.limits.late == checkpoint::Late::Kept)
+            && let Some(Starting { job, scope, root, limits, .. }) = self.keeping.starting.take()
+        {
+            self.keeping.overdue = Some(Overdue { job, scope, root, limits, over: true });
+            return;
+        }
+        self.keep_forgets_start();
     }
 
     /// What a window is told while the end of the turn is kept, and puts a row in the conversation, waits behind the row of that turn: the row
@@ -495,35 +531,6 @@ impl Engine {
             }
             _ => Some(event),
         }
-    }
-
-    /// A press of Send now while the prompt is held: it is kept, and looked at when the prompt has gone. True where it was kept.
-    pub(super) fn keep_press(&mut self, at: usize, text: &str) -> bool {
-        match self.keeping.starting.as_mut() {
-            Some(starting) => {
-                starting.presses.push((at, text.to_string()));
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// A Stop that comes while the prompt is held: the agent was never told of the turn, so there is nothing to ask it to stop (a
-    /// `session/cancel` now would stop nothing, or the turn after). The snapshot is let go of (its thread clears it away if it comes), what
-    /// waited is dropped as a Stop drops it, and the turn is over as one that was stopped. True where there was a prompt held.
-    pub(super) fn keep_unsent(&mut self, drop_waiting: bool, out: &mut Vec<Out>) -> bool {
-        let Some(Starting { job, root, behind, .. }) = self.keeping.starting.take() else {
-            return false;
-        };
-        if let Some(Ok(Some(orphan))) = job.give_up() {
-            clear_away(root, orphan);
-        }
-        // What was to go behind the prompt goes now, but for what only a turn that is at work has any use for (omp's own queue of messages).
-        out.extend(behind.into_iter().filter(|line| !is_for_the_turn(line)));
-        let dropped = if drop_waiting { self.drop_queue_to_composer(out) } else { 0 };
-        self.dropped_note(dropped, out);
-        self.turn_over(Ok(json!({"stopReason": "cancelled"})), out);
-        true
     }
 
     /// The conversation goes on to something that is not a turn (a session that is gone to, the agent begun again, let go of): what waited for
@@ -546,7 +553,9 @@ impl Engine {
         true
     }
 
-    /// A prompt that is held for a snapshot is not sent, and its snapshot is let go of (its thread clears it away if it comes).
+    /// The snapshot of a turn's start is let go of (its thread clears it away if it comes), and what was held for it is dropped with it, with no
+    /// answer: this is for a conversation that goes on to something that is not a turn, where the agent that asked is begun again or is no more
+    /// (`keep_start_over` answers it where the agent is there to hear).
     pub(super) fn keep_forgets_start(&mut self) {
         if let Some(Starting { job, root, .. }) = self.keeping.starting.take()
             && let Some(Ok(Some(orphan))) = job.give_up()
@@ -556,8 +565,8 @@ impl Engine {
     }
 
     /// The program ends: the end of the turn that was just over is waited for, for what is left of its time (a program that ends leaves no
-    /// later), and told; a prompt that is held is not sent, for the agent is no more. This is the one place that waits for the disk, and it is
-    /// where nobody is waiting for the program: it ends.
+    /// later), and told; what is held for the start of a turn is not answered, for the agent is no more. This is the one place that waits for
+    /// the disk, and it is where nobody is waiting for the program: it ends.
     pub(super) fn keep_settle(&mut self, out: &mut Vec<Out>) {
         self.keep_forgets_start();
         self.keep_lets_go_of_overdue();
@@ -608,7 +617,7 @@ impl Engine {
             self.keep_ended(None, out);
         }
         let Some(Open { scope, root, limits, start }) = self.keeping.open.take() else {
-            // The start of this turn is still being made and the prompt did not wait for it (`Late::Kept`): the end is kept when it comes.
+            // The start of this turn is still being made and what the agent asked for a tool did not wait for it (`Late::Kept`): the end is kept when it comes.
             if let Some(overdue) = self.keeping.overdue.as_mut() {
                 overdue.over = true;
             }

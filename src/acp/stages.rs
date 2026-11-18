@@ -69,8 +69,9 @@ impl Stages {
 
     /// A line that the engine says to the agent. Only the first lines are looked into: after the request for the session only the first `session/prompt` is.
     pub(super) fn sent(&mut self, line: &str, at: Duration) {
-        // The first prompt, whenever it is said: the lines after the request for the session are not looked into, but this one ends what the engine held the
-        // message for (`keep_start`) and begins what the agent takes. It is looked for only until it is noted, and only in a line that has the method in it.
+        // The first prompt, whenever it is said: the lines after the request for the session are not looked into, but this one is the message going to the
+        // agent (`keep_start` says it as the turn begins) and begins what the agent takes. It is looked for only until it is noted, and only in a line that has
+        // the method in it.
         if self.sending_done && !self.noted.contains(&Stage::PromptSent) && line.contains("\"method\":\"session/prompt\"") {
             self.mark(Stage::PromptSent, at);
         }

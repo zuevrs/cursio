@@ -1429,11 +1429,13 @@ mod translations {
     /// `build_helpers_one_box_no_sign` (his A991c, A991d, A992b) took the sign of a branch off the helpers and said the Manager's count in words through `tr_n!`, and made the
     /// `Open` and `Stop` of a helper's row two pictures with their tips asked for through `tr!`: the bare texts that stood there are gone, Workspace goes from 2629 to 2627 and
     /// Rail, Manager, Board from 356 to 352 (the scanner of this file said so).
+    /// `b2160` (the agent's first message goes at once, and only its first request to the window waits for the start's snapshot) took the code that held the message out of
+    /// `acp/engine/keep.rs` and `turns.rs` and wrote the one answer it gives to a request given up in `acp/wire.rs`, not in a file of the window: Other window files goes from 941 to 940 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2627),
         ("Settings", 1909),
         ("Thread", 1294),
-        ("Other window files", 941),
+        ("Other window files", 940),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the
