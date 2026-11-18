@@ -27,6 +27,9 @@ struct Store {
 pub struct Record {
     pub product: Product,
     pub session: String,
+    /// The folder of the Thread; a name that is no text is kept in its lossy form, for `serde` writes no path that is not UTF-8 and a store
+    /// that cannot be written keeps nothing.
+    #[serde(serialize_with = "crate::config::folder_as_text")]
     pub cwd: PathBuf,
     pub day: i64,
     pub at: u64,
@@ -433,6 +436,8 @@ mod hostile_leftovers_tests;
 mod link_tests;
 #[cfg(test)]
 mod mode_tests;
+#[cfg(test)]
+mod odd_folder_tests;
 #[cfg(test)]
 mod sync_tests;
 
