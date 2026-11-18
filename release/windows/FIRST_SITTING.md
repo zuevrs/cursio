@@ -56,9 +56,11 @@ and, after the colon, why a run on a shared PC could not show them; the app's lo
    on a Windows PC, and two of them had the system take a test icon and a test key for a moment, but no run saw Cursio's
    own icon or key, and nothing ever wrote the login value]. Expect: an icon beside the clock; a click brings the window
    back; its menu has `Show Cursio` and `Exit Cursio`; the close button of the window only sends it away while the icon
-   is there, and the panes keep running. The keys work from another app and are in Settings, Shortcuts: Show Cursio
-   `Ctrl+Alt+C`, Answer agents `Ctrl+Alt+I`, Quick Entry `Ctrl+Alt+Q` (the small bar), Next agent that waits has none
-   until you set one. A key that another program holds is said in words in Settings ("Show Cursio: Ctrl+Alt+C is not
+   is there, and the panes keep running. The keys start off, because `Ctrl+Alt` with a letter is what AltGr types on some
+   keyboards: expect none of them to work from another app until the switch `Keys that work from any app` in Settings,
+   Keyboard is on, which sets Show Cursio `Ctrl+Alt+C`, Answer agents `Ctrl+Alt+I` and Quick Entry `Ctrl+Alt+Q` (the small
+   bar); each also has a row of its own there, and Next agent that waits has none until you set one. Then each works from
+   another app. A key that another program holds is said in words in Settings ("Show Cursio: Ctrl+Alt+C is not
    available: another program already uses that shortcut"): hold one first to see it. "Open Cursio at login" (General
    page, beside "Tray icon"; only a Cursio that has `cursio-launch.exe` beside it, as the zip has, shows the switch)
    writes one value, `Cursio`, in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` only when you turn it on and
@@ -75,7 +77,9 @@ and, after the colon, why a run on a shared PC could not show them; the app's lo
     on a real desktop; W15: only a person hears a sound; W12: the number needs a taskbar button; W16: one button or two
     is seen on a taskbar]. Put another window in front while an agent waits for you. Expect: a banner, the taskbar
     button flashing and carrying a number, a sound; one Cursio on the taskbar, and when you pin it, close it and start
-    it from the pin: one button, not two. The first banner writes the key
+    it from the pin: one button, not two. Start it once more while it runs (the pin again): the first window comes to
+    the front, and no second window and no second icon in the notification area appear (b1929; a window that only
+    flashes its button and stays behind is to be written down). The first banner writes the key
     `HKCU\Software\Classes\AppUserModelId\dev.cursio.terminal`: remove it afterwards with
     `Remove-Item -Recurse 'HKCU:\Software\Classes\AppUserModelId\dev.cursio.terminal'`.
 11. **Typing** [W36: real keys of other layouts and an input method are not pressed by a script; T11: PowerShell 7 is

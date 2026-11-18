@@ -71,7 +71,7 @@ fn what_is_not_a_question_of_this_kind_is_nobodys() {
 
 #[test]
 fn what_the_window_says_goes_back_as_one_line_and_is_read_again() {
-    for said in [Said::Opened, Said::Shown, Said::Went, Said::NotYet, Said::Refused("/x is not there any more".into())] {
+    for said in [Said::Opened, Said::Shown, Said::Went, Said::Forward, Said::NotYet, Said::Refused("/x is not there any more".into())] {
         let line = said.line();
         assert_eq!(line.matches('\n').count(), 1, "{line:?}");
         assert!(line.ends_with('\n'));
@@ -136,5 +136,76 @@ fn a_path_makes_a_long_question_and_it_goes_whole() {
     let server = listens(&path, |question| Some(format!("{}\n", question.len())));
     assert_eq!(ask_at(&path, &line), Door::Answered(format!("{}\n", line.len())));
     server.join().unwrap();
+}
+
+// ---- a second Cursio asks the first to come forward (Windows, b1929) -----------------------------------------------------------------
+
+#[test]
+fn a_second_cursio_asks_in_one_word_and_that_word_alone_is_read_as_its_question() {
+    assert_eq!(question(&Asked::Show), "show");
+    for line in ["show", " show\n", "show \r\n"] {
+        assert_eq!(parse(line), Some(Asked::Show), "{line:?}");
+    }
+    // Words that look like it are nobody's: a word after it, another case, a cut one, and a second line.
+    for line in ["shown", "Show", "SHOW", "show it", "show 1", "sho", "show\nopen /x"] {
+        assert_eq!(parse(line), None, "{line:?}");
+    }
+}
+
+#[test]
+fn a_window_says_to_a_second_cursio_that_it_came_forward_or_that_it_is_leaving_for_a_new_build() {
+    assert_eq!(said_to_a_second(false), Said::Forward);
+    assert!(matches!(said_to_a_second(true), Said::Refused(why) if why.contains("leaving")));
+    for leaving in [false, true] {
+        let said = said_to_a_second(leaving);
+        assert_eq!(said.line().matches('\n').count(), 1, "{said:?}");
+        assert_eq!(Said::read(&said.line()), said);
+    }
+}
+
+/// A window on its door as the shell answers `show` (`Shell::show_asked`): what `said_to_a_second` says of the state it is in, and the older kind of answer to any other question.
+fn window_that_answers_show(path: &Path, leaving: bool) -> std::thread::JoinHandle<()> {
+    listens(path, move |question| match parse(question) {
+        Some(Asked::Show) => Some(said_to_a_second(leaving).line()),
+        _ => Some("cursio: the window has no answer to that\n".to_string()),
+    })
+}
+
+#[test]
+fn a_second_cursio_has_nothing_to_open_when_the_window_that_runs_came_forward() {
+    let path = socket("second-forward");
+    let window = window_that_answers_show(&path, false);
+    assert!(first_comes_forward_at(&path));
+    window.join().unwrap();
+}
+
+#[test]
+fn the_new_build_of_an_update_is_not_sent_away_by_the_window_that_is_leaving_for_it() {
+    let path = socket("second-leaving");
+    let window = window_that_answers_show(&path, true);
+    assert!(!first_comes_forward_at(&path), "the window that answers is going: the second one opens");
+    window.join().unwrap();
+}
+
+#[test]
+fn a_second_cursio_opens_when_no_window_answers_that_it_came_forward() {
+    // No file for the door: the first start of a home.
+    let path = socket("second-nobody");
+    assert!(!first_comes_forward_at(&path));
+    // A file that nothing listens at any more, as a window leaves it that was killed.
+    let window = window_that_answers_show(&path, false);
+    assert!(first_comes_forward_at(&path));
+    window.join().unwrap();
+    assert!(!first_comes_forward_at(&path), "the file stays and nothing answers at it");
+    // A window of an older build does not know the question, and says what the rail says to one it does not know: that is no word that it came forward.
+    let older = socket("second-older-build");
+    let window = listens(&older, |question| Some(format!("cursio: the window has no answer to {question:?}\n")));
+    assert!(!first_comes_forward_at(&older));
+    window.join().unwrap();
+    // Nor is a window that hangs up on the question.
+    let hung_up = socket("second-hung-up");
+    let window = listens(&hung_up, |_| None);
+    assert!(!first_comes_forward_at(&hung_up));
+    window.join().unwrap();
 }
 

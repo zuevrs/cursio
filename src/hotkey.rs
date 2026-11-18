@@ -761,7 +761,8 @@ mod tests {
 
     #[test]
     fn the_quick_entry_key_is_ctrl_alt_q_and_no_other_shortcut_of_the_defaults_has_it() {
-        let key = parse(&crate::config::Config::default().quick_entry.key).unwrap();
+        // Mended to the NEW fact (b1929): a PC has no Quick Entry key at the start, so this reads the key that the switch of the Shortcuts page sets (`config::QUICK_KEY`), the default of every other system.
+        let key = parse(crate::config::QUICK_KEY).unwrap();
         assert_eq!(key, Hotkey { code: 0x0C, modifiers: CTRL | ALT });
         assert_eq!(key.describe(), "⌃⌥Q");
         assert_eq!(key.menu_key(), Some('q'));

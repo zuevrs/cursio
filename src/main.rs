@@ -1080,6 +1080,12 @@ fn run_app() {
     // window stands beside the app; one that a person typed the program into stays that terminal's (`os_console`). The verbs never come here.
     #[cfg(windows)]
     os_console::let_go_when_alone();
+    // Windows: a second Cursio for this home is not a second window and a second icon in the notification area (b1929): it asks the window that runs to come forward, and where that
+    // did, it ends here and says nothing. A window that cannot be asked, or does not answer that it did, leaves it to start as it always did. A scripted run is a test and is no one's second.
+    #[cfg(windows)]
+    if std::env::var_os("CURSIO_SCRIPT").is_none() && open_door::first_comes_forward() {
+        return;
+    }
     // Windows: the taskbar is told what the program is before the first window is made, so that the pinned icon and the window are one.
     #[cfg(windows)]
     os_identity::set();

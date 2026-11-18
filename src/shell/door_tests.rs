@@ -55,3 +55,38 @@ fn a_question_of_the_command_line_is_answered_in_one_line_and_the_rails_is_left_
     // A question that is cut or wrong is no question of ours, and the rail says it has no answer.
     assert!(door(cx, &o, "open %zz").contains("no answer"));
 }
+
+/// `open_door::leaving` as it was before, where an assertion ends the test.
+struct Leaves;
+
+impl Leaves {
+    fn begin() -> Self {
+        open_door::leaving(true);
+        Leaves
+    }
+}
+
+impl Drop for Leaves {
+    fn drop(&mut self) {
+        open_door::leaving(false);
+    }
+}
+
+#[gpui_kit::test]
+fn a_second_cursio_is_answered_by_the_window_coming_forward_and_not_while_it_is_leaving_for_a_new_build(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    // The window is away, as the close button leaves it: the question brings it back, in one word (b1929).
+    o.shell.update(cx, |shell, _| shell.visible = false);
+    assert_eq!(door(cx, &o, &open_door::question(&Asked::Show)), "forward\n");
+    assert!(o.shell.read_with(cx, |shell, _| shell.visible), "the window came forward");
+    // Going for a new build that is started already, it says no in its own words and stays where it was: the new one opens.
+    o.shell.update(cx, |shell, _| shell.visible = false);
+    let said = {
+        let _leaving = Leaves::begin();
+        door(cx, &o, &open_door::question(&Asked::Show))
+    };
+    assert!(said.starts_with("cursio: ") && said.matches('\n').count() == 1, "{said:?}");
+    assert!(!o.shell.read_with(cx, |shell, _| shell.visible), "a window that is leaving is not brought forward");
+    // When the update did not start the new build after all, the window answers as it did.
+    assert_eq!(door(cx, &o, "show"), "forward\n");
+}

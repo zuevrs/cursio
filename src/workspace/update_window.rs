@@ -334,9 +334,14 @@ impl Workspace {
         } else {
             self.save_now(cx);
         }
+        // The new build asks the window that runs to come forward before it opens its own (Windows, b1929): this one, going, says no (`open_door::leaving`).
+        crate::open_door::leaving(true);
         match beside::start(install) {
             Ok(()) => cx.emit(WorkspaceEvent::Quit),
-            Err(words) => self.update_inside_failed(words, cx),
+            Err(words) => {
+                crate::open_door::leaving(false);
+                self.update_inside_failed(words, cx);
+            }
         }
     }
 }

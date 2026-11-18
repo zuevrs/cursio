@@ -30,6 +30,9 @@ pub enum Asked {
     Open(PathBuf),
     /// The tab that has this pane to the front.
     Go(u32),
+    /// The window itself to the front: what a second Cursio asks of the first (Windows, `first_comes_forward`), which has no window of its own to start.
+    #[cfg_attr(not(any(all(windows, feature = "gui"), test)), allow(dead_code))]
+    Show,
 }
 
 /// What came of putting a question to the window.
@@ -84,11 +87,67 @@ pub fn ask_at(path: &Path, question: &str) -> Door {
     }
 }
 
+/// A second Cursio for this home asks the window that runs to come forward (Windows: one window and one icon in the notification area, not two), and says whether it did. Only the
+/// window's own word that it did (`Said::Forward`) ends the start of the second: no window here, one that cannot be asked, one of a build that does not know the question and one that
+/// is leaving for a new build (`leaving`) all leave the second to start as it always did.
+#[cfg(all(windows, feature = "gui"))]
+pub fn first_comes_forward() -> bool {
+    pass_on_the_front();
+    first_comes_forward_at(&door_path())
+}
+
+/// Windows lets only the program that had the last input take the front, so a window that is asked to come forward by another program would only flash its button. A second Cursio is
+/// started by a person's act and may pass that right on to the first (`AllowSetForegroundWindow`, to any program: the first is not known by its number here), as the system's own advice
+/// is for a program that asks another to show itself. Where it is refused nothing is lost: the button flashes, as it would.
+#[cfg(all(windows, feature = "gui"))]
+fn pass_on_the_front() {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn AllowSetForegroundWindow(process: u32) -> i32;
+    }
+    const ASFW_ANY: u32 = u32::MAX;
+    // SAFETY: a call with a number that says any program; it takes no pointer and nothing is kept of it.
+    unsafe {
+        AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
+/// `first_comes_forward` for the window that listens at `path`.
+#[cfg(any(all(windows, feature = "gui"), test))]
+pub fn first_comes_forward_at(path: &Path) -> bool {
+    matches!(ask_at(path, &question(&Asked::Show)), Door::Answered(text) if Said::read(&text) == Said::Forward)
+}
+
+/// What the window says to a second Cursio that asks it to come forward: that it does, or, while it is leaving for a new build that is starting already, that it does not, so that the
+/// new one is not sent away by the one that is going.
+#[cfg(any(feature = "gui", test))]
+pub fn said_to_a_second(leaving: bool) -> Said {
+    if leaving { Said::Refused("this window is leaving for a new build".to_string()) } else { Said::Forward }
+}
+
+/// Whether this window has begun to leave for a new build (`leaving`).
+#[cfg(feature = "gui")]
+static LEAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// This window begins to leave for a new build that it has started (an update from the window), or stays after all (the new build could not be started): while it leaves it does not
+/// come forward for a second Cursio, which is the new build.
+#[cfg(feature = "gui")]
+pub fn leaving(yes: bool) {
+    LEAVING.store(yes, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether this window is leaving for a new build.
+#[cfg(feature = "gui")]
+pub fn is_leaving() -> bool {
+    LEAVING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The line to put to the window.
 pub fn question(asked: &Asked) -> String {
     match asked {
         Asked::Open(path) => format!("open {}", encode(path)),
         Asked::Go(pane) => format!("go {pane}"),
+        Asked::Show => "show".to_string(),
     }
 }
 
@@ -96,6 +155,10 @@ pub fn question(asked: &Asked) -> String {
 /// has no path in it is nobody's).
 #[cfg(any(feature = "gui", test))]
 pub fn parse(line: &str) -> Option<Asked> {
+    // The one question that is a word and no more.
+    if line.trim() == "show" {
+        return Some(Asked::Show);
+    }
     let (word, rest) = line.trim().split_once(' ')?;
     let rest = rest.trim();
     match word {
@@ -166,6 +229,8 @@ pub enum Said {
     Shown,
     /// The tab is in front.
     Went,
+    /// The window itself came to the front, for a second Cursio that asked it to (`Asked::Show`).
+    Forward,
     /// The tab is not in the window yet (the window hears of a new tab a moment after the one who made it does).
     NotYet,
     /// It was refused, in these words.
@@ -180,6 +245,7 @@ impl Said {
             Said::Opened => "opened\n".to_string(),
             Said::Shown => "shown\n".to_string(),
             Said::Went => "went\n".to_string(),
+            Said::Forward => "forward\n".to_string(),
             Said::NotYet => "not yet\n".to_string(),
             Said::Refused(words) => format!("cursio: {}\n", words.split_whitespace().collect::<Vec<_>>().join(" ")),
         }
@@ -192,6 +258,7 @@ impl Said {
             "opened" => Said::Opened,
             "shown" => Said::Shown,
             "went" => Said::Went,
+            "forward" => Said::Forward,
             "not yet" => Said::NotYet,
             other => Said::Refused(other.strip_prefix("cursio: ").unwrap_or(other).to_string()),
         }

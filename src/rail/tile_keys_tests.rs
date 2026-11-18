@@ -118,7 +118,8 @@ fn the_key_of_a_tile_is_control_and_option_with_its_number() {
     let codes: std::collections::HashSet<u32> = (1..=TILE_KEYS).filter_map(tile_hotkey).map(|key| key.code).collect();
     assert_eq!(codes.len(), TILE_KEYS, "nine different keys");
     // None of them is the key that brings the card of the agent that wants the person most.
-    let inbox = crate::hotkey::parse(&crate::config::Config::default().rail.key).unwrap();
+    // Mended to the NEW fact (b1929): a PC has no key for the inbox at the start, so this reads the key that the switch of the Shortcuts page sets (`config::ANSWER_KEY`).
+    let inbox = crate::hotkey::parse(crate::config::ANSWER_KEY).unwrap();
     assert!((1..=TILE_KEYS).filter_map(tile_hotkey).all(|key| key != inbox));
 }
 

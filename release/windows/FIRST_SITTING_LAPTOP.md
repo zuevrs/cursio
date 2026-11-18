@@ -159,7 +159,7 @@ echo # Notes> notes.md
    `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, a key that stays after Cursio quits and starts a program at every sign-in, and
    nothing like that is put on this company PC. Leave it OFF, write "row there, left off", and do it on another PC. The tray icon and the
    keys from any app last only while Cursio runs and write nothing to the registry: expect them as written (an icon beside the clock; a
-   click brings the window back; its menu has Show Cursio and Quit; each key works from another app; a key that another program holds
+   click brings the window back; its menu has Show Cursio and Quit; the keys start off, and with the switch `Keys that work from any app` on (Settings, Keyboard) each key works from another app; a key that another program holds
    is named in words).
 9. **A PDF, an image, a Markdown file** [F12 F11 F13]. `changed:` use the sample project. Copy (do not move) any PDF and any picture you
    already have into `C:\cp\sitting\project`; `notes.md` is there. Expect each to open in a pane, readable; Open in Explorer opens that
@@ -168,7 +168,9 @@ echo # Notes> notes.md
    (`C:\cp\sitting\remote.git`). The pull-request chip [F08] needs `gh auth login`, a login: not on this laptop, do it on another PC.
 10. **Banner, flash, sound, number, one icon** [W14 W13 W15 W12 W16]. `changed:` as written, but not the pin: a pin starts Cursio from the
     taskbar, outside the private profile, and its first-run Continue would then write into your real agent folders. So skip "pin it, close
-    it and start it from the pin"; keep "one Cursio on the taskbar, not two". Put another window in front while an agent waits for you.
+    it and start it from the pin"; keep "one Cursio on the taskbar, not two", and start Cursio once more while it runs, the way the sitting started it:
+    the first window comes to the front, and no second window and no second icon in the notification area appear (b1929; a window that only flashes
+    its button and stays behind is to be written down). Put another window in front while an agent waits for you.
     Expect a banner, the taskbar button flashing and carrying a number, a sound. The first banner writes the key
     `HKCU\Software\Classes\AppUserModelId\dev.cursio.terminal`, with one value, `DisplayName`: it is the one thing in this sitting that
     writes outside `C:\cp\sitting\`. You may refuse it: leave the banner undone and write "refused"; the flash, the number and the sound

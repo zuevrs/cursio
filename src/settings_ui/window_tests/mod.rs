@@ -453,3 +453,5 @@ mod page_leads;
 mod tools_pi_note;
 // The switch `Cursor glow` of the Terminal page (b2511).
 mod cursor_glow_row;
+// The switch that begins a PC's Keyboard page and sets the three keys that work from any app, which a PC does not have at the start (b1929).
+mod pc_keys_row;
