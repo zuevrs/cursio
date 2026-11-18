@@ -1442,7 +1442,10 @@ mod translations {
         // new row and its list say is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 356 to 349.
         // Lowered by 4 more with the `Open` and `Stop` of a helper's row as two pictures whose tips are asked for through `tr!` (his A992b, build_helpers_one_box_no_sign), over the 349 above:
         // 349 to 345 (settle_batch_1118q2 added the two lowerings; the scanner of this file says the true number).
-        ("Rail, Manager, Board", 345),
+        // Lowered by 4 with the inside of the card (`build_rail_card_inside_one_look`, his A992a): the foot's buttons are the quiet pictures of `agent_row::action_button`, so `Open` is said once,
+        // through `rail::open_words`, as its tip, the second line of the tip of `Seen` (`Takes it off the rail`) is gone, and the words of `Stop` and `Seen` are given to the button once and
+        // not once for a label and once for a tip; the row is 345 to 341.
+        ("Rail, Manager, Board", 341),
         // Lowered with `chat_states::errors_form` (2026-11-16, over the 283 that the words of a provider with no balance left made, A937): the branches and word lists that said the line of a failure left `chat_states.rs` for one table, and its new sentences are asked for through `tr!`; the row is what is left, 283 to 260. Six of the 260 are the leads and ends of `errors_form::OWN`: the sentences of the engine that a line is known by, a pattern and no text that a person reads.
         // Lowered by 2 with the line under the marks of the Welcome (his A979a, 2026-11-17): `plan::ready_line` (one agent, and many) is asked for through `tr_f!` now, as `plan::sign_in_line`
         // and `firstrun::and_list` are, so that the line is Russian in a Russian window; the row is 260 to 258.

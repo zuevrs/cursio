@@ -69,7 +69,9 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // `Agents` into the list that the one folded row opens: two dots out and one in, so the row is 6 to 5.
     ("src/rail_ui.rs", "count 1, dot 5, bar 5", "the number badge says a count; the rest are dots and bars (the bar that quotes what the person asked among them)"),
     ("src/rail_ui/corner.rs", "disc 3", "the mark at the corner of a tile: the halo that cuts a disc out of the tile, the ring round it where a person is wanted, and the hollow ring of work that stands still"),
-    ("src/rail_ui/head.rs", "state 1, dot 1", "the pill that says how the agent stands at the head of its card, and its dot"),
+    // MENDED to the new fact (build_rail_card_inside_one_look, his A992a): the pill that held the state of the head is gone; how the agent stands is a dot and one word in the word's own
+    // ink with nothing round them (`head::state`), so the file draws the dot only: 2 to 1.
+    ("src/rail_ui/head.rs", "dot 1", "the dot that says how the agent stands at the head of its card, with its word beside it and no pill round them"),
     ("src/rail_ui/runs.rs", "state 1, dot 1", "the chip that says how a run stands, and its dot"),
     ("src/region_ui.rs", "count 1", "the size of the frame (W x H) is a figure that is read and not pressed"),
     ("src/settings_ui/computers.rs", "bar 4, disc 1", "the transfer bar, the load meter and the disc of a step badge"),
