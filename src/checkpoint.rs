@@ -945,6 +945,10 @@ struct Survey {
     /// (`restored_times::as_old_as`). Windows only: nothing else reads it.
     #[cfg(windows)]
     began: SystemTime,
+    /// How many names git printed, before what is behind a link, an agent's own, or a name that the store ignores is taken out of them: what a walk of git cost in names. The tests of
+    /// `links_to_skip` read it (on Windows, where a junction is walked into).
+    #[cfg(all(test, windows))]
+    walked: usize,
 }
 
 /// How the files of a snapshot looked when `survey` read them: their paths, sizes and times (and what the system has besides: the time of the file's own record and its
@@ -1204,7 +1208,11 @@ fn survey(repo: &Repo) -> Result<Survey> {
     let mut now_ignored: Vec<&[u8]> = ignored.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
     now_ignored.sort_unstable();
     let mut tally = Tally::new(limits.max_files, &own, &now_ignored).watching_links(&repo.top);
-    let asked = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+    // The links that an earlier survey of the folder found are not walked into again: git is told to leave them out of the list (`links_to_skip`).
+    let skipped = links_to_skip(repo);
+    let mut words: Vec<String> = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"].map(String::from).into();
+    words.extend(skip_words(&skipped));
+    let asked: Vec<&str> = words.iter().map(String::as_str).collect();
     let ran = repo.git().listing(&asked, |piece| tally.take(piece))?;
     // Git was ended at the first name past the limit, and what it had still to say is not asked for.
     if let Some(files) = tally.over() {
@@ -1216,6 +1224,8 @@ fn survey(repo: &Repo) -> Result<Survey> {
     let mut ways = tally.ways.take().unwrap_or_else(|| Ways::of(&repo.top));
     let listed = tally.into_bytes();
     let mut paths: Vec<&[u8]> = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
+    #[cfg(all(test, windows))]
+    let walked = paths.len();
     paths.sort_unstable();
     paths.dedup();
     // What is behind a link is not a file of the folder (`Ways`).
@@ -1247,7 +1257,72 @@ fn survey(repo: &Repo) -> Result<Survey> {
         return Err(Error::TooBig { what: too_many_bytes(limits), files: paths.len(), bytes });
     }
     drop(now_ignored);
-    Ok(Survey { left_out, links: ways.links, ignored, looks: looks.finish(), #[cfg(windows)] began })
+    let links = remember_links(repo, ways.links, skipped);
+    Ok(Survey { left_out, links, ignored, looks: looks.finish(), #[cfg(windows)] began, #[cfg(all(test, windows))] walked })
+}
+
+/// The links that surveys found in a folder (`Ways`), by the folder's top, as git prints their paths. Git for Windows walks into a junction as into a folder, and one that leads back up is
+/// walked until the paths are too long (more than a hundred names for each file of the folder, and a second or more of git's time for each snapshot), which only a survey that has
+/// the link already can keep git from. The first survey of a folder in a run finds it; the ones after it are told to leave it out.
+fn known_links() -> &'static std::sync::Mutex<HashMap<PathBuf, Vec<Vec<u8>>>> {
+    static KNOWN: std::sync::OnceLock<std::sync::Mutex<HashMap<PathBuf, Vec<Vec<u8>>>>> = std::sync::OnceLock::new();
+    KNOWN.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// What the links that a folder had when it was surveyed last are now: those that are still links. A folder that was a link and is a folder again is walked as one, and a link that is gone is
+/// forgotten. Nothing is found on a system where git does not walk into a link (`Ways`), so there is nothing to ask of the disk.
+fn links_to_skip(repo: &Repo) -> Vec<Vec<u8>> {
+    let Ok(mut known) = known_links().lock() else { return Vec::new() };
+    let Some(links) = known.get_mut(&repo.top) else { return Vec::new() };
+    links.retain(|link| std::fs::symlink_metadata(repo.top.join(crate::os_fs::os_str_from_bytes(link))).is_ok_and(|meta| meta.file_type().is_symlink()));
+    let links = links.clone();
+    if links.is_empty() {
+        known.remove(&repo.top);
+    }
+    links
+}
+
+/// The most that the names of links to leave out may come to in the line that asks git: a command line has 32 767 letters on Windows, and a folder with more links than this has the
+/// first of them left out and git walks into the rest, as it did.
+const SKIPPED_MOST: usize = 8 << 10;
+
+/// What is added to the question to git for the list of the folder's files to leave out `links` (as git prints them): a pathspec of the whole folder and one `:(exclude,literal)` for each link, so
+/// that git does not walk into it and nothing in a name is read as a pattern. A link whose name is not text, or that would take the line over `SKIPPED_MOST`, is not left out.
+fn skip_words(links: &[Vec<u8>]) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut size = 0;
+    for link in links {
+        let Ok(name) = std::str::from_utf8(link) else { continue };
+        if size + name.len() > SKIPPED_MOST {
+            break;
+        }
+        size += name.len();
+        words.push(format!(":(exclude,literal){name}"));
+    }
+    if !words.is_empty() {
+        words.insert(0, ".".to_string());
+        words.insert(0, "--".to_string());
+    }
+    words
+}
+
+/// The links of a folder as the survey that has just been made has them, for `make_tree` and for the next survey: those it found as the names came, and those it left out of the list (git
+/// does not walk into them, so it cannot find them again).
+fn remember_links(repo: &Repo, found: Vec<Vec<u8>>, skipped: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    let mut links = found;
+    for link in skipped {
+        if !links.contains(&link) {
+            links.push(link);
+        }
+    }
+    if let Ok(mut known) = known_links().lock() {
+        if links.is_empty() {
+            known.remove(&repo.top);
+        } else {
+            known.insert(repo.top.clone(), links.clone());
+        }
+    }
+    links
 }
 
 /// How a refusal words why, for these limits: the note that says it once is only about what is said here.
@@ -3355,3 +3430,5 @@ mod odd_names_tests;
 mod junction_tests;
 #[cfg(all(test, windows))]
 mod long_path_tests;
+#[cfg(test)]
+mod link_memory_tests;
