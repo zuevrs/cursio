@@ -7473,7 +7473,8 @@ pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
 pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration) -> std::io::Result<()> {
     let started = Instant::now();
     let left = || within.saturating_sub(started.elapsed()).max(Duration::from_millis(1));
-    let mut stream = UnixStream::connect(socket)?;
+    // (The connect is inside `within` too: a port that nobody listens at is refused after two seconds on Windows.)
+    let mut stream = crate::os_socket::connect_within(socket, left())?;
     stream.set_write_timeout(Some(left()))?;
     let mut both = wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false });
     both.extend(wire::control(request));

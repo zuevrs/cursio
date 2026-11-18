@@ -40,6 +40,21 @@ pub use std::os::unix::net::UnixListener as Listener;
 #[cfg(windows)]
 pub use loopback::{Listener, Stream};
 
+/// `Stream::connect` for a caller that keeps a time of its own: the hook of an agent that is not in a pane (`server::tell_within`) has a tenth of a second for the whole of its
+/// telling. A Unix socket answers or is refused at once, so there it is `connect`; a Windows port that nobody listens at is refused after about two seconds, which is more than
+/// that caller has, so there the port is given `within` and no more, and one that has not answered by then is `TimedOut`.
+pub fn connect_within(path: &std::path::Path, within: std::time::Duration) -> std::io::Result<Stream> {
+    #[cfg(windows)]
+    {
+        Stream::connect_within(path, within)
+    }
+    #[cfg(unix)]
+    {
+        let _ = within;
+        Stream::connect(path)
+    }
+}
+
 /// What a program that holds a connection can ask of it, the same on both systems.
 #[cfg(any(windows, test))]
 pub trait StreamExt {
@@ -442,6 +457,13 @@ pub(crate) mod loopback {
         /// not a key file is `InvalidData`; a port that nothing listens on, or a file whose server is gone (a file that a server left when it
         /// was killed), is `ConnectionRefused`: the three are what a Unix socket says, and the callers that start a server look at those kinds.
         pub fn connect<P: AsRef<Path>>(path: P) -> io::Result<Stream> {
+            Stream::connect_within(path, CONNECT_WITHIN)
+        }
+
+        /// `connect`, for a caller that keeps a time of its own (the hook of an agent that is not in a pane has a tenth of a second for all of it): the port is given `within`
+        /// and no more, and one that has not answered by then is `TimedOut`, where `connect` waits out the refusal of the system (`CONNECT_WITHIN`), which is two seconds
+        /// on Windows for a port that nobody listens at, as a file of a server that was killed has it after the number of its process has gone to another program.
+        pub fn connect_within<P: AsRef<Path>>(path: P, within: Duration) -> io::Result<Stream> {
             let (port, key, pid) = read_key_file(path.as_ref())?;
             // A file that a server left when it was killed names a port that a program that is not a server may have taken since, and that would be
             // given the key and answer nothing. The process that wrote the file is asked after first: one that is gone says what a port that nobody
@@ -450,7 +472,8 @@ pub(crate) mod loopback {
                 let said = format!("the session server that wrote {} is no longer running", path.as_ref().display());
                 return Err(io::Error::new(io::ErrorKind::ConnectionRefused, said));
             }
-            let tcp = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), CONNECT_WITHIN)?;
+            // (A time of nought is an error of `connect_timeout`, which is not what a caller with no time left means.)
+            let tcp = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), within.max(Duration::from_millis(1)))?;
             tcp.set_nodelay(true)?;
             (&tcp).write_all(&key.0)?;
             Ok(Stream { tcp })
@@ -872,6 +895,29 @@ mod tests {
         assert!(loopback::Stream::connect(&name).is_ok(), "a server that is alive is connected to");
         write("");
         assert!(loopback::Stream::connect(&name).is_ok(), "a file that names no process is connected to, as it always was");
+    }
+
+    #[test]
+    fn a_connect_that_has_a_time_of_its_own_gives_the_port_that_and_no_more_and_nought_is_no_error() {
+        let scratch = Scratch::new("os-socket-within");
+        let name = scratch.create().join("server.json");
+        // The file of a server that is alive (this process, so that the port is asked), at a port that a program let go: Windows refuses that after about two seconds.
+        let Ok(held) = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)) else { return };
+        let port = held.local_addr().unwrap().port();
+        drop(held);
+        std::fs::write(&name, format!(r#"{{"layout":1,"port":{port},"key":"{}","pid":{}}}"#, "ab".repeat(KEY_LEN), std::process::id())).unwrap();
+        let began = Instant::now();
+        // (A program that took the port in this moment would answer: that is not what is asked here.)
+        let Err(error) = loopback::Stream::connect_within(&name, Duration::from_millis(100)) else { return };
+        let took = began.elapsed();
+        assert!(matches!(error.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::ConnectionRefused), "{error:?}");
+        assert!(
+            took < crate::testkit::slack_below(Duration::from_secs(1), Duration::from_millis(1800)),
+            "the connect took {took:?} for a port that gives no answer, where it was given a tenth of a second"
+        );
+        if let Err(error) = loopback::Stream::connect_within(&name, Duration::ZERO) {
+            assert_ne!(error.kind(), std::io::ErrorKind::InvalidInput, "no time left is the least time, and not an error of the call: {error:?}");
+        }
     }
 
     #[test]
