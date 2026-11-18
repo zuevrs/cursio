@@ -68,12 +68,42 @@ fn the_access_chip_is_there_for_the_usual_too_and_its_menu_is_three_levels_and_a
     let plan = *open.get(&row_name("mode", "plan")).unwrap_or_else(|| panic!("the row of the plan: {:?}", names_with(&open, "chat-")));
     assert!(plan.1 - (rows[2].1.1 + rows[2].1.3) > 4.0, "a hairline before the plan: {:?} {plan:?}", rows[2].1);
     assert!(open.contains_key("chat-access-plan-track"), "the plan is a switch: {:?}", names_with(&open, "chat-access-"));
-    assert!(names_with(&open, "chat-setting-mode-").len() == 4, "three levels and the plan, and no other value of the agent: {:?}", names_with(&open, "chat-setting-mode-"));
+    // Mended to the new fact: the menu carries every value the agent has, so Claude's `dontAsk`, which is no level, is a row of its own under the levels (the chip had no door to it).
+    assert!(
+        names_with(&open, "chat-setting-mode-").len() == 5,
+        "three levels, the value that is no level, and the plan: {:?}",
+        names_with(&open, "chat-setting-mode-")
+    );
     forget_told();
     click(cx, handle, &row_name("mode", "acceptEdits"));
     assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "acceptEdits".into() }], "the agent is asked for its own word of the level");
     let after = seen(cx, handle);
     assert!(!after.contains_key(&row_name("mode", "acceptEdits")), "a choice shuts the menu: {:?}", names_with(&after, "chat-setting-mode-"));
+}
+
+#[gpui_kit::test]
+fn a_value_of_the_mode_that_is_no_level_is_a_row_under_the_levels_and_the_thread_goes_to_it_and_back_through_the_chip(cx: &mut TestAppContext) {
+    // Claude Code in `dontAsk`, which the table of levels has no level for: the chip says the agent's own word, and the menu has a row for it (checked) under the three levels, before the
+    // hairline of the plan. Choosing a level goes back; and from a level the row goes to it again, which was no door at all while the menu listed the levels only.
+    let (_guard, handle, terminal, _view, _boxes) = claude_at(cx, "dontAsk", 860.0);
+    click(cx, handle, "chat-setting-mode");
+    let open = seen(cx, handle);
+    let own = *open.get(&row_name("mode", "dontAsk")).unwrap_or_else(|| panic!("a row of dontAsk, the value that is on: {:?}", names_with(&open, "chat-setting-mode-")));
+    let (freest, plan) = (open[&row_name("mode", "bypassPermissions")], open[&row_name("mode", "plan")]);
+    assert!(own.1 > freest.1 + freest.3 - 1.0, "under the levels: {own:?} {freest:?}");
+    assert!(plan.1 > own.1 + own.3, "and over the plan, which stays the last: {own:?} {plan:?}");
+    assert_eq!(names_with(&open, "chat-setting-mode-").len(), 5, "three levels, the value of the agent's own, and the plan: {:?}", names_with(&open, "chat-setting-mode-"));
+    forget_told();
+    click(cx, handle, &row_name("mode", "default"));
+    assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "default".into() }], "a level chosen takes the Thread back from it");
+    step(cx, handle, |window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&[claude_in("default")], cx));
+        drawn_at(window, cx, 860.0);
+    });
+    forget_told();
+    click(cx, handle, "chat-setting-mode");
+    click(cx, handle, &row_name("mode", "dontAsk"));
+    assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "dontAsk".into() }], "and the row of the value that is no level asks the agent for its own word of it");
 }
 
 #[gpui_kit::test]

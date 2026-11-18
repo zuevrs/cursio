@@ -5,16 +5,17 @@
 //! three levels: it asks before commands and file changes, it applies edits and asks before the rest, it asks about nothing. This file is the ONE table that says which
 //! value of which agent's option is which level (`TABLE`), the rule that makes the chip and its rows from what an agent told (`plan_of`: data, no window), and the chip and the
 //! menu that draw it. It is a table of facts of the agents' own words and never a guess: a value that is not in it (Claude's `auto` and `dontAsk`, Codex's `Auto review`, Cursor's
-//! `agent`) shows the agent's own words on the chip and no level, and is not a row of this menu (the second menu of the model, under its second hairline, still lists every value
-//! the agent has, as it always did). The start lines of an agent and what they allow are `vendors::power`'s, which this does not touch: that table is about what a helper may be
-//! started with, this one is about what a person sees and chooses.
+//! `agent`) shows the agent's own words on the chip and no level, and is a row of its own under the levels, in the agent's own words with its own note (`Plan::others`): the chip is
+//! the one door to the mode, since the menu of the model has no row for it, so every value that the agent has is a row here and a Thread that stands in one of them can be put
+//! back. The start lines of an agent and what they allow are `vendors::power`'s, which this does not touch: that table is about what a helper may be started with, this one is
+//! about what a person sees and chooses.
 //!
 //! A row sends the agent's own option change by the path the model's menu rows use (`ChatView::set`), so the Thread keeps the same quiet note (`Mode set to Accept Edits.`). This
 //! never answers a helper's ask and never raises the power of a helper above its Manager: those are the server's (`server_power`), and a change of mode here is the person's own.
 
 use super::cards::{ModeTone, mode_chip_look, switch_look};
 use super::*;
-use crate::chat_options::{Footer, ModeControl, OtherKind};
+use crate::chat_options::{Footer, ModeControl, ModeRow, OtherKind};
 use crate::controls::card_kit::{self, Lead};
 use crate::vendors::VendorId;
 
@@ -160,6 +161,10 @@ pub(super) struct Plan {
     pub(super) words: String,
     /// The levels the agent has, from the most careful to the freest: one row each.
     pub(super) rows: Vec<LevelRow>,
+    /// The other values of the mode, each as the agent worded it (a value that the table has no level for, or a second value of a level that has its row): a row under the levels,
+    /// so that the chip has a door to every value the agent has. None of them is the plan's value where the plan is a switch of the mode, and none where the menu is the agent's own
+    /// list (`own`).
+    pub(super) others: Vec<ModeRow>,
     pub(super) plan: Option<PlanSwitch>,
     /// Where the table knows none of the agent's values, the menu is the agent's own list of its modes, as it was.
     pub(super) own: Option<ModeControl>,
@@ -213,8 +218,16 @@ pub(super) fn plan_of(who: &str, footer: &Footer, before: Option<&str>) -> Optio
     // The switch of the plan stands beside the levels. An agent whose values have no level has its own list of modes (the plan is a row of it), which is what its chip opens.
     let plan = if rows.is_empty() { None } else { agent.and_then(|agent| plan_switch(agent, footer, control, &choices, before)) };
     let own = (rows.is_empty() && !control.rows.is_empty()).then(|| control.clone());
+    // What the levels and the plan do not carry is a row under them, as the agent worded it: the menu of the model has no row of the mode, so a value that is no level (and the
+    // plan's, which is the switch) would have no way back to it. An agent with no level has its own list, which carries every value.
+    let plan_value = plan.as_ref().filter(|switch| switch.in_mode).map(|switch| switch.on_value.as_str());
+    let others: Vec<ModeRow> = if rows.is_empty() {
+        Vec::new()
+    } else {
+        control.rows.iter().filter(|row| !rows.iter().any(|level| level.value == row.value) && Some(row.value.as_str()) != plan_value).cloned().collect()
+    };
     let words = level.map_or_else(|| own_words(control, &choices), |level| level.word().to_string());
-    Some(Plan { option: control.id.clone(), current: current.map_or_else(String::new, |choice| choice.value.clone()), level, words, rows, plan, own })
+    Some(Plan { option: control.id.clone(), current: current.map_or_else(String::new, |choice| choice.value.clone()), level, words, rows, others, plan, own })
 }
 
 /// The switch of the plan for an agent that has one: a value of the mode, or of the `collaboration_mode` option of the newest Codex.
@@ -269,6 +282,8 @@ pub(super) fn tall(plan: &Plan, room: Option<f32>) -> f32 {
     // short of the menu that is drawn; the note of the plan has the switch beside it.
     let note = model_menu::within(MENU_MAX, room) - MENU_ROW_AROUND;
     let mut rows: Vec<f32> = plan.rows.iter().map(|row| card_kit::row_height(newroom::menus::lines(row.level.allows(), note), false)).collect();
+    // The rows of the other values are the agent's own (`cards::mode_item`): each at the lines of its own note in the same width.
+    rows.extend(plan.others.iter().map(|row| card_kit::row_height(newroom::menus::lines(&row.note, note), false)));
     if plan.plan.is_some() {
         rows.push(card_kit::row_height(newroom::menus::lines(PLAN_WORDS, note - SWITCH_W - S2), false));
     }
@@ -330,6 +345,13 @@ pub(super) fn menu(plan: &Plan, live: LiveTheme, view: &WeakEntity<ChatView>) ->
             menu = menu.item(PopupMenuItem::element(level_element(&plan.option, row, live.clone())).checked(row.current).on_click(move |_, _, cx| {
                 view.update(cx, |this, cx| this.access_pick(option.clone(), value.clone(), Some(called.clone()), cx)).ok();
             }));
+        }
+        // The values that are no level, as the agent's own list of modes has them: its words, its note and the kind its card names for the value.
+        if !plan.others.is_empty() {
+            let look = super::mode_rows::look_for(&view, cx);
+            for row in &plan.others {
+                menu = menu.item(super::cards::mode_item(&view, &plan.option, row, look, live.clone()));
+            }
         }
         if let Some(switch) = &plan.plan {
             if !plan.rows.is_empty() {
