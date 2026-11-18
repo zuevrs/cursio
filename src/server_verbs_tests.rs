@@ -249,7 +249,7 @@ fn read(file: &Path) -> Vec<u8> {
 const NO_SERVER: &str = "cursio: no session server is running (open Cursio, or start a pane with `cursio spawn`)\n";
 
 /// Starts the server of `home`, whose panes start `cmd`, and waits until it answers; a client is held, so that it stays however slow the PC is.
-fn server_of(home: &Path) -> (Started, PathBuf, UnixStream) {
+pub(super) fn server_of(home: &Path) -> (Started, PathBuf, UnixStream) {
     let (_, key_file, _) = places(home);
     let server = start_server_with(home, "first.log", &home.join("no-config.toml"), Some(&system_shell("cmd")));
     within(Duration::from_secs(60), "the server to answer", || status(&key_file));

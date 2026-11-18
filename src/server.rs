@@ -6956,6 +6956,11 @@ mod windows_tests;
 #[path = "server_verbs_tests.rs"]
 mod verbs_tests;
 
+/// The verbs of the control family (`ps`, `spawn`, `send`, `keys`, `answer`, `wait`, `name`, `close`, `restart`, `notify`, `tab`) against a server that Windows runs.
+#[cfg(all(test, windows))]
+#[path = "server_family_tests.rs"]
+mod family_tests;
+
 /// What a Manager's agent is told when a helper ends in a way that is not its own word that it finished: closed, its program ended, lost, or never up.
 #[cfg(test)]
 #[path = "server_helper_end_tests.rs"]
