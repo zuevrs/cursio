@@ -85,6 +85,7 @@ pub fn rows(
     // A folder that has several sessions is looked at once: what is made of it does not depend on which of them is asked.
     let mut tried: HashSet<&Path> = HashSet::new();
     let mut listed: HashSet<PathBuf> = HashSet::new();
+    let real_home = home.map(&real);
     let mut out = Vec::new();
     for one in newest_first {
         if !tried.insert(one.cwd.as_path()) {
@@ -92,8 +93,13 @@ pub fn rows(
         }
         let path = project_of(&one.cwd).unwrap_or_else(|| one.cwd.clone());
         // The home folder and the root of the disk are no project, and a folder that is not spelled from the root cannot be opened from
-        // here: what a session says of where it was is text from a file.
-        if !path.is_absolute() || path.parent().is_none() || home == Some(path.as_path()) || !is_dir(&path) || !listed.insert(real(&path)) {
+        // here: what a session says of where it was is text from a file. The home folder is told by its one spelling, as every folder is: a
+        // session may write it in other letters than the ones the disk keeps, and the disk takes both for the same folder.
+        if !path.is_absolute() || path.parent().is_none() || !is_dir(&path) {
+            continue;
+        }
+        let spelled = real(&path);
+        if real_home.as_ref() == Some(&spelled) || !listed.insert(spelled) {
             continue;
         }
         out.push(Folder {
@@ -181,6 +187,10 @@ impl Pick {
         self.tick(self.ticked + 1)
     }
 }
+
+#[cfg(test)]
+#[path = "folders/text_folding_tests.rs"]
+mod text_folding_tests;
 
 #[cfg(test)]
 mod tests {
