@@ -394,6 +394,12 @@ mod unix {
             }
         };
         let pid = child.id() as i32;
+        // The adapter's group is held to this program: when it is killed outright, nothing else ends what the adapter started (`os_process::guard_group_gently`).
+        // A Thread that takes the adapter holds nothing of its group, which is this program's to hold for as long as the adapter lives.
+        // The holder is a member of the group, so it is let go of before anything here asks after the group or signals it (`end_adapter`, the wait for the
+        // Thread's own end of it) and at every end of this function.
+        let held = crate::os_process::SharedGuard::new(crate::os_process::guard_group_gently(pid as crate::os_process::Pid).ok());
+        let _let_go = held.let_go_at_end();
         if signals {
             cli::AGENT.store(pid, Ordering::Relaxed);
             for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
@@ -437,7 +443,7 @@ mod unix {
         }
         // The handshake: `initialize` and nothing else. What the adapter prints before its answer is kept, in order, for the Thread that takes it.
         if writeln!(stdin, "{request}").and_then(|()| stdin.flush()).is_err() {
-            end_adapter(pid);
+            end_adapter(pid, &held);
             return code::NO_START;
         }
         let (answered_tx, answered_rx) = mpsc::channel::<Result<Vec<String>, String>>();
@@ -488,12 +494,12 @@ mod unix {
             Ok(Ok(replay)) => replay,
             Ok(Err(why)) => {
                 eprintln!("cursio: acp: --warm: {why}");
-                end_adapter(pid);
+                end_adapter(pid, &held);
                 return code::NO_START;
             }
             Err(_) => {
                 eprintln!("cursio: acp: --warm: the adapter did not answer initialize in {} seconds", INIT_WITHIN.as_secs());
-                end_adapter(pid);
+                end_adapter(pid, &held);
                 return code::NO_START;
             }
         };
@@ -501,7 +507,7 @@ mod unix {
             Ok(listener) => listener,
             Err(error) => {
                 eprintln!("cursio: acp: --warm: no socket: {}", crate::io_words::why(&error));
-                end_adapter(pid);
+                end_adapter(pid, &held);
                 return code::NO_START;
             }
         };
@@ -518,13 +524,13 @@ mod unix {
             }
             match let_go.try_recv() {
                 Ok(()) | Err(mpsc::TryRecvError::Disconnected) => {
-                    end_adapter(pid);
+                    end_adapter(pid, &held);
                     return finish(code::LET_GO);
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
             if ready.elapsed() >= HOLD_AT_MOST {
-                end_adapter(pid);
+                end_adapter(pid, &held);
                 return finish(code::UNUSED);
             }
             match listener.accept() {
@@ -550,26 +556,27 @@ mod unix {
                 "the program, the folder or the environment it would start with are not what this was started with"
             };
             let _ = writeln!(stream, "{}", json!({"ok": false, "why": why}));
-            end_adapter(pid);
+            end_adapter(pid, &held);
             return finish(code::STALE);
         }
         let taken_at = Instant::now();
         let reply = json!({"ok": true, "pid": pid, "replay": replay});
         if writeln!(stream, "{reply}").and_then(|()| stream.flush()).is_err() {
-            end_adapter(pid);
+            end_adapter(pid, &held);
             return finish(code::TAKER_LEFT);
         }
         let Ok(writer) = stream.try_clone() else {
-            end_adapter(pid);
+            end_adapter(pid, &held);
             return finish(code::TAKER_LEFT);
         };
         if link.hand_over(writer).is_err() {
-            end_adapter(pid);
+            end_adapter(pid, &held);
             return finish(code::TAKER_LEFT);
         }
         // What the Thread says goes to the adapter, as it comes. Its end is the Thread's end.
         let (left_tx, left_rx) = mpsc::channel::<Instant>();
         let said = talk.clone();
+        let relay_held = held.clone();
         std::thread::spawn(move || {
             let mut stream = stream;
             let mut buf = vec![0u8; CHUNK];
@@ -584,8 +591,10 @@ mod unix {
                     }
                 }
             }
-            // The adapter's input is shut: an adapter that reads it is told that the Thread is over.
+            // The adapter's input is shut: an adapter that reads it is told that the Thread is over. The Thread asks the adapter's group to end then, and
+            // asks after it: the holder is let go of first, or it would be found in it.
             let at = Instant::now();
+            relay_held.stand_down();
             drop(stdin);
             let _ = left_tx.send(at);
         });
@@ -604,12 +613,14 @@ mod unix {
                 }
             }
             if left.is_some() {
-                // The Thread asks the adapter's group to end itself; what is left of it after a moment is ours to end.
+                // The Thread asks the adapter's group to end itself; what is left of it after a moment is ours to end. The holder is let go of before the group is
+                // asked after (it is a member of it).
+                held.stand_down();
                 let until = Instant::now() + LET_GO_FOR;
                 while Instant::now() < until && crate::os_process::is_group_alive(pid as crate::os_process::Pid) {
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                end_adapter(pid);
+                end_adapter(pid, &held);
                 return ending(code::TAKER_LEFT);
             }
             std::thread::sleep(Duration::from_millis(25));
@@ -647,8 +658,10 @@ mod unix {
         }
     }
 
-    /// Ends the adapter and what it started: asked, and killed a moment later if it does not.
-    fn end_adapter(pid: i32) {
+    /// Ends the adapter and what it started: asked, and killed a moment later if it does not. The holder of its group is let go of first (`held`): it is a member of
+    /// the group, and the group would be found alive for as long as it stood.
+    fn end_adapter(pid: i32, held: &crate::os_process::SharedGuard) {
+        held.stand_down();
         let pid = pid as crate::os_process::Pid;
         let _ = crate::os_process::terminate_group(pid);
         let until = Instant::now() + LET_GO_FOR;

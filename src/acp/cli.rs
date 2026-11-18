@@ -27,9 +27,11 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
     engine::end_all_from_signal();
     let agent = AGENT.load(Ordering::Relaxed);
     if agent > 0 {
-        // SAFETY: nanosleep and _exit are async-signal-safe, and so are the kills of `os_process`. The agent has a
-        // group of its own, which is all of what it started.
+        // SAFETY: nanosleep and _exit are async-signal-safe, and so are the kills of `os_process` and `stand_down_from_signal`
+        // (loads, kill and waitpid, no lock). The agent has a group of its own, which is all of what it started.
         unsafe {
+            // The holder of the group is let go of first: it is a member of the group, and would be found alive by the polls below and ask the group a second time.
+            os_process::stand_down_from_signal(agent);
             let _ = os_process::terminate_group(agent);
             // What does not end by it is killed a moment later, as the end of a chat does: the group is the agent's, and
             // nothing else is going to end it when this is gone (a lister that a window gave up on is ended by this alone).
@@ -594,20 +596,34 @@ pub(super) struct Agent {
     /// The folder of the account that its environment was given (`account_env_in`), none when it was given none: what the engine compares
     /// the account in use with when a turn begins (`Engine::watch_account`).
     pub(super) account: Option<PathBuf>,
+    /// What holds the agent's group to this program, so that its programs do not outlive a program that is killed outright (`os_process::guard_group_gently`):
+    /// none for an adapter that a warm holder started, whose group is the holder's to hold (`warm`), and where no holder could be made. It is let go of when the
+    /// engine lets go of the agent (the thread that writes to it ends: `SharedGuard::let_go_at_end`), which is before anything of Cursio's own asks after the group
+    /// or signals it, and `retire` keeps it for the two seconds that it gives.
+    held: os_process::SharedGuard,
 }
 
 impl Agent {
     /// Lets go of it, as a connection that was and is not the one that goes on: what it says from now on is not heard, it
     /// is asked to end, and it is made to if it does not. The agent's own end is not its group's (see `end_group`): it may
     /// end at the request, and a child of it that ignores the request is left, so what is left of the group is what is asked.
-    fn retire(self) {
+    pub(super) fn retire(self) {
         self.retired.store(true, Ordering::Release);
-        let Agent { pid, to, .. } = self;
+        let Agent { pid, to, held, .. } = self;
+        // The holder of the group is kept for the two seconds that the group is given, and let go of at their end: one that was let go of now would leave them
+        // with nobody to end the group should this program be killed in them, and one that was dropped at the end of this function would end the group at
+        // once, which is not what a retired agent is given. It is taken out before the input closes, which would let it go.
+        let held = held.take();
         drop(to);
         // The agent's group is ours to end.
         let _ = os_process::terminate_group(pid);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
+            // The holder is a member of the group: it is let go of before the group is asked after, or the group would never be found empty by a request that
+            // ended every program of the agent (and one that was not let go of would ask it again).
+            if let Some(held) = held {
+                held.stand_down();
+            }
             // As above; asking after the group only asks whether anyone of it is left (its number is not given out again
             // while one is).
             if os_process::is_group_alive(pid) {
@@ -794,8 +810,9 @@ pub(super) fn start_agent_logged(
     type Pipes = (i32, Box<dyn Write + Send>, Box<dyn std::io::Read + Send>, Box<dyn std::io::Read + Send>, Box<dyn FnOnce() -> Option<i32> + Send>);
     // The line that a taken adapter has already and is not written, and what is said when the engine's first line is at the door.
     type Skipped = (String, Box<dyn FnOnce(bool) + Send>);
-    let (taken_skip, (pid, stdin, from_agent, errors, wait)): (Option<Skipped>, Pipes) = match taken {
-        Some(taken) => (Some((taken.skip, taken.answer)), (taken.pid, taken.stdin, taken.from_agent, taken.errors, taken.wait)),
+    let (taken_skip, (pid, stdin, from_agent, errors, wait), held): (Option<Skipped>, Pipes, os_process::SharedGuard) = match taken {
+        // A taken adapter's group is held by the warm holder that started it (`warm::hold_with`): nothing here holds it.
+        Some(taken) => (Some((taken.skip, taken.answer)), (taken.pid, taken.stdin, taken.from_agent, taken.errors, taken.wait), os_process::SharedGuard::default()),
         None => {
             // A fork in another thread while a stand-in script was being written can hold the script's write count open for a moment, and
             // `execve` then says ETXTBSY (only in the multi-threaded test binary, in practice). The crate's one bounded retry of such
@@ -807,11 +824,15 @@ pub(super) fn start_agent_logged(
                 Err(error) => return Err(error),
             };
             let pid = child.id() as i32;
+            // The adapter leads a group of its own (`agent_command`), which nothing holds to this program: the programs it started stay when this program is killed
+            // outright, which no code of this program can answer. A gentle holder is one `/bin/sh` of about 2.1 MiB for each adapter and ends the group, asking it
+            // first, when the line to it closes; an adapter that was left without one (the holder did not start) is as it always was.
+            let held = os_process::SharedGuard::new(os_process::guard_group_gently(pid).ok());
             let stdin = child.stdin.take().expect("piped");
             let from_agent = child.stdout.take().expect("piped");
             let errors = child.stderr.take().expect("piped");
             let wait: Box<dyn FnOnce() -> Option<i32> + Send> = Box::new(move || child.wait().ok().and_then(|status| status.code()));
-            (None, (pid, Box::new(stdin), Box::new(from_agent), Box::new(errors), wait))
+            (None, (pid, Box::new(stdin), Box::new(from_agent), Box::new(errors), wait), held)
         }
     };
     let Built { account, steer_sock, .. } = built;
@@ -829,8 +850,14 @@ pub(super) fn start_agent_logged(
         steer_sock.clone(),
     );
     let mut skip = taken_skip;
+    let write_held = held.clone();
     std::thread::spawn(move || {
         let mut stdin = stdin;
+        // The holder of the agent's group is let go of when what writes to the agent is over, however it ends: the engine let go of the agent (its input closes then)
+        // or the agent does not read any more. After that the group is Cursio's own to ask after and to end (`end_group`), and a holder that stood in it would be
+        // found alive for ever and, left armed, would ask the group a second time. Declared after the input, so that it is let go of first, and the holder is not
+        // in the group when the agent hears that its input is over.
+        let _let_go = write_held.let_go_at_end();
         for line in written {
             // A line goes out whole with its end, in one write. It waits, and is counted, until it is written: one that a
             // full pipe holds up is not room for more.
@@ -971,7 +998,7 @@ pub(super) fn start_agent_logged(
             let _ = end_tx.send(Ev::Gone(code));
         }
     });
-    Ok(Agent { pid, to, retired, account })
+    Ok(Agent { pid, to, retired, account, held })
 }
 
 /// An agent whose output is shut and that is not gone: after `MUTE_WAIT` it is told gone, once (the guard is the one that its own end
