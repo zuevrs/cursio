@@ -164,3 +164,5 @@ mod slash_doors;
 mod page_over_air;
 // The first menu of the model on the chip of an agent with one list or with nothing to choose, where the tabs are (his A994, b2224, b2257 and b2320).
 mod chip_opens_in_thread;
+// A thought with one call after it is a group line, and only a lone call is a row (b2494, his A987a).
+mod one_call_group;

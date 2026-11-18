@@ -795,10 +795,11 @@ use crate::testkit::mutate::thread_cpu_time;
                 }
             }
             let alone = runs.iter().filter(|(other, _)| turns[*other] == turns[first]).count() == 1;
-            // A run of one call (and at most a thought beside it) is no fold: its rows stand as they are (Cursor's way, fix7_thread_look).
+            // A run of one call alone is no fold: its row stands as it is (Cursor's way, fix7_thread_look). MENDED to the new fact (b2494, his A987a): a thought beside the
+            // call used to be let through too, and left two rows for one; a thought with ONE call is a group line (`Ran 1 command`) now, and only a lone call is a row.
             let rows: Vec<&Item> = (first..end).filter(|&at| shown[at] != Shown::Hidden).map(|at| &items[at]).collect();
             let calls = rows.iter().filter(|item| matches!(item, Item::Tool(_))).count();
-            if calls == 1 && rows.len() <= 2 && rows.iter().all(|item| matches!(item, Item::Tool(_) | Item::Thought(_))) {
+            if calls == 1 && rows.len() == 1 {
                 continue;
             }
             shown[first] = Shown::Run(end - first);

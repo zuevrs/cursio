@@ -162,15 +162,16 @@ fn the_slots_with_the_thoughts_left_out_are_the_slots_of_the_items_without_them(
 }
 
 #[test]
-fn a_thought_that_streams_after_a_call_does_not_make_a_run_of_two() {
+fn a_thought_that_streams_after_a_call_makes_no_run_of_two_where_it_has_no_row_and_one_group_line_where_it_has() {
     let items = vec![user(), tool("1"), thought("Thinking")];
     let off = slots_of(Thoughts::Off, &items);
-    // Cursor's way (fix7_thread_look): a run of one call is that call's row, with no line over it, and a thought beside it is a row too.
+    // Cursor's way (fix7_thread_look): a run of one call is that call's row, with no line over it; a thought that has no row is no row of the run.
     assert_eq!(off[1].shown, Shown::Plain, "the call is a run of one: its row, and no line over it");
     assert!(turn::is_bare(1, true, off[1].shut, off[1].worked), "a run of one that is open of itself is still bare, as a lone thought is");
     assert!(matches!(off[2].shown, Shown::Hidden));
     let on = slots_of(Thoughts::On, &items);
-    assert_eq!((on[1].shown, on[2].shown), (Shown::Plain, Shown::Plain), "with the thought shown the call and the thought are two rows, no line");
+    // MENDED to the new fact (b2494, his A987a): with the thought shown, the call and the thought were two rows, no line; they are a group line, `Ran 1 command`, now, as Cursor's are.
+    assert_eq!((on[1].shown, on[2].shown), (Shown::Run(2), Shown::Inside(1)), "with the thought shown the call and the thought are one group line");
 }
 
 #[test]

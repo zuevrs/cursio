@@ -97,7 +97,7 @@ fn a_thought_is_one_line_while_the_turn_is_open_and_as_tall_as_its_words_after_a
 }
 
 #[gpui_kit::test]
-fn a_thought_that_ends_folds_nothing_and_one_that_was_opened_stays_open_until_it_is_shut(cx: &mut TestAppContext) {
+fn a_thought_that_ends_folds_nothing_and_one_that_was_opened_stays_open_until_it_is_shut_or_its_group_is_at_the_end_of_the_turn(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![message("think about it"), Event::Started, Event::Thought { text: THIRTY_WORDS.into() }]);
     cx.update_window(handle, |_, window, cx| {
@@ -108,12 +108,12 @@ fn a_thought_that_ends_folds_nothing_and_one_that_was_opened_stays_open_until_it
         let opened = frames_of(window, cx);
         let words = height(&opened, "chat-thought-body-1").unwrap_or_else(|| panic!("the words are shown after the press: {:?}", opened.keys().collect::<Vec<_>>()));
         assert!(words > height(&shut, "chat-thought-1").unwrap_or_default(), "the words are taller than the line: {words}");
-        // The call comes (and the thought is over: `Thought 4s`), the agent says a line, and the turn ends. After each the body is the same, in
-        // every frame of the second that follows: it did not fold, and nothing of it was held as a preview.
+        // The call comes (and the thought is over: `Thought 4s`) and the agent says a line. After each the body is the same, in every frame of the second that follows: it did not fold,
+        // and nothing of it was held as a preview. MENDED to the new fact (b2494, his A987a): a thought with ONE call after it is a group line (`Ran 1 command`) that stands open while the turn
+        // goes on, with the thought and the call as its rows; the end of the turn is no step of this list any more, it shuts the group (below).
         let steps = [
             vec![began("t1", "Read src/parser.rs", "read"), ended("t1", "Read src/parser.rs")],
             vec![Event::Said { text: "It stops at the first blank line.".into(), fresh: true }],
-            vec![Event::Done { how: How::Fine, words: "done".into(), secs: 6 }],
         ];
         for (step, events) in steps.into_iter().enumerate() {
             tell(window, cx, &terminal, &view, events);
@@ -125,6 +125,15 @@ fn a_thought_that_ends_folds_nothing_and_one_that_was_opened_stays_open_until_it
         a_second(window, cx);
         let gone = frames_of(window, cx);
         assert!(gone.contains_key("chat-thought-1") && !gone.contains_key("chat-thought-body-1"), "shut by the reader: {:?}", gone.keys().collect::<Vec<_>>());
+        assert!(gone.contains_key("chat-fold-1"), "the thought and the call are one line over two rows: {:?}", gone.keys().collect::<Vec<_>>());
+        // The turn ends: the group is shut into its line and takes the thought with it. On the way the thought is never any other height than the line's, and never a body.
+        tell(window, cx, &terminal, &view, vec![Event::Done { how: How::Fine, words: "done".into(), secs: 6 }]);
+        let end = a_second(window, cx);
+        assert!(end.iter().all(|boxes| !boxes.contains_key("chat-thought-body-1")), "no body is drawn at the end of the turn");
+        let heights: Vec<Option<f32>> = end.iter().map(|boxes| height(boxes, "chat-thought-1")).collect();
+        assert!(heights.iter().all(|seen| seen.is_none() || *seen == Some(rich::TOOL_BOX)), "the thought is its line or it is gone, in every frame: {heights:?}");
+        let last = end.last().expect("a second of frames");
+        assert!(last.contains_key("chat-fold-1") && !last.contains_key("chat-thought-1"), "after it the line of the group stands and the thought is in it: {:?}", last.keys().collect::<Vec<_>>());
     })
     .unwrap();
 }
@@ -140,15 +149,21 @@ fn a_thought_that_nobody_opened_is_one_line_in_every_frame_of_its_end_and_of_the
             vec![Event::Said { text: "It stops at the first blank line.".into(), fresh: true }],
             vec![Event::Done { how: How::Fine, words: "done".into(), secs: 6 }],
         ];
+        let steps_len = steps.len();
         for (step, events) in steps.into_iter().enumerate() {
             tell(window, cx, &terminal, &view, events);
             let mut frames = vec![boxes_drawn()];
             frames.extend((0..30).map(|_| after(window, cx, 25)));
             // The old fold went 100 ms, held a preview for 430 and went in 40: no frame of the three seconds after each step is any other than
-            // the line (a box of the tool's height) with no body under it.
+            // the line (a box of the tool's height) with no body under it. MENDED to the new fact (b2494, his A987a): a thought with ONE call after it is a group line, which the end of the turn
+            // (the last step) shuts, and the thought goes into it: in the frames of that step the thought is its line or it is gone, never another height, and after them it is gone.
             let lines: Vec<Option<f32>> = frames.iter().map(|boxes| height(boxes, "chat-thought-1")).collect();
-            assert!(lines.iter().all(|seen| *seen == Some(rich::TOOL_BOX)), "step {step}: the line stays the line of a row: {lines:?}");
+            let ends = step + 1 == steps_len;
+            assert!(lines.iter().all(|seen| *seen == Some(rich::TOOL_BOX) || (ends && seen.is_none())), "step {step}: the line stays the line of a row: {lines:?}");
             assert!(frames.iter().all(|boxes| !boxes.contains_key("chat-thought-body-1")), "step {step}: no body is drawn under it");
+            if ends {
+                assert!(lines.last().is_some_and(Option::is_none) && frames.last().is_some_and(|boxes| boxes.contains_key("chat-fold-1")), "the group is shut into its line at the end: {lines:?}");
+            }
         }
     })
     .unwrap();

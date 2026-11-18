@@ -91,7 +91,8 @@ fn a_run_is_two_rows_of_work_or_more_and_one_row_stands_as_it_is() {
     assert_eq!(set(Calls::Grouped, &one_call, 0, &[])[1].shown, Shown::Plain, "a call that is alone is its row");
     let thought_and_call = [user("go"), thought("hmm"), read(1)];
     assert_eq!(set(Calls::Grouped, &thought_and_call, 0, &[])[1].shown, Shown::Run(2), "a thought and a call are two rows of work: one line");
-    assert_eq!(set(Calls::Every, &thought_and_call, 0, &[])[1].shown, Shown::Plain, "as they were not, before the choice: two rows");
+    // MENDED to the new fact (b2494, his A987a): with every call set as a row they were two rows with nothing over them, before the choice; a thought with ONE call is a group line in both ways now.
+    assert_eq!(set(Calls::Every, &thought_and_call, 0, &[])[1].shown, Shown::Run(2), "every call has its row, and the thought and the call are one line over them all the same");
     let two_thoughts = [user("go"), thought("a"), thought("b")];
     assert_eq!(set(Calls::Grouped, &two_thoughts, 0, &[])[1].shown, Shown::Run(2));
     // A thought that has no row (`Show thinking` off) is no row of work: a call and such a thought are one row.
