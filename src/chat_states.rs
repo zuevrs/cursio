@@ -113,6 +113,8 @@ pub(crate) mod words {
     pub const DID_NOT_OPEN: &str = "This Thread did not open";
     pub const CONTINUE_IN_COPY: &str = "Continue in a copy";
     pub const OPEN_IN_TERMINAL: &str = "Open in Terminal";
+    /// The button that goes to the Agents page of Settings from a start that went wrong for want of the right program (b2232).
+    pub const OPEN_AGENTS: &str = tr_const!("Open Agents");
     pub const CONTINUE_FROM_SUMMARY: &str = "Continue from a summary";
     pub const DETAILS: &str = "Details";
 
@@ -654,6 +656,8 @@ pub enum Way {
     TypeInstall(String),
     /// A new Thread of the same agent is wanted in this pane, in the place of the one that could not go back to its session (b2231).
     NewThread,
+    /// The Agents page of Settings is wanted (b2232).
+    OpenAgents,
 }
 
 impl EventEmitter<Way> for States {}
@@ -1345,6 +1349,9 @@ impl States {
                 DeadEndButton::NewThread => {
                     buttons.push(self.button("chat-state-new-thread", tr!(errors_form::say::NEW_THREAD), Way::NewThread, cx));
                 }
+                DeadEndButton::OpenAgents => {
+                    buttons.push(self.button("chat-state-open-agents", tr!(words::OPEN_AGENTS), Way::OpenAgents, cx));
+                }
                 DeadEndButton::InstallInTerminal => {
                     // The first line of the agent's card is typed into a new tab of the window and not run (`Way::TypeInstall`); words that say where to look are not typed.
                     if let (Some(line), Some(name)) = (install, install_probe_of(who, command.as_deref())) {
@@ -1646,6 +1653,13 @@ fn is_in_use(lower: &str) -> bool {
 /// agent put it (`reason_line` reads the same).
 pub(crate) fn says_session_gone(words: &str) -> bool {
     plain_error(words).line == words::SESSION_GONE
+}
+
+/// Whether what a start says is that the program speaks another version of the Agent Client Protocol than Cursio does, or none (`Engine::initialized`): it is too old, or no agent
+/// of this protocol, and what to do is on the Agents page.
+pub(crate) fn says_too_old_program(words: &str) -> bool {
+    let lower = words.to_ascii_lowercase();
+    lower.contains("of the agent client protocol; cursio speaks") || lower.contains("which version of the agent client protocol it speaks")
 }
 
 /// Whether the agent no longer has the session that was asked for, or could not read it.

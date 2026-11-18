@@ -1732,8 +1732,9 @@ impl ChatView {
                     Way::Fork(session) => ChatEvent::ForkThread(session.clone()),
                     Way::Carry(summary) => ChatEvent::CarryOn(summary.clone()),
                     Way::TypeInstall(line) => ChatEvent::InstallInTerminal(line.clone()),
-                    // The pane's agent is begun again as a new Thread: `/new`'s way.
+                    // The pane's agent is begun again as a new Thread (`/new`'s way), and the Agents page of Settings is the last line of the list of agents (`agent_list::ADD_AGENT`).
                     Way::NewThread => ChatEvent::NewChat,
+                    Way::OpenAgents => ChatEvent::PickAgent { id: agent_list::ADD_AGENT.to_string(), alt: false },
                 })
             }),
             // What is typed in the bar of Command-F is looked for as it is typed.
