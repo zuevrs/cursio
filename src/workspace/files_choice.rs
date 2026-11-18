@@ -101,7 +101,8 @@ fn send_words(count: usize) -> String {
 
 /// Where a file or folder that is named in the panel is made, or why it cannot be. The name is from the folder of the project, with
 /// the folders it is in when it has them (`src/notes.md`); it may not leave the project, nor be taken, and a file may not be named
-/// as a folder is (with a slash at its end). A folder may be, which is how a folder is usually told.
+/// as a folder is (with a slash at its end). A folder may be, which is how a folder is usually told. On Windows a name is refused that the system would keep as another one: a colon in it,
+/// or a dot or a blank at the end of any part of it.
 fn new_path(root: &Path, typed: &str, make: Make) -> Result<PathBuf, String> {
     let what = make.word();
     let name = typed.trim();
@@ -122,7 +123,16 @@ fn new_path(root: &Path, typed: &str, make: Make) -> Result<PathBuf, String> {
     let mut path = root.to_path_buf();
     for part in Path::new(name).components() {
         match part {
-            Component::Normal(part) => path.push(part),
+            Component::Normal(part) => {
+                let said = part.to_string_lossy();
+                if cfg!(windows) && said.contains(':') {
+                    return Err(tr!("A name has no : in it").to_string());
+                }
+                if cfg!(windows) && said.ends_with(['.', ' ']) {
+                    return Err(tr!("A name does not end with a dot or a blank").to_string());
+                }
+                path.push(part)
+            }
             Component::CurDir => {}
             _ => return Err(format!("The {what} has to stay inside the project")),
         }
@@ -511,6 +521,10 @@ impl Workspace {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "files_choice/text_folding_tests.rs"]
+mod text_folding_tests;
 
 #[cfg(test)]
 mod tests {
