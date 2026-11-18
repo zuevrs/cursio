@@ -1,7 +1,8 @@
 //! The card of a side: its head with the close button, the rows of what was asked and answered, and a small field to ask in. It stands over the
 //! right part of the pane (`layout`) and takes no room from the Thread under it, which keeps its rows, its field and its scroll. What is
 //! asked here goes to the side's program and nowhere else, and what comes back is drawn here, so the Thread has neither the question nor the
-//! answer. Closing the card ends the program's pane; the card is also gone with the Thread's own end or the pane's.
+//! answer. Closing the card ends the program's pane, unless an answer is on its way: then the card is only put out of sight (`Hidden`) and the answer
+//! finishes; the card is also gone with the Thread's own end or the pane's.
 
 use super::*;
 use crate::assets;
@@ -28,6 +29,10 @@ pub(super) const WAITS: &str = "Your question goes as soon as the side is open."
 
 /// The card asks to be taken away: the person closed it, or the Thread it is beside ended.
 pub(in crate::chat_ui) struct Closed;
+
+/// The card asks to be put out of sight and not ended: the person closed it while an answer was on its way, and ending the side then would lose the
+/// answer with no question. The side runs on, and `Ask on the side` brings the card back as it was.
+pub(in crate::chat_ui) struct Hidden;
 
 /// The card of a side that failed asks for another in its place (`Try again`), and says the question that it was asked last, which goes to the new side
 /// when it is up: empty where nothing had been asked.
@@ -99,6 +104,7 @@ pub(in crate::chat_ui) struct SideCard {
 }
 
 impl EventEmitter<Closed> for SideCard {}
+impl EventEmitter<Hidden> for SideCard {}
 impl EventEmitter<Again> for SideCard {}
 impl EventEmitter<Kept> for SideCard {}
 
@@ -366,9 +372,14 @@ impl SideCard {
         cx.notify();
     }
 
-    /// The card asks the Thread to take it away.
+    /// The card asks the Thread to take it away: Escape, the close button and Return on it. Where an answer is on its way the card is only put out of sight
+    /// (`Hidden`), for ending the side would lose that answer with no question; a card that is not at work ends, as it always did.
     fn close(&mut self, cx: &mut Context<Self>) {
-        cx.emit(Closed);
+        if says::busy(&self.phase, &self.facts(cx)) {
+            cx.emit(Hidden);
+        } else {
+            cx.emit(Closed);
+        }
     }
 
     /// The square at the end of the field: it ends the question that is on its way, as Control and C do, and asks once (`ChatView::press_stop`: from the
@@ -394,6 +405,12 @@ impl SideCard {
     /// The Thread takes the card away: the pane goes now, without waiting for the card to be let go of.
     pub(super) fn end(&mut self, cx: &mut Context<Self>) {
         self.end_pane(cx);
+    }
+
+    /// Whether the side's pane was closed on the server, for the tests (a card that is out of sight must still have its pane).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn pane_is_ended(&self) -> bool {
+        self.ended
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {

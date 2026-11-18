@@ -1,7 +1,8 @@
 //! A SIDE: a question asked BESIDE a Thread, in a copy of its session that only reads (`build48_side_thread`, research14 idea t02; speculative and
 //! removable, it lands after the alpha's tag). The agent that answers has the Thread's context, because the side is a fork of the Thread's session
 //! (`session/fork`, the same way `Fork` and `Continue in a copy` begin one); nothing it says or does is added to the Thread, and the Thread's
-//! engine, log, field and checkpoints are never touched. Closing the card ends the side's program and nothing of it is left anywhere in the Thread.
+//! engine, log, field and checkpoints are never touched. Closing the card ends the side's program and nothing of it is left anywhere in the Thread; while
+//! an answer is on its way, closing only puts the card out of sight, the answer finishes, and `Ask on the side` brings the card back.
 //!
 //! What keeps a side to reading is not one thing, so that no one thing has to be right:
 //! - the CARD of the agent names the one mode in which it changes nothing (`vendors::side`), and an agent with none has no side at all;
@@ -45,7 +46,7 @@ pub(crate) use phase::{Phase, STARTS_WITHIN, Seen, refusal, step};
 #[cfg(test)]
 pub(crate) use phase::sentence;
 pub(crate) use slot::{Made, Maker, PANE_NAME, SideMemory, Start};
-use card::{Again, Closed, Kept, SideCard};
+use card::{Again, Closed, Hidden, Kept, SideCard};
 pub(in crate::chat_ui) use slot::Slot;
 
 #[cfg(test)]

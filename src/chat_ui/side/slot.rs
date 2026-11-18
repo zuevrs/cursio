@@ -55,7 +55,11 @@ pub(in crate::chat_ui) struct Slot {
 
 struct Open {
     card: Entity<SideCard>,
+    /// The card is out of sight with its answer still on its way (`Hidden`): the side runs on, and `Ask on the side` brings the card back as it was.
+    hidden: bool,
     _closed: Subscription,
+    /// The card was closed while an answer was on its way (`hide_side`).
+    _hides: Subscription,
     /// The card's `Try again` (`side_again`).
     _again: Subscription,
     /// The hand moved or sized the card: the window is told, to write it down.
@@ -147,9 +151,14 @@ impl ChatView {
     /// with the keyboard in its field. A side that is open already has the keyboard brought to it, for there is one side for each Thread.
     /// Whether anything was done: not where the Thread may not have a side (`side_offer`) or the window could not start the pane.
     pub(crate) fn ask_on_the_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if let Some(open) = &self.side.open {
+        if let Some(open) = &mut self.side.open {
+            // A card that was put out of sight with its answer on its way comes back as it was, with the answer in it.
+            let was_hidden = std::mem::take(&mut open.hidden);
             let card = open.card.clone();
             card.update(cx, |card, cx| card.take_keyboard(window, cx));
+            if was_hidden {
+                cx.notify();
+            }
             return true;
         }
         let Ok(plan) = self.side_offer(cx) else { return false };
@@ -166,10 +175,11 @@ impl ChatView {
             this.end_side(cx);
             window.focus(&this.focus, cx);
         });
+        let hidden = cx.subscribe_in(&card, window, |this, _, _: &Hidden, window, cx| this.hide_side(window, cx));
         let again = cx.subscribe_in(&card, window, |this, _, again: &Again, window, cx| this.side_again(&again.0, window, cx));
         // The person's hand moved or sized the card: the window is told, and it writes down what is in the shared memory.
         let kept = cx.subscribe(&card, |_, _, _: &Kept, cx| cx.emit(ChatEvent::SideCard));
-        self.side.open = Some(Open { card: card.clone(), _closed: closed, _again: again, _kept: kept });
+        self.side.open = Some(Open { card: card.clone(), hidden: false, _closed: closed, _hides: hidden, _again: again, _kept: kept });
         card.update(cx, |card, cx| card.take_keyboard(window, cx));
         cx.notify();
         true
@@ -227,9 +237,19 @@ impl ChatView {
         }
     }
 
-    /// The card, over the pane, when a side is open.
+    /// The card was closed while an answer was on its way: it goes out of sight and the side is not ended, so the answer finishes and is there when the card is
+    /// asked for again (`ask_on_the_side`). The keyboard goes back to the Thread's own field, as it does when the card ends.
+    fn hide_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = &mut self.side.open {
+            open.hidden = true;
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The card, over the pane, when a side is open and in sight.
     pub(in crate::chat_ui) fn side_card(&self) -> Option<AnyElement> {
-        self.side.open.as_ref().map(|open| open.card.clone().into_any_element())
+        self.side.open.as_ref().filter(|open| !open.hidden).map(|open| open.card.clone().into_any_element())
     }
 
     /// The Thread is given other colours: the card and the view of the side's rows follow.
@@ -278,6 +298,18 @@ impl ChatView {
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn side_made(&self, cx: &App) -> Option<SideCardState> {
         self.side.open.as_ref()?.card.read(cx).made_by_hand()
+    }
+
+    /// Whether the card is out of sight with its side still there, for the tests.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_is_hidden(&self) -> bool {
+        self.side.open.as_ref().is_some_and(|open| open.hidden)
+    }
+
+    /// Whether the side's pane was closed on the server, for the tests: none where no side is open.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_pane_ended(&self, cx: &App) -> Option<bool> {
+        Some(self.side.open.as_ref()?.card.read(cx).pane_is_ended())
     }
 
     /// What the card says of itself, for the tests: the phase's word and the reason when it failed.
