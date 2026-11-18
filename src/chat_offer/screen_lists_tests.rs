@@ -186,9 +186,10 @@ fn a_name_that_codex_advertises_stays_its_own_though_its_screen_has_it_as_well()
     assert_eq!(said(&talk, &[], "/export"), Said::Away("export"), "a neighbour that it does not say it has is its screen's");
 }
 
-/// Cursor Agent's own screen (backlog b2389): it advertises one command, `copy-request-id`, so these 43 names of its screen went to the model as words.
-const CURSOR_SCREEN: [&str; 43] = [
-    "add-dir", "save-workspace", "load-workspace", "goal", "detach", "run-everything", "auto-review", "ask", "debug", "logs", "max-mode", "rename",
+/// Cursor Agent's own screen (backlog b2389) less `ask`, which is a command of the window's own and is answered before a list is read (b2396, `ask_mode_tests`): it advertises one
+/// command, `copy-request-id`, so these 42 names of its screen went to the model as words.
+const CURSOR_SCREEN: [&str; 42] = [
+    "add-dir", "save-workspace", "load-workspace", "goal", "detach", "run-everything", "auto-review", "debug", "logs", "max-mode", "rename",
     "summarize", "rewind", "zen-mode", "line-numbers", "show-thinking", "status-indicators", "shell", "about", "setup-terminal", "help", "feedback",
     "open", "cursor", "open-in-prompt-quality", "team", "quit", "exit", "plugin", "copy", "sandbox", "bedrock", "pq", "rule", "command", "skills",
     "btw", "static-indicator", "full-conversation", "sync-theme", "context", "usage",
