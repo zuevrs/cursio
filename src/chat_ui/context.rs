@@ -1104,11 +1104,26 @@ fn fetch_with(program: &std::ffi::OsStr, url: &str) -> Result<Vec<u8>, String> {
         if let Some(err) = child.stderr.take() {
             let _ = err.take(2048).read_to_string(&mut why);
         }
-        let why = why.lines().next().unwrap_or("it did not answer").trim().to_string();
-        return Err(format!("the page could not be fetched: {why}"));
+        return Err(format!("the page could not be fetched: {}", why_it_could_not_fetch(&why)));
     }
     Ok(body)
 }
+
+/// What the program that fetches a page said of why it could not, as the one line that a person reads: its first line that has words in it,
+/// without the head that names the program and the number of its answer (`curl: (6) Could not resolve host: x`), which is nothing to read.
+fn why_it_could_not_fetch(said: &str) -> String {
+    let line = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let line = line.strip_prefix("curl:").map_or(line, str::trim_start);
+    let line = line
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(')'))
+        .filter(|(number, _)| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+        .map_or(line, |(_, rest)| rest.trim_start());
+    if line.is_empty() { "it did not answer".to_string() } else { line.to_string() }
+}
+
+#[cfg(test)]
+mod fetch_words_tests;
 
 #[cfg(test)]
 mod curlrc_tests;
