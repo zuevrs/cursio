@@ -263,9 +263,11 @@ pub(crate) fn has_sqlite3() -> bool {
 /// What `sqlite3` answers, as JSON, to `query` on the database `db`: read-only, within `within` all told, and none where there is no `sqlite3`, the file cannot be opened, the query is refused
 /// (a table or a column that is not there) or the answer is late. Nothing is written and no agent is run.
 ///
-/// OpenCode keeps its database in WAL mode, and a read-only open of such a database FAILS while no process has it open (the `-shm` file goes with the last process that closed it, and a read-only
-/// connection cannot make one): that is the state of the file the moment a screen of the agent has ended, which is exactly when a Thread asks. The open is then made again as an immutable one
-/// (`?immutable=1`), which reads the file as it lies and needs neither file; nothing is writing it then, and a file that someone does write is read by the first way.
+/// OpenCode keeps its database in WAL mode, and a read-only open of such a database FAILS where neither its `-shm` nor its `-wal` file is beside it (seen with `sqlite3` 3.51: "unable to open
+/// database file", for a read-only connection does not make them). The system's own SQLite leaves both after the last program has closed the database, so the open mostly works; where they are
+/// gone it is made again as an immutable one (`?immutable=1`), which reads the file as it lies and needs neither. That is right only where the file is ALL of the database: a log with frames in
+/// it holds what was written last, and an immutable open does not read it, so with such a log (or a rollback journal) beside the file nothing is read at all (`lies_whole`) and the Thread
+/// keeps the words it had, rather than a tail that lacks the newest exchange.
 pub(crate) fn sqlite_json(db: &Path, query: &str, within: Duration) -> Option<Vec<u8>> {
     let started = std::time::Instant::now();
     let program = crate::agents::on_path("sqlite3");
@@ -277,9 +279,23 @@ pub(crate) fn sqlite_json(db: &Path, query: &str, within: Duration) -> Option<Ve
     if let Some(answer) = ask(db.as_os_str(), within) {
         return Some(answer);
     }
+    if !lies_whole(db) {
+        return None;
+    }
     // A first try that used up the time leaves none for a second.
     let left = within.checked_sub(started.elapsed()).filter(|left| *left >= Duration::from_millis(25))?;
     ask(immutable_uri(db)?.as_ref(), left)
+}
+
+/// Whether the database file is all of the database: no write-ahead log beside it with anything in it, and no rollback journal (what a program that was cut off in the middle of a write leaves).
+/// Only such a file may be read as it lies (`immutable_uri`); the `-shm` file is only an index of the log and says nothing either way.
+pub(crate) fn lies_whole(db: &Path) -> bool {
+    let beside = |suffix: &str| {
+        let mut name = db.as_os_str().to_os_string();
+        name.push(suffix);
+        std::fs::metadata(PathBuf::from(name)).map_or(0, |meta| meta.len())
+    };
+    beside("-wal") == 0 && beside("-journal") == 0
 }
 
 /// `db` as the URI that opens it immutable: every byte that is not a plain path letter is `%XX`, so that a `?` or a `#` in a folder's name is not taken for the URI's own. None where the path is not

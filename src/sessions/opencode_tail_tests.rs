@@ -168,8 +168,9 @@ fn a_database_that_was_closed_by_the_last_screen_is_read_as_it_lies() {
     if !can_run("a_database_that_was_closed") {
         return;
     }
-    // OpenCode's database is in WAL mode, and when the last process that had it open has gone the `-wal` and `-shm` files go with it: a read-only open then fails, which is
-    // what the file is like the moment after the screen of the agent was ended. The folder has a `?`, a `#`, a `%` and a space in its name, which the way in has to carry.
+    // OpenCode's database is in WAL mode. The system's SQLite leaves the `-shm` file and an empty `-wal` beside it when the last program has closed it, and a SQLite that is built into a program
+    // may remove both: a read-only open then fails ("unable to open database file"), and the reading has to be made again as an immutable one. The files are taken away here, as the second
+    // way leaves a file. The folder has a `?`, a `#`, a `%` and a space in its name, which the way in has to carry.
     let dir = Scratch::new("opencode tail ?#%wal");
     let file = dir.create().join("opencode.db");
     let mut db = Db::new();
@@ -177,10 +178,76 @@ fn a_database_that_was_closed_by_the_last_screen_is_read_as_it_lies() {
     assert!(db.make(&file, true));
     let wal = file.with_file_name("opencode.db-wal");
     let shm = file.with_file_name("opencode.db-shm");
-    assert!(!wal.exists() && !shm.exists(), "the program that made the file closed it, so that it stands as OpenCode's does after its last screen");
+    let _ = std::fs::remove_file(&wal);
+    let _ = std::fs::remove_file(&shm);
+    assert!(!wal.exists() && !shm.exists(), "the file stands with neither of the two beside it");
     assert_eq!(said_by(&rows_in(&file, "ses_w", 8)), ["user: question 1", "agent: answer 1", "user: question 2", "agent: answer 2"]);
     // And the file is untouched by the reading: no new file stands beside it.
     assert!(!wal.exists() && !shm.exists());
+}
+
+#[test]
+fn a_database_with_its_files_as_the_system_leaves_them_is_read_the_first_way() {
+    if !can_run("a_database_with_its_files_as_the_system_leaves_them") {
+        return;
+    }
+    // Whatever `sqlite3` left beside the file when it closed it (the `-shm` file and an empty `-wal` on this Mac): the rows are read, and no file is added by the reading.
+    let dir = Scratch::new("opencode-tail-persisted");
+    let file = dir.create().join("opencode.db");
+    let mut db = Db::new();
+    db.exchange("ses_p", 1, 5_000);
+    assert!(db.make(&file, true));
+    let names = |folder: &std::path::Path| {
+        let mut names: Vec<_> = std::fs::read_dir(folder).unwrap().filter_map(|entry| entry.ok()).map(|entry| entry.file_name()).collect();
+        names.sort();
+        names
+    };
+    let before = names(dir.path());
+    assert_eq!(said_by(&rows_in(&file, "ses_p", 8)), ["user: question 1", "agent: answer 1"]);
+    assert_eq!(names(dir.path()), before, "the reading left the folder as it was");
+}
+
+#[test]
+fn what_is_only_in_the_log_of_a_database_is_never_left_out_by_reading_the_file_alone() {
+    if !can_run("what_is_only_in_the_log_of_a_database") {
+        return;
+    }
+    // A program that was cut off leaves the newest exchange in the write-ahead log and no `-shm` file. Where the open can be made the log is read with the file and all three exchanges are there;
+    // where it cannot, the file alone is NOT read as if it were the whole (the `?immutable=1` way reads no log), and nothing is said: the Thread keeps the words it had.
+    let dir = Scratch::new("opencode-tail-log");
+    let folder = dir.create();
+    let mut base = Db::new();
+    base.exchange("ses_l", 1, 1_000).exchange("ses_l", 2, 2_000);
+    let mut later = Db::after(&base);
+    later.exchange("ses_l", 3, 3_000);
+    let copy = folder.join("opencode.db");
+    if !base.make_left_in_log(&later, &folder.join("made.db"), &copy) {
+        eprintln!("SKIPPED what_is_only_in_the_log_of_a_database: no way here to leave a log with frames in it and no shared-memory file beside it");
+        return;
+    }
+    assert!(!crate::vendors::session_picks_read::lies_whole(&copy), "the file has a log with frames in it beside it");
+    let rows = said_by(&rows_in(&copy, "ses_l", 8));
+    assert!(rows.is_empty() || rows.last().is_some_and(|last| last == "agent: answer 3"), "the newest exchange is there or nothing is guessed at: {rows:?}");
+}
+
+#[test]
+fn a_database_file_is_all_of_the_database_only_where_no_log_or_journal_has_anything_in_it() {
+    use crate::vendors::session_picks_read::lies_whole;
+    let dir = Scratch::new("opencode-tail-whole");
+    let folder = dir.create();
+    let file = folder.join("opencode.db");
+    std::fs::write(&file, b"x").unwrap();
+    assert!(lies_whole(&file), "a file alone");
+    std::fs::write(folder.join("opencode.db-shm"), vec![0u8; 32]).unwrap();
+    assert!(lies_whole(&file), "the shared-memory file is only an index of the log");
+    std::fs::write(folder.join("opencode.db-wal"), b"").unwrap();
+    assert!(lies_whole(&file), "a log with nothing in it is what a program that closed the database may leave");
+    std::fs::write(folder.join("opencode.db-wal"), b"frames").unwrap();
+    assert!(!lies_whole(&file), "a log with frames in it holds what was written last");
+    std::fs::remove_file(folder.join("opencode.db-wal")).unwrap();
+    assert!(lies_whole(&file));
+    std::fs::write(folder.join("opencode.db-journal"), b"half a transaction").unwrap();
+    assert!(!lies_whole(&file), "a rollback journal is a write that was cut off");
 }
 
 #[test]

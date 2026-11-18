@@ -83,9 +83,30 @@ impl Db {
         self
     }
 
+    /// What is added after a checkpoint to a database that has the tables already: no schema, and the ids go on where `earlier` stopped.
+    pub(crate) fn after(earlier: &Db) -> Db {
+        Db { sql: String::new(), count: earlier.count }
+    }
+
     /// The file, made by `sqlite3`: false where it cannot be.
     pub(crate) fn make(&self, file: &Path, wal: bool) -> bool {
         let head = if wal { "pragma journal_mode=wal;\n" } else { "" };
         sqlite(file, &format!("{head}{}", self.sql)).is_some()
+    }
+
+    /// `copy` as a program that was cut off leaves its database: what `self` says is in the file proper and what `later` says (made with `Db::after`) only in the write-ahead log beside it, with
+    /// no shared-memory file. The two files are copied while the connection that wrote them still has the log open, in a session of `sqlite3` that writes `made` first. False where that cannot be
+    /// done here (no `sqlite3`, no `cp`, a path that has a quote in it).
+    pub(crate) fn make_left_in_log(&self, later: &Db, made: &Path, copy: &Path) -> bool {
+        let (Some(made), Some(copy)) = (made.to_str(), copy.to_str()) else { return false };
+        if made.contains('\'') || copy.contains('\'') {
+            return false;
+        }
+        let script = format!(
+            "pragma journal_mode=wal;\npragma wal_autocheckpoint=0;\n{}pragma wal_checkpoint(truncate);\n{}.shell cp '{made}' '{copy}'\n.shell cp '{made}-wal' '{copy}-wal'\n",
+            self.sql, later.sql
+        );
+        let held = sqlite(Path::new(made), &script).is_some();
+        held && std::fs::metadata(format!("{copy}-wal")).is_ok_and(|log| log.len() > 0) && !Path::new(&format!("{copy}-shm")).exists()
     }
 }
