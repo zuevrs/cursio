@@ -124,3 +124,35 @@ fn a_name_on_one_agents_card_is_no_other_agents_screen_command() {
         }
     }
 }
+
+/// Claude Code's own screen, as it spells its commands (backlog b2386): the common list has `plugins` and `memories` where its screen has `plugin` and `memory`, which were
+/// said to the model as words. The 48 names that no list of the window had.
+const CLAUDE_SCREEN: [&str; 48] = [
+    "artifacts", "autofix-pr", "background", "brief", "btw", "bug", "cd", "cloud-plugins", "color", "copy", "daemon", "design-login", "desktop",
+    "exit", "export", "feedback", "focus", "help", "ide", "install", "install-github-app", "loops", "memory", "mobile", "passes", "plugin", "powerup",
+    "privacy-settings", "pro-trial-expired", "rate-limit-options", "reload-plugins", "remote-env", "scroll-speed", "session", "setup-bedrock",
+    "setup-vertex", "skills", "subtask", "teleport", "terminal-setup", "tui", "ultraplan", "upgrade", "use-case", "web-setup", "wellbeing",
+    "workflows", "keybindings-help",
+];
+
+#[test]
+fn every_command_of_claude_codes_screen_is_said_where_it_is_and_none_is_said_to_the_model() {
+    let card = Product::Claude.spec();
+    let talk = thread_of(card, &ADVERTISED);
+    for name in CLAUDE_SCREEN {
+        for text in typed_forms(name) {
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of Claude Code's screen, and the Thread has none of it");
+        }
+    }
+    assert_eq!(card.screen_only.len(), CLAUDE_SCREEN.len(), "the card lists these names and no other");
+}
+
+#[test]
+fn a_name_that_claude_code_advertises_stays_its_own_though_its_screen_has_it_as_well() {
+    // The handshake that was recorded of Claude Code lists `color`, `focus` and `reload-plugins` among its commands, and its screen has them too.
+    let talk = thread_of(Product::Claude.spec(), &["color", "focus", "reload-plugins"]);
+    for name in ["color", "focus", "reload-plugins"] {
+        assert_eq!(said(&talk, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the agent says it has");
+    }
+    assert_eq!(said(&talk, &[], "/mobile"), Said::Away("mobile"), "a neighbour that it does not say it has is its screen's");
+}

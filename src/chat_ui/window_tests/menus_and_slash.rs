@@ -1258,7 +1258,8 @@ fn a_command_of_the_agents_screen_that_is_chosen_in_the_list_opens_the_terminal(
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/set", window, cx))).unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
-        assert_eq!(view.read(cx).offers().unwrap().0, ["/settings", "/setup"]);
+        // Claude Code's screen has `/setup-bedrock` and `/setup-vertex` as well (its card lists them): the list takes them in once `/set` is typed.
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/settings", "/setup", "/setup-bedrock", "/setup-vertex"]);
         // Mended by build11_agent_settings_sheet: the first row is the window's own `/settings` (the sheet) now, and the command of the
         // agent's terminal that is chosen is the second.
         view.update(cx, |view, cx| view.offer_accept(Some(1), window, cx));

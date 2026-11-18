@@ -88,10 +88,11 @@ fn what_is_not_a_command_of_omps_screen_is_said_to_the_agent_as_it_was_typed(cx:
 
 #[gpui_kit::test]
 fn a_thread_of_another_agent_keeps_saying_these_names_to_its_agent(cx: &mut TestAppContext) {
-    // `/copy` and `/open` are the words of Claude Code's own commands: its window has no say in them.
+    // `/copy` and `/open` are the words of Claude Code's own commands, and its card lists `/copy` (`chat_offer::screen_lists_tests`): its window says where that is. What only
+    // omp's screen has, `/queue` for one, is no command of Claude Code's, and is for the agent.
     let (_guard, handle, terminal, view) = slash_window(cx, one_turn());
     forget_told();
-    cx.update_window(handle, |_, window, cx| write_and_send(&view, "/copy last", window, cx)).unwrap();
-    assert!(matches!(said_so().as_slice(), [chat::Input::Say { text, .. }] if text == "/copy last"), "{:?}", said_so());
+    cx.update_window(handle, |_, window, cx| write_and_send(&view, "/queue three", window, cx)).unwrap();
+    assert!(matches!(said_so().as_slice(), [chat::Input::Say { text, .. }] if text == "/queue three"), "{:?}", said_so());
     assert!(quiet_notes_of(&terminal, cx).is_empty());
 }

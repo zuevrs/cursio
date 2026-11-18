@@ -52,8 +52,8 @@ fn the_slash_list_has_the_windows_settings_row_in_the_place_of_the_agents_own_an
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/set", window, cx))).unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
-        // One `/settings`, not two: the window's row is the one, and `/setup` is a screen of Claude Code's terminal still.
-        assert_eq!(view.read(cx).offers().unwrap().0, ["/settings", "/setup"]);
+        // One `/settings`, not two: the window's row is the one, and `/setup` is a screen of Claude Code's terminal still, with the two commands of its screen that begin the same.
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/settings", "/setup", "/setup-bedrock", "/setup-vertex"]);
         view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
         assert_eq!(view.read(cx).draft(cx), "", "the word that was begun is taken away: the sheet opens and `/settings` is not left in the field");
     })
@@ -86,7 +86,7 @@ fn a_thread_on_another_computer_keeps_the_agents_own_settings_command_and_has_no
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/set", window, cx))).unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
-        assert_eq!(view.read(cx).offers().unwrap().0, ["/settings", "/setup"]);
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/settings", "/setup", "/setup-bedrock", "/setup-vertex"]);
         view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
     })
     .unwrap();
