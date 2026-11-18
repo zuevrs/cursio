@@ -165,7 +165,8 @@ fn a_helper_adds_no_row_to_the_card_of_an_agent_that_has_panes_and_a_pane_adds_n
     let card = card_of(family(Look::Done, vec![helper("general", true)], &[]));
     assert_eq!(names(&blocks_of(&card, false)), ["kids"]);
     assert_eq!(body_height(&[Block::Kids], &card), ACTIVITY + BODY_SLACK);
-    assert_eq!(heights[0], bare + body_height(&[Block::Kids], &card) + PART);
+    // MENDED to the new fact (build_rail_card_inside_one_look): the body stands `BLOCK`, the one gap between blocks, under the head (it was `PART`).
+    assert_eq!(heights[0], bare + body_height(&[Block::Kids], &card) + BLOCK);
 }
 
 #[test]

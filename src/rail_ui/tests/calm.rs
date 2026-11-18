@@ -16,9 +16,16 @@ fn told(mut part: gpui_kit::Div) -> StyleRefinement {
 #[test]
 fn the_sections_of_the_card_are_apart_by_the_ladder_and_have_no_spacer_between_them() {
     // MENDED to the new fact (design21_rail_card_calm): the two hairlines (empty boxes of a point, `hairline()`) that stood between the head, the body and the
-    // composer are gone, and with them the 17 points (8, 1, 8) that no step of the ladder says. The sections stand `PART` apart, the things of the body `BLOCK`,
-    // the head's line and its facts `HEAD_GAP`: 12, 8 and 4, the ladder's own steps (`design.rs`).
-    assert_eq!((rail::PART as f32, rail::BLOCK as f32, rail::HEAD_GAP as f32), (design::MD, design::SM, design::XS));
+    // composer are gone, and with them the 17 points (8, 1, 8) that no step of the ladder says.
+    // MENDED again (build_rail_card_inside_one_look, his A992a): ONE gap between blocks, `BLOCK`, for the head, the body and the composer and for the things of the body (there
+    // was a second, `PART`, 12), the head's line and its facts `HEAD_GAP`, and the gap above the rule and the one under it are that same `BLOCK`: 8 and 4, the ladder's own steps.
+    assert_eq!((rail::BLOCK as f32, rail::HEAD_GAP as f32), (design::SM, design::XS));
+    assert_eq!((rail::SECTION, rail::RULE_GAP), (rail::BLOCK, rail::BLOCK), "the Schedules card and the rule of the head keep the same one gap");
+    assert_eq!(rail::BLOCK as f32, anatomy::GAP, "the room between the parts of a card");
+    // The rows of a list are one height, the one of a row of a list in a card (`anatomy::ROW`, which `agent_row::draw` is at the least), and an answer's gap is the list's.
+    assert_eq!((rail::KID_ROW as f32, rail::STACK_ROW as f32), (anatomy::ROW, anatomy::ROW));
+    assert_eq!(rail::OPTION_GAP as f32, anatomy::ROW_GAP, "the answers of an ask stand a row gap apart");
+    assert_eq!(rail::FACTS as f32, anatomy::SUB_LINE, "the line of facts is the second line of a card");
 }
 
 #[test]

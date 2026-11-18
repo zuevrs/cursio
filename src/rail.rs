@@ -1881,12 +1881,15 @@ pub const CARD_WIDTH: f64 = 368.0;
 /// What the card is made of, in points. `CardView` draws with these, and the
 /// window is as tall as they add up to: the window cannot ask its content
 /// how tall it is, so the content is counted.
+///
+/// THE RHYTHM (`build_rail_card_inside_one_look`, his A992a): between the blocks of an agent's card ONE gap, `BLOCK`; inside a block one inner gap of the ladder (`HEAD_GAP`,
+/// `FOOT_GAP`, `LABEL_GAP`, `OPTION_GAP`: `design::XS` or `SM`), and a row of a list is `KID_ROW` high. Every number says what it is made of.
 pub const INSET: f64 = 12.0;
-/// Between the header, the body and the list that the Schedules card is.
-pub const SECTION: f64 = 8.0;
-/// Between the head, the body and the composer of an agent's card, and no line between them: the ladder's 12 (`design::MD`).
-pub const PART: f64 = 12.0;
-/// Between the things in the body: the ladder's 8 (`design::SM`).
+/// Between the header, the body and the list that the Schedules card is: the one gap between blocks, `BLOCK`.
+pub const SECTION: f64 = BLOCK;
+/// Between the blocks of an agent's card: the head, each block of the body and the composer, and no line between them but the head's own rule (`head::rule`): ONE gap, the
+/// ladder's 8 (`design::SM`, which is `anatomy::GAP`, "the room between the parts of a card"). It was 12 (`PART`) between the head, the body and the composer, and 8 between the
+/// blocks of the body.
 pub const BLOCK: f64 = 8.0;
 /// The head of the Schedules card: a tile, a name and a line under it.
 pub const HEADER: f64 = 38.0;
@@ -1899,8 +1902,8 @@ pub const REPLY: f64 = 36.0;
 /// The row of buttons of a card that has no pane to answer in (an agent outside Cursio, a computer that cannot be
 /// reached), and the one under the list of the Schedules card.
 pub const FOOTER: f64 = 28.0;
-/// The gap between the field and the foot under it (the ladder's 8, `design::SM`). The foot is a row of `FOOTER`: at its right the buttons that are words
-/// (Open, Stop, Seen, each with its key as a cap), at its left what Escape does. It stands where the line of keys stood.
+/// The gap between the field and the foot under it (the ladder's 8, `design::SM`, `anatomy::GAP`). The foot is a row of `FOOTER`: at its right the card's buttons, each a
+/// picture of `agent_row::BUTTON` (Open, Stop, Seen; the cap of Seen's key stands beside it), at its left what Escape does. It stands where the line of keys stood.
 pub const FOOT_GAP: f64 = 8.0;
 /// The whole of the composer: the field, and the foot under it.
 pub const COMPOSER: f64 = REPLY + FOOT_GAP + FOOTER;
@@ -1926,8 +1929,10 @@ pub const RULE_GAP: f64 = BLOCK;
 pub const RULE: f64 = 1.0;
 /// What is used of the limits of the agent (see `limits`), with its bars, when it has told.
 pub const LIMITS: f64 = 26.0;
+/// An answer the agent offers is a row as tall as the field the reply is written in (`REPLY`).
 pub const OPTION: f64 = 36.0;
-pub const OPTION_GAP: f64 = 6.0;
+/// The room between the answers of an ask: the rows of a list in a card are `anatomy::ROW_GAP` apart (`design::XS`, 4; it was 6, which is on no ladder).
+pub const OPTION_GAP: f64 = 4.0;
 /// The note that says why an agent is not heard from, with its button.
 pub const SILENCE: f64 = 58.0;
 pub const TAIL_LINE: f64 = 14.0;
@@ -2460,7 +2465,7 @@ pub fn card_height(card: &Card) -> f64 {
 
 /// The same, told whether it has a line of limits to say (the first thing in its body).
 ///
-/// The card is a column of sections with `PART` between them and no line: the head (its line and the line of facts), the body (when it has
+/// The card is a column of sections with `BLOCK` between them and no line but the head's own rule: the head (its line and the line of facts), the body (when it has
 /// anything to say) and the composer.
 pub fn card_height_with(card: &Card, limits: bool) -> f64 {
     let agent = &card.agent;
@@ -2473,7 +2478,7 @@ pub fn card_height_with(card: &Card, limits: bool) -> f64 {
         sections.push(body_height(&blocks, card));
     }
     sections.push(composer_height(agent));
-    let inside = sections.iter().sum::<f64>() + PART * (sections.len() - 1) as f64;
+    let inside = sections.iter().sum::<f64>() + BLOCK * (sections.len() - 1) as f64;
     (PAD * 2.0 + INSET * 2.0 + inside).clamp(CARD_MIN, CARD_MAX)
 }
 
@@ -3443,9 +3448,9 @@ mod tests {
         // MENDED to the new fact: the line that opens the list is a row of `ACTIVITY` high, as every row of the card that opens something is
         // (`Thought`, `Explored 2 files`); it was a `KID_ROW`, and the panes under it still are.
         assert_eq!(kids_height(&head.agent), ACTIVITY);
-        // A body of its own: its block and the gap that parts it from the composer. MENDED to the new fact (design21_rail_card_calm): the line under the
-        // head and the line over the composer are gone, so a section brings one gap of `PART` and no hairline.
-        let folded = card_height(&bare) + body_height(&[Block::Kids], &head) + PART;
+        // A body of its own: its block and the gap that parts it from the composer. MENDED to the new fact (build_rail_card_inside_one_look): a section brings one gap of `BLOCK`,
+        // the one gap between blocks (it was `PART`, 12), and no hairline.
+        let folded = card_height(&bare) + body_height(&[Block::Kids], &head) + BLOCK;
         assert_eq!(card_height(&head), folded);
         assert!(toggle_expanded(&(None, 1)));
         assert!(is_expanded(&(None, 1)));
@@ -4007,9 +4012,9 @@ The folder is /tmp \u{b7} not a banner
         let mut many = asking.clone();
         many.menu.as_mut().unwrap().options = vec!["x".to_string(); 40];
         assert_eq!(card_height(&many), 640.0);
-        // An agent with nothing to say is only its head and its composer. MENDED to the new fact (design21_rail_card_calm): the head is its line and the line of
-        // facts (`head_height`), and the two sections are `PART` apart with no hairline between them.
-        assert_eq!(card_height(&plain), PAD * 2.0 + INSET * 2.0 + head_height(&plain.agent) + COMPOSER + PART);
+        // An agent with nothing to say is only its head and its composer. MENDED to the new fact (build_rail_card_inside_one_look): the head is its line and the line of
+        // facts (`head_height`), and the two sections are `BLOCK` apart, the one gap between blocks (it was `PART`), with no hairline between them.
+        assert_eq!(card_height(&plain), PAD * 2.0 + INSET * 2.0 + head_height(&plain.agent) + COMPOSER + BLOCK);
         assert!(card_height(&plain) >= CARD_MIN);
     }
 
@@ -4039,17 +4044,17 @@ The folder is /tmp \u{b7} not a banner
     #[test]
     fn the_card_is_as_tall_as_its_sections_and_the_gaps_between_them() {
         let frame = PAD * 2.0 + INSET * 2.0;
-        // Nothing to say: the head and the composer, with a gap of `PART` between them. MENDED to the new fact (design21_rail_card_calm): the sections stand
-        // `PART` (12) apart with no hairline, and the head is its line and the line of facts (`head_height`).
+        // Nothing to say: the head and the composer, with a gap of `BLOCK` between them. MENDED to the new fact (build_rail_card_inside_one_look): the sections stand `BLOCK`
+        // (8) apart, the one gap between blocks (it was `PART`, 12), with no hairline, and the head is its line and the line of facts (`head_height`).
         let mut said = screen_card(agent(1, Look::Done), &[]);
         let head = head_height(&said.agent);
         assert_eq!(head, HEAD_ROW + HEAD_GAP + FACTS + RULE_GAP + RULE, "the place and the time are facts, so there is a line of them, and the rule closes the head");
-        assert_eq!(card_height_with(&said, false), frame + head + COMPOSER + PART);
+        assert_eq!(card_height_with(&said, false), frame + head + COMPOSER + BLOCK);
         // Something to say: the body, and a gap more.
         said.agent.message = Some("All green.".into());
         let body = LINE + BODY_SLACK;
         assert_eq!(body_height(&blocks_of(&said, false), &said), body);
-        assert_eq!(card_height_with(&said, false), frame + head + body + COMPOSER + PART * 2.0);
+        assert_eq!(card_height_with(&said, false), frame + head + body + COMPOSER + BLOCK * 2.0);
         // Two blocks have the gap of the body between them.
         said.agent.task = Some("fix the build".into());
         let two = LINE + BLOCK + LINE + BODY_SLACK;
@@ -4057,7 +4062,7 @@ The folder is /tmp \u{b7} not a banner
         // No pane to answer in: a row of buttons takes the place of the composer, and is shorter.
         let mut outside = screen_card(agent(2, Look::Idle), &[]);
         outside.agent.outside = Some(Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None });
-        assert_eq!(card_height_with(&outside, false), frame + head_height(&outside.agent) + FOOTER + PART);
+        assert_eq!(card_height_with(&outside, false), frame + head_height(&outside.agent) + FOOTER + BLOCK);
         assert!(composer_height(&outside.agent) < composer_height(&said.agent));
         // The composer is the capsule, a gap and the foot under it (the buttons that are words, and what Escape does). MENDED to the new fact (design58_rail_modern_look):
         // the foot is a row of buttons, `FOOTER` high, where a line of keys 14 high stood.
