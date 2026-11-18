@@ -57,7 +57,9 @@ fn the_path_stands_once_in_an_empty_thread_at_every_width_and_in_a_thread_with_w
     for (width, height) in [(900.0f32, 700.0f32), (700.0, 600.0), (520.0, 600.0), (420.0, 600.0), (400.0, 600.0), (320.0, 600.0)] {
         let boxes = cx.update_window(handle, |_, window, cx| settled_at(window, cx, width, height)).unwrap();
         assert!(boxes.contains_key("chat-state-room"), "{width}x{height}: the empty Thread has its field in the middle: {:?}", names_with(&boxes, "chat-"));
-        assert_eq!(folders(&boxes), 1, "{width}x{height}: the folder is said once, in the foot line's chain and not in a row over the field too: {:?}", names_with(&boxes, "chat-"));
+        // (Mended for his A994 on b1900: in a pane under 420 the chain is the branch's name alone, the narrow Thread's door to the Branch view, and the folder is the head's to say there.)
+        let alone = view.read_with(cx, |view, _| view.narrow_class()) < crate::chat_ui::narrow::Class::Wide;
+        assert_eq!(folders(&boxes), usize::from(!alone), "{width}x{height}: the folder is said once, in the foot line's chain and not in a row over the field too (and not at all where the chain is the branch alone): {:?}", names_with(&boxes, "chat-"));
         // (Mended for build305, the owner's A910, way C: the row over the field is gone at every width and the chain stands in the foot line at every width, so it is the chain that says it.)
         assert!(boxes.contains_key("chat-where"), "{width}x{height}: the chain says it at every width: {:?}", names_with(&boxes, "chat-"));
         assert!(!boxes.contains_key("chat-new-folder") && !boxes.contains_key("chat-new-branch"), "{width}x{height}: and the row over the field is gone: {:?}", names_with(&boxes, "chat-new-"));
