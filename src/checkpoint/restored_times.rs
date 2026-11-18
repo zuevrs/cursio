@@ -18,6 +18,10 @@
 //! `MOST_LOOKED_AT` of them: a project of more files than that is looked at no more than it was. No call to git more than before for a turn that has no such file (`warm_turn_calls_tests`),
 //! and one `update-index` for the files that are suspects, which are the files that were written after the last snapshot with their time put back, and the files that a program touched
 //! without a change (they are read, and found to be the same: the tree is the same).
+//!
+//! THE LOOK. The rule above is reached only when a tree is made. A folder whose files look as they did when a tree was made of it has that tree (`Looks`, `kept_trees`), and none of the numbers of
+//! a file's stat moves with a write that puts the write time back (the `ctime` of `os_fs` is the write time here), so that the kept tree was taken for a folder with such a file in it and the rule was
+//! never asked. The look has the change time of each file too, for a folder of no more files than `MOST_LOOKED_AT` (`restored_looks_tests`).
 
 use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle as _;
@@ -107,10 +111,10 @@ pub(super) fn kept_of(index: &[u8]) -> Option<Vec<Kept>> {
 }
 
 /// What the system says of a file now: its size, the second of its write time, and its change time.
-struct Looked {
+pub(super) struct Looked {
     size: u32,
     seconds: u32,
-    changed: SystemTime,
+    pub(super) changed: SystemTime,
 }
 
 /// `FILE_BASIC_INFO`: four times of 100 ns since 1601 and the attributes (with the four bytes that make the whole eight-aligned). The system fills all of it, and the change time is read.
@@ -158,7 +162,7 @@ fn changed_at(file: &std::fs::File) -> Option<SystemTime> {
 }
 
 /// The file at `path` as the system says it is now, from one open: none for what is not a plain file, or cannot be looked at.
-fn looked_at(path: &Path) -> Option<Looked> {
+pub(super) fn looked_at(path: &Path) -> Option<Looked> {
     use std::os::windows::fs::OpenOptionsExt as _;
     let file = std::fs::OpenOptions::new().access_mode(READ_ATTRIBUTES).share_mode(SHARE_ALL).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(path).ok()?;
     let meta = file.metadata().ok()?;
