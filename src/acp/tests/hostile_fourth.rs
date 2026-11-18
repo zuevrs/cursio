@@ -422,6 +422,133 @@ fn an_answer_of_omp_as_long_as_it_can_be_is_read_in_the_time_of_a_message_and_le
     }
 }
 
+// ---- what omp answers when the Thread is moved to another turn of its session
+
+/// A Thread of omp (one that can be gone back in) whose first turn is over and that has asked to stand at a turn of its session: omp has been asked to move there, to say the
+/// way that ends at that turn, and to say what state it is in.
+fn going_to_a_turn() -> OmpPlace {
+    let mut place = OmpPlace::capable();
+    // The session that omp is in is the Thread's own, which is what a move inside a session needs.
+    place.hears(&json!({"type": "response", "id": "state-0", "command": "get_state", "success": true, "data": {"sessionId": "s1"}}).to_string());
+    place.hears(r#"{"type":"agent_end","messages":[]}"#);
+    place.talk.says(chat::Input::GoToTurn { id: "u4".into() });
+    place.pump();
+    place
+}
+
+/// The three things that a move asks of omp, in the order that they are asked in.
+const MOVE: [&str; 3] = ["navigate_tree", "get_messages", "get_state"];
+
+/// What omp answers to `command` when all goes well, for the Thread `place` that asked.
+fn move_answer(place: &OmpPlace, command: &str) -> Value {
+    let data = match command {
+        "navigate_tree" => json!({"cancelled": false, "editorText": "the words of the turn"}),
+        "get_messages" => json!({"messages": [{"role": "user", "content": "first"}, {"role": "assistant", "content": [{"type": "text", "text": "Done."}]}]}),
+        _ => json!({"sessionId": "s1", "model": {"provider": "anthropic", "id": "claude-sonnet-4-5"}, "thinkingLevel": "high", "isStreaming": false}),
+    };
+    json!({"type": "response", "id": id_of_command(place, command), "command": command, "success": true, "data": data})
+}
+
+/// omp answers the three things that a move asks, one of the answers being `variant`: the Thread is moved or says why not, is not left at work or over, and the next message goes.
+/// An answer that the bridge cannot read is none, and a session that is asked for and not given is let go of when the Thread has waited for it (`SESSION_WITHIN`), in words.
+fn one_answer_to_a_move(command: &str, variant: &Value) -> Result<(), String> {
+    let mut place = going_to_a_turn();
+    let mut window = Window::default();
+    for asked in MOVE {
+        let frame = if asked == command { variant.clone() } else { move_answer(&place, asked) };
+        place.hears(&frame.to_string());
+    }
+    window.take(&mut place.talk);
+    place.talk.later(crate::acp::engine::SESSION_WITHIN + Duration::from_secs(10));
+    place.talk.ev(Ev::Tick);
+    window.take(&mut place.talk);
+    need(place.talk.exit.is_none(), || format!("the Thread ended with {:?}", place.talk.exit))?;
+    need(window.log.working.is_none(), || "the Thread says it works after a move".to_string())?;
+    next_goes(&mut place.talk, &mut window)
+}
+
+#[test]
+fn every_part_of_what_omp_answers_to_a_move_to_a_turn_of_the_wrong_kind_leaves_a_thread_that_is_moved_or_says_why_not_and_goes_on() {
+    let place = going_to_a_turn();
+    let refused = |command: &str, why: &str| json!({"type": "response", "id": id_of_command(&place, command), "command": command, "success": false, "error": why});
+    let cells = [
+        ("the move", "navigate_tree", move_answer(&place, "navigate_tree")),
+        ("the move, cancelled", "navigate_tree", {
+            let mut cancelled = move_answer(&place, "navigate_tree");
+            cancelled["data"] = json!({"cancelled": true});
+            cancelled
+        }),
+        ("the move, refused", "navigate_tree", refused("navigate_tree", "Entry u4 not found")),
+        ("the way", "get_messages", move_answer(&place, "get_messages")),
+        ("the way, refused", "get_messages", refused("get_messages", "exceeded the transport limit")),
+        ("the state", "get_state", move_answer(&place, "get_state")),
+        ("the state, refused", "get_state", refused("get_state", "no state")),
+    ];
+    let mut matrix = Matrix::new("omp answers to a move");
+    for (label, command, frame) in cells {
+        let variants = confusions(label, &frame, 60);
+        let size = variants.iter().map(|(_, variant)| variant.to_string().len() as u64).max().unwrap_or(0);
+        matrix.cell(&format!("{label}, {} variants", variants.len()), size, || judged(&variants, |variant| one_answer_to_a_move(command, variant)));
+    }
+    matrix.end();
+}
+
+#[test]
+fn a_move_to_a_turn_that_omp_answers_as_it_should_ends_in_a_thread_of_the_new_place_and_one_that_it_refuses_in_a_line() {
+    // The cells above change one part of these answers: that they do what is said here is what makes them cells of the code that reads them.
+    let mut place = going_to_a_turn();
+    for command in MOVE {
+        assert!(!id_of_command(&place, command).is_null(), "{command} was not asked of omp: {:?}", place.to_omp);
+    }
+    let _ = place.talk.heard();
+    for asked in MOVE {
+        let frame = move_answer(&place, asked);
+        place.hears(&frame.to_string());
+    }
+    let told = format!("{:?}", place.talk.heard());
+    assert!(told.contains("Reset") && told.contains("Done."), "the Thread is told the way to the new place: {told}");
+    let mut place = going_to_a_turn();
+    let _ = place.talk.heard();
+    let refusal = json!({"type": "response", "id": id_of_command(&place, "navigate_tree"), "command": "navigate_tree", "success": false, "error": "Entry u4 not found"});
+    place.hears(&refusal.to_string());
+    for asked in &MOVE[1..] {
+        let frame = move_answer(&place, asked);
+        place.hears(&frame.to_string());
+    }
+    let told = format!("{:?}", place.talk.heard());
+    assert!(told.contains("Entry u4 not found") && !told.contains("Reset"), "the Thread says why not and stays as it was: {told}");
+}
+
+// ---- the seed of the audit: the most parts that one message is made of
+
+#[test]
+fn a_line_of_twelve_megabytes_of_open_brackets_is_refused_in_words_and_the_line_after_it_is_still_read() {
+    use crate::acp::cli::{MOST_MESSAGE, each_line};
+    let after = notice(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "after"}})).to_string();
+    let mut bytes = vec![b'['; 12 << 20];
+    bytes.push(b'\n');
+    bytes.extend_from_slice(after.as_bytes());
+    bytes.push(b'\n');
+    let events = within("a line of 12 MB of [", 2, || {
+        let mut events = Vec::new();
+        each_line(std::io::Cursor::new(&bytes), MOST_MESSAGE, |line, long| {
+            events.push(event_of(line, long));
+            true
+        });
+        events
+    });
+    assert_eq!(events.len(), 2, "{events:?}");
+    match &events[0] {
+        Ev::Noise(text) => assert!(text.contains("a message of more than 262144 parts, it is not read"), "the talk says why it is no message, with the number: {text}"),
+        other => panic!("a line that is no message is talk: {other:?}"),
+    }
+    assert!(
+        matches!(&events[1], Ev::Agent(Message::Notice { method, params }) if method == "session/update" && params["update"]["content"]["text"] == "after"),
+        "the line after it is read as it is: {:?}",
+        events[1]
+    );
+}
+
 #[test]
 fn the_answers_of_omp_reach_what_they_are_for_before_any_part_of_them_is_changed() {
     // Each cell above changes one part of a message that does what is said here, so that a cell is about the code that reads the answer and not about a frame that is let go of.
