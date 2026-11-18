@@ -129,3 +129,31 @@ fn an_undo_that_comes_to_a_file_that_is_read_only_says_so_in_words_and_puts_the_
     let left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.starts_with(".cursio-undo")).collect();
     assert!(left.is_empty(), "no piece of the undo is left beside the file: {left:?}");
 }
+
+#[cfg(windows)]
+#[test]
+fn an_undo_that_comes_to_a_file_that_another_program_holds_says_so_in_words_and_puts_the_others_back() {
+    let odd = Odd::new("checkpoint-held");
+    let Some(dir) = project(&odd, true) else { return };
+    odd.file(&dir, "a.txt", "a, before\n");
+    odd.file(&dir, "b.txt", "b, before\n");
+    commit_all(&dir);
+    let start = snapshot(&dir, "s", "1-start").unwrap();
+    odd.file(&dir, "a.txt", "a, agent\n");
+    odd.file(&dir, "b.txt", "b, agent\n");
+    let end = snapshot(&dir, "s", "1-end").unwrap();
+    // A program of the person's holds the file open, as an editor that locks its file does: it may be read and written, and not renamed or taken away.
+    let held = odd::hold(&dir.join("a.txt"));
+    let report = undo(&dir, &start, &end, &[]).unwrap();
+    println!("restored {:?}, skipped {:?}", report.restored, report.skipped.iter().map(|skipped| (skipped.path.clone(), skipped.why.words())).collect::<Vec<_>>());
+    assert_eq!(report.restored, ["b.txt"]);
+    assert_eq!(report.skipped.len(), 1, "{:?}", report.skipped);
+    assert_eq!(report.skipped[0].path, "a.txt");
+    let words = report.skipped[0].why.words();
+    assert!(words.contains("could not be written") && !words.contains("os error"), "{words}");
+    drop(held);
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "a, agent\n", "a file that was not put back is as it was");
+    assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "b, before\n");
+    let left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.starts_with(".cursio-undo")).collect();
+    assert!(left.is_empty(), "no piece of the undo is left beside the file: {left:?}");
+}
