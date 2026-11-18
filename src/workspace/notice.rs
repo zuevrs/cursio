@@ -452,10 +452,10 @@ impl Workspace {
     }
 
     /// Whether something that has its own Esc is open, and so has the first one before the line that waits: what is over the window
-    /// (`over_the_window`), the menu of a session's row, and the card that shows a change while the keyboard is in it (with the keyboard
-    /// in a pane the card has no Esc to give, and the pane's is the line's).
+    /// (`over_the_window`), the menu of a session's row, and the card that shows a change or a file while the keyboard is in it (with the
+    /// keyboard in a pane the card has no Esc to give, and the pane's is the line's).
     fn escape_has_a_layer(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        self.over_the_window() || self.files.card.has_menu() || (self.card_peeking() && self.peek_focus.contains_focused(window, cx))
+        self.over_the_window() || self.files.card.has_menu() || ((self.card_peeking() || self.previewing()) && self.peek_focus.contains_focused(window, cx))
     }
 
     /// Whether something that Esc puts away is open over the panes.
