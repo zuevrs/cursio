@@ -99,7 +99,10 @@ fn the_slash_list_has_them_as_doors_to_omps_screen_once_something_is_typed_and_n
 #[test]
 fn the_note_says_where_the_command_is_and_never_says_it_is_a_message() {
     let on_this_computer = thread_of("omp", &[]);
-    assert_eq!(away_words(&on_this_computer.who, "btw", on_this_computer.screen), "/btw is a screen of omp's terminal. Choose it from the / menu to open it.");
+    assert_eq!(
+        away_words(&on_this_computer.who, "btw", on_this_computer.screen),
+        "/btw is a screen of omp's terminal: type /btw and pick Open omp's Terminal, or use Show Terminal."
+    );
     // On another computer the window cannot open omp's screen: it says that it is not to be had in a Thread.
     let far = Talk { screen: false, ..thread_of("omp", &[]) };
     assert_eq!(away_words(&far.who, "btw", far.screen), "/btw is not available in a Thread with omp.");

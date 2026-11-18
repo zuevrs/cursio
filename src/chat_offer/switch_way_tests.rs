@@ -1,6 +1,7 @@
 //! How a sentence of the window sends a person to the agent's own screen (`build133` t5): by the head's button where the head draws it, by the key of the
 //! switch where the person hid the button (the calm set does), and by the palette's line where the key is gone as well. A sentence that names a button that
-//! is not there is a fault, and omp's Plan mode is the one sentence of the window's code that names it.
+//! is not there is a fault, and omp's Plan mode and the words for a command of the screen (b2393: the row to pick, and the way) are the sentences of the
+//! window's code that name it.
 
 use super::*;
 
@@ -25,18 +26,49 @@ fn the_plan_sentence_of_omp_names_the_way_that_there_is() {
 }
 
 #[test]
-fn the_other_sentences_name_no_button_and_are_the_same_whatever_the_way() {
+fn a_command_of_the_screen_says_what_to_type_and_which_row_to_pick_and_names_the_way_that_there_is() {
+    assert_eq!(
+        away_words_by("Codex", "review", true, ScreenWay::Button),
+        "/review is a screen of Codex's terminal: type /review and pick Open in Terminal, or use Show Terminal."
+    );
+    assert_eq!(
+        away_words_by("Codex", "review", true, ScreenWay::Key("\u{2303}\u{2318}T")),
+        "/review is a screen of Codex's terminal: type /review and pick Open in Terminal, or use \u{2303}\u{2318}T."
+    );
+    assert_eq!(
+        away_words_by("Codex", "review", true, ScreenWay::Palette),
+        "/review is a screen of Codex's terminal: type /review and pick Open in Terminal, or use Switch Codex to Terminal, in the palette."
+    );
+    // omp's row is called what it opens (b298), and the sentence calls the row so.
+    assert_eq!(
+        away_words_by("omp", "btw", true, ScreenWay::Button),
+        "/btw is a screen of omp's terminal: type /btw and pick Open omp's Terminal, or use Show Terminal."
+    );
+    // The way is the one that the Plan sentence of the same agent names, in each of the three.
+    for (way, named) in [
+        (ScreenWay::Button, "Show Terminal"),
+        (ScreenWay::Key("\u{2303}\u{2318}T"), "\u{2303}\u{2318}T"),
+        (ScreenWay::Palette, "Switch omp to Terminal, in the palette"),
+    ] {
+        assert!(away_words_by("omp", "plan", true, way).contains(named), "the Plan sentence names {named}");
+        assert!(away_words_by("omp", "btw", true, way).ends_with(&format!(", or use {named}.")), "so does the sentence of a command: {named}");
+    }
+}
+
+#[test]
+fn a_command_with_no_screen_to_go_to_says_so_whatever_the_way() {
     for way in [ScreenWay::Button, ScreenWay::Key("\u{2303}\u{2318}T"), ScreenWay::Palette] {
-        assert_eq!(away_words_by("Codex", "review", true, way), "/review is a screen of Codex's terminal. Choose it from the / menu to open it.");
         assert_eq!(away_words_by("Codex", "review", false, way), "/review is not available in a Thread with Codex.");
         assert_eq!(away_words_by("", "review", false, way), "/review is not available in a Thread.");
+        // dsh where its screen is not on this computer has none to name: its words stay as they were (b2393).
+        assert_eq!(away_words_by("dsh", "settings", false, way), "/settings is not available in a Thread with dsh.");
     }
 }
 
 #[test]
 fn no_sentence_names_the_button_where_it_is_not_there() {
     for way in [ScreenWay::Key("\u{2303}\u{2318}T"), ScreenWay::Palette] {
-        for (who, name, terminal) in [("omp", "plan", true), ("Codex", "review", true), ("Codex", "review", false), ("", "review", false)] {
+        for (who, name, terminal) in [("omp", "plan", true), ("omp", "btw", true), ("Codex", "review", true), ("Codex", "review", false), ("", "review", false)] {
             let words = away_words_by(who, name, terminal, way);
             assert!(!words.contains("Show Terminal") && !words.contains("Show Thread"), "{words}");
         }

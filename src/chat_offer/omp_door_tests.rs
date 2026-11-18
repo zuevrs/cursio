@@ -49,9 +49,23 @@ fn the_other_agents_rows_say_what_they_said_and_a_row_with_nowhere_to_go_has_no_
 
 #[test]
 fn the_quiet_note_and_the_row_point_to_the_same_place() {
-    // The note that a typed command gets sends the person to the `/` menu, and the row there says where it goes.
+    // The note that a typed command gets says what to type and which row of the `/` menu to pick (b2393), and the row there is the one that it names
+    // and says where it goes: for the commands of every agent that has a screen to go to, whatever its row is called.
+    for who in ["omp", "Codex", "Claude Code", "dsh"] {
+        let talk = thread_of(who, true);
+        let rows = offers(&talk, &[], "set", 40);
+        let aways: Vec<Away> = rows.iter().filter_map(|row| if let Offer::TerminalOnly(away) = row { Some(*away) } else { None }).collect();
+        assert!(!aways.is_empty(), "{who}: /set begins a command of its screen");
+        for away in aways {
+            let words = away_words(&talk.who, away.name, talk.screen);
+            assert!(words.contains(&format!(": type /{} and pick {}, or use ", away.name, away.door)), "{who}: {words}");
+        }
+    }
     let talk = thread_of("omp", true);
-    assert_eq!(away_words(&talk.who, "btw", talk.screen), "/btw is a screen of omp's terminal. Choose it from the / menu to open it.");
+    assert_eq!(
+        away_words(&talk.who, "btw", talk.screen),
+        "/btw is a screen of omp's terminal: type /btw and pick Open omp's Terminal, or use Show Terminal."
+    );
     let rows = offers(&talk, &[], "btw", 40);
     assert_eq!(rows.iter().map(|row| row.badge()).collect::<Vec<_>>(), [Some("Open omp's Terminal")]);
     // The two words of the label are the name that the card gives the agent and what the pane goes to.

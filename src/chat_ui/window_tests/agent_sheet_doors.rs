@@ -77,7 +77,10 @@ fn a_thread_on_another_computer_keeps_the_agents_own_settings_command_and_has_no
     cx.update_window(handle, |_, window, cx| {
         write_and_send(&view, "/settings", window, cx);
         assert!(said_so().is_empty(), "{:?}", said_so());
-        assert_eq!(quiet_notes(&terminal, cx), ["/settings is a screen of Claude Code's terminal. Choose it from the / menu to open it."]);
+        assert_eq!(
+            quiet_notes(&terminal, cx),
+            ["/settings is a screen of Claude Code's terminal: type /settings and pick Open in Terminal, or use Show Terminal."]
+        );
     })
     .unwrap();
     assert!(!is_open(cx, handle, &view), "no sheet opened");

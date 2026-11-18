@@ -564,7 +564,12 @@ const OPEN_OMP_TERMINAL: &str = "Open omp's Terminal";
 
 /// The words of the row of a command of the agent's screen in this Thread (`Away::door`).
 fn door_of(talk: &Talk) -> &'static str {
-    if talk.terminal() == Some(Product::Omp) { OPEN_OMP_TERMINAL } else { OPEN_IN_TERMINAL }
+    door_for(&talk.who)
+}
+
+/// The same for the agent that a Thread is of, by the name it goes by: the words that send a person to the row (`away_words_by`) call it as the row is called.
+fn door_for(who: &str) -> &'static str {
+    if Product::named(who) == Some(Product::Omp) { OPEN_OMP_TERMINAL } else { OPEN_IN_TERMINAL }
 }
 
 /// A window of the agent's own screen that this Thread draws itself (`chat_ui::omp_sheets`): where omp opens a window for a command in its
@@ -1142,6 +1147,16 @@ pub fn away_words(who: &str, name: &str, terminal: bool) -> String {
     away_words_by(who, name, terminal, ScreenWay::Button)
 }
 
+/// How a sentence says the way to the agent's own screen after "use": the head's button, the key of the switch, or the palette's line (`ScreenWay`), named as
+/// the Plan words of `away_words_by` name them.
+fn way_to_screen(who: &str, way: ScreenWay) -> String {
+    match way {
+        ScreenWay::Button => tr!("Show Terminal").to_string(),
+        ScreenWay::Key(key) => key.to_string(),
+        ScreenWay::Palette => tr_f!("Switch {who} to Terminal, in the palette", who = who),
+    }
+}
+
 /// The same, with the way that the window names for the agent's own screen.
 pub fn away_words_by(who: &str, name: &str, terminal: bool, way: ScreenWay) -> String {
     match (terminal, who.is_empty()) {
@@ -1151,7 +1166,15 @@ pub fn away_words_by(who: &str, name: &str, terminal: bool, way: ScreenWay) -> S
             ScreenWay::Key(key) => format!("{who}'s Plan mode is in its own screen: {key} opens it."),
             ScreenWay::Palette => format!("{who}'s Plan mode is in its own screen: Switch {who} to Terminal, in the palette, opens it."),
         },
-        (true, _) => format!("/{name} is a screen of {who}'s terminal. Choose it from the / menu to open it."),
+        // The row of the command is in the menu once a prefix of its name is typed, not before: the words say what to type, which row to pick (as that row is
+        // called), and the other way, which is the one that the window names where the Plan words name it (b2393).
+        (true, _) => tr_f!(
+            "/{name} is a screen of {who}'s terminal: type /{name} and pick {door}, or use {way}.",
+            name = name,
+            who = who,
+            door = door_for(who),
+            way = way_to_screen(who, way)
+        ),
         (false, false) => format!("/{name} is not available in a Thread with {who}."),
         (false, true) => format!("/{name} is not available in a Thread."),
     }
@@ -2060,7 +2083,10 @@ mod tests {
 
     #[test]
     fn the_words_for_a_command_of_the_agents_screen_say_where_it_is() {
-        assert_eq!(away_words("omp", "settings", true), "/settings is a screen of omp's terminal. Choose it from the / menu to open it.");
+        assert_eq!(
+            away_words("omp", "settings", true),
+            "/settings is a screen of omp's terminal: type /settings and pick Open omp's Terminal, or use Show Terminal."
+        );
         // Thread has its capital (fix6_thread_capital).
         assert_eq!(away_words("dsh", "settings", false), "/settings is not available in a Thread with dsh.");
         assert_eq!(away_words("", "settings", false), "/settings is not available in a Thread.");
