@@ -47,7 +47,7 @@ fn a_turn_in_a_project_with_a_path_of_more_than_259_letters_is_kept_and_taken_ba
             let expected = vec![format!("M {deep_name}"), format!("A {new_name}"), "M short.txt".to_string()];
             assert_eq!(sorted(changes), sorted(expected), "what the turn did (repository: {repository})");
             assert_eq!(sorted(report.restored.clone()), sorted(vec![deep_name.clone(), "short.txt".to_string()]), "repository: {repository}");
-            assert_eq!(report.deleted, [new_name.clone()], "repository: {repository}");
+            assert_eq!(report.deleted, std::slice::from_ref(&new_name), "repository: {repository}");
             assert!(report.skipped.is_empty(), "{:?}", report.skipped);
             assert_eq!(std::fs::read_to_string(&deep_file).unwrap(), "deep, before\n");
             assert!(!deep.join("new.txt").exists(), "the file that the agent made at the long path is taken away");
