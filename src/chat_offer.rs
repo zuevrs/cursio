@@ -787,27 +787,23 @@ fn say_once(rows: &mut [Offer]) {
     }
 }
 
-/// The commands of the agent's own screen: what an agent leaves out of the commands it advertises, because they draw a screen.
+/// The commands of the agent's own screen: what an agent leaves out of the commands it advertises, because they draw a screen. These are the names that every agent's screen
+/// has; what only one agent's screen has is on its card (`VendorSpec::screen_only`).
 const TERMINAL_ONLY: &[&str] = &[
     "settings", "config", "theme", "login", "logout", "oauth", "setup", "status", "permissions", "mcp", "plugins", "extensions", "memories", "hooks",
     "keys", "hotkeys", "vim", "tree", "branch", "resume", "jobs", "tasks", "bg", "voice", "reload", "update", "doctor", "models", "role", "smol",
     "slow", "modelpreset",
 ];
 
-/// The commands that only omp's own screen has and that its RPC mode (the Thread) does not answer: omp's `executeAcpBuiltinSlashCommand`
-/// says `false` for them, and the line is PROMPTED, so a `/btw what is this` typed in a Thread of omp went to the model as words (the
-/// study `research18_tern_omp_surfaces`, backlog b288). The 28 names of omp 18.13.0 whose screen-only commands no list of the window knew; a 29th
-/// of the study's rows, `goal`, is answered by the bridge itself (`translate_prompt_text_to_rpc`) and is advertised, so it is not here.
-/// A name that omp or a skill advertises is theirs all the same (`Talk::has`), as it is for `TERMINAL_ONLY`.
-const OMP_SCREEN_ONLY: &[&str] = &[
-    "collab", "join", "leave", "copy", "open", "live", "record", "pause", "quit", "delete", "btw", "tan", "omfg", "cleanse", "debug", "exit", "restart",
-    "plan-review", "vibe", "guided-goal", "loop", "queue", "agents", "git", "local", "hub", "skills", "seance",
-];
+/// The commands that only the agent's own screen has, by name, as its card lists them (`VendorSpec::screen_only`): none where the agent is not one that Cursio knows.
+/// A name that the agent or a skill advertises is theirs all the same (`Talk::has`), as it is for `TERMINAL_ONLY`.
+fn card_screen_only(talk: &Talk) -> &'static [&'static str] {
+    talk.terminal().map_or(&[], |product| product.spec().screen_only)
+}
 
-/// The commands of the agent's own screen that this Thread cannot run, by name: the common list, and omp's own where the agent is omp.
+/// The commands of the agent's own screen that this Thread cannot run, by name: the common list, and the card's of the agent of the Thread.
 fn screen_only(talk: &Talk) -> impl Iterator<Item = &'static &'static str> {
-    let omp: &'static [&'static str] = if talk.terminal() == Some(Product::Omp) { OMP_SCREEN_ONLY } else { &[] };
-    TERMINAL_ONLY.iter().chain(omp.iter())
+    TERMINAL_ONLY.iter().chain(card_screen_only(talk).iter())
 }
 
 /// What the menu offers for what was typed after the `/`, in its three tiers: the window's own, the agent's and the skills' (`slash`, but
@@ -864,7 +860,7 @@ pub enum Said {
     Cannot(String),
     /// A command of the agent's own screen, by its name.
     Away(&'static str),
-    /// A command of omp's own screen that the Thread has no answer for (`OMP_SCREEN_ONLY`, and `/plan` where omp over rpc has no mode to switch):
+    /// A command of omp's own screen that the Thread has no answer for (the names on omp's card, and `/plan` where omp over rpc has no mode to switch):
     /// it is said where it is, and the person's words stay in the field, since nothing was done with them (`Away` takes them out of the field, as a
     /// message that was sent).
     Held(&'static str),
@@ -923,8 +919,10 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
     if let Some(away) = TERMINAL_ONLY.iter().find(|away| away.eq_ignore_ascii_case(name)) {
         return Said::Away(away);
     }
-    match screen_only(talk).find(|held| held.eq_ignore_ascii_case(name)) {
-        Some(held) => Said::Held(held),
+    match card_screen_only(talk).iter().find(|own| own.eq_ignore_ascii_case(name)) {
+        // omp keeps the person's words in the field, since nothing was done with them; the screen of another agent is said where it is, as a common name's is.
+        Some(own) if talk.terminal() == Some(Product::Omp) => Said::Held(own),
+        Some(own) => Said::Away(own),
         None => Said::Agent,
     }
 }
@@ -1363,6 +1361,8 @@ mod git_words_tests;
 mod omp_plan_tests;
 #[cfg(test)]
 mod switch_way_tests;
+#[cfg(test)]
+mod screen_lists_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

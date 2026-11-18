@@ -1,4 +1,4 @@
-//! The commands that only omp's own screen has, typed in a Thread of omp (`OMP_SCREEN_ONLY`). omp's RPC mode answers none of them, so
+//! The commands that only omp's own screen has, typed in a Thread of omp (the names on omp's card, `VendorSpec::screen_only`). omp's RPC mode answers none of them, so
 //! before this they went to the model as words: the study `research18_tern_omp_surfaces` (backlog b288) counted 29 of omp 18.13.0's 42
 //! screen-only commands that no list of the window knew. The names below are the rows that its table marked LEAK, one by one.
 
@@ -37,12 +37,13 @@ fn every_name_of_the_studys_list_that_leaked_is_held_and_never_said_to_the_model
         }
     }
     assert_eq!(leaked, 28, "the study's 29 rows less the one that the bridge answers");
-    assert_eq!(OMP_SCREEN_ONLY.len(), 28);
-    for name in OMP_SCREEN_ONLY {
+    let listed = Product::Omp.spec().screen_only;
+    assert_eq!(listed.len(), 28);
+    for name in listed {
         assert!(STUDY_LEAK.contains(name), "{name} is not a row of the study's list");
     }
     for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE) {
-        assert!(OMP_SCREEN_ONLY.contains(name), "{name} is a row of the study's list and is not held");
+        assert!(listed.contains(name), "{name} is a row of the study's list and is not held");
     }
 }
 
@@ -67,11 +68,13 @@ fn what_omp_or_a_skill_says_it_has_under_one_of_these_names_is_theirs() {
 }
 
 #[test]
-fn the_names_are_omps_alone() {
-    // Another agent has its own commands under these names and says them (`/copy` and `/open` are Claude Code's and Codex's own).
+fn the_names_are_omps_alone_where_the_other_agents_own_card_does_not_list_them() {
+    // Another agent may have its own command under a name of these and has it on its own card (`/copy` is Claude Code's, Codex's and others': `screen_lists_tests`).
+    // The rest of omp's are words for an agent that has no such command.
     for who in ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "pi", "Gemini CLI", "dsh", "Helper"] {
         let talk = thread_of(who, &[]);
-        for name in OMP_SCREEN_ONLY {
+        let theirs: &[&str] = Product::named(who).map_or(&[], |product| product.spec().screen_only);
+        for name in Product::Omp.spec().screen_only.iter().filter(|name| !theirs.contains(name)) {
             assert_eq!(said(&talk, &[], &format!("/{name} x")), Said::Agent, "{who}: /{name}");
         }
     }
@@ -80,7 +83,7 @@ fn the_names_are_omps_alone() {
 #[test]
 fn the_slash_list_has_them_as_doors_to_omps_screen_once_something_is_typed_and_never_before() {
     let talk = thread_of("omp", &["compact"]);
-    for name in OMP_SCREEN_ONLY {
+    for name in Product::Omp.spec().screen_only {
         let rows = offers(&talk, &[], name, 80);
         assert!(rows.iter().any(|row| matches!(row, Offer::TerminalOnly(away) if away.name == *name && away.terminal)), "/{name}: {rows:?}");
     }
@@ -88,8 +91,8 @@ fn the_slash_list_has_them_as_doors_to_omps_screen_once_something_is_typed_and_n
     // The agent that says it has one lists its own, and nothing of that name from the screen.
     let rows = offers(&thread_of("omp", &["queue"]), &[], "queue", 80);
     assert!(rows.iter().all(|row| !matches!(row, Offer::TerminalOnly(_))), "{rows:?}");
-    // Another agent has none of them.
-    let rows = offers(&thread_of("Claude Code", &[]), &[], "btw", 80);
+    // An agent whose card does not list one has none of it: `/seance` is on no other card.
+    let rows = offers(&thread_of("Claude Code", &[]), &[], "seance", 80);
     assert!(rows.iter().all(|row| !matches!(row, Offer::TerminalOnly(_))), "{rows:?}");
 }
 

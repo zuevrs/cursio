@@ -520,6 +520,12 @@ pub struct VendorSpec {
     /// session in a person's list is never put here.
     #[cfg(feature = "gui")]
     pub model_list: model_list::ModelList,
+    /// The commands that the agent's own screen has and that a Thread of it does not run, as its screen spells them (lower case, no slash). The Thread's `/` menu offers each one
+    /// as a way to that screen once something is typed that it begins with, and a line typed with one of them says where the screen is instead of going to the model, which
+    /// would take it for words (some agents end the turn for it with no answer at all). Only names that the window has no command of its own under, and that the common list
+    /// of the window (`chat_offer`) does not hold already: every agent's screen has the common ones, and this list is what one agent's screen has besides. A name that the agent
+    /// advertises, or that a skill is called, stays the agent's whatever stands here. Empty where nothing is known to be missing.
+    pub screen_only: &'static [&'static str],
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

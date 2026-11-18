@@ -193,6 +193,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The format (`id - Name`) is from a rival's fixture and not from a run of the agent: a line that is not that is no model.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::IdDashName },
+    screen_only: &[],
 };
 
 /// What kind each of Cursor Agent's modes is (`mode_look`): `plan` plans, `ask` only reads (its own Plan and Ask modes are read only, `POWER` below), and `agent` is the mode

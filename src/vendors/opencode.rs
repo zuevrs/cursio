@@ -201,6 +201,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // and no wire of it is recorded.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["models"], parse: super::model_list::Parse::Slugs },
+    screen_only: &[],
 };
 
 /// What kind each of OpenCode's agents is when it is shown as a mode (`mode_look`): `plan` has the edit tools off and plans; `build` is its own agent, which no frame says

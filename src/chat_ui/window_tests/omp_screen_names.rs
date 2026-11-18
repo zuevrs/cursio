@@ -1,4 +1,4 @@
-//! The commands that only omp's own screen has, typed and sent in a Thread of omp (`chat_offer::OMP_SCREEN_ONLY`; the study
+//! The commands that only omp's own screen has, typed and sent in a Thread of omp (the names on omp's card, `VendorSpec::screen_only`; the study
 //! `research18_tern_omp_surfaces`, backlog b288): 28 names that omp's RPC mode does not answer and that were said to the model as words.
 //! Now none is: the Thread says where the command is, in one quiet line, and the words stay in the field, since nothing was done with
 //! them. No agent runs: what the window says to its agent is read from `said_so`.

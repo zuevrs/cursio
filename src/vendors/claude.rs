@@ -240,6 +240,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`claude-0.99.0-handshake.jsonl`). No command of the program prints its models.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::OneShot,
+    screen_only: &[],
 };
 
 /// What kind each of Claude Code's modes is (`mode_look`), from the adapter's own words for them (the frame of `chat_options.rs`): Default "prompts for dangerous
