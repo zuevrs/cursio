@@ -1,0 +1,230 @@
+//! What the page of ONE agent in Settings, Agents has to say, put together in one place so that the window only draws it: how the agent stands (the
+//! six words of `welcome::stand`), its program (version and where it lies), what its own settings file says, how Cursio's status stands in it, what
+//! it has of the seven kinds that Customize lists (and, where it has none, where to put one), and its earlier sessions in the project.
+//!
+//! Nothing here knows of a window, and nothing here writes: every fact is read from files that already have a reader (`agent_sheet`,
+//! `agents_health`, `customize`, `sessions`), so the page cannot say a thing that another place of the window denies. The facts that no file says (what
+//! Check learned of the agent, whether its card knows its version not to work, whether Cursio still has a step to take) are what the window already knows
+//! and hands in as `Known`; a test hands in its own and a home of its own (`Source::under`), so nothing of a real agent is read.
+
+use std::path::PathBuf;
+use std::time::SystemTime;
+
+use crate::agent_sheet::{self, FileFact, Places};
+use crate::agents_health::{self, Found, Kind as Of};
+use crate::catalogue::State;
+use crate::customize::{self, Scope, Source as Made};
+use crate::sessions::{self, Product};
+use crate::vendors::VendorId;
+use crate::vendors::customize::{Base, Cell, Kind, Shape};
+use crate::welcome::stand::Stand;
+
+/// The most earlier sessions of a project that are looked for: the count of the page stops here and says so.
+pub const MOST_SESSIONS: usize = 100;
+
+/// Where the files are read from, and the project they are read for: this person's own, or (in a test) a home that a test made.
+#[derive(Clone, Debug)]
+pub struct Source {
+    /// The project that the tab works in: what an agent keeps in a project is counted from here, and so are the earlier sessions.
+    pub project: PathBuf,
+    /// A home that a test made, with each agent's folder under it. None is this person's own, as each agent's own environment says.
+    #[cfg(test)]
+    under: Option<PathBuf>,
+}
+
+impl Source {
+    /// This person's own files, for the project of the tab. In a test the home is the one that the test made, or one that is not there, as for every sheet
+    /// (`Places::here`): no test reads the files of the person who runs it.
+    pub fn here(project: PathBuf) -> Source {
+        Source {
+            project,
+            #[cfg(test)]
+            under: Some(Places::here(VendorId::Claude).home),
+        }
+    }
+
+    /// A home that a test made: the usual layout of each agent in it, and nothing of the real home.
+    #[cfg(test)]
+    pub fn under(home: &std::path::Path, project: &std::path::Path) -> Source {
+        Source { project: project.to_path_buf(), under: Some(home.to_path_buf()) }
+    }
+
+    /// Where this agent keeps its files.
+    fn places(&self, vendor: VendorId) -> Places {
+        #[cfg(test)]
+        if let Some(home) = &self.under {
+            return Places::under(vendor, home);
+        }
+        Places::here(vendor)
+    }
+
+    /// Where Customize looks.
+    fn world(&self) -> customize::World {
+        #[cfg(test)]
+        if let Some(home) = &self.under {
+            return customize::World::under(home, Some(&self.project));
+        }
+        customize::World::current(Some(self.project.clone()))
+    }
+
+    /// Where the agents that keep sessions in files keep them.
+    fn homes(&self) -> Option<sessions::Homes> {
+        #[cfg(test)]
+        if let Some(home) = &self.under {
+            return Some(sessions::Homes::of(home, None, None, None, None));
+        }
+        sessions::Homes::here()
+    }
+}
+
+/// What the window knows of how an agent stands that no file says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    /// How its program stands: here or not, and what Check learned of it.
+    pub state: State,
+    /// Whether Cursio still has a step to take in it (Set up finishes what is not whole).
+    pub step_left: bool,
+    /// Whether the look at its program found a version that its card knows not to work.
+    pub known_bad: bool,
+}
+
+impl Known {
+    /// How the agent stands, in one of the six words: what the list shows as the dot of its mark and the head of its page as the word.
+    pub fn stand(&self) -> Stand {
+        let stand = Stand::of(&self.state, self.step_left);
+        if self.known_bad { stand.when_known_bad() } else { stand }
+    }
+}
+
+/// An agent's program, where it is on this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    /// The version that its own place says (never what the program prints: it is not run). None where nothing says.
+    pub version: Option<String>,
+    /// The folder it was found in, as a person writes it (`~/.local/bin`). None where the look at the folders found none and the window knows better
+    /// (a program that only the person's own shell finds).
+    pub place: Option<String>,
+}
+
+/// How Cursio's status stands in the agent, as the model of the agents' health says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub words: String,
+    /// Whether something is wrong with it, and not only to be looked at.
+    pub fault: bool,
+}
+
+/// How what an agent has of one kind stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Cursio reads this kind of this agent: how many things there are, which a count of none is true of. Where there are none, `add_in` is the place to put
+    /// one, as a person writes it (`~/.codex/skills`), when the card has one.
+    Reads { count: usize, add_in: Option<String> },
+    /// The agent has none of this kind, and the card's words say why.
+    HasNone(&'static str),
+    /// Cursio does not read this kind of this agent yet: no count is drawn, for a list that is not read and a list that is empty look the same as numbers.
+    NotRead,
+}
+
+/// One kind of what an agent has, and how it stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Has {
+    pub kind: Kind,
+    pub hold: Hold,
+}
+
+/// An agent's earlier sessions in the project, from the files that its kind keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Earlier {
+    /// How many there are, up to `MOST_SESSIONS`.
+    pub count: usize,
+    /// How long ago the newest was written to, in seconds.
+    pub newest: Option<u64>,
+}
+
+/// Everything the page of one agent says.
+#[derive(Clone, Debug)]
+pub struct Data {
+    pub vendor: VendorId,
+    /// How it stands: the word of its head, and the dot of its mark.
+    pub stand: Stand,
+    /// Its program, where it is here.
+    pub program: Option<Program>,
+    /// Its own settings file, as a person writes its place and as it stands on disk; none for an agent that has no such file.
+    pub file: Option<FileFact>,
+    /// How Cursio's status stands in it.
+    pub status: Status,
+    /// What it has of each of the seven kinds, in the order of Customize.
+    pub has: Vec<Has>,
+    pub earlier: Earlier,
+}
+
+impl Data {
+    /// The page of `vendor`, from `found` (what the look at the computer found, with what the window knows laid over it) and the files of `source`.
+    pub fn read(vendor: VendorId, known: &Known, found: &Found, source: &Source) -> Data {
+        let card = vendor.spec();
+        let places = source.places(vendor);
+        let program = found.here.then(|| Program {
+            version: found.version.clone(),
+            place: found.place.as_ref().map(|place| agent_sheet::tilde_in(&places.home, &place.folder)),
+        });
+        let file = agent_sheet::Facts::read_in(vendor, &places, &source.project).and_then(|facts| facts.file);
+        let health = agents_health::judge(card, found, crate::os_words::windows_words());
+        let hooks = health.fact(Of::Hooks);
+        let status = Status { words: hooks.details(), fault: hooks.grade.why().is_some() };
+        let list = customize::read(&source.world());
+        let has = Kind::ALL
+            .into_iter()
+            .map(|kind| {
+                let hold = match card.customize.cell(kind) {
+                    Cell::Has(_) => {
+                        // What Cursio put in is told in its own part of the page, and what an installer put in is not the person's: only what is theirs is counted.
+                        let theirs = |entry: &customize::Entry| entry.readers.contains(&vendor) && entry.source != Made::Cursio && entry.scope != Scope::BuiltIn;
+                        let count = list.rows_where(kind, theirs).len();
+                        Hold::Reads { count, add_in: if count == 0 { add_in(vendor, kind, &places) } else { None } }
+                    }
+                    Cell::Not(why) => Hold::HasNone(why),
+                    Cell::Unknown => Hold::NotRead,
+                };
+                Has { kind, hold }
+            })
+            .collect();
+        Data { vendor, stand: known.stand(), program, file, status, has, earlier: earlier(vendor, source) }
+    }
+}
+
+/// Where a person puts a thing of this kind for this agent, as they write it (`~/.codex/skills`): the first place of the card that is in the agent's folder or
+/// in the home, a file where the kind is one file. None where the card names only places in a project, where what is there is made by the agent's own installer
+/// (a list of plugins is not written by hand), and where Cursio reads it from the card's other facts and there is no file of the person's to name.
+fn add_in(vendor: VendorId, kind: Kind, places: &Places) -> Option<String> {
+    let place = vendor.spec().customize.cell(kind).place()?;
+    place.spots.iter().find_map(|spot| {
+        let path = match (spot.shape, spot.base) {
+            (Shape::PluginList | Shape::PluginCache, _) => None,
+            (Shape::FromCard, _) => match kind {
+                Kind::Servers => places.user_servers.clone(),
+                _ => None,
+            },
+            (_, Base::Agent) => Some(crate::os_paths::below(&places.folder, spot.path)),
+            (_, Base::Home) => Some(crate::os_paths::below(&places.home, spot.path)),
+            (_, Base::Project | Base::BuiltIn) => None,
+        }?;
+        Some(agent_sheet::tilde_in(&places.home, &path))
+    })
+}
+
+/// The sessions of the project that this agent keeps in files, as the list of the project reads them: none for an agent whose sessions Cursio can only ask it for.
+fn earlier(vendor: VendorId, source: &Source) -> Earlier {
+    let none = Earlier { count: 0, newest: None };
+    let (Ok(product), Some(homes)) = (Product::try_from(vendor), source.homes()) else { return none };
+    let now: SystemTime = sessions::wall_now();
+    let told: Vec<_> = sessions::earlier_listed(&source.project, &homes, MOST_SESSIONS, now)
+        .into_iter()
+        .filter(|past| past.product == product)
+        .map(|past| past.told(now))
+        .collect();
+    Earlier { count: told.len(), newest: told.iter().map(|session| session.secs_ago).min() }
+}
+
+#[cfg(test)]
+mod tests;
