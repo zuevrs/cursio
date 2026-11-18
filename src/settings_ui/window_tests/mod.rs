@@ -459,3 +459,5 @@ mod cursor_glow_row;
 mod pc_keys_row;
 // The row `Stay quiet in a Focus` (b2336, his A994).
 mod focus_mute_row;
+// A Computer whose login ssh could not make without asking has `Set up in a Terminal tab` in its strip, which types its ssh line into a new tab and does not run it.
+mod computers_set_up;

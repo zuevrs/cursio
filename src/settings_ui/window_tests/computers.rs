@@ -282,9 +282,9 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     ] {
         assert!(!after.has(gone), "{gone} should not be in controls while the line is shut");
     }
-    // Each of the refused ones has the one button that goes with its sentence, in its strip: the login that was refused is asked again, and
-    // the key that changed points to the advice first, since a second try does not mend it (P3-2).
-    assert!(after.has("try-machine-0") && after.has("howto-machine-1") && !after.has("try-machine-1"), "Try again is in the strip of the first, See what to do in the strip of the second");
+    // Each of the refused ones has the one button that goes with its sentence, in its strip: the login that was refused is set up in a terminal, where
+    // ssh can ask for what it needs, and the key that changed points to the advice first, since a second try does not mend it (P3-2).
+    assert!(after.has("setup-machine-0") && !after.has("try-machine-0") && after.has("howto-machine-1") && !after.has("try-machine-1"), "Set up in a Terminal tab is in the strip of the first, See what to do in the strip of the second");
 
     // Pressing the line of the reached computer opens its meters, Open, the menu button and Remove, with secondary actions tucked in the menu.
     click(cx, handle, "machine-row-2");

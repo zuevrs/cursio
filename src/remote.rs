@@ -471,6 +471,14 @@ impl Needs {
         }
     }
 
+    /// Whether what is wrong is mended by logging in once by hand, in a terminal, where ssh may ask: a login that is refused (a password, or the passphrase of a key that no
+    /// agent holds, neither of which `BatchMode` ever asks for) and a host key that was never trusted (ssh asks for a yes). A key that changed is not one: a yes typed
+    /// there would trust a key that someone may have put in the old one's place, so that one is looked into first (`hint`).
+    #[cfg(any(feature = "gui", test))]
+    pub fn asks_by_hand(self) -> bool {
+        matches!(self, Needs::Login | Needs::HostKey { changed: false })
+    }
+
     /// Two or three words for a chip.
     #[cfg(feature = "gui")]
     pub fn short(self) -> &'static str {
@@ -482,6 +490,27 @@ impl Needs {
             Needs::Build => "other build there",
         }
     }
+}
+
+/// The line that logs in to a Computer once by hand, to be typed into a terminal: `ssh`, the options that the Computer's own entry gives it, and its place. It has none of
+/// what `ssh_args_for` adds for a connection that nobody is at (`BatchMode`, `-T`, a command to run), so ssh is left to ask what it needs, and what it learns from the
+/// answers (the host's key that is trusted from now on, the key that an agent now holds) is what the next try of Cursio finds. A place that ssh would read as an option, or
+/// that has a space in it, has no line (`is_place`).
+#[cfg(any(feature = "gui", test))]
+pub fn setup_line(machine: &MachineConfig) -> Option<String> {
+    if !is_place(&machine.host) {
+        return None;
+    }
+    let words = machine.ssh_args.iter().map(String::as_str).chain([machine.host.as_str()]).map(shell_word);
+    Some(std::iter::once("ssh".to_string()).chain(words).collect::<Vec<_>>().join(" "))
+}
+
+/// A word of a line for a person's shell: as it is when it is made of letters, digits and the marks that no shell reads, and in single quotes when it is not (a word that
+/// begins with `=` is quoted too: zsh reads it as the place of a program).
+#[cfg(any(feature = "gui", test))]
+fn shell_word(word: &str) -> String {
+    let plain = !word.is_empty() && !word.starts_with('=') && word.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    if plain { word.to_string() } else { quote(word) }
 }
 
 /// What a computer that is reached says of its version: the same as the computer that the window is on, which is `this Mac` on a Mac and in a test of the window, and `this PC` on Windows.
