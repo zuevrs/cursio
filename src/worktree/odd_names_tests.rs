@@ -42,8 +42,9 @@ fn a_task_is_made_listed_and_archived_in_a_project_whose_folder_has_a_space_and_
     let made = make(&wanted, false).unwrap();
     assert!(crate::os_fs::same_place(&made.path, &wanted.path), "{:?}", made.path);
     assert_eq!(made.branch, "cursio/fix");
-    assert_eq!(std::fs::read_to_string(made.path.join("файл с пробелом.txt")).unwrap(), "one\n");
-    assert_eq!(std::fs::read_to_string(made.path.join(AWKWARD)).unwrap(), "two\n");
+    // A git of Windows turns the line ends of a checkout into CR LF (`core.autocrlf`): what is pinned here is the file by its name, and not the line end it was given.
+    assert_eq!(std::fs::read_to_string(made.path.join("файл с пробелом.txt")).unwrap().replace("\r\n", "\n"), "one\n");
+    assert_eq!(std::fs::read_to_string(made.path.join(AWKWARD)).unwrap().replace("\r\n", "\n"), "two\n");
 
     // What is listed, from the project and from the task itself.
     for from in [&dir, &made.path] {
@@ -85,7 +86,7 @@ fn a_task_that_has_a_file_held_open_is_kept_in_words_and_is_archived_when_the_fi
         assert_eq!(why, HOLDS_A_FILE, "git says: failed to delete the folder, with the C library's number for a reason");
         let listed = list(&dir).unwrap();
         assert!(listed.iter().any(|entry| entry.origin == Origin::Task && crate::os_fs::same_place(&entry.path, &made.path)), "the task is still one of the project's: {listed:?}");
-        assert!(std::fs::read_to_string(&file).unwrap_or_default() == "one\n", "the file that is held is as it was");
+        assert!(std::fs::read_to_string(&file).unwrap_or_default().replace("\r\n", "\n") == "one\n", "the file that is held is as it was");
     }
     let state = archive(&dir, &made.path, Mode::Check).unwrap().state;
     println!("the state after: {state:?}");
