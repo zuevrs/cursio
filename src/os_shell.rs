@@ -358,13 +358,15 @@ pub fn hook_line(agent: &str) -> String {
 
 /// `hook_line` for an agent that may also run outside a pane (`build228` t2): where `CURSIO_BIN` is not set and a server is listening (its socket's file is
 /// there, and so is this program), the program `bin` is run with the same words, which tells the server of an agent started in a terminal of the person's own
-/// (Windows Terminal, the terminal of an editor). The two paths are written in the line as they are, so each has to be one that the three shells read alike (`plain_place`);
-/// with another the line is none, and the caller writes `hook_line`, which only a pane's agent has anything to say to.
+/// (Windows Terminal, the terminal of an editor). The two paths are written in the line as they are, but for a `'`, which is written twice (`in_single_quotes`: a person with
+/// `C:\Users\O'Neil` has hooks outside a pane too, b2466), so each has to be one that the three shells read alike (`plain_place`); with another the line is none, and the caller writes
+/// `hook_line`, which only a pane's agent has anything to say to.
 #[cfg(any(windows, test))]
 pub fn hook_line_outside(agent: &str, bin: &str, socket: &str) -> Option<String> {
     if !plain_place(bin) || !plain_place(socket) {
         return None;
     }
+    let (bin, socket) = (in_single_quotes(bin), in_single_quotes(socket));
     let pane = HOOK_BIN;
     let otherwise = if wants_object(agent) { " else { Write-Output '{}' }" } else { "" };
     Some(format!(
@@ -372,11 +374,19 @@ pub fn hook_line_outside(agent: &str, bin: &str, socket: &str) -> Option<String>
     ))
 }
 
-/// Whether a place can be written in the line of a hook as it is: a drive and `\` between the names, spaces and accents as they come, and none of the letters that a
-/// shell reads by its own rules. In `cmd` they are `%` and `^` and `&` and the brackets of a group; in PowerShell the quote that the place is in, and the backtick, `$`,
-/// the brackets of a wildcard and the call operator's friends, and also the curly quotes (`‘ ’ ‚ ‛` are a single quote to it and `“ ” „` a double one: a folder with a curly
-/// apostrophe in its name ends the quoted place early, and the line is a parse error in all three shells that run it, since each hands it to PowerShell); in a Git Bash a `\\`
-/// (which a double quote reads as one `\`), the quote, `$`, the backtick and `!`. A place that has a letter of these in it is not written, and no part of it is quoted for each
+/// A place as it stands between the single quotes of PowerShell, which the line of a hook has it in: each `'` in it written twice, which PowerShell reads as the one letter. The line is
+/// read before that by a `cmd`, a PowerShell or a Git Bash, and in the double quotes that the whole of it is in the `'` is a letter like another to each of them, so the doubling is
+/// all that a `'` needs; the other quotes of PowerShell (the curly ones) are kept out of the place by `plain_place`.
+#[cfg(any(windows, test))]
+fn in_single_quotes(place: &str) -> String {
+    place.replace('\'', "''")
+}
+
+/// Whether a place can be written in the line of a hook as it is, but for the `'` that `in_single_quotes` doubles: a drive and `\` between the names, spaces, accents and
+/// apostrophes as they come, and none of the letters that a shell reads by its own rules. In `cmd` they are `%` and `^` and `&` and the brackets of a group; in PowerShell the
+/// backtick, `$`, the brackets of a wildcard and the call operator's friends, and also the curly quotes (`‘ ’ ‚ ‛` are a single quote to it and `“ ” „` a double one: a folder with a
+/// curly apostrophe in its name ends the quoted place early, and the line is a parse error in all three shells that run it, since each hands it to PowerShell); in a Git Bash a `\\`
+/// (which a double quote reads as one `\`), the double quote, `$`, the backtick and `!`. A place that has a letter of these in it is not written, and no part of it is quoted for each
 /// shell: the line goes without it (`hook_line_outside`).
 #[cfg(any(windows, test))]
 fn plain_place(place: &str) -> bool {
@@ -388,7 +398,7 @@ fn plain_place(place: &str) -> bool {
         && !place.contains("\\\\")
         && !place.chars().any(|letter| {
             letter.is_control()
-                || matches!(letter, '\'' | '"' | '`' | '$' | '%' | '&' | '^' | ';' | '|' | '<' | '>' | '(' | ')' | '!' | '[' | ']' | '/' | '*' | '?')
+                || matches!(letter, '"' | '`' | '$' | '%' | '&' | '^' | ';' | '|' | '<' | '>' | '(' | ')' | '!' | '[' | ']' | '/' | '*' | '?')
                 || matches!(letter, '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}' | '\u{201c}' | '\u{201d}' | '\u{201e}')
         })
 }

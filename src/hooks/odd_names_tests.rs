@@ -1,8 +1,9 @@
 //! The line that an agent runs as its hook on Windows, run the way the agent runs it (`cmd /c LINE` and `powershell.exe -NoProfile -Command LINE`), with Cursio's program in a folder
-//! whose name a shell reads as something else: a space and Cyrillic letters, an apostrophe and an ampersand, a percent sign, a caret, a bang, a dollar and a backtick, brackets. The
-//! program is a stand-in that says one word and the words it was given. Asked: in a pane (`CURSIO_BIN` names the program) the word comes out through both shells whatever the folder
-//! is called; outside a pane the line that names the program itself says the word through both shells where it is written at all, and is not written where a shell would read the
-//! place as more than its name (`os_shell::hook_line_outside`), when the line is the pane's own and does nothing and succeeds.
+//! whose name a shell reads as something else: a space and Cyrillic letters, an apostrophe (alone, and with an ampersand), a percent sign, a caret, a bang, a dollar and a backtick,
+//! brackets. The program is a stand-in that says one word and the words it was given. Asked: in a pane (`CURSIO_BIN` names the program) the word comes out through both shells whatever
+//! the folder is called; outside a pane the line that names the program itself says the word through both shells where it is written at all (an apostrophe is written twice, as
+//! PowerShell reads one inside its quotes: b2466), and is not written where a shell would read the place as more than its name (`os_shell::hook_line_outside`), when the line is the
+//! pane's own and does nothing and succeeds.
 
 use crate::os_shell::{hook_line, hook_line_outside};
 use crate::testkit::odd::{HOME, Odd, PROJECT, WORD, stand_in};
@@ -26,6 +27,9 @@ fn folders() -> Vec<(&'static str, &'static str, bool)> {
     vec![
         ("a space and Cyrillic letters", PROJECT, true),
         ("an apostrophe, an ampersand, a space and Cyrillic letters", HOME, false),
+        // An apostrophe by itself is written in the line, twice, as PowerShell reads a quote inside its own (b2466): `C:\Users\O'Neil` has hooks that tell the server outside a pane.
+        ("an apostrophe and Cyrillic letters", "Роман O'Neil", true),
+        ("apostrophes at the ends of names and two in a row", "'tis ''Zoë'' work'", true),
         ("a percent sign", "Роман 100% Co", false),
         ("a caret, a bang, a dollar and a backtick", "Роман ^a !b $c `d", false),
         ("brackets and parentheses", "Роман [1] (2)", false),

@@ -27,7 +27,7 @@ fn a_place_with_a_quote_that_powershell_reads_as_its_own_is_no_part_of_the_line(
         assert_eq!(hook_line_outside("claude", PROGRAM, &socket), None, "{quote:?} in the socket");
     }
     // What a person's names have besides those stays in it, as they come.
-    for name in ["Zoë work", "Иван Петров", "a b", "a#b@c", "a{b}", "a,b=c+d~e", "a\u{a0}b", "a\u{2013}b"] {
+    for name in ["Zoë work", "Иван Петров", "a b", "a#b@c", "a{b}", "a,b=c+d~e", "a\u{a0}b", "a\u{2013}b", "O'Neil", "'tis", "a''b'"] {
         let program = format!(r"C:\Users\{name}\cursio.exe");
         assert!(hook_line_outside("claude", &program, SOCKET).is_some(), "{name:?} is one word in each of the shells");
     }
@@ -225,7 +225,7 @@ mod in_the_shells {
     #[test]
     fn a_place_that_a_person_names_is_one_word_in_each_shell() {
         let scratch = crate::testkit::scratch::Scratch::new("hook-names");
-        let names = ["plain", "a b", "Zoë work", "Иван Петров", "a#b@c", "a{b}", "a,b=c+d~e", "a\u{a0}b", "a\u{2013}b", "it\u{2019}s", "it\u{2018}s", "say \u{201c}hi\u{201d}"];
+        let names = ["plain", "a b", "Zoë work", "Иван Петров", "a#b@c", "a{b}", "a,b=c+d~e", "a\u{a0}b", "a\u{2013}b", "it\u{2019}s", "it\u{2018}s", "say \u{201c}hi\u{201d}", "O'Neil", "'tis", "a''b'"];
         let shells = shells();
         // Every shell with every name at once: a start of a shell is most of a second, and there are three shells and a dozen names.
         let pairs: Vec<(&ShellKind, usize, &str)> = shells.iter().flat_map(|shell| names.iter().enumerate().map(move |(at, name)| (shell, at, *name))).collect();
