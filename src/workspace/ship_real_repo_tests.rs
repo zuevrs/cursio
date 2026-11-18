@@ -73,6 +73,23 @@ impl Repo {
 
     /// The same, with the names of the two folders said: what a person's folders are called is not always plain letters.
     fn named(name: &str, autocrlf: &str, work_name: &str, remote_name: &str) -> Repo {
+        let repo = Repo::empty(name, autocrlf, work_name, remote_name, Some("main"));
+        let work = &repo.work;
+        std::fs::write(work.join(CRLF), "one\r\ntwo\r\n").expect("a file is written");
+        std::fs::write(work.join(GONE), "to be deleted\n").expect("a file is written");
+        std::fs::write(work.join(FROM), "to be renamed\nit has lines enough for git to know it again\n").expect("a file is written");
+        git(work, &["add", "-A"]);
+        git(work, &["commit", "-q", "-m", "first"]);
+        repo
+    }
+
+    /// A project that is new: `git init` and nothing more, the branch named as git names it where nothing says otherwise, with the remote beside it as above.
+    fn new_project(name: &str, autocrlf: &str) -> Repo {
+        Repo::empty(name, autocrlf, "work", "remote.git", None)
+    }
+
+    /// The folders of the project and of the remote with `git init` run in them, and the config of the project; the branch is `branch` where one is said.
+    fn empty(name: &str, autocrlf: &str, work_name: &str, remote_name: &str, branch: Option<&str>) -> Repo {
         let scratch = Scratch::new(name);
         let root = scratch.create().to_path_buf();
         let (work, remote, hooks) = (root.join(work_name), root.join(remote_name), root.join("no hooks"));
@@ -80,21 +97,23 @@ impl Repo {
             std::fs::create_dir_all(folder).expect("a folder is made in the scratch folder");
         }
         git(&remote, &["init", "-q", "--bare"]);
-        git(&remote, &["symbolic-ref", "HEAD", "refs/heads/main"]);
         git(&work, &["init", "-q"]);
-        git(&work, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        if let Some(branch) = branch {
+            git(&remote, &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]);
+            git(&work, &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]);
+        }
         // A config file reads a backslash as the start of an escape, and git on Windows reads a path with slashes as well.
         let hooks = hooks.to_string_lossy().replace('\\', "/");
         for (key, value) in [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false"), ("core.hooksPath", hooks.as_str()), ("core.autocrlf", autocrlf)] {
             git(&work, &["config", "--local", key, value]);
         }
         git(&work, &["remote", "add", "origin", &remote.to_string_lossy()]);
-        std::fs::write(work.join(CRLF), "one\r\ntwo\r\n").expect("a file is written");
-        std::fs::write(work.join(GONE), "to be deleted\n").expect("a file is written");
-        std::fs::write(work.join(FROM), "to be renamed\nit has lines enough for git to know it again\n").expect("a file is written");
-        git(&work, &["add", "-A"]);
-        git(&work, &["commit", "-q", "-m", "first"]);
         Repo { _scratch: scratch, work, remote }
+    }
+
+    /// The branch that the project is on, which is how git named it where it was not named.
+    fn branch(&self) -> String {
+        git(&self.work, &["symbolic-ref", "--short", "HEAD"])
     }
 
     /// What the person did since the first commit: edited the CRLF file, made two new files, deleted one and renamed one.
@@ -131,7 +150,12 @@ impl Repo {
 
     /// Where the remote's `main` is, which is none before the first push.
     fn remote_main(&self) -> Option<String> {
-        let said = git(&self.remote, &["for-each-ref", "--format=%(objectname)", "refs/heads/main"]);
+        self.remote_tip("main")
+    }
+
+    /// Where the remote's `branch` is, which is none before the first push.
+    fn remote_tip(&self, branch: &str) -> Option<String> {
+        let said = git(&self.remote, &["for-each-ref", "--format=%(objectname)", &format!("refs/heads/{branch}")]);
         Some(said).filter(|said| !said.is_empty())
     }
 }
@@ -423,4 +447,91 @@ fn the_buttons_do_the_same_where_git_makes_line_ends_lf_in_the_commit(cx: &mut T
 #[gpui_kit::test]
 fn the_buttons_do_the_same_in_a_project_and_a_remote_named_with_a_blank_an_ampersand_and_cyrillic_letters(cx: &mut TestAppContext) {
     the_verbs_through_the_buttons(cx, "false", ODD_NAMES);
+}
+
+/// What a person who has just run `git init` has in the folder: a file with CRLF line ends and one with a blank and Cyrillic letters in its name. Nothing is committed.
+fn write_the_new_files(repo: &Repo) {
+    std::fs::write(repo.work.join(CRLF), "one\r\ntwo\r\n").expect("a file is written");
+    std::fs::write(repo.work.join(SPACED), "a beetle\n").expect("a file is written");
+}
+
+#[test]
+fn the_verbs_asked_of_cursio_git_in_a_project_that_has_no_commit_yet_make_its_first_commit_and_push_it_where_git_named_the_branch() {
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: git is not here");
+        return;
+    }
+    let repo = Repo::new_project("real-repo-cli-new", "true");
+    write_the_new_files(&repo);
+    let (root, branch) = (repo.work.clone(), repo.branch());
+    let ask = |what: &Do| ask(&Place::Here, &root, what).unwrap_or_else(|error| panic!("`cursio git {:?}` came back with an error: {error:?}", what.words()));
+    let first = status_of(&ask(&Do::Status));
+    assert!(first.branch.oid.is_none(), "there is no commit yet: {first:?}");
+    assert_eq!(first.branch.name.as_deref(), Some(branch.as_str()), "the branch is the one git made");
+    assert_eq!(shape(&first), [format!("..? {CRLF}"), format!("..? {SPACED}")]);
+    assert_eq!(shape(&status_of(&ask(&Do::StageAll))), [format!("A.. {CRLF}"), format!("A.. {SPACED}")]);
+    let committed = ask(&Do::Commit { message: MESSAGE.to_string(), amend: false });
+    assert_eq!(field::<String>(&committed, "oid"), Some(repo.head()), "the answer names the commit that HEAD is at");
+    assert_eq!(git(&repo.work, &["log", "-1", "--format=%B"]), MESSAGE, "the message came whole");
+    assert_eq!(git(&repo.work, &["rev-list", "--parents", "-n", "1", "HEAD"]), repo.head(), "the first commit has no parent");
+    assert!(repo.is_clean(), "nothing is left to commit");
+    assert_eq!(repo.remote_tip(&branch), None, "nothing was pushed yet");
+    let pushed = field::<gitops::Pushed>(&ask(&Do::Push { first: true }), "pushed").expect("the answer says what was pushed");
+    assert_eq!((pushed.remote.as_str(), pushed.branch.as_str(), pushed.up_to_date), ("origin", branch.as_str(), false), "{pushed:?}");
+    assert_eq!(repo.remote_tip(&branch), Some(repo.head()), "the remote has the commit");
+    assert_eq!(git(&repo.work, &["rev-parse", "--abbrev-ref", &format!("{branch}@{{upstream}}")]), format!("origin/{branch}"));
+}
+
+#[cfg(feature = "offscreen")]
+#[gpui_kit::test]
+fn the_buttons_give_a_project_that_has_no_commit_yet_its_first_commit_and_its_first_push(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: git is not here");
+        return;
+    }
+    let repo = Repo::new_project("real-repo-buttons-new", "true");
+    write_the_new_files(&repo);
+    let branch = repo.branch();
+    let (_guard, handle, view) = panel_on(cx, &repo.work);
+    until(cx, handle, &view, "the two files that git says are new", |ws, _| ws.files.card.ship.read.as_ref().is_some_and(|read| read.status.files.len() == 2));
+    assert_eq!(shown(cx, &view), [format!("..? {CRLF}"), format!("..? {SPACED}")], "what the panel reads of the folder");
+    view.read_with(cx, |ws, _| {
+        let read = ws.files.card.ship.read.as_ref().expect("the panel has read the folder");
+        assert!(read.status.branch.oid.is_none(), "there is no commit yet: {:?}", read.status.branch);
+    });
+    println!("AFTER THE READ of a project with no commit:\n{}", described(cx, &view));
+
+    click(cx, handle, "ship-", "ship-stage-all");
+    until(cx, handle, &view, "everything staged", |ws, _| ws.files.card.ship.busy.is_none() && ws.files.card.ship.staged() == 2);
+    assert_eq!(shown(cx, &view), [format!("A.. {CRLF}"), format!("A.. {SPACED}")], "what the panel says after Stage all");
+    view.read_with(cx, |ws, _| assert!(ws.files.card.ship.problem.is_none(), "no problem is told"));
+
+    let message = view.read_with(cx, |ws, _| ws.files.card.ship.message.clone().expect("the commit box is made"));
+    cx.update_window(handle, |_, window, cx| message.update(cx, |message, cx| message.set_value(MESSAGE.to_string(), window, cx))).expect("the window is open");
+    until(cx, handle, &view, "a commit that is ready", |ws, cx| ws.ship_blocked(cx).is_none());
+    click(cx, handle, "ship-", "ship-commit");
+    until(cx, handle, &view, "the first commit done", |ws, _| {
+        ws.files.card.ship.busy.is_none() && ws.files.card.ship.read.as_ref().is_some_and(|read| read.status.files.is_empty() && read.status.branch.oid.is_some())
+    });
+    assert_eq!(git(&repo.work, &["log", "-1", "--format=%B"]), MESSAGE, "the message came whole from the box");
+    assert_eq!(git(&repo.work, &["rev-list", "--parents", "-n", "1", "HEAD"]), repo.head(), "the first commit has no parent");
+    assert!(repo.is_clean(), "nothing is left to commit");
+    view.read_with(cx, |ws, _| assert!(ws.files.card.ship.problem.is_none(), "no problem is told"));
+    println!("AFTER THE FIRST COMMIT:\n{}", described(cx, &view));
+
+    assert_eq!(repo.remote_tip(&branch), None, "nothing was pushed yet");
+    click(cx, handle, "ship-more", "ship-more");
+    arrived(cx, handle, "ship-");
+    let names = spots(cx, handle, "ship-");
+    assert!(names.contains_key("ship-push"), "the menu has Push: {:?}", names.keys().collect::<Vec<_>>());
+    click(cx, handle, "ship-push", "ship-push");
+    let follows = format!("origin/{branch}");
+    until(cx, handle, &view, "the first push done", |ws, _| {
+        ws.files.card.ship.busy.is_none() && ws.files.card.ship.read.as_ref().is_some_and(|read| read.status.branch.upstream.as_deref() == Some(follows.as_str()))
+    });
+    assert_eq!(repo.remote_tip(&branch), Some(repo.head()), "the remote has the commit");
+    let said = described(cx, &view);
+    println!("AFTER THE FIRST PUSH:\n{said}");
+    assert!(said.contains(&format!("ship note: Pushed {branch} to origin, and it follows it now")), "the panel says what the push did:\n{said}");
+    assert!(!said.contains("ship problem:"), "{said}");
 }
