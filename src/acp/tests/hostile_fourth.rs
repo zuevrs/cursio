@@ -10,12 +10,13 @@
 //! A stand-in agent is a list of messages, never a real one. A run takes one in four of the variants of a message; `CURSIO_HOSTILE_ALL=1` takes all.
 
 use super::hostile::{answers_to, ends_turn};
-use super::hostile_second::{Place, Way, cells_in};
+use super::hostile_second::{OmpPlace, Place, Way, cells_in, one_frame_of_omp_in};
 use super::hostile_third::{Window, need, next_goes};
 use super::*;
 use crate::acp::cli::event_of;
 use crate::testkit::confuse::{confusions, judged};
 use crate::testkit::matrix::Matrix;
+use crate::testkit::mutate::{thread_cpu_time, within};
 
 const CLAUDE: &str = "claude-agent-acp";
 const CODEX: &str = "codex-acp";
@@ -297,4 +298,158 @@ fn every_part_of_the_first_answers_of_a_bridge_of_the_wrong_kind_is_the_end_in_w
         matrix.cell(&format!("{label}, {} variants", variants.len()), size, || judged(&variants, |variant| after_a_start_answer(which, variant)));
     }
     matrix.end();
+}
+
+// ---- what omp answers to what the window asked of it
+
+/// A Thread of omp whose first turn is at work and that has asked omp for the providers it can sign in to.
+fn providers_asked() -> OmpPlace {
+    let mut place = OmpPlace::new();
+    place.talk.says(chat::Input::ReadLoginProviders);
+    place.pump();
+    place
+}
+
+/// A Thread of omp whose first turn is at work and that has told omp to sign in to a provider.
+fn signing_in() -> OmpPlace {
+    let mut place = OmpPlace::new();
+    place.talk.says(chat::Input::SignIn { provider: "anthropic".into(), name: "Anthropic".into() });
+    place.pump();
+    place
+}
+
+/// A Thread of omp whose first turn is at work and that has asked omp for the file of a helper, for the card of its call.
+fn helper_asked() -> OmpPlace {
+    let mut place = OmpPlace::new();
+    place.talk.says(chat::Input::ReadHelper { id: "Scout".into(), card: "tc1".into() });
+    place.pump();
+    place
+}
+
+/// The id that the bridge gave the last command of `kind` that it wrote to omp, or null for a Thread that wrote none.
+fn id_of_command(place: &OmpPlace, kind: &str) -> Value {
+    place.to_omp.iter().rev().filter_map(|line| serde_json::from_str::<Value>(line).ok()).find(|sent| sent["type"] == kind).map_or(Value::Null, |sent| sent["id"].clone())
+}
+
+/// The file of a helper as `get_subagent_messages` answers it, and the same lines as the messages of a session (`get_messages`): a brief, an answer with its thinking and a call,
+/// the result, a card of IRC (a line of the file that is no message), and the last answer.
+fn helper_file() -> Value {
+    let entries = json!([
+        {"type": "session", "id": "s1", "version": 3},
+        {"type": "message", "id": "e1", "message": {"role": "user", "content": "Look at the loaders"}},
+        {"type": "message", "id": "e2", "message": {"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "Where are they?"},
+            {"type": "text", "text": "I will read the loader."},
+            {"type": "toolCall", "id": "c9", "name": "read", "arguments": {"path": "src/load.rs"}}
+        ]}},
+        {"type": "message", "id": "e3", "message": {"role": "toolResult", "toolCallId": "c9", "isError": false, "content": [{"type": "text", "text": "fn load() {}"}]}},
+        {"type": "custom_message", "id": "e4", "customType": "irc:incoming", "content": "<irc>x</irc>", "display": true, "details": {"from": "main", "message": "check src/load.rs too"}},
+        {"type": "message", "id": "e5", "message": {"role": "assistant", "content": [{"type": "text", "text": "The loader is in src/load.rs."}]}}
+    ]);
+    let messages: Vec<Value> = entries.as_array().expect("a list").iter().filter(|entry| entry["type"] == "message").map(|entry| entry["message"].clone()).collect();
+    json!({"sessionFile": "/tmp/helper/scout.jsonl", "fromByte": 0, "nextByte": 4096, "reset": false, "entries": entries, "messages": messages})
+}
+
+/// What omp can say that answers a question of the window, or that is said to a window that is signing in: each with the Thread that has asked, and the message as omp writes it.
+fn answers_of_omp() -> Vec<(&'static str, fn() -> OmpPlace, Value)> {
+    let answer = |place: fn() -> OmpPlace, command: &str, success: bool, body: Value| {
+        let mut frame = json!({"type": "response", "id": id_of_command(&place(), command), "command": command, "success": success});
+        frame[if success { "data" } else { "error" }] = body;
+        frame
+    };
+    let providers = json!({"providers": [
+        {"id": "anthropic", "name": "Anthropic (Claude Pro/Max)", "available": true, "authenticated": true},
+        {"id": "github-copilot", "name": "GitHub Copilot", "available": true, "authenticated": false},
+    ]});
+    let earlier = json!({"messages": [
+        {"role": "user", "content": "Fix the loader"},
+        {"message": {"role": "assistant", "content": [{"type": "text", "text": "I will read it."}, {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}]}},
+        {"role": "toolResult", "toolCallId": "c1", "isError": false, "content": "a.rs\nb.rs"},
+        {"role": "assistant", "content": "Done."}
+    ]});
+    let page = json!({"type": "extension_ui_request", "id": "ui-login", "method": "open_url", "url": "https://claude.ai/oauth/authorize?code=true&client_id=x",
+        "launchUrl": "http://127.0.0.1:9/x", "instructions": "Enter the code that the page gives"});
+    vec![
+        ("the providers that omp can sign in to", providers_asked, answer(providers_asked, "get_login_providers", true, providers)),
+        ("the providers, refused", providers_asked, answer(providers_asked, "get_login_providers", false, json!("Unknown command: get_login_providers"))),
+        ("the sign-in, done", signing_in, answer(signing_in, "login", true, json!({}))),
+        ("the sign-in, failed", signing_in, answer(signing_in, "login", false, json!("The browser was closed"))),
+        ("the page of the sign-in", signing_in, page),
+        ("the file of a helper", helper_asked, answer(helper_asked, "get_subagent_messages", true, helper_file())),
+        ("the file of a helper, refused", helper_asked, answer(helper_asked, "get_subagent_messages", false, json!("exceeded the transport limit"))),
+        ("the earlier messages of a session", OmpPlace::new, answer(OmpPlace::new, "get_messages", true, earlier)),
+    ]
+}
+
+#[test]
+fn every_answer_of_omp_to_what_the_window_asked_with_each_of_its_parts_changed_leaves_a_thread_that_stops_ends_once_answers_once_and_goes_on() {
+    let mut matrix = Matrix::new("omp answers");
+    for (label, asked, frame) in answers_of_omp() {
+        let variants = confusions(label, &frame, 60);
+        let size = variants.iter().map(|(_, variant)| variant.to_string().len() as u64).max().unwrap_or(0);
+        matrix.cell(&format!("{label}, {} variants", variants.len()), size, || judged(&variants, |variant| one_frame_of_omp_in(&asked, variant)));
+    }
+    matrix.end();
+}
+
+#[test]
+fn an_answer_of_omp_as_long_as_it_can_be_is_read_in_the_time_of_a_message_and_leaves_the_thread_able_to_go_on() {
+    use crate::acp::omp_rpc::MAX_RPC_LINE_BYTES;
+    // The longest that omp's protocol lets an answer be is `MAX_RPC_LINE_BYTES`: of the file of a helper that is calls and what they printed, of one answer, and of the messages of a session.
+    let calls: Vec<Value> = (0..8_000)
+        .flat_map(|n| {
+            let id = format!("call-{n}");
+            [
+                json!({"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": id, "name": "read", "arguments": {"path": "a.rs"}}]}}),
+                json!({"type": "message", "message": {"role": "toolResult", "toolCallId": id, "content": "ok"}}),
+            ]
+        })
+        .collect();
+    let long = "word ".repeat(380_000);
+    let many: Vec<Value> = (0..60_000).map(|_| json!({"role": "user", "content": "x"})).collect();
+    let answers = [
+        ("the file of a helper of 8,000 calls", helper_asked as fn() -> OmpPlace, "get_subagent_messages", json!({"entries": calls})),
+        ("the file of a helper of one long answer", helper_asked, "get_subagent_messages", json!({"entries": [{"type": "message", "message": {"role": "assistant", "content": long}}]})),
+        ("the messages of a session, 60,000 of them", OmpPlace::new, "get_messages", json!({"messages": many})),
+    ];
+    for (what, asked, command, data) in answers {
+        let frame = json!({"type": "response", "id": id_of_command(&asked(), command), "command": command, "success": true, "data": data});
+        let size = frame.to_string().len();
+        assert!((1 << 20..MAX_RPC_LINE_BYTES).contains(&size), "{what}: {size} bytes is not a long answer that is read");
+        let began = thread_cpu_time();
+        within(what, 3, || one_frame_of_omp_in(&asked, &frame)).unwrap_or_else(|why| panic!("{what}: {why}"));
+        eprintln!("{what}: {size} bytes, {:?} of the CPU", thread_cpu_time().saturating_sub(began));
+    }
+}
+
+#[test]
+fn the_answers_of_omp_reach_what_they_are_for_before_any_part_of_them_is_changed() {
+    // Each cell above changes one part of a message that does what is said here, so that a cell is about the code that reads the answer and not about a frame that is let go of.
+    let wanted = [
+        ("the providers that omp can sign in to", "LoginProviders"),
+        ("the sign-in, done", "Signed in to Anthropic."),
+        ("the sign-in, failed", "Signing in to Anthropic failed: The browser was closed"),
+        ("the page of the sign-in", "OpenUrl { url: \"https://claude.ai/oauth/authorize?code=true&client_id=x\" }"),
+        ("the file of a helper", "The loader is in src/load.rs."),
+        ("the file of a helper, refused", "it is over the 1 MiB that omp sends in one answer"),
+        ("the earlier messages of a session", "Done."),
+    ];
+    for (label, asked, frame) in answers_of_omp() {
+        let Some((_, words)) = wanted.iter().find(|(what, _)| *what == label) else { continue };
+        let mut place = asked();
+        place.talk.heard();
+        place.hears(&frame.to_string());
+        let told = format!("{:?}", place.talk.heard());
+        assert!(told.contains(words), "{label}: {words} is not in {told}");
+    }
+}
+
+#[test]
+fn the_answers_of_omp_are_for_the_questions_that_the_threads_asked() {
+    // The frames above are the answers to the question of the Thread that is made for them: an id that is not found would make each cell a frame that nobody asked for.
+    for (command, asked) in [("get_login_providers", providers_asked as fn() -> OmpPlace), ("login", signing_in), ("get_subagent_messages", helper_asked)] {
+        let (first, second) = (id_of_command(&asked(), command), id_of_command(&asked(), command));
+        assert!(!first.is_null(), "{command}: the Thread wrote no such command");
+        assert_eq!(first, second, "{command}: the Thread asks with an id that is the same each time it is made");
+    }
 }
