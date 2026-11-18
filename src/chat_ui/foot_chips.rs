@@ -18,6 +18,11 @@
 //! edge then, and while a list of what can be named is up (`held_back`) the strip is not drawn but keeps its room, as it did. The strip is drawn after the field and the card
 //! that a chip opens before it (`Foot`), so that the keyboard goes through the card's stops before it reaches the field, as it did when the row stood over the card in the tree.
 //!
+//! The card of the agents is the one that is the OPEN STATE of its chip, a tab (`boxed_card`): it stands on the strip with no gap, as wide as it, in the field's own fill
+//! and round at its top, with the strip's line along its top and its sides, and the strip under it has no top line and no round corners while it is open, so that card,
+//! strip and field are one block. The chip `Agents N` counts every helper that was started, the ones that are over too, and has ONE dot, the state of the one that
+//! most wants a look (`foot_row::agents_dot`). The cards of the other chips float over the strip a little above it, with a frame of their own.
+//!
 //! The strip has no motion of its own and no height in the flow, so the box of the list keeps its height and the room under the end of the Thread is never asked to give
 //! anything up (`rest.rs`, `Room::give_up`): a chip that comes or goes moves no row, in a pane with room and in one without. It lies over the last points of the Thread's
 //! own room under its end (`S5`, 24, and `STRIP` is 28), and the strips that stand over the field in the flow (the tray of what runs, the notice of another branch, the line
@@ -77,18 +82,18 @@ fn spot() -> Div {
 /// one block of one tone), round at the top and square at the bottom, and its edge, a line of one point on its top and on its two
 /// sides (none at the bottom: the field's own top edge is the line that parts the two), drawn first and so under what the strip holds. What it holds stands 12 points in
 /// from each end, a gap apart, in the middle of what is under the edge. A press on it is its own and not one on the row of the Thread that lies under it, as a press on
-/// the way back to the latest is (a wheel goes on to the list).
-fn line(fill: gpui_kit::Hsla, edge: gpui_kit::Hsla) -> Div {
-    spot()
-        .pt(px(1.0))
-        .px(px(S3))
-        .flex()
-        .items_center()
-        .gap(px(foot_row::GAP))
-        .rounded_t(px(design::R_PANEL))
-        .bg(fill)
-        .block_mouse_except_scroll()
-        .child(div().absolute().top_0().left_0().size_full().rounded_t(px(design::R_PANEL)).border_t_1().border_l_1().border_r_1().border_color(edge))
+/// the way back to the latest is (a wheel goes on to the list). `joined` is the strip while the card of the agents is open on it (`boxed_card`): square at the top, with
+/// no line there, for the card's own top and sides are the line then.
+fn line(fill: gpui_kit::Hsla, edge: gpui_kit::Hsla, joined: bool) -> Div {
+    let strip = spot().pt(px(1.0)).px(px(S3)).flex().items_center().gap(px(foot_row::GAP)).bg(fill).block_mouse_except_scroll();
+    let ring = div().absolute().top_0().left_0().size_full().border_l_1().border_r_1().border_color(edge);
+    if joined {
+        // The card of the agents stands on it and is the open state of this tab: the strip has no top line and no round corners then, for the card's own sides come
+        // down into its sides, and its own bottom edge is still the field's top line. It keeps the point at its top, so that its chips do not move.
+        strip.child(ring)
+    } else {
+        strip.rounded_t(px(design::R_PANEL)).child(ring.rounded_t(px(design::R_PANEL)).border_t_1())
+    }
 }
 
 /// The working line in its place in the line: the first thing of it, which gives way to the chips (they never shrink) and is cut by its own `overflow_hidden`.
@@ -99,14 +104,37 @@ fn pill_slot(pill: AnyElement) -> Div {
 }
 
 /// The colour of a dot on a chip: the tokens for dots.
-fn dot_ink(dot: Dot, theme: Theme) -> gpui_kit::Hsla {
+pub(super) fn dot_ink(dot: Dot, theme: Theme) -> gpui_kit::Hsla {
     match dot {
         Dot::Waiting => theme.waiting,
         Dot::Danger => theme.danger,
+        // How work is told everywhere (`Theme::working`), and what a helper that is over is (`mark::Status::Unseen`'s dot).
+        Dot::Working => theme.working(),
+        Dot::Done => theme.done,
     }
 }
 
 impl ChatView {
+    /// What the chip `Agents` is told of the helpers: how many the card lists, the ones that are over too (the subagents of the roster while it is shown, and every pane
+    /// that this Thread started and that is still open), how many of them are at work, whether one asks or failed, and whether a start was refused by the caps.
+    fn agents_facts(&self, family: &super::family_bar::FamilyCounts, cx: &App) -> foot_row::AgentsFacts {
+        let (subs, subs_running, subs_failed) = self.subagents_standing(cx);
+        foot_row::AgentsFacts {
+            started: subs + family.open,
+            running: subs_running + family.running,
+            asks: !family.asking.is_empty(),
+            failed: subs_failed || family.failed,
+            refused: family.refused,
+        }
+    }
+
+    /// The chip `Agents` as the row plans it now, its words and its dot: what a test reads of the tab that the card is the open state of.
+    #[cfg(test)]
+    pub(super) fn agents_chip(&self, cx: &App) -> Option<(String, Option<Dot>)> {
+        let agents = self.agents_facts(&self.family_counts(cx), cx);
+        foot_row::chips(&Facts { agents, ..Facts::default() }).into_iter().find(|chip| chip.kind == Kind::Agents).map(|chip| (chip.text, chip.dot))
+    }
+
     /// A press on a chip, or on the head of a card, or the key of the plan: the card of the slot opens, and the one that was open goes; a press on the
     /// open one shuts it.
     pub(super) fn foot_toggle(&mut self, slot: Slot, cx: &mut Context<Self>) {
@@ -162,14 +190,14 @@ impl ChatView {
         let mut acts = self.pills_above(working, cx);
         let plan = self.plan_strip(self.pills.foot.hold.is_open(Kind::Plan) && !asking, cx);
         let family = self.family_counts(cx);
-        let running = self.subagents_running(cx) + family.running;
+        let agents = self.agents_facts(&family, cx);
         let queued = self.queued_lines(cx).0.len();
         let files_up = self.pills.foot.hold.is_open(Kind::Files) && !asking;
         let (files, error) = self.offered(field_is_there, files_up, window, cx);
         let facts = Facts {
             plan: plan.facts,
             goal: plan.goal,
-            agents: foot_row::AgentsFacts { running, asks: !family.asking.is_empty(), refused: family.refused, listed: self.subagents_listed(cx) || family.open > 0 },
+            agents,
             queued,
             files: files.len(),
             error: error.is_some(),
@@ -228,7 +256,7 @@ impl ChatView {
             forget_named("chat-foot-");
             acts.forget_unplaced();
             // The working line alone is the strip, in the place that it has with chips: the first thing of it, 12 points in from the field's left side.
-            let line = pill.map(|pill| crate::probe::with_opacity(opacity, (0.0, 0.0), line(fill, edge).when(held_back, |line| line.invisible()).child(pill_slot(pill))));
+            let line = pill.map(|pill| crate::probe::with_opacity(opacity, (0.0, 0.0), line(fill, edge, false).when(held_back, |line| line.invisible()).child(pill_slot(pill))));
             let docked = line.is_some() && !held_back;
             let card = error_card.map(|card| spot().child(self.card_shell(vec![card], list, cx)).into_any_element());
             return Foot { line, card, docked };
@@ -251,12 +279,18 @@ impl ChatView {
         };
         // A piece that the row did not take, and the card of `+N` did not either, was not drawn: the names inside it are not to be believed (b708).
         acts.forget_unplaced();
+        // The card of the agents is the open state of its tab: it stands on the strip as one box with it (`boxed_card`), and the strip is joined to it. The cards of the
+        // other chips float over the strip as they always did.
+        let boxed = open == Some(Slot::Chip(Kind::Agents)) && body.is_some();
         let body = body.or_else(|| error_card.map(|card| vec![card]));
         // The card is in a box that is the strip's place, so that it stands over the strip as it stood over the row; it is no part of the strip, which is drawn after
         // the field (see `Foot`).
-        let card = body.map(|parts| spot().child(self.card_shell(parts, list, cx)).into_any_element());
+        let card = body.map(|parts| {
+            let shell = if boxed { self.boxed_card(parts, list, fill, edge, cx) } else { self.card_shell(parts, list, cx) };
+            spot().child(shell).into_any_element()
+        });
         let at = self.pills.foot.row_at.clone();
-        let row_el = line(fill, edge)
+        let row_el = line(fill, edge, boxed)
             .id("chat-foot-row")
             .when(held_back, |row| row.invisible())
             // Where the strip is, so that a press on it is not taken for one away from the card.
@@ -373,8 +407,6 @@ impl ChatView {
     /// whose chips take their own) shuts it, after the press has done what it was for: a press on an item of a list that a card opened is away from the card
     /// too.
     fn card_shell(&self, parts: Vec<AnyElement>, list: f32, cx: &mut Context<Self>) -> AnyElement {
-        let at = self.pills.foot.row_at.clone();
-        let view = cx.entity().downgrade();
         let most = (list - S4).clamp(CARD_LEAST, CARD_MOST);
         named(div().id("chat-foot-card"), || "chat-foot-card".to_string())
             .absolute()
@@ -387,19 +419,51 @@ impl ChatView {
             .flex()
             .flex_col()
             .gap(px(S1))
-            .on_mouse_up_out(MouseButton::Left, move |event: &gpui_kit::MouseUpEvent, _, cx| {
-                if at.get().is_some_and(|row| row.contains(&event.position)) {
-                    return;
-                }
-                let view = view.clone();
-                cx.defer(move |cx| {
-                    view.update(cx, |this, cx| {
-                        this.foot_close(cx);
-                    })
-                    .ok();
-                });
-            })
+            .on_mouse_up_out(MouseButton::Left, self.shut_by_a_press_away(cx))
             .children(parts)
             .into_any_element()
+    }
+
+    /// The card of the agents as the open state of its tab (`Agents N`, the design's one box): it stands ON the strip with no gap, as wide as the strip, with the
+    /// field's own fill, round at its top (`R_PANEL`) and square where it meets the strip, and the line of the strip (one point) along its top and its two sides, so
+    /// that card, strip and field are ONE block of one tone. The line is an overlay and keeps one point at the top of the box for itself, as the strip does for its own
+    /// (`line`), so a card of 72 points of rows and head is 73 high and the stack from its top to the field's foot is the design's 145. It stands on a box that does not
+    /// scroll: where the card is taller than the Thread has room for (`card_shell`'s most height) the rows scroll inside it and the line stays. What stands in it (the head,
+    /// the rows) has no frame of its own (`family_bar`).
+    fn boxed_card(&self, parts: Vec<AnyElement>, list: f32, fill: gpui_kit::Hsla, edge: gpui_kit::Hsla, cx: &mut Context<Self>) -> AnyElement {
+        let most = (list - S4).clamp(CARD_LEAST, CARD_MOST);
+        let ring = div().absolute().top_0().left_0().size_full().rounded_t(px(design::R_PANEL)).border_t_1().border_l_1().border_r_1().border_color(edge);
+        named(div().id("chat-foot-card"), || "chat-foot-card".to_string())
+            .absolute()
+            .left(px(0.0))
+            .right(px(0.0))
+            .bottom(relative(1.0))
+            .flex()
+            .flex_col()
+            .pt(px(1.0))
+            .rounded_t(px(design::R_PANEL))
+            .bg(fill)
+            .on_mouse_up_out(MouseButton::Left, self.shut_by_a_press_away(cx))
+            .child(div().id("chat-foot-card-rows").max_h(px(most)).overflow_y_scroll().flex().flex_col().gap(px(S1)).children(parts))
+            .child(ring)
+            .into_any_element()
+    }
+
+    /// What a press away from an open card does: it shuts it, after the press has done what it was for, unless the press was on the strip, whose chips take their own.
+    fn shut_by_a_press_away(&self, cx: &mut Context<Self>) -> impl Fn(&gpui_kit::MouseUpEvent, &mut Window, &mut App) + 'static {
+        let at = self.pills.foot.row_at.clone();
+        let view = cx.entity().downgrade();
+        move |event: &gpui_kit::MouseUpEvent, _: &mut Window, cx: &mut App| {
+            if at.get().is_some_and(|row| row.contains(&event.position)) {
+                return;
+            }
+            let view = view.clone();
+            cx.defer(move |cx| {
+                view.update(cx, |this, cx| {
+                    this.foot_close(cx);
+                })
+                .ok();
+            });
+        }
     }
 }

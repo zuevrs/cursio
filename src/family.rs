@@ -418,7 +418,7 @@ impl Bar {
 
     /// How each pane stands as its row says it, with no line of the feed to ask: a helper whose Thread is on its way up (`Event::Starting`) is at work, as
     /// the dot of its row is, though its Thread has not said a word and so stands as nothing (`Look::Idle`).
-    fn standing(&self) -> Vec<Look> {
+    pub(crate) fn standing(&self) -> Vec<Look> {
         self.kids.iter().map(|kin| self.event_of(kin, None).look()).collect()
     }
 
