@@ -1732,6 +1732,8 @@ impl ChatView {
                     Way::Fork(session) => ChatEvent::ForkThread(session.clone()),
                     Way::Carry(summary) => ChatEvent::CarryOn(summary.clone()),
                     Way::TypeInstall(line) => ChatEvent::InstallInTerminal(line.clone()),
+                    // The pane's agent is begun again as a new Thread: `/new`'s way.
+                    Way::NewThread => ChatEvent::NewChat,
                 })
             }),
             // What is typed in the bar of Command-F is looked for as it is typed.

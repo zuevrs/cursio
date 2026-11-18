@@ -620,3 +620,5 @@ mod command_follow;
 mod model_search_clear;
 // The chip `Mac is busy` over the field while the Mac is overloaded, and its card with what the agent left running (b2026, F47).
 mod busy_chip;
+// The button that the card of a session that is gone has besides Try again reaches the window as what it means: a new Thread (b2231).
+mod dead_end_ways;
