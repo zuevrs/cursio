@@ -268,6 +268,29 @@ fn a_build_that_runs_is_kept_by_the_switch_and_the_switch_is_made() {
 }
 
 #[test]
+fn a_send_takes_away_the_folders_that_killed_tries_left_a_day_ago_and_not_a_younger_one() {
+    let scratch = Scratch::new("windows-send-sweep");
+    let (work, local) = (scratch.create().to_path_buf(), scratch.path().join("local"));
+    let Some(new) = says_build(&work, "dddddddd4") else { return };
+    let install = kept_by_win_install(&local);
+    let root = install.root().to_path_buf();
+    let bytes = std::fs::read(&new).unwrap();
+    // The folders of tries of other builds that broke off with the connection, after which no line of the script ran: one of two days ago, which no one
+    // uses now, and one of two minutes ago, which the try of a second window may be.
+    let now = std::time::SystemTime::now();
+    for (name, age) in [(".stage-oldbuild01", 2 * 24 * 3600), (".stage-youngbuild2", 120)] {
+        std::fs::create_dir_all(root.join(name)).unwrap();
+        std::fs::write(root.join(name).join(win_install::EXE), b"half").unwrap();
+        crate::os_fs::set_modified(&root.join(name), now - std::time::Duration::from_secs(age)).unwrap();
+    }
+    let sent = run(&work, &send_script(HOME_DIR, "dddddddd4", bytes.len() as u64), &local, None, &bytes);
+    assert_eq!((sent.code, sent.err.as_str()), (0, ""), "{}", sent.out);
+    assert!(!root.join(".stage-oldbuild01").exists(), "the folder of a try that broke off two days ago is there for good");
+    assert!(root.join(".stage-youngbuild2").join(win_install::EXE).is_file(), "the folder of a try of two minutes ago may be in use by a second window");
+    assert!(install.exe("dddddddd4").unwrap().is_file(), "the build that was sent is there");
+}
+
+#[test]
 fn the_start_script_runs_the_program_with_the_words_input_and_code_that_it_was_given() {
     let scratch = Scratch::new("windows-start");
     let work = scratch.create().join("a folder");

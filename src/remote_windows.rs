@@ -256,7 +256,9 @@ pub fn look_script(dir: &str) -> String {
 
 /// `remote_update::send_script` for a Windows computer: the program that comes on the input is kept in `.stage-<build>`, counted, run with `--build`, and
 /// only then renamed to the folder of the build. It ends with `SHORT` when fewer than `size` bytes came and with `NOT_THE_BUILD` when the program does
-/// not say `build`, and says which on its error output; whatever else happens, what was half made is taken away.
+/// not say `build`, and says which on its error output; whatever else happens, what was half made is taken away. What a try that was killed (the
+/// connection broke, and nothing of the script ran after that) left of another build is taken away by the next send once it is a day old, as
+/// `win_install` does for the folders of its own tries: a younger one may be the try of a second window, and a link is never followed.
 pub fn send_script(dir: &str, build: &str, size: u64) -> String {
     let (Some(root), Some(build)) = (root_of(dir), literal(build)) else { return refusal(CANNOT_TYPE) };
     format!(
@@ -268,6 +270,7 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
          \x20 $b = {build}\n\
          \x20 $stage = Join-Path $r ('.stage-' + $b)\n\
          \x20 New-Item -ItemType Directory -Force -Path $r | Out-Null\n\
+         \x20 Get-ChildItem -LiteralPath $r -Directory -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '.stage-*' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $_.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddDays(-1) }} | ForEach-Object {{ Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }}\n\
          \x20 if (Test-Path -LiteralPath $stage) {{ Remove-Item -LiteralPath $stage -Recurse -Force }}\n\
          \x20 New-Item -ItemType Directory -Path $stage | Out-Null\n\
          \x20 $e = Join-Path $stage 'cursio.exe'\n\
