@@ -196,6 +196,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // what a signed-in `session/new` leaves behind is not known and no one-shot is made.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::PiTable },
+    screen_only: &[],
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).

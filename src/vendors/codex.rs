@@ -201,6 +201,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`codex-2.3.0-handshake.jsonl`).
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::OneShot,
+    screen_only: &[],
 };
 
 /// What kind each of Codex's modes is (`mode_look`), from the words of its own presets (the adapter's options in `chat_options.rs`): Read-only, Workspace access "edit

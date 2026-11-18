@@ -216,6 +216,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // answers one session and omp has no `session/delete`, so a one-shot would leave a row in the Sessions panel.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["models", "--json"], parse: super::model_list::Parse::OmpJson },
+    // What omp's own screen has and its RPC mode, the way a Thread of omp talks to it, does not answer: typed as words these went to the model as a prompt. The window says
+    // where the screen is and leaves what was typed in the field, since nothing was done with it (`chat_offer::said`).
+    screen_only: &[
+        "collab", "join", "leave", "copy", "open", "live", "record", "pause", "quit", "delete", "btw", "tan", "omfg", "cleanse", "debug", "exit",
+        "restart", "plan-review", "vibe", "guided-goal", "loop", "queue", "agents", "git", "local", "hub", "skills", "seance",
+    ],
 };
 
 /// What kind each of omp's two modes is (`mode_look`): `plan` is "read-only planning mode that drafts a plan to a markdown file before any code changes" (its own words,

@@ -163,6 +163,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     air: &[],
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "a card that exists for the tests only has no program to ask for its models" },
+    screen_only: &[],
 };
 
 impl VendorHooks for TenthHooks {

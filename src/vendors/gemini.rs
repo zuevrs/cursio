@@ -152,6 +152,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     air: &[],
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "no saved help of its program names a command that lists the models, and no recorded session of it shows one that leaves nothing behind" },
+    screen_only: &[],
 };
 
 /// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`): Default "prompts for approval", Auto Edit `autoEdit` (the edits

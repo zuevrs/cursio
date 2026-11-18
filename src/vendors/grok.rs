@@ -137,6 +137,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     air: &[],
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "no saved help of its program names a command that lists the models, and no recorded session of it shows one that leaves nothing behind" },
+    screen_only: &[],
 };
 
 impl VendorHooks for GrokHooks {
