@@ -116,19 +116,22 @@ fn the_words_of_a_command_are_the_quiet_text_of_the_scheme_and_are_read_on_the_p
 }
 
 #[test]
-fn a_run_is_one_call_when_it_has_one_tool_and_at_most_a_thought_beside_it_and_nothing_that_the_agent_said() {
+fn a_run_is_a_lone_call_when_it_has_one_tool_and_no_other_row_of_work_and_nothing_that_the_agent_said() {
+    // MENDED to the new fact (b2494, his A987a, Cursor 3.30): a thought beside the one call made it "one call" and left two rows for one; a thought with ONE call after it is a group
+    // line now (`Ran 1 command`), so only a LONE call is a row and the cases that were one call with a thought are none.
     let all = |_: usize| true;
     let one_call = |items: &[Item], has_row: &dyn Fn(usize) -> bool| list_slots::is_one_call(items, 0, items.len(), has_row);
-    assert!(one_call(&[ran("1", "ls")], &all), "a call");
-    assert!(one_call(&[thought("a"), ran("1", "ls")], &all), "a thought and a call");
-    assert!(one_call(&[ran("1", "ls"), thought("a")], &all), "a call and a thought");
+    assert!(one_call(&[ran("1", "ls")], &all), "a lone call");
+    assert!(!one_call(&[thought("a"), ran("1", "ls")], &all), "a thought and a call are a group line");
+    assert!(!one_call(&[ran("1", "ls"), thought("a")], &all), "a call and a thought are one too");
     assert!(!one_call(&[ran("1", "ls"), ran("2", "pwd")], &all), "two calls are a fold");
-    assert!(!one_call(&[thought("a")], &all), "a thought is no call");
+    assert!(!one_call(&[thought("a")], &all), "a thought is no call: alone it stays a row of its own");
     assert!(!one_call(&[thought("a"), thought("b"), ran("1", "ls")], &all), "two thoughts and a call are more than one call");
     assert!(!one_call(&[answer("Let me look."), ran("1", "ls")], &all), "what the agent said while it worked stays in the fold that took it in");
     // What has no row of its own (a call that a question stands for, a thought that is not shown) is not counted.
     assert!(one_call(&[ran("1", "ls"), ran("2", "pwd")], &|at| at == 0), "the second call has no row");
-    assert!(one_call(&[thought("a"), ran("1", "ls"), thought("b")], &|at| at != 0), "the first thought has no row");
+    assert!(one_call(&[thought("a"), ran("1", "ls")], &|at| at == 1), "the thought has no row: the call is alone");
+    assert!(!one_call(&[thought("a"), ran("1", "ls"), thought("b")], &|at| at != 0), "the first thought has no row, the last one has: a call and a thought");
 }
 
 #[test]
@@ -145,10 +148,15 @@ fn one_call_is_a_row_of_its_own_and_the_calls_of_a_longer_run_are_a_fold_in_rows
             assert_eq!(slots[calls_at + 1].shown, Shown::Inside(calls_at));
         }
     }
-    // A thought and a call that went with it are two rows, and the answer is where it was.
+    // MENDED to the new fact (b2494, his A987a): a thought and a call that went with it were two rows and are a group line now (`Ran 1 command` over the two), as Cursor 3.30
+    // draws them, and the answer is where it was.
     let thinking = vec![asked("c"), thought("hm"), ran("1", "ls"), answer("Done."), end_of_turn()];
     let slots = list_slots::slots(&thinking, &[]);
-    assert_eq!((slots[1].shown, slots[2].shown), (Shown::Plain, Shown::Plain));
+    assert_eq!((slots[1].shown, slots[2].shown), (Shown::Run(2), Shown::Inside(1)));
+    // A thought that stands alone stays a run of one, as it was: no group of two (and a bare row while the turn goes on and nothing has shut it, `turn::is_bare`).
+    let alone = vec![asked("e"), thought("hm"), answer("Done."), end_of_turn()];
+    let slots = list_slots::slots(&alone, &[]);
+    assert_eq!(slots[1].shown, Shown::Run(1), "a thought alone is its own run: no group of two, and one that is not taken in with the answer after it");
     // Set again from the last turn, the rows are the same as set from the start.
     let items: Vec<Item> = [one_call_turn("d"), two_call_turn("e"), one_call_turn("f")].concat();
     let tree = chat_tools::Tree::of(&items);

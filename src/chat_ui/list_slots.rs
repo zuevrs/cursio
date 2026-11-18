@@ -9,7 +9,7 @@ pub(super) enum Shown {
     #[default]
     Plain,
     /// As the line of the work of a turn (`Worked for 6m 34s`), which opens to show what is in it: this many rows, itself the first of
-    /// them. When it is open, the row is the line and, under it, what the item is. Never for work that is one call (`is_one_call`).
+    /// them. When it is open, the row is the line and, under it, what the item is. Never for work that is a lone call (`is_one_call`); a thought with one call after it is one.
     Run(usize),
     /// One of the rows of a run, which is at this place: shut, unless the line of the run was opened.
     Inside(usize),
@@ -242,20 +242,20 @@ pub(super) fn works_with(items: &[Item], at: usize, pairs: &govern::PermissionPa
     }
 }
 
-/// Whether the run `first..end` is ONE call: a tool, with at most a thought beside it, and nothing taken in from what the agent said. Such a
-/// run is no fold (Cursor's way, `fix7_thread_look`: a line that says `Ran 1 command` over the one row that says it opens to the same row
-/// twice): the call stands as a row of the list, and so does the thought. `has_row` says which of the run's items have a row of their own.
+/// Whether the run `first..end` is a LONE call: one tool, and no other row of work with it, nothing taken in from what the agent said either (b2494, his A987a, Cursor 3.30).
+/// Such a run is no fold (Cursor's way, `fix7_thread_look`: a line that says `Ran 1 command` over the one row that says it opens to the same row twice): the call stands as a
+/// row of the list. A thought with ONE call after it is a group line, `Ran 1 command` with the thought and the call under it, as Cursor draws it, and no more two rows for one
+/// (it was a row each); a thought alone stays a row. `has_row` says which of the run's items have a row of their own: what has none (a call that a question stands for, a
+/// thought that is not shown) is not counted.
 pub(super) fn is_one_call(items: &[Item], first: usize, end: usize, has_row: impl Fn(usize) -> bool) -> bool {
-    let (mut calls, mut rows) = (0, 0);
+    let mut calls = 0;
     for at in (first..end).filter(|&at| has_row(at)) {
-        rows += 1;
         match items.get(at) {
             Some(Item::Tool(_)) => calls += 1,
-            Some(Item::Thought(_)) => {}
             _ => return false,
         }
     }
-    calls == 1 && rows <= 2
+    calls == 1
 }
 
 /// Whether the run `first..end` has less than two rows of work, which is no run to group (`Calls::Grouped`): a thought that stands alone, or a call
