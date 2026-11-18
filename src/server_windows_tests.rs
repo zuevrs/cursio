@@ -1,7 +1,8 @@
 //! The standalone server as Windows runs it (build182 t1): it is started with no console and in a process group of its own
 //! (`os_process::spawn_detached`, which `start_daemon` uses), one at a time for a folder, it answers what the command line asks (`cursio --list` is
 //! `Request::List`, `cursio --kill-server` is `Request::Shutdown`), and whatever ends it, the next one is not misled by what it left. The command that
-//! starts it keeps nothing of the pipe of the shell that ran it (fix351): `x=$(cursio ...)` is over when the command is, not when the server is.
+//! starts it keeps nothing of the pipe of the shell that ran it (fix351): `x=$(cursio ...)` is over when the command is, not when the server is. A program that is elevated starts it with
+//! a reduced copy of its token instead (`os_token`, b2447), and the server that is started so is the same server, with a token that is not elevated.
 //!
 //! The server that these start is THIS test program, started again with `--exact` and told by its environment what to be (`CURSIO_TEST_SERVER`),
 //! as the console test of `os_exec` does: a test has no `cursio` to start, and what the child runs is `run_daemon` itself. Its data folder is the
@@ -37,6 +38,8 @@ fn a_child_is_the_session_server_when_the_test_that_started_it_asks() {
     let (window, programs) = unsafe { (GetConsoleWindow(), GetConsoleProcessList(list.as_mut_ptr(), list.len() as u32)) };
     // On a line of its own: the harness has printed the name of the test, without a line end, before it runs.
     println!("\nCONSOLE window={} programs={programs}", window != 0);
+    // What token it was started with: the test that starts it with a reduced one reads this.
+    println!("TOKEN {}", crate::os_token::win_tests::token_report());
     run_daemon().expect("the server to run");
     println!("\nENDED: there was a server already");
 }
@@ -67,6 +70,16 @@ fn start_server(home: &Path, log: &str) -> Started {
 /// that its panes start where one is given (`SHELL`, which the person's environment may have set to any, and which is not the test's to inherit).
 fn start_server_with(home: &Path, log: &str, config: &Path, shell: Option<&Path>) -> Started {
     let said = std::fs::File::create(home.join(log)).unwrap();
+    let mut command = server_command(home, config, shell);
+    command.stdin(Stdio::null()).stdout(Stdio::from(said.try_clone().unwrap())).stderr(Stdio::from(said));
+    crate::os_process::detached(&mut command);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    Started(crate::catalogue::spawn_until(&mut command, until).expect("this test program starts again"))
+}
+
+/// The command that makes this test program the server of `home`: the child test, told what to be, over the data folder of `places`, a profile that is `home` itself, and the config file and
+/// the shell that are given. What its standard handles are, and the flags that it starts with, are for the caller to say.
+fn server_command(home: &Path, config: &Path, shell: Option<&Path>) -> Command {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args(["--exact", CHILD_TEST, "--nocapture", "--test-threads=1"])
@@ -79,16 +92,11 @@ fn start_server_with(home: &Path, log: &str, config: &Path, shell: Option<&Path>
         .env("LOCALAPPDATA", home)
         .env("TEMP", home)
         .env("TMP", home)
-        .env_remove("CURSIO_SOCK")
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(said.try_clone().unwrap()))
-        .stderr(Stdio::from(said));
+        .env_remove("CURSIO_SOCK");
     if let Some(shell) = shell {
         command.env("SHELL", shell);
     }
-    crate::os_process::detached(&mut command);
-    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
-    Started(crate::catalogue::spawn_until(&mut command, until).expect("this test program starts again"))
+    command
 }
 
 /// What the command line is told by the server whose key file is at `key_file` when it asks `cursio --list`: how many panes there are, or none
@@ -469,4 +477,65 @@ fn a_command_that_starts_a_program_to_stay_leaves_the_pipe_that_ran_it_open_no_l
          it holds the write end that the command had as its standard output, and the shell reads until the last holder lets go\n{told}"
     );
     assert!(told.contains("HEARD OUTPUT_INHERITABLE true"), "the standard output of the command is put back as it was once the program is started:\n{told}");
+}
+
+/// A server that a test started with a reduced token (`os_token::spawn_reduced`): ended when this is dropped, so that a test that fails leaves no program behind it.
+struct StartedReduced(crate::os_token::Spawned);
+
+impl Drop for StartedReduced {
+    fn drop(&mut self) {
+        let _ = crate::os_process::kill_hard(self.0.id() as i32);
+    }
+}
+
+/// Starts the server as a program that is elevated starts it (`start_detached`, for a reduced token), with what it says going to `home\NAME`.
+fn start_reduced_server(home: &Path, log: &str) -> StartedReduced {
+    let said = std::fs::File::create(home.join(log)).unwrap();
+    let command = server_command(home, &home.join("no-config.toml"), None);
+    StartedReduced(crate::os_token::spawn_reduced(&command, &said).expect("the server is started with a reduced token"))
+}
+
+/// Waits for the program with this number to have ended.
+fn has_ended(number: u32) {
+    within(Duration::from_secs(30), "the server to end", || (crate::os_process::seen(number as i32) == Some(false)).then_some(()));
+}
+
+#[test]
+fn a_server_that_is_started_with_a_reduced_token_is_the_server_all_the_same_and_says_that_it_is_not_elevated() {
+    let scratch = Scratch::new("server-reduced");
+    let home = scratch.create();
+    let (_, key_file, pid_file) = places(home);
+    println!("parent {}", crate::os_token::win_tests::token_report());
+    let server = start_reduced_server(home, "reduced.log");
+    assert_eq!(within(Duration::from_secs(60), "the server to answer", || status(&key_file)), 0, "no panes in a server that was just started");
+    let _client = held(&key_file);
+
+    // It is the server that it is when it is started the other way: it says whose it is in the two files that `cursio doctor` and a forced stop read, and it has no console.
+    let number = server.0.id();
+    assert_eq!(std::fs::read_to_string(&pid_file).unwrap().trim(), number.to_string(), "the pid file names the server");
+    let said: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&key_file).unwrap()).expect("the key file is whole");
+    assert_eq!(said["pid"].as_u64(), Some(u64::from(number)), "and so does the key file");
+    let log = std::fs::read_to_string(home.join("reduced.log")).unwrap();
+    assert!(log.contains("CONSOLE window=false programs=0"), "a server that is started detached has no console, with a reduced token too: {log}");
+    // And its token is the reduced one, whatever the program that started it had.
+    let token = log.lines().find(|line| line.starts_with("TOKEN ")).unwrap_or_else(|| panic!("the server said what its token is: {log}"));
+    assert!(token.contains("elevated=false"), "the token of the server is not elevated: {token}");
+    assert!(token.contains("owner_is_person=true"), "and what it makes is the person's: {token}");
+
+    ask_at(&key_file, Request::Shutdown, Duration::from_secs(10)).expect("the server to be told");
+    has_ended(number);
+    assert!(!key_file.exists() && !pid_file.exists(), "it took away what says that it is there");
+}
+
+#[test]
+fn a_program_of_the_person_can_end_a_server_that_runs_with_a_reduced_token_by_its_number() {
+    let scratch = Scratch::new("server-reduced-ended");
+    let home = scratch.create();
+    let (_, key_file, _) = places(home);
+    let server = start_reduced_server(home, "reduced.log");
+    within(Duration::from_secs(60), "the server to answer", || status(&key_file));
+    let number = server.0.id();
+    // A forced stop (`cursio doctor` reads the number) opens the server by its number, which its access list lets the person do.
+    crate::os_process::kill_hard(number as i32).expect("the person's program ends the server by its number");
+    has_ended(number);
 }

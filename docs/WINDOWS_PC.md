@@ -67,6 +67,23 @@ the file is a secret, and it never prints an environment or a key.
 - It does not register a CI runner, and it does not clone the repository. Those are separate steps.
 - It does not choose how the Mac reaches the PC: a fixed address in the router, or a Tailscale install on both, is yours.
 
+## Cursio in the session of an administrator
+
+A session that an administrator opens over ssh is elevated: every program in it has the full token of an administrator. The session server that `cursio` starts there stays after the
+session is closed, and with that token it would be an administrator's program for good, and so would every program in each of its panes, the agents among them. Its door is a port of
+the PC and a key file in the person's folder, which any program of the person's can read, so it would also be a way up for a program that has no such rights.
+
+So `cursio` starts the server with a reduced copy of the token: the same person, with the rights of a terminal that was not run as an administrator (no privilege but the one that every
+program has, the administrators group only to deny, the ordinary level of integrity). Where the copy cannot be made the server is not started, and the error says to start Cursio from a
+terminal that is not run as an administrator; it is never started with the token as it is instead. A server that finds its own token elevated (`cursio --daemon` typed in an elevated
+terminal, or one that an older Cursio started) ends at once and says why. Someone who is not an administrator sees no change.
+
+This was written on a PC where the account is not an administrator, so what has run there is the reduction of an ordinary token and the start with it. The case that it is for, an
+elevated token made into one that is not, is owed a run on the PC with an administrator account: in an ssh session of that account, in a checkout, run
+`cargo test --locked --release --no-default-features os_token -- --nocapture` and
+`cargo test --locked --release --no-default-features server::windows_tests::a_server_that_is_started_with_a_reduced_token -- --nocapture`.
+The output of the first says `parent elevated=true`, and the tests that follow it say that the copy is not.
+
 ## If something fails
 
 - **winget is missing**: update "App Installer" in the Microsoft Store, then run the script again.

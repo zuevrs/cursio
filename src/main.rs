@@ -771,6 +771,15 @@ fn main() {
     }
     match verb {
         Some("--daemon") => {
+            // Windows: a server that has the token of an administrator is a way up for any program of the person's that can read its key, and every pane of it would have that token
+            // too (`os_token`). It ends before it takes the folder, and says what to do.
+            #[cfg(windows)]
+            {
+                if let Err(error) = os_token::refuse_elevated(os_token::is_elevated()) {
+                    eprintln!("cursio: session server: {}", crate::io_words::why(&error));
+                    std::process::exit(1);
+                }
+            }
             if let Err(error) = server::run_daemon() {
                 eprintln!("cursio: session server: {}", crate::io_words::why(&error));
                 std::process::exit(1);
@@ -1173,6 +1182,10 @@ mod pinned_strings_tests;
 
 #[cfg(test)]
 mod build_stamp_tests;
+
+// The token that the standalone server runs with on Windows: a reduced copy of an elevated program's own, and the check that the server makes of its own (`b2447`).
+#[cfg(any(windows, test))]
+mod os_token;
 
 #[cfg(test)]
 mod tests {

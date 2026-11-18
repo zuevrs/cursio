@@ -45,7 +45,8 @@ const COMMAND: Table = Table {
         ("src/region.rs", 1, "`take` runs `/usr/sbin/screencapture` of a Mac to take a picture of the screen"),
         ("src/remote.rs", 1, "`exec_with` runs ssh, and with `inherit` it shares the console of the person who ran it, so it asks for no window only without"),
         // MENDED to the new fact (`fix351`): the start goes through `os_process::spawn_detached`, which also keeps the standard handles of the program that ran the command from the server.
-        ("src/server.rs", 1, "`start_daemon` starts this program as the standalone server through `os_process::spawn_detached`, with flags of its own (`DETACHED_PROCESS`), which a window flag would replace, and with none of the standard handles of the program that ran it"),
+        // MENDED to the new fact (`b2447`): the start goes through `os_token::start_detached`, which is `os_process::spawn_detached` for a program that is not elevated and a start with a reduced token for one that is.
+        ("src/server.rs", 1, "`start_daemon` starts this program as the standalone server through `os_token::start_detached` (`os_process::spawn_detached`, or a start with a reduced token where this program is elevated), with flags of its own (`DETACHED_PROCESS`), which a window flag would replace, and with none of the standard handles of the program that ran it"),
     ],
 };
 
