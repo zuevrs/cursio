@@ -1621,6 +1621,9 @@ pub enum Choice {
     /// (`head`): the file is opened in the viewer at that line, here or on the Computer it is on. Never found by the one search in its list and
     /// never kept among what was picked lately (`key` is none): the words that found it are not a thing to keep.
     Text { path: PathBuf, line: usize, head: bool },
+    /// A shell that this PC has, to open a new tab in (`New Tab: PowerShell`, `os_shell::list`, b2507): the tab runs that program and its words, as the one of
+    /// `terminal_command` does. Kept among what was picked lately by the shell's name.
+    Shell(crate::os_shell::list::ListedShell),
 }
 
 impl Choice {
@@ -1636,6 +1639,7 @@ impl Choice {
             | Choice::PluginPanel { .. }
             | Choice::Setting { .. }
             | Choice::KeyMode(_)
+            | Choice::Shell(_)
             | Choice::ThreadSettings => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
@@ -1674,6 +1678,8 @@ impl Choice {
             // By the switch and not by the way it goes: `Enable bell` that was picked is `Disable bell` the next time it is found.
             Choice::Setting { id, .. } => format!("setting:{id}"),
             Choice::KeyMode(name) => format!("key-mode:{name}"),
+            // By the name of the shell: the place of its program may move from one run to the next, and the row is the same one.
+            Choice::Shell(shell) => format!("shell:{}", shell.name),
             _ => return None,
         })
     }
@@ -1767,6 +1773,24 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(agent.command.clone()),
+            logo: None,
+        }
+    }
+
+    /// A shell that this PC has (`os_shell::list`, b2507): `New Tab: PowerShell`, with the place of its program under it. A person finds it by what it is called, by the name of its
+    /// file (`pwsh`, `cmd`, `bash`) and by what it is (`shell`, `terminal`); `New Tab` is in the title, so it is found by that too.
+    pub fn shell(shell: &crate::os_shell::list::ListedShell) -> Entry {
+        let title = tr_f!("New Tab: {name}", name = shell.name.as_str());
+        let words = found_by_title(found_by(tr_const!("shell terminal console prompt")), &title, tr_const!("New Tab: {name}"), &[("name", &shell.name)]);
+        Entry {
+            choice: Choice::Shell(shell.clone()),
+            keywords: format!("{words} {}", shell.stem()),
+            title,
+            detail: Some(shell.detail()),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
             logo: None,
         }
     }
@@ -3573,6 +3597,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         // `ctl palette-text-0` is a file that the look into the text of the files found and `ctl palette-line-0` a line of one: each is counted by itself.
         Choice::Text { head: true, .. } => "text",
         Choice::Text { head: false, .. } => "line",
+        // `ctl palette-shell-git-bash`: by the shell's name; not counted among the commands either.
+        Choice::Shell(shell) => return format!("palette-shell-{}", crate::probe::slug(&shell.name, || "shell".to_string())),
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -3817,6 +3843,8 @@ fn icon_for(choice: &Choice) -> &'static str {
         // The two ways along a family go to an agent: the mark of an agent, not the sign of a git branch.
         Choice::Family { .. } => assets::BOT,
         Choice::PluginCommand { .. } | Choice::PluginPanel { .. } | Choice::KeyMode(_) => assets::ZAP,
+        // The picture that the Terminal has in the menu of the plus: the row opens one.
+        Choice::Shell(_) => assets::TERMINAL,
         Choice::ThreadSettings | Choice::Setting { .. } => assets::SETTINGS,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
@@ -6011,3 +6039,6 @@ mod mac_only_tests;
 // `New Browser tab` (`build294_browser_is_a_tab`): its words, that it has no key or list, and where it stands among the lines that make a tab.
 #[cfg(test)]
 mod browser_tab_tests;
+// The rows `New Tab: SHELL` for the shells of a PC (`os_shell::list`, b2507): their titles, the words that find them, and what a pick of one is called by.
+#[cfg(test)]
+mod shell_rows_tests;
