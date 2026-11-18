@@ -519,6 +519,155 @@ fn a_move_to_a_turn_that_omp_answers_as_it_should_ends_in_a_thread_of_the_new_pl
     assert!(told.contains("Entry u4 not found") && !told.contains("Reset"), "the Thread says why not and stays as it was: {told}");
 }
 
+// ---- a real program on Windows: the cells that the third pass runs with `sh` (`hostile_third_pipes`, which is Unix only)
+
+/// The pipes of a program that `cmd` runs, which gives a file to them as it is (`type`): a line of ten megabytes with a child of the program holding the pipes after it, a flood of
+/// error lines before an answer, and more messages than the engine takes at once. What is said ends its lines the way a Windows program does, with a return and a line feed.
+/// No agent is run: the program is the command interpreter and the words are a file that the test made.
+#[cfg(windows)]
+mod real_programs {
+    use super::*;
+    use crate::testkit::scratch::Scratch;
+    use crate::testkit::slack_for;
+    use std::sync::Arc;
+
+    /// What the engine's channel was given by the program, as tallies: the order of the messages, how many lines of error talk and how long they were, and the end.
+    #[derive(Debug, Default)]
+    struct Heard {
+        order: Vec<String>,
+        notices: usize,
+        logs: usize,
+        log_bytes: usize,
+        waiting_when_slow: usize,
+        took: Duration,
+        gone: Option<Option<i32>>,
+    }
+
+    fn note(heard: &mut Heard, event: Ev) {
+        match event {
+            Ev::Agent(Message::Notice { method, .. }) => {
+                heard.notices += 1;
+                if heard.notices <= 2 {
+                    heard.order.push(format!("notice {method}"));
+                }
+            }
+            Ev::Agent(Message::Response { id, .. }) => heard.order.push(format!("response {id}")),
+            Ev::Agent(Message::Request { id, method, .. }) => heard.order.push(format!("request {id} {method}")),
+            Ev::Noise(_) => heard.order.push("noise".into()),
+            Ev::Log(text) => {
+                heard.logs += 1;
+                heard.log_bytes += text.len();
+            }
+            // What the engine looks at under the agent is its own, and no part of what the program said.
+            _ => {}
+        }
+    }
+
+    /// Starts `command` in `cwd` as the Thread starts its agent (the real readers and the real queue) and takes what it says up as the engine does, after `sleeps` where the
+    /// engine is slow to begin: the events that waited for it then are counted before they are taken.
+    fn heard_from(command: &[&str], cwd: &Path, sleeps: Duration) -> Result<Heard, String> {
+        let command: Vec<String> = command.iter().map(|word| word.to_string()).collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let backlog = Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
+        let agent = cli::start_agent(&command, cwd, &tx, &backlog).map_err(|error| format!("the program did not start: {error}"))?;
+        let began = std::time::Instant::now();
+        let within = slack_for(Duration::from_secs(90));
+        let mut heard = Heard::default();
+        if !sleeps.is_zero() {
+            std::thread::sleep(sleeps);
+            let waiting: Vec<Ev> = rx.try_iter().collect();
+            heard.waiting_when_slow = waiting.len();
+            for event in waiting {
+                backlog.taken(&event);
+                note(&mut heard, event);
+            }
+        }
+        loop {
+            match rx.recv_timeout(within) {
+                Ok(Ev::Gone(code)) => {
+                    heard.gone = Some(code);
+                    break;
+                }
+                Ok(event) => {
+                    backlog.taken(&event);
+                    note(&mut heard, event);
+                }
+                Err(_) => return Err(format!("the program said no more in {within:?}: {heard:?}")),
+            }
+        }
+        heard.took = began.elapsed();
+        // Let go of as the engine lets go of an agent: the input is closed, and what is left of its group is asked to end.
+        let cli::Agent { pid, to, .. } = agent;
+        drop(to);
+        let _ = crate::os_process::terminate_group(pid);
+        Ok(heard)
+    }
+
+    /// A folder with the file `name` in it, made of `text`: the program is run in the folder, so that its words have no path in them (a folder of a person may have a blank in its name).
+    fn with_file<'a>(scratch: &'a Scratch, name: &str, text: &str) -> &'a Path {
+        let folder = scratch.create();
+        std::fs::write(folder.join(name), text).expect("a file of words");
+        folder
+    }
+
+    const ANSWER: &str = "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}\r\n";
+
+    /// A line of ten megabytes in one message, and the answer after it.
+    fn long_line_and_answer() -> String {
+        format!("{{\"jsonrpc\":\"2.0\",\"method\":\"x/pad\",\"params\":{{\"pad\":\"{}\"}}}}\r\n{ANSWER}", "a".repeat(10 << 20))
+    }
+
+    #[test]
+    fn a_real_program_that_writes_a_line_of_ten_megabytes_is_heard_and_what_it_says_next_comes_after_it() {
+        let scratch = Scratch::new("hostile-fourth-line");
+        let folder = with_file(&scratch, "said.txt", &long_line_and_answer());
+        let heard = heard_from(&["cmd", "/c", "type said.txt"], &folder, Duration::ZERO).expect("the program is heard");
+        eprintln!("MEASURE real program | one line of 10 MiB, then an answer | {} ms of wall clock", heard.took.as_millis());
+        assert_eq!(heard.order, ["notice x/pad", "response 9"], "{heard:?}");
+        assert_eq!(heard.gone, Some(Some(0)), "{heard:?}");
+        assert!(heard.took < slack_for(Duration::from_secs(20)), "{:?}", heard.took);
+    }
+
+    #[test]
+    fn a_real_program_that_floods_its_error_pipe_does_not_hold_back_what_it_says_on_its_output() {
+        let scratch = Scratch::new("hostile-fourth-flood");
+        let folder = with_file(&scratch, "error.txt", &"the provider says: rate limited, retrying in a moment\r\n".repeat(400_000));
+        std::fs::write(folder.join("said.txt"), ANSWER).expect("a file of words");
+        let heard = heard_from(&["cmd", "/c", "type error.txt 1>&2 & type said.txt"], &folder, Duration::ZERO).expect("the program is heard");
+        eprintln!("MEASURE real program | 21 MB of error lines, then an answer | {} ms of wall clock, {} lines of talk, {} bytes", heard.took.as_millis(), heard.logs, heard.log_bytes);
+        assert_eq!(heard.order, ["response 9"], "the answer is the only message: {heard:?}");
+        assert_eq!(heard.gone, Some(Some(0)), "{heard:?}");
+        assert!(heard.log_bytes > 15 << 20, "the talk is heard, line by line: {heard:?}");
+        assert!(heard.took < slack_for(Duration::from_secs(45)), "{:?}", heard.took);
+    }
+
+    #[test]
+    fn a_real_program_that_says_more_than_the_engine_reads_is_held_to_the_queue_and_loses_nothing() {
+        // 400,000 messages of 45 bytes and an answer: the queue holds 16 MiB at about 200 bytes an event. The engine is slow to begin.
+        let scratch = Scratch::new("hostile-fourth-many");
+        let said = format!("{}{ANSWER}", "{\"jsonrpc\":\"2.0\",\"method\":\"n/n\",\"params\":{}}\r\n".repeat(400_000));
+        let folder = with_file(&scratch, "said.txt", &said);
+        let heard = heard_from(&["cmd", "/c", "type said.txt"], &folder, Duration::from_millis(1500)).expect("the program is heard");
+        eprintln!("MEASURE real program | 400,000 notices to an engine that sleeps 1.5 s | {} events waited, {} ms of wall clock", heard.waiting_when_slow, heard.took.as_millis());
+        assert_eq!(heard.notices, 400_000, "nothing is lost: {heard:?}");
+        assert_eq!(heard.order.last().map(String::as_str), Some("response 9"), "{heard:?}");
+        assert!(heard.waiting_when_slow * 128 < cli::MOST_QUEUED + (1 << 20), "{} events waited for the engine, of 16 MiB", heard.waiting_when_slow);
+    }
+
+    #[test]
+    fn a_real_program_that_leaves_a_child_on_its_pipes_after_a_line_of_ten_megabytes_is_heard_whole_and_gone_within_moments() {
+        // The child (`ping` for eight seconds) holds the pipes that the program was given, says its own lines, and is not waited for after the line and the answer.
+        let scratch = Scratch::new("hostile-fourth-held");
+        let folder = with_file(&scratch, "said.txt", &long_line_and_answer());
+        let heard = heard_from(&["cmd", "/c", "start /b ping -n 9 127.0.0.1 > nul & type said.txt"], &folder, Duration::ZERO).expect("the program is heard");
+        eprintln!("MEASURE real program | one line of 10 MiB, an answer, a child on the pipes | {} ms of wall clock", heard.took.as_millis());
+        assert_eq!(heard.order.first().map(String::as_str), Some("notice x/pad"), "{heard:?}");
+        assert!(heard.order.iter().any(|said| said == "response 9"), "{heard:?}");
+        assert_eq!(heard.gone, Some(Some(0)), "{heard:?}");
+        assert!(heard.took < slack_for(Duration::from_secs(7)), "the end of the program was waited for for {:?}, and the child held the pipes for about eight seconds", heard.took);
+    }
+}
+
 // ---- the seed of the audit: the most parts that one message is made of
 
 #[test]
