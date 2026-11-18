@@ -66,6 +66,7 @@ fn the_menu_of_a_thread_has_no_select_all() {
             taker: selected.then_some(Taker::Pane(7)),
             zoom: Some(line("zoom")),
             float: Some(line("float")),
+            new_float: None,
             tabs: lines(&["move-1"]),
             break_out: Some(line("break-out")),
             head,

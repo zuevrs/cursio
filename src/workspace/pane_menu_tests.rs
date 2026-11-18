@@ -50,7 +50,8 @@ fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its
         keys_of(cx, &view, 1, PaneMenuKind::Screen),
         keys(&[
             &["paste", "select-all"],
-            &["split-right", "split-down", "float", "zoom", "move"],
+            // Mended to the new fact (b2273): `New floating pane` stands after Picture in picture.
+            &["split-right", "split-down", "float", "float-new", "zoom", "move"],
             &["find", "open-scrollback", "clear", "restart"],
             &["close"],
         ])
@@ -67,6 +68,7 @@ fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its
                 ("Split right", "\u{2318}D"),
                 ("Split down", "\u{21e7}\u{2318}D"),
                 ("Picture in picture", "\u{2303}\u{2318}P"),
+                ("New floating pane", ""),
                 ("Zoom pane", "\u{21e7}\u{2318}\u{21a9}"),
                 ("Move to\u{2026}", ""),
                 ("Find", "\u{2318}F"),
@@ -138,7 +140,7 @@ fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut Te
     cx.run_until_parked();
     assert_eq!(
         keys_of(cx, &view, 2, PaneMenuKind::Screen),
-        keys(&[&["paste"], &["split-right", "split-down", "float", "zoom", "move"], &["close"]]),
+        keys(&[&["paste"], &["split-right", "split-down", "float", "float-new", "zoom", "move"], &["close"]]),
         "a Thread has no screen to select all of, find in as a file, read as a file or clear, and no shell to restart"
     );
     // The head's menu has the same lines, and the head's own lines (which are a Thread's) between them and Close.
@@ -183,7 +185,8 @@ fn the_menu_of_a_float_returns_it_and_has_no_zoom_and_the_head_menu_too(cx: &mut
     let _editor = name_an_editor(cx, handle, &view);
     let expected = keys(&[
         &["paste", "select-all"],
-        &["split-right", "split-down", "float-return", "move"],
+        // Mended to the new fact (b2273): `New floating pane` stands after Return to split; the new float floats over the pane that this one floats over.
+        &["split-right", "split-down", "float-return", "float-new", "move"],
         &["find", "open-scrollback", "clear", "restart"],
         &["close"],
     ]);

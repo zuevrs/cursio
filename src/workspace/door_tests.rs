@@ -342,6 +342,7 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
             "pane-menu-close",
             "pane-menu-find",
             "pane-menu-float",
+            "pane-menu-float-new",
             "pane-menu-move",
             "pane-menu-open-scrollback",
             "pane-menu-paste",
@@ -357,7 +358,7 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
         assert_eq!(
             says.as_deref(),
             Some(
-                "Paste, Select all, Split right, Split down, Picture in picture, Zoom pane, Move to\u{2026}, Find, Open scrollback in editor, Clear screen, \
+                "Paste, Select all, Split right, Split down, Picture in picture, New floating pane, Zoom pane, Move to\u{2026}, Find, Open scrollback in editor, Clear screen, \
                  Restart shell, Close pane"
             )
         );

@@ -11,6 +11,7 @@
 //!
 //! `model.rs` is the arithmetic (corners, sizes, where a float goes back to) and pinned in its own tests; this file is what the window holds.
 
+mod fresh;
 pub(super) mod frame;
 mod minimize;
 pub(super) mod model;

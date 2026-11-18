@@ -64,6 +64,8 @@ pub(super) struct Moves {
     pub break_out: Option<MenuLine>,
     /// `Picture in picture` for a tiled pane, `Return to split` for a float (`float::Hand`).
     pub float: Option<MenuLine>,
+    /// `New floating pane` (b2273, `float/fresh.rs`): greyed with its reason where the tab keeps three floats already.
+    pub new_float: Option<MenuLine>,
 }
 
 /// The names of the tabs of the list as the list says them: a name that more than one tab has is numbered, "api", "api 2", "api 3", in
@@ -106,6 +108,7 @@ impl Workspace {
             why_not: hand.why_not(),
             ..MenuLine::new(hand.words(), float_key, crate::keymap::live::shown("pop-out-pane"), menus::LineDo::Pane(PaneDo::Float)).with_icon(float_icon)
         });
+        moves.new_float = self.new_float_line(id);
         let others: Vec<(usize, u64)> = self
             .tabs
             .iter()

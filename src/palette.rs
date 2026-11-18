@@ -469,6 +469,10 @@ pub enum Command {
     /// key of its own. It is a toggle (b2272): while none is drawn and a press of it put some away it is listed as `Show all floating panes` and brings
     /// those back, and no float that was put away by hand.
     MinimizeAllFloatingPanes,
+    /// A new shell starts in the folder of the pane under the keyboard and floats over it in the next free corner at once, the split untouched, so a tab with one
+    /// pane has a float too (`workspace/float/fresh.rs`, b2273; Rex's `pane.new_floating`). A shell only. Listed while the tab has room for one more float
+    /// (three at most). It has no key of its own.
+    NewFloatingPane,
     /// The folders and files that the last commands of this Mac's panes were about, as a list: the one that is picked is typed into the pane that has the
     /// keyboard, whole and quoted for its shell (`build186`, l2). It has a row in the table of keys and NO key until a person gives it one.
     InsertRecentPath,
@@ -716,6 +720,7 @@ impl Command {
         Command::ToggleActivity,
         Command::MinimizeFloatingPane,
         Command::MinimizeAllFloatingPanes,
+        Command::NewFloatingPane,
         Command::TabsSide,
         Command::About,
         Command::Minimize,
@@ -920,6 +925,7 @@ impl Command {
             Command::ToggleActivity => tr_const!("Show only what the agents do in the tab list"),
             Command::MinimizeFloatingPane => tr_const!("Minimize floating pane"),
             Command::MinimizeAllFloatingPanes => tr_const!("Minimize all floating panes"),
+            Command::NewFloatingPane => tr_const!("New floating pane"),
             Command::TabsSide => tr_const!("Put the tab list on the right"),
             Command::About => tr_const!("About Cursio"),
             Command::Minimize => tr_const!("Minimize"),
@@ -1169,6 +1175,7 @@ impl Command {
             | Command::ToggleActivity
             | Command::MinimizeFloatingPane
             | Command::MinimizeAllFloatingPanes
+            | Command::NewFloatingPane
             | Command::TabsSide
             | Command::About
             | Command::Minimize
@@ -1470,6 +1477,7 @@ impl Command {
             Command::ToggleActivity => tr_const!("toggle activity eye only what the agents do every tab all tabs vertical tabs list filter agents working busy running show hide sidebar side"),
             Command::MinimizeFloatingPane => tr_const!("minimize floating pane float picture in picture pip put away hide shrink chip strip dock taskbar tuck out of the way small"),
             Command::MinimizeAllFloatingPanes => tr_const!("minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen show all bring back restore"),
+            Command::NewFloatingPane => tr_const!("new floating pane float popup scratchpad shell terminal picture in picture pip corner over small window quick"),
             Command::TabsSide => tr_const!("put move tab tabs list sidebar side column vertical right left other side of the window mirror flip swap switch edge position place where"),
             Command::About => tr_const!("about cursio version build licence license credits info which version what version app"),
             Command::Minimize => tr_const!("minimize minimise window taskbar away shrink"),
