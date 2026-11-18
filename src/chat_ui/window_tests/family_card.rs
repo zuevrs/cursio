@@ -1,5 +1,6 @@
 //! The family card of a Thread in the one anatomy of the cards (`build12_cards_flow`, the owner's way A of `design11_cards`), in a real window of GPUI's
-//! test context: the words `Open`, `Stop` and `Send` have no box and keep a press area of `HIT` made of room, no line stands between the head and
+//! test context: the words `Send` and `Stop all` have no box and keep a press area of `HIT` made of room (`Open` and `Stop` of a row are two pictures of `HIT` points
+//! each since his A992b, mended to the new fact), no line stands between the head and
 //! the list, the head is the size of the name of a card, the rows are the height of every row of a list in a card and the room between them is
 //! the anatomy's, and all of it holds for one agent, for three (one of which asks) and in the pane that a window of 560 leaves, in Dark and in
 //! Light. The sum at the right end of the head (`family_cost.rs`) stays whole. No agent runs: the window is told the bar by hand. Since build125 the card
@@ -92,6 +93,14 @@ fn the_word_has_no_box_and_a_press_area_of_a_hit(word: (f32, f32, f32, f32), wha
     assert!(word.3 >= crate::controls::HIT && word.2 + 2.0 * anatomy::GAP >= crate::controls::HIT, "{what}: {word:?} with its room at each side is a hit ({}) both ways", crate::controls::HIT);
 }
 
+/// A picture at the end of a row (`Open`, `Stop`): the icon button's own box, `HIT` points each way (24), so it is pressed without aim and, being no taller than a row of a
+/// card, never makes a row taller. Mended to the new fact (his A992b, the row's own look): the two were words with no box, a row high and the width of their word, with `GAP`
+/// of room at each side; they are pictures now, and the picture stands in the middle of its box.
+fn the_picture_is_a_button_of_a_hit(button: (f32, f32, f32, f32), what: &str) {
+    assert!(near(button.2, crate::controls::HIT) && near(button.3, crate::controls::HIT), "{what}: {button:?} is a button of {} points each way", crate::controls::HIT);
+    assert!(button.3 <= anatomy::ROW + 0.5, "{what}: {button:?} is no taller than a row of a card ({}), so a row is never taller for its buttons", anatomy::ROW);
+}
+
 #[gpui_kit::test]
 fn the_family_card_of_one_agent_is_a_card_of_the_anatomy_with_words_that_have_no_box(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
@@ -105,13 +114,13 @@ fn the_family_card_of_one_agent_is_a_card_of_the_anatomy_with_words_that_have_no
         assert!(near(row.1, list.1), "the first row is at the top of the list: {row:?} in {list:?}");
         assert!(row.3 >= anatomy::ROW - 0.5, "a row is as high as every row of a list in a card ({}): {row:?}", anatomy::ROW);
         assert!(near(bottom(list), bottom(row) + anatomy::GAP), "under the last row there is `GAP`: {row:?} in {list:?}");
-        // Open and Stop: words with no box, in the row, Stop right against Open (each word has its own air, so a gap of the row's between them
-        // would make the row too wide for the narrowest pane), both at the right end of the row.
+        // Open and Stop: two pictures of a button each, in the row, Stop right against Open (each button has its own air round its picture, so a gap of the row's between
+        // them would make the row too wide for the narrowest pane), both at the right end of the row. Mended to the new fact (his A992b): they were two words.
         let (open, stop) = (boxes["chat-family-open-4"], boxes["chat-family-stop-4"]);
-        the_word_has_no_box_and_a_press_area_of_a_hit(open, "Open");
-        the_word_has_no_box_and_a_press_area_of_a_hit(stop, "Stop");
-        assert!(near(stop.0 - right(open), 2.0 * anatomy::GAP), "Stop stands against Open, their room at the sides the only air between: {open:?} then {stop:?}");
-        assert!(near(right(stop) + anatomy::GAP, right(list) - anatomy::PAD), "the press area of the last word ends at the padding of the card: {stop:?} in {list:?}");
+        the_picture_is_a_button_of_a_hit(open, "Open");
+        the_picture_is_a_button_of_a_hit(stop, "Stop");
+        assert!(near(stop.0, right(open)), "Stop stands against Open, the room of each button round its picture the only air between: {open:?} then {stop:?}");
+        assert!(near(right(stop), right(list) - anatomy::PAD), "the last button ends at the padding of the card: {stop:?} in {list:?}");
         assert!(open.1 >= row.1 - 0.5 && bottom(open) <= bottom(row) + 0.5, "Open is inside its row: {open:?} in {row:?}");
         assert!(near(open.1 + open.3 / 2.0, row.1 + row.3 / 2.0), "and on the middle of the row: {open:?} in {row:?}");
     })
@@ -135,7 +144,7 @@ fn the_family_card_of_three_agents_has_rows_of_the_anatomy_and_the_answer_to_the
         assert!(rows[1].3 >= anatomy::ROW - 0.5 && rows[2].3 >= anatomy::ROW - 0.5, "the others are a row's height: {rows:?}");
         // Every row has Open; the agent that asks and the one at work have Stop; the one that failed has none.
         for pane in [4u32, 5, 6] {
-            the_word_has_no_box_and_a_press_area_of_a_hit(boxes[&format!("chat-family-open-{pane}")], &format!("Open of {pane}"));
+            the_picture_is_a_button_of_a_hit(boxes[&format!("chat-family-open-{pane}")], &format!("Open of {pane}"));
         }
         assert!(boxes.contains_key("chat-family-stop-4") && boxes.contains_key("chat-family-stop-6"), "the panes that are live have Stop");
         assert!(!boxes.contains_key("chat-family-stop-5"), "the pane that failed has none");
@@ -170,13 +179,13 @@ fn in_the_pane_that_a_window_of_560_leaves_the_words_keep_their_room_and_the_sum
         assert!(near(cost.2, wide["chat-family-cost"].2), "the sum is as wide as it was: {} then {}", wide["chat-family-cost"].2, cost.2);
         assert!(near(right(cost), right(pill) - anatomy::PAD - 12.0 - anatomy::GAP), "the sum is the last thing before the chevron: {cost:?} in {pill:?}");
         assert!(right(words) <= cost.0 + 0.5, "the words end where the sum begins: {words:?} then {cost:?}");
-        // The words of the rows are as wide as they were: it is the name and what a pane says that give way, and Open and Stop are whole and `HIT`
-        // high, inside the card.
+        // The buttons of the rows are as wide as they were: it is the name and what a pane says that give way, and Open and Stop are whole and `HIT`
+        // high, inside the card (mended to the new fact, his A992b: they are pictures of a button each, and no press area of room round a word).
         for name in ["chat-family-open-4", "chat-family-open-6", "chat-family-stop-6"] {
             assert!(near(narrow[name].2, wide[name].2), "{name} is as wide as it was: {:?} then {:?}", wide[name], narrow[name]);
-            the_word_has_no_box_and_a_press_area_of_a_hit(narrow[name], name);
+            the_picture_is_a_button_of_a_hit(narrow[name], name);
             assert!(
-                right(narrow[name]) + anatomy::GAP <= right(narrow["chat-family-card"]) - anatomy::PAD + 0.5,
+                right(narrow[name]) <= right(narrow["chat-family-card"]) - anatomy::PAD + 0.5,
                 "{name} is inside the card's padding: {:?} in {:?}, the rows {:?} and {:?}",
                 narrow[name],
                 narrow["chat-family-card"],
@@ -198,8 +207,8 @@ fn the_family_card_is_the_same_card_in_dark_and_in_light(cx: &mut TestAppContext
             tell(&view, three_agents(), cx);
             let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
             the_card_is_made_of_the_anatomy(&boxes, &format!("{appearance:?}"));
-            the_word_has_no_box_and_a_press_area_of_a_hit(boxes["chat-family-open-6"], &format!("{appearance:?}: Open"));
-            the_word_has_no_box_and_a_press_area_of_a_hit(boxes["chat-family-stop-6"], &format!("{appearance:?}: Stop"));
+            the_picture_is_a_button_of_a_hit(boxes["chat-family-open-6"], &format!("{appearance:?}: Open"));
+            the_picture_is_a_button_of_a_hit(boxes["chat-family-stop-6"], &format!("{appearance:?}: Stop"));
         })
         .unwrap();
     }

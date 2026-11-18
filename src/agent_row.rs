@@ -27,11 +27,18 @@ use crate::scale::px;
 use crate::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
+use gpui_kit::{ElementId, InteractiveElement as _, Stateful, StatefulInteractiveElement as _};
 
 /// The box of a row's mark, in points: the card's plain glyph and the 16 point tile both fit it.
 pub const MARK: f32 = 16.0;
 /// How far in a program that another one began stands. Nothing comes before its mark: it is no git branch, and its mark already says which agent it is.
 pub const KID: f32 = 10.0;
+/// The size of the dot that tells how a row stands (`Row::dot`), before the state word.
+pub const STATE_DOT: f32 = 6.0;
+/// What that dot takes of the room at the row's end: its size and the gap that it keeps to the word.
+pub const DOT_ROOM: f32 = STATE_DOT + 5.0;
+/// The box of a button at the end of a row (`action_button`): the icon button's.
+pub const BUTTON: f32 = crate::controls::ICON_BUTTON;
 /// The room (in points, what the words have: the row less its mark and its buttons) from which a row says the age after the word.
 pub const AGE_AT: f32 = 200.0;
 /// The room from which a row says its state word at all.
@@ -64,11 +71,14 @@ pub struct Row {
     pub status: Option<Status>,
     /// A program that another one began, as an agent began a helper: an indent comes first.
     pub kid: bool,
+    /// The state is told with a dot before its word, in the colour of the dot of the mark (`Status::colour`), when the row has a state and says its word: the look of
+    /// the card of the agents over a Thread, which the rows of the rail and of the tab's card may take too. A row that does not ask has the word alone, as it had.
+    pub dot: bool,
 }
 
 impl Default for Row {
     fn default() -> Row {
-        Row { name: String::new(), word: None, held: None, says: None, folder: None, branch: None, how: None, tone: Tone::Calm, status: None, kid: false }
+        Row { name: String::new(), word: None, held: None, says: None, folder: None, branch: None, how: None, tone: Tone::Calm, status: None, kid: false, dot: false }
     }
 }
 
@@ -101,6 +111,7 @@ impl Row {
             tone: row.tone,
             status,
             kid: row.kid,
+            dot: false,
         }
     }
 }
@@ -265,12 +276,21 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
     // how long it has been so, quiet.
     let end = match said.word {
         Some(word) => {
+            // The dot of how it stands comes before the word, in the colour of the mark's dot: the word is read in `word_colour`, which is the ink that reads as text.
+            let dot = row.dot.then_some(row.status).flatten().map(|status| status.colour(theme));
+            if let Some(name) = names.word.as_deref() {
+                note_inks(name, ink, None);
+                if let Some(colour) = dot {
+                    note_inks(&format!("{name}-dot"), colour, None);
+                }
+            }
+            let dot = dot.map(|colour| crate::widgets::dot(colour, STATE_DOT));
             let word = named(
                 div().flex_none().text_size(px(END_SIZE)).text_color(ink).when(loud, |this| this.font_weight(FontWeight::MEDIUM)).child(SharedString::from(word)),
                 names.word,
             );
             let age = said.age.map(|age| named(div().flex_none().text_size(px(END_SIZE)).text_color(theme.text_faint).child(SharedString::from(age)), names.age));
-            Some(div().flex_none().flex().items_center().gap(px(5.0)).child(word).children(age).into_any_element())
+            Some(div().flex_none().flex().items_center().gap(px(5.0)).children(dot).child(word).children(age).into_any_element())
         }
         None => tail,
     };
@@ -285,6 +305,68 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
         .child(words)
         .children(end)
         .children(actions)
+}
+
+/// The picture of `Open` in a row's button: the arrow out of a box, in the ink it is given.
+pub fn open_mark(ink: Hsla) -> gpui_kit::Svg {
+    crate::workspace::glyph(crate::assets::OPEN, crate::controls::ICON, ink)
+}
+
+/// A button at the end of a row (`Open`, `Stop`): ONE look wherever a row of this anatomy has one. A picture of `BUTTON` points in the quiet ink at rest, with the ground of a
+/// sunken thing under it while the pointer is on it or it is pressed, and the word it stands for as its tip. `picture` draws it in the ink it is given (`open_mark`, and for
+/// Stop the one square that stops anything, `controls::stop_mark`). `harm` is the ink that the picture takes only while the pointer is on it (`Stop` is in `danger` then, and
+/// quiet before); a button that does no harm has none. The caller gives the press, which does what the word says at once and asks nothing more, and the name a script knows the
+/// button by.
+pub fn action_button(id: impl Into<ElementId>, picture: fn(Hsla) -> gpui_kit::Svg, word: &'static str, harm: Option<Hsla>, theme: Theme) -> Stateful<Div> {
+    use crate::design::Surface as _;
+    let id = id.into();
+    let group = SharedString::from(format!("{id}-pointed"));
+    note_inks(&id.to_string(), theme.text_dim, harm);
+    let picture = picture(theme.text_dim);
+    let picture = match harm {
+        Some(ink) => picture.group_hover(group.clone(), move |style| style.text_color(ink)),
+        None => picture,
+    };
+    div()
+        .id(id)
+        .group(group)
+        .size(px(BUTTON))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(crate::design::R_SMALL))
+        .cursor_pointer()
+        .hover_tone(&theme, crate::design::Tone::Sunken)
+        .pressed_tone(&theme, crate::design::Tone::Sunken)
+        .tab_stop(false)
+        .tooltip(crate::widgets::tip_for_icon(word, None, theme))
+        .child(picture)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What each named piece of a row was drawn in, last: the ink at rest and, where it has one, the ink while the pointer is on it.
+    static INKS: std::cell::RefCell<std::collections::BTreeMap<String, (Hsla, Option<Hsla>)>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// Says what a piece of a row is drawn in. The window keeps the ink of a text and of a picture to itself, so a window test asks what the row said it drew (`inks_drawn`),
+/// the way `controls::pictures_drawn` is asked for pictures; in the app it is nothing.
+#[cfg(test)]
+pub(crate) fn note_inks(name: &str, at_rest: Hsla, pointed: Option<Hsla>) {
+    INKS.with(|inks| {
+        inks.borrow_mut().insert(name.to_string(), (at_rest, pointed));
+    });
+}
+
+#[cfg(not(test))]
+#[inline]
+pub(crate) fn note_inks(_name: &str, _at_rest: Hsla, _pointed: Option<Hsla>) {}
+
+/// What the pieces of the rows drawn so far on this thread said they were drawn in, by name.
+#[cfg(test)]
+pub(crate) fn inks_drawn() -> std::collections::BTreeMap<String, (Hsla, Option<Hsla>)> {
+    INKS.with(|inks| inks.borrow().clone())
 }
 
 #[cfg(test)]
