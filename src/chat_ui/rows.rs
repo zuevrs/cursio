@@ -488,6 +488,22 @@ fn head_div(who: &str, theme: Theme, right: bool) -> Div {
         .child(div().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string())))
 }
 
+/// Whether the item at `at` is a call that is only half told: one of the agent's own (no child's), still going, with nothing after it but notes of the window's own. Such a call is the end
+/// of what the agent has said, and the link that was telling the rest of it is down (`ChatView::half_told_while_down`).
+pub(super) fn half_told_at(items: &[Item], at: usize) -> bool {
+    matches!(items.get(at), Some(Item::Tool(tool)) if tool.state == ToolState::Running && tool.parent.is_none())
+        && items[at + 1..].iter().all(|item| matches!(item, Item::Note { .. }))
+}
+
+impl ChatView {
+    /// Whether the row of the item at `ix` is a call that is only half told while the link to the session is down or being mended (`Reconnecting` and `Disconnected` are what the field says
+    /// then): it is not drawn, so that the Thread does not show a call that goes on beside the words that say that nothing is going on.
+    pub(super) fn half_told_while_down(&self, ix: usize, cx: &App) -> bool {
+        let term = self.terminal.read(cx);
+        (term.reconnecting || term.lost) && term.chat().is_some_and(|log| half_told_at(&log.items, ix))
+    }
+}
+
 /// One thing of the conversation, as a row of the list: in the column, with the room above it that its place asks for and, where it
 /// begins a turn of the agent that has one, the head of the turn (see `slots`).
 pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, window: &mut Window, cx: &mut App) -> AnyElement {
@@ -529,7 +545,10 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // A message that waits for its turn is the line over the field and no row of the conversation, whatever the slot says of it; an
     // end-of-agent note belongs to the bottom band.
     let ended_note = matches!(item, Item::Note { text, bad: true } if crate::chat_states::is_ended_note(text));
-    if hidden || is_parked(item) || ended_note {
+    // A call that is only half told at the end of the Thread has no row while the link is down: the words that say the link is mended stand alone, and the call is drawn again
+    // when the link is back and the agent tells it whole (Cursor does the same: the half of a call that was cut off is not shown).
+    let half_told = view.read_with(cx, |this, cx| this.half_told_while_down(ix, cx)).unwrap_or(false);
+    if hidden || is_parked(item) || ended_note || half_told {
         if matches!(item, Item::Said(_)) {
             forget_named(&format!("chat-said-{ix}"));
             forget_named(&format!("msg-row-{ix}"));

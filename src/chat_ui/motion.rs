@@ -11,6 +11,50 @@ use widgets::{Curve, Dur, Tempo};
 /// than this (it was scrolled away, or the window was not shown) is drawn as it is now, and does not play what it missed.
 const STALE: Duration = Duration::from_secs(2);
 
+thread_local! {
+    /// Whether the row that is being laid out is laid out for the list's overdraw and not to be seen (`out_of_sight`).
+    static OUT_OF_SIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether a row that is laid out out of sight plays its moves in this thread, as every row did before `out_of_sight`: the walk that shows what that was for turns it on
+    /// (`window_tests/scroll_walks/swipe_control.rs`).
+    static PLAYS_UNSEEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Rows that are laid out out of sight play their moves in this thread (`on`), which is what the list did before it told them apart: for the walk that shows the page jump without it.
+#[cfg(test)]
+pub(super) fn play_when_out_of_sight(on: bool) {
+    PLAYS_UNSEEN.with(|set| set.set(on));
+}
+
+/// Whether the row that is being laid out is one that nobody sees: it is laid out out of sight (`out_of_sight`), unless a test has such rows play their moves in this thread.
+fn laid_out_unseen() -> bool {
+    #[cfg(test)]
+    {
+        OUT_OF_SIGHT.with(std::cell::Cell::get) && !PLAYS_UNSEEN.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        OUT_OF_SIGHT.with(std::cell::Cell::get)
+    }
+}
+
+/// What `build` makes is a row that the list lays out for its overdraw only when `out` is true: the 400 points that it builds over and under its box so that a wheel finds rows there,
+/// which are measured and kept but not painted. A change that a disclosure of such a row is first seen to make is no move (`Disclosures::look`), for nobody sees it ease and its
+/// height would be kept as it was in the first frame of the move, to be taken for the row's own by the hand that comes to it.
+pub(super) fn out_of_sight<R>(out: bool, build: impl FnOnce() -> R) -> R {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            OUT_OF_SIGHT.with(|set| set.set(self.0));
+        }
+    }
+    let _back = Back(OUT_OF_SIGHT.with(|set| set.replace(out)));
+    build()
+}
+
 /// A disclosure that is going from one state to the other: which move it is (it tells one move from the next), how open it was when the
 /// move began (a move that is turned round on its way goes on from where it is, and not from an end), and which way it goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,18 +97,20 @@ pub(super) struct Disclosures {
 
 impl Disclosures {
     /// Looks at the disclosure `key`, drawn `open` or shut as of now, and says whether it is in a move, and which. The first look at a
-    /// disclosure is not a move, and neither is a change that was not seen as it came (`STALE`). `wanted` is whether motion is wanted:
-    /// where it is not, nothing is a move and nothing is kept.
+    /// disclosure is not a move, and neither is a change that was not seen as it came (`STALE`), nor one that is first seen in a row that is laid out out of
+    /// sight (`out_of_sight`): it is drawn as it is now, and what the disclosure does after that is a move from there. A move that is on its way goes on, in
+    /// a row that is laid out out of sight as in one that is not. `wanted` is whether motion is wanted: where it is not, nothing is a move and nothing is kept.
     pub(super) fn look(&mut self, key: &str, open: bool, tempo: Tempo, now: Instant, wanted: bool) -> Option<Moving> {
         if !wanted {
             return None;
         }
+        let unseen = laid_out_unseen();
         let Some(seen) = self.seen.get_mut(key) else {
             self.seen.insert(key.to_string(), Seen { open, looked: now, moved: None });
             return None;
         };
         if seen.open != open {
-            seen.moved = (now.saturating_duration_since(seen.looked) <= STALE).then(|| {
+            seen.moved = (!unseen && now.saturating_duration_since(seen.looked) <= STALE).then(|| {
                 self.count += 1;
                 // Where it was when it turned: at an end, or on the way of a move that it interrupts.
                 let before = Moving { epoch: 0, from: seen.moved.map_or(f32::from(u8::from(seen.open)), |moved| moved.from), open: seen.open };

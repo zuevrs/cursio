@@ -326,6 +326,32 @@ impl MessageScrollerState {
         }
     }
 
+    /// The rows that may be in sight in the frame that is about to be laid out: from the one at the top to the first one that starts at or past the foot of the box by the heights that the
+    /// list keeps, or to the end of the list where a row that is not measured comes before that (its height is not known, so what follows it may be in sight). Every row of a list that
+    /// follows its end, or that has not been laid out yet, may be. A row outside this is one that the list lays out for its overdraw only, to measure and keep and not to paint
+    /// (`motion::out_of_sight`), and nobody sees what it does while it is laid out. The list's padding is left out of the reckoning, which can only put a row in sight that is not.
+    fn rows_in_sight(&self) -> Range<usize> {
+        let list = &self.list_state;
+        let count = list.item_count();
+        let viewport = list.viewport_bounds();
+        if list.is_following_tail() || viewport.size.height <= px(0.0) {
+            return 0..count;
+        }
+        let first = list.logical_scroll_top().item_ix;
+        let mut past = count;
+        for row in first..count {
+            match list.bounds_for_item(row) {
+                Some(at) if at.top() >= viewport.bottom() => {
+                    past = row;
+                    break;
+                }
+                Some(_) => {}
+                None => break,
+            }
+        }
+        first..past
+    }
+
     /// The list goes to the row at `index`, if there is one.
     pub fn scroll_to_item(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
         self.scroll_to_item_at(index, 0.0, cx)
@@ -531,7 +557,7 @@ impl MessageScrollerState {
     pub(in crate::chat_ui) fn look_times(&mut self, times: usize) -> usize {
         let name = ElementId::from("chat-list");
         for _ in 0..times {
-            self.jumps.look(&self.list_state, self.padding, &name);
+            self.jumps.look(&self.list_state, self.padding, &name, &|_| "other");
         }
         self.jumps.rows_read()
     }
@@ -775,6 +801,8 @@ pub struct MessageScroller {
     jump_button_label: SharedString,
     /// How the foot lets go of the rows while the way back is up (`with_foot`); none: the rows reach the foot, as the library's list has them.
     foot: Option<Foot>,
+    /// What kind of row the row at a number is, for the record of a page that jumped (`with_kind`); none: every row is `other`.
+    kind: Option<Box<dyn Fn(usize, &App) -> &'static str>>,
 }
 
 impl MessageScroller {
@@ -796,7 +824,15 @@ impl MessageScroller {
             jump_button: true,
             jump_button_label: "Jump to latest".into(),
             foot: None,
+            kind: None,
         }
+    }
+
+    /// What kind of row the row at a number is, as one word of `scroll_jumps::KINDS`: the record of a page that jumped tells it beside the number of the row that was judged. The scroller
+    /// holds the rows only as numbers, and the owner of the list is the one who knows what each of them is; the function is asked only for a frame that jumped.
+    pub fn with_kind(mut self, kind: impl Fn(usize, &App) -> &'static str + 'static) -> Self {
+        self.kind = Some(Box::new(kind));
+        self
     }
 
     /// The foot of the list lets go of its rows while the way back to the latest is up (see `Foot`): a soft band of the pane's colour over them where
@@ -858,16 +894,18 @@ impl RenderOnce for MessageScroller {
         // it has more to give (a scripted run steps its clock by hand and asks for none).
         let padding = f32::from(self.padding.0 + self.padding.1);
         let blank = self.logged_room.max(0.0);
-        if self.state.update(cx, |state, _| {
+        let kind = self.kind;
+        let (more, sight) = self.state.update(cx, |state, cx| {
             state.padding = padding;
             state.blank = blank;
             let more = state.wheel_frame(crate::widgets::now());
-            // The rows in sight as the last frame laid them out, moved by what the hand gave since: a page that jumped is told to the record (`scroll_jumps`).
-            state.jumps.look(&state.list_state, padding, &root_id);
+            // The rows in sight as the last frame laid them out, moved by what the hand gave since: a page that jumped is told to the record (`scroll_jumps`), with the kind of its row.
+            state.jumps.look(&state.list_state, padding, &root_id, &|row| kind.as_ref().map_or("other", |kind| kind(row, cx)));
             state.keep_fresh(crate::widgets::now());
-            more
-        }) && !crate::widgets::step_mode()
-        {
+            // Which rows this frame lays out for the overdraw only, as the list stands now that the hand and the glide have moved it.
+            (more, state.rows_in_sight())
+        });
+        if more && !crate::widgets::step_mode() {
             window.request_animation_frame();
         }
         let glide_state = self.state.clone();
@@ -923,6 +961,8 @@ impl RenderOnce for MessageScroller {
         let list = list(list_state.clone(), move |index, window, cx| {
             #[cfg(test)]
             rows_asked::one();
+            // A row that is not among the rows in sight is laid out for the list's overdraw only, and its disclosures are drawn as they are (`motion::out_of_sight`).
+            let built = super::motion::out_of_sight(!sight.contains(&index), || renderer(index, window, cx));
             let row = div()
                 .w_full()
                 .min_w_0()
@@ -930,7 +970,7 @@ impl RenderOnce for MessageScroller {
                 // Spacing between rows only, like a CSS gap: the list's own bottom padding owns the gap after the last row.
                 .when(index + 1 < item_count, |this| this.pb_8())
                 .refine_style(&row_style)
-                .child(renderer(index, window, cx))
+                .child(built)
                 .into_any_element();
             // A row that was on the screen when the pane's width changed is held in a box that goes to its new height (`reflow`); every other row is as it is.
             reflow::wrap(&row_reflow, index, row)

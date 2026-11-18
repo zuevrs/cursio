@@ -580,3 +580,6 @@ mod held_strip_drop;
 mod words_at_the_edge;
 // The line of a batch of work in Cursor's words, and its present verb while the batch is open (his A987a, b2488 and b2489).
 mod batch_line;
+// The room of the line of a turn at work stands (b2503), and a call that is only half told is not drawn while the link is down (b2504).
+mod half_told_call;
+mod live_line_room;

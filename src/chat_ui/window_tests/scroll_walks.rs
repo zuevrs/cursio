@@ -15,8 +15,15 @@
 //! (`scroller::leave_stale`), which is what the list did before it kept them fresh: the table of that run is where the walks are red, and the pins say so.
 //!
 //! The slow hand is eight points a frame; the swipes (`g_swipe_*`) are a trackpad flicked, 64 and 192 points a frame, which is a few rows in each. They are given a Thread
-//! whose runs were opened long ago (zero is pinned) and one whose runs were opened a moment before the reader came, where a row that is first drawn within two seconds of
-//! its change plays the change (`motion::Disclosures`): that part is the most that a row may go beyond the hand, a line and a half, and not zero.
+//! whose runs were opened long ago and one whose runs were opened a moment before the reader came: a row of such a run that the list lays out only for its overdraw is drawn
+//! as it is now and plays nothing (`motion::Disclosures::look`, `out_of_sight`), so zero is pinned for both.
+//!
+//! The walks that need more than the Thread of `thread_of_turns` are in the files under this one: the record's kind of row (`kind`), a block of code that gains rows over the
+//! view (`code_more`), and the rows that stream or have streamed (`streams`).
+
+mod code_more;
+mod kind;
+mod swipe_control;
 
 use super::follow_and_line::{began, hear};
 use super::scroll_scan::*;
@@ -159,15 +166,20 @@ fn open_the_thread(cx: &mut TestAppContext, pane: (f32, f32), later: Vec<Event>)
     open_the_thread_after(cx, pane, later, 400)
 }
 
-/// The same, with the runs opened `quiet_ms` before the reader is at the end. A disclosure that changed less than `STALE` (two seconds) before it is first drawn plays the change, and a
-/// row that is laid out only for the list's overdraw is drawn for the first time like any other: the walks that cross such rows are given both a Thread opened a moment ago and one that was
+/// The same, with the runs opened `quiet_ms` before the reader is at the end. A disclosure that changed less than `STALE` (two seconds) before it is first drawn in sight plays the change, and
+/// one that is laid out only for the list's overdraw does not (`motion::Disclosures::look`): the walks that cross such rows are given both a Thread opened a moment ago and one that was
 /// opened long ago.
 fn open_the_thread_after(cx: &mut TestAppContext, pane: (f32, f32), later: Vec<Event>, quiet_ms: u64) -> Opened {
+    open_history(cx, pane, thread_of_turns(), later, quiet_ms)
+}
+
+/// `open_the_thread_after`, for a Thread of the walk's own making (the files under this one make theirs).
+fn open_history(cx: &mut TestAppContext, pane: (f32, f32), history: Vec<Event>, later: Vec<Event>, quiet_ms: u64) -> Opened {
     if std::env::var_os("CURSIO_WALKS_STALE").is_some() {
         super::super::scroller::leave_stale(true);
     }
     let _ = std::fs::remove_file(late_picture());
-    let scene = Scene { name: "walks", history: thread_of_turns(), later, front: true, find: false };
+    let scene = Scene { name: "walks", history, later, front: true, find: false };
     let opened = with_test_calls(Calls::Grouped, || scene.open(cx, pane));
     cx.update(|cx| {
         opened.view.update(cx, |view, cx| {
@@ -935,31 +947,33 @@ fn a_swipe_of_a_hundred_and_ninety_two_points_a_frame_over_runs_opened_long_ago_
     held(&swipe_up(cx, "g_swipe_192_long_ago", 192.0, 2600));
 }
 
-/// The most that a row in sight may go beyond what the hand gave when the runs were opened a moment before the reader came (400 ms): the rows of such a run are laid out for the first
-/// time in the 400 points that the list builds over its box, which a swipe crosses in two or three frames, and a disclosure that changed less than two seconds before it is first drawn plays
-/// the change, so each of them eases in from what it was shut at a few points in each frame while the hand crosses it (the thought of a run goes 52, 58, 66 and a line of work 18, 22, 28).
-/// Zero is not asked of it, for the move of a disclosure that is drawn for the first time belongs to the disclosures and not to the list (the walks above of runs opened long ago are
-/// zero): what is pinned is that it is under a line and a half, and the list as it was before `keep_fresh` is 46 points in both of these walks.
-const SWIPE_BEYOND: f32 = 30.0;
-
+/// Runs that were opened a moment before the reader came (400 ms): the rows of such a run are laid out for the first time in the 400 points that the list builds over its box, which a
+/// swipe crosses in two or three frames, and a disclosure that changed less than two seconds before it is first drawn used to play the change there, out of sight, so that each of them
+/// stood a few points further on in each frame in which the hand crossed it (the thought of a run 52, 58, 66, and a line of work 18, 22, 28; the list as it was before `keep_fresh` went
+/// 46 points beyond the hand in both of these walks, and after it 7.5 and 18). A row laid out out of sight is drawn as it is now and plays nothing (`motion::Disclosures::look`), so the
+/// swipe moves no row in sight by more than the hand gave, as it does over runs opened long ago.
 #[gpui_kit::test]
-fn a_swipe_of_sixty_four_points_a_frame_over_runs_opened_a_moment_ago_moves_no_row_by_a_line_and_a_half_more_than_the_hand_gave(cx: &mut TestAppContext) {
-    let swipe = swipe_up(cx, "g_swipe_64", 64.0, 400);
-    assert!(swipe.farthest < SWIPE_BEYOND, "{}: no row went beyond what the hand gave by a line and a half: {:+.1} in {} frames of {}", swipe.name, swipe.worst, swipe.jumps, swipe.frames);
+fn a_swipe_of_sixty_four_points_a_frame_over_runs_opened_a_moment_ago_moves_no_row_by_more_than_the_hand_gave(cx: &mut TestAppContext) {
+    held(&swipe_up(cx, "g_swipe_64_a_moment_ago", 64.0, 400));
 }
 
 #[gpui_kit::test]
-fn a_swipe_of_a_hundred_and_ninety_two_points_a_frame_over_runs_opened_a_moment_ago_moves_no_row_by_a_line_and_a_half_more_than_the_hand_gave(cx: &mut TestAppContext) {
-    let swipe = swipe_up(cx, "g_swipe_192", 192.0, 400);
-    assert!(swipe.farthest < SWIPE_BEYOND, "{}: no row went beyond what the hand gave by a line and a half: {:+.1} in {} frames of {}", swipe.name, swipe.worst, swipe.jumps, swipe.frames);
+fn a_swipe_of_a_hundred_and_ninety_two_points_a_frame_over_runs_opened_a_moment_ago_moves_no_row_by_more_than_the_hand_gave(cx: &mut TestAppContext) {
+    held(&swipe_up(cx, "g_swipe_192_a_moment_ago", 192.0, 400));
 }
 
-/// The control of the walks above: the climb into the card of a command that opened over the view, in a list that leaves the rows over the top as it measured them. If this does not
-/// jump, the green of the walks is for want of looking and not for what the list does.
+/// The control of the walks above: the climb into the card of a command that opened over the view, in a list that leaves the rows over the top as it measured them and plays the moves of a
+/// row that it lays out out of sight. If this does not jump, the green of the walks is for want of looking and not for what the list does. MENDED in b2475 to the new fact, over the line and not
+/// in the pin: this climb jumped by 46 points with only the first of those two, because the card's change was played, out of sight, by the row that the list laid out for its overdraw and the height
+/// that it kept of the row was the one of the first frame of that move (`motion::out_of_sight`); that is mended, and a list that only leaves the rows as it measured them no longer jumps here
+/// (0 frames of 400; the same climb into a picture does not jump in such a list either), so the control gives the list the old play back too, which is the list as it stood before
+/// `keep_fresh` and before the rows of the overdraw stopped playing. What it asks is what it always asked: that the walk sees a jump where there is one (one frame, by about the height that the card gained).
 #[gpui_kit::test]
 fn a_list_that_leaves_the_rows_over_the_top_as_it_measured_them_is_seen_to_jump_by_the_walks(cx: &mut TestAppContext) {
     super::super::scroller::leave_stale(true);
+    super::super::motion::play_when_out_of_sight(true);
     let climb = climb_into(cx, "x_command_near_stale", Change::Command, 0);
+    super::super::motion::play_when_out_of_sight(false);
     super::super::scroller::leave_stale(false);
     assert!(climb.jumps > 0, "without the rows kept fresh the climb into the card jumps, and the walk sees it: {} frames of {}", climb.jumps, climb.frames);
     assert!(climb.worst.abs() > 20.0, "and by about the height that the card gained: {:+.1}", climb.worst);

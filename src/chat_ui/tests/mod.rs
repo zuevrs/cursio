@@ -155,3 +155,7 @@ mod helper_intro;
 mod live_line_says;
 mod live_line_described;
 mod model_tab_no_list;
+// The disclosures of rows that the list lays out out of sight (b2475).
+mod out_of_sight;
+// The room of the line of a turn at work stands (b2503).
+mod live_line_room;
