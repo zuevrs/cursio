@@ -115,6 +115,50 @@ fn a_thread_that_runs_only_its_agent_has_no_word_no_card_and_no_line_in_its_menu
     assert!(cx.update(|cx| workspace.read(cx).tab_proc_rows(0, &[], cx)).is_empty(), "nor for the card of the tab");
 }
 
+/// The holder that Cursio keeps in the group of an agent's adapter (`os_process::guard_group_gently`): a `/bin/sh` called `cursio-holder`, which the engine started
+/// after the adapter (the group's number is the adapter's), so its own number is the higher: the oldest child of an engine is taken for the agent's first program.
+fn the_holder() -> ProcStat {
+    proc(350, 200, 2, &["/bin/sh", "-c", "read line; kill -TERM -- \"-$1\"", "cursio-holder", "300"])
+}
+
+#[gpui_kit::test]
+fn the_holder_of_the_agents_group_is_no_row_no_word_and_no_line_in_the_menu_of_a_thread(cx: &mut TestAppContext) {
+    // Every adapter's group has one holder in it since the group began to be held: a shell of Cursio's own that nobody started. The card, the card of the tab, the
+    // word and the line of the menu listed it, as the one program of a Thread that ran nothing else, and a Thread that ran nothing said `Processes` in its menu.
+    let mut procs = the_agent_alone();
+    procs.push(the_holder());
+    let (_guard, handle, workspace) = a_thread_that_runs(cx, procs);
+    let shown = drawn(cx, handle, "pane-proc-");
+    assert!(!shown.contains(&format!("pane-proc-{THREAD}")), "no word in the head: {shown:?}");
+    assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(THREAD, 800.0, false, cx)), None, "nothing is counted");
+    assert_eq!(menu_line(cx, &workspace, THREAD), None, "no line in the menu");
+    assert!(cx.update(|cx| workspace.read(cx).settled_rows(THREAD, false, cx)).is_empty(), "and no row for a card to have");
+    assert!(cx.update(|cx| workspace.read(cx).tab_proc_rows(0, &[], cx)).is_empty(), "nor for the card of the tab");
+}
+
+#[gpui_kit::test]
+fn with_the_holder_in_the_group_the_build_of_a_thread_is_still_its_one_row(cx: &mut TestAppContext) {
+    let mut procs = the_agent_with_a_build();
+    procs.push(the_holder());
+    let (_guard, handle, workspace) = a_thread_that_runs(cx, procs);
+    drawn(cx, handle, "pane-proc-");
+    let card = cx.update(|cx| workspace.read(cx).settled_rows(THREAD, false, cx).iter().map(|row| row.pid).collect::<Vec<_>>());
+    assert_eq!(card, [BUILD], "the build is the one row of the card, and the holder is none");
+    assert_eq!(menu_line(cx, &workspace, THREAD).as_deref(), Some("Processes \u{b7} 1"), "and the line of the menu counts one program");
+}
+
+#[gpui_kit::test]
+fn a_shell_of_the_persons_that_is_only_called_like_the_holder_is_still_a_row_of_a_threads_card(cx: &mut TestAppContext) {
+    // The control of the two tests above: the same tree with the same shell in the same place, under another name, is a program with its row in the card. So the holder
+    // has no row because it is known for Cursio's own, and not because a shell under the engine is left out of the card.
+    let mut procs = the_agent_alone();
+    procs.push(proc(350, 200, 2, &["/bin/sh", "-c", "sleep 100", "my-script", "300"]));
+    let (_guard, handle, workspace) = a_thread_that_runs(cx, procs);
+    drawn(cx, handle, "pane-proc-");
+    let card = cx.update(|cx| workspace.read(cx).settled_rows(THREAD, false, cx).iter().map(|row| row.pid).collect::<Vec<_>>());
+    assert_eq!(card, [350], "the shell is the one row of the card");
+}
+
 #[gpui_kit::test]
 fn a_thread_whose_agent_runs_a_build_has_the_build_to_stop_in_the_card_that_a_row_of_the_tab_opens(cx: &mut TestAppContext) {
     // MENDED to the new fact (build157, item 4): this test said that the head of a Thread counts the build (`1 running`), has a line of it in the

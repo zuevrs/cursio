@@ -133,9 +133,12 @@ fn script_of<'a>(program: &str, rest: &'a [String]) -> (Vec<String>, &'a [String
 /// Linux (`~/.cursio/bin/cursio-<build>`, which is what its panes are given as `CURSIO_BIN`), or the link `~/.cursio/bin/current`, which
 /// is what they are given on a Mac (`current_exe` does not follow the link there); not any `cursio-...`, which may be a program of the
 /// person's own or cargo's test binary, and not a program that is only called `current`. What a person or an agent runs of Cursio's
-/// command line for itself (`cursio screen`, `cursio git`) is a program of theirs.
+/// command line for itself (`cursio screen`, `cursio git`) is a program of theirs. The holder is Cursio's too: the one shell that keeps the group
+/// of an agent's adapter from being given to another program while the adapter's helpers still run in it (`os_process::guard_group_gently`). It sits
+/// beside the agent in every Thread, and the card of a Thread's programs listed it as a program of the person's, a row with a Stop under a Thread that
+/// ran nothing, and a line `Processes` in the menu of one that was quiet.
 pub fn is_cursio_helper(args: &[String]) -> bool {
-    runs_a_helper_verb(args) || is_the_shell_of_a_hook(args)
+    runs_a_helper_verb(args) || is_the_shell_of_a_hook(args) || crate::os_process::is_holder(args)
 }
 
 /// Whether a word is Cursio's own program by its path (the case is ignored, as every place that asks it does).
