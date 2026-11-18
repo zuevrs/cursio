@@ -2365,6 +2365,15 @@ impl Workspace {
         };
         // The profiles of the config (`[[profile]]`) stand under the closed tabs: a press starts a Thread of that agent with its model, effort and mode.
         let profiles = self.profile_lines();
+        // The shells of this PC stand under the profiles (`shell_tab.rs`, b2507): a press opens a new tab that runs that shell. Each carries the place of its program, looked at once.
+        let shells: Vec<(crate::os_shell::list::ListedShell, String)> = self
+            .shells_here()
+            .into_iter()
+            .map(|shell| {
+                let place = shell.detail();
+                (shell, place)
+            })
+            .collect();
         let joinable = self.machine.is_none();
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0)).max_h(px(340.0)).scrollable(true);
@@ -2394,6 +2403,19 @@ impl Workspace {
                         this.update(cx, |this, cx| this.closed_menu_profile(&name, window, cx)).ok();
                     });
                 menu = menu.item(item.disabled(grey));
+            }
+            if !shells.is_empty() {
+                menu = menu.separator();
+            }
+            for (index, (shell, place)) in shells.iter().cloned().enumerate() {
+                let this = this.clone();
+                let name = shell.name.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| probe::named(closed_line(&name, &place, theme), move || format!("closed-menu-shell-{index}")))
+                        .on_click(move |_, window, cx| {
+                            this.update(cx, |this, cx| this.closed_menu_shell(&shell, window, cx)).ok();
+                        }),
+                );
             }
             let (this, view_this, join_this) = (this.clone(), this.clone(), this.clone());
             menu = menu.separator().item(
@@ -2532,6 +2554,14 @@ impl Workspace {
         self.sidebar.menu = None;
         self.focus_current(window, cx);
         self.open_profile_tab(name, window, cx);
+        cx.notify();
+    }
+
+    /// A shell of the menu of the plus was picked: the menu goes, and a new tab opens that runs it (`shell_tab.rs`).
+    fn closed_menu_shell(&mut self, shell: &crate::os_shell::list::ListedShell, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        self.open_shell_tab(shell, window, cx);
         cx.notify();
     }
 

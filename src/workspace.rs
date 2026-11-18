@@ -954,6 +954,8 @@ mod text_contrast_window_tests;
 mod shell_tab;
 #[cfg(all(test, feature = "offscreen"))]
 mod shell_tab_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod shell_menu_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
