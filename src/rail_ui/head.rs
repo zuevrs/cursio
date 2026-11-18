@@ -1,36 +1,27 @@
-//! The head of an agent's card in way A (`design58_rail_modern_look`): how the agent stands as ONE small pill, the state's dot and its word together on a
-//! ground of the state's colour at a small share (the landing's `Needs you` is read the same way), and the quiet rule under the whole head.
+//! The head of an agent's card: how the agent stands as a DOT and ONE WORD in the word's own ink, with nothing round them (`build_rail_card_inside_one_look`, his A992a), and the
+//! quiet rule under the whole head. It was a pill (`design58_rail_modern_look`, way A): a ground of the state's colour with a dot and a word on it, which is three signs for
+//! one fact and the one filled shape of the card that is not pressed. `agent_row::draw` says the state of the same agent in every other panel as a dot and a word and nothing
+//! else, and the head says it so now.
 
 use super::*;
 
-/// How tall the pill is: the line of a chip, so that the pill and the chips under it are of one family.
-pub(super) const PILL: f32 = 20.0;
-/// How much of the state's colour is in the pill's ground: enough to be told from the card, little enough that the word on it keeps reading at 4.5 to 1
-/// (a test holds it for every look in both of Cursio's own).
-pub(super) const WASH: f32 = 0.14;
-
-/// The ground of the pill of an agent that looks as `look` says: the colour of its dot mixed into the card's own tone, taken solid.
-pub(super) fn pill_ground(look: Look, theme: &Theme) -> Hsla {
-    crate::theme::mix(design::fill(theme, Tone::Floating), tone(look, theme), WASH)
-}
-
-/// How the agent stands, as a pill: a dot of the state's colour and ONE word in the ink that reads as text on the pill's ground. Where the card knows why the agent
-/// needs the person the word has the reason as its tip (`worded_in_head`).
-pub(super) fn state_pill(agent: &Agent, theme: Theme) -> gpui_kit::Div {
+/// How the agent stands: a dot of the state's colour (`tone`, `agent_row::STATE_DOT` across) and ONE word in the ink that reads as text on the card (`word_tone`, which is
+/// `Status::word_colour`: `warn` for what waits, `ok` for what is done, `danger` for what failed). The word of a loud state (what waits, what failed) is medium and the others
+/// are regular, in `agent_row::END_SIZE`, as `agent_row::draw` sets them. Where the card knows why the agent needs the person the word has the reason as its tip
+/// (`worded_in_head`).
+pub(super) fn state(agent: &Agent, theme: Theme) -> gpui_kit::Div {
+    let loud = matches!(agent.look, Look::Waiting | Look::Error);
     div()
-        .h(px(PILL))
-        .px(px(design::SM))
         .flex_none()
         .flex()
         .items_center()
-        .gap(px(6.0))
-        .rounded_full()
-        .bg(pill_ground(agent.look, &theme))
-        .text_size(px(11.0))
-        .line_height(px(PILL))
-        .font_weight(FontWeight::SEMIBOLD)
+        // The room between the dot and the word is what `agent_row::DOT_ROOM` keeps for it.
+        .gap(px(agent_row::DOT_ROOM - agent_row::STATE_DOT))
+        .text_size(px(agent_row::END_SIZE))
+        .line_height(px(design::card::SUB_LINE))
+        .when(loud, |this| this.font_weight(FontWeight::MEDIUM))
         .text_color(word_tone(agent.look, &theme))
-        .child(div().size(px(6.0)).flex_none().rounded_full().bg(tone(agent.look, &theme)))
+        .child(div().size(px(agent_row::STATE_DOT)).flex_none().rounded_full().bg(tone(agent.look, &theme)))
         .child(worded_in_head(agent, theme))
 }
 

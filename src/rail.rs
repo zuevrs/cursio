@@ -1891,7 +1891,7 @@ pub const BLOCK: f64 = 8.0;
 pub const HEADER: f64 = 38.0;
 /// The head of an agent's card: ONE line, the mark, the name, how it stands and the way out.
 pub const HEAD_ROW: f64 = 28.0;
-/// Between that line and the row of chips under it: the ladder's 4 (`design::XS`).
+/// Between that line and the line of facts under it: the ladder's 4 (`design::XS`, `anatomy::ROW_GAP`).
 pub const HEAD_GAP: f64 = 4.0;
 /// The field the reply is written in, with the send inside it: as tall as the Thread's field is at the card's scale, on the 4-point grid.
 pub const REPLY: f64 = 36.0;
@@ -1914,11 +1914,12 @@ pub const LABEL: f64 = 16.0;
 /// Between a title (`ASKED`) and what it is over.
 pub const LABEL_GAP: f64 = 4.0;
 pub const ACTIVITY: f64 = 18.0;
-/// The ONE row of chips under the head's line: where the agent is, for how long, what its Thread runs on and, last, what the session cost. A chip is 18 points
-/// tall (`rail_ui::chips`) in a row of 20, so that the row is a line of the head's own family and the pill above it.
-pub const CHIPS: f64 = 20.0;
-/// Between the head (its line, and the chips when it has them) and the rule that closes it, and the rule's thickness (`design::divider`).
-pub const RULE_GAP: f64 = 10.0;
+/// The ONE line of facts under the head's line: where the agent is, for how long, what its Thread runs on and, last, what the session cost, in a line of `anatomy::SUB_LINE`
+/// (16), the second line of a card (`rail_ui::chips`). It was a row of four chips, 20 high.
+pub const FACTS: f64 = 16.0;
+/// Between the head (its line, and the facts when it has them) and the rule that closes it: the one gap of the card (`BLOCK`), so that the rule has the same room above it as
+/// below it. And the rule's thickness (`design::divider`).
+pub const RULE_GAP: f64 = BLOCK;
 pub const RULE: f64 = 1.0;
 /// What is used of the limits of the agent (see `limits`), with its bars, when it has told.
 pub const LIMITS: f64 = 26.0;
@@ -2083,9 +2084,9 @@ pub fn facts_line(agent: &Agent) -> Option<FactsLine> {
     (!parts.is_empty() || cost.is_some()).then_some(FactsLine { parts, facts, cost })
 }
 
-/// How tall the head of an agent's card is: its line, the row of chips under it when it has facts, and the rule that closes it.
+/// How tall the head of an agent's card is: its line, the line of facts under it when it has facts, and the rule that closes it.
 pub fn head_height(agent: &Agent) -> f64 {
-    HEAD_ROW + facts_line(agent).map_or(0.0, |_| HEAD_GAP + CHIPS) + RULE_GAP + RULE
+    HEAD_ROW + facts_line(agent).map_or(0.0, |_| HEAD_GAP + FACTS) + RULE_GAP + RULE
 }
 
 /// One thing the body of a card says. The card is drawn from these and is as tall as they add up to, so that what is
@@ -3030,10 +3031,11 @@ mod tests {
         assert_eq!(facts_line(&nobody), None);
         // It is no limit: an agent with only a cost has no strip of limits. The line is counted by the head, with the gap that goes with it.
         assert!(!limits_told(&terminal));
-        // MENDED to the new fact (design58_rail_modern_look): the line of facts is a row of chips (`CHIPS`, 20) and the head ends in a rule, `RULE_GAP` under the last of its rows.
-        assert_eq!(head_height(&terminal), HEAD_ROW + HEAD_GAP + CHIPS + RULE_GAP + RULE);
-        assert_eq!(head_height(&nobody), HEAD_ROW + RULE_GAP + RULE, "no row of chips, no room for one, and the rule under the line");
-        assert_eq!(CHIPS, 20.0, "a chip is 18 in a row of 20, the pill of the head's line is 20");
+        // MENDED to the new fact (build_rail_card_inside_one_look, his A992a): the facts are ONE line of `FACTS` (16, the second line of a card), not a row of chips of 20, and the
+        // head ends in a rule, `RULE_GAP` (the one gap of the card) under the last of its rows.
+        assert_eq!(head_height(&terminal), HEAD_ROW + HEAD_GAP + FACTS + RULE_GAP + RULE);
+        assert_eq!(head_height(&nobody), HEAD_ROW + RULE_GAP + RULE, "no line of facts, no room for one, and the rule under the line");
+        assert_eq!(FACTS, crate::design::card::SUB_LINE as f64, "the line of facts is the second line of a card");
     }
 
     #[test]
@@ -4038,7 +4040,7 @@ The folder is /tmp \u{b7} not a banner
         // `PART` (12) apart with no hairline, and the head is its line and the line of facts (`head_height`).
         let mut said = screen_card(agent(1, Look::Done), &[]);
         let head = head_height(&said.agent);
-        assert_eq!(head, HEAD_ROW + HEAD_GAP + CHIPS + RULE_GAP + RULE, "the place and the time are facts, so there is a row of chips, and the rule closes the head");
+        assert_eq!(head, HEAD_ROW + HEAD_GAP + FACTS + RULE_GAP + RULE, "the place and the time are facts, so there is a line of them, and the rule closes the head");
         assert_eq!(card_height_with(&said, false), frame + head + COMPOSER + PART);
         // Something to say: the body, and a gap more.
         said.agent.message = Some("All green.".into());
