@@ -107,6 +107,8 @@ mod mac_only;
 mod computer_order;
 #[cfg(test)]
 mod pc_words_tests;
+#[cfg(test)]
+mod trial_home_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]

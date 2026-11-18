@@ -171,6 +171,41 @@ pub(super) fn line_of(entry: &Entry, state: &State, busy: bool, thread: bool, bo
     }
 }
 
+/// Whether this window keeps its data in a folder that is not the person's own: the data folder of the window (`config::data_dir`, which `CURSIO_HOME` moves: a trial window, a scripted run) is not
+/// the one that a Cursio of theirs has (`os_paths::data_dir`). The folders of the agents are the person's whichever it is, and a window of such a world only looks at how an agent stands
+/// there (b2362).
+#[cfg(not(test))]
+fn keeps_data_apart() -> bool {
+    !same_folder(&crate::config::data_dir(), &crate::os_paths::data_dir())
+}
+
+/// A test never asks the environment (the data folder of a test process is always a folder of its own, and `os_paths::data_dir` is not there to compare it with): a test says whether a window
+/// keeps its data apart by the `Places` it gives (`Places::trial_under`).
+#[cfg(test)]
+fn keeps_data_apart() -> bool {
+    false
+}
+
+/// Whether two paths are one folder: as they are written (the usual case, which asks the disk nothing: the rows of Settings, Agents ask it every time they are drawn), else as the system says it
+/// where both are there (a link; Windows, which spells `C:\Users\Me` and `c:/users/me` as one), else, on Windows, with no difference of case or of kind of slash.
+pub(super) fn same_folder(one: &std::path::Path, other: &std::path::Path) -> bool {
+    if one == other {
+        return true;
+    }
+    if let (Ok(one), Ok(other)) = (std::fs::canonicalize(one), std::fs::canonicalize(other)) {
+        return one == other;
+    }
+    cfg!(windows) && crate::os_paths::with_slashes(&one.to_string_lossy()).eq_ignore_ascii_case(&crate::os_paths::with_slashes(&other.to_string_lossy()))
+}
+
+/// What a window that keeps its data apart says when it is asked to write in the folders of an agent: that it does not.
+const TRIAL_WORDS: &str = tr_const!("this window keeps its data in a folder of its own, so it leaves the folders of the agents as they are");
+
+/// The one line that `change` and `change_hooks_only` give back for an agent in a window that keeps its data apart.
+fn left_alone(agent: welcome::Agent) -> Vec<String> {
+    vec![format!("{}: {}", agent.title(), tr!(TRIAL_WORDS))]
+}
+
 /// Where the files of the agents are read and written. A test gives it a folder of its own: Grok and dsh keep theirs where `Folders`
 /// has no place for them, and every other agent's files, the extension of pi and OpenCode too, are in the folder that `Folders` gives it.
 #[derive(Clone)]
@@ -179,12 +214,15 @@ pub(crate) struct Places {
     pub folders: Folders,
     /// A throwaway home: where Grok keeps its files, and dsh. None is this person's computer.
     throwaway: Option<(PathBuf, PathBuf)>,
+    /// Whether the data folder of this window is not the person's own (a trial: `CURSIO_HOME` is a folder of its own) while the folders of the agents are still the person's. Such a window
+    /// shows how an agent stands there and never writes in its folders (b2362).
+    trial: bool,
 }
 
 impl Places {
     /// This person's computer: where each agent keeps its things, as the environment says.
     pub(crate) fn current() -> Places {
-        Places { library: Library::current(), folders: Folders::current(), throwaway: None }
+        Places { library: Library::current(), folders: Folders::current(), throwaway: None, trial: keeps_data_apart() }
     }
 
     /// A home of a test's own, with a library of its own in it.
@@ -195,7 +233,14 @@ impl Places {
             library: Library::at(home.join("library")),
             folders: Folders::under(home),
             throwaway: Some((kept(welcome::Agent::Grok), kept(welcome::Agent::Dsh))),
+            trial: false,
         }
+    }
+
+    /// The same home, seen by a window whose data folder is `data` and not the person's own: its library is in that folder, and it writes nothing in the folders of the agents.
+    #[cfg(test)]
+    pub(crate) fn trial_under(data: &std::path::Path, home: &std::path::Path) -> Places {
+        Places { library: Library::at(data.join("library")), trial: true, ..Places::under(home) }
     }
 
     /// The folder of an agent that is not asked of `Folders`: Grok's and dsh's, in a throwaway home.
@@ -354,6 +399,10 @@ impl Before {
 /// (a folder, a file or a link to somewhere else) is left as it is and is no failure: the hooks go in all the same, and the row of Settings, Agents says
 /// that the skill was left alone (`setup_of`).
 pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Vec<String> {
+    // A window whose data folder is not the person's own leaves the folders of their agents as they are: it says so, and writes nothing there (nor takes anything out).
+    if places.trial {
+        return left_alone(agent);
+    }
     let mut trouble: Vec<String> = Vec::new();
     let before = (!remove).then(|| Before::of(places, agent));
     if let Some(who) = skill_agent(agent) {
@@ -384,6 +433,9 @@ pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Ve
 /// person's own where Cursio's link would go) is none of its business: it is not touched, and the hooks go in all the same. What went wrong, a line
 /// each, as `change` says it.
 pub(crate) fn change_hooks_only(places: &Places, agent: welcome::Agent) -> Vec<String> {
+    if places.trial {
+        return left_alone(agent);
+    }
     let (_, problem) = places.change_hooks(agent, false);
     problem.map(|problem| format!("{}: {problem}", agent.title())).into_iter().collect()
 }
