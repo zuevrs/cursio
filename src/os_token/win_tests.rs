@@ -7,8 +7,8 @@
 //! (and waited for) when the test ends, however it ends.
 
 use super::tests::aces_of;
-use super::win::{HIGH, MEDIUM, TOKEN_QUERY, Token, is_elevated, reduced_token};
-use super::{SYSTEM_SID, Way, spawn_reduced, start_detached_as};
+use super::win::{HIGH, MEDIUM, TO_COPY, TOKEN_QUERY, Token, is_elevated, reduced_from, reduced_token};
+use super::{ADMINISTRATORS_SID, SYSTEM_SID, Way, lets_through, spawn_reduced, start_detached_as};
 use crate::testkit::scratch::Scratch;
 use std::io::Read as _;
 use std::process::Command;
@@ -78,12 +78,55 @@ fn a_reduced_token_is_not_elevated_has_the_ordinary_level_and_one_privilege_and_
     assert_eq!(reduced.integrity().unwrap(), own.integrity().unwrap().min(MEDIUM), "its level is the ordinary one, or lower where the token was lower: it is never raised");
     let privileges = reduced.privileges().unwrap();
     assert!(privileges.iter().all(|privilege| *privilege == 23), "no privilege is left but `SeChangeNotifyPrivilege`: {privileges:?}");
+    let groups = reduced.groups().unwrap();
+    assert!(!groups.is_empty(), "the groups of the copy are read");
+    assert!(!groups.iter().any(|(sid, attributes)| sid == &ADMINISTRATORS_SID && lets_through(*attributes)), "the group of the administrators, where there is one, can only deny");
 
     let person = reduced.user().unwrap();
     assert_eq!(person, own.user().unwrap(), "it is the token of the same person");
     assert_eq!(reduced.owner().unwrap(), person, "what a program with it makes is owned by the person, not by the administrators that it can only deny");
     let want = vec![(0, 0, 0x1000_0000, person), (0, 0, 0x1000_0000, SYSTEM_SID.to_vec())];
     assert_eq!(aces_of(&reduced.default_dacl().unwrap()), Some(want), "and may be opened by the person and the system, so that the server can open its own panes' programs and the person's programs can open the server");
+}
+
+/// The SID of everyone (`S-1-1-0`): a group that every token has, and that counts for access in an ordinary one.
+const EVERYONE: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+
+#[test]
+fn a_group_that_is_named_when_the_copy_is_made_is_read_back_as_one_that_can_only_deny() {
+    // The group of the administrators is in the token of an administrator and in no other, so the call that names it is tried here on a group that every token has.
+    let own = Token::of_this_program(TO_COPY).unwrap();
+    let group = |token: &Token| token.groups().unwrap().into_iter().find(|(sid, _)| sid == &EVERYONE).map(|(_, attributes)| attributes);
+    let before = group(&own).expect("every token has the group of everyone");
+    assert!(lets_through(before), "the group of everyone counts for what the token may do: {before:#x}");
+
+    // The SID lies at an address that is not a multiple of four, as a constant array of bytes may: the system refuses a SID there as an invalid access to memory, so the call has to give it
+    // a copy that is aligned.
+    let mut memory = vec![0_u8; EVERYONE.len() + 4];
+    let skew = (0..4).find(|skew| (memory.as_ptr() as usize + skew) % 4 == 1).unwrap();
+    memory[skew..skew + EVERYONE.len()].copy_from_slice(&EVERYONE);
+    let odd = &memory[skew..skew + EVERYONE.len()];
+    assert_ne!(odd.as_ptr() as usize % 4, 0);
+
+    let copy = reduced_from(&own, &[odd]).expect("the copy is made with the group named");
+    let after = group(&copy).expect("the copy has the group still");
+    assert!(!lets_through(after), "named, the group can only deny in the copy: {after:#x}");
+    let plain = reduced_from(&own, &[]).expect("a copy that names no group is made as well");
+    assert!(group(&plain).is_some_and(lets_through), "a group that is not named is as it was");
+}
+
+#[test]
+fn the_level_of_integrity_of_a_copy_is_lowered_to_the_level_that_is_asked_and_read_back() {
+    // The level that an ordinary program may lower its own to, which is the call that a copy of an elevated token needs (from high to the ordinary level), tried on a level that
+    // any program can reach.
+    const LOW: u32 = 0x1000;
+    let own = Token::of_this_program(TO_COPY).unwrap();
+    let copy = reduced_from(&own, &[]).unwrap();
+    let before = copy.integrity().unwrap();
+    assert!(before > LOW, "a program that is started by a person for this test has a level above the low one: {before:#x}");
+    copy.lower_integrity_to(LOW).expect("the level of the copy is lowered");
+    assert_eq!(copy.integrity().unwrap(), LOW);
+    assert_eq!(own.integrity().unwrap(), before, "and the token that it was made of is as it was");
 }
 
 #[test]

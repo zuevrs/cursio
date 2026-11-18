@@ -74,9 +74,10 @@ session is closed, and with that token it would be an administrator's program fo
 the PC and a key file in the person's folder, which any program of the person's can read, so it would also be a way up for a program that has no such rights.
 
 So `cursio` starts the server with a reduced copy of the token: the same person, with the rights of a terminal that was not run as an administrator (no privilege but the one that every
-program has, the administrators group only to deny, the ordinary level of integrity). Where the copy cannot be made the server is not started, and the error says to start Cursio from a
-terminal that is not run as an administrator; it is never started with the token as it is instead. A server that finds its own token elevated (`cursio --daemon` typed in an elevated
-terminal, or one that an older Cursio started) ends at once and says why. Someone who is not an administrator sees no change.
+program has, the administrators group only to deny, the ordinary level of integrity). The copy is looked at before it is used: one that is still elevated, or has a privilege besides
+that one, or has the administrators group enabled, counts as one that could not be made. Where the copy cannot be made the server is not started, and the error says to start Cursio
+from a terminal that is not run as an administrator; it is never started with the token as it is instead. A server that finds its own token elevated (`cursio --daemon` typed in an
+elevated terminal, or one that an older Cursio started) ends at once and says why. Someone who is not an administrator sees no change.
 
 This was written on a PC where the account is not an administrator, so what has run there is the reduction of an ordinary token and the start with it. The case that it is for, an
 elevated token made into one that is not, is owed a run on the PC with an administrator account: in an ssh session of that account, in a checkout, run
