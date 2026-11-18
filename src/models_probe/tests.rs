@@ -326,7 +326,7 @@ fn the_login_shell_is_asked_only_where_the_places_do_not_have_the_program_and_on
     assert_eq!(program, shell);
     assert_eq!(line[line.len() - 2..], ["opencode".to_string(), "models".to_string()]);
     // Where the places have it, the read goes as it always did.
-    assert_eq!(by_login_shell("opencode", &args, &[hidden.clone()], Some(&shell)), None);
+    assert_eq!(by_login_shell("opencode", &args, std::slice::from_ref(&hidden), Some(&shell)), None);
     // A path is asked of no shell, no shell is no way, and a program that the shell does not have is not found.
     assert_eq!(by_login_shell("/opt/x/opencode", &args, &[], Some(&shell)), None);
     assert_eq!(by_login_shell("opencode", &args, &[dir.to_path_buf()], None), None);
