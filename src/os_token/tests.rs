@@ -35,6 +35,73 @@ fn a_server_that_finds_its_token_elevated_or_unknown_says_what_to_do_and_does_no
     }
 }
 
+#[test]
+fn a_running_server_is_ended_for_a_plain_yes_about_it_and_a_plain_no_about_this_program_and_for_nothing_else() {
+    // What is said of the server, what is said of this program, and whether the server is ended: a plain yes and a plain no, and no other of the nine.
+    let [no, yes, none] = answers();
+    let table = [(no, no, false), (no, yes, false), (no, none, false), (yes, no, true), (yes, yes, false), (yes, none, false), (none, no, false), (none, yes, false), (none, none, false)];
+    for (row, (server, this_program, ends)) in table.into_iter().enumerate() {
+        assert_eq!(ends_the_running_server(server, this_program), ends, "row {row}");
+    }
+    // The token of this program is looked at only for a server that is elevated: the question may be refused, and a server that is not in the way is not worth it.
+    let looked = std::cell::Cell::new(0);
+    let this_program = || {
+        looked.set(looked.get() + 1);
+        Ok(false)
+    };
+    for server in [no, none] {
+        assert!(!ends_the_running_server(server, this_program));
+    }
+    assert_eq!(looked.get(), 0);
+    assert!(ends_the_running_server(yes, this_program));
+    assert_eq!(looked.get(), 1);
+    // What a person is told of a server that did not end is a way out, whatever the system said.
+    let said = did_not_end().to_string();
+    assert!(said.contains("terminal that is run as an administrator") && said.contains("--kill-server"), "{said}");
+}
+
+#[test]
+fn the_number_of_the_server_is_read_from_a_file_that_any_program_of_the_person_may_have_made_anything_of() {
+    let scratch = crate::testkit::scratch::Scratch::new("server-number");
+    let home = scratch.create();
+    let file = |name: &str, bytes: &[u8]| {
+        let path = home.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    assert_eq!(number_in(&file("plain", b"1234\n")).unwrap(), 1234);
+    assert_eq!(number_in(&file("blanks", b"  42 \r\n")).unwrap(), 42);
+    // Anything else is no number of a program, and is an error and not a guess.
+    let hostile: &[(&str, &[u8])] = &[
+        ("empty", b""),
+        ("blank", b" \n"),
+        ("word", b"abc"),
+        ("sign", b"-1"),
+        ("zero", b"0"),
+        ("past the largest", b"4294967296"),
+        ("two", b"12 34"),
+        ("lines", b"12\n34\n"),
+        ("a NUL", b"12\0"),
+        ("not UTF-8", b"\xff\xfe12"),
+        ("fraction", b"1.5"),
+        ("hex", b"0x10"),
+    ];
+    for (name, bytes) in hostile {
+        let error = number_in(&file(name, bytes)).expect_err(name);
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{name}: {error}");
+    }
+    assert_eq!(number_in(&home.join("missing")).unwrap_err().kind(), io::ErrorKind::NotFound, "a file that is not there");
+    assert!(number_in(home).is_err(), "a folder is no file that names a server");
+    // Only the start of a file is read: ten million digits are no number, and cost no ten million bytes; a number that is followed by blanks to the end of a large file is a number.
+    let big = file("big", &vec![b'7'; 10_000_000]);
+    let (read, peak) = crate::testkit::alloc::peak_of(|| number_in(&big));
+    assert!(read.is_err(), "ten million digits are no number");
+    assert!(peak < 64 * 1024, "only the start of the file is read, not the ten million bytes of it: {peak} bytes were held");
+    let mut padded = b"77".to_vec();
+    padded.resize(10_000_000, b' ');
+    assert_eq!(number_in(&file("padded", &padded)).unwrap(), 77);
+}
+
 /// What `start_by` did for `way`: the starts that it made, in order, and how it ended. The reduced start is the one that `reduced_fails` says.
 fn starts(way: Way, reduced_fails: bool) -> (Vec<&'static str>, io::Result<()>) {
     let mut made = Vec::new();

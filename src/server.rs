@@ -6554,16 +6554,61 @@ pub fn connect_existing() -> std::io::Result<UnixStream> {
 
 /// Connects to the standalone server, starting it if it is not running.
 pub fn connect() -> std::io::Result<UnixStream> {
+    connect_starting(start_daemon)
+}
+
+/// `connect`, with the start of the server that is given: a test has no program to start it with.
+fn connect_starting(start: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<UnixStream> {
     let path = config::socket_path();
     // A path that does not fit a socket would start a server that cannot bind it, and wait three seconds for it (b231).
     if let Some(problem) = config::socket_path_problem(&path) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, problem));
     }
-    if let Ok(stream) = UnixStream::connect(&path) {
-        return Ok(stream);
+    // Windows: a server that is running with the token of an administrator (an older program started it) is not the server of a program that is not one (`os_token`).
+    #[cfg(windows)]
+    let (server_is_elevated, this_program_is_elevated) = (|| crate::os_token::server_is_elevated(&path.with_file_name(PID_FILE)), crate::os_token::is_elevated);
+    #[cfg(not(windows))]
+    let (server_is_elevated, this_program_is_elevated) = (|| Ok(false), || Ok(false));
+    connect_with(&path, server_is_elevated, this_program_is_elevated, start, END_WAIT)
+}
+
+/// How long a server that was asked to end (it hangs up its panes, waits a quarter of a second for them and ends them) is waited for, to be told and to end.
+const END_WAIT: Duration = Duration::from_secs(15);
+
+/// The steps of `connect` for the socket at `path`, with what looks at the token of the server that is running, what looks at this program's, what starts a server, and how long a server
+/// that is to end is waited for: a test has a server of its own to find, and none that is elevated. A server that is running is the one that is used, but for one that is elevated
+/// when this program is not (`os_token`): that one is asked to end and waited for, and the one that `start` starts is used in its place.
+fn connect_with(
+    path: &std::path::Path,
+    server_is_elevated: impl FnOnce() -> std::io::Result<bool>,
+    this_program_is_elevated: impl FnOnce() -> std::io::Result<bool>,
+    start: impl FnOnce() -> std::io::Result<()>,
+    end_within: Duration,
+) -> std::io::Result<UnixStream> {
+    if let Ok(stream) = UnixStream::connect(path) {
+        if !crate::os_token::ends_the_running_server(server_is_elevated, this_program_is_elevated) {
+            return Ok(stream);
+        }
+        drop(stream);
+        end_running(path, end_within)?;
     }
-    start_daemon()?;
-    wait_for_socket(&path)
+    start()?;
+    wait_for_socket(path)
+}
+
+/// Asks the server at `path` to end, and waits until it has: its key file is gone, or nothing answers at it. A server that has not within `within` is an error, and nothing is started
+/// beside it.
+fn end_running(path: &std::path::Path, within: Duration) -> std::io::Result<()> {
+    // A server that is gone by the time it is asked has ended, which is what is wanted.
+    let _ = ask_at(path, Request::Shutdown, within);
+    let until = Instant::now() + within;
+    while path.exists() && UnixStream::connect(path).is_ok() {
+        if Instant::now() >= until {
+            return Err(crate::os_token::did_not_end());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Ok(())
 }
 
 const CONNECT_LOOKS: usize = 167;

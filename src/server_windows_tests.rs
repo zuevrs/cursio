@@ -80,10 +80,15 @@ fn start_server_with(home: &Path, log: &str, config: &Path, shell: Option<&Path>
 /// The command that makes this test program the server of `home`: the child test, told what to be, over the data folder of `places`, a profile that is `home` itself, and the config file and
 /// the shell that are given. What its standard handles are, and the flags that it starts with, are for the caller to say.
 fn server_command(home: &Path, config: &Path, shell: Option<&Path>) -> Command {
+    child_command(home, config, shell, CHILD_TEST, CHILD)
+}
+
+/// The command that makes this test program the child that the test `test` is, told so by the variable `mark`, in the world of `server_command`.
+fn child_command(home: &Path, config: &Path, shell: Option<&Path>, test: &str, mark: &str) -> Command {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--exact", CHILD_TEST, "--nocapture", "--test-threads=1"])
-        .env(CHILD, "1")
+        .args(["--exact", test, "--nocapture", "--test-threads=1"])
+        .env(mark, "1")
         .env("CURSIO_HOME", places(home).0)
         .env("CURSIO_CONFIG", config)
         .env("HOME", home)
@@ -521,6 +526,8 @@ fn a_server_that_is_started_with_a_reduced_token_is_the_server_all_the_same_and_
     let token = log.lines().find(|line| line.starts_with("TOKEN ")).unwrap_or_else(|| panic!("the server said what its token is: {log}"));
     assert!(token.contains("elevated=false"), "the token of the server is not elevated: {token}");
     assert!(token.contains("owner_is_person=true"), "and what it makes is the person's: {token}");
+    // A window that finds it reads that from the number in the pid file, and a server that is not elevated is not one that `connect` ends.
+    assert!(!crate::os_token::server_is_elevated(&pid_file).expect("the level of the server is read from the number in its pid file"), "a program of the person reads that the token of the server is not elevated");
 
     ask_at(&key_file, Request::Shutdown, Duration::from_secs(10)).expect("the server to be told");
     has_ended(number);
@@ -538,4 +545,180 @@ fn a_program_of_the_person_can_end_a_server_that_runs_with_a_reduced_token_by_it
     // A forced stop (`cursio doctor` reads the number) opens the server by its number, which its access list lets the person do.
     crate::os_process::kill_hard(number as i32).expect("the person's program ends the server by its number");
     has_ended(number);
+}
+
+/// The greeting that a window says to a server and the welcome that it is given: what a connection to a server that answers is.
+fn welcomed(stream: &mut UnixStream) {
+    stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false })).expect("the greeting to be sent");
+    wire::read_raw(&mut BufReader::new(stream.try_clone().expect("the connection to be shared"))).expect("the welcome");
+}
+
+#[test]
+fn a_window_that_finds_a_server_that_is_elevated_when_it_is_not_ends_it_and_uses_the_one_that_it_starts_in_its_place() {
+    // What the window reads of the tokens is given here, so that this holds in the account of a person who is not an administrator: the server that runs is told to be elevated.
+    let scratch = Scratch::new("server-elevated-ended");
+    let home = scratch.create();
+    let (_, key_file, pid_file) = places(home);
+    let mut old = start_server(home, "old.log");
+    assert_eq!(within(Duration::from_secs(60), "the server to answer", || status(&key_file)), 0, "no panes in a server that was just started");
+    let _client = held(&key_file);
+    let old_number = old.0.id();
+    assert_eq!(std::fs::read_to_string(&pid_file).unwrap().trim(), old_number.to_string());
+
+    let started = std::cell::RefCell::new(None);
+    let start = || {
+        *started.borrow_mut() = Some(start_server(home, "new.log"));
+        Ok(())
+    };
+    let mut stream = connect_with(&key_file, || Ok(true), || Ok(false), start, Duration::from_secs(30)).expect("the window is given a server");
+    let mut new = started.into_inner().expect("a server was started: the one that is elevated was not used as it was");
+
+    assert!(ended(&mut old).success(), "the server that is elevated ended itself when it was asked to");
+    assert_ne!(new.0.id(), old_number, "the window is given another server");
+    assert_eq!(within(Duration::from_secs(60), "the new server to answer", || status(&key_file)), 0, "which answers at the same key file");
+    assert_eq!(std::fs::read_to_string(&pid_file).unwrap().trim(), new.0.id().to_string(), "and is the one that the pid file names");
+    welcomed(&mut stream);
+
+    ask_at(&key_file, Request::Shutdown, Duration::from_secs(10)).expect("the new server to be told");
+    assert!(ended(&mut new).success());
+    assert!(!key_file.exists() && !pid_file.exists(), "it took away what says that it is there");
+}
+
+#[test]
+fn a_window_uses_the_server_that_it_finds_as_it_is_in_every_case_but_the_one_where_that_is_elevated_and_it_is_not() {
+    let scratch = Scratch::new("server-reused");
+    let home = scratch.create();
+    let (_, key_file, pid_file) = places(home);
+    let mut server = start_server(home, "server.log");
+    assert_eq!(within(Duration::from_secs(60), "the server to answer", || status(&key_file)), 0, "no panes in a server that was just started");
+    let _client = held(&key_file);
+    let number = server.0.id();
+
+    // No, yes and none that could be had, for the server and for the window: nine cases, and the server is ended in one.
+    let answers: [fn() -> std::io::Result<bool>; 3] = [|| Ok(false), || Ok(true), || Err(std::io::Error::other("the system gave no answer"))];
+    for (said_of_server, server_is_elevated) in answers.into_iter().enumerate() {
+        for (said_of_window, this_program_is_elevated) in answers.into_iter().enumerate() {
+            if (said_of_server, said_of_window) == (1, 0) {
+                continue;
+            }
+            let start = || -> std::io::Result<()> { panic!("a server is started though one runs (server {said_of_server}, window {said_of_window})") };
+            let mut stream = connect_with(&key_file, server_is_elevated, this_program_is_elevated, start, Duration::from_secs(5)).expect("the server that runs is used");
+            welcomed(&mut stream);
+            assert!(server.0.try_wait().unwrap().is_none(), "the server was not ended (server {said_of_server}, window {said_of_window})");
+            assert_eq!(std::fs::read_to_string(&pid_file).unwrap().trim(), number.to_string(), "and is the one that the window found");
+        }
+    }
+    ask_at(&key_file, Request::Shutdown, Duration::from_secs(10)).expect("the server to be told");
+    assert!(ended(&mut server).success());
+}
+
+#[test]
+fn a_server_that_is_elevated_and_does_not_end_when_asked_is_an_error_that_says_what_to_do_and_no_server_is_started_beside_it() {
+    let scratch = Scratch::new("server-elevated-stays");
+    let home = scratch.create();
+    let key_file = home.join("stays.json");
+    // A stand-in that is the server for as long as it is held: the connections are taken in, nobody reads them, and nothing is ever answered.
+    let _server = UnixListener::bind(&key_file).expect("a stand-in for a server");
+    let started = std::cell::Cell::new(false);
+    let start = || {
+        started.set(true);
+        Ok(())
+    };
+    let began = Instant::now();
+    let error = connect_with(&key_file, || Ok(true), || Ok(false), start, Duration::from_millis(300)).expect_err("a server that does not end is an error");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    let said = error.to_string();
+    assert!(said.contains("terminal that is run as an administrator") && said.contains("--kill-server"), "it says what a person does: {said}");
+    assert!(!started.get(), "no server is started beside the one that is still there");
+    assert!(key_file.exists(), "and what says that it is there is left");
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "the time that it waited is the one that it was given, not the ten seconds of a server that answers");
+}
+
+/// Set in the child that is to be a window.
+const WINDOW: &str = "CURSIO_TEST_WINDOW";
+const WINDOW_TEST: &str = "server::windows_tests::a_child_is_the_window_when_the_test_that_started_it_asks";
+
+/// What a child that is this test program says and does when `CURSIO_TEST_WINDOW` is set: it is a window that connects to the server of its folder as `connect` does (the token of the
+/// server that it finds is read from the pid file, its own from this program, and a server that is elevated when it is not is ended), with this test program started as the server where
+/// `connect` would start `cursio --daemon`. It says what it read and what it did. It does nothing in a plain run of the tests.
+#[test]
+fn a_child_is_the_window_when_the_test_that_started_it_asks() {
+    if std::env::var_os(WINDOW).is_none() {
+        return;
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").expect("the folder of the test"));
+    let (_, _, pid_file) = places(&home);
+    // On a line of its own: the harness has printed the name of the test, without a line end, before it runs.
+    println!("\nWINDOW token {}", crate::os_token::win_tests::token_report());
+    println!(
+        "WINDOW reads server={:?} this_program={:?}",
+        crate::os_token::server_is_elevated(&pid_file).map_err(|error| error.kind()),
+        crate::os_token::is_elevated().map_err(|error| error.kind()),
+    );
+    let found = connect_starting(|| {
+        println!("WINDOW starts a server");
+        // Not ended with this program: the server that it starts is the one that the window uses.
+        std::mem::forget(start_server(&home, "new.log"));
+        Ok(())
+    });
+    match found {
+        Ok(stream) => {
+            println!("WINDOW connected");
+            drop(stream);
+        }
+        Err(error) => println!("WINDOW failed {:?}: {error}", error.kind()),
+    }
+}
+
+/// The number that the pid file of the server names.
+fn number_of_server(pid_file: &Path) -> u32 {
+    std::fs::read_to_string(pid_file).unwrap().trim().parse().expect("the pid file names a number")
+}
+
+#[test]
+fn a_window_that_is_not_elevated_uses_the_server_that_it_finds_when_that_is_not_either_and_ends_it_and_starts_its_own_when_it_is() {
+    // The server that runs was started as this program is: by hand from this terminal, or by a program older than b2447 that did not reduce the token of an elevated one, so its token is
+    // elevated when this program's is. The window is a program with a reduced token, as the window of a person who starts it from an ordinary terminal is, whatever this program is.
+    //
+    // From a terminal that is not run as an administrator this shows that a window reads the token of a server that is not elevated, through the real calls, and uses it. From one that is,
+    // it is the proof that a program that is not elevated is let read the token of one that is, and ends it: it says what it read, and can only be run from there.
+    let scratch = Scratch::new("server-window");
+    let home = scratch.create();
+    let (_, key_file, pid_file) = places(home);
+    let elevated = crate::os_token::is_elevated().expect("whether this program is elevated");
+    println!("parent elevated={elevated}");
+    let mut old = start_server(home, "old.log");
+    within(Duration::from_secs(60), "the server to answer", || status(&key_file));
+    let _client = held(&key_file);
+    let old_number = old.0.id();
+
+    let said = std::fs::File::create(home.join("window.log")).unwrap();
+    let command = child_command(home, &home.join("no-config.toml"), None, WINDOW_TEST, WINDOW);
+    let window = StartedReduced(crate::os_token::spawn_reduced(&command, &said).expect("the window is started with a reduced token"));
+    within(Duration::from_secs(120), "the window to end", || (crate::os_process::seen(window.0.id() as i32) == Some(false)).then_some(()));
+    let log = std::fs::read_to_string(home.join("window.log")).unwrap();
+    let said = |start: &str| log.lines().find(|line| line.starts_with(start)).unwrap_or_else(|| panic!("the window said `{start}`:\n{log}")).to_string();
+    assert!(said("WINDOW token").contains("elevated=false"), "the window is not elevated: {log}");
+    let reads = said("WINDOW reads");
+    // What a window that is not elevated could read of the token of the server: with `--nocapture` this is the line that a run from an administrator terminal is read by.
+    println!("{reads}");
+    assert!(reads.contains("this_program=Ok(false)"), "the window reads its own token: {reads}");
+
+    if elevated {
+        assert!(reads.contains("server=Ok(true)"), "a program that is not elevated is let read that the server is: {reads}");
+        assert!(log.contains("WINDOW starts a server") && log.contains("WINDOW connected"), "the server that is elevated was ended and another started:\n{log}");
+        assert!(ended(&mut old).success(), "the server that was elevated ended itself when it was asked to");
+        let new_number = number_of_server(&pid_file);
+        assert_ne!(new_number, old_number, "the window uses another server");
+        assert!(!crate::os_token::is_elevated_program(new_number).expect("the token of the new server is read"), "and it is not elevated");
+        ask_at(&key_file, Request::Shutdown, Duration::from_secs(10)).expect("the new server to be told");
+        has_ended(new_number);
+    } else {
+        assert!(reads.contains("server=Ok(false)"), "the window reads that a server that is not elevated is not: {reads}");
+        assert!(!log.contains("WINDOW starts a server") && log.contains("WINDOW connected"), "the server that is not elevated was used as it was:\n{log}");
+        assert!(old.0.try_wait().unwrap().is_none(), "it was not ended");
+        assert_eq!(number_of_server(&pid_file), old_number, "and is the one that the pid file names");
+        ask_at(&key_file, Request::Shutdown, Duration::from_secs(10)).expect("the server to be told");
+        assert!(ended(&mut old).success());
+    }
 }

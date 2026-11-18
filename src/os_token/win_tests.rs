@@ -7,7 +7,7 @@
 //! (and waited for) when the test ends, however it ends.
 
 use super::tests::aces_of;
-use super::win::{HIGH, MEDIUM, TO_COPY, TOKEN_QUERY, Token, is_elevated, reduced_from, reduced_token, spawn_with};
+use super::win::{HIGH, MEDIUM, TO_COPY, TOKEN_QUERY, Token, is_elevated, is_elevated_program, reduced_from, reduced_token, spawn_with};
 use super::{ADMINISTRATORS_SID, SYSTEM_SID, Spawned, Way, lets_through, spawn_reduced, start_detached_as};
 use crate::testkit::scratch::Scratch;
 use std::io::Read as _;
@@ -200,6 +200,17 @@ fn a_reduced_start_of_a_program_that_is_not_there_is_an_error_that_says_what_to_
     let said = error.to_string();
     assert!(said.contains("it is not there"), "the cause is said: {said}");
     assert!(said.contains("terminal that is not run as an administrator"), "and what a person does: {said}");
+}
+
+#[test]
+fn whether_a_program_is_elevated_can_be_asked_by_its_number_and_a_number_that_is_no_program_is_an_error_and_not_a_no() {
+    let own = std::process::id();
+    assert_eq!(is_elevated_program(own).expect("the token of this program is read by its number"), is_elevated().unwrap(), "it says what the token of this program says of itself");
+    // A number that no program has cannot be opened (the system gives them in multiples of four, and none is this large, or zero): an answer that was not had is not a no.
+    for number in [0, 0x7fff_fffc, u32::MAX - 3, u32::MAX] {
+        let error = is_elevated_program(number).expect_err("a number that is no program's");
+        println!("{number:#x}: {error}");
+    }
 }
 
 #[test]

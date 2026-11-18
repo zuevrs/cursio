@@ -25,7 +25,7 @@ use std::process::Command;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub(crate) use win::{is_elevated, start_detached};
+pub(crate) use win::{is_elevated, is_elevated_program, start_detached};
 #[cfg(all(test, windows))]
 pub(crate) use win::{Spawned, spawn_reduced, start_detached_as};
 
@@ -60,6 +60,42 @@ pub fn refuse_elevated(elevated: io::Result<bool>) -> io::Result<()> {
         Ok(true) => Err(io::Error::new(io::ErrorKind::PermissionDenied, ELEVATED)),
         Err(error) => Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{UNKNOWN}: {}", crate::io_words::why(&error)))),
     }
+}
+
+/// Whether a window that finds the person's session server running (`server::connect`) ends it before it uses it: when the server is elevated and this program is not. A server that this
+/// module starts is never elevated, but one that an older program started, or that was started by hand from an elevated terminal before it asked of itself (`refuse_elevated`), may
+/// be, and it keeps every program in its panes elevated, and its key a way up for any program of the person's, for as long as it runs. Ending one ends its panes: that is done only for
+/// an answer that is a plain yes about the server and a plain no about this program. A server whose token could not be read is used as it was (the question may fail for a server that
+/// is not elevated too), and a program that is itself elevated uses the elevated server it finds: it has not got less.
+pub fn ends_the_running_server(server_is_elevated: impl FnOnce() -> io::Result<bool>, this_program_is_elevated: impl FnOnce() -> io::Result<bool>) -> bool {
+    matches!(server_is_elevated(), Ok(true)) && matches!(this_program_is_elevated(), Ok(false))
+}
+
+/// What a server that is elevated and was asked to end, and did not, leaves a person to do.
+pub fn did_not_end() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        "the session server runs as an administrator and did not end when it was asked to: end it from a terminal that is run as an administrator (`cursio --kill-server`), and start Cursio again",
+    )
+}
+
+/// The most that is read of the file that names the server: a number of the system is ten digits, and a program of the person's may have made the file anything.
+#[cfg(any(windows, test))]
+const MOST_NUMBER_BYTES: u64 = 32;
+
+/// The number of the server in the file that names it (`server.pid`), or an error for a file that is not there or that holds anything else than a number of a program.
+#[cfg(any(windows, test))]
+pub(crate) fn number_in(file: &std::path::Path) -> io::Result<u32> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    std::fs::File::open(file)?.take(MOST_NUMBER_BYTES).read_to_string(&mut text)?;
+    text.trim().parse::<u32>().ok().filter(|number| *number > 0).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "the file that names the session server does not hold a number"))
+}
+
+/// Whether the session server that `pid_file` names is elevated, from the token of the program that has that number.
+#[cfg(windows)]
+pub fn server_is_elevated(pid_file: &std::path::Path) -> io::Result<bool> {
+    is_elevated_program(number_in(pid_file)?)
 }
 
 /// The start that `way` says, made by `as_is` (with the token that this program has) or by `reduced` (with a reduced copy of it), each given what it is to start. A start that is to
