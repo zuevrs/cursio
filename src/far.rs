@@ -1776,7 +1776,10 @@ mod tests {
         drop(ask);
         drop(window);
         let ended = served.join().unwrap();
-        assert!(ended.is_ok(), "the far end ends well when it is hung up on: {ended:?}");
+        // The window gone is the end of the stream, and, on a Windows that is busy, now and then a reset (10054) of the connection that was
+        // closed: either is a window that hung up, and neither is a failure of the far end, as a line that is not text was.
+        let hung_up = |error: &io::Error| matches!(error.kind(), io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted | io::ErrorKind::BrokenPipe);
+        assert!(ended.as_ref().err().is_none_or(hung_up), "the far end ends well when it is hung up on: {ended:?}");
     }
 
     /// This computer as the far end of a test: the agents of the table, the programs that are said to be on it, and a
