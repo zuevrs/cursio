@@ -397,3 +397,34 @@ fn the_zip_makes_no_shortcut_and_its_read_me_says_so_and_says_that_it_has_no_set
     // `cursio.iss` has never been built and no release lists `cursio-VERSION-windows-x64-setup.exe`: a read-me that names that file sends a person to look for it on the page.
     assert!(!note.contains("-setup.exe"), "the read-me of the zip names a setup file, and no release has one: it says that there is no setup program yet");
 }
+
+/// The login item (`settings_ui::login_item`) is one value in the person's own `Run` key, which the switch of Settings in Cursio writes and the setup never does, so the uninstaller does not
+/// know it: with the folder gone it would ask Windows to start a program that is not there at every sign-in. The uninstaller takes it away, and the note that Settings makes beside it, when it
+/// names a program of this folder; the value of another install of the person's is not its to take.
+#[test]
+fn the_uninstaller_takes_the_login_item_away_when_it_starts_a_program_of_the_folder_and_no_other() {
+    let text = unix(&read(SCRIPT));
+    let login = unix(&read("src/settings_ui/login_item/run.rs"));
+    let keys = [
+        ("RUN_KEY", r"Software\Microsoft\Windows\CurrentVersion\Run"),
+        ("APPROVED_KEY", r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"),
+    ];
+    // The names are the ones of the code that writes the value: a change of either there is a change here.
+    for (name, key) in keys {
+        assert!(login.contains(&format!("const {name}: &str = r\"{key}\";")), "`{name}` of the login item is not `{key}` any more: the script takes the value of that key away");
+    }
+    assert!(login.contains("const VALUE: &str = \"Cursio\";"), "the value of the login item is not called `Cursio` any more");
+    let body = text.split("procedure RemoveLoginItem;").nth(1).and_then(|rest| rest.split("\nend;\n").next()).expect("the script has `procedure RemoveLoginItem`");
+    let looks = body.find(&format!("RegQueryStringValue(HKEY_CURRENT_USER, '{}', 'Cursio'", keys[0].1)).expect("the value is read before it is taken away");
+    let folder = body.find("ExpandConstant('{app}')").expect("and compared with the folder that is being removed");
+    for (_, key) in keys {
+        let delete = body.find(&format!("RegDeleteValue(HKEY_CURRENT_USER, '{key}', 'Cursio')")).unwrap_or_else(|| panic!("the uninstaller does not take the value `Cursio` of `{key}` away"));
+        assert!(looks < delete && folder < delete, "the value is read and compared with the folder before anything is taken away: {body}");
+    }
+    // At the end of the uninstall, where the PATH is taken out.
+    let end = text.split("if CurUninstallStep = usPostUninstall then").nth(1).expect("the script has an end of the uninstall");
+    assert!(end.contains("RemoveLoginItem;"), "the uninstaller does not call `RemoveLoginItem` at its end");
+    // The page that lists what the setup writes says what the uninstaller does with it.
+    let setup_md = unix(&read("release/windows/SETUP.md"));
+    assert!(setup_md.lines().any(|line| line.contains("RemoveLoginItem") && line.contains("CurrentVersion\\Run")), "release/windows/SETUP.md has no row for what the uninstaller does with the login item");
+}

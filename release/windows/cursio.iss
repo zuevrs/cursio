@@ -4,7 +4,8 @@
 ; the place that src\win_install.rs keeps the builds in: cursio.cmd, cursio-launch.exe and the pointer `current` beside one folder for each
 ; build, <version>\cursio.exe. It asks for no administrator, adds an entry to the Start menu and (if the person leaves it ticked) the folder
 ; to the PATH of the person, and has an uninstaller that takes both away. Before the uninstaller takes a file away it ends the session server
-; and the programs of the panes ([UninstallRun]): they run from files of this folder, and Windows does not delete a program while it runs.
+; and the programs of the panes ([UninstallRun]): they run from files of this folder, and Windows does not delete a program while it runs. The uninstaller also takes away the login
+; item of the person (the value `Cursio` of the Run key, which the switch in the Settings of Cursio writes and this setup never does) when it starts a program of this folder.
 ;
 ; The entry of the Start menu and the start after the setup run cursio-launch.exe, which is of the window subsystem (Windows makes no console
 ; for it): it starts the program of the build that `current` names, and ends. cursio.cmd stays for a terminal, where the words are typed.
@@ -201,6 +202,25 @@ begin
     RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Kept);
 end;
 
+// The login item that the switch in the Settings of Cursio writes (the value `Cursio` of the Run key of the person, and the note that Windows keeps beside it when the person turns it off)
+// is not among what this setup wrote, so nothing else would take it away, and with the folder gone Windows would ask for a program that is not there at every sign-in. It goes when it
+// starts a program of this folder, quoted as Cursio writes it or not; the value of another install of the person's, or one that the person wrote by hand, is not this uninstall's to take.
+procedure RemoveLoginItem;
+var
+  Command, Folder: String;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Cursio', Command) then
+    exit;
+  Command := Trim(Command);
+  if (Command <> '') and (Command[1] = '"') then
+    Delete(Command, 1, 1);
+  Folder := Plain(ExpandConstant('{app}')) + '\';
+  if CompareText(Copy(Command, 1, Length(Folder)), Folder) <> 0 then
+    exit;
+  RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Cursio');
+  RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'Cursio');
+end;
+
 // Git for Windows is a hard need (Worktrees and Changes run git): it is on the PATH, or it left its folder in the registry.
 function GitIsHere: Boolean;
 var
@@ -231,6 +251,7 @@ begin
   if CurUninstallStep = usPostUninstall then
   begin
     RemoveFromUserPath(ExpandConstant('{app}'));
+    RemoveLoginItem;
     // The builds that Cursio put there itself when it updated, the pointers and the stamps are not among what Setup installed: they go with the
     // folder, but only a folder that is named Cursio (a setup that was told another folder with /DIR must not take that one away).
     if CompareText(ExtractFileName(Plain(ExpandConstant('{app}'))), 'Cursio') = 0 then
