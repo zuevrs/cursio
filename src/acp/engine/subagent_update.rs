@@ -62,12 +62,14 @@ impl Engine {
             let items = self.chat.roster.agents().to_vec();
             self.window(out, chat::Event::Subagents { items });
         }
-        // The card is made once, by the update that announces the child; the update that says it is over closes it once.
-        if known.is_none() {
+        // The card is made by the update that announces the child, and again by the one that sets it to work after its end: the card that its end closed may
+        // belong to a turn before (the window looks for a card in the turn that goes on), and in this turn the card is told again, which changes nothing in it.
+        // The update that says it is over closes it once.
+        let over = status.is_over();
+        if known.is_none() || (!over && known.as_ref().is_some_and(|known| known.status.is_over())) {
             let (parent, kind) = (from.map(str::to_string), child::KIND.to_string());
             self.show(Draw::Began { id: id.to_string(), title: title.clone(), kind, parent, agent: agent.clone(), args: None }, out);
         }
-        let over = status.is_over();
         if over && !known.as_ref().is_some_and(|known| known.status.is_over()) {
             let ok = status != plan::AgentStatus::Failed;
             self.show(Draw::Ended { id: id.to_string(), title: title.clone(), ok, details: Vec::new(), printed: None }, out);
