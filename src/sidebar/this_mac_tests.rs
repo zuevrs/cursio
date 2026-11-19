@@ -42,6 +42,17 @@ fn a_long_name_is_cut_at_a_whole_cluster() {
     assert_eq!(this_mac_label(&fits), fits);
 }
 
+/// b2734: the start of a long name that is read is cut between clusters too. Where the line is the name with blanks and controls taken out, those are not in its 40 letters but they are in
+/// the read (four times as many), so a cluster that falls on the end of the read is in the heading: a flag, a family, a letter with its accent or a key cap is whole there or is not.
+#[test]
+fn a_name_that_begins_with_blanks_and_controls_is_read_to_a_whole_cluster_and_not_to_a_letter() {
+    let before = format!("{}{}", " ".repeat(3 * THIS_MAC_NAME_MOST / 2), "\u{7}".repeat(3 * THIS_MAC_NAME_MOST / 2));
+    assert_eq!(before.chars().count(), 3 * THIS_MAC_NAME_MOST);
+    crate::testkit::hostile::each_cluster_at_the_cut(THIS_MAC_NAME_MOST, "yyyy", |what, line, kept| {
+        assert_eq!(this_mac_label(&format!("{before}{line}")), kept, "{what} on the end of the read of {} letters: {line:?}", 4 * THIS_MAC_NAME_MOST);
+    });
+}
+
 #[test]
 fn a_cut_that_ends_in_a_space_is_trimmed() {
     let text = format!("{} {}", "d".repeat(THIS_MAC_NAME_MOST - 1), "tail");

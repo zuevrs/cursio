@@ -38,9 +38,15 @@ fn run(words: &[&OsStr]) -> Result<Vec<u8>, String> {
     if output.status.success() {
         return Ok(output.stdout);
     }
-    let said = String::from_utf8_lossy(&output.stderr);
+    Err(could_not_read(&output.stderr))
+}
+
+/// The sentence for a `tar` that ended with an error: the first line that it wrote to its error output, and no more than a line.
+pub(super) fn could_not_read(stderr: &[u8]) -> String {
+    let said = String::from_utf8_lossy(stderr);
     let said = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it ended with an error");
-    Err(format!("tar could not read the zip: {}", said.chars().take(160).collect::<String>()))
+    // What a program said is cut between the clusters of its letters and not in one: a flag or an accent that is half there is another letter.
+    format!("tar could not read the zip: {}", crate::graphemes::head(said, 160))
 }
 
 /// The names that the zip holds, as `tar` lists them: one for each entry.
