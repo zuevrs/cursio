@@ -653,7 +653,7 @@ pub fn write_role(dir: Option<&Path>, role: &str, model: &str) -> Result<Saved, 
     let dir = dir.ok_or_else(|| Error::Failed("omp's folder is not known here, so the role was not written".to_string()))?;
     OmpModelConfig::set_role_in_dir(dir, role, model)
         .map(|_| Saved { value: Some(Value::String(model.to_string())), overridden_by: None })
-        .map_err(|why| Error::Failed(format!("omp's config.yml was not updated: {why}")))
+        .map_err(|why| Error::Failed(format!("omp's config.yml was not updated: {}", crate::io_words::why(&why))))
 }
 
 /// The folder the settings are written in, as the foot names it: the profile's when omp runs under an account, and omp's own otherwise.

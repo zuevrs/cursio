@@ -213,7 +213,7 @@ impl Cdp {
         bytes.push(0);
         if let Err(error) = lock(&self.out).write_all(&bytes) {
             lock(&self.waiting).remove(&id);
-            return Err(format!("cannot talk to the browser: {error}"));
+            return Err(format!("cannot talk to the browser: {}", crate::io_words::why(&error)));
         }
         match rx.recv_timeout(within) {
             Ok(answer) => answer,
@@ -2350,7 +2350,7 @@ impl Host {
 fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     let standing = standing();
     let browser = standing.program().ok_or_else(|| standing.problem().unwrap_or_else(|| standing.sentence()))?;
-    let (mut child, to, from) = launch(&browser, profile, headed).map_err(|error| format!("{}: {error}", browser.display()))?;
+    let (mut child, to, from) = launch(&browser, profile, headed).map_err(|error| format!("{}: {}", browser.display(), crate::io_words::why(&error)))?;
     // What ends the browser and all that it started with this host, however the host goes (a Unix host cleans up after a browser that was left; here none can
     // be: the system ends the job when the host is gone, and this does when `serve` returns).
     #[cfg(windows)]
@@ -2794,9 +2794,9 @@ fn ensure_within(profile: &str, headed: bool, idle: f64, within: Duration) -> Re
         return Err(problem);
     }
     let dir = data_for(profile);
-    std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {}", dir.display(), crate::io_words::why_at(&dir, &error)))?;
     let log = dir.join("host.log");
-    let log_file = std::fs::File::create(&log).map_err(|error| format!("{}: {error}", log.display()))?;
+    let log_file = std::fs::File::create(&log).map_err(|error| format!("{}: {}", log.display(), crate::io_words::why_at(&log, &error)))?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut command = crate::os_exec::command(exe);
     command.args(["browser", "--host", "--profile", profile, "--idle", &idle.to_string()]);
@@ -2865,7 +2865,7 @@ pub fn command(args: &[String]) -> i32 {
             Ok(()) => match send(&plan.profile, &Cmd::Status) {
                 Ok(answer) => say(answer),
                 Err(error) => {
-                    eprintln!("cursio: browser: {error}");
+                    eprintln!("cursio: browser: {}", crate::io_words::why(&error));
                     1
                 }
             },
@@ -2896,7 +2896,7 @@ pub fn command(args: &[String]) -> i32 {
             match send(&plan.profile, &cmd) {
                 Ok(answer) => say(answer),
                 Err(error) => {
-                    eprintln!("cursio: browser: {error}");
+                    eprintln!("cursio: browser: {}", crate::io_words::why(&error));
                     1
                 }
             }
