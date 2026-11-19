@@ -265,6 +265,23 @@ pub(crate) fn build_start_failure(program: &str, plugin_dir: &Path, error: &std:
     format!("plugin build could not start in {}: {}", plugin_dir.display(), crate::io_words::not_started(program, error))
 }
 
+/// What a build prints on one of its pipes: the whole lines of it that fit in `most` bytes. The pipe is read to its end whatever is in it. A line that is not
+/// UTF-8 (the tools of a Windows that is not English print in the code page of the console) is taken as the text that it can be: a reader that stopped at it
+/// would shut the pipe on a build that has more to print, and the build would end with the code of a pipe that is shut and not with its own.
+fn drain_lines(from: impl std::io::Read, most: usize) -> String {
+    let mut reader = BufReader::new(from);
+    let mut buf = String::new();
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line).unwrap_or(0) > 0 {
+        let text = String::from_utf8_lossy(&line);
+        if buf.len() + text.len() <= most {
+            buf.push_str(&text);
+        }
+        line.clear();
+    }
+    buf
+}
+
 /// Runs the plugin's `build` command in `plugin_dir` using the scrubbed build environment,
 /// enforces `budgets.build_timeout` (killing the process group on timeout), and writes
 /// `<data_dir>/plugins/<id>/build.log` and `build.json`.
@@ -313,30 +330,8 @@ pub fn build_plugin_dir(
     let stdout = child.stdout.take().expect("piped stdout");
     let stderr = child.stderr.take().expect("piped stderr");
 
-    let out_handle = std::thread::spawn(move || {
-        let mut reader = BufReader::new(stdout);
-        let mut buf = String::new();
-        let mut line = String::new();
-        while reader.read_line(&mut line).unwrap_or(0) > 0 {
-            if buf.len() + line.len() <= MAX_BUILD_LOG_BYTES / 2 {
-                buf.push_str(&line);
-            }
-            line.clear();
-        }
-        buf
-    });
-    let err_handle = std::thread::spawn(move || {
-        let mut reader = BufReader::new(stderr);
-        let mut buf = String::new();
-        let mut line = String::new();
-        while reader.read_line(&mut line).unwrap_or(0) > 0 {
-            if buf.len() + line.len() <= MAX_BUILD_LOG_BYTES {
-                buf.push_str(&line);
-            }
-            line.clear();
-        }
-        buf
-    });
+    let out_handle = std::thread::spawn(move || drain_lines(stdout, MAX_BUILD_LOG_BYTES / 2));
+    let err_handle = std::thread::spawn(move || drain_lines(stderr, MAX_BUILD_LOG_BYTES));
 
     let deadline = started + budgets.build_timeout;
     let mut timed_out = false;
@@ -1134,6 +1129,48 @@ build = ["sh", "-c", "mkdir -p target/release && printf '#!/bin/sh\nexit 0\n' > 
         );
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// What a tool of a Windows that is not English prints is in the code page of its console, bytes that are not UTF-8 (this is "Не удается найти файл" in
+    /// 866, the Russian one); a Unix has such a line when a tool prints a name that is in another code page. The lines before it and after it are read.
+    #[test]
+    fn what_a_build_prints_is_read_to_its_end_whatever_bytes_a_line_of_it_has() {
+        let printed = [
+            b"   Compiling demo v0.1.0\n".as_slice(),
+            b"\x8d\xa5 \xe3\xa4\xa0\xa5\xe2\xe1\xef \xad\xa0\xa9\xe2\xa8 \xe4\xa0\xa9\xab\n",
+            b"error: could not compile `demo` due to 1 previous error\n",
+        ]
+        .concat();
+        for most in [MAX_BUILD_LOG_BYTES, MAX_BUILD_LOG_BYTES / 2] {
+            let text = drain_lines(printed.as_slice(), most);
+            assert_eq!(text.lines().count(), 3, "{text:?}");
+            assert!(text.starts_with("   Compiling demo v0.1.0\n"), "{text:?}");
+            assert!(text.ends_with("error: could not compile `demo` due to 1 previous error\n"), "{text:?}");
+        }
+    }
+
+    /// Windows only: a build that prints a line in the code page of the console and then more than a pipe holds ends with its own code, and not with the one
+    /// of a pipe that was shut on it. (`cmd /c type` prints a file as it is, and is the stand-in; on a Unix the read that matters is the one of the test above.)
+    #[cfg(windows)]
+    #[test]
+    fn a_build_that_prints_a_line_in_the_code_page_of_the_console_and_then_much_more_ends_with_its_own_code() {
+        let scratch = crate::testkit::scratch::Scratch::new("plugin-build-code-page");
+        let plugin_dir = scratch.create().join("plugin");
+        fs::create_dir_all(&plugin_dir).unwrap();
+        let mut printed = b"\x8d\xa5 \xe3\xa4\xa0\xa5\xe2\xe1\xef \xad\xa0\xa9\xe2\xa8 \xe4\xa0\xa9\xab\r\n".to_vec();
+        for n in 0..4000 {
+            printed.extend_from_slice(format!("   Compiling crate-{n:04} v0.1.0\r\n").as_bytes());
+        }
+        printed.extend_from_slice(b"    Finished release in 1.0s\r\n");
+        fs::write(plugin_dir.join("printed.txt"), &printed).unwrap();
+        let argv: Vec<String> = ["cmd", "/d", "/c", "type", "printed.txt"].iter().map(|word| word.to_string()).collect();
+        let budgets = Budgets { build_timeout: crate::testkit::slack_for(Duration::from_secs(10)), ..Budgets::default() };
+        let built = build_plugin_dir("demo", &plugin_dir, &scratch.path().join("data"), Some(&argv), None, &budgets).expect("the build runs");
+        assert!(!built.timed_out, "the build was left waiting for its output to be read, and killed for the time it took");
+        assert_eq!(built.exit_code, 0, "the build ended with the code of the pipe that was shut on it: {}", built.stdout_summary);
+        let log = fs::read_to_string(&built.log_path).unwrap();
+        assert!(log.contains("Compiling crate-3999"), "the log has the lines after the one that is not UTF-8");
+        assert!(log.trim_end().ends_with("Finished release in 1.0s"), "the log ends where the output of the build does");
     }
 }
 
