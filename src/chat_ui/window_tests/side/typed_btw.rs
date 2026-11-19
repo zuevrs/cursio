@@ -167,3 +167,30 @@ fn a_bare_slash_lists_btw_among_the_windows_own_where_a_side_can_be_asked(cx: &m
     let all = menu_for(cx, handle, &view, "/").expect("the menu is up");
     assert!(all.contains(&"/btw".to_string()), "a bare slash lists it where a side can be asked: {all:?}");
 }
+
+/// MEASURED (b2591, the owner's call): `/btw question` typed in a Thread that is not up yet (its agent is being started, or its session is being told again) is refused in the one quiet line that
+/// every other refusal has, and the words stay in the field. It is not held for the Thread to come up, as the question typed into the card of a side that is still opening is (`held_question`):
+/// a Thread that has said nothing yet refuses it for that reason at once, so the refusal and the wait would only differ for a Thread that goes back to an earlier session.
+#[gpui_kit::test]
+fn a_typed_btw_in_a_thread_that_is_not_up_yet_is_refused_in_one_quiet_line_and_the_words_stay_in_the_field(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, standing) = thread(cx, true);
+    let typed = format!("/btw {QUESTION}");
+    for (why, told) in [
+        ("its session is being told again", vec![Event::Loading { total: 40 }]),
+        ("the agent is being started", vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: work_folder(), ready: false, session: Some("s1".into()) }]),
+    ] {
+        cx.update(|cx| {
+            terminal.update(cx, |terminal, cx| {
+                terminal.hears(&told, cx);
+                cx.notify();
+            })
+        });
+        forget_told();
+        send(cx, handle, &view, &typed);
+        assert!(!side_is_open(cx, &view), "{why}: no card");
+        assert!(standing.borrow().lines.is_empty(), "{why}: and no pane was started for it");
+        assert!(said_so().is_empty(), "{why}: the words are not for the model: {:?}", said_so());
+        assert_eq!(draft(cx, &view), typed, "{why}: nothing was done with the words: they stay");
+        assert_eq!(notes(cx, &terminal).last().map(String::as_str), Some("Ask on the side: the Thread is still opening."), "{why}");
+    }
+}
