@@ -229,6 +229,9 @@ mod antigravity_first_hour_tests;
 // What its power table, its mode kinds and its settings sheet say, and the facts of its card that stay empty on purpose (`antigravity_slices_tests.rs`).
 #[cfg(test)]
 mod antigravity_slices_tests;
+// Its mark, the notice that says whose drawing it is, and the one name the window gives it (`antigravity_mark_tests.rs`).
+#[cfg(test)]
+mod antigravity_mark_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
