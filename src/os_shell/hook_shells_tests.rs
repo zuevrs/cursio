@@ -5,7 +5,8 @@
 //! The one form that is quiet in all three is `powershell.exe -NoProfile -NonInteractive -Command "BODY"`. Each of the others was tried by hand in the three shells and is refused, for it fails in
 //! at least one of them: the line of one shell is a syntax error in the others (`if defined CURSIO_BIN ...` for `cmd`, `[ -z "$CURSIO_BIN" ] || ...` for a bash, `if ($env:CURSIO_BIN) { ... }` for
 //! PowerShell); a bare `"$CURSIO_BIN" hook claude` is no command in `cmd` (which never reads `$`) or in PowerShell (a string and a word after it are a parse error), and a bash outside a pane runs the empty word (`: command not found`, 127); `cmd /c
-//! "if defined ..."` as a launcher is mangled by a Git Bash (it reads `/c` as a path and starts a `cmd` that waits for more input); a program by its bare name is not on the PATH of a hook;
+//! "if defined ..."` as a launcher is mangled by a Git Bash (it reads `/c` as a path and starts a `cmd` that waits for more input), and `cmd //c "..."`, which a Git Bash passes on whole, is no option to
+//! `cmd` or to PowerShell (a launcher would take 0.18 s to the 0.6 s of the line, which is why both were tried); a program by its bare name is not on the PATH of a hook;
 //! and `pwsh` is not on every Windows. `-NoProfile` and `-NonInteractive` keep a person's profile and a prompt out of a hook, and both are in the line. The tests that run the shells say what
 //! each did, and skip a shell that the machine does not have.
 
@@ -259,11 +260,15 @@ mod in_the_shells {
     /// shows that the runs above can tell a line that is noisy from one that is quiet.
     #[test]
     fn the_line_of_one_shell_is_not_read_by_the_others_and_so_is_not_the_line_of_a_hook() {
-        let refused: [(&str, &str, &[&str]); 4] = [
+        let refused: [(&str, &str, &[&str]); 6] = [
             ("the line of cmd", r#"if defined CURSIO_BIN "%CURSIO_BIN%" hook claude"#, &["PowerShell", "Git Bash"]),
             ("the line of a bash", r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claude"#, &["cmd", "PowerShell"]),
             ("the line of PowerShell", "if ($env:CURSIO_BIN) { & $env:CURSIO_BIN hook claude }", &["cmd", "Git Bash"]),
             ("the bare program of a pane", r#""$CURSIO_BIN" hook claude"#, &["cmd", "PowerShell", "Git Bash"]),
+            // The line of cmd, started by `cmd` itself (all of it takes 0.18 s, where the line of the hook takes 0.6 s): with `/c` it is quiet in cmd and in PowerShell and not in a Git Bash,
+            // which reads `/c` as a path, and with `//c`, which is what a Git Bash wants, it is quiet there and not in the others.
+            ("the line of cmd with a launcher", r#"cmd /c "if defined CURSIO_BIN "%CURSIO_BIN%" hook claude""#, &["Git Bash"]),
+            ("the line of cmd with a launcher for a bash", r#"cmd //c "if defined CURSIO_BIN "%CURSIO_BIN%" hook claude""#, &["cmd", "PowerShell"]),
         ];
         let faults = in_each(&shells(), |shell| {
             let mut faults = Vec::new();

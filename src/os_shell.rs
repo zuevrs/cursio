@@ -355,6 +355,12 @@ fn wants_object(agent: &str) -> bool {
 /// so that it is read the same by `cmd`, by PowerShell and by a Git Bash, which are the shells that an agent on Windows runs a hook
 /// with. It has no `$` and no `%`, which each of them would read by its own rules; nothing runs where `CURSIO_BIN` is not set, and
 /// Gemini CLI, which wants an object on standard output from whoever runs the command, is given one.
+///
+/// What it costs, and why it still starts `powershell.exe`: the line takes about 0.6 s (under `cmd`) to 0.8 s (under PowerShell) on a PC at
+/// rest, of which the start of PowerShell alone is 0.3 s; the same hook as a line for `cmd` only takes 0.18 s. But the first word of the line
+/// is read by whichever shell the agent has, and no spelling of `cmd` is read alike by the three: `cmd /c "..."` is quiet in `cmd` and in
+/// PowerShell, and a Git Bash reads `/c` as a path and starts a `cmd` of its own that says its banner; `cmd //c` is quiet in a Git Bash and
+/// is no option to `cmd` (`hook_shells_tests` runs both). A launcher by its absolute path would be read alike, but it is a file to ship and to find.
 #[cfg(any(windows, test))]
 pub fn hook_line(agent: &str) -> String {
     let bin = HOOK_BIN;
