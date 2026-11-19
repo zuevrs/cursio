@@ -287,12 +287,15 @@ impl Workspace {
         let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
         let tools = (holds && rect.w >= TOOLS_WIDE).then(|| (id, buttons.clone()));
         let address = div().flex_1().min_w_0().child(self.browser_address(live, height, tools, holds, window, cx));
+        // The two split buttons are the person's to hide as those of a Thread's and a Terminal's head are (`config.pane_buttons()`, the same two names, and a right press on the
+        // button offers `Hide this button`); where they are hidden, or the head is narrow, the menu of the head has the lines.
+        let hidden = self.config.pane_buttons();
         let controls = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
-            .when(rect.w >= SPLITS_WIDE, |this| {
+            .when(rect.w >= SPLITS_WIDE && !hidden.has("pane-split-right"), |this| {
                 this.child(probe::named(
                     controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                         .chrome()
@@ -302,10 +305,13 @@ impl Workspace {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
                             this.split(Axis::Columns, window, cx);
-                        })),
+                        }))
+                        .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-split-right", cx)),
                     move || format!("pane-split-right-{id}"),
                 ))
-                .child(probe::named(
+            })
+            .when(rect.w >= SPLITS_WIDE && !hidden.has("pane-split-down"), |this| {
+                this.child(probe::named(
                     controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                         .chrome()
                         .shown_with(buttons.clone())
@@ -314,7 +320,8 @@ impl Workspace {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
                             this.split(Axis::Rows, window, cx);
-                        })),
+                        }))
+                        .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-split-down", cx)),
                     move || format!("pane-split-down-{id}"),
                 ))
             })

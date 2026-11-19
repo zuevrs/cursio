@@ -172,3 +172,27 @@ fn the_page_that_waits_for_an_address_says_its_two_lines_in_the_middle_with_no_p
     let (words, page) = ((title[1] + hint[1] + hint[3]) / 2.0, block[1] + block[3] / 2.0);
     assert!((words - page).abs() <= 2.0, "the two lines stand in the middle of the page as the words of a Thread's empty room do: their middle is {words}, the page's is {page}");
 }
+
+/// The split buttons of the head are the person's to hide, as those of a Thread's and a Terminal's head are (his A1013a, «надо тоже они настраивались также как и для тредов и
+/// терминалов»): a list of hidden pane buttons that names `pane-split-right` takes that one out of the head and leaves `pane-split-down`, `...` and Close.
+#[gpui_kit::test]
+fn a_split_button_that_the_person_hid_is_not_drawn_in_the_head_of_the_browser_as_in_a_thread(cx: &mut TestAppContext) {
+    let ((_guard, handle, ws), pane) = idle_browser(cx);
+    let head = kit::spots(cx, handle, "pane-head-")[&format!("pane-head-{pane}")];
+    let on = (head[0] + head[2] / 2.0, head[1] + head[3] / 2.0);
+    point_at(cx, handle, on);
+    for name in ["pane-split-right", "pane-split-down"] {
+        assert_eq!(picture(cx, handle, name, pane), Some(true), "{name} is drawn with the pointer on the head while the file hides nothing");
+    }
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.config.pane_buttons_hidden = Some(vec!["pane-split-right".to_string()]);
+            cx.notify();
+        })
+    });
+    point_at(cx, handle, on);
+    assert_eq!(picture(cx, handle, "pane-split-right", pane), None, "Split right is hidden, so it is not in the head at all");
+    for name in ["pane-split-down", "pane-move", "pane-close"] {
+        assert_eq!(picture(cx, handle, name, pane), Some(true), "{name} is not on the list and stays");
+    }
+}
