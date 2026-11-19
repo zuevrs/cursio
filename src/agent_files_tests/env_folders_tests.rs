@@ -52,7 +52,10 @@ fn a_variable_that_an_agent_honours_moves_its_folder_and_an_empty_one_does_not()
         assert!(same(&gemini, &elsewhere.join("gemini").join(".gemini")), "gemini: {}", gemini.display());
         // dsh
         assert!(same(&crate::plugins::dsh::folder(), &elsewhere.join("dsh")));
-        // Cursor's hooks are in `~/.cursor/hooks.json` whatever `CURSOR_CONFIG_DIR` says
+        // Cursor's hooks are in `~/.cursor/hooks.json` whatever `CURSOR_CONFIG_DIR` says. This line is right and what said otherwise was wrong (b2818): the program reads its user hooks
+        // from the home folder's `.cursor` alone (build 2026.11.19-f005e9d, read in its code and not run: `os.homedir()` joined with `.cursor` and `hooks.json`, where its config
+        // folder, for the rest, follows the variable), and `docs/agents.md` listed `CURSOR_CONFIG_DIR` among the variables that Cursio follows without saying that the hooks of
+        // this agent are the exception. The page says it now, and `cursor_hooks_folder_tests` holds the page to this line.
         assert!(same(&vendor("cursor").folder(), &home.join(".cursor")), "cursor: {}", vendor("cursor").folder().display());
         return;
     }
