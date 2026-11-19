@@ -257,6 +257,9 @@ mod power_cut_tests;
 // What a card that has no native way on Windows says of WSL, and how the list that `wsl.exe -l -q` prints is read.
 #[cfg(test)]
 mod windows_wsl_tests;
+// Gemini CLI's folder holds Antigravity's (`~/.gemini/antigravity-cli`), so a folder is its home only where it holds a file of its own (b2804).
+#[cfg(test)]
+mod gemini_home_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -1448,6 +1451,14 @@ impl VendorSpec {
                 _ => crate::os_paths::below(&crate::procinfo::home().unwrap_or_default(), self.default_home_rel),
             },
         }
+    }
+
+    /// Whether a folder that is there is this agent's home: where the card names files of its own in it (`first_screen.home_marks`), one of them is there; where it names none, the
+    /// folder is the agent's alone and its being there is enough. Gemini CLI's `~/.gemini` also holds Antigravity's folder, so a person who has only Antigravity has that folder
+    /// and no Gemini CLI (b2804). The folder is not asked to be there: this is asked of a folder that was found.
+    pub fn folder_is_its_own(&self, folder: &Path) -> bool {
+        let marks = self.first_screen.home_marks;
+        marks.is_empty() || marks.iter().any(|mark| crate::os_paths::below(folder, mark).exists())
     }
 
     /// Resolves the vendor's MCP configuration file inside an already-resolved agent folder.

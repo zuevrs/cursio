@@ -875,7 +875,9 @@ mod tests {
     /// A throwaway home with fake trees for the agents and a library with a program and a server that is reached.
     fn fixture(name: &str) -> (PathBuf, Folders, Library) {
         let home = home(name);
-        for folder in [".claude", ".codex", ".cursor", ".gemini", ".config/opencode"] {
+        // Mended to the new fact (b2804): Gemini CLI's folder is its home only where it holds a file of its own (`home_marks`: `~/.gemini` also holds Antigravity's folder), so the
+        // fixture has the folder that it saves its conversations in, as one that was run does, and not an empty `.gemini`.
+        for folder in [".claude", ".codex", ".cursor", ".gemini/tmp", ".config/opencode"] {
             std::fs::create_dir_all(home.join(folder)).unwrap();
         }
         let library = Library::at(home.join("lib"));

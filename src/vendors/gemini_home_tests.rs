@@ -1,0 +1,85 @@
+//! Gemini CLI's home folder is shared: Antigravity keeps its files in `~/.gemini/antigravity-cli`, inside it (b2804). A home that holds only that folder is Antigravity's, and three places took
+//! "the folder is there" for "Gemini CLI has been here": the Library's `here`, the reading of what Gemini CLI's hooks say (`is_installed_in`: `NotHere` is what makes the first screen call it
+//! absent where its program is not found), and the check of an adapter (`been_here`). A folder is Gemini CLI's home where it holds a file of its own, which its card names.
+
+use super::*;
+use crate::install::Hooked;
+use crate::library::{Agent, Folders};
+use crate::testkit::scratch::Scratch;
+use crate::welcome::{self, Standing};
+
+fn gemini() -> &'static VendorSpec {
+    VendorId::Gemini.spec()
+}
+
+/// A home that holds only what Antigravity keeps: its folder inside `.gemini`, with the settings file that its page names in it.
+fn home_of_antigravity_only(scratch: &Scratch) -> PathBuf {
+    let home = scratch.create().to_path_buf();
+    let folder = home.join(".gemini").join("antigravity-cli");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("settings.json"), "{}").unwrap();
+    home
+}
+
+/// What the first screen says of Gemini CLI for the folder that it reads, with its program here or not.
+fn standing_in(folder: &Path, program_here: bool) -> (Hooked, Standing) {
+    let (hooked, _) = gemini().hooks.expect("Gemini CLI has hooks").is_installed_in(folder);
+    let standing = welcome::standing_of(&hooked, program_here);
+    (hooked, standing)
+}
+
+/// The sign-in file of Gemini CLI, which its card names as a place under the home (`first_screen.signed_in.files`): a file that only Gemini CLI writes.
+fn its_sign_in_file(home: &Path) -> PathBuf {
+    let rel = gemini().first_screen.signed_in.files.first().expect("its card names the file that holds its sign-in");
+    crate::os_paths::below(home, rel)
+}
+
+#[test]
+fn the_library_gives_nothing_to_gemini_cli_for_a_home_that_holds_only_antigravitys_folder() {
+    let scratch = Scratch::new("gemini-home-library");
+    let home = home_of_antigravity_only(&scratch);
+    assert!(home.join(".gemini").is_dir(), "`.gemini` is there, for Antigravity's folder is inside it");
+    assert!(!Folders::under(&home).here(Agent::Gemini), "a folder that only Antigravity made is not a sign that Gemini CLI has been here");
+}
+
+#[test]
+fn the_first_screen_calls_gemini_cli_absent_for_a_home_that_holds_only_antigravitys_folder_unless_its_program_is_here() {
+    let scratch = Scratch::new("gemini-home-first-screen");
+    let folder = home_of_antigravity_only(&scratch).join(".gemini");
+    // The folder says nothing of Gemini CLI: without its program it is absent, and with its program, never run, it is one that can be set up.
+    assert_eq!(standing_in(&folder, false), (Hooked::NotHere, Standing::Absent), "a home of Antigravity is not a sign of Gemini CLI");
+    assert_eq!(standing_in(&folder, true), (Hooked::NotHere, Standing::Open), "its program is here and it was never run: it can be set up");
+}
+
+#[test]
+fn a_home_that_holds_a_file_of_gemini_clis_own_is_one_where_it_has_been_with_antigravity_beside_it_or_not() {
+    for (name, with_antigravity) in [("gemini-home-own-file", false), ("gemini-home-own-file-and-antigravity", true)] {
+        let scratch = Scratch::new(name);
+        let home = if with_antigravity { home_of_antigravity_only(&scratch) } else { scratch.create().to_path_buf() };
+        let own = its_sign_in_file(&home);
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "{}").unwrap();
+        assert!(Folders::under(&home).here(Agent::Gemini), "{name}: its sign-in file is in its folder");
+        let (hooked, standing) = standing_in(&home.join(".gemini"), false);
+        assert_ne!(hooked, Hooked::NotHere, "{name}");
+        assert_eq!(standing, Standing::Open, "{name}: it was here, and nothing of Cursio's is in its settings");
+    }
+}
+
+#[test]
+fn the_check_of_an_adapter_asks_the_same_question_of_the_folder_of_an_agent_that_it_asks_of_a_card_with_no_mark() {
+    // The check reads where the agent's folder is from the process (`GEMINI_CLI_HOME`, else the home): where the person's own variable is set it would look at that folder.
+    if std::env::var_os("GEMINI_CLI_HOME").is_some() {
+        return;
+    }
+    let scratch = Scratch::new("gemini-home-adapter");
+    let home = home_of_antigravity_only(&scratch);
+    let _home = crate::procinfo::pin_home_in_test(home.clone());
+    // No program is looked for anywhere: only the folder can say that the person has this agent. Gemini CLI has no adapter, so the adapter is a stand-in with its name.
+    let w = crate::adapters::Where { home: home.join("adapters"), path: std::ffi::OsString::new() };
+    let adapter = crate::adapters::Adapter { name: gemini().key, display: gemini().display_name, package: String::new(), pin: None };
+    assert!(!crate::adapters::been_here(&w, &adapter), "a folder that only Antigravity made is not a sign that the person has Gemini CLI");
+    let own = its_sign_in_file(&home);
+    std::fs::write(&own, "{}").unwrap();
+    assert!(crate::adapters::been_here(&w, &adapter), "its own sign-in file is");
+}

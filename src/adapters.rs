@@ -962,11 +962,11 @@ fn in_place(home: &Path, adapter: &Adapter) -> bool {
 
 /// Whether the person has this agent: its own folder is on this computer (it was run here, as the card says, `current_home`), or its program is on
 /// the way that a program is looked for. A few `stat` calls, so a window asks it as it starts.
-fn been_here(w: &Where, adapter: &Adapter) -> bool {
+pub(crate) fn been_here(w: &Where, adapter: &Adapter) -> bool {
     let Some(card) = vendors::by_key(adapter.name) else { return false };
     let spec = card.spec();
     let folder = spec.current_home();
-    if folder.exists() || (spec.parent_dir_marks_presence && folder.parent().is_some_and(Path::exists)) {
+    if (folder.exists() && spec.folder_is_its_own(&folder)) || (spec.parent_dir_marks_presence && folder.parent().is_some_and(Path::exists)) {
         return true;
     }
     // Only the folders named from the root (`agents::path_dirs`): the agent a project's own file puts in a relative folder is not the person's.

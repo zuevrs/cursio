@@ -133,6 +133,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     }],
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks, and what it answered",
+        // `~/.gemini` is also where Antigravity keeps its folder (`antigravity-cli`: its card), so the folder being there is no sign of this agent (b2804). What its own card says it keeps
+        // there is: the conversations it saves by itself (`tmp`, see `keeps_local_session_files`), the file its sign-in leaves (`signed_in` below) and its settings (`mcp_config_rel`).
+        // `GEMINI.md` is left out: it is the rules file of the folder, and nothing says that no other program reads it.
+        home_marks: &["tmp", "oauth_creds.json", "settings.json"],
         signed_in: super::first_hour::SignedIn { files: &[".gemini/oauth_creds.json"], vars: &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
@@ -318,7 +322,8 @@ impl VendorHooks for GeminiHooks {
     fn is_installed_in(&self, folder: &Path) -> (Hooked, String) {
         let path = folder.join("settings.json");
         let place = shown(&path);
-        if !folder.exists() {
+        // A folder that holds only Antigravity's is not Gemini CLI's (`home_marks`).
+        if !folder.exists() || !SPEC.folder_is_its_own(folder) {
             return (Hooked::NotHere, place);
         }
         let text = match read_for_status(&path) {
