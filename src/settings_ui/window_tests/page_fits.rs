@@ -146,9 +146,12 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
     // old one with `one_line_row()` added, and not a looser number.
     // Mended to the NEW fact (b2025): the row `Sound volume` is the fourth row of the first card, a title and a sentence of a line or two, so the page goes down by one row more
     // at every width: the bound is the old one with a row of two lines added, `sound_volume_row`, and not a looser number.
+    // Mended to the NEW fact (b2780): the row `Warn when a limit is near` stands with the rows of the banners, a title and a sentence of a line or two, so the page goes down by one
+    // row more at every width: the bound is the old one with a row of two lines added, `limit_near_row`, and not a looser number.
     const FIRST_NAME: f32 = rhythm::LABEL_LINE + rhythm::LABEL_TO_CARD;
     const GRID_NAME_MORE: f32 = 10.0;
     let sound_volume_row = two_line_row();
+    let limit_near_row = two_line_row();
     let grown = |boxes: &Drawn| rhythm::LEAD_GAP + boxes.at("settings-lead").h + rhythm::LEAD_FOOT + FIRST_NAME + GRID_NAME_MORE;
     let card = super::super::notify_grid::card_height();
     let mut head_gap = Vec::new();
@@ -160,7 +163,7 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
         let over = can_go(cx, &view);
         grown_at_1000 = grown(&boxes);
         assert!(
-            over > card && over <= card + 100.0 + 64.0 + two_line_row() + one_line_row() + sound_volume_row + grown_at_1000 + 0.5,
+            over > card && over <= card + 100.0 + 64.0 + two_line_row() + one_line_row() + sound_volume_row + limit_near_row + grown_at_1000 + 0.5,
             "the Notifications page of a body of {:?} at {width} goes {over} points down, the grid's card is {card} tall, a row of two lines is {} and a row of one line is {}",
             boxes.at("settings-body"),
             two_line_row(),
