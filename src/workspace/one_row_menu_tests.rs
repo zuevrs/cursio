@@ -131,7 +131,8 @@ fn the_windows_menu_of_a_thread_pane_has_none_of_the_panes_lines(cx: &mut TestAp
 #[gpui_kit::test]
 fn the_dots_of_every_head_open_the_panes_menu_and_the_windows_door_opens_the_windows(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = one_row_with(cx, true);
-    let the_pane = ["paste", "split-right", "zoom", "close", "copy-session-id", "manager-make"];
+    // Mended to the new fact (`fix_cut_make_agent_manager_menu_line_1119`): the menu of a pane no longer offers `Make this agent a Manager` (`manager-make`), the palette's row stays.
+    let the_pane = ["paste", "split-right", "zoom", "close", "copy-session-id"];
     // The `...` of the first head: the pane's menu, and nothing of the bar's (the list of notices is in both, for the dot).
     press(cx, handle, "pane-move-100");
     let opened = open_menu_keys(cx, handle);
