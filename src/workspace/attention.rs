@@ -635,7 +635,7 @@ impl Workspace {
 
     /// An agent that worked for a while and has stopped printing is done, or
     /// waiting for an answer.
-    fn look_for_quiet(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn look_for_quiet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.look_for_quiet_elsewhere(cx);
         self.idle_tick(window, cx);
         self.keep_awake(cx);
@@ -685,6 +685,8 @@ impl Workspace {
                 self.attend(id, Kind::Waiting, None, None, window, cx);
             }
         }
+        // The tab of a finished helper that has stood calm for as long as the person asked goes last: what the looks above find is settled by now.
+        self.close_calm_helpers(window, cx);
     }
 
     /// What a pane wants of the user, if anything: lower is more pressing. An

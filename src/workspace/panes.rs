@@ -249,6 +249,7 @@ impl Workspace {
             limit_waits: limit_resume::Waits::load(&state.limit_waits, crate::limits::now()),
             muted: Default::default(),
             idle: asleep_watch::Idle::default(),
+            calm_helpers: Default::default(),
             warm: warm_watch::Warm::default(),
             awake: awake::Awake::default(),
             chosen: Default::default(),

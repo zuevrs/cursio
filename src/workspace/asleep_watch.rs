@@ -262,7 +262,7 @@ impl Workspace {
 
     /// Whether anything runs for the agent of a pane that its end would cut short: a program that it started in the pane (a server, a
     /// build), or a pane that it started and that has not ended (a helper, a terminal).
-    fn runs_for(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+    pub(super) fn runs_for(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
         let programs = self.pane_rows(id, false, cx).iter().any(|row| row.runs());
         let kids = self
             .panes

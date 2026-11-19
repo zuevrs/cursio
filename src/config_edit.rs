@@ -317,6 +317,8 @@ pub enum Pick {
     AgentsEach(u32),
     /// Where a helper opens: in a tab of its own under its Manager's row, or beside the Manager in its tab (`[orchestration] helpers_open`).
     HelpersOpen(config::HelpersOpen),
+    /// How long the tab of a helper that has finished stays before the window closes it (`[orchestration] helpers_close`).
+    HelpersClose(config::HelpersClose),
     /// What a plain click on the icon in the menu bar opens (`menubar_click`).
     MenubarClick(config::MenubarClick),
     /// Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server.
@@ -836,6 +838,7 @@ impl Pick {
             Pick::AgentLevels(levels) => one("orchestration", "max_depth", Setting::Int(i64::from(*levels))),
             Pick::AgentsEach(count) => one("orchestration", "max_children", Setting::Int(i64::from(*count))),
             Pick::HelpersOpen(open) => one("orchestration", "helpers_open", Setting::Text(open.word().to_string())),
+            Pick::HelpersClose(close) => one("orchestration", "helpers_close", Setting::Text(close.word().to_string())),
             Pick::ResumeAgents(on) => one("", "resume_agents", Setting::Bool(*on)),
             Pick::TellAgents(on) => one("", "tell_agents", Setting::Bool(*on)),
             Pick::AgentsMayFocus(on) => one("", "agents_may_focus", Setting::Bool(*on)),

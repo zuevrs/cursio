@@ -139,6 +139,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.orchestration.max_children != start.orchestration.max_children
         || config.orchestration.helpers_open != start.orchestration.helpers_open
         || config.max_working_threads() != start.max_working_threads()
+        || config.orchestration.helpers_close != start.orchestration.helpers_close
 }
 
 /// Whether the row of `More` that a project may say for itself (the checkpoints' switch) reads otherwise in the folder that `This project`

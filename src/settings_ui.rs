@@ -4485,6 +4485,12 @@ impl SettingsView {
                         more,
                     ),
                     (
+                        tr!(teach_page::HELPERS_CLOSE),
+                        teach_page::helpers_close_words(orchestration.helpers_close).to_string(),
+                        teach_page::HELPERS_CLOSE_WORDS,
+                        more,
+                    ),
+                    (
                         "Let agents bring a tab to the front",
                         teach_page::focus_words_under(self.config.remote_control, self.config.agents_may_focus).to_string(),
                         "teach tab tabs focus front go note move allow agents bring may_focus",
