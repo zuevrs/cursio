@@ -70,9 +70,11 @@ fn no_in_window_menu_mixes_title_case_with_sentences(cx: &mut TestAppContext) {
     })
     .expect("the window is open");
     // What the menu of a pane says of managers, in every state.
-    for bits in 0..32u32 {
+    // Mended to the new fact: the menu has no line that makes a Manager, so what it is told of a pane is four things (the server reads managers, the
+    // pane is one, it has an agent, there is a Manager to join) and not five.
+    for bits in 0..16u32 {
         let flag = |bit: u32| bits & (1 << bit) != 0;
-        for line in manager_menu(flag(0), flag(1), flag(2), flag(3), flag(4)) {
+        for line in manager_menu(flag(0), flag(1), flag(2), flag(3)) {
             said.push(("the managers' lines".to_string(), line.label));
         }
     }
@@ -89,8 +91,9 @@ fn no_in_window_menu_mixes_title_case_with_sentences(cx: &mut TestAppContext) {
         }
     }
     // Lines that are really there: zoom, break out, the move, the ask, a tab's own words (the split of the head is made in `pane_view.rs`,
-    // and the test over the literals of that file reads it).
-    for wanted in ["Zoom pane", "Break pane out to a tab", "Ask agent", "Ask agent\u{2026}", "Close other tabs", "Make this agent a Manager"] {
+    // and the test over the literals of that file reads it). Mended to the new fact: `Make this agent a Manager` is in no menu now (the palette makes
+    // a Manager), so the managers' group is held by the line that a Manager has, `Brief this Manager`.
+    for wanted in ["Zoom pane", "Break pane out to a tab", "Ask agent", "Ask agent\u{2026}", "Close other tabs", "Brief this Manager"] {
         assert!(said.iter().any(|(_, label)| label == wanted), "{wanted:?} is in no menu; the menus say: {said:?}");
     }
     for (place, label) in &said {

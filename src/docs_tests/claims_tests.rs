@@ -40,7 +40,10 @@ const WORDS: &[(&str, &str)] = &[
     ("Pick a folder to start in", "src/welcome_ui/folders_page.rs"),
     ("Look for updates", "src/settings_ui/about_page.rs"),
     ("Show how to install", "src/chat_states.rs"),
-    ("Make this agent a Manager", "src/workspace/managers.rs"),
+    // MENDED to the new fact: the menu of a pane has no `Make this agent a Manager` line now, so that row is gone. The pages send a person to the palette
+    // for the mark, in the palette's own case, and to `New Manager`, so these two words are what the pages quote and the code has to keep.
+    ("Make this agent a manager", "src/palette.rs"),
+    ("New Manager", "src/palette.rs"),
     ("Brief this Manager", "src/workspace/managers.rs"),
     ("Open as Thread", "src/workspace/card/session_rows.rs"),
     ("Undo all", "src/chat_ui/cards.rs"),

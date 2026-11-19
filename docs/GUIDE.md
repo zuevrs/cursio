@@ -122,8 +122,8 @@ A checkpoint is a git commit that no branch has, under `refs/cursio/checkpoints`
 
 You get one agent that starts and leads the others, and one screen that shows the whole family and tells you when a helper asks you something.
 
-1. In the menu of an agent's pane, choose *Make this agent a Manager*. It leads the panes it starts, and the Board has a card that counts them.
-2. Choose *Brief this Manager*. It puts the words that tell the agent where to read how (`cursio --skill`) on its line, and never presses Return.
+1. In the palette, choose *Make this agent a manager* while the agent's pane is in front, or choose *New Manager* to start a Thread that is one. It leads the panes it starts, and the Board has a card that counts them.
+2. In the menu of its pane, choose *Brief this Manager*. It puts the words that tell the agent where to read how (`cursio --skill`) on its line, and never presses Return. *New Manager* has put them there already.
 3. The Manager starts helpers with `cursio agent start`, `cursio tab new` or `cursio spawn`. A helper does not have to be of its own kind.
 4. ⇧⌘\\ shows the Board: a card for each tab that has an agent, in the lanes Needs you, Working, Review and Done. A Manager's card has its helpers under it.
 5. When a helper asks, answer on its card.
