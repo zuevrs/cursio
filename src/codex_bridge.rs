@@ -342,7 +342,7 @@ fn listen(mut reader: impl Read + Send + 'static, out: Out, tx: Sender<Incoming>
                 Ok(0) => return ended(Some("the connection to the Codex server ended".to_string())),
                 Ok(n) => n,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return ended(Some(format!("reading from the Codex server: {error}"))),
+                Err(error) => return ended(Some(format!("reading from the Codex server: {}", crate::io_words::why(&error)))),
             };
             if out.framing == Framing::Lines {
                 // What is in `rest` already has no line end in it, so only the new bytes are looked through: a line that is
@@ -402,7 +402,7 @@ impl Link {
     ) -> Result<Link, String> {
         let out = Out { writer: Arc::new(Mutex::new(Some(Box::new(writer)))), framing };
         let (tx, incoming) = mpsc::channel();
-        listen(reader, out.clone(), tx).map_err(|error| format!("no thread to listen with: {error}"))?;
+        listen(reader, out.clone(), tx).map_err(|error| format!("no thread to listen with: {}", crate::io_words::why(&error)))?;
         // A connection that does not come to be is let go of before the proxy is: no goodbye, nothing was said yet.
         let failed = |why: String| {
             out.let_go();
@@ -410,7 +410,7 @@ impl Link {
         };
         if framing == Framing::Socket {
             if let Err(error) = out.write(ws::upgrade_request().as_bytes()) {
-                return failed(format!("writing to the Codex server: {error}"));
+                return failed(format!("writing to the Codex server: {}", crate::io_words::why(&error)));
             }
             match incoming.recv_timeout(upgrade_within) {
                 Ok(Incoming::Ready) => {}
@@ -428,7 +428,7 @@ impl Link {
     /// alone.
     fn ask(&self, id: u64, method: &str, params: Value, until: Instant) -> Result<Value, String> {
         let request = json!({"id": id, "method": method, "params": params});
-        self.out.send(&request.to_string()).map_err(|error| format!("writing to the Codex server: {error}"))?;
+        self.out.send(&request.to_string()).map_err(|error| format!("writing to the Codex server: {}", crate::io_words::why(&error)))?;
         loop {
             match self.incoming.recv_timeout(until.saturating_duration_since(Instant::now())) {
                 Ok(Incoming::Message(text)) => {
@@ -674,7 +674,7 @@ fn check_socket(place: &Path, within: Duration) -> Result<(), Missing> {
     let meta = match std::fs::metadata(place) {
         Ok(meta) => meta,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Missing::Nothing),
-        Err(error) => return Err(Missing::Because(format!("{shown}: {error}"))),
+        Err(error) => return Err(Missing::Because(format!("{shown}: {}", crate::io_words::why_at(place, &error)))),
     };
     // SAFETY: getuid cannot fail.
     if let Some(why) = not_this_users_socket(place, &meta, unsafe { libc::getuid() }) {
@@ -685,7 +685,7 @@ fn check_socket(place: &Path, within: Duration) -> Result<(), Missing> {
         Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
             Err(Missing::Because(format!("{shown} is a socket that nothing listens on any more")))
         }
-        Err(error) => Err(Missing::Because(format!("cannot connect to {shown}: {error}"))),
+        Err(error) => Err(Missing::Because(format!("cannot connect to {shown}: {}", crate::io_words::why(&error)))),
     }
 }
 
@@ -799,7 +799,7 @@ fn open(target: &Target) -> Result<(Link, PathBuf), String> {
 fn holds(link: &Link, thread: &str, until: Instant) -> Result<bool, String> {
     let client = json!({"clientInfo": {"name": "cursio", "title": "Cursio", "version": env!("CARGO_PKG_VERSION")}});
     link.ask(1, "initialize", client, until)?;
-    link.out.send(&json!({"method": "initialized"}).to_string()).map_err(|error| format!("writing to the Codex server: {error}"))?;
+    link.out.send(&json!({"method": "initialized"}).to_string()).map_err(|error| format!("writing to the Codex server: {}", crate::io_words::why(&error)))?;
     let mut cursor = Value::Null;
     for id in 2..60 {
         let page = link.ask(id, "thread/loaded/list", json!({"cursor": cursor}), until)?;
