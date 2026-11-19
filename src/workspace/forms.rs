@@ -1103,11 +1103,10 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                // The Thread that the pane goes back to is given the tools of the folder it is in, as a new one is.
-                let tools = this.settings_in(Some(&folder)).chat_tools;
+                // The Thread that the pane goes back to is given the tools of the folder it is in, as a new one is (its agent's own level where the person set one).
                 let resume_input = found.as_ref().and_then(|past| {
                     this.chat_command_for(product, recorded.as_deref(), Some(&past.id))
-                        .map(|cmd| format!("{}\r", crate::agents::with_chat_tools(&cmd, tools)))
+                        .map(|cmd| format!("{}\r", crate::agents::with_chat_tools(&cmd, this.tools_for_line(Some(&folder), &cmd))))
                 });
                 let session = found.map(|past| past.id);
                 // The screen that the pane goes back to is started with what the Thread had picked, as the one that was left is (`Product::terminal_with`).

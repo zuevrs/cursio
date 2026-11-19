@@ -130,10 +130,9 @@ impl Workspace {
         let (way, fresh) = match to {
             agents::Form::Chat => {
                 let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
-                let tools = self.settings_in(folder.as_deref()).chat_tools;
                 let fresh = self
                     .chat_command_for(switch.product, recorded.as_deref(), None)
-                    .map(|command| format!("{}\r", agents::with_chat_tools(&command, tools)));
+                    .map(|command| format!("{}\r", agents::with_chat_tools(&command, self.tools_for_line(folder.as_deref(), &command))));
                 (BridgeWay::ToThread, fresh)
             }
             _ => (BridgeWay::ToScreen, switch.product.terminal(None).map(|command| format!("{command}\r"))),

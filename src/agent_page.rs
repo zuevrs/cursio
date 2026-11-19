@@ -252,6 +252,9 @@ fn earlier(vendor: VendorId, source: &Source) -> Earlier {
     Earlier { count: told.len(), newest: told.iter().map(|session| session.secs_ago).min() }
 }
 
+pub mod cursio;
+#[cfg(test)]
+mod cursio_tests;
 pub mod starts;
 #[cfg(test)]
 mod starts_tests;

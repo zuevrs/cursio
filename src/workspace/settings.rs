@@ -60,6 +60,13 @@ impl Workspace {
         Some((crate::vendors::by_name(&log.who)?, log.settings.clone()))
     }
 
+    /// The level of Cursio's tools that a Thread started by `line` in `folder` is given: the level that the person set for the agent that the line starts (on the page of that agent),
+    /// else the level that holds in the folder. The rule of the folder still caps the first one and the master switch turns every level off (`View::tools_for`). A line that starts
+    /// no Thread has the level of the folder, as it always had.
+    pub(crate) fn tools_for_line(&self, folder: Option<&Path>, line: &str) -> crate::config::ChatTools {
+        self.settings_in(folder).tools_for(&self.config, crate::config::card_of_line(line))
+    }
+
     /// The same as `settings_in`, for the folder that a pane is in now.
     pub(crate) fn settings_of_pane(&self, id: PaneId, cx: &gpui_kit::App) -> crate::config::project::View {
         let folder = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone());
@@ -804,6 +811,11 @@ impl Workspace {
         self.session.close();
     }
 }
+
+// The level of Cursio's tools for one agent, at the doors that start a Thread (`tools_for_line`). Declared here: a file of its own keeps the tests of this file apart from them.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "agent_tools_door_tests.rs"]
+mod agent_tools_door_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {

@@ -56,8 +56,10 @@ fn the_page_has_no_other_call_that_writes_makes_moves_or_starts() {
     for (path, text) in [
         ("src/settings_ui/agent_page.rs", include_str!("../agent_page.rs")),
         ("src/settings_ui/agent_page/starts.rs", include_str!("../agent_page/starts.rs")),
+        ("src/settings_ui/agent_page/cursio.rs", include_str!("../agent_page/cursio.rs")),
         ("src/agent_page.rs", include_str!("../../agent_page.rs")),
         ("src/agent_page/starts.rs", include_str!("../../agent_page/starts.rs")),
+        ("src/agent_page/cursio.rs", include_str!("../../agent_page/cursio.rs")),
     ] {
         for (number, line) in text.lines().enumerate() {
             let code = line.split("//").next().unwrap_or_default();

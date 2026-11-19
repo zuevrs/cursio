@@ -343,7 +343,7 @@ impl Workspace {
             .slots
             .iter()
             .map(|slot| {
-                let tools = self.settings_in(Some(&slot.folder)).chat_tools;
+                let tools = self.tools_for_line(Some(&slot.folder), &slot.line);
                 (slot.product, slot.folder.clone(), stamp_of(slot.product, &agent_words(&slot.line), tools.word()))
             })
             .collect();
@@ -464,8 +464,10 @@ impl Workspace {
     /// Starts the holder for `product` in `folder`: the line a Thread of the agent would type, with `--warm` among Cursio's words, run by the person's login shell.
     /// `for_last`: it is held for the next Thread of the agent used last, and not for a screen.
     fn start_warm(&mut self, product: Product, folder: PathBuf, recorded: Option<String>, for_last: bool, now: Duration) {
-        let tools = self.settings_in(Some(&folder)).chat_tools;
-        let Some(line) = self.chat_command_for(product, recorded.as_deref(), None).and_then(|line| thread_line(&line, tools)) else {
+        let plain = self.chat_command_for(product, recorded.as_deref(), None);
+        // The level of tools is the one that a Thread of this agent is given, so that the holder is started for the very line the Thread will be typed with.
+        let tools = plain.as_deref().map_or_else(|| self.settings_in(Some(&folder)).chat_tools, |plain| self.tools_for_line(Some(&folder), plain));
+        let Some(line) = plain.and_then(|line| thread_line(&line, tools)) else {
             self.warm.cool(product, now);
             return;
         };
@@ -494,7 +496,7 @@ impl Workspace {
         let folder = self.current_directory(cx)?;
         let entry = self.agent_for_a_new_thread_in(Some(&folder), cx)?;
         let line = entry.start_line();
-        let tools = self.settings_in(Some(&folder)).chat_tools;
+        let tools = self.tools_for_line(Some(&folder), &line);
         let product = crate::accounts::product_for_command(&agent_words(&thread_line(&line, tools)?), "")?;
         Some((First { product, folder, at }, line))
     }
@@ -524,7 +526,7 @@ impl Workspace {
             return input;
         }
         let Some(cwd) = cwd else { return input };
-        let tools = self.settings_in(Some(cwd)).chat_tools;
+        let tools = self.tools_for_line(Some(cwd), &input);
         let Some(wanted) = thread_line(&input, tools) else { return input };
         let Some(at) = self.warm.slots.iter().position(|slot| slot.ready.is_some() && slot.folder == cwd && slot.line == wanted) else { return input };
         let said = with_warm_take(&input, &self.warm.slots[at].socket);

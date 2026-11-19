@@ -650,7 +650,7 @@ impl Workspace {
     /// the same line. A holder that is not ready, or was started for other words, is not taken, and any line that starts no Thread is as it was. A line that starts a
     /// Thread is also noted as the Thread opened last, which is what an adapter is held for beside it (`note_thread_opened`).
     pub(super) fn line_for_new_pane(&mut self, input: String, cwd: Option<&Path>) -> String {
-        let tools = self.settings_in(cwd).chat_tools;
+        let tools = self.tools_for_line(cwd, &input);
         self.note_thread_opened(&input, cwd, tools);
         crate::agents::with_chat_tools(&self.warm_take(input, cwd), tools)
     }

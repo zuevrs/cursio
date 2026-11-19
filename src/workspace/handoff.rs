@@ -114,7 +114,7 @@ impl Workspace {
     /// it names the tool only where it is there (b627, `fix179` t8). It is asked of the line as the pane will be given it: `spawn_pane_with_program` adds the level
     /// of tools that the settings say for the folder (`with_chat_tools`), and a Thread that is begun with none has no such tool.
     pub(super) fn thread_reads_threads(&self, line: &str, cwd: Option<&std::path::Path>) -> bool {
-        crate::agents::chat_line_reads_threads(&crate::agents::with_chat_tools(line, self.settings_in(cwd).chat_tools))
+        crate::agents::chat_line_reads_threads(&crate::agents::with_chat_tools(line, self.tools_for_line(cwd, line)))
     }
 
     /// What goes along when a Thread is switched to another agent, or handed off, and nothing was chosen on the switch of the hand-off door for it: what

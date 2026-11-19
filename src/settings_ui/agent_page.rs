@@ -23,6 +23,11 @@ use crate::welcome::stand::Stand;
 #[path = "agent_page/starts.rs"]
 mod starts;
 
+// The frame `Cursio in <Agent>`: its status, hooks and skill, the level of Cursio's tools for the agent, what a helper may do, how it opens, the default, the model for small jobs and
+// the accounts, with the menu of the account for the head.
+#[path = "agent_page/cursio.rs"]
+mod cursio;
+
 /// How wide the list of agents is, in points.
 pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
 /// How tall the head of the agent is.
@@ -341,6 +346,8 @@ impl SettingsView {
                 ))
             });
         let action = step.and_then(|step| self.agent_page_action(&row.entry.id, step, cx));
+        // The account in use, where the agent has accounts: a menu of them that ends in Add account.
+        let account = self.agent_page_account(row, cx);
         named(
             div()
                 .w_full()
@@ -358,6 +365,7 @@ impl SettingsView {
                         .gap(px(controls::MD))
                         .child(crate::welcome_ui::agent_tile(theme, agent.title(), HEAD_MARK, Some(stand)))
                         .child(words)
+                        .children(account.map(|menu| div().flex_none().child(menu)))
                         .children(action.map(|button| div().flex_none().child(button))),
                     || "agent-page-column".to_string(),
                 )),
@@ -414,7 +422,7 @@ impl SettingsView {
                 items.extend((stand == Stand::SignIn).then(|| self.agent_page_sign_in_says(row.agent)));
                 if let Some(data) = data {
                     items.push(self.frame_starts(row, data, cx));
-                    items.push(self.frame_cursio(data));
+                    items.push(self.frame_cursio(row, data, window, cx));
                     items.push(self.frame_has(data));
                 }
             }
@@ -430,6 +438,11 @@ impl SettingsView {
 
     /// A frame of a section: its name over a card of lines. The card is known to a script as `agent-page-frame-NAME`.
     fn agent_page_frame(&self, label: &'static str, words: &'static str, name: &'static str, lines: Vec<AnyElement>) -> Item {
+        self.agent_page_frame_as(label.to_string(), label, words, name, lines)
+    }
+
+    /// The same under a heading that is not the label that Search finds the frame by: the name of the agent stands in it (`Cursio in Claude Code`).
+    fn agent_page_frame_as(&self, heading: String, label: &'static str, words: &'static str, name: &'static str, lines: Vec<AnyElement>) -> Item {
         let theme = self.theme;
         let body = div()
             .w(px(COLUMN_WIDTH))
@@ -438,7 +451,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(rhythm::group_label(label, "", &theme))
+            .child(rhythm::group_label(heading, "", &theme))
             .child(named(controls::settings_card(&theme).children(lines), move || format!("agent-page-frame-{name}")));
         Item::Block { label, words, body: body.into_any_element() }
     }
@@ -495,14 +508,6 @@ impl SettingsView {
             lines.push(self.agent_page_line("agent-page-earlier".to_string(), tr!("Earlier sessions"), Some(value), says));
         }
         self.agent_page_frame(tr!("How it starts"), "starts settings file earlier sessions project", "starts", lines)
-    }
-
-    /// The frame of Cursio in the agent: how Cursio's status stands in it.
-    fn frame_cursio(&self, data: &Data) -> Item {
-        let theme = self.theme;
-        let ink = if data.status.fault { theme.warn } else { theme.text_dim };
-        let line = self.agent_page_line("agent-page-status".to_string(), tr!("Status"), None, Some((data.status.words.clone(), ink)));
-        self.agent_page_frame(tr!("Cursio in the agent"), "cursio status skill teach set up", "cursio", vec![line])
     }
 
     /// The frame of what it has: the seven kinds that Customize lists, how many of each, and where one is put where there is none.
@@ -676,6 +681,7 @@ impl SettingsView {
         out.push_str(&self.agent_page_start_describe(data));
         let fault = if data.status.fault { "fault" } else { "fine" };
         out.push_str(&format!("    status: {fault} | {}\n", data.status.words));
+        out.push_str(&self.agent_page_cursio_describe(row));
         out.push_str(&format!("    earlier: {} (newest {:?} s ago)\n", data.earlier.count, data.earlier.newest));
         for has in &data.has {
             let (value, says) = self.agent_page_has_words(&has.hold);
