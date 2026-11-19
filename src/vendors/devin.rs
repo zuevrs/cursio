@@ -214,10 +214,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     customize: CUSTOMIZE,
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
-    // Both of its lines are for a Unix shell and no page that was read says how it is put on a PC, so a PC is told where its page is and shown no line.
+    // The list of Agent Client Protocol programs gives it a zip for each processor of Windows, with the program at `bin\devin.exe` and the word `acp` after it (read 2026-11-18); that
+    // is all it says, so no folder, no place and no need is written. Both of its lines are for a Unix shell, so a PC is told where its page is and shown no line.
     windows: super::windows::OnWindows {
         install_words: Some("Look at https://docs.devin.ai/cli for how to install it on Windows."),
-        ..super::windows::OnWindows::UNKNOWN
+        ..super::windows::OnWindows::NATIVE
     },
     session_picks: super::session_picks::NO_PICKS,
     #[cfg(feature = "gui")]
