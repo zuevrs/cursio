@@ -153,6 +153,9 @@ fn with_the_holder_in_the_group_the_build_of_a_thread_is_still_its_one_row(cx: &
     drawn(cx, handle, "pane-proc-");
     let card = cx.update(|cx| workspace.read(cx).settled_rows(THREAD, false, cx).iter().map(|row| row.pid).collect::<Vec<_>>());
     assert_eq!(card, [BUILD], "the build is the one row of the card, and the holder is none");
+    // MENDED to the new fact (b2647): the line of the menu counts what the engine lists (the tray's rows) and no longer the window's sample, which is
+    // where the holder lives; this test gave only the sample, so the line was none. The engine tells of the build as that of a Thread that runs one does.
+    the_engine_tells_of_the_build(cx, &workspace);
     assert_eq!(menu_line(cx, &workspace, THREAD).as_deref(), Some("Processes \u{b7} 1"), "and the line of the menu counts one program");
 }
 
