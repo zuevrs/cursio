@@ -58,6 +58,14 @@ impl<T> Handoff<T> {
     }
 }
 
+/// How long a test waits for a thread that makes a snapshot (real git, in a folder of its own) before it says that the thread is stuck. The wait ends a hang and measures nothing: how long a snapshot takes
+/// is the machine's (a machine that builds beside the run took more than half a minute for the first one of a folder, and the wait of thirty seconds that stood here ended a test that was not stuck, b2852), so it
+/// is long, and it goes through the slack of the machine that runs the test.
+#[cfg(test)]
+pub(in crate::acp) fn snapshot_deadline() -> Duration {
+    crate::testkit::slack_for(Duration::from_secs(120))
+}
+
 /// What a test waits on to know that the thread of a snapshot has done all that it does, a late answer cleared away too.
 #[cfg(test)]
 pub(in crate::acp) trait Finish: Send + Sync {
@@ -68,7 +76,7 @@ pub(in crate::acp) trait Finish: Send + Sync {
 impl<T: Send> Finish for Handoff<T> {
     fn wait(&self) {
         let meeting = self.lock();
-        let (meeting, _) = self.changed.wait_timeout_while(meeting, crate::testkit::slack_for(Duration::from_secs(30)), |meeting| !meeting.finished).unwrap_or_else(PoisonError::into_inner);
+        let (meeting, _) = self.changed.wait_timeout_while(meeting, snapshot_deadline(), |meeting| !meeting.finished).unwrap_or_else(PoisonError::into_inner);
         assert!(meeting.finished, "the thread of the snapshot was to be done");
     }
 }
@@ -760,8 +768,10 @@ pub(in crate::acp) mod gate {
     use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
     use std::time::Duration;
 
-    /// How long a test waits for the other side before it says it is stuck, which is a fault of the test and not a thing to wait out.
-    const STUCK: Duration = Duration::from_secs(30);
+    /// How long a test waits for the other side before it says it is stuck, which is a fault of the test and not a thing to wait out: what a test waits for a snapshot (`snapshot_deadline`).
+    fn stuck() -> Duration {
+        super::snapshot_deadline()
+    }
 
     static GATES: Mutex<Vec<Arc<Gate>>> = Mutex::new(Vec::new());
 
@@ -829,7 +839,7 @@ pub(in crate::acp) mod gate {
         /// Waits until `n` snapshots have come to the gate: the thread is up and is held, which is when a test may go on to its case.
         pub(in crate::acp) fn reached(&self, n: usize) {
             let state = self.state();
-            let (state, _) = self.changed.wait_timeout_while(state, STUCK, |state| state.reached < n).unwrap_or_else(PoisonError::into_inner);
+            let (state, _) = self.changed.wait_timeout_while(state, stuck(), |state| state.reached < n).unwrap_or_else(PoisonError::into_inner);
             assert!(state.reached >= n, "{n} snapshots were to come to the gate, {} came", state.reached);
         }
     }
@@ -854,7 +864,7 @@ pub(in crate::acp) mod gate {
         let mut state = gate.state();
         state.reached += 1;
         gate.changed.notify_all();
-        let (_state, _) = gate.changed.wait_timeout_while(state, STUCK, |state| !state.open).unwrap_or_else(PoisonError::into_inner);
+        let (_state, _) = gate.changed.wait_timeout_while(state, stuck(), |state| !state.open).unwrap_or_else(PoisonError::into_inner);
     }
 }
 
@@ -953,9 +963,9 @@ mod tests {
         assert!(matches!(job.poll(Duration::from_secs(1)), Poll::Waiting));
         assert!(rx.try_recv().is_err());
         hold.release();
-        assert!(job.wait_made(Duration::from_secs(30)));
+        assert!(job.wait_made(snapshot_deadline()));
         // The wake is sent, and the answer is the thread's one checkpoint; a second look has nothing more to take.
-        assert!(matches!(rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(30))), Ok(Ev::Kept)));
+        assert!(matches!(rx.recv_timeout(snapshot_deadline()), Ok(Ev::Kept)));
         assert!(matches!(job.poll(Duration::from_secs(1)), Poll::Made(Ok(Some(_)))));
         assert!(matches!(job.poll(Duration::from_secs(1)), Poll::Waiting), "it is had once");
         assert!(job.give_up().is_none(), "and there is nothing left to clear away");
@@ -1000,14 +1010,14 @@ mod tests {
         let (go, held) = mpsc::channel::<()>();
         let job = Job::begin(Duration::ZERO, Duration::from_secs(60), None, move || { let _ = held.recv(); 7 }, drop);
         go.send(()).unwrap();
-        assert_eq!(job.settle(Duration::from_secs(30)), Some(7));
+        assert_eq!(job.settle(snapshot_deadline()), Some(7));
         // Not in time: nobody lets the thread go, the wait lapses, and what the thread makes later is its own to clear away.
         let (cleared, heard) = mpsc::channel();
         let (go, held) = mpsc::channel::<()>();
         let job = Job::begin(Duration::ZERO, Duration::from_secs(60), None, move || { let _ = held.recv(); 8 }, move |late| { let _ = cleared.send(late); });
         assert_eq!(job.settle(Duration::from_millis(50)), None);
         go.send(()).unwrap();
-        assert_eq!(heard.recv_timeout(crate::testkit::slack_for(Duration::from_secs(30))), Ok(8), "what came late is given to the one who clears it away");
+        assert_eq!(heard.recv_timeout(snapshot_deadline()), Ok(8), "what came late is given to the one who clears it away");
     }
 
     #[test]
