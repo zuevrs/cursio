@@ -393,7 +393,11 @@ fn the_pointer_at_the_left_edge_brings_the_drawer_over_panes_that_do_not_move(cx
     for here in ["sidebar", "side-list", "new-tab", "side-tab-0", "side-tab-1"] {
         assert!(seen.contains_key(here), "the column of the list is in it: {here} in {:?}", names(&seen));
     }
-    assert!(seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout"), "its first row has the button that puts it away, and no layout button (fix417)");
+    // Mended to the new fact by his A1018 (rule 8): the drawer is the list's own column, so its first row has the list's doors (the search, and below it the chip of the projects) and no
+    // button of the bar's list (`tabs-list` is the bar's, for a drawer that is down, and the bar keeps it under the drawer); a list that hides itself has no layout to come back to, so
+    // there is no panel sign either. The layout button is still gone (fix417).
+    assert!(!seen.contains_key("tabs-layout") && !seen.contains_key("side-show") && !seen.contains_key("side-hide"), "no layout button (fix417) and no panel sign: {:?}", names(&seen));
+    assert!(seen.contains_key("side-search") && seen.contains_key("strip-scope-chip"), "its head has the search and the chip of the projects, as the list's does: {:?}", names(&seen));
     assert_eq!(panes_begin(cx, &workspace), begin, "the panes did not move for it");
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(860.0)), 0.0, "and the layout still has no column");
 }
@@ -593,25 +597,282 @@ fn the_dock_badge_setting_decides_whether_a_finished_agent_makes_the_mark(cx: &m
 }
 
 #[gpui_kit::test]
-fn the_list_button_of_the_bar_brings_the_drawer_and_the_same_place_puts_it_away_and_a_hand_drawer_stays(cx: &mut TestAppContext) {
+fn the_list_button_of_the_bar_brings_the_drawer_and_a_hand_drawer_stays_until_escape_puts_it_away(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    let first = spots(cx, handle, "")["tabs-list"];
     press_named(cx, handle, "tabs-list");
     assert!(up(cx, &workspace), "the button brings the drawer");
     assert_eq!(cause(cx, &workspace), Some(Cause::Hand));
     let seen = spots(cx, handle, "");
-    assert!(seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout"), "the drawer's first row has the same button, and no layout button (fix417)");
+    // Mended to the new fact by his A1018 (rule 8): the drawer used to have the same button in the same place, and a second press there put it away. Now the drawer is the list's own
+    // column and has no such button, so the bar's lies under it, where it was, and what puts away a drawer that a hand asked for is Escape.
+    assert!(!seen.contains_key("tabs-layout"), "no layout button (fix417): {:?}", names(&seen));
+    assert_eq!(seen["tabs-list"], first, "the bar's button did not move, and the drawer has no button of its own there");
     point_at(cx, handle, OVER_THE_PANES, MIDDLE);
     pass(cx, handle, 2000);
     assert!(up(cx, &workspace), "a drawer that a hand asked for does not go with the pointer");
-    let told = spots(cx, handle, "");
-    press_named(cx, handle, "tabs-list");
-    assert!(
-        !up(cx, &workspace),
-        "the same button, now the drawer's own, puts it away: {:?}, list {:?}, drawer {:?}",
-        cause(cx, &workspace),
-        told.get("tabs-list"),
-        told.get("tabs-drawer")
-    );
+    press_at(cx, handle, first[0] + first[2] / 2.0, first[1] + first[3] / 2.0, 2);
+    settle(cx);
+    draw(cx, handle);
+    assert!(up(cx, &workspace), "the press fell on the first row of the drawer, which has no button there: {:?}", cause(cx, &workspace));
+    type_key(cx, handle, "escape");
+    assert!(!up(cx, &workspace), "Escape puts away a drawer that a hand asked for");
+}
+
+// ---- his A1018: the drawer is the same column as the list ------------------------------------------------------------------------------------
+
+/// What the column of the list holds in its head and its foot (`side_column`), and so what its drawer holds in the same places: the search, the chip of the projects, the funnel, the one
+/// menu and the plus.
+const OF_THE_COLUMN: [&str; 5] = ["side-search", "strip-scope-chip", "side-eye", "side-more", "new-tab"];
+
+/// Whether a box that a frame drew is wholly inside the drawer at rest: the column is `model::WIDTH` wide and the window is 700 points high.
+fn in_the_drawer(at: [f32; 4]) -> bool {
+    at[0] >= 0.0 && at[1] >= 0.0 && at[0] + at[2] <= model::WIDTH && at[1] + at[3] <= 700.0
+}
+
+/// The drawer of a list that hides itself is the list's own column floated over the panes (his A1018, «она же должна быть в футтере. т.е. при наведении открывается совсем другой сайдбар»):
+/// its head has the search and, under it, the chip of the projects, and its foot the funnel, the one menu and the plus, in the places the list has them. Its first button is where the list has
+/// its hide button, and a list that hides itself has no layout to come back to, so that place is empty: the three-line sign `tabs-list` is the bar's, for a drawer that is down, and the bar
+/// keeps it, under the drawer.
+#[gpui_kit::test]
+fn the_drawer_of_a_list_that_hides_is_the_lists_own_column_and_has_no_first_button(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    let rest = spots(cx, handle, "");
+    let first = *rest.get("tabs-list").unwrap_or_else(|| panic!("the bar has the button for the drawer: {:?}", names(&rest)));
+    for door in ["side-search", "side-more", "side-eye"] {
+        assert!(!rest.contains_key(door), "{door} is the column's: nothing draws it while the drawer is down: {:?}", names(&rest));
+    }
+    assert!(!read(cx, &workspace, |ws| ws.sessions_in_list(860.0)), "the Sessions are the panel's while the list hides");
+
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    assert!(up(cx, &workspace));
+    let seen = spots(cx, handle, "");
+    for door in OF_THE_COLUMN {
+        let at = *seen.get(door).unwrap_or_else(|| panic!("{door} is not in the drawer: {:?}", names(&seen)));
+        assert!(in_the_drawer(at), "{door} is in the drawer's own column: {at:?}");
+    }
+    let row = bar_row();
+    assert!(seen["side-search"][1] < row && seen["strip-scope-chip"][1] >= row, "the search is in the first row and the chip in the row under it: {:?} {:?}", seen["side-search"], seen["strip-scope-chip"]);
+    assert!(seen["side-eye"][0] < seen["side-more"][0] && seen["side-more"][0] < seen["new-tab"][0], "the foot is the list's: the funnel at its left, then the menu, then the plus");
+    assert!(seen["side-eye"][1] > 600.0 && seen["side-more"][1] > 600.0 && seen["new-tab"][1] > 600.0, "and it is the last row of the column");
+    for gone in ["tabs-layout", "side-show", "side-hide"] {
+        assert!(!seen.contains_key(gone), "{gone}: a list that hides has no layout to come back to, and the drawer no first button of its own: {:?}", names(&seen));
+    }
+    assert_eq!(seen["tabs-list"], first, "the bar's button is where it was, under the drawer: nothing at the bar's left end moved");
+    assert!(!read(cx, &workspace, |ws| ws.sessions_in_list(860.0)), "and the drawer does not move the Sessions: their panel stays where it is");
+
+    // What lies at the place of the bar's button is the drawer's own first row, which has no button there, so a press at it is nothing.
+    edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
+    press_at(cx, handle, first[0] + first[2] / 2.0, first[1] + first[3] / 2.0, 2);
+    settle(cx);
+    draw(cx, handle);
+    assert!(up(cx, &workspace), "a press at the place of the bar's button does not put the drawer away: it has no button there");
+}
+
+/// The list in the layout is what it was: the drawer changed and nothing else. Its head has the hide button and the search, the chip row under it, its foot the funnel, the one menu and the
+/// plus, and the bar has none of those doors (they are the list's), no panel sign and no three-line button.
+#[gpui_kit::test]
+fn the_list_in_the_layout_keeps_its_own_head_and_foot_and_the_bar_has_none_of_their_doors(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Never);
+    let seen = spots(cx, handle, "");
+    for door in OF_THE_COLUMN.into_iter().chain(["side-hide", "side-list"]) {
+        assert!(seen.contains_key(door), "the list has {door}: {:?}", names(&seen));
+    }
+    for gone in ["side-show", "tabs-list", "tabs-layout", "tabs-drawer", "palette", "bar-more"] {
+        assert!(!seen.contains_key(gone), "{gone} is drawn nowhere while the list is in the layout: {:?}", names(&seen));
+    }
+    assert!(seen["side-hide"][0] < seen["side-search"][0], "the hide button is the first of the head and the search the last");
+    assert_eq!(read(cx, &workspace, |ws| ws.door_column(860.0)), crate::chrome_buttons::Column::Shown, "the doors read the list as shown");
+    assert!(read(cx, &workspace, |ws| ws.sessions_in_list(860.0)), "and the Sessions are the list's group");
+}
+
+/// A door is never drawn twice (his A1018): while the drawer is drawn, up or on its way in or out, the bar reads the column as shown and draws none of the doors that the drawer has
+/// (the search and the one menu at its right end, the chip of the projects, the line of the funnel in its menu), and has them again in the frame after the drawer is gone. Read frame by
+/// frame over a glide in and out, with the motion clock stepped by hand; the bar's left end, where the drawer lies over the bar's own button, never moves.
+#[gpui_kit::test]
+fn the_bar_draws_none_of_the_doors_that_the_drawer_has_while_it_is_drawn_and_has_them_again_when_it_is_gone(cx: &mut TestAppContext) {
+    /// What the bar of a hiding list holds at its right end, and what the drawer holds in the same two places of its column (`chrome_buttons::plan`).
+    const OF_THE_BAR: [&str; 2] = ["palette", "bar-more"];
+    const OF_THE_DRAWER: [&str; 2] = ["side-search", "side-more"];
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    assert!(motion(cx, true), "motion is wanted in this test");
+    draw(cx, handle);
+    let rest = spots(cx, handle, "");
+    for door in OF_THE_BAR {
+        assert!(rest.contains_key(door), "the bar has {door} at rest: {:?}", names(&rest));
+    }
+    let first = rest["tabs-list"];
+    let (mut with_drawer, mut without) = (0, 0);
+    let mut look = |cx: &mut TestAppContext, when: &str| {
+        crate::probe::start_counting_places();
+        let seen = spots(cx, handle, "");
+        let twice: Vec<String> = crate::probe::names_at_two_places()
+            .into_iter()
+            .filter(|line| OF_THE_BAR.iter().chain(&OF_THE_DRAWER).chain(&OF_THE_COLUMN).any(|door| line.starts_with(&format!("{door} "))))
+            .collect();
+        assert!(twice.is_empty(), "{when}: a door is drawn at two places: {twice:?}");
+        assert_eq!(seen["tabs-list"], first, "{when}: the bar's left end does not move");
+        let lines = read(cx, &workspace, |ws| ws.bar_away.borrow().clone());
+        if seen.contains_key("tabs-drawer") {
+            with_drawer += 1;
+            for door in OF_THE_BAR {
+                assert!(!seen.contains_key(door), "{when}: the bar still draws {door} while the drawer has the same door: {:?}", names(&seen));
+            }
+            for door in OF_THE_DRAWER {
+                assert!(seen.contains_key(door), "{when}: the drawer has {door}: {:?}", names(&seen));
+            }
+            assert!(
+                lines.contains(&"sessions") && !lines.contains(&"side-eye"),
+                "{when}: the one menu has a line for the Sessions (the drawer has no group for them) and none for the funnel, which is in the drawer's foot: {lines:?}"
+            );
+        } else {
+            without += 1;
+            for door in OF_THE_BAR {
+                assert!(seen.contains_key(door), "{when}: the bar has {door} where the drawer is not drawn: {:?}", names(&seen));
+            }
+            for door in OF_THE_DRAWER {
+                assert!(!seen.contains_key(door), "{when}: {door} is the drawer's, and no drawer is drawn: {:?}", names(&seen));
+            }
+            assert!(lines.contains(&"side-eye"), "{when}: with the drawer down the funnel is a line of the one menu: {lines:?}");
+        }
+    };
+    look(cx, "at rest");
+    edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
+    for step in 1..=16u64 {
+        pass(cx, handle, 16);
+        look(cx, &format!("{} ms into the glide in", step * 16));
+    }
+    pass(cx, handle, 400);
+    look(cx, "up");
+    type_key(cx, handle, "escape");
+    for step in 1..=16u64 {
+        pass(cx, handle, 16);
+        look(cx, &format!("{} ms into the glide out", step * 16));
+    }
+    pass(cx, handle, 400);
+    look(cx, "down again");
+    assert!(with_drawer >= 6 && without >= 3, "the test saw frames with the drawer and without it: {with_drawer} and {without}");
+    assert!(motion(cx, false));
+}
+
+/// A menu that hangs from the drawer's foot (the one menu) or from its chip (the strip's menu) holds the drawer as the menu of a tab does: they are the drawer's own, the pointer goes
+/// over the panes to read them, and a drawer that went then would take the menu's place with it.
+#[gpui_kit::test]
+fn a_menu_hanging_from_the_drawers_foot_or_chip_holds_the_drawer_as_the_menu_of_a_tab_does(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    for door in ["side-more", "strip-scope-chip"] {
+        point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+        pass(cx, handle, 600);
+        assert!(!up(cx, &workspace), "{door}: the drawer is down before the edge brings it");
+        point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+        assert!(up(cx, &workspace), "{door}: the edge brings the drawer");
+        press_named(cx, handle, door);
+        assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_some()), "{door}: its menu is open");
+        point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+        pass(cx, handle, 1500);
+        assert!(up(cx, &workspace), "{door}: the menu belongs to the drawer: it holds it, the pointer being away");
+        // Closed as its own press of the door does (`close_tab_menu`): the chip's menu has a field, so where Escape goes first is not what this test is about.
+        cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.close_tab_menu(window, cx))).expect("the window is open");
+        draw(cx, handle);
+        assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_none()), "{door}: the menu is closed");
+        assert!(up(cx, &workspace), "{door}: and it was the menu's: the drawer is still up");
+        pass(cx, handle, 450);
+        assert!(!up(cx, &workspace), "{door}: the 400 ms begin when the menu is gone");
+    }
+}
+
+/// The drawer lists what its chip says, as the list does (his A1018: it is the same column, with the chip in its head), so the list that hides has the chip and is narrowed by it while the
+/// drawer is drawn and not otherwise; `list_project_chip_tests` reads what a chosen project does to the rows and the keys.
+#[gpui_kit::test]
+fn the_list_that_hides_has_its_chip_in_the_drawer_and_is_narrowed_only_while_the_drawer_is_drawn(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    let order = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| workspace.read(cx).listed_tabs(window, cx)).expect("the window is open");
+    assert_eq!(order(cx), Some(vec![0, 1]), "the drawer's list has both tabs and the keys count them");
+    assert!(read(cx, &workspace, |ws| ws.list_has_chip(860.0)), "the list that hides has the chip in its drawer");
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    assert!(up(cx, &workspace));
+    assert!(read(cx, &workspace, |ws| ws.list_narrowed_now()), "a drawer that is drawn is narrowed by its chip, as the list is");
+    point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+    pass(cx, handle, 600);
+    assert!(!up(cx, &workspace));
+    assert!(!read(cx, &workspace, |ws| ws.list_narrowed_now()), "and nothing is narrowed where nothing is drawn");
+}
+
+/// The drawer is SOLID and it is the colour that the list shows (his A1018): it was filled with the window's `Ground` at alpha 1, which reads far darker than the list on the Glass, where the
+/// list is the sidebar's fill laid over the system's glass. Classic is solid, so the drawer is the list's own colour exactly; in the Glass the drawer, which has to cover the panes, is
+/// that fill laid over the glass that a middle-grey desktop gives under the window's tint (`drawer_ground`). Read from what the window painted at a place of the column that holds no
+/// row, with the list in the layout and then as the drawer.
+#[gpui_kit::test]
+fn the_drawer_is_solid_and_the_colour_that_the_list_shows_in_the_glass_and_in_classic(cx: &mut TestAppContext) {
+    use super::glass_ground_window_tests::{colour, picture, within_a_level};
+    use crate::config::InterfaceStyle;
+    let clock = crate::widgets::step_clock_in_test();
+    let _guard = Held { _lock: crate::probe::lock_window(), _clock: clock };
+    let (handle, workspace) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                ws.config.tabs = TabsLayout::Vertical;
+                ws.config.tabs_hide = TabsHide::Never;
+                for n in 0..2u32 {
+                    tab_of(&mut ws, &[100 + n], &format!("tab {n}"), window, cx);
+                }
+                ws.active = 0;
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    // The window is in front and its front pane has the keyboard, as in `open`; nothing glides.
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        workspace.update(cx, |ws, cx| ws.focus_current(window, cx));
+    })
+    .expect("the window is open");
+    motion(cx, false);
+    resize_to(cx, handle, 860.0);
+    for (name, style) in [("Glass", InterfaceStyle::Glass), ("Classic", InterfaceStyle::Classic)] {
+        // Only where a build can wear the Glass (`theme::glass_supported`); Classic is read on every system.
+        if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
+            continue;
+        }
+        cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_interface_style(style, window, cx))).expect("the window is open");
+        cx.run_until_parked();
+        let theme = read(cx, &workspace, |ws| ws.theme);
+        assert_eq!(theme.glass, style == InterfaceStyle::Glass, "the window is in {name}");
+        // The list in the layout: it paints nothing of its own, and its place is the window's ground.
+        edit(cx, &workspace, |ws, cx| {
+            ws.config.tabs_hide = TabsHide::Never;
+            cx.notify();
+        });
+        settle(cx);
+        let list = picture(cx, handle).colour_at(100.0, 400.0);
+        // The same place in the drawer of a list that hides.
+        edit(cx, &workspace, |ws, cx| {
+            ws.config.tabs_hide = TabsHide::Auto;
+            ws.bring_the_drawer(cx);
+        });
+        settle(cx);
+        let drawer = picture(cx, handle).colour_at(100.0, 400.0);
+        assert!(up(cx, &workspace), "{name}: the drawer is up");
+        assert!((drawer[3] - 1.0).abs() <= 1.0 / 255.0, "{name}: the drawer is solid, the panes do not show through it: {drawer:?}");
+        if theme.glass {
+            let [r, g, b, a] = theme.tint;
+            let glass = colour(crate::theme::over(gpui_kit::Rgba { r, g, b, a }.into(), gpui_kit::Rgba { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }.into()));
+            let wanted: [f32; 4] = std::array::from_fn(|ix| list[ix] + glass[ix] * (1.0 - list[3]));
+            assert!(within_a_level(drawer, wanted), "{name}: the drawer is the list's fill {list:?} over the glass of a middle-grey desktop {glass:?}, {wanted:?}, and it is {drawer:?}");
+        } else {
+            assert!(within_a_level(drawer, list), "{name}: the drawer is the colour of the list {list:?}, and it is {drawer:?}");
+        }
+        // Back to the list in the layout for the other style.
+        edit(cx, &workspace, |ws, cx| {
+            ws.put_the_drawer_away(cx);
+            ws.config.tabs_hide = TabsHide::Never;
+            cx.notify();
+        });
+        settle(cx);
+    }
 }
 
 #[gpui_kit::test]
@@ -864,9 +1125,8 @@ fn a_program_that_has_the_mouse_does_not_take_the_edge_from_the_window(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn in_full_screen_the_drawers_buttons_stand_where_the_bars_buttons_stand(cx: &mut TestAppContext) {
-    // Full screen has no traffic lights, so the first button of the bar is near the edge, and the drawer's first row (which covers the bar there)
-    // keeps the same places: the two sets of buttons are one for the eye and for the hand.
+fn in_full_screen_the_drawers_first_row_covers_the_bars_buttons_and_leaves_them_where_they_stand(cx: &mut TestAppContext) {
+    // Full screen has no traffic lights, so the first button of the bar is near the edge, and the drawer's first row (which covers the bar there) is the head of the list's own column.
     let (_guard, handle, workspace) = open(cx, 900.0, TabsLayout::Vertical, TabsHide::Auto);
     cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
     draw(cx, handle);
@@ -881,7 +1141,12 @@ fn in_full_screen_the_drawers_buttons_stand_where_the_bars_buttons_stand(cx: &mu
     assert!(up(cx, &workspace), "the edge brings the drawer in full screen as it does in a window");
     let seen = spots(cx, handle, "");
     assert!(!seen.contains_key("sessions"), "and the drawer has none: {:?}", names(&seen));
-    assert_eq!(seen["tabs-list"], list, "the button that puts the drawer away stands where the bar's button stood");
+    // Mended to the new fact by his A1018 (rule 8): the drawer's first row used to carry the same button, and `seen["tabs-list"]` was the drawer's own, put where the bar's stood. The drawer is
+    // the list's own column now and has no such button, so the one that is read is still the bar's, under the drawer, and it stands where it stood; what the first row holds is the head's
+    // search, the same box that the list in the layout has there.
+    assert_eq!(seen["tabs-list"], list, "the bar's button stands where it stood, under the drawer's first row");
+    let search = seen.get("side-search").unwrap_or_else(|| panic!("the drawer's first row has the search: {:?}", names(&seen)));
+    assert!(search[0] > list[0] && search[1] < bar_row(), "at the right end of the first row, over the bar: {search:?}");
 }
 
 #[gpui_kit::test]

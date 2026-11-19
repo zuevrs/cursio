@@ -187,6 +187,14 @@ impl Workspace {
         chrome_buttons::Column::of(self.vertical(), listed, self.list_put_away(window_width) || self.list_hides(window_width))
     }
 
+    /// The column as this frame DRAWS its doors, given what the layout says of it (`layout`: `door_column`, or what `render_bar` has of its own edges). While the drawer of the list is
+    /// drawn, up or on its way in or out, it is the list's own column laid over the panes (`side_column`) and holds the doors that the column holds, so the bar reads the column as shown
+    /// and draws none of them (a door is never drawn twice), and has them again in the frame after the drawer is gone. Only the doors read this: where the layout puts the Sessions
+    /// (`sessions_in_list`) is the layout's reading, which the drawer does not change (it has no group `Earlier`, and the panel stays beside the panes).
+    pub(super) fn drawn_column(&self, layout: chrome_buttons::Column) -> chrome_buttons::Column {
+        if self.drawer_is_drawn() { chrome_buttons::Column::Shown } else { layout }
+    }
+
     /// What the clock of the Sessions takes at the left of the strip's bar in a window this wide: the button and the gap after it where the plan gives it to the bar (the tabs are along
     /// the top and the person did not hide it), nothing elsewhere. The chip of the scope stands that far from the lights, and the menu that hangs from it begins there.
     pub(super) fn sessions_clock_room(&self, window_width: f32) -> f32 {
@@ -842,8 +850,10 @@ impl Workspace {
         let alerts = self.board_alerts(&agents, cx);
         // Where the search, the one menu, the mark of an update and the Board's count stand in this frame (`chrome_buttons::plan`, his A858): in the column of the list while the list
         // is in the layout (its head and its foot draw them, `side_column`), at the right end of this bar everywhere else.
+        // While the drawer of the list is drawn it holds these doors in its own column, and this bar draws none of them (`drawn_column`).
+        let drawer = self.drawer_is_drawn();
         let doors = chrome_buttons::plan(chrome_buttons::Facts {
-            column: chrome_buttons::Column::of(self.vertical(), listed, hides || put_away),
+            column: self.drawn_column(chrome_buttons::Column::of(self.vertical(), listed, hides || put_away)),
             hidden: &bar_hidden,
             update: self.update_mark_count() > 0,
             waits: alerts.total() > 0,
@@ -929,13 +939,15 @@ impl Workspace {
                 // The filter of the list is no choice (design36): its funnel is in the foot of the list whenever the list is drawn, so its line is for the two places where
                 // that foot is not in front of the person: a list that is put away, and the drawer of a list that hides itself, which is not on the screen until it is
                 // opened. The tabs along the top have no list and no line (`funnel_has_a_line`).
+                // While the drawer is drawn its foot holds the funnel, so the menu has no line for it then (the drawer's own `...` opens this menu).
                 if *id == "side-eye" {
-                    return super::sidebar::funnel_has_a_line(hides, put_away);
+                    return super::sidebar::funnel_has_a_line(hides && !drawer, put_away && !drawer);
                 }
                 // The clock of the Sessions is the bar's button in the strip, so its line is in the menu where the person hid it, and in a window whose list is away, where the
-                // capsule has no clock (`chrome_buttons::plan`); the list's own group `Earlier` is the door where the column is shown, and there is no line.
+                // capsule has no clock (`chrome_buttons::plan`); the list's own group `Earlier` is the door where the column is shown, and there is no line. The drawer has no such
+                // group (`side_column`), so while it is drawn the line is there, as it was in the bar's menu while the drawer was a second sidebar.
                 if *id == "sessions" {
-                    return doors.sessions == chrome_buttons::Home::Menu;
+                    return doors.sessions == chrome_buttons::Home::Menu || drawer;
                 }
                 // The list's head asks the same table (`side_column`): a layout button that the person hid, or that the calm set hides, is a line here
                 // while the list stands at the left (`left > 0`). A list that is put away has no layout button anywhere.

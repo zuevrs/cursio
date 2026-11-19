@@ -9,6 +9,12 @@
 //! and with the swipe; it goes 400 ms after the pointer has left it, at once on Escape or a press in a pane, and never while a menu of a tab,
 //! a rename, a tab that is carried or the card of a tab is open.
 //!
+//! It is the SAME column, not a second sidebar (his A1018, 2026-11-19): while it is drawn, up or on its way, the plan of the chrome's doors reads the column as shown
+//! (`drawn_column`), so its head has the search and the chip of the projects and its foot the funnel, the mark of updates, the `...` menu and the plus, in the list's own places, and
+//! the bar draws none of those at the same time and has them again when the drawer is gone. Only the group `Earlier` stays out of it (the Sessions' panel is beside the panes,
+//! `sessions_in_list`). The first button of its head is the list's hide button where a hand put the list away (the panel sign, which brings the list back into the layout) and
+//! nothing where the list hides itself, for the bar's `tabs-list` is the only door of that drawer.
+//!
 //! A list that a hand put away (`sidebar.away`: its own button, the palette, the View menu or the swipe) has this drawer at the left edge too (his A964b: the list
 //! comes out by itself when the pointer goes to the edge, for as long as it stays there). That is a SECOND REASON FOR THE DRAWER (`drawer_on`) and not a second
 //! state: what put the list away is still `away`, so the panes stay where they are, the list's own button, its key and the swipe still bring it back into the layout, and
@@ -72,6 +78,8 @@ pub(super) struct Hiding {
     /// Whether the last frame drew the drawer as up.
     was_up: bool,
     glide: Option<Glide>,
+    /// Whether this frame draws the drawer at all, up or on its way in or out (`hide_frame` says it before the bar and the column are made, and they read it, `drawer_is_drawn`).
+    drawn: bool,
 }
 
 impl Hiding {
@@ -85,6 +93,7 @@ impl Hiding {
             timer: None,
             was_up: false,
             glide: None,
+            drawn: false,
         }
     }
 
@@ -94,6 +103,7 @@ impl Hiding {
         self.timer = None;
         self.was_up = false;
         self.glide = None;
+        self.drawn = false;
     }
 }
 
@@ -129,6 +139,23 @@ impl Render for CountedCard {
 /// can turn on: a window of an offscreen run is never in front by itself.
 fn view_of(window: &Window) -> View {
     View { width: f32::from(crate::scale::viewport(window).width), active: crate::notify::window_active(window) }
+}
+
+/// The grey of the desktop that the glass's numbers are measured over (`glass_style`: the tint over a middle grey reads 85 to 88 of 255 where a Mac's glass reads 88).
+const DESKTOP_GREY: f32 = 0.5;
+
+/// What the drawer is filled with: the colour that the list shows. The list paints nothing of its own, the window's ground is under it (`Theme::window_ground`): the sidebar's tone,
+/// solid, in Classic, and on the Glass the sidebar's fill at the glass's alpha, with the system's glass and the desktop showing through. The drawer lies over the panes, so it has to
+/// be solid: where the ground is solid that is the ground itself, and on the Glass it is the same fill laid over what the glass shows behind it, one flat colour (the glass's tint over
+/// a middle grey desktop). It was the look's `Ground` tone at alpha 1, which is a darker tone than the list's (12 of 255 against 40 in his two pictures of 2026-11-19).
+pub(super) fn drawer_ground(theme: &Theme) -> Hsla {
+    let ground = theme.window_ground();
+    if ground.a >= 1.0 {
+        return ground;
+    }
+    let [r, g, b, a] = theme.tint;
+    let glass = crate::theme::over(gpui_kit::Rgba { r, g, b, a }.into(), gpui_kit::Rgba { r: DESKTOP_GREY, g: DESKTOP_GREY, b: DESKTOP_GREY, a: 1.0 }.into());
+    Hsla { a: 1.0, ..crate::theme::over(ground, glass) }
 }
 
 impl Workspace {
@@ -187,7 +214,8 @@ impl Workspace {
     }
 
     /// Whether something that belongs to the drawer is open, so that it stays: the menu of a tab, the menu of its mark, a rename, a tab or
-    /// a pane that is carried, the drawer's own edge or divider being dragged, the card of a tab.
+    /// a pane that is carried, the drawer's own edge or divider being dragged, the card of a tab. The menus that hang from the drawer's own doors are `sidebar.menu` as the tab's is:
+    /// the chip's menu of the projects (`strip_scope`), the `...` menu of the foot (`bar_menu`) and the funnel's and the plus's.
     fn drawer_is_held(&self, cx: &gpui_kit::App) -> bool {
         self.sidebar.menu.is_some()
             || self.mark_menu.is_some()
@@ -429,18 +457,24 @@ impl Workspace {
             _ => 0.0,
         };
         self.arm_the_drawer_timer(cx);
+        self.sidebar.hiding.drawn = out > 0.0;
         (out > 0.0).then_some((out, moment.width))
     }
 
+    /// Whether this frame draws the drawer, up or gliding in or out. The bar and the column read it in the frame, after `hide_frame` has said it.
+    pub(super) fn drawer_is_drawn(&self) -> bool {
+        self.sidebar.hiding.drawn
+    }
+
     /// The drawer over the panes: the column of the list at its width, `out` of the way out from the left edge, with a hairline and a
-    /// shadow at its right edge. It is filled solid (a glass window's ground has an alpha, and the panes would show through) and it
-    /// occludes, so that what is under it does not hover or take a click.
+    /// shadow at its right edge. It is filled solid (a glass window's ground has an alpha, and the panes would show through), in the colour that the list shows
+    /// (`drawer_ground`), and it occludes, so that what is under it does not hover or take a click.
     pub(super) fn render_drawer(&self, width: f32, out: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let at_right = self.list_at_right();
         let column = self.side_column(width, true, window, cx);
-        // The drawer has an id of its own: the buttons of its first row (Sessions, the tab list) are the bar's buttons again, under the
-        // same names, and GPUI keeps what a press has begun under the path of ids a button stands at. Without a stateful parent the two paths
+        // The drawer has an id of its own: the buttons of its first row (the panel sign) and its foot (the plus) are the buttons of the bar, or of the corner of a window in one row,
+        // again, under the same names, and GPUI keeps what a press has begun under the path of ids a button stands at. Without a stateful parent the two paths
         // are one, the bar's button (which is not under the pointer) clears the press of the drawer's, and the click never comes.
         probe::named(
             div()
@@ -452,7 +486,7 @@ impl Workspace {
                 .when(at_right, |this| this.right(px(-width * (1.0 - out))))
                 .w(px(width))
                 .h_full()
-                .bg(Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) })
+                .bg(drawer_ground(&theme))
                 .shadow(design::shadow(&theme, Tone::Floating))
                 .occlude()
                 .child(column)
@@ -528,7 +562,8 @@ impl Workspace {
     }
 
     /// The list button of the bar while the list is hidden, after the Sessions button (where the layout button is when the list is in the
-    /// strip's place): it brings the drawer, and puts it away when it is up.
+    /// strip's place): it brings the drawer. It is the bar's alone: the drawer is the list's own column and has no copy of it (his A1018), so while the drawer is up it lies over this
+    /// button, and what puts the drawer away is Escape, a press in a pane, a swipe over it or the pointer leaving.
     pub(super) fn list_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let up = self.sidebar.hiding.drawer.is_up();
         probe::named(

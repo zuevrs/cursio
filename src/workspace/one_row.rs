@@ -382,7 +382,8 @@ impl Workspace {
             // The Sessions button is in no corner or pill (the clock is the strip's, `build_horizontal_sessions_door`), so its line is always here (`chrome_buttons::plan` gives a window whose
             // list is away a line of the one menu).
             .filter(|id| match *id {
-                "side-eye" => super::sidebar::funnel_has_a_line(false, true),
+                // While the drawer is drawn its foot holds the funnel (his A1018), so the menu has no line for it then, as the bar's has none (`render_bar`).
+                "side-eye" => super::sidebar::funnel_has_a_line(false, !self.drawer_is_drawn()),
                 "sessions" => true,
                 _ => hidden.has(id),
             })
