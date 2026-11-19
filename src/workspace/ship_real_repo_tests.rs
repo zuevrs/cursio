@@ -558,7 +558,7 @@ fn a_commit_asked_of_cursio_git_in_a_project_whose_hook_refuses_every_commit_com
         println!("SKIPPED: git is not here");
         return;
     }
-    let repo = Repo::new("real-repo-cli-refused", "false");
+    let repo = Repo::named("real-repo-cli-refused", "false", PLAIN_NAMES.0, PLAIN_NAMES.1);
     repo.change_the_files();
     let root = repo.work.clone();
     ask(&Place::Here, &root, &Do::StageAll).expect("Stage all is done");
@@ -580,7 +580,7 @@ fn the_commit_button_tells_the_words_in_cyrillic_of_a_hook_that_refuses_every_co
         println!("SKIPPED: git is not here");
         return;
     }
-    let repo = Repo::new("real-repo-buttons-refused", "false");
+    let repo = Repo::named("real-repo-buttons-refused", "false", PLAIN_NAMES.0, PLAIN_NAMES.1);
     repo.change_the_files();
     repo.refuse_commits();
     let head = repo.head();
