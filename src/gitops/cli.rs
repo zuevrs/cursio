@@ -189,7 +189,20 @@ impl Line {
 
 /// A file's words, or standard input's when it is `-`.
 fn read_text(from: &str) -> Result<String, Told> {
-    let read = if from == "-" { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(from) };
+    read_text_from(from, std::io::stdin())
+}
+
+/// `read_text` with the words of standard input given.
+fn read_text_from(from: &str, stdin: impl std::io::Read) -> Result<String, Told> {
+    // Read as Cursio reads text: a Windows editor puts a byte-order mark in front of what it saves, and it would be the first letter of the subject.
+    let read = if from == "-" {
+        std::io::read_to_string(stdin).map(|mut text| {
+            crate::os_fs::drop_text_mark(&mut text);
+            text
+        })
+    } else {
+        crate::os_fs::read_text(std::path::Path::new(from))
+    };
     read.map_err(|error| Told::Usage(format!("cannot read {from}: {}", crate::io_words::why_at(std::path::Path::new(from), &error))))
 }
 
@@ -1383,5 +1396,30 @@ mod tests {
         assert_eq!(said["base"], serde_json::json!({"name": "main", "behind": 2}));
         assert_eq!(git_in(&repo, &["base"]).1, "main (2 commits ahead of this branch)\n");
         assert_eq!(git_in(&repo, &["base", "extra", "--wat"]).0, 2);
+    }
+
+    /// The file that a message or a body is read from, as a Windows editor saves it (the second pass of the audit `night_cli_contract`).
+    #[cfg(windows)]
+    #[test]
+    fn a_message_that_a_windows_editor_saved_with_its_mark_is_committed_without_the_mark() {
+        let Some(place) = Place::new("climark") else { return };
+        let repo = place.repo("p");
+        place.write(&repo, "a.txt", "one\n");
+        place.save(&repo, "base");
+        // Notepad, and PowerShell 5.1 with `-Encoding UTF8`, put three bytes in front of the text, and end each line with CR LF.
+        let file = place.dir.join("message.txt");
+        std::fs::write(&file, b"\xef\xbb\xbfFix the thing\r\n\r\nWhy it broke\r\n").unwrap();
+        place.write(&repo, "a.txt", "one\ntwo\n");
+        place.git(&repo, &["add", "a.txt"]);
+        let (code, out, err) = git_in(&repo, &["commit", "-F", &file.display().to_string()]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert_eq!(place.git(&repo, &["log", "-1", "--format=%B"]), "Fix the thing\n\nWhy it broke", "the mark is not the first letter of the subject");
+        // The same text from a pipe, which `type message.txt | cursio git commit -F -` makes.
+        assert_eq!(read_text_from("-", &b"\xef\xbb\xbfFrom a pipe\r\n"[..]).ok().as_deref(), Some("From a pipe\r\n"));
+        // What PowerShell 5.1 saves with `>` is UTF-16, and a person is told that and not that a stream was not UTF-8.
+        let wide: Vec<u8> = [&[0xff, 0xfe][..], &"Fix\r\n".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>()[..]].concat();
+        std::fs::write(&file, wide).unwrap();
+        let Err(Told::Usage(said)) = read_text_from(&file.display().to_string(), std::io::empty()) else { panic!("a file saved as UTF-16 was read as text") };
+        assert!(said.contains("UTF-16"), "{said}");
     }
 }
