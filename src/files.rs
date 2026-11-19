@@ -376,9 +376,10 @@ pub fn find_counted(files: &[String], query: &str, most: usize) -> (Vec<usize>, 
     (scored.into_iter().map(|(_, at)| at).collect(), total)
 }
 
-/// A letter as it is compared, one letter for one, so that a place in a text is a place in the other.
+/// A letter as it is compared, one letter for one, so that a place in a text is a place in the other: `fold::letter`, which also takes the sigma that ends a word for the sigma of the
+/// middle, so that a name that ends in one is marked for its capitals and for either small spelling (b2849).
 fn plain(letter: char) -> char {
-    letter.to_lowercase().next().unwrap_or(letter)
+    crate::fold::letter(letter)
 }
 
 /// Where in a path the words of a query are, as the places of its characters, in order: the letters a row of what was

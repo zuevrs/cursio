@@ -78,8 +78,10 @@ use crate::palette::goto::{Cand as RankCand, rank as rank_cands};
 #[cfg(not(feature = "gui"))]
 #[path = "."]
 mod headless_rank {
+    // One letter for one, as the window's palette holds them (`goto.rs`): `fold::letter` also takes the sigma that ends a word for the sigma of the middle, so a name that ends in
+    // one is found by its capitals and by either small spelling (b2849).
     fn lower(ch: char) -> char {
-        ch.to_lowercase().next().unwrap_or(ch)
+        crate::fold::letter(ch)
     }
 
     fn boundary(ch: char) -> bool {
@@ -103,12 +105,12 @@ mod headless_rank {
         let wanted: String = query
             .chars()
             .filter(|ch| !ch.is_whitespace())
-            .flat_map(char::to_lowercase)
             .collect();
         if wanted.is_empty() {
             return Some(0);
         }
-        // Both in the one form, as the window's palette holds them (a letter and its mark, typed, are the letter that is one character in a name).
+        // Both in the one form, as the window's palette holds them (a letter and its mark, typed, are the letter that is one character in a name). The query is made small as a whole
+        // text and not letter by letter, so that the capital sigma at the end of a word is the sigma that ends it, as in the name (b2849).
         let text = crate::fold::lower(text);
         let wanted = crate::fold::lower(&wanted);
         if text
@@ -1876,6 +1878,8 @@ pub fn search_catalogs(
 mod hostile_tests;
 #[cfg(test)]
 mod git_program_tests;
+#[cfg(test)]
+mod text_folding_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

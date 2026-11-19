@@ -59,3 +59,22 @@ fn ten_thousand_files_are_looked_through_in_a_bounded_time() {
 fn a_letter_and_its_mark_apart_are_one_letter_in_the_finder_of_files() {
     pairs::spellings("files finder", in_files);
 }
+
+#[test]
+fn the_letters_of_a_name_with_a_final_sigma_are_marked_whichever_way_the_sigma_is_typed() {
+    // b2849: `marks` makes the path and the words small one character for one, and `plain` was `char::to_lowercase`, which keeps the sigma that ends a word (`ς`) apart from the capital one
+    // (`Σ`) and from the one that stands in the middle of a word (`σ`). The finder found `ΟΔΟΣ` for `οδος` (it holds both whole, as `fold::lower`), and the row wrote no letter of it
+    // stronger. `fold::letter` makes the three one letter, as the places that mark one for one have it.
+    for name in ["el_final_sigma_for_capital", "el_capital_for_final_sigma", "el_medial_and_final_sigma"] {
+        let pair = pairs::PAIRS.iter().find(|pair| pair.name == name).expect("the pair is in the table");
+        let outcome = in_files(pair);
+        assert!(outcome.found, "{name}: the finder does not find it");
+        assert_eq!(outcome.marked_text(pair.text).chars().count(), pair.query.chars().count(), "{name}: every letter that was typed is marked in the name");
+    }
+    // The sigma of the middle of a word typed for the one that ends it, and the other way about: marked letter for letter too.
+    let (final_sigma, middle_sigma) = ("\u{3bf}\u{3b4}\u{3bf}\u{3c2}", "\u{3bf}\u{3b4}\u{3bf}\u{3c3}");
+    for (name, typed) in [(final_sigma, middle_sigma), (middle_sigma, final_sigma)] {
+        let path = format!("docs/{name}");
+        assert_eq!(marks(&path, typed).len(), typed.chars().count(), "{typed:?} in {path:?}");
+    }
+}
