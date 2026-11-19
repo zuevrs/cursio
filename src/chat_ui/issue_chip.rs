@@ -112,11 +112,12 @@ pub(super) fn scan(items: &[Item], seen: &mut usize, resting: bool) -> Vec<Ref> 
     }
     let from = (*seen).min(items.len());
     *seen = items.len();
+    let mut told: HashSet<String> = HashSet::new();
     let mut found: Vec<Ref> = Vec::new();
     for item in &items[from..] {
         if let Item::Said(words) = item {
             for each in refs_in(words) {
-                if !found.iter().any(|seen| seen.key() == each.key()) {
+                if told.insert(each.key()) {
                     found.push(each);
                 }
             }
@@ -451,6 +452,17 @@ mod tests {
         crate::testkit::scale::grow("issue_chip/refs_in_links", 125, |n| {
             let words: String = (1..=n).map(|number| format!("https://github.com/acme/widgets/issues/{number} ")).collect();
             move || refs_in(&words)
+        })
+        .assert_linear();
+    }
+
+    /// A Thread that is opened with its rows already in it (a session that is resumed) is looked at for links in one go: the links of all its rows are told apart
+    /// by a look at what was seen, and not by a comparison with each one that the rows before it had.
+    #[test]
+    fn a_session_of_many_rows_that_link_issues_is_scanned_in_a_time_that_grows_with_its_rows() {
+        crate::testkit::scale::grow("issue_chip/scan_rows", 250, |n| {
+            let items: Vec<Item> = (1..=n).map(|number| Item::Said(format!("See https://github.com/acme/widgets/issues/{number}."))).collect();
+            move || scan(&items, &mut 0, true)
         })
         .assert_linear();
     }
