@@ -120,8 +120,13 @@ fn the_ask_is_there(boxes: &Boxes, pane: u32, offers: usize, when: &str) {
         assert!(!boxes.contains_key(&format!("chat-family-field-{pane}")), "{when}: an ask that has offers has no well");
     }
     // The card is over the row, and the buttons or the well stand inside it: they are not under the field, where a card that is cut would have them.
+    // Mended to the new fact (his A1013c made the strip 27 high, an odd number): in the frame in which the ask comes to a Thread with nothing in it the block stands on a half
+    // point, for the point that makes it stand on a whole one is given a frame later (`newroom::pad_for` reads the last frame's height). The probe writes a half point as the
+    // nearest EVEN whole point, so the card's top (289.5 is written 290) and the row's top (414.5 is written 414) go opposite ways and the two, flush in the layout, read a
+    // point apart. The slack is what the rounding of the three numbers can add up to, a point and a half; a card that stood under the row or under the field would be out by
+    // its own height.
     let (card, row) = (boxes["chat-foot-card"], boxes["chat-foot-row"]);
-    assert!(card.1 + card.3 <= row.1 + 0.5, "{when}: the card stands over the row: {card:?} over {row:?}");
+    assert!(card.1 + card.3 <= row.1 + 1.5, "{when}: the card stands over the row: {card:?} over {row:?}");
 }
 
 #[gpui_kit::test]
