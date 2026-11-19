@@ -455,6 +455,8 @@ fn the_cards_that_have_no_flag_of_power_in_their_help_say_so_and_pi_is_full_by_w
         "dsh --dangerously-skip-permissions --yolo --auto --force",
         "grok --yolo --dangerously-skip-permissions",
         "grok agent stdio",
+        // The flag of a Thread's start (its headless page: no check for a newer version in the background) is no word of power.
+        "grok --no-auto-update agent stdio",
     ] {
         assert_eq!(asks(line), Level::Unknown, "{line}");
     }

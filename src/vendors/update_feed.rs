@@ -3,7 +3,7 @@
 //! nothing, a page whose body is the version, the latest release of a GitHub repository, a package of the npm registry, or an install
 //! script that has the newest build written in one line of it.
 //!
-//! An agent with no feed gets no row in the list of newer versions and no guess: nobody has looked at where Grok and dsh tell theirs. A
+//! An agent with no feed gets no row in the list of newer versions and no guess: nobody has looked at where dsh tells its. A
 //! fact about one more agent is a line in its own card.
 
 /// Where one agent's newest version is told.

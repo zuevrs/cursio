@@ -37,7 +37,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "grok",
     binaries: &["grok"],
     aliases: &[],
-    default_acp_command: Some("grok agent stdio"),
+    // Grok's headless page says that a program which drives it passes `--no-auto-update` (or sets `[cli] auto_update = false` in its config), or a background
+    // check for a newer version can stall the start. The flag stands on the Thread's line only: the agent's own screen is the person's own `grok`.
+    default_acp_command: Some("grok --no-auto-update agent stdio"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     initial_prompt_flag: None,
@@ -86,10 +88,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `unknown`: our code knows that Grok has permission prompts (its hook words) and nothing of what a start word of it changes. No help of
     // Grok was seen on a real machine (not seen on a real help), so no word is named; fix120 (d2) looked again and a flag is not guessed.
     power: super::power::NO_POWER,
-    // No feed: nobody has looked at where Grok tells its newest version.
-    update_feed: super::update_feed::Feed::None,
-    // None: no line was verified.
-    update_line: None,
+    // Grok is published as the npm package `@xai-official/grok`: the ACP registry's entry runs `npx @xai-official/grok@1.0.89 agent stdio`, and that package
+    // installed with npm gives the `grok` program (read on 2026-11-18). No page says that `grok update` takes its newest version from the same place, so
+    // the row may name a version a little ahead of or behind the one that the line installs.
+    update_feed: super::update_feed::Feed::Npm("@xai-official/grok"),
+    // The command `grok update` is in Grok's CLI reference (docs.x.ai/build, the page of the CLI reference), as the agent's updater. Nothing was run: a real
+    // `grok update` on a copy that npm installed is owed, for an updater may say that an npm copy is updated by npm.
+    update_line: Some("grok update"),
     // Nothing is known of its modes: no session start of Grok is among the fixtures of `chat_options.rs`.
     side: super::side::NO_SIDE,
     // Not with certainty: nothing recorded says Grok loads a session.
@@ -116,8 +121,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
-    // No help of Grok's was looked at, so no word of its is known; it has no feed either, so nothing asks for its version.
-    version_args: None,
+    // Grok's CLI reference lists the command `grok version`. No page shows that the program also takes `--version`, so the read asks it with the word the
+    // reference gives, and what it prints is not on a page either: a line with no version in it is no version and no guess (`update_check::agents::look`).
+    version_args: Some(&["version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
     // No saved `--help` of Grok to read a flag from: nothing is put on its line (Seen, not mended).

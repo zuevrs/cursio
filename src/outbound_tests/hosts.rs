@@ -114,7 +114,8 @@ const HOSTS: &[(&str, &str)] = &[
         the Codex feed (the same request for `openai/codex`), the links of the Help page and of the release notes, `plugin install owner/repo` (`plugin_install.rs`, \
         when a person says it), `Open repository` and `cursio git clone` (`gitops/clone.rs`, b873: the address that a person types, pastes or gives, which `git` or `gh repo clone` is told; \
         `owner/repo` is a repository here; a clone only when a person says it, https or ssh, no login prompt), and words in a sentence or a catalogue entry that name a page a person may open"),
-    ("registry.npmjs.org", "the newest version of an installed agent that is an npm package (`vendors/update_feed.rs`: Pi, Gemini CLI, OpenCode, omp; the same switch)"),
+    // Mended to a deliberate change (2026-11-19): Grok's card names the package of the registry's entry, `@xai-official/grok`, so it is read like the others.
+    ("registry.npmjs.org", "the newest version of an installed agent that is an npm package (`vendors/update_feed.rs`: Pi, Gemini CLI, Grok, OpenCode, omp; the same switch)"),
     ("downloads.claude.ai", "the newest version of Claude Code (`vendors/claude.rs`: a page whose body is the version; the same switch)"),
     ("raw.githubusercontent.com", "the small file of agent versions that are known not to work (`known_bad_file.rs`: ONE file, `known_bad.json`, at the head of the repository that the \
         check for the newest Cursio asks about; `curl` as that check does it, at most once an hour, in a release build only and where `check_updates` is not off; 64 KiB and 10 s at the \

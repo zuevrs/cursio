@@ -147,9 +147,11 @@ fn a_version_that_the_program_says_on_its_other_output_is_read_too() {
 #[test]
 fn a_card_with_no_way_to_ask_starts_nothing() {
     let dir = folder("no-way");
-    updatable(&dir, "grok", "0.1.0\n");
-    assert_eq!(VendorId::Grok.spec().version_args, None, "this test is about the card that says none");
-    assert_eq!(read_again(VendorId::Grok, &places(&dir)), Err(NO_WAY.to_string()));
+    // Mended to a deliberate change (2026-11-19): the card that says none was Grok's, which now says `version`; no card of the nine says none any more, and the one that does
+    // is the card that exists in a test build only (`vendors/tenth.rs`), which is what stands here.
+    updatable(&dir, "tenth-agent", "0.1.0\n");
+    assert_eq!(VendorId::Tenth.spec().version_args, None, "this test is about the card that says none");
+    assert_eq!(read_again(VendorId::Tenth, &places(&dir)), Err(NO_WAY.to_string()));
     assert!(asked(&dir).is_empty(), "a program of an agent whose way is not known is not started");
 }
 
@@ -164,11 +166,13 @@ fn the_words_that_say_why_are_plain_and_go_after_a_colon() {
 #[test]
 fn the_first_look_reads_from_the_card_too_and_an_agent_whose_card_says_none_is_not_a_candidate() {
     let dir = folder("candidates");
-    for (name, version) in [("claude", "2.1.2"), ("codex", "0.162.0"), ("grok", "0.1.0")] {
+    // Mended to a deliberate change (2026-11-19): dsh stands where Grok stood, for Grok's card now has a feed and a way to ask; dsh has a way to ask and no feed, which keeps it out
+    // too (no card of the nine says none any more: the one that does is the card of a test build only, and `candidates` does not see it).
+    for (name, version) in [("claude", "2.1.2"), ("codex", "0.162.0"), ("dsh", "0.1.0")] {
         updatable(&dir, name, &format!("{version}\n"));
     }
     let found: Vec<VendorId> = candidates(&places(&dir)).iter().map(|candidate| candidate.vendor).collect();
-    assert_eq!(found, [VendorId::Claude, VendorId::Codex], "Grok has no feed and no way to ask: it is not looked at");
+    assert_eq!(found, [VendorId::Claude, VendorId::Codex], "dsh has no feed: it is not looked at");
     assert!(asked(&dir).is_empty(), "choosing candidates starts nothing");
 }
 

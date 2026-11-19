@@ -279,8 +279,9 @@ fn the_agents_that_are_looked_at_are_the_installed_ones_that_have_a_feed_in_the_
     }
     let keys: Vec<&str> = candidates(&bin(&dir)).iter().map(|candidate| candidate.vendor.spec().key).collect();
     // The cards have Pi before Gemini CLI; the Agents page (the first screen's order) has Gemini CLI first.
-    // build285: Cursor Agent has a feed (its install script), so it stands where the Agents page has it, after Gemini CLI; Grok and dsh have none.
-    assert_eq!(keys, ["claude", "codex", "gemini", "cursor", "pi"], "installed and told, in the order of the Agents page; Grok and dsh have no feed");
+    // build285: Cursor Agent has a feed (its install script), so it stands where the Agents page has it, after Gemini CLI; dsh has none. Mended to a deliberate
+    // change (2026-11-19): Grok has one too (its npm package) and a way to read its version (`grok version`), so it stands after Cursor Agent.
+    assert_eq!(keys, ["claude", "codex", "gemini", "cursor", "grok", "pi"], "installed and told, in the order of the Agents page; dsh has no feed");
     assert!(candidates(&[]).is_empty(), "no place, no agent");
     assert!(candidates(&[dir.join("nowhere")]).is_empty());
     for candidate in candidates(&bin(&dir)) {
@@ -380,12 +381,14 @@ fn a_whole_look_runs_each_installed_agent_once_a_day_and_never_starts_a_real_one
     let path = dir.join("update.json");
     agent(&dir, "claude", "2.1.2 (Claude Code)");
     agent(&dir, "codex", "codex-cli 0.164.0");
-    agent(&dir, "grok", "grok 0.1.0");
+    // Mended to a deliberate change (2026-11-19): the agent that stands here with no feed was Grok, whose card now names its package (`@xai-official/grok`) and is looked at like
+    // the others; dsh is the one card that still has none.
+    agent(&dir, "dsh", "dsh 0.1.0");
     says(&dir, &feed_url(VendorId::Claude), "2.1.9\n");
     says(&dir, &feed_url(VendorId::Codex), &tag_head("openai/codex", "rust-v0.164.0"));
     let first = run(program.as_os_str(), &bin(&dir), &path, NOW);
-    assert_eq!(first.agents, [found("claude", "2.1.2", "2.1.9"), found("codex", "0.164.0", "0.164.0")], "Grok has no feed and no row");
-    assert_eq!((first.agents_answered, runs(&dir)), (NOW, 2), "one request for each installed agent that has a feed, and none for Grok");
+    assert_eq!(first.agents, [found("claude", "2.1.2", "2.1.9"), found("codex", "0.164.0", "0.164.0")], "dsh has no feed and no row");
+    assert_eq!((first.agents_answered, runs(&dir)), (NOW, 2), "one request for each installed agent that has a feed, and none for dsh");
     assert_eq!(Record::load(&path), first, "it is kept in the file");
     // The same day: nothing is started, neither the agents nor `curl`.
     let started = std::fs::read_to_string(dir.join("agent-runs")).unwrap().lines().count();
@@ -400,7 +403,7 @@ fn a_whole_look_runs_each_installed_agent_once_a_day_and_never_starts_a_real_one
     // Every program that was started is one of the stand-ins, and was asked for its version and nothing else.
     let all = std::fs::read_to_string(dir.join("agent-runs")).unwrap();
     assert!(all.lines().all(|line| line.ends_with(" --version")), "{all}");
-    assert!(!all.contains("grok"), "an agent with no feed is not even asked for its version");
+    assert!(!all.contains("dsh"), "an agent with no feed is not even asked for its version");
 }
 
 #[cfg(unix)]
