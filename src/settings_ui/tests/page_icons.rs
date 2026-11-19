@@ -5,7 +5,7 @@ use super::*;
 use gpui_kit::AssetSource as _;
 
 /// The picture of each listed page: the choice of the study, one line of the set for each, in the order of the list.
-const PICTURES: [(Page, &str); 16] = [
+const PICTURES: [(Page, &str); 17] = [
     (Page::General, assets::SLIDERS_HORIZONTAL),
     (Page::Appearance, assets::PALETTE),
     (Page::Notifications, assets::BELL),

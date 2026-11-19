@@ -363,7 +363,7 @@ pub enum Page {
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 17] = [
+    const ALL: [Page; 18] = [
         Page::General,
         Page::Appearance,
         Page::Notifications,
