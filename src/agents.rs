@@ -142,8 +142,8 @@ static KNOWN: crate::vendors::views::Derived<(&'static str, &'static str)> = cra
 ///
 /// What is not installed is not offered.
 ///
-/// The table is made once from `ROWS` and the cards: the rows of a card are read from it (the nine say exactly what they said when they were rows
-/// of their own), the screens come first and then the chats, each form in the order of its rows, and a card that no row names comes last in its form.
+/// The table is made once from `ROWS` and the cards: the rows of a card are read from it (the cards that were rows of their own say exactly what they said then,
+/// as the table of `known_tests` pins it), the screens come first and then the chats, each form in the order of its rows, and a card that no row names comes last in its form.
 fn known() -> &'static [(&'static str, &'static str)] {
     KNOWN.get(|cards| {
         let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };

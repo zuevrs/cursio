@@ -1,7 +1,7 @@
 //! The README of the recorded wires (`fix128_recorded_wires`, w6): the way to record another agent, and the table of the agents that
 //! says which have a wire and why the others do not. The table is read here, so that it cannot say a file that is not there, or leave out one
-//! that is: a person who adds a wire to the folder adds a row to the table in the same change, or this fails and says which. (It was the table of
-//! the nine agents until Antigravity became the twelfth card: the heading and the messages say no number now, and the count is the cards'.)
+//! that is: a person who adds a wire to the folder adds a row to the table in the same change, or this fails and says which. (The heading, the messages
+//! and the name of the first test say no number: the count is the cards', and the next card needs a row and no pass over the words.)
 
 use super::cassette::wire_names;
 use super::wires_guard::wires_folder;
@@ -106,7 +106,7 @@ fn the_cards() -> Vec<(&'static str, &'static str)> {
 }
 
 #[test]
-fn the_table_of_the_nine_agents_is_the_nine_cards_and_names_the_files_that_are_there() {
+fn the_table_of_the_agents_is_the_cards_and_names_the_files_that_are_there() {
     let found = problems(&readme(), &the_cards(), &wire_names());
     assert!(found.is_empty(), "the README of the wires and the folder do not say the same:\n{}", found.join("\n"));
 }
@@ -156,7 +156,7 @@ fn a_table_that_and_the_files_do_not_say_the_same_is_a_failure_that_says_where()
     let found = problems(&text.replace("| 2026-10-29 |", "| yesterday |"), &keys, &files).join("\n");
     assert!(found.contains("is \"yesterday\", and it is not a day"), "{found}");
     // An agent that the cards have and the table has not (the table of the cards is longer by one).
-    let mut tenth = keys.clone();
-    tenth.push(("Another", "another"));
-    assert!(problems(&text, &tenth, &files).join("\n").contains("the cards of Cursio are"));
+    let mut longer = keys.clone();
+    longer.push(("Another", "another"));
+    assert!(problems(&text, &longer, &files).join("\n").contains("the cards of Cursio are"));
 }

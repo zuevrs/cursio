@@ -218,7 +218,7 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
     })
 }
 
-/// The whole document: the build that says it, the protocol version the engine speaks, and one card for each of the nine agents in the
+/// The whole document: the build that says it, the protocol version the engine speaks, and one card for each of the agents Cursio knows, in the
 /// order of the Settings Agents page.
 pub fn document() -> Value {
     let adapters = crate::adapters::known();

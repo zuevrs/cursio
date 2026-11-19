@@ -146,7 +146,7 @@ pub fn ask_feed(program: &OsStr, feed: Feed) -> Option<String> {
     }
 }
 
-/// The nine agents in the order of the Agents page of Settings, which is the order of the first screen and does not change when a step is
+/// The agents Cursio knows, in the order of the Agents page of Settings, which is the order of the first screen and does not change when a step is
 /// taken: what the notice lists and what the page lists stand the same way round (the cards' own order is not it: omp, Pi and OpenCode
 /// come before Gemini CLI there).
 fn in_page_order() -> impl Iterator<Item = VendorId> {

@@ -7,7 +7,7 @@
 //! the list that it does offer. The mode is also what `vendors::power` reads from the line, so a Manager's start by a profile is held to the Manager's own
 //! power by the same rule and the same table as every other start (`server_power`): a profile above its Manager is refused whole, never lowered.
 //!
-//! The nine cards are the only list of agents: a profile names one and never adds one. An agent that opens only in a Terminal here (no adapter to speak
+//! The cards are the only list of agents: a profile names one and never adds one. An agent that opens only in a Terminal here (no adapter to speak
 //! to it as a Thread) takes a model by its own flag and nothing else, so a profile that says an effort or a mode is refused for it, in words, and no
 //! pane is made.
 
@@ -30,7 +30,7 @@ pub struct Resolved {
     pub mode: Option<String>,
 }
 
-/// The nine agents by the key that a profile writes, for the words of a refusal.
+/// The agents Cursio knows, by the key that a profile writes, for the words of a refusal.
 fn keys() -> String {
     vendors::all().iter().map(|vendor| vendor.spec().key).collect::<Vec<_>>().join(", ")
 }

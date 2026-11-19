@@ -2,7 +2,7 @@
 //! the control for how much an agent thinks, a track with a stop for each level the agent has and a handle, which at the top stop plays a small
 //! show of the agent's own look. It stood in a card beside the lit `Effort` row of the model's menu; since `build43_effort_in_menu` (the owner's
 //! "Перенести внутрь меню") it is a block of the menu's own panel, under the rows (`model_menu`), and the name of the card stays for its body.
-//! One engine serves all nine agents; what differs between them is a row of their card (`vendors::effort_look`: the word of the top stop, a
+//! One engine serves every agent; what differs between them is a row of their card (`vendors::effort_look`: the word of the top stop, a
 //! palette for Dark and for Light, the kind of show, the shape of the handle).
 //!
 //! The slices: `stops` (which agents' levels get the slider, in the agent's own order, and which stop is its own default), `engine` (the show as

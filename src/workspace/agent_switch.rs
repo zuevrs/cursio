@@ -229,7 +229,7 @@ pub(super) fn same_agent(entry: &catalogue::Entry, who: &str) -> bool {
 
 /// Whether an agent of the catalogue is a row of the Thread's list of agents (`build162_agent_list_plain`, the owner's A610: "зачем все 22 агента еще если мы под
 /// них ничего не настраивали и не тестили"). ONE rule, said here: it is installed (`State::can_start`) AND Cursio has a card for it (`vendors::by_name`: its
-/// launch, its hooks, its sessions, what it can and cannot do, and for seven of the nine a real check). A program that is
+/// launch, its hooks, its sessions, what it can and cannot do, and, where the card was made from the real program, a real check). A program that is
 /// installed and that no card knows is not a row, and neither is an agent that is not installed. The one exception is the person's own: an agent that stands in
 /// their config (`[[acp_agent]]`, `Entry::own`) was added by hand, so it is a row where its program is found. The agent a Thread is with is a row whatever this
 /// says (`agent_rows`).
@@ -418,7 +418,7 @@ impl Workspace {
     /// What the profile that the settings name as the one New Thread starts (`default_profile`) would start: the agent and the whole line, the very ones that a press on that
     /// profile in the menu of the plus starts (`profile_start`). None where the settings name none, where no profile has the name (the row says it is the agent used last
     /// then), and in the window of another computer, where what a Thread is made of is not known from here: the choice of the agent stands as it was. An error, in the words
-    /// of a line of the window, where the profile is there and cannot be started from here (its agent is not installed, or it names none of the nine).
+    /// of a line of the window, where the profile is there and cannot be started from here (its agent is not installed, or it names none that Cursio knows).
     pub(super) fn default_profile_start(&self) -> Result<Option<(catalogue::Entry, String)>, String> {
         let Some(named) = self.config.default_profile.as_deref().map(str::trim).filter(|named| !named.is_empty()) else {
             return Ok(None);

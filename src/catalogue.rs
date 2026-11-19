@@ -1530,7 +1530,7 @@ pub fn picking_order<'a>(entries: &'a [Entry], named: Option<&str>, state_of: &d
     rows
 }
 
-/// One coding agent as `cursio agent list` reports it: one of the nine cards, or (b860) an agent that is no card, which the person added in the
+/// One coding agent as `cursio agent list` reports it: one of the cards (the agents Cursio knows), or (b860) an agent that is no card, which the person added in the
 /// config or which the table of `agents.rs` knows and which is installed. For a card `command` is its program; for the others it is the command
 /// line as the window would start it, which is what `agent start` is given to start it in the same way.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1698,7 +1698,8 @@ pub(crate) fn known_bad_in(spec: &crate::vendors::VendorSpec) -> Option<&'static
     known_bad_with(spec, &dirs, Duration::from_secs(30), None)
 }
 
-/// The nine known coding agents, probed on `PATH` and in `HOME`, and then the agents that are no card (`rows_after_the_nine`). What a program
+/// The coding agents Cursio knows, probed on `PATH` and in `HOME`, and then the agents that are no card (`rows_after_the_nine`, a name that the
+/// cards have outgrown: it is the rows after every card). What a program
 /// said of its version is kept in Cursio's folder (see `versions`), so that the next list does not start it again while it is the same file.
 pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
     let dirs = crate::agents::search_dirs();
@@ -1706,7 +1707,7 @@ pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
     agent_roster_with(config, &dirs, home.as_deref(), VERSION_WITHIN, Some(&versions::file()))
 }
 
-/// The nine known coding agents, probed in `dirs` and `home`, each program given `within` to say its version and whether it is
+/// The coding agents Cursio knows, probed in `dirs` and `home`, each program given `within` to say its version and whether it is
 /// signed in (what does not answer in time is shown as unknown). A person's window waits `VERSION_WITHIN`; a test hands a long time,
 /// for a program that has never run before is looked at by the system's security software one at a time over the whole Mac, so
 /// when many tests start such programs at once the last of them waits for seconds, and a test asks what a program says and not how
@@ -1803,7 +1804,7 @@ pub(crate) fn agent_roster_with(
     roster
 }
 
-/// The agents that are no card, as the rows that follow the nine (b860): the person's own `[[agents]]` first, in the order of the config and
+/// The agents that are no card, as the rows that follow the cards' rows (`nine`, a name that the cards have outgrown) (b860): the person's own `[[agents]]` first, in the order of the config and
 /// listed whether or not the program is there (the window lists them so), then the agents of the table of `agents.rs` and the programs the person
 /// named, which are listed only where the program is found (the window's own list, `agents::available`). A row has the shape of a card's, with
 /// what Cursio does not know left as it says nothing: the program of an agent that is no card is NEVER run to ask for its version (it may be
