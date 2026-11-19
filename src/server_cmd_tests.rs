@@ -176,3 +176,21 @@ fn a_log_that_is_not_there_yet_is_followed_from_its_first_line() {
     std::fs::write(&path, "first\nsecond\n").unwrap();
     assert_eq!(text(&follow.look(&path).unwrap()), "first\nsecond\n");
 }
+
+// ---- the second pass (`night_cli_contract`): a socket that is refused, and `server logs --follow` and a reader that has gone ----
+
+/// A socket that the system will not let the command line use (a key file that cannot be read, a connection that security software refuses) is told as `ps` tells
+/// it (`control::server_words`), in the words of `io_words`: `server status` and `cursio doctor` said the sentence of the system, in the language of the person's own
+/// system and with its number (`Отказано в доступе. (os error 5)`).
+#[test]
+fn a_socket_that_the_system_will_not_let_through_is_told_in_words_with_no_number_of_the_system() {
+    // Access denied, and a connection that was not answered in time (`WSAETIMEDOUT`).
+    let (denied, timed_out) = if cfg!(windows) { (5, 10060) } else { (libc::EACCES, libc::ETIMEDOUT) };
+    for (number, words) in [(denied, "permission was denied"), (timed_out, "it took too long")] {
+        let Probe::Troubled(told) = server::troubled(&std::io::Error::from_raw_os_error(number)) else {
+            panic!("a socket that was refused is a trouble");
+        };
+        assert_eq!(told, words);
+        assert_eq!(troubled_words(&told), format!("the session server: {words}"));
+    }
+}

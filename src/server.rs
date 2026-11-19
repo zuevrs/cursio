@@ -7322,19 +7322,25 @@ pub enum Probe {
     Troubled(String),
 }
 
+/// What a socket that the system would not let the command line use is told as, to `cursio server status` and `cursio doctor`: the cause in the words of every
+/// other verb (`control::server_words`), and not the sentence of the system, in the language of the person's own system and with its number.
+pub(crate) fn troubled(error: &std::io::Error) -> Probe {
+    Probe::Troubled(crate::io_words::why(error))
+}
+
 pub fn probe() -> Probe {
     let mut stream = match UnixStream::connect(socket()) {
         Ok(stream) => stream,
         Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {
             return Probe::NotRunning;
         }
-        Err(error) => return Probe::Troubled(crate::io_words::why(&error)),
+        Err(error) => return troubled(&error),
     };
     let timeout = Some(Duration::from_secs(3));
     let _ = stream.set_read_timeout(timeout);
     let _ = stream.set_write_timeout(timeout);
     if let Err(error) = stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false })) {
-        return Probe::Troubled(crate::io_words::why(&error));
+        return troubled(&error);
     }
     let Ok(read_half) = stream.try_clone() else {
         return Probe::Troubled("the connection cannot be used".to_string());
@@ -7347,7 +7353,7 @@ pub fn probe() -> Probe {
         Err(error) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
             Probe::Troubled("it did not answer within 3 seconds".to_string())
         }
-        Err(error) => Probe::Troubled(crate::io_words::why(&error)),
+        Err(error) => troubled(&error),
     }
 }
 
