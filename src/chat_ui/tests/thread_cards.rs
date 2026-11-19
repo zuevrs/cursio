@@ -106,6 +106,18 @@ fn a_folder_is_cut_from_its_left_at_a_part_of_the_path_and_never_in_a_cluster() 
     }
 }
 
+/// A Windows parts the names of a folder with `\`, and the cut falls at one of those as it does at a `/`. A Unix reads a `\` as a letter of a name, so the same words are one
+/// long part there, and what is cut from them is cut inside it.
+#[test]
+#[cfg(windows)]
+fn a_folder_of_windows_is_cut_at_a_part_of_the_path_as_one_with_slashes_is() {
+    assert_eq!(card::folder_cut(r"src\chat_ui\", card::FOLDER_MOST), r"src\chat_ui\", "a short folder is whole");
+    assert_eq!(card::folder_cut(r"src\chat_ui\window_tests\", 14), "\u{2026}/window_tests\\", "the cut at the slash that begins a part: the slash is not left in front of it");
+    assert_eq!(card::folder_cut(r"src\chat_ui\window_tests\", 15), "\u{2026}/window_tests\\", "the cut fell in `chat_ui`: that part is let go");
+    assert_eq!(card::folder_cut(r"C:\Users\someone\project\src\generated\", 20), "\u{2026}/src\\generated\\", "the cut fell in `project`: the half of that name is let go");
+    assert_eq!(card::folder_cut(r"a_very_long_single_folder_name\", 12), "\u{2026}/folder_name\\", "one part that is longer than the room keeps its end");
+}
+
 /// The card has no number of its own: a size, a room or a corner that its file says is a name of the table and not a figure, so that one number cannot move without the
 /// rest (the lints of the look read the drawing; this reads the source that draws).
 #[test]
