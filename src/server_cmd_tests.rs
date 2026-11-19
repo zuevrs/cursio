@@ -194,3 +194,67 @@ fn a_socket_that_the_system_will_not_let_through_is_told_in_words_with_no_number
         assert_eq!(troubled_words(&told), format!("the session server: {words}"));
     }
 }
+
+/// Set in the child that follows the log.
+const FOLLOWER: &str = "CURSIO_TEST_LOG_FOLLOWER";
+const FOLLOWER_TEST: &str = "server_cmd::tests::a_child_follows_the_log_when_the_test_that_started_it_asks";
+
+/// What a child that is this test program does when the test that started it says so (`FOLLOWER`): it is `cursio server logs --follow` over the data folder that
+/// `CURSIO_HOME` names, with the standard output that it was given. It does nothing in a plain run of the tests.
+#[test]
+fn a_child_follows_the_log_when_the_test_that_started_it_asks() {
+    if std::env::var_os(FOLLOWER).is_none() {
+        return;
+    }
+    std::process::exit(logs(&["--follow".to_string()]));
+}
+
+/// A child that is ended, and waited for, when this is dropped, so that a test that fails leaves no program behind it.
+struct Held(std::process::Child);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// `cursio server logs --follow | head -1`: the reader takes a line and goes. The log is followed for as long as the program runs, and a write that fails (the pipe
+/// is closed) was thrown away, so the program went on looking at the log for ever and the pipeline of the shell that ran it never ended (Git Bash is where an
+/// agent on Windows types such a line). Every other verb that writes ends as a command of a shell does (`closed_pipe`), and this one ends at its first write that
+/// meets the closed pipe.
+#[test]
+fn a_followed_log_ends_when_what_reads_it_has_gone() {
+    use std::io::BufRead as _;
+    use std::process::{Command, Stdio};
+    let scratch = Scratch::new("server-cmd-follow-gone");
+    let home = scratch.create().to_path_buf();
+    let log = crate::config::logs_dir_in(&home, cfg!(windows)).join("server.log");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "first\nsecond\n").unwrap();
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", FOLLOWER_TEST, "--nocapture", "--test-threads=1"]).env(FOLLOWER, "1").env("CURSIO_HOME", &home).env_remove("CURSIO_SOCK");
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = Held(command.spawn().expect("this test program starts again"));
+    // The follower says the end of the log first, and so is known to be following it.
+    let mut reader = std::io::BufReader::new(child.0.stdout.take().unwrap());
+    let mut line = String::new();
+    loop {
+        line.clear();
+        assert!(reader.read_line(&mut line).unwrap() > 0, "the follower ended before it said the log");
+        if line.trim_end() == "second" {
+            break;
+        }
+    }
+    // The reader goes. The server writes to its log, and the follower has a line to say that nobody hears.
+    drop(reader);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(20));
+    loop {
+        append(&log, "and more\n");
+        if child.0.try_wait().unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < until, "the follower still ran 20 seconds after what reads it had gone");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
