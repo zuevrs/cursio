@@ -10,9 +10,13 @@ use super::failed_command_press::{COUNT, FAILED, FIRST, settled, two_commands_fa
 use super::follow_and_line::Boxes;
 use super::*;
 
+/// What `shut_then_opened` finds: the words of the run (and the number of its calls that failed) shut and open, the boxes of the window shut and after the press, and what the dump of the Thread says of its runs
+/// shut and after the press.
+type Found = ((String, u32), (String, u32), Boxes, Boxes, Vec<String>, Vec<String>);
+
 /// The words that `fold_words_of_run_in` gives the run for `worked`, shut and open, and the boxes of the window while the run is shut and after a press on the
 /// left end of its line, where the words are and not the note, has opened it.
-fn shut_then_opened(cx: &mut TestAppContext, grouped: bool, worked: Option<u64>) -> ((String, u32), (String, u32), Boxes, Boxes) {
+fn shut_then_opened(cx: &mut TestAppContext, grouped: bool, worked: Option<u64>) -> Found {
     let (_guard, handle, terminal, view) = if grouped { grouped_window(cx, true, two_commands_failed()) } else { chat_window(cx, true, two_commands_failed()) };
     super::effort_card_frames::bring_to_front(cx, handle);
     let (closed, open) = cx.update(|cx| {
@@ -21,6 +25,8 @@ fn shut_then_opened(cx: &mut TestAppContext, grouped: bool, worked: Option<u64>)
         (words(false), words(true))
     });
     let shut = settled(cx, handle, &view, 900.0);
+    // What the dump of the Thread says of its runs, shut and after the press (b2112): the picture's words, for a test or a script that reads them.
+    let dumped_shut = cx.update(|cx| view.read(cx).runs_describe(cx));
     let line = shut.get(&format!("chat-fold-{FIRST}")).copied().unwrap_or_else(|| panic!("the closed line is drawn: {:?}", shut.keys().collect::<Vec<_>>()));
     cx.update_window(handle, |_, window, cx| {
         let position = gpui_kit::point(px(line.0 + 12.0), px(line.1 + line.3 / 2.0));
@@ -32,13 +38,14 @@ fn shut_then_opened(cx: &mut TestAppContext, grouped: bool, worked: Option<u64>)
     })
     .expect("the window is open");
     let opened = settled(cx, handle, &view, 900.0);
-    (closed, open, shut, opened)
+    let dumped_opened = cx.update(|cx| view.read(cx).runs_describe(cx));
+    (closed, open, shut, opened, dumped_shut, dumped_opened)
 }
 
 #[gpui_kit::test]
 fn a_run_whose_time_is_told_says_the_time_and_the_failure_when_it_is_closed_and_what_was_done_when_it_is_opened(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let (closed, open, shut, opened) = shut_then_opened(cx, false, Some(3));
+    let (closed, open, shut, opened, dumped_shut, dumped_opened) = shut_then_opened(cx, false, Some(3));
 
     // The words: the time alone when it is closed, the time and what was done when it is open; the number that failed is told to the dump in both.
     assert_eq!(closed, ("Worked for 3s".to_string(), 2), "the closed line is the time and no more");
@@ -52,12 +59,16 @@ fn a_run_whose_time_is_told_says_the_time_and_the_failure_when_it_is_closed_and_
     assert!(opened.contains_key(&format!("chat-tool-{FAILED}")), "and the press opened it: {:?}", opened.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
     assert!(opened[&note].0 > shut[&note].0 + 60.0, "the opened head says what was done as well: the note moved from {:?} to {:?}", shut[&note], opened[&note]);
     assert!(!opened.contains_key(&format!("chat-tool-out-{FAILED}")), "a press on the line opens the run and no command in it");
+
+    // The dump of the Thread says what the picture says (b2112): the closed line is the time, its note and the number of the calls that failed, and the opened run has what was done as well.
+    assert_eq!(dumped_shut, ["run 1: Worked for 3s \u{b7} last command failed | failed: 2"], "the dump of the closed run says the time and no more, as the line does");
+    assert_eq!(dumped_opened, ["run 1: Worked for 3s \u{b7} explored 1 file, ran 3 commands \u{b7} last command failed | failed: 2"], "and what was done once the run is open");
 }
 
 #[gpui_kit::test]
 fn a_run_with_no_time_told_says_what_was_done_on_its_closed_line_as_on_its_opened_one(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let (closed, open, shut, opened) = shut_then_opened(cx, true, None);
+    let (closed, open, shut, opened, dumped_shut, dumped_opened) = shut_then_opened(cx, true, None);
 
     assert_eq!(closed, open, "a line has to say something: with no time to say it is what was done, shut or open");
     assert!(closed.0.starts_with("Explored 1 file"), "{closed:?}");
@@ -65,4 +76,6 @@ fn a_run_with_no_time_told_says_what_was_done_on_its_closed_line_as_on_its_opene
     let note = format!("chat-last-failed-{FIRST}");
     assert!(!shut.contains_key(&format!("chat-tool-{FAILED}")) && opened.contains_key(&format!("chat-tool-{FAILED}")), "the press opened the run");
     assert!((opened[&note].0 - shut[&note].0).abs() < 1.5, "the same words, so the note stands where it stood: {:?} then {:?}", shut[&note], opened[&note]);
+    assert_eq!(dumped_shut, dumped_opened, "the dump says the same words of the run shut and open, as the line does");
+    assert!(dumped_shut[0].starts_with(&format!("run {FIRST}: {}", closed.0)), "{dumped_shut:?}");
 }

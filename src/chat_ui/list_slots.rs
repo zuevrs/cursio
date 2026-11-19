@@ -663,8 +663,9 @@ pub(super) fn slots_when(
 }
 
 impl ChatView {
-    /// What the line of each run says, one entry for a run, for a test or a script to read (the `chat` dump): `run 3: Worked for 3s ·
-    /// explored 1 file, ran 3 commands | failed: 4`. The line itself does not tell the calls that failed (Cursor's way, `fix7_thread_look`:
+    /// What the line of each run says, one entry for a run, for a test or a script to read (the `chat` dump), as the picture has it for the run as it stands (b2112): a run that is shut says its time
+    /// where one is told (`run 3: Worked for 3s | failed: 4`) and what was done where none is, and one that is open has what was done after the time (`run 3: Worked for 3s ·
+    /// explored 1 file, ran 3 commands | failed: 4`). The line itself does not tell the calls that failed (Cursor's way, `fix7_thread_look`:
     /// nothing about a failure is drawn red or counted in the words of a run), so the number is here, and only for a run in which a call failed;
     /// where the last command of a turn that is over failed, the line says it and so does the entry: `run 3: Worked for 3s · ran 3 commands · last command failed | failed: 1`.
     pub fn runs_describe(&self, cx: &App) -> Vec<String> {
@@ -679,7 +680,7 @@ impl ChatView {
                     return None;
                 };
                 let took: Duration = (at..at + count).filter_map(|ix| self.took.get(&ix).map(Took::how_long)).sum();
-                let (words, failed) = rows::fold_words_of_run(&log.items, at, count, slot.worked, Some(took.as_secs()), |ix| self.tree.parent(ix).is_some());
+                let (words, failed) = rows::fold_words_of_run_in(&log.items, at, count, self.run_open(at, slot.shut), slot.worked, Some(took.as_secs()), |ix| self.tree.parent(ix).is_some());
                 // The words that the closed line draws after its own when the last command of the turn failed (`fix186` t2), before the number.
                 let note = if turn::last_command_failed(&log.items, at, at + count, |ix| self.tree.parent(ix).is_some()) {
                     format!(" \u{b7} {}", crate::activity::LAST_COMMAND_FAILED)
