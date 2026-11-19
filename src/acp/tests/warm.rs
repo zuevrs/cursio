@@ -75,12 +75,15 @@ pub(super) fn hold(options: Options) -> Holder {
 }
 
 impl Holder {
-    /// Waits until the adapter has answered and can be taken (its socket is there), and says how long that took; None where the holder ended without.
+    /// Waits until the adapter has answered and can be taken (its socket is there and takes a hand), and says how long that took; None where the holder ended without.
     pub(super) fn ready(&self) -> Option<Duration> {
         let began = Instant::now();
         let until = began + crate::testkit::slack_for(Duration::from_secs(30));
         loop {
-            if self.socket.exists() {
+            // The file is there from the moment the socket is bound, and the door listens a moment after that: a Thread that came in between was refused (6 runs of 6,000, 30 at a
+            // time, said `the connection was refused` to both of two Threads). A hand that is let in and has nothing to say is let go of by the door (`read_hello`), which goes on
+            // waiting, so one connection of this test's own, shut at once, is how it is known that the door listens.
+            if self.socket.exists() && std::os::unix::net::UnixStream::connect(&self.socket).is_ok() {
                 return Some(began.elapsed());
             }
             if self.thread.is_finished() {
