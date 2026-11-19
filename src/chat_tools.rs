@@ -981,6 +981,12 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
     out
 }
 
+/// What a hunk that names a place the folder does not hold is refused with: one sentence for the three looks of `resolve_hunk_path` (a `..` in the path, a share or a device of Windows
+/// that the folder is not on, and a real path that resolves outside the folder), so that the words are written once.
+fn outside_the_folder(raw: &str) -> String {
+    format!("Refused path outside the folder: {raw}")
+}
+
 fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::PathBuf, String> {
     if cwd.as_os_str().is_empty() {
         return Err("No folder for hunk path".to_string());
@@ -988,7 +994,7 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
     let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
     let direct = std::path::Path::new(cleaned);
     if direct.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-        return Err(format!("Refused path outside the folder: {raw}"));
+        return Err(outside_the_folder(raw));
     }
     let candidate = if direct.is_absolute() {
         direct.to_path_buf()
@@ -1005,7 +1011,7 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
     };
     // A share or a device of Windows that the folder is not on is not asked about: the disk would be the network (with the name of the person), to be told after that the path is outside the folder.
     if crate::os_fs::is_far_from(&candidate, Some(cwd)) {
-        return Err(format!("Refused path outside the folder: {raw}"));
+        return Err(outside_the_folder(raw));
     }
     if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(format!("Refused symlink path: {raw}"));
@@ -1014,7 +1020,7 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
     let canon_target = crate::os_fs::canonical(&candidate).map_err(|err| format!("Reading {raw} failed: {}", crate::io_words::why(&err)))?;
     // By the words of the places: a real path of 248 letters or more keeps the `\\?\` in front that the folder, which is shorter, has not (`canonical`).
     if !crate::os_fs::is_within(&canon_target, &canon_cwd) {
-        return Err(format!("Refused path outside the folder: {raw}"));
+        return Err(outside_the_folder(raw));
     }
     Ok(candidate)
 }
@@ -1224,7 +1230,7 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
-mod hostile_fourth;
+mod hostile_fourth_tests;
 #[cfg(test)]
 mod disk_failure_tests;
 #[cfg(test)]

@@ -1431,10 +1431,16 @@ mod translations {
     /// Rail, Manager, Board from 356 to 352 (the scanner of this file said so).
     /// `b2160` (the agent's first message goes at once, and only its first request to the window waits for the start's snapshot) took the code that held the message out of
     /// `acp/engine/keep.rs` and `turns.rs` and wrote the one answer it gives to a request given up in `acp/wire.rs`, not in a file of the window: Other window files goes from 941 to 940 (the scanner of this file said so).
+    /// The merge of the batch `settle_batch_1118q7` (2026-11-19) brought three things that no one of its workers saw alone, and the scanner of this file found them in the union: the two
+    /// sentences under the head of the card of a pane's programs (`workspace/proc_card.rs`, `head_words`, b2647) were bare and are asked for through `tr!` now, and the row of the Workspace
+    /// is 2627 to 2626; the three refusals of a hunk that names a place outside the folder (`chat_tools::resolve_hunk_path`, one of them new with cf2295768) were one sentence written
+    /// three times and are one function (`outside_the_folder`) now: the Thread is 1294 to 1293; and the sample sentences of five files `hostile_fourth.rs` that stood in the folders of the code
+    /// (`chat_ui/turn`, `govern`, `pictures`, `chat_tools`, `osc`) were counted as the window's words (18 texts of the Thread) because the name of a test file is `*_tests.rs`, which `is_test_file`
+    /// knows: they are `hostile_fourth_tests.rs`, and no row owes anything for them.
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2627),
+        ("Workspace", 2626),
         ("Settings", 1909),
-        ("Thread", 1294),
+        ("Thread", 1293),
         ("Other window files", 940),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.

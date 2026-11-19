@@ -12,13 +12,15 @@ fn at_every_separator<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     path.match_indices(['\\', '/']).find(|&(at, _)| place_key(&path[..=at]) == folder || place_key(&path[..at]) == folder).map(|(at, _)| &path[at + 1..])
 }
 
-/// Runs `work` and fails when it took a tenth of a second of this thread's CPU time: what is asked of a text that no disk holds is a look at the first bytes of it,
-/// which is a matter of microseconds, and the bound is only far enough over that for a machine that is slow and a build that is not optimised.
+/// Runs `work` and fails when it took two seconds of this thread's CPU time: what is asked of a text that no disk holds is a look at the first bytes of it, which is
+/// a matter of microseconds. The bound is a DEADLINE that is a hang and not a stall (`wall_clock_bound_tests` refuses a bound of a few hundred milliseconds in a new
+/// assertion, a machine that swaps can add that to any one run): the search that cut the path at every separator took 17 s for 100 KB of `/` and four times the
+/// size took sixteen times as long, so the sizes from 64,000 units up (7 s and more) still fail it, and the words of the shape and the size say which one.
 fn quick<T>(what: &str, work: impl FnOnce() -> T) -> T {
     let begun = thread_cpu_time();
     let out = work();
     let took = thread_cpu_time().saturating_sub(begun);
-    assert!(took < Duration::from_millis(100), "{what} took {took:?} of CPU time");
+    assert!(took < Duration::from_secs(2), "{what} took {took:?} of CPU time");
     out
 }
 

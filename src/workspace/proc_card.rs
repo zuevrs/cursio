@@ -22,7 +22,7 @@ pub(super) const CARD_WIDTH: f32 = 320.0;
 /// and the Thread has its Stop; a program it started and waited for, or that is its own machinery, is not among them: they are the list of its tray); a
 /// Terminal's are the ones that were started in the pane.
 pub(super) fn head_words(thread: bool) -> (&'static str, &'static str) {
-    let line = if thread { "Left running by the agent. Stop asks one to end." } else { "Started in this pane. Stop asks one to end." };
+    let line = if thread { tr!("Left running by the agent. Stop asks one to end.") } else { tr!("Started in this pane. Stop asks one to end.") };
     (PROCESSES.in_this_pane, line)
 }
 /// How often a program that was told to stop is looked at, to see whether it is gone.

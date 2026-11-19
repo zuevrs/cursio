@@ -1167,7 +1167,7 @@ mod this_mac_tests;
 #[cfg(test)]
 mod program_status_tests;
 #[cfg(test)]
-mod hostile_fourth;
+mod hostile_fourth_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

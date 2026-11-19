@@ -784,7 +784,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
 }
 
 #[cfg(test)]
-mod hostile_fourth;
+mod hostile_fourth_tests;
 
 #[cfg(test)]
 mod tests {

@@ -707,7 +707,7 @@ pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme, after_w
 mod read;
 pub(super) use read::{names_in, read_pictures};
 #[cfg(test)]
-mod hostile_fourth;
+mod hostile_fourth_tests;
 
 #[cfg(test)]
 mod tests {
