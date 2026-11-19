@@ -161,8 +161,9 @@ impl SettingsView {
         let said = page.said.as_ref().filter(|(of, _)| *of == product).map(|(_, said)| said.clone());
         let form = (page.open == Some(product)).then(|| {
             let name = self.text_box("agent-account-name", &page.name, matches!(said, Some(Said::Refused(_))), window, cx).flex_1().min_w(px(140.0));
+            let save_label = if page.renaming.is_some() { tr!(RENAME) } else { "Add" };
             let save = named(
-                widgets::button("agent-account-save", if page.renaming.is_some() { tr!(RENAME) } else { "Add" }, Kind::Primary, theme)
+                widgets::button("agent-account-save", save_label, Kind::Primary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.account_submit(window, cx))),
                 || "agent-account-save".to_string(),
             );
@@ -275,7 +276,7 @@ impl SettingsView {
                 .flex_none()
                 .min_w(px(120.0))
                 .flex()
-                .items_baseline()
+                .items_center()
                 .gap(px(controls::SM))
                 .child(div().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(info.profile.clone())))
                 .when(info.active, |row| row.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!(IN_USE))));
@@ -418,7 +419,7 @@ impl SettingsView {
                     "  account {}/{}:{}{}\n",
                     accounts::product_slug(product),
                     info.profile,
-                    if info.active { " in use" } else { "" },
+                    if info.active { " in-use" } else { "" },
                     if asked { " asked to remove" } else { "" }
                 ));
             }

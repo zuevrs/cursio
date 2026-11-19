@@ -105,8 +105,9 @@ fn a_default_profile_that_cannot_be_started_from_says_why_and_a_press_does_not_s
     // The press goes on with the ordinary choice: whatever that starts, it is not the line of a profile whose agent is not here.
     new_thread(cx, handle, &workspace);
     assert!(started_with(cx, &workspace).is_none_or(|line| !line.contains("Gemini CLI")), "the profile's agent was not started");
-    let odd = with_default(cx, Some("Odd"), CLAUDE_ONLY);
-    let why = odd.2.read_with(cx, |ws, _| ws.default_profile_start().err()).expect("a profile that names no agent of the nine is told");
+    // The same window, the default put on the profile that names an agent of none of the nine (a test holds one window at a time: a second one would wait for the lock of the first for ever).
+    workspace.update(cx, |ws, _| ws.config.default_profile = Some("Odd".to_string()));
+    let why = workspace.read_with(cx, |ws, _| ws.default_profile_start().err()).expect("a profile that names no agent of the nine is told");
     assert!(why.starts_with("Odd: ") && why.contains("aider"), "{why}");
 }
 
