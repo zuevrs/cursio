@@ -446,6 +446,9 @@ const META: &[Meta] = &[
     },
     Meta { name: "OpenCode", homepage: "https://opencode.ai", install: &[], env: &[], notes: "" },
     Meta { name: "Gemini CLI", homepage: "https://github.com/google-gemini/gemini-cli", install: &[], env: &[], notes: "" },
+    // Grok had no row here, so its entry on the Agents page had no page to send a person to; the documentation of Grok Build is the page that its card's facts are read from.
+    // The name is the card's own, so that the row and the entry cannot drift apart (and the table of bare English in `words_test.rs` is not given a text that is a name).
+    Meta { name: crate::vendors::grok::SPEC.display_name, homepage: "https://docs.x.ai/build", install: &[], env: &[], notes: "" },
     Meta { name: "Cursor Agent", homepage: "https://cursor.com/cli", install: &[], env: &[], notes: "" },
     Meta {
         name: "GitHub Copilot",
@@ -1626,7 +1629,7 @@ pub(crate) fn known_bad_with(spec: &crate::vendors::VendorSpec, dirs: &[PathBuf]
     }
     let path = crate::agents::find(spec.tui_binary, dirs)?;
     let versions = kept.map(versions::Versions::open);
-    let ask = || version_of_binary_within(&path, &["--version"], within);
+    let ask = || version_of_binary_within(&path, spec.version_args.unwrap_or(&["--version"]), within);
     let said = match versions.as_ref() {
         Some(versions) => versions.version_of(&path, ask),
         None => ask(),
@@ -1734,7 +1737,7 @@ pub(crate) fn agent_roster_with(
                     // A script shim on Windows is given longer than a plain program, for its version and for its sign-in alike (`version_within_for`).
                     let within = binary_path.as_deref().map_or(within, |path| version_within_for(path, cfg!(windows), within));
                     let version = binary_path.as_deref().and_then(|path| {
-                        let ask = || version_of_binary_within(path, &["--version"], within);
+                        let ask = || version_of_binary_within(path, spec.version_args.unwrap_or(&["--version"]), within);
                         match versions {
                             Some(versions) => versions.version_of(path, ask),
                             None => ask(),

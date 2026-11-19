@@ -179,7 +179,7 @@ fn rows_for_a_table_of_agent_states_have_the_status_the_choice_the_word_and_the_
         (entry("omp"), State::Found, true, true, &on, "found", Some(true), Setup::On, "Ready", "no button"),
         (entry("Gemini CLI"), State::Found, false, true, &off, "found", Some(false), Setup::Off, "Needs one step", "Set up"),
         // Not on this computer: nothing is set up in what is not there, though the choice of how it would open is the person's. This
-        // entry has no line to install it by (as Grok and dsh have none), so the row has no button.
+        // entry has no line to install it by (as dsh has none; Grok had none until 2026-11-19), so the row has no button.
         (entry("Cursor Agent"), State::NotFound, true, true, &on, "not found", Some(true), Setup::Nothing, "Not installed", "no button"),
         // The person's own agent, and one that Cursio has no hooks or skill for: a row, a state and nothing to set up; one way to open.
         (mine, State::Found, false, false, &on, "found", None, Setup::Nothing, "Ready", "no button"),

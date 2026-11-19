@@ -74,13 +74,13 @@ fn the_button_types_the_first_line_of_the_agents_card_and_asks_for_nothing_else(
 
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_line_has_no_button_and_no_line_to_show(cx: &mut TestAppContext) {
-    // Grok and dsh have no line that is known to be right: nothing to type, so neither `Show how to install` nor the button is drawn.
-    for who in ["Grok", "dsh"] {
-        let room = not_installed(cx, who);
-        let seen = spots(cx, room.handle);
-        assert!(seen.contains_key("chat-state-card") && seen.contains_key("chat-state-retry"), "{who}: {seen:?}");
-        assert!(!seen.keys().any(|name| name.starts_with("agent-install-terminal-")) && !seen.contains_key("chat-ended-install"), "{who}: {seen:?}");
-    }
+    // dsh has no line that is known to be right: nothing to type, so neither `Show how to install` nor the button is drawn. Mended to a deliberate change (2026-11-19): Grok was in
+    // this list; its card names the npm package of its registry entry now, so the test above, which goes over every card that has a line, draws its button.
+    let who = "dsh";
+    let room = not_installed(cx, who);
+    let seen = spots(cx, room.handle);
+    assert!(seen.contains_key("chat-state-card") && seen.contains_key("chat-state-retry"), "{who}: {seen:?}");
+    assert!(!seen.keys().any(|name| name.starts_with("agent-install-terminal-")) && !seen.contains_key("chat-ended-install"), "{who}: {seen:?}");
 }
 
 #[test]

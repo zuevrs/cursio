@@ -5,13 +5,14 @@
 use super::*;
 
 /// What each card holds, word for word as `firstrun::sign_in_line` had it. Claude Code, Codex, Cursor Agent and OpenCode have a command for it;
-/// the others ask on their first screen (or have `/login` inside), so what is typed is the agent's own program.
+/// the others ask on their first screen (or have `/login` inside), so what is typed is the agent's own program. Grok's line is mended to a deliberate change
+/// (2026-11-19): its enterprise page names `grok login`, and a command that ends is what brings the first screen back by itself.
 const LINES: [(VendorId, &str); 9] = [
     (VendorId::Claude, "claude auth login"),
     (VendorId::Codex, "codex login"),
     (VendorId::Gemini, "gemini"),
     (VendorId::Cursor, "cursor-agent login"),
-    (VendorId::Grok, "grok"),
+    (VendorId::Grok, "grok login"),
     (VendorId::Pi, "pi"),
     (VendorId::OpenCode, "opencode auth login"),
     (VendorId::Omp, "omp"),

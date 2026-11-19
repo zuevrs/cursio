@@ -101,9 +101,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Never("nobody has looked at whether `grok agent stdio` goes back to a session"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
-    // No way is known to be right: its homepage is where to look.
-    install: &[],
-    sign_in: "grok",
+    // The ACP registry's entry for Grok runs the npm package `@xai-official/grok` through `npx`, and `npm install` of that package gave the `grok` program that every other
+    // line of this card starts (it answered `initialize` in a private folder on 2026-11-18). No other line is on a page that was read, so no other is written: a curl line of
+    // its own, if there is one, is not guessed. Nothing is said for Windows (`windows` below): the line is shown there as it is, and that it works there is not known.
+    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @xai-official/grok" }],
+    // The enterprise page: `grok login` opens the browser (OIDC); `grok login --device-auth` is for a machine with no browser (ssh, a container) and has no place in this one
+    // line; `XAI_API_KEY` or `model.api_key` in `~/.grok/config.toml` are other ways in, and `grok logout` ends one. A command that ends brings the first screen back by itself.
+    sign_in: "grok login",
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { vars: &["GROK_API_KEY", "XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },

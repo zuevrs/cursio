@@ -136,6 +136,8 @@ const HOSTS: &[(&str, &str)] = &[
         never requested by Cursio, which asks `cursor.com` and nothing at this host"),
     ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
     ("aider.chat", "a homepage of the catalogue of agents (`catalogue.rs`): shown, opened by a click"),
+    // Mended to a deliberate change (2026-11-19): Grok's row of the catalogue sends a person to the documentation of Grok Build.
+    ("docs.x.ai", "a homepage of the catalogue (`catalogue.rs`, Grok's row): the documentation of Grok Build, shown, opened by a click, never fetched"),
     // Windows (build183, t5): where Git for Windows is got. The address is in the words that say git is missing, and nothing is sent to it.
     ("git-scm.com", "the page of Git for Windows (`win_git.rs`, `worktree.rs`): its address is SHOWN in the words that say Git is missing, never fetched or opened by Cursio"),
     // build261: where each editor is got (`editor/table.rs`, one page for each of the eighteen). The Editor row of Settings, Projects, links the first editor of the table

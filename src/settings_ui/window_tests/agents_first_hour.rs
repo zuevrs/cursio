@@ -41,16 +41,17 @@ fn the_page(cx: &mut TestAppContext, name: &str, agents: &[(&str, State)]) -> (W
 
 #[gpui_kit::test]
 fn the_install_card_types_each_line_of_the_agents_card_into_a_new_tab_with_the_words_install_in_a_terminal_and_never_runs_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = the_page(cx, "first-hour-install", &[("Claude Code", State::NotFound), ("Codex", State::NotFound), ("Grok", State::NotFound)]);
+    let (_guard, handle, view) = the_page(cx, "first-hour-install", &[("Claude Code", State::NotFound), ("Codex", State::NotFound), ("dsh", State::NotFound)]);
     let (tabs, _listening) = tabs_asked(cx, &view);
-    // The card is shut until the row's Install opens it; Grok's card has no line, so its row has no Install. Codex's card has one, on Windows too (it has a
+    // The card is shut until the row's Install opens it; dsh's card has no line, so its row has no Install (mended to a deliberate change, 2026-11-19: Grok stood here, and its
+    // card has the npm line of its registry entry now). Codex's card has one, on Windows too (it has a
     // native build there: `vendors::windows`, `build228` t1b).
     let boxes = drawn(cx, handle);
     for id in ["claude-code", "codex"] {
         assert!(boxes.has(&format!("catalogue-install-{id}")), "{id}: the row has Install where its card has a line");
         assert!(!boxes.has(&format!("agent-install-terminal-{id}")), "{id}: nothing is typed before the card is open");
     }
-    assert!(!boxes.has("catalogue-install-grok"), "Grok has no line to install it by: no button");
+    assert!(!boxes.has("catalogue-install-dsh"), "dsh has no line to install it by: no button");
 
     // Codex has ONE line: its button is named after the agent, and it types the card's line and nothing else.
     click(cx, handle, "catalogue-install-codex");
