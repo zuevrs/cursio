@@ -195,8 +195,8 @@ pub(super) fn head_parts(forms: &chat::folder_forms::Forms, path: Option<&str>, 
             // The words after the file and the dot between them come off the room; the file keeps at least `HEAD_FILE_LEAST` whatever they are.
             let room = HEAD_ROOM.saturating_sub(after.chars().count() + 3).max(HEAD_FILE_LEAST);
             let file = head_file(forms, path, room);
-            // The slash is one byte, so the cut is at a boundary of the text whatever stands on either side of it.
-            let at = file.rfind('/').map_or(0, |slash| slash + 1);
+            // The slash (or, on Windows, the backslash the agent wrote) is one byte, so the cut is at a boundary of the text whatever stands on either side of it.
+            let at = file.rfind(crate::os_paths::separators()).map_or(0, |slash| slash + 1);
             (file[..at].to_string(), format!("{} \u{b7} {after}", &file[at..]))
         }
         (None, Some(_)) => (String::new(), format!("Hunk {} \u{b7} {after}", hunk + 1)),
