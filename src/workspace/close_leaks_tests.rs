@@ -140,3 +140,129 @@ fn the_panes_that_are_closed_out_of_a_tab_that_stays_are_let_go_of(cx: &mut gpui
     let still = left(cx, &alive);
     assert!(still.is_empty(), "{} of {} entities of closed panes are still alive: {still:?}", still.len(), alive.len());
 }
+
+#[gpui_kit::test]
+fn the_floating_panes_that_are_closed_and_the_tab_that_holds_the_rest_are_let_go_of(cx: &mut gpui_kit::TestAppContext) {
+    use super::float_window_tests::{open, run};
+    let (_guard, handle, workspace) = open(cx, &[&[1, 2, 3, 4, 5], &[6]]);
+    let mut alive: Alive = Vec::new();
+    run(cx, handle, &workspace, |ws, window, cx| {
+        for pane in [1, 2, 3, 4, 5] {
+            watch(ws, pane, &mut alive);
+        }
+        for pane in [2, 3, 4] {
+            assert!(ws.pop_out(pane, window, cx), "pane {pane} floats");
+        }
+    });
+    // Two of the floats are closed one after the other, each by the press that closes a pane; the third goes with the tab that it floats over.
+    for pane in [2, 3] {
+        run(cx, handle, &workspace, |ws, window, cx| {
+            ws.request_close_pane(pane, false, window, cx);
+            assert!(ws.float.get(ws.tabs[0].id, pane).is_none(), "the float {pane} is closed");
+        });
+    }
+    run(cx, handle, &workspace, |ws, window, cx| {
+        assert_eq!(ws.float.of(ws.tabs[0].id).len(), 1);
+        ws.request_close_tab(0, window, cx);
+        assert_eq!(ws.tabs.len(), 1);
+    });
+    let still = left(cx, &alive);
+    assert!(still.is_empty(), "{} of {} entities of closed floats and tiles are still alive: {still:?}", still.len(), alive.len());
+}
+
+#[gpui_kit::test]
+fn the_panes_that_are_parked_and_closed_from_the_pile_are_let_go_of(cx: &mut gpui_kit::TestAppContext) {
+    use super::float_window_tests::{open, run};
+    let (_guard, handle, workspace) = open(cx, &[&[1, 2, 3, 4, 5, 6, 7, 8, 9]]);
+    let mut alive: Alive = Vec::new();
+    for pane in [2, 3, 4, 5, 6, 7, 8, 9] {
+        run(cx, handle, &workspace, |ws, window, cx| {
+            watch(ws, pane, &mut alive);
+            assert!(ws.park_pane(pane, window, cx), "pane {pane} is parked");
+            assert!(ws.is_parked(pane));
+        });
+        run(cx, handle, &workspace, |ws, _, cx| {
+            assert!(ws.close_parked(pane, cx), "pane {pane} is closed from the pile");
+            assert!(!ws.is_parked(pane) && !ws.panes.contains_key(&pane));
+        });
+    }
+    let still = left(cx, &alive);
+    assert!(still.is_empty(), "{} of {} entities of parked panes that were closed are still alive: {still:?}", still.len(), alive.len());
+}
+
+/// What the side of a Thread needs to be asked for: the words of a Thread that was answered, in a folder that is there, of an agent that can fork its session.
+fn a_thread_that_may_have_a_side() -> Vec<crate::chat::Event> {
+    use crate::chat::{Event, How};
+    let claude = crate::vendors::VendorId::Claude.spec();
+    let folder = crate::testkit::scratch::dir("close-leaks-side").to_string_lossy().into_owned();
+    vec![
+        Event::Reset,
+        Event::Hello { who: claude.display_name.into(), cwd: folder, ready: true, session: Some("s1".into()) },
+        Event::Forkable { can: true },
+        Event::User { text: "what does main do?".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Said { text: "It starts the app.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: String::new(), secs: 1 },
+    ]
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_side_and_its_pane_are_let_go_of_when_the_card_is_closed_and_when_the_tab_of_its_thread_is_closed(cx: &mut gpui_kit::TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let claude = crate::vendors::VendorId::Claude.spec();
+    let command = format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {}", claude.display_name, claude.default_acp_command.unwrap_or(claude.tui_binary));
+    let events = a_thread_that_may_have_a_side();
+    let (_guard, handle, workspace) = a_workspace(cx);
+    // One tab stays, so that the window is never emptied.
+    let _ = handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| attach_tab(ws, 1, false, window, cx)));
+    let mut alive: Alive = Vec::new();
+    let sides: Rc<RefCell<Vec<gpui_kit::WeakEntity<crate::terminal::Terminal>>>> = Rc::default();
+    for round in 0..6u32 {
+        let id = 20 + round;
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                attach_tab(ws, id, false, window, cx);
+                let terminal = ws.panes[&id].terminal.clone();
+                terminal.update(cx, |terminal, cx| {
+                    terminal.started_as(&command);
+                    terminal.hears(&events, cx);
+                });
+                ws.select_tab_at(ws.tabs.len() - 1, window, cx);
+            })
+        });
+        // The window makes the pane's Thread when it has heard of one, and the Thread is given a way to start a side's pane that makes a stand-in.
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let (session, theme) = (workspace.read(cx).session.clone(), workspace.read(cx).theme);
+            let chat = workspace.read(cx).panes[&id].chat.clone().expect("the pane has a Thread");
+            let sides = sides.clone();
+            let maker: crate::chat_ui::side::Maker = Rc::new(move |cx, _start| {
+                let info = crate::wire::pane_info_for_test(200 + round);
+                let terminal = cx.new(|cx| crate::terminal::Terminal::attach(&session, &info, theme.term, cx));
+                session.unregister(info.id);
+                sides.borrow_mut().push(terminal.downgrade());
+                Some(crate::chat_ui::side::Made { terminal, mark: Rc::new(|| {}) })
+            });
+            chat.update(cx, |chat, _| chat.set_side_source(maker));
+            watch(workspace.read(cx), id, &mut alive);
+        });
+        let _ = handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(crate::palette::Command::AskOnTheSide, window, cx)));
+        draw(cx, handle);
+        let chat = cx.update(|cx| workspace.read(cx).panes[&id].chat.clone().expect("the Thread is there"));
+        assert!(cx.update(|cx| chat.read(cx).side_is_open()), "round {round}: the card is open");
+        if round % 2 == 0 {
+            // The card's own door: it is closed, and the Thread goes on.
+            cx.update(|cx| chat.update(cx, |chat, cx| chat.end_side(cx)));
+            assert!(!cx.update(|cx| chat.read(cx).side_is_open()), "round {round}: the card is closed");
+        }
+        drop(chat);
+        // The Thread's tab is closed, with the card still open in the odd rounds.
+        let _ = handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.request_close_tab(ws.tabs.len() - 1, window, cx)));
+    }
+    let _ = handle.update(cx, |_, _, cx| workspace.update(cx, |ws, _| assert_eq!(ws.tabs.len(), 1)));
+    assert_eq!(sides.borrow().len(), 6, "a side's pane was made for each round");
+    let still = left(cx, &alive);
+    let sides_left = sides.borrow().iter().filter(|side| side.upgrade().is_some()).count();
+    assert!(still.is_empty() && sides_left == 0, "{} of {} entities of closed Threads and {sides_left} of 6 panes of their sides are still alive: {still:?}", still.len(), alive.len());
+}
