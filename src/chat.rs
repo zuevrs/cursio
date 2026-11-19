@@ -1877,6 +1877,10 @@ pub struct ChatLog {
     pub running: Vec<crate::running::Left>,
     /// What the agent keeps running for itself, as the program last told it (`Event::OwnRunning`): the one line of the tray that opens, and no Stop for any of it.
     pub own_running: Vec<crate::running::Left>,
+    /// What the window was told of the Thread's programs and of the names of omp's servers, which the two lists above are made from: a program that is one of
+    /// the servers is the agent's own, whichever the window heard first (`programs`, b2652). Nothing reads it but `programs`; it is crate-wide only because a
+    /// `..ChatLog::default()` of another module wants every field in sight.
+    pub(crate) programs: programs::Heard,
     /// The agent is being brought back from sleep: `ready` is false until it is up, and what it tells again of the session is not shown
     /// (the rows are here). `Hello { ready: true }` ends it.
     pub waking: bool,
@@ -2369,8 +2373,8 @@ impl ChatLog {
                 self.login_providers = Some(LoginProviders { seq, providers, error });
             }
             Event::Wakeable { can } => self.can_wake = can,
-            Event::Running { items } => self.running = items,
-            Event::OwnRunning { items } => self.own_running = items,
+            Event::Running { items } => self.hear_running(items),
+            Event::OwnRunning { items } => self.hear_own_running(items),
             Event::Preview { rows } => self.preview_with(rows),
             Event::PreviewKept => self.keep_preview(),
             // The words that a helper was started with stand as a waiting row until its turn says them (`Event::Early`): not where a person's own words wait already, or a message has been said.
@@ -4057,6 +4061,11 @@ pub use help_card::{HelpCard, HelpRow};
 pub mod export;
 #[cfg(all(test, feature = "gui"))]
 mod export_tests;
+
+/// Which programs of a Thread are the agent's own machinery by the names that omp gives its servers, and the two lists that the window reads (b2652).
+mod programs;
+#[cfg(test)]
+mod programs_tests;
 
 #[cfg(test)]
 mod work_wait_tests;

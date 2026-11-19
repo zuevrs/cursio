@@ -977,6 +977,10 @@ impl Terminal {
         let was_starting = self.chat.as_ref().is_some_and(|chat| chat.is_starting());
         // What the agent says of its tool servers is the window's notice and no row of the Thread (`chat::asides`, build240, his A710).
         if let Some(aside) = chat::asides::of(&event) {
+            // The names of omp's servers are also what its machinery is called in the lists of programs (b2652): the log keeps them and the note stays the window's.
+            if let (chat::asides::Aside::Mounted(tools), Some(log)) = (&aside, self.chat.as_mut()) {
+                log.hear_servers(tools);
+            }
             cx.emit(TerminalEvent::Aside(aside));
         } else if let Some(log) = self.chat.as_mut() {
             log.apply(event);

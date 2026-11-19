@@ -657,3 +657,5 @@ mod queue_room;
 
 // The agent's own helpers as ONE shut line under the programs that a command left, which opens into rows with no Stop (b2648).
 mod tray_own;
+// A program of the Thread that is one of the servers omp said it mounted is the agent's own and not what a command left, whichever the window hears first (b2652).
+mod tray_servers;
