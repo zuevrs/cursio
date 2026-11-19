@@ -226,6 +226,8 @@ pub use glyph_field::set_background as set_thread_background;
 // The other backgrounds of an empty Thread (Plain, Aurora, Dot grid, Dusk) and the list that holds them all with the field of glyphs: the row `Empty Thread background` of
 // Settings is made from it (b2636). They are drawn by code only and live by the field's clock.
 pub(crate) mod backdrops;
+// The painter of a scene that a plugin gives, one for every scene: its layers with their depth, the spring that the pointer pulls them on, and the veil that keeps the words of the room legible (b2699).
+mod scene_paint;
 // The block under the rows of the model's menu, in the same panel: a track of the agent's levels whose top stop plays a show of the agent's own look
 // (`design16_effort_slider`; it stood in a card beside the menu's lit `Effort` row until `build43_effort_in_menu`).
 mod effort_card;

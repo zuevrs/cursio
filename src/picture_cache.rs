@@ -126,6 +126,31 @@ pub fn source(path: impl Into<PathBuf>) -> ImageSource {
     }))
 }
 
+/// What a picture of a file is in the frame being painted, for a painter that puts the pixels on the screen itself and not through `img`.
+#[derive(Clone)]
+pub enum Picture {
+    /// The file is still being read and decoded: the window is asked for a frame when that is done.
+    Reading,
+    /// The file cannot be read, or is not a picture that the decoder takes.
+    Unreadable,
+    /// The decoded picture, held by the same bounded cache as the pictures of `source`.
+    Ready(Arc<RenderImage>),
+}
+
+/// The picture in the file at `path` for the frame being painted, held by the bounded cache above exactly as `source` holds it: the same entry, the same bound, the same ending. The window
+/// that is being painted is told when a picture that was being read is ready.
+pub fn loaded(path: &Path, window: &mut Window, cx: &mut App) -> Picture {
+    if !cx.has_global::<Pictures>() {
+        cx.set_global(Pictures::default());
+    }
+    let resource = Resource::from(path.to_path_buf());
+    match cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(path, &resource, window, cx)) {
+        None => Picture::Reading,
+        Some(Err(_)) => Picture::Unreadable,
+        Some(Ok(image)) => Picture::Ready(image),
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

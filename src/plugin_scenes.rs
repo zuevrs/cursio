@@ -34,6 +34,51 @@ impl ReducedMotion {
     }
 }
 
+/// How much of the shift that a scene's own `parallax` gives the person lets the layers make (the plugin's `parallax` setting, b2700): `normal` is the scene as its author made it, `off`
+/// leaves every layer where it lies at rest, and the two others are a half more or less of it. The window reads this word from the plugin's own `[[settings]]` and the person's file, so a
+/// scene needs no program to answer it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Follow {
+    Off,
+    Subtle,
+    #[default]
+    Normal,
+    Deep,
+}
+
+impl Follow {
+    /// The four, in the order the setting lists them.
+    pub const ALL: [Follow; 4] = [Follow::Off, Follow::Subtle, Follow::Normal, Follow::Deep];
+
+    /// The key of the plugin's setting that says it, in `[[settings]]` of its manifest and in `[plugin.ID]` of the file.
+    pub const SETTING: &'static str = "parallax";
+
+    /// The word the setting has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Follow::Off => "off",
+            Follow::Subtle => "subtle",
+            Follow::Normal => "normal",
+            Follow::Deep => "deep",
+        }
+    }
+
+    /// The step that a word of the setting says, none for any other word.
+    pub fn from_word(word: &str) -> Option<Follow> {
+        Follow::ALL.into_iter().find(|follow| follow.word() == word)
+    }
+
+    /// What the scene's own shift is multiplied by.
+    pub fn factor(self) -> f32 {
+        match self {
+            Follow::Off => 0.0,
+            Follow::Subtle => 0.5,
+            Follow::Normal => 1.0,
+            Follow::Deep => 1.8,
+        }
+    }
+}
+
 /// The kinds of picture that a layer may be: the ones the window's picture decoder reads without a program of anyone's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PictureFormat {
@@ -85,12 +130,21 @@ pub struct SceneData {
     /// What the row of Settings calls it: the plugin's own words, shown as they are.
     pub name: String,
     pub layers: Vec<SceneLayer>,
-    /// How far, in points across and down, a layer one step deep follows the pointer when it is at the edge of the room; no shift is `(0.0, 0.0)`.
+    /// How far, in points across and down, a layer one step deep follows the pointer when it is at the edge of the room, towards the pointer where the number is more than nothing and away from it
+    /// where it is less; no shift is `(0.0, 0.0)`.
     pub parallax: (f32, f32),
     pub reduced_motion: ReducedMotion,
+    /// How much of that shift the person lets the layers make (`Follow`): what the plugin's `parallax` setting says, `normal` where it says nothing.
+    pub follow: Follow,
 }
 
 impl SceneData {
+    /// Whether any layer of the scene can move with the pointer at all: the scene has a shift, a layer that lies deeper than the first step of rest, and the person has not turned it off. A scene that
+    /// cannot has no use for the pointer, so the pointer's going about over the room asks for no frame.
+    pub fn travels(&self) -> bool {
+        self.follow != Follow::Off && (self.parallax.0 != 0.0 || self.parallax.1 != 0.0) && self.layers.iter().any(|layer| layer.depth > 0.0)
+    }
+
     /// The key the scene is chosen by: `thread_background = "plugin-id/scene-id"`.
     pub fn key(&self) -> String {
         key_of(&self.plugin, &self.id)
@@ -120,6 +174,7 @@ impl SceneData {
             layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png }],
             parallax: (14.0, 9.0),
             reduced_motion: ReducedMotion::Still,
+            follow: Follow::Normal,
         }
     }
 }
@@ -224,6 +279,7 @@ fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<
         layers,
         parallax: (held(spec.parallax.x, -MAX_PARALLAX, MAX_PARALLAX), held(spec.parallax.y, -MAX_PARALLAX, MAX_PARALLAX)),
         reduced_motion: spec.reduced_motion,
+        follow: Follow::Normal,
     })
 }
 
@@ -255,8 +311,17 @@ pub fn read_pack(manifest: &PluginManifest, dir: &Path) -> Found {
 /// The scenes that the plugins ON THIS COMPUTER give now. `plugins_dir` is this computer's own plugin folder, `enabled` the ids that its file turns on and `approvals` what its person approved:
 /// a plugin gives scenes while it is on AND its `plugin.toml` is as it was approved (and the program it names, where it has one), which is when it would run (`Engine::sync`), and none in safe
 /// mode. The plugins come in the order of their ids. A folder that is not a plugin's id, a plugin that is not there or whose manifest does not read gives nothing and stops nothing.
-/// No program runs and nothing goes over a wire: the folder is read where the window is, and a window that shows another Computer asks this and not that Computer.
+/// No program runs and nothing goes over a wire: the folder is read where the window is, and a window that shows another Computer asks this and not that Computer. The window itself asks
+/// `scenes_with`, which also reads the step of the person's file; this is the same reading with no step said, for the tests of the reading.
+#[cfg(test)]
 pub fn scenes_on(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool) -> Found {
+    scenes_with(plugins_dir, enabled, approvals, safe_mode, &|_| None)
+}
+
+/// The same, with what the person lets each plugin's scenes make of their shift: `chosen` says, for a plugin's id, the word of its `parallax` setting that the person's file holds (`[plugin.ID]`), if it
+/// holds one. Where it holds none, or one that is not a step (`Follow`), the plugin's own `[[settings]]` say what the setting begins as, and `normal` where they say nothing. The window reads this
+/// word itself, so no program of the plugin is asked.
+pub fn scenes_with(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, chosen: &dyn Fn(&str) -> Option<String>) -> Found {
     let mut found = Found::default();
     if safe_mode {
         return found;
@@ -270,11 +335,19 @@ pub fn scenes_on(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalSto
         if manifest.backgrounds.is_empty() || !approvals.is_approved(id, plugin.manifest_sha256.as_deref(), plugin.run_sha256.as_deref()) {
             continue;
         }
-        let pack = read_pack(manifest, &plugin.dir);
+        let begins_as = manifest.settings.iter().find(|spec| spec.key == Follow::SETTING).and_then(|spec| spec.default.as_str().map(str::to_string));
+        let follow = [chosen(id), begins_as].into_iter().flatten().find_map(|word| Follow::from_word(&word)).unwrap_or_default();
+        let mut pack = read_pack(manifest, &plugin.dir);
+        pack.scenes.iter_mut().for_each(|scene| scene.follow = follow);
         found.scenes.extend(pack.scenes);
         found.skipped.extend(pack.skipped);
     }
     found
+}
+
+/// The word of a plugin's `parallax` setting that the person's file holds (`[plugin.ID]`), if it holds one: the window reads it itself, as it reads the scenes, so that no program of the plugin is asked.
+pub fn parallax_word(config: &crate::config::Config, plugin: &str) -> Option<String> {
+    config.plugin.get(plugin)?.settings.get(Follow::SETTING)?.as_str().map(str::to_string)
 }
 
 /// The scenes of the plugins on this computer, from its own folder and its own file: what the window gives the list of backgrounds. A window that shows another Computer asks this too, and
@@ -286,7 +359,7 @@ pub fn here(config: &crate::config::Config) -> Vec<std::sync::Arc<SceneData>> {
         return Vec::new();
     }
     let approvals = ApprovalStore::load(&crate::config::data_dir());
-    let found = scenes_on(&crate::config::plugins_dir(), &config.plugins.enabled, &approvals, crate::plugin_host::is_safe_mode());
+    let found = scenes_with(&crate::config::plugins_dir(), &config.plugins.enabled, &approvals, crate::plugin_host::is_safe_mode(), &|id| parallax_word(config, id));
     // A scene that is left out says why for whoever runs with `CURSIO_LOG=1` (`logging`): a plugin's author has nowhere else to look.
     for left_out in &found.skipped {
         log::info!("the scene `{}/{}` is left out: {}", left_out.plugin, left_out.scene, left_out.why);
@@ -297,3 +370,7 @@ pub fn here(config: &crate::config::Config) -> Vec<std::sync::Arc<SceneData>> {
 #[cfg(test)]
 #[path = "plugin_scenes_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "plugin_scenes_follow_tests.rs"]
+mod follow_tests;

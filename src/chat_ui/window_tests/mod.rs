@@ -667,3 +667,5 @@ mod visual_html_live;
 mod claude_helper_chip;
 // A choice of many that omp 19.0.0 asks as a list of ticks is one card of the Thread: the ticked offer opens ticked, a row for words, one button that sends all of it.
 mod ask_omp_ticks;
+// A plugin's scene in a window: its layers from the plugin's own folder under the room, the spring, the still picture, the dissolve and the narrow pane (b2699).
+mod scene_paint;

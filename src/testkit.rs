@@ -30,6 +30,9 @@ pub mod ports;
 pub mod slack;
 pub mod sources;
 pub mod home;
+/// A plugin that gives two scenes, written by the test with its pictures drawn by the test (the pictures are written through the `image` crate, which the offscreen build has).
+#[cfg(feature = "offscreen")]
+pub mod scene_plugin;
 /// The chord that a window test presses for a shortcut (`secondary`: Command on a Mac, Control elsewhere).
 #[cfg(feature = "gui")]
 pub mod chords;
