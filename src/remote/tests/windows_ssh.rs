@@ -167,11 +167,11 @@ fn an_ssh_that_is_no_program_is_told_by_every_door_that_runs_it_with_its_name_an
     let machine = devbox();
     let said = "a file of text was run";
     let told = [
-        ("a script run there", run_there_bytes(&ssh, &machine, "true", 1024).err().expect(said)),
-        ("Cursio run there", exec_with(&ssh, &machine, &[], false).err().expect(said).to_string()),
+        ("a script run there", run_there_bytes(&ssh, &machine, "true", 1024).expect_err(said)),
+        ("Cursio run there", exec_with(&ssh, &machine, &[], false).expect_err(said).to_string()),
         ("the disk of a computer", dial_far_with(&ssh, &machine).err().expect(said).to_string()),
-        ("the connection", connect_with(&ssh, &machine, Duration::from_secs(5)).err().expect(said).to_string()),
-        ("a script run there, by the line that keeps its ssh", Over { program: ssh.clone(), machine: machine.clone() }.start("true", false).err().expect(said)),
+        ("the connection", connect_with(&ssh, &machine, Duration::from_secs(5)).expect_err(said).to_string()),
+        ("a script run there, by the line that keeps its ssh", Over { program: ssh.clone(), machine: machine.clone() }.start("true", false).expect_err(said)),
     ];
     let mut wrong = Vec::new();
     for (door, words) in told {
