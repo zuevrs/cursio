@@ -167,7 +167,7 @@ impl Chip {
 pub(super) const LABEL: f32 = super::ROW;
 /// What the room round the words of a chip is (8 points at each side, Cursor's `4px 8px` of the toggle that opens its list; it was 12, round a filled chip), how wide a
 /// letter is at the size of a chip's words (six tenths of it: a little over what the face has, so that a chip that the planner kept is never cut by the room it was kept
-/// in; measured on the chips of the strip, `Queue 2` is 45 at 11 and so 49 at 12, and 7 letters of 7.2 are 50), and what a dot of 7 points or a glyph takes with the 8 points
+/// in; measured on the chips of the strip, the words `Queue 2` are 45 wide at 11 and 48 at 12, and 7 letters of 7.2 are 50), and what a dot of 7 points or a glyph takes with the 8 points
 /// after it.
 pub(super) const SIDE: f32 = 8.0;
 const LETTER: f32 = 0.6 * LABEL;
