@@ -627,6 +627,14 @@ impl Workspace {
         // lost, and where the card reads the box the words go with the Thread (`switch_states_tests`, cell 2). A screen that sent a line and has words in its box as
         // well keeps its line where no session is found (cell 8, the fourth way).
         let touched = switch.from == Form::Terminal && !self.screen_is_untouched(id, cx);
+        // The words that the Thread left with its session (`keep_words`) are the whole of it where no line was sent on the screen that goes back to a Thread: the agent's record is not read for
+        // them (Cursor Agent says what it has only when asked), so they are its rows at the first frame, and not old words that the agent is said to be reading from its screen (b2528).
+        if switch.from == Form::Terminal
+            && let Some(session) = session.as_deref()
+            && self.screen_sent_nothing(id, cx)
+        {
+            super::thread_at_once::words_are_whole(session);
+        }
         // The messages that were sent while the agent was busy wait in ITS queue, which ends with the pane: a turn that was confirmed to be broken off gives them back in the field of
         // the Thread that comes back, as a stop does (`dropped_queue`), where the words that were typed and not sent are.
         let waiting = if switch.from == Form::Chat { self.panes.get(&id).map(|pane| waiting_messages_of(pane.terminal.read(cx))).unwrap_or_default() } else { Vec::new() };
@@ -669,11 +677,13 @@ impl Workspace {
     /// typed), and it knows no session (it was not begun to go back to one, and the agent has not said one by its hooks). Where any of these holds the agent may
     /// have filed a session that its files do not show, and the line stays.
     pub(super) fn screen_is_untouched(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
-        self.session.parent_pane(id).is_none()
-            && self.panes.get(&id).is_some_and(|pane| {
-                let terminal = pane.terminal.read(cx);
-                !terminal.sent_into_program() && terminal.session().is_none()
-            })
+        self.screen_sent_nothing(id, cx) && self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).session().is_none())
+    }
+
+    /// Whether nothing was sent on the agent's own screen in pane `id`: no line was sent into the agent since it began (`Terminal::sent_into_program`) and no other agent started the pane with
+    /// a prompt that no key of this window typed. It says nothing of a session the screen was begun to go back to: a Thread that comes back from it has the session's words as they were.
+    fn screen_sent_nothing(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.session.parent_pane(id).is_none() && self.panes.get(&id).is_some_and(|pane| !pane.terminal.read(cx).sent_into_program())
     }
 
     /// The agent of a conversation in its own screen, at the session the conversation is of: the way out of one that could not show it.
@@ -1475,6 +1485,10 @@ mod switch_thread_picks_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "restart_drafts_tests.rs"]
 mod restart_drafts_tests;
+// A Thread that comes back from the agent's own screen over a record that is not read shows the words it left as its rows, and not as old words (b2528).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "thread_at_once_whole_tests.rs"]
+mod thread_at_once_whole_tests;
 
 #[cfg(test)]
 mod tests {
