@@ -483,3 +483,5 @@ mod agents_outdated_gemini;
 mod diagnostics;
 // The row `Empty Thread background`: five choices as a chip and a list, and a press on one writes its word (b2636).
 mod thread_background_row;
+// The page `macOS permissions`: a row for each of Screen Recording, Accessibility, Microphone and Notifications, how macOS stands, and the button that asks and opens the pane (b2608).
+mod permissions;

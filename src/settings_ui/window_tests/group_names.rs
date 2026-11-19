@@ -6,6 +6,9 @@
 //! MENDED again to the new fact (b2609): the Diagnostics page is one row more (32 points with its gap), and the list is as long as it was when the rows are 28
 //! high and not 30 (`PAGE_ROW`: sixteen rows of 28 and the gaps are the fifteen of 30 and theirs), so that it still stands in the biggest card with nothing to scroll.
 //! The pin is not loosened: the number in it is the row's new height.
+//! MENDED again to the new fact (b2608): the page of macOS permissions is a row more, and with the rows 30 high the list ended 22 points past the file link, so the row is
+//! 28 high (`PAGE_ROW`, 34 points back in all, 12 to spare).
+//! With both pages in the list (the batch that brought the two together) the row is 26 high: seventeen rows of 26 and their gaps are 474 points, under the 478 that the fifteen of 30 took.
 
 use super::welcome_settings::narrow;
 use super::*;
