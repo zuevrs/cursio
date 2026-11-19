@@ -32,3 +32,25 @@ pub(super) fn ends_turn(talk: &mut Talk, reason: &str) {
 pub(super) fn state_of(talk: &Talk) -> Option<AgentState> {
     talk.told.iter().rev().find_map(|told| told.state)
 }
+
+/// Whether the Thread was told that it is ready.
+pub(super) fn ready(told: &[chat::Event]) -> bool {
+    told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. }))
+}
+
+/// The values of the choices of a setting, in the order the agent listed them.
+pub(super) fn values(setting: &chat::Setting) -> Vec<&str> {
+    setting.choices.iter().map(|choice| choice.value.as_str()).collect()
+}
+
+/// The setting of `id` among those that were told.
+pub(super) fn setting<'a>(items: &'a [chat::Setting], id: &str) -> &'a chat::Setting {
+    items.iter().find(|item| item.id == id).unwrap_or_else(|| panic!("no setting {id} in {items:?}"))
+}
+
+/// The ids of the settings that were told, in order of name, for a list that does not depend on the order the agent gave them in.
+pub(super) fn ids(items: &[chat::Setting]) -> Vec<&str> {
+    let mut ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
+    ids.sort_unstable();
+    ids
+}
