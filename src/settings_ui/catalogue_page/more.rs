@@ -63,9 +63,9 @@ pub(in crate::settings_ui) const WRAP_CODE_ABOUT: &str =
     tr_const!("Long lines of code, of a diff and of what a command printed wrap to the next line. Off: a block of code scrolls along and the others are cut.");
 pub(in crate::settings_ui) const WRAP_CODE_WORDS: &str = "wrap long lines code block diff diffs scroll sideways horizontal cut truncate printed output command text";
 /// The row of the search of what was said in the Threads (find anything): the one search finds a message by its words, out of an index that is
-/// one file in Cursio's data folder. It says where the index is, who can read it and that it stays here, and what off does.
+/// one file in Cursio's data folder. The row says who can read it, that it stays here and what off does (his A1013d: not what the search finds, which the title says, and not where the file lies).
 pub(in crate::settings_ui) const SEARCH_THREADS: &str = "Search the words of Threads";
-pub(in crate::settings_ui) const SEARCH_THREADS_ABOUT: &str = "The one search finds what any agent said, by its words. The index is a file in Cursio's data folder that only you can read, and it never leaves this Mac. Off: no index is built and the one there is deleted.";
+pub(in crate::settings_ui) const SEARCH_THREADS_ABOUT: &str = "The index is a file only you can read; it never leaves this Mac. Off deletes it.";
 /// What the row says under its title, as the system that the window runs on says it: the index stays on this Mac, or on this computer. The row and the search's copy of it read it from here.
 pub(in crate::settings_ui) fn search_threads_about() -> &'static str {
     search_threads_about_as(crate::settings_ui::mac_only::windows_here())
@@ -74,7 +74,7 @@ pub(in crate::settings_ui) fn search_threads_about() -> &'static str {
 /// `search_threads_about` for a system that is Windows (`windows`) or is not: the system is a parameter so that one test says both.
 pub(in crate::settings_ui) fn search_threads_about_as(windows: bool) -> &'static str {
     if windows {
-        "The one search finds what any agent said, by its words. The index is a file in Cursio's data folder that only you can read, and it never leaves this computer. Off: no index is built and the one there is deleted."
+        "The index is a file only you can read; it never leaves this computer. Off deletes it."
     } else {
         SEARCH_THREADS_ABOUT
     }
@@ -174,7 +174,7 @@ impl SettingsView {
         inside.extend(rows_of(self.checkpoint_items(cx)));
         // The words said in the Threads, which the one search finds a message by: an index on the disk, kept apart from the checkpoints' above.
         let search_threads = self.switch("search-threads", config.search_threads(), Pick::SearchThreads, cx);
-        inside.push(self.row(SEARCH_THREADS, search_threads_about(), SEARCH_THREADS_WORDS, search_threads));
+        inside.push(words_named(self.row(SEARCH_THREADS, search_threads_about(), SEARCH_THREADS_WORDS, search_threads), "settings-words-search-threads"));
         // What a Thread shows of the agent: its own choice, beside the one for Undo above it. (Whether an agent thinks, and how deeply,
         // is the agent's own: this is only whether the Thread has a row for what it thought.)
         let show_thoughts = self.switch("settings-show-thoughts", config.show_thoughts(), Pick::ShowThoughts, cx);
