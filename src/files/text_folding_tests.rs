@@ -19,9 +19,8 @@ fn in_files(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_finder_of_files_folds_the_words_as_text_and_marks_the_letters_one_for_one() {
-    let golden = "YYY--YYYYYY-Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
+    let golden = "YYY--YYYYYYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
     let deviations = [
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
     ];
     let outcomes = pairs::run("files finder", golden, &deviations, in_files);

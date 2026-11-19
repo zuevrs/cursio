@@ -1,6 +1,6 @@
 //! What the find of a terminal does with the words of other alphabets. It reads the cells of the screen and the history, one character
-//! for each cell, folds each character by itself (`fold`: the first character of `char::to_lowercase`, so `İ` is `i` and a capital sigma is `σ`
-//! wherever it stands) and compares them with the query folded the same way. A cell holds ONE character that takes room and, behind it, the
+//! for each cell, folds each character by itself (`fold`, which is `fold::letter`: `İ` is `i`, and a capital sigma, `σ` and the `ς` that ends a word
+//! are one letter, b2728) and compares them with the query folded the same way. A cell holds ONE character that takes room and, behind it, the
 //! characters that take none (an accent apart from its letter, a joiner, a variation selector): the find reads the first and not the
 //! rest, so a query that has one of those in it is never found, and a letter that has an accent apart from it is found by the letter alone.
 //!
@@ -58,13 +58,10 @@ fn on_screen(pair: &Pair) -> (Outcome, String) {
 
 #[test]
 fn the_find_of_a_terminal_reads_one_character_for_each_cell_and_marks_whole_cells() {
-    let golden = "YYY--Y--YYYYY--YYY--Y----YYYY--Y--Y---YY-Y-YY--YYY-YYYYYY--";
+    let golden = "YYY--Y--YYYYY--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY--YYY-YYYYYY--";
     let deviations = [
         "ru_short_i_two_in_text",
         "ru_short_i_two_in_query",
-        "el_final_sigma_for_capital",
-        "el_capital_for_final_sigma",
-        "el_medial_and_final_sigma",
         "vi_stacked_apart_in_text",
         "vi_stacked_apart_in_query",
         "ko_jamo_query_for_syllables",
@@ -93,6 +90,14 @@ fn the_find_of_a_terminal_reads_one_character_for_each_cell_and_marks_whole_cell
         }
     }
     assert_eq!(changed, ["bidi_override_before_text", "byte_order_mark_before_text"], "the pairs whose text the cells do not keep as it was printed");
+}
+
+/// b2728: a sigma that ends a word is the sigma that stands in the middle of one, in the text and in the query, and the dotted capital of Turkish is the `i`.
+#[test]
+fn the_find_of_a_terminal_reads_a_final_sigma_as_a_sigma_and_the_dotted_capital_as_an_i() {
+    let wanted = ["tr_dotted_capital_for_i", "tr_i_for_dotted_capital", "el_final_sigma_for_capital", "el_capital_for_final_sigma", "el_medial_and_final_sigma"];
+    let missed: Vec<&str> = wanted.into_iter().filter(|name| !on_screen(pairs::PAIRS.iter().find(|pair| pair.name == *name).expect("a pair of the table")).0.found).collect();
+    assert!(missed.is_empty(), "not found on the screen: {missed:?}");
 }
 
 struct Size(usize, usize);

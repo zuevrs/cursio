@@ -44,7 +44,7 @@ impl Match {
 }
 
 fn fold(ch: char) -> char {
-    ch.to_lowercase().next().unwrap_or(ch)
+    crate::fold::letter(ch)
 }
 
 /// How a query is read: the two switches of the find bar. The default is what the bar did before them: the letters as typed, a capital and its

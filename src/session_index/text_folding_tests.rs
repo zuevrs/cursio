@@ -1,5 +1,5 @@
 //! What the search of words in Threads (`Words`, the Words kind of the one search, ⇧⌘S with a few words) does with the words of other alphabets.
-//! It is the one search that folds on purpose: `fold` makes a letter small, takes the accents off the Latin ones and makes `ё` an `е`; a mark that
+//! It is the one search that folds on purpose: `fold` makes a letter small, takes the accents off the Latin ones, makes `ё` an `е` and `ς` a `σ`; a mark that
 //! is apart from its letter (U+0300 to U+036F) is not looked at; a word is a run of letters and digits; a query asks for nothing unless it has a word
 //! of three letters or more (or a letter of Kana or Han). Its marks are places in the letters of the excerpt it shows, held here as bytes of that line.
 use super::*;
@@ -18,15 +18,12 @@ fn in_words(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_search_of_words_in_threads_folds_on_purpose_and_marks_the_words_it_found() {
-    let golden = "YYYYYY--YYYYYYYYYY--YY---YYYY-----Y-----------------Y--YYY-";
+    let golden = "YYYYYY--YYYYYYYYYY--YYYYYYYYY-----Y-----------------Y--YYY-";
     let deviations = [
         "ru_yo_typed_for_ye",
         "ru_short_i_two_in_text",
         "ru_short_i_two_in_query",
         "tr_dotless_for_dotted_i",
-        "el_final_sigma_for_capital",
-        "el_capital_for_final_sigma",
-        "el_medial_and_final_sigma",
         "vi_stacked_apart_in_text",
         "vi_stacked_apart_in_query",
         "ko_syllable_prefix",

@@ -14,10 +14,8 @@ fn in_a_title(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_search_of_the_model_menu_folds_the_whole_text_and_finds_it_as_text() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
     ];

@@ -44,10 +44,8 @@ fn a_capital_letter_of_another_alphabet_is_its_small_one_in_the_search_of_the_hi
 /// MENDED to the new fact (b2727): the line was that of ASCII letters alone, where a capital Cyrillic letter was not the small one.
 #[test]
 fn a_file_is_completed_by_the_letters_of_every_alphabet_as_the_other_searches_find_them() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
@@ -58,10 +56,8 @@ fn a_file_is_completed_by_the_letters_of_every_alphabet_as_the_other_searches_fi
 /// MENDED to the new fact (b2727), as the completion of files is.
 #[test]
 fn the_history_is_searched_by_the_letters_of_every_alphabet_as_the_other_searches_find_them() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",

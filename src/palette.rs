@@ -3651,15 +3651,12 @@ fn firm(title: &str, matched: &[usize]) -> bool {
 /// query has to begin one of their words, or sit whole inside them. Letters
 /// scattered through a long text would otherwise find too much.
 fn loose(query: &str, text: &str) -> Option<i32> {
-    let wanted: String = query
-        .chars()
-        .filter(|ch| !ch.is_whitespace())
-        .flat_map(char::to_lowercase)
-        .collect();
+    let wanted: String = query.chars().filter(|ch| !ch.is_whitespace()).collect();
     if wanted.is_empty() {
         return Some(0);
     }
-    // Both in the one form (`fold::lower`): the quiet fields are searched as the titles are, so a spelling of a letter finds the other.
+    // Both in the one form and the one case, whole (`fold::lower`, which is what a whole text is made small by: a sigma that ends a word is `ς` in the query and in the text, and the
+    // dotted capital is an `i`): the quiet fields are searched as the titles are, so a spelling of a letter finds the other.
     let text = crate::fold::lower(text);
     let wanted = crate::fold::lower(&wanted);
     if text
@@ -3672,7 +3669,7 @@ fn loose(query: &str, text: &str) -> Option<i32> {
 }
 
 fn lower(ch: char) -> char {
-    ch.to_lowercase().next().unwrap_or(ch)
+    crate::fold::letter(ch)
 }
 
 fn boundary(ch: char) -> bool {

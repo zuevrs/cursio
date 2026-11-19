@@ -13,7 +13,8 @@
 //! its mark: that is `fold` and `Folded::original_chars`, in `way_back`, which only the window has. The one crate that does the normalising
 //! (`icu_normalizer`, which the window's other libraries have in the build already) is named in this folder and nowhere else.
 //!
-//! Case is not touched by `fold`: the callers lower-case as they always did.
+//! Case is not touched by `fold`: the callers lower-case as they always did. A place that holds a text one character for one (the palette's letters in order, the cells of a
+//! terminal, the words of Settings) lower-cases each by `letter`, which is `char::to_lowercase` and one more thing: a sigma that ends a word is the sigma of the middle (b2728).
 
 use icu_normalizer::ComposingNormalizerBorrowed;
 use std::borrow::Cow;
@@ -43,7 +44,23 @@ pub fn lower(text: &str) -> String {
         Cow::Borrowed(_) => None,
         Cow::Owned(folded) => Some(folded),
     };
-    changed.unwrap_or(lowered)
+    let folded = changed.unwrap_or(lowered);
+    // The dotted capital of Turkish (`İ`) is made small as an `i` and a dot above (U+0307), and nobody who types `istanbul` has a key for the dot: it is let go once the whole text is
+    // small and in the one form (b2728), so that `İstanbul` and `istanbul` are one word, in the text and in the query alike. A dot above on another letter is part of that letter.
+    if folded.contains(DOT_ON_I) { folded.replace(DOT_ON_I, "i") } else { folded }
+}
+
+/// The `i` and the dot above that a dotted capital `İ` is made small as.
+const DOT_ON_I: &str = "i\u{307}";
+
+/// A letter as the places that look at a text one character for one see it (the letters in order of the palette, the cells of a terminal, the words of Settings, which mark by the
+/// place of a character and so cannot hold a whole text): the first character of `char::to_lowercase` (so `İ` is `i`), and the sigma that ends a word is the sigma that stands in the
+/// middle of one (b2728: `ς` has no capital of its own, so a text of capitals made small by itself has `σ` where a word of small letters has `ς`).
+pub fn letter(ch: char) -> char {
+    match ch {
+        '\u{3c2}' => '\u{3c3}',
+        other => other.to_lowercase().next().unwrap_or(other),
+    }
 }
 
 /// Pairs of two spellings of one letter, for the tests of every place that matches text (the table of `testkit::text_folding_pairs` has the
@@ -70,7 +87,30 @@ mod tests {
         assert_eq!(lower("E\u{301}COLE"), "\u{e9}cole");
         assert_eq!(lower(""), "");
         assert_eq!(lower("\u{301}"), "\u{301}", "a mark that no letter takes up stays what it is");
-        assert_eq!(lower("\u{130}"), "i\u{307}", "a capital that grows when it is made small is the same as it always was");
+        // MENDED to the new fact (b2728): this was `i` and a dot above ("a capital that grows when it is made small is the same as it always was"); the dot is let go now.
+        assert_eq!(lower("\u{130}"), "i", "the dotted capital is made small as the i that it is");
+    }
+
+    /// b2728: a letter that is made small alone is what `char::to_lowercase` says, and a sigma that ends a word is the sigma that stands in the middle of one (the capital one is already).
+    #[test]
+    fn a_letter_is_made_small_alone_and_the_two_small_sigmas_are_one() {
+        assert_eq!(letter('\u{3c2}'), '\u{3c3}', "the sigma that ends a word is the sigma");
+        assert_eq!(letter('\u{3a3}'), '\u{3c3}', "and so is the capital one");
+        for (capital, small) in [('A', 'a'), ('\u{419}', '\u{439}'), ('\u{130}', 'i'), ('\u{1c5}', '\u{1c6}'), ('\u{df}', '\u{df}'), ('\u{3c3}', '\u{3c3}'), ('1', '1')] {
+            assert_eq!(letter(capital), small, "{capital:?}");
+        }
+    }
+
+    /// b2728: the dotted capital of Turkish is the `i` of whoever types `istanbul`: made small it is an `i` and a dot above, and the dot is let go, in the text and in the query alike;
+    /// a dot above that is on another letter is part of that letter, and one that is alone is itself.
+    #[test]
+    fn the_dotted_capital_is_made_small_as_the_i_that_it_is_and_the_dot_is_not_kept() {
+        assert_eq!(lower("\u{130}stanbul"), "istanbul");
+        assert_eq!(lower("\u{130}STANBUL"), lower("istanbul"), "in capitals too");
+        assert_eq!(lower("I\u{307}stanbul"), "istanbul", "a capital I and a dot above, written apart");
+        assert_eq!(lower("i\u{307}"), "i");
+        assert_eq!(lower("\u{307}"), "\u{307}", "a dot above that no letter takes up stays what it is");
+        assert_eq!(lower("A\u{307}"), "\u{227}", "the dot of another letter is a part of it");
     }
 
     #[test]
