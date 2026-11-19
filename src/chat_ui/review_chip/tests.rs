@@ -88,8 +88,9 @@ fn a_card_finds_what_it_says_in_the_file_and_a_file_that_is_no_review_says_nothi
 
 #[test]
 fn the_kind_is_the_eleventh_and_is_a_markdown_file_called_by_its_word() {
-    assert_eq!(Kind::ALL.len(), 11);
-    assert_eq!(Kind::ALL.last(), Some(&Kind::Review), "a new kind goes at the end of the list");
+    // Mended to the NEW fact (b2604): the window that a key took the picture of is a kind that came after the review, so the kinds are twelve and the review is the one before the last.
+    assert_eq!(Kind::ALL.len(), 12);
+    assert_eq!(Kind::ALL[Kind::ALL.len() - 2], Kind::Review, "a new kind goes at the end of the list: the window is after the review");
     assert_eq!(Kind::Review.word(), "review");
     assert_eq!(Kind::Review.title(), "Review");
     assert_eq!(Kind::Review.extension(), "md");

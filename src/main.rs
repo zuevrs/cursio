@@ -1230,6 +1230,9 @@ mod win_exit_words;
 // `not(all(windows, not(test)))`, which is `any(not(windows), test)`: the lint of the clocks takes a file whose `mod` line has the bare word `test` for a test's file.
 #[cfg(all(feature = "gui", not(all(windows, not(test)))))]
 mod window_capture;
+// What goes along with a capture of a window: the app, the title of the window and, where it was switched on, the words that it shows (b2604).
+#[cfg(feature = "gui")]
+mod glimpse;
 
 #[cfg(test)]
 mod tests {

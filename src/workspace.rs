@@ -1796,8 +1796,9 @@ enum Send {
     /// The comments written on the lines of the changes, as one message.
     Review(String),
     /// The picture of a part of the screen: where it is, as it is typed, and the file. A chat takes the file along with
-    /// the next message, as a pasted picture is; a terminal is typed the path.
-    Picture(String, PathBuf),
+    /// the next message, as a pasted picture is; a terminal is typed the path. The picture of a window that a key took has what the window is as well
+    /// (`glimpse`), which a chat takes along as ONE chip beside the picture.
+    Picture(String, PathBuf, Option<crate::glimpse::Glimpse>),
     /// No words at all: the agent in this pane goes under the manager that is picked (`adopt_under`), as if it had started it.
     Adopt(PaneId),
 }

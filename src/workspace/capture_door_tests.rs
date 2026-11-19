@@ -39,13 +39,19 @@ fn a_capture_is_a_card_in_the_draft_of_the_thread_and_nothing_is_said_to_the_age
     let shot = window_capture::capture_front(&StandIn::sample(), &into).expect("a capture of the stand-in screen");
     crate::chat_ui::ChatView::forget_told();
     let shown = cx
-        .update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_agent(&crate::region::typed(&shot.path), &shot.path, false, window, cx)))
+        .update_window(handle, |_, window, cx| {
+            workspace.update(cx, |ws, cx| ws.show_agent_with(&crate::region::typed(&shot.path), &shot.path, Some(shot.about.clone()), false, window, cx))
+        })
         .expect("the window is open");
     assert!(matches!(shown, Shown::Agent(_)), "the Thread has it: {shown:?}");
     cx.update(|cx| {
         let ws = workspace.read(cx);
         let chat = ws.panes[&thread].chat.as_ref().expect("the Thread").read(cx);
-        assert_eq!(chat.attached(), vec![shot.path.to_string_lossy().into_owned()], "the capture is a card of the message that is being written");
+        let attached = chat.attached();
+        assert_eq!(attached.len(), 2, "the capture is a card of the message that is being written, and the window is the chip beside it: {attached:?}");
+        assert_eq!(attached[0], shot.path.to_string_lossy());
+        assert!(attached[1].starts_with(&*crate::chat::context_dir().to_string_lossy()) && attached[1].contains("/window-"), "the chip is a file of the folder of the chips: {attached:?}");
+        assert_eq!(chat.chips(), ["window: Notes \u{b7} Shopping list"], "called by the app and the title of the window that the key took");
         assert!(chat.draft(cx).trim().is_empty(), "and no path of it is in the words: {:?}", chat.draft(cx));
         let note = ws.panes[&thread].note.as_ref().map(|note| note.text.clone());
         assert_eq!(note.as_deref(), Some("Picture attached to the message: say what about it"));

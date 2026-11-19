@@ -2877,6 +2877,12 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
         {
             pill = context::Pill { kind, label: kind.title().to_string(), tip: Some(tip) };
         }
+        // A window that a key took the picture of and that was sent is still called by its app and its title, and says them when it is rested on.
+        if kind == context::Kind::Window
+            && let Some((label, tip)) = super::window_chip::sent_words(path)
+        {
+            pill = context::Pill { kind, label, tip: Some(tip) };
+        }
         // A text that was pasted says its first lines when it is rested on (a path of the temporary folder says nothing to a person), and
         // under its name its lines and its size.
         if kind == context::Kind::Paste {
@@ -2899,7 +2905,8 @@ pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, 
     // what it is, and the badge that would take room from the name is not there.
     // The same for an element that was picked on a page: its words are a record that the program made, and the card says its name.
     // The same for a review: its words are what the program told the agent, and the card says its name and how many comments it holds.
-    let (size, lines) = if matches!(pill.kind, context::Kind::Thread | context::Kind::Annotation | context::Kind::Review) { (None, None) } else { (size, lines) };
+    // The same for a window that a key took the picture of: its words are the names that the program wrote, and the card says them.
+    let (size, lines) = if matches!(pill.kind, context::Kind::Thread | context::Kind::Annotation | context::Kind::Review | context::Kind::Window) { (None, None) } else { (size, lines) };
     let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), crate::controls::ICON, theme.text_dim));
     // An annotation is called by what it is and its number (`Annotation 2`), which says its kind already: the element it stands for is in its tip.
     // A review is called `Review`, and what stands under its name is how many comments it holds and in how many files (`review_chip::under`).

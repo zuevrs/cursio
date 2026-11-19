@@ -633,3 +633,5 @@ mod thread_pane_menu;
 mod cold_ask_card;
 // The backgrounds of an empty Thread besides the field of glyphs, in a window: under the room, still without motion, dissolved by the first message, kept when the pane cannot move, the dots that follow the pointer (b2636).
 mod thread_backdrops;
+// The chip of a window that a key took the picture of: one chip, called by its app and its title, with the file under it (b2604).
+mod window_chip;

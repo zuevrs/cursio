@@ -7,6 +7,7 @@
 //!
 //! It is off until a person switches it on (Settings, macOS permissions: `[capture] enabled`); until then the key is not registered with the system at all.
 
+use crate::glimpse::Glimpse;
 use crate::screen::{self, Front, Window};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,8 +22,8 @@ const LEAST_HEIGHT: f64 = 60.0;
 pub struct Shot {
     /// The picture: a file of Cursio's own folder, readable by the person alone.
     pub path: PathBuf,
-    /// The app that the window belongs to, as the Mac names it.
-    pub app: String,
+    /// What the window is: the app that it belongs to, as the Mac names it, and its title. They go along with the picture as one chip (`glimpse.rs`).
+    pub about: Glimpse,
 }
 
 /// Why there is no capture. `words` says it for the pill.
@@ -208,7 +209,7 @@ pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path) -> Result<Shot, Refus
         return Err(Refusal::Failed(tr_f!("{path} cannot be written: {why}", path = into.display(), why = crate::io_words::why(&error))));
     }
     crate::kept_pictures::kept(into, folder);
-    Ok(Shot { path: into.to_path_buf(), app: window.app.clone() })
+    Ok(Shot { path: into.to_path_buf(), about: Glimpse::new(&window.app, &window.title, None) })
 }
 
 /// Where the captures are kept: in the folder of Cursio's own data, where nothing takes them away but the cap of `kept_pictures` (half a gigabyte, the one used
@@ -239,7 +240,7 @@ pub fn to_pick(app: &str) -> String {
 
 /// What it says when there is no pane at all: the picture is kept, and the line says where.
 pub fn kept_at(shot: &Shot) -> String {
-    tr_f!("No pane to put the window of {app} in: the picture is at {path}", app = shot.app, path = shot.path.display())
+    tr_f!("No pane to put the window of {app} in: the picture is at {path}", app = shot.about.app, path = shot.path.display())
 }
 
 #[cfg(test)]

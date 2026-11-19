@@ -242,7 +242,7 @@ impl Workspace {
     fn deliver(&mut self, pane: PaneId, send: Send, window: &mut Window, cx: &mut Context<Self>) {
         let said = send.said();
         let text = match &send {
-            Send::Ask(text) | Send::Hunk(text) | Send::Review(text) | Send::Picture(text, _) => text.clone(),
+            Send::Ask(text) | Send::Hunk(text) | Send::Review(text) | Send::Picture(text, ..) => text.clone(),
             Send::Mention(path) => {
                 let base = self.current_directory(cx).unwrap_or_default();
                 files::mention(path, &base, true)
@@ -267,9 +267,14 @@ impl Workspace {
             // A picture goes along with the next message as a pasted one does, and no path is typed into the field. A chat
             // that cannot take files (its agent is on another computer) is typed the path, as a terminal is.
             let attached = match &send {
-                Send::Picture(_, picture) => chat.update(cx, |chat, cx| {
+                Send::Picture(_, picture, about) => chat.update(cx, |chat, cx| {
                     chat.attach(std::slice::from_ref(picture), cx);
-                    chat.attached().iter().any(|file| Path::new(file) == picture.as_path())
+                    let attached = chat.attached().iter().any(|file| Path::new(file) == picture.as_path());
+                    // What the window is goes along with its picture as ONE chip (b2604); a chat that cannot keep one has the picture alone.
+                    if attached && let Some(about) = about {
+                        chat.add_window(about, cx);
+                    }
+                    attached
                 }),
                 // The comments of a review go along with the next message as ONE chip, `Review`, over the very words that tell them to the agent; where they cannot be
                 // one (the agent is on another computer, or a message is being edited) they are put in the field as text, as they always were.
@@ -457,8 +462,13 @@ impl Workspace {
     /// the one in front of the others in the list. With no agent it is put on
     /// the line of the pane in front, as a path is.
     pub fn show_agent(&mut self, typed: &str, picture: &Path, choose: bool, window: &mut Window, cx: &mut Context<Self>) -> Shown {
+        self.show_agent_with(typed, picture, None, choose, window, cx)
+    }
+
+    /// `show_agent` for the picture of a window that a key took (b2604): what the window is (`about`) goes along with the picture as one chip beside it.
+    pub fn show_agent_with(&mut self, typed: &str, picture: &Path, about: Option<crate::glimpse::Glimpse>, choose: bool, window: &mut Window, cx: &mut Context<Self>) -> Shown {
         let (who, choices) = self.who(cx);
-        let send = || Send::Picture(typed.to_string(), picture.to_path_buf());
+        let send = || Send::Picture(typed.to_string(), picture.to_path_buf(), about.clone());
         match (who, choices.first().map(|first| first.pane)) {
             (Who::Here(name) | Who::One(name), Some(pane)) => {
                 self.deliver(pane, send(), window, cx);
