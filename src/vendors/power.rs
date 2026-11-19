@@ -283,7 +283,9 @@ pub fn power_of(words: &[String], card: &VendorSpec) -> Level {
 /// What the worst line costs (`power_bounds_tests.rs`, the thread's CPU time in the test build, which is opt-level 0 and several times slower than the app's): 114 ms for 30 commands of
 /// 900 agents each, 21 ms for 80 commands that name a shell 900 times each, and 11 ms or less for each of the others (`eval` and `-c` over and over, 120,000 commands, 120,000 words, one word of 5 MB,
 /// a script wrapped seven deep with eight shell names at each level, a line wrapped ten deep). The old reader took 1.2 s at the test build for the shell names alone at the old bounds, for it looked
-/// at each word after a shell name for its script and copied each in lower case. The app's build is several times faster than the test build, so the worst of them is a good deal under
+/// at each word after a shell name for its script and copied each in lower case. Those figures are of the reading alone: a line that is cut is scanned once more for the name of an agent
+/// (`names_an_agent`), which asks the cards for at most `SCAN_WORDS` words and costs about 30 ms at the test build, so each of the others that is cut costs that much more, and the worst of them,
+/// which is not cut, costs what it did; `power_cut_tests.rs` times the scan on the lines where it costs most. The app's build is several times faster than the test build, so the worst of them is a good deal under
 /// the 50 ms that was asked of it (the app's own build was not timed here); the test holds each line to 400 ms.
 ///
 /// `DEPTH` is how many levels of `sh -c '...'` and `eval` are read, `COMMANDS` how many commands are kept, `WORDS` how many words of one command are looked at (the agent is looked for
