@@ -1180,7 +1180,8 @@ cursor_style = \"block\"
         assert!(diag.contains("accounts total=3 ok=1 warning=1 exhausted=1"), "{diag}");
         assert!(diag.contains("claude:2(ok=1,warning=1,exhausted=0,active=yes)"), "{diag}");
         assert!(diag.contains("cursor:1(ok=0,warning=0,exhausted=1,active=yes)"), "{diag}");
-        assert!(diag.contains("term_images images=1/32 bytes=3/33554432 placements=1/256 max_dim=16384"), "{diag}");
+        // MENDED to the new fact (b2687, 6de991fc8): the store is charged for both copies of a picture, the one pixel as it came (3 bytes) and the PNG that is drawn from, so the figure is that of the two.
+        assert!(diag.contains("term_images images=1/32 bytes=75/33554432 placements=1/256 max_dim=16384"), "{diag}");
         assert!(diag.contains("tsp cards_nodes=1/512"), "{diag}");
         assert!(diag.contains("omp_rpc pending_commands=1/512 pending_elicit=1/512 max_line_bytes=2097152"), "{diag}");
         assert!(diag.contains("render_budget moves="), "{diag}");
