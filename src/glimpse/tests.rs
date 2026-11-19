@@ -47,7 +47,7 @@ fn a_name_that_is_a_paragraph_with_lines_and_control_characters_is_one_short_lin
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
     let cut = Glimpse::new(&format!("a{}", family.repeat(100)), "", None).app;
     let kept = cut.trim_end_matches('\u{2026}');
-    assert!(kept.starts_with('a') && (kept.chars().count() - 1) % 5 == 0, "{cut}");
+    assert!(kept.starts_with('a') && (kept.chars().count() - 1).is_multiple_of(5), "{cut}");
     assert!(kept.chars().count() <= MOST_APP, "{cut}");
 }
 
