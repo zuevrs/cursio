@@ -2251,6 +2251,8 @@ impl Workspace {
             // select all) are not the find field's.
             .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
             .children(self.render_pane_hud_overlays(id, rect, focused, shows_chat, dead, cx))
+            // A Terminal pane whose person typed an agent's name offers the agent's Thread in one quiet line, over the foot of the text (`thread_offer`).
+            .children(self.thread_offer(id, rect.w, side, foot, cx))
             .when_some(pane.note.as_ref().filter(|n| n.id != u64::MAX), |this, note| {
                 let foot = note_foot(note, pane.chat.as_ref().filter(|_| shows_chat), cx);
                 this.child(pane_note(note, theme, cx.reduce_motion(), foot, rect.w - 36.0))

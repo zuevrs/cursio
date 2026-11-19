@@ -93,6 +93,10 @@ const COMMAND_TOLD_AFTER: Duration = Duration::from_secs(10);
 /// moments before a restored shell is up is a few words; a longer paste is not kept (it is dropped whole, never cut in the middle of a key).
 const MOST_HELD: usize = 16 * 1024;
 
+/// How long before a program came in front of the shell a Return may have been sent into the shell for the line to be what a person typed to start it (`typed_start`): the shell
+/// takes a moment to run it, and an agent that starts through `npx` or a slow profile takes seconds more.
+const TYPED_BEFORE: Duration = Duration::from_secs(20);
+
 /// How long a pane of another Computer is blank, waiting for the server's picture of it, before it says that it is loading (`loading_from`): a
 /// picture that comes in less is a blink that a line of words would only disturb, and one that takes longer is a pane that looks dead.
 pub const LOADING_AFTER: Duration = Duration::from_millis(400);
@@ -451,6 +455,10 @@ pub struct Terminal {
     /// When the program that is in the foreground started, if it is not the
     /// shell.
     running_since: Option<Instant>,
+    /// Whether a person in this window typed the line that began the program in front: a Return went from here into the shell within `TYPED_BEFORE` before the program came in front of it
+    /// (`apply_process`). A program that the window started with its own line (`Spawn::input`), that another agent started, or that was in front before this window took the pane was
+    /// typed by nobody here. Gone with the program. The Terminal pane offers the agent's Thread only for a start that a person typed (`Workspace::thread_offered`).
+    typed_start: bool,
     /// When the program in the foreground is KNOWN to have begun, where that is earlier than the window found it: the layout that a window is closed with says when its screen
     /// began (`SavedAgent::began_at`), and the window that opens it again attaches to the program, or starts it again at the same session, and would take its own finding of it for
     /// its start, so that what the person picked on the screen before the close was older than it and was never read. `program_began` is the earlier of the two.
@@ -743,6 +751,7 @@ impl Terminal {
             began_anew: false,
             title_tried: None,
             running_since: None,
+            typed_start: false,
             began_known: None,
             screen_at_program: None,
             preview_wait: None,
@@ -1766,6 +1775,16 @@ impl Terminal {
         self.running_since.map(|since| since.elapsed())
     }
 
+    /// When the program in front came in front of the shell, when it is not the shell: what a start is told by (`Pane::offer_closed` is the start that its cross was pressed for).
+    pub fn program_started(&self) -> Option<Instant> {
+        self.running_since
+    }
+
+    /// Whether a person in this window typed the line that began the program in front (`typed_start`).
+    pub fn typed_start(&self) -> bool {
+        self.typed_start
+    }
+
     /// Whether the program in front, which is no shell, has drawn something: the screen holds ink that it did not when the program came in
     /// front, which is the shell's prompt and the line that started it, and holds some (a screen the program has only cleared has not been
     /// drawn yet). It is what says that an agent's own screen is up when the agent neither takes the alternate screen nor puts the cursor
@@ -1805,6 +1824,7 @@ impl Terminal {
             if !is_shell(&process) && self.process.as_deref().is_none_or(is_shell) {
                 self.running_since = Some(Instant::now());
                 self.screen_at_program = Some(self.screen_ink());
+                self.typed_start = self.sent_at.get().is_some_and(|at| at.elapsed() <= TYPED_BEFORE);
             }
             // A title belongs to the program that set it; once the shell is
             // back in front, whatever it said is out of date. So is a
@@ -1847,6 +1867,7 @@ impl Terminal {
             self.cwd = cwd;
             cx.emit(TerminalEvent::Title);
             if let Some(program) = finished {
+                self.typed_start = false;
                 let took = self
                     .running_since
                     .take()

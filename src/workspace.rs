@@ -984,6 +984,8 @@ mod cold_look_in_update_window_tests;
 mod helper_close;
 #[cfg(all(test, feature = "offscreen"))]
 mod helper_close_window_tests;
+// The Thread of an agent that was typed in a Terminal pane, offered in the same pane as one quiet line with one button (`thread_offer`, b1588).
+mod thread_offer;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1306,6 +1308,8 @@ struct Pane {
     /// Where the keyboard is when the pane is the Browser (`browser_view::pane`): the pane is a tab of the Browser kind, which shows the window's one browser, and the shell
     /// under it (every pane has a program) is nobody's business. None for every other pane.
     browser: Option<browser_view::BrowserSeat>,
+    /// The start of the program for which the person pressed the cross of the line that offers its Thread (`thread_offer`): that start is not offered again, the next one is.
+    offer_closed: Option<Instant>,
 }
 
 impl Pane {
