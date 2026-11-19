@@ -1,0 +1,226 @@
+//! Devin CLI asks the CLIENT to run its commands (`terminal/create`, `terminal/output`, `terminal/wait_for_exit`, `terminal/kill`, `terminal/release`), which is why its card is
+//! the one that would want `client_terminal` on, and why the field is still false: the switch waits for one real turn that is looked at. The lines of the stand-in of
+//! `devin acp` (the handshake is what the real one answered to `initialize`; the turn is assumed) that ask for a command are carried here, so that what a Thread begun as
+//! `cursio acp --client-terminal -- devin acp` does with them is read from the engine and not guessed. What these tests found:
+//!
+//! - The handshake of the real Devin is read as its card says: its name, no fork, images taken, and its ONE way to sign in is offered when the session wants one.
+//! - A command that Devin sends as one line of shell source in `command`, with an empty `args`, is refused by the engine (it runs `command` as the name of a program) and
+//!   nothing runs. Whether the real Devin sends its commands so is not known (`real_checks_owed`): the field stays false until a real turn says.
+//! - A command that is a program runs in the Thread's folder, ends with the Thread, and a Stop is the cancel of the protocol: it leaves the command to the agent, which ends it
+//!   with `terminal/kill`, and nothing is asked of what runs under the agent, as the card says nothing of that.
+//!
+//! They run real `sh` in a folder of their own and no agent: the agent's side is lines that the test hears.
+
+use super::*;
+#[cfg(unix)]
+use crate::os_process;
+use crate::testkit::scratch::Scratch;
+use std::sync::mpsc::{self, Receiver};
+
+/// What `devin acp` answered to `initialize`, field for field: protocol 1, the agent `affogato` titled `Devin Agent`, `loadSession`, the session capabilities
+/// `additionalDirectories`, `close`, `delete` and `list` (no `resume`, no `fork`), prompts with images and embedded context, MCP over http and sse, and ONE way to sign in.
+fn devin_initialize() -> Value {
+    json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "affogato", "title": "Devin Agent"},
+        "agentCapabilities": {
+            "loadSession": true,
+            "promptCapabilities": {"image": true, "embeddedContext": true},
+            "mcpCapabilities": {"http": true, "sse": true},
+            "sessionCapabilities": {"additionalDirectories": {}, "close": {}, "delete": {}, "list": {}},
+        },
+        "authMethods": [{"id": "devin-browser", "name": "Log in with browser"}],
+    }})
+}
+
+/// The program that a Thread of Devin starts, as its card says it.
+fn devin_command() -> Vec<String> {
+    crate::vendors::VendorId::Devin.spec().default_acp_command.expect("a card with a command to start it").split_whitespace().map(str::to_string).collect()
+}
+
+fn slack() -> Duration {
+    crate::testkit::slack_for(Duration::from_secs(10))
+}
+
+/// A Thread of Devin as `cursio acp --client-terminal -- devin acp` begins it, in a folder that is there, up to the point where it can be asked something, and the way for the
+/// engine to be woken when a command ends (as the program's loop does).
+struct Thread {
+    talk: Talk,
+    wake: Receiver<Ev>,
+    #[cfg(unix)]
+    folder: Scratch,
+    #[cfg(not(unix))]
+    _folder: Scratch,
+    next: u64,
+}
+
+impl Thread {
+    fn new() -> Thread {
+        let folder = Scratch::new("devin-terminals");
+        folder.create();
+        let (tx, wake) = mpsc::channel();
+        let mut talk = Talk::new(Options { command: devin_command(), cwd: folder.path().to_path_buf(), client_terminal: true, ..chatty() });
+        talk.engine.listen_for_tools(tx);
+        talk.ev(Ev::Start);
+        assert_eq!(talk.sent[0]["method"], "initialize");
+        assert_eq!(talk.sent[0]["params"]["clientCapabilities"]["terminal"], json!(true), "the agent is told that this program runs its commands");
+        talk.hears(devin_initialize());
+        assert_eq!(talk.sent[1]["method"], "session/new");
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+        Thread { talk, wake, #[cfg(unix)] folder, #[cfg(not(unix))] _folder: folder, next: 0 }
+    }
+
+    /// One request of the agent, as its client sends it.
+    fn ask(&mut self, method: &str, mut params: Value) -> u64 {
+        self.next += 1;
+        let id = 900 + self.next;
+        params["sessionId"] = json!("s1");
+        self.talk.hears(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        id
+    }
+
+    /// What the engine has said to the request with this id, if it has.
+    fn answer(&self, id: u64) -> Option<Value> {
+        self.talk.sent.iter().find(|line| line["id"] == json!(id) && line.get("method").is_none()).cloned()
+    }
+
+    /// Gives the engine what the watchers send, and the clock's tick when none comes, until the request is answered.
+    fn waits_for(&mut self, id: u64) -> Value {
+        let deadline = Instant::now() + slack();
+        loop {
+            if let Some(answer) = self.answer(id) {
+                return answer;
+            }
+            assert!(Instant::now() < deadline, "the request {id} was never answered");
+            match self.wake.recv_timeout(crate::testkit::slack_for(Duration::from_millis(100))) {
+                Ok(ev) => self.talk.ev(ev),
+                Err(_) => self.talk.ev(Ev::Tick),
+            }
+        }
+    }
+
+    fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.ask(method, params);
+        self.waits_for(id)
+    }
+}
+
+/// Waits until `ready` says so, looking every 20 ms; a test that waits for what never comes fails with `what`.
+#[cfg(unix)]
+fn within(what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + slack();
+    while !ready() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn the_handshake_of_devin_is_read_as_its_card_says_and_the_session_is_asked_for_without_signing_in_first() {
+    let mut talk = Talk::new(Options { command: devin_command(), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(devin_initialize());
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"], "its way to sign in is used when the session wants one, and not before");
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Takes { image: true })), "its prompts take images: {told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Forkable { can: false })), "it lists no `fork`: {told:?}");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { who, ready: true, .. } if who == "Devin")), "the Thread says the card's name, not `Devin Agent`: {told:?}");
+}
+
+#[test]
+fn a_devin_that_wants_signing_in_offers_its_one_way_and_signs_in_by_it() {
+    // That `session/new` of a Devin that is signed out is answered with `Authentication required` is ASSUMED (the real words and code are unseen, and `real_checks_owed`
+    // lists it): what is pinned is what the engine does with the one way that the real `initialize` lists.
+    let mut talk = Talk::new(Options { command: devin_command(), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(devin_initialize());
+    talk.hears(wants_signing_in(2));
+    assert_eq!(talk.exit, None);
+    let told = talk.heard();
+    let (ask, what, title, offers) = ask_of(&told);
+    assert_eq!(what, chat::AskKind::Question);
+    assert_eq!(title, "Devin is not signed in");
+    assert_eq!(offers, ["Log in with browser"]);
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    let sent = talk.sent.last().unwrap();
+    assert_eq!((&sent["method"], &sent["params"]["methodId"]), (&json!("authenticate"), &json!("devin-browser")));
+    let id = sent["id"].as_u64().unwrap();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new", "the session is asked for again once it is signed in");
+    let id = talk.sent.last().unwrap()["id"].as_u64().unwrap();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "s1"}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_that_devin_sends_as_a_line_of_shell_source_is_refused_by_the_engine_and_nothing_runs() {
+    let mut thread = Thread::new();
+    // `terminal/create` as the stand-in's turn `run` sends it: the whole line is the `command` and `args` is empty.
+    let refused = thread.call("terminal/create", json!({"command": "echo hi-from-devin && pwd", "args": []}));
+    assert_eq!(refused["error"]["code"], json!(-32603), "{refused}");
+    assert!(refused["error"]["message"].as_str().unwrap().contains("echo hi-from-devin && pwd"), "the line is read as the name of a program: {refused}");
+    assert!(thread.talk.engine.terminal_groups().is_empty(), "nothing runs");
+    // The same line as a program that is asked to read it runs, in the Thread's folder.
+    let made = thread.call("terminal/create", json!({"command": "sh", "args": ["-c", "echo hi-from-devin && pwd"]}));
+    let terminal = made["result"]["terminalId"].as_str().unwrap_or_else(|| panic!("no terminal was made: {made}")).to_string();
+    let ended = thread.call("terminal/wait_for_exit", json!({"terminalId": terminal}));
+    assert_eq!(ended["result"], json!({"exitCode": 0, "signal": null}), "{ended}");
+    let said = thread.call("terminal/output", json!({"terminalId": terminal}));
+    let output = said["result"]["output"].as_str().expect("text");
+    let here = thread.folder.path().file_name().expect("a name").to_string_lossy().into_owned();
+    assert!(output.contains("hi-from-devin") && output.contains(&here), "{output:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_run_for_devin_ends_with_the_thread_and_nothing_is_left_behind() {
+    let mut thread = Thread::new();
+    let made = thread.call("terminal/create", json!({"command": "sh", "args": ["-c", "echo hi-from-devin; sleep 30"]}));
+    assert_eq!(made["result"]["terminalId"], json!("term-1"), "{made}");
+    let groups = thread.talk.engine.terminal_groups();
+    assert_eq!(groups.len(), 1, "{groups:?}");
+    assert!(os_process::is_group_alive(groups[0]));
+    let Thread { talk, folder, .. } = thread;
+    drop(talk);
+    within("the command ends with the Thread", || !os_process::is_group_alive(groups[0]));
+    drop(folder);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stop_in_the_turn_of_a_command_is_the_cancel_of_the_protocol_and_the_agent_ends_its_own_command() {
+    let mut thread = Thread::new();
+    thread.talk.says(chat::Input::Say { text: "long".into(), files: Vec::new() });
+    thread.talk.heard();
+    assert_eq!(prompts_sent(&thread.talk), ["long"]);
+    thread.talk.update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "call-long", "title": "Run sleep 30", "kind": "execute", "status": "pending", "rawInput": {"command": "sleep 30"},
+    }));
+    // The ask of the permission is the usual one, and Allow once goes back by the id of the option.
+    thread.talk.hears(permission_request(9001, "call-long", &ALLOW_OR_NOT));
+    let told = thread.talk.heard();
+    let (ask, _, _, offers) = ask_of(&told);
+    assert_eq!(offers.len(), 3, "{offers:?}");
+    thread.talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    assert_eq!(thread.answer(9001).expect("the ask is answered")["result"]["outcome"], json!({"outcome": "selected", "optionId": "once"}));
+    let made = thread.call("terminal/create", json!({"command": "sh", "args": ["-c", "echo started; sleep 30"]}));
+    let terminal = made["result"]["terminalId"].as_str().unwrap_or_else(|| panic!("no terminal was made: {made}")).to_string();
+    let groups = thread.talk.engine.terminal_groups();
+    assert_eq!(groups.len(), 1, "{groups:?}");
+    // What a Stop is for an agent that runs its commands through the client: the cancel of the turn, and nothing done to the command.
+    thread.talk.says(chat::Input::Cancel);
+    assert!(thread.talk.sent.iter().any(|line| line["method"] == "session/cancel" && line["params"]["sessionId"] == "s1"), "{:?}", thread.talk.sent_methods());
+    assert!(os_process::is_group_alive(groups[0]), "the engine does not end the command of an agent for it: that is `terminal/kill`, which the agent sends");
+    assert!(thread.talk.tree_acts.is_empty(), "nothing is asked of what runs under the agent: the card says nothing of what its Stop leaves");
+    // What the stand-in does on the cancel: kills the terminal, lets go of it, and ends the turn `cancelled`.
+    assert_eq!(thread.call("terminal/kill", json!({"terminalId": terminal}))["result"], json!({}));
+    assert_eq!(thread.call("terminal/release", json!({"terminalId": terminal}))["result"], json!({}));
+    within("the command ends by the agent's kill", || !os_process::is_group_alive(groups[0]));
+    let prompt = thread.talk.sent.iter().find(|line| line["method"] == "session/prompt").expect("the prompt")["id"].clone();
+    thread.talk.hears(json!({"jsonrpc": "2.0", "id": prompt, "result": {"stopReason": "cancelled"}}));
+    let told = thread.talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, .. })), "{told:?}");
+}

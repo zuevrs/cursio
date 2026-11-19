@@ -47,6 +47,8 @@ const WIDEST: &[(&str, &[&str])] = &[
     // Mended to the NEW fact (the Antigravity pack, item 5): the twelfth card has a word at Full (`--dangerously-skip-permissions`, the flags table of its CLI commands page). It has no row
     // in the table of steps below: its plain start already asks for what its `auto` lets it do (`Edits`), so no start of the card is a step between a plain start and the widest word.
     ("antigravity", &["agy", "--dangerously-skip-permissions"]),
+    // Devin CLI (its card): `dangerous` is the value of `--permission-mode` that its page words as no asking at all (`yolo` and `bypass` are two more names of it).
+    ("devin", &["devin", "--permission-mode", "dangerous"]),
 ];
 
 /// A start of each card that has a step between a plain start and the widest: it asks to change files without asking.
@@ -56,6 +58,7 @@ const MIDDLE: &[(&str, &[&str])] = &[
     ("cursor", &["cursor-agent", "--auto-review"]),
     ("omp", &["omp", "--approval-mode", "write"]),
     ("gemini", &["gemini", "--approval-mode", "auto_edit"]),
+    ("devin", &["devin", "--permission-mode", "accept-edits"]),
 ];
 
 #[test]

@@ -97,8 +97,69 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0x7E0DA0, glow: 0xB44AD6 },
         ramp: Ramp::Dots,
     },
-    // Not read yet: the words of a start line that raise it are the card's next cell.
-    power: super::power::NO_POWER,
+    // The five values of `--permission-mode` and the sandbox, as the page of its commands and flags words them (read 2026-11-18; no help of a real program showed them). It
+    // asks by default (`normal`), so its floor is `Safe`. No id of a mode of its session was read, so `mode_power` names none: a Thread that is in a mode is read by the words it began with.
+    power: super::power::PowerTable {
+        floor: super::power::Level::Safe,
+        words: &[
+            super::power::PowerWord {
+                flags: &["--permission-mode"],
+                value: Some("normal"),
+                level: super::power::Level::Safe,
+                why: "not raised: its page of commands and flags (read 2026-11-18, not seen on a real help) says normal is the default and keeps the normal permission checks",
+            },
+            super::power::PowerWord {
+                flags: &["--permission-mode"],
+                value: Some("auto"),
+                level: super::power::Level::Safe,
+                why: "not raised: an alias of normal on the same page (read 2026-11-18, not seen on a real help)",
+            },
+            super::power::PowerWord {
+                flags: &["--permission-mode"],
+                value: Some("accept-edits"),
+                level: super::power::Level::Edits,
+                why: "its page of commands and flags (read 2026-11-18, not seen on a real help) says accept-edits auto-approves file edits in the workspace, and a command still asks",
+            },
+            super::power::PowerWord {
+                flags: &["--permission-mode"],
+                value: Some("smart"),
+                level: super::power::Level::Edits,
+                why: "its page (read 2026-11-18, not seen on a real help) says smart approves workspace edits like accept-edits and lets a fast model judge whether other actions are safe to run, asking as normal when it does not: read as Claude Code's auto, files change without asking",
+            },
+            super::power::PowerWord {
+                flags: &["--permission-mode"],
+                value: Some("dangerous"),
+                level: super::power::Level::Full,
+                why: "its page (read 2026-11-18, not seen on a real help) says dangerous auto-approves every permission prompt, so nothing asks",
+            },
+            super::power::PowerWord {
+                flags: &["--permission-mode"],
+                value: Some("yolo"),
+                level: super::power::Level::Full,
+                why: "an alias of dangerous on the same page (read 2026-11-18, not seen on a real help)",
+            },
+            super::power::PowerWord {
+                flags: &["--permission-mode"],
+                value: Some("bypass"),
+                level: super::power::Level::Full,
+                why: "an alias of dangerous on the same page (read 2026-11-18, not seen on a real help); the mode of its screen that is called Bypass is this one",
+            },
+            super::power::PowerWord {
+                flags: &["--permission-mode"],
+                value: Some("autonomous"),
+                level: super::power::Level::Full,
+                why: "its page (read 2026-11-18, not seen on a real help) says autonomous approves everything except file writes and lets the sandbox hold the boundary in place of a prompt; it needs --sandbox, which native Windows cannot run (its page says to use WSL 2)",
+            },
+            super::power::PowerWord {
+                flags: &["--sandbox"],
+                value: None,
+                level: super::power::Level::Safe,
+                why: "not raised: its page (read 2026-11-18, not seen on a real help) says --sandbox runs its commands inside the operating system's sandbox, which limits it; the mode autonomous is the word that asks for more",
+            },
+        ],
+        mode_power: &[],
+        bare: None,
+    },
     // No feed: no page says where Devin tells its newest version (the registry lists 3000.14.30821, which is not a feed), so none is asked.
     update_feed: super::update_feed::Feed::None,
     // Its page: `devin update` checks for updates and installs them.
@@ -141,6 +202,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
+    // False, as in every card, and Devin is the one card that wants it on: its page says it runs its commands through the CLIENT's terminals and sends the shell source of a
+    // command in `command` with no `args` (read 2026-11-18), and the engine of a Thread runs `command` as the name of a program and refuses anything else (`acp::engine::
+    // client_terminal`), so a turn of Devin begun with the flag would end its first command with a refusal. It is turned on after one real turn has shown what a command of
+    // Devin carries and that Stop ends it (`devin_terminals`, and the checks owed for the card).
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
