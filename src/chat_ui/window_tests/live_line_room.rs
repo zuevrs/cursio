@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 
 type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
 
-/// A long Thread: `turns` finished turns, then a message and the first words of an answer that is still being written.
+/// A long Thread: `turns` finished turns, then a message, the first words of an answer and a call that is over with none going on: the last word of the turn is the result of a
+/// call, where the line says `Planning next moves`. (MENDED to the new fact, found red on main: the line is silent under the agent's own streaming text, b2493, his A987a, and this
+/// scene used to end with that text, so no line was drawn to be measured.)
 fn at_work(turns: usize) -> Vec<Event> {
     let message = |text: String| Event::User { text, queued: false, files: Vec::new() };
     let mut told = Vec::new();
@@ -24,6 +26,8 @@ fn at_work(turns: usize) -> Vec<Event> {
     told.push(message("the last question".into()));
     told.push(Event::Started);
     told.push(Event::Said { text: "The first words of the answer that is being written now.".into(), fresh: true });
+    told.push(Event::ToolBegan { id: "last-call".into(), title: "Read src/main.rs".into(), kind: "read".into(), parent: None, agent: None, args: None });
+    told.push(Event::ToolEnded { id: "last-call".into(), title: "Read src/main.rs".into(), ok: true, details: Vec::new(), stopped: false });
     told.push(Event::Working { doing: None, secs: 2 });
     told
 }
