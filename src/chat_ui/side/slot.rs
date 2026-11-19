@@ -36,7 +36,7 @@ pub(crate) type Maker = Rc<dyn Fn(&mut App, Start) -> Option<Made>>;
 pub(crate) type SideMemory = Rc<Cell<Option<SideCardState>>>;
 
 /// What the card says under a failure that `Try again` could not mend: the window could not start the pane of another side.
-const NOT_OPENED: &str = "The side could not be opened. Try again in a moment.";
+const NOT_OPENED: &str = tr_const!("The side could not be opened. Try again in a moment.");
 
 /// What a Thread has of a side.
 #[derive(Default)]
@@ -110,7 +110,7 @@ impl ChatView {
             return Err(tr_f!("Ask on the side: {why}.", why = why));
         }
         if !self.ask_on_the_side(window, cx) {
-            return Err(NOT_OPENED.to_string());
+            return Err(tr!(NOT_OPENED).to_string());
         }
         if !question.is_empty()
             && let Some(open) = &self.side.open
@@ -189,7 +189,7 @@ impl ChatView {
     /// but the question) and the question that was asked last goes to it when it is up. A Thread that may not have a side now (`side_offer`), or whose window could not
     /// start the pane, keeps the card that failed, and the card says so under its sentence.
     fn side_again(&mut self, question: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let refused = self.side_refusal(cx).or_else(|| self.side.maker.is_none().then(|| NOT_OPENED.to_string()));
+        let refused = self.side_refusal(cx).or_else(|| self.side.maker.is_none().then(|| tr!(NOT_OPENED).to_string()));
         if let Some(why) = refused {
             if let Some(open) = &self.side.open {
                 open.card.update(cx, |card, cx| card.say(why, cx));
@@ -201,7 +201,7 @@ impl ChatView {
         if !self.ask_on_the_side(window, cx) {
             self.side.open = old;
             if let Some(open) = &self.side.open {
-                open.card.update(cx, |card, cx| card.say(NOT_OPENED.to_string(), cx));
+                open.card.update(cx, |card, cx| card.say(tr!(NOT_OPENED).to_string(), cx));
             }
             return;
         }

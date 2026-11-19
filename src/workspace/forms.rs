@@ -346,7 +346,9 @@ impl Workspace {
             Some(chat) => chat.read(cx).side_refusal(cx),
             None => Some(crate::chat_ui::side::Why::NoThread.words("")),
         };
-        cx.emit(WorkspaceEvent::Tell(format!("Ask on the side: {}", why.unwrap_or_else(|| "not now".to_string()))));
+        // The sentence of the Thread's own line for `/btw` (`ChatView::ask_beside`): the same words at the key and at the typed command, one row of the table for both.
+        let why = why.unwrap_or_else(|| tr!("not now").to_string());
+        cx.emit(WorkspaceEvent::Tell(tr_f!("Ask on the side: {why}.", why = why)));
     }
 
     /// What `@terminal` in the chat of pane `from` reads: the name and the last `lines` lines of the terminal that is nearest to it in its

@@ -292,7 +292,8 @@ fn the_key_where_no_door_shows_says_why_in_the_windows_own_line_and_not_in_the_t
     }
     assert_eq!(
         *told.borrow(),
-        ["Ask on the side: Claude Code did not say it can fork a session", "Ask on the side: there is no Thread here"],
+        // With the full stop that the sentence of `/btw` has (b2590): the line of the key and the line of the typed command are one text, and have one row of the table.
+        ["Ask on the side: Claude Code did not say it can fork a session.", "Ask on the side: there is no Thread here."],
         "the Thread that cannot fork, and the Terminal"
     );
     let thread_after = cx.update(|cx| workspace.read(cx).panes[&21].terminal.read(cx).chat().expect("a Thread").describe());
@@ -332,7 +333,7 @@ fn a_thread_whose_folder_is_not_there_has_no_side_and_the_key_says_so(cx: &mut T
     assert_eq!(got, hidden(), "no door shows over a Thread that has no folder to start a side in");
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::AskOnTheSide, window, cx))).unwrap();
     // The words of build262 (a no with a next step): the fact is what it was, and the way on follows it.
-    assert_eq!(*told.borrow(), ["Ask on the side: the folder this Thread works in is not there. Start a new Thread in the project to go on"]);
+    assert_eq!(*told.borrow(), ["Ask on the side: the folder this Thread works in is not there. Start a new Thread in the project to go on."]);
     // The same Thread over a folder that is there has its side again: the folder is what made the difference.
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&61].terminal.clone();

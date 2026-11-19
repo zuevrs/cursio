@@ -85,3 +85,23 @@ In terminal	В терминале
 Commits	Коммиты
 Branches	Ветки
 Not available in a Thread	Недоступно в Thread
+
+# The side question (src/palette.rs, src/chat_ui/side/slot.rs, src/chat_ui/slash.rs), the ask mode and the door of the skills (src/chat_offer.rs, src/chat_ui/slash.rs): asked for since b2396, b2400 and b2426 and given words here by b2590
+Ask on the side	Задать побочный вопрос
+Ask on the side: {why}.	Побочный вопрос: {why}.
+Ask on the side: it takes words, not files.	Побочный вопрос: нужны слова, а не файлы.
+Switch ask mode on or off	Включить или выключить режим Ask
+{who} has no ask mode to switch.	У {who} нет режима Ask, который можно переключить.
+Ask mode on.	Режим Ask включён.
+Ask mode off.	Режим Ask выключен.
+Open the skills of this agent	Открыть навыки этого агента
+The side could not be opened. Try again in a moment.	Не удалось открыть побочный вопрос. Попробуйте ещё раз через минуту.
+not now	сейчас нельзя
+
+# The words of the commands of the window's own that were written without `tr!` beside them (src/chat_ui/slash.rs, b2590)
+Plan mode on.	Режим Plan включён.
+Plan mode off.	Режим Plan выключен.
+Fast mode on.	Режим Fast включён.
+Fast mode off.	Режим Fast выключен.
+Say /fast on or /fast off.	Напишите /fast on или /fast off.
+The agent is at work. Stop it first, then start a new Thread.	Агент работает. Сначала остановите его, потом начните новый Thread.
