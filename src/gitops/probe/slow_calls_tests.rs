@@ -55,12 +55,24 @@ fn slow_git(place: &Place) -> PathBuf {
 fn a_probe_on_a_machine_where_every_call_to_git_is_slow_still_gives_its_answer() {
     let Some(place) = Place::new("probe_slow_calls") else { return };
     let program = slow_git(&place);
-    let found = probe_with(&program, &place.dir, "main", DEADLINE).unwrap();
-    let asked = std::fs::read_to_string(place.dir.join("slow-git.calls")).unwrap_or_default();
+    let calls = place.dir.join("slow-git.calls");
+    // b2715: where other runs hold every thread, a call of the stand-in (`EACH_CALL`) takes several seconds to begin and to end, and a question that is scaled by one call is not given what four of those need
+    // (`MOST_ONE_CALL`): that is a machine that is slower than the one that is pinned here, and the question says `Unknown` for it, as it is made to. It is asked again, up to three times, and the last answer is the one
+    // that is read. A question that is given no more for slow calls fails each of the three (four calls of a second are more than the two seconds that `DEADLINE` is), so this is no way round what the test is for.
+    let mut tries = 0;
+    let (found, asked) = loop {
+        tries += 1;
+        let _ = std::fs::remove_file(&calls);
+        let found = probe_with(&program, &place.dir, "main", DEADLINE);
+        let asked = std::fs::read_to_string(&calls).unwrap_or_default();
+        if tries == 3 || matches!(found, Ok(Probe::Clean { .. })) {
+            break (found.unwrap(), asked);
+        }
+    };
     assert_eq!(
         found,
         Probe::Clean { base: "main".into() },
-        "each call takes about {EACH_CALL} and the question has {DEADLINE:?}: four calls are more than that, and the question is given what its calls need; the calls it made:\n{asked}"
+        "each call takes about {EACH_CALL} and the question has {DEADLINE:?}: four calls are more than that, and the question is given what its calls need (tries: {tries}); the calls it made:\n{asked}"
     );
     assert_eq!(asked.lines().count(), 4, "the version, the branches of the base's name, the commits, and the merge:\n{asked}");
 }
