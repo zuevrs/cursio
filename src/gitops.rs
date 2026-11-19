@@ -81,6 +81,8 @@ mod report;
 pub mod watcher;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod long_lists_tests;
 /// Whether two helpers' Worktrees changed the same file (b28).
 pub mod overlap;
 #[cfg(test)]
@@ -977,18 +979,20 @@ fn spec(path: &str) -> Result<String, Error> {
     Ok(format!(":(top,literal){}", clean(path)?))
 }
 
-/// The paths as git is told of them, in the groups that fit an argument list.
+/// The paths as git is told of them, in the groups that fit an argument list: what the system takes as one command line, less what stands before the paths. Windows takes
+/// 32,767 letters for the whole line (the quotes that it puts round a name with a space in it are letters too), and a Unix some hundred thousand bytes.
 fn specs(paths: &[String]) -> Result<Vec<Vec<String>>, Error> {
-    const GROUP: usize = 100_000;
+    const GROUP: usize = if cfg!(windows) { 30_000 } else { 100_000 };
     let mut groups: Vec<Vec<String>> = vec![Vec::new()];
     let mut size = 0;
     for path in paths {
         let spec = spec(path)?;
-        if size + spec.len() > GROUP && !groups.last().is_some_and(Vec::is_empty) {
+        let quotes = if cfg!(windows) && spec.contains(char::is_whitespace) { 2 } else { 0 };
+        if size + spec.len() + quotes > GROUP && !groups.last().is_some_and(Vec::is_empty) {
             groups.push(Vec::new());
             size = 0;
         }
-        size += spec.len() + 1;
+        size += spec.len() + quotes + 1;
         groups.last_mut().expect("there is a group").push(spec);
     }
     groups.retain(|group| !group.is_empty());
