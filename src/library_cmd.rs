@@ -470,7 +470,6 @@ fn read_text(file: &str) -> Result<String, (i32, String)> {
 
 /// `read_text` with the words of standard input given.
 fn read_text_from(file: &str, stdin: impl std::io::Read) -> Result<String, (i32, String)> {
-    use std::io::Read as _;
     let most = crate::library::MAX_PROMPT;
     let mut text = if file == "-" {
         // At most as much as a prompt may be, and a little over so that too much is seen.
