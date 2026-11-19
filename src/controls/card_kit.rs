@@ -96,6 +96,7 @@ pub struct Row {
     note_lines: Option<usize>,
     note_name: Option<String>,
     note_tabular: bool,
+    note_beside: bool,
 }
 
 impl Row {
@@ -114,6 +115,7 @@ impl Row {
             note_lines: None,
             note_name: None,
             note_tabular: false,
+            note_beside: false,
         }
     }
 
@@ -161,6 +163,13 @@ impl Row {
         self
     }
 
+    /// The quiet line stands on the title's line, after it, where both fit one line of the row (`Claude Code  2.1.2 → 2.1.9`), and under the title where they do not: the same line, whole,
+    /// never cut to make room, beginning where the title begins. Only a row that begins with a plate or a mark has it: the quiet line of a small sign stands under the sign.
+    pub fn note_beside(mut self) -> Self {
+        self.note_beside = true;
+        self
+    }
+
     /// A dot of this colour before the quiet line: the word of a state with the dot that says the same.
     pub fn note_dot(mut self, colour: Hsla) -> Self {
         self.note_dot = Some(colour);
@@ -181,10 +190,12 @@ impl Row {
 
     /// The row, drawn in this theme.
     pub fn build(self, theme: &Theme) -> Div {
-        let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_lines, note_name, note_tabular } = self;
+        let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_lines, note_name, note_tabular, note_beside } = self;
         let two = note.is_some();
         // The quiet line stands under a small sign, flush with its left edge; beside a plate or a mark it stands under the title.
         let flush = two && lead.is_plain();
+        // Or, where the row asks for it, on the title's line after the title (`note_beside`): the two are the items of a row that wraps, and the quiet line goes under the title only where both do not fit.
+        let beside = note_beside && two && !flush;
         let indent = lead.width().map_or(0.0, |width| width + GAP);
         let named = |part: &str, element: Div| match &stem {
             Some(stem) => {
@@ -221,10 +232,11 @@ impl Row {
                     .gap(px(design::XS + 1.0))
                     .child(div().flex_none().h(px(NOTE_LINE)).flex().items_center().child(crate::widgets::dot(colour, DOT)))
                     .child(text.flex_1()),
+                None if beside => text,
                 None => text.w_full(),
             };
             let note = div()
-                .w_full()
+                .when(!beside, |this| this.w_full())
                 .min_w_0()
                 .when_some(note_max, |this, most| this.max_w(px(if flush { most } else { most - indent })))
                 .text_size(px(NOTE))
@@ -249,7 +261,11 @@ impl Row {
             let top = div().w_full().flex().items_center().gap(px(GAP)).children(first).child(title);
             row.child(div().flex_1().min_w_0().flex().flex_col().child(top).children(note))
         } else {
-            let words = div().flex_1().min_w_0().flex().flex_col().child(title).children(note);
+            let words = if beside {
+                div().flex_1().min_w_0().flex().flex_wrap().items_center().gap_x(px(GAP)).child(title).children(note)
+            } else {
+                div().flex_1().min_w_0().flex().flex_col().child(title).children(note)
+            };
             row.children(first).child(words)
         };
         match tail {
