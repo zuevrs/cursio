@@ -1114,6 +1114,7 @@ impl Shell {
                 }
             }
             WorkspaceEvent::Customize(sort, agent) => self.open_customize(*sort, *agent, window, cx),
+            WorkspaceEvent::AgentSettings(vendor) => self.open_agent_settings(*vendor, window, cx),
             WorkspaceEvent::TeachAgents => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {
@@ -1438,6 +1439,30 @@ impl Shell {
             self.close_settings(window, cx);
         }
         self.open_the_settings(Some((sort, agent)), window, cx);
+    }
+
+    /// Opens the settings on the page of one agent, Agents with that agent picked: what the four doors of a Thread lead to (`/settings`, the row of the list under the field, the row of the
+    /// head's menu and the row of the palette) and the line of the head's menu over an agent's own screen. The settings are a sheet over the window, so a person does not leave the Thread:
+    /// the page is told which Thread is in front (it says `This Thread uses X` beside the file's value) and puts the agent first. Settings that are open with no page of an agent in front
+    /// are kept and taken to the agent; the sheet of Customize, which stands in the same place, is put away for them (never both). The door asked again asks again: it does not close the page.
+    pub fn open_agent_settings(&mut self, vendor: crate::vendors::VendorId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.as_ref().is_some_and(|settings| settings.read(cx).is_sheet()) {
+            self.close_settings(window, cx);
+        }
+        let fresh = self.settings.is_none();
+        if fresh {
+            self.open_the_settings(None, window, cx);
+        }
+        // What the Thread in front holds is what it began with: taken when the door is pressed. A window that was just made took it as it was made.
+        let thread = self.workspace().and_then(|workspace| workspace.read(cx).front_thread(cx));
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| {
+                if !fresh {
+                    settings.agent_page_thread(thread, cx);
+                }
+                settings.show_agent(vendor, window, cx);
+            });
+        }
     }
 
     /// Makes the view that stands over the window: the settings with their pages, or (with the pill and the agent it was asked for) the sheet of

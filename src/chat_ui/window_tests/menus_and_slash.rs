@@ -1149,6 +1149,7 @@ pub(super) fn watch_events(view: &Entity<ChatView>, cx: &mut TestAppContext) -> 
                 ChatEvent::Review => "review".to_string(),
                 ChatEvent::ForkFrom(ix) => format!("fork {ix}"),
                 ChatEvent::RestartFrom { keep, say } => format!("restart {keep} {}", say.is_some()),
+                ChatEvent::AgentSettings(vendor) => format!("settings {}", vendor.spec().key),
                 _ => "other".to_string(),
             };
             kept.borrow_mut().push(name);

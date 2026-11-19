@@ -23,10 +23,10 @@ pub(super) fn thread_of(cx: &mut TestAppContext, who: &str, home: &TestHome) -> 
     (guard, handle, terminal, view)
 }
 
-/// The sheet is opened over the Thread, as the doors do, and drawn.
+/// The sheet is opened over the Thread and drawn. The doors no longer open it (they ask for the agent's page in Settings), so this asks for it itself.
 pub(super) fn open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
     cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| view.open_settings(window, cx));
+        view.update(cx, |view, cx| view.open_agent_sheet(window, cx));
         window.render_frame(cx);
     })
     .unwrap();

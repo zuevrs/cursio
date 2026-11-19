@@ -193,6 +193,8 @@ mod agent_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_door_never_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod agent_page_doors_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod agent_switch_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_menu_card_tests;
@@ -1565,6 +1567,9 @@ pub enum WorkspaceEvent {
     /// A cell of the new tab's page was chosen while the page was aimed at a Computer (`page_pickers`): the Computer comes to the front, opened first when it is not, and the tab that the cell
     /// names (`id`: an agent's id, or the Terminal's) is made in its own window, in `folder` (none: where its shell begins) with the `words` that were typed on the page.
     StartOnComputer { computer: String, id: String, folder: Option<PathBuf>, words: String },
+    /// A door of a Thread, or of the agent's own screen (`/settings`, the row of the list under the field, the row of the head's menu, the row of the palette), asked for the settings of
+    /// an agent: Settings open on the page of that agent, over the window, with the Thread in front (where there is one) said to the page (`Shell::open_agent_settings`).
+    AgentSettings(crate::vendors::VendorId),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
