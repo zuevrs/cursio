@@ -7,7 +7,8 @@
 //! The person here is made up. The shell is given a home of the test's own (`USERPROFILE`, with `APPDATA` and `LOCALAPPDATA` under it), which is where it looks for the profile
 //! and where it keeps the history of the lines typed to it, so no file of a real person is read or written, and the execution policy is the one the test says: a shell that
 //! another one starts is told the policy of that one by `PSExecutionPolicyPreference`, and the same variable tells it here. Nothing of Windows is set. A profile is written
-//! where Windows PowerShell and PowerShell 7 each look, so the pane that this computer starts reads it, whichever that is.
+//! where Windows PowerShell and PowerShell 7 each look, so the pane that this computer starts reads it, whichever that is. A policy that a group sets for the machine or the
+//! person (`MachinePolicy`, `UserPolicy` of `Get-ExecutionPolicy -List`) outranks that variable, so on such a computer the tests that start a pane skip (`SKIPPED:`).
 
 use super::windows_tests::patience;
 use super::*;
@@ -16,6 +17,7 @@ use crate::os_conpty::screen::Screen;
 use crate::testkit::scratch::Scratch;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Instant;
 
 /// Wide enough that no line of an error or of a prompt with a long folder in it is folded.
@@ -68,6 +70,42 @@ fn powershell() -> Option<String> {
         println!("SKIPPED: the first of the shells that a pane falls back to here is {shell}, which reads no profile of PowerShell's");
     }
     yes.then_some(shell)
+}
+
+/// The scopes of the execution policy that outrank the one `PSExecutionPolicyPreference` sets (`Process`): a policy that a group sets for the machine or for the person is the one that
+/// wins, whatever a test says, and nothing a test does to its own shell changes it.
+const OUTRANKING_SCOPES: [&str; 2] = ["MachinePolicy", "UserPolicy"];
+
+/// What `Get-ExecutionPolicy -List` printed, as `Scope=Policy` lines (the names of the scopes and of the policies are not translated): the first scope that outranks the test's
+/// that has a policy, said as `MachinePolicy is AllSigned`, and none where each of them is `Undefined`.
+fn outranking(list: &str) -> Option<String> {
+    list.lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(scope, policy)| (scope.trim(), policy.trim()))
+        .find(|(scope, policy)| OUTRANKING_SCOPES.contains(scope) && !policy.eq_ignore_ascii_case("Undefined"))
+        .map(|(scope, policy)| format!("{scope} is {policy}"))
+}
+
+/// What `shell` says of its execution policy in each scope, one `Scope=Policy` line each, with no policy of a test's own in the way. The shell that a pane starts is the one that is
+/// asked: Windows PowerShell and PowerShell 7 keep their policies apart.
+fn policy_list(shell: &str) -> Option<String> {
+    let script = "Get-ExecutionPolicy -List | ForEach-Object { $_.Scope.ToString() + '=' + $_.ExecutionPolicy.ToString() }";
+    let output = std::process::Command::new(shell).args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]).env_remove("PSExecutionPolicyPreference").output().ok()?;
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// `powershell()` for a test that sets the execution policy of its pane and looks at what the policy lets through: none where a group policy of the machine outranks the one the
+/// test sets (the shell would follow that one), and the test says so in a word and does nothing, as the other tests do for what a machine does not have.
+fn powershell_that_follows_the_policy_of_the_test() -> Option<String> {
+    static OUTRANKED: OnceLock<Option<String>> = OnceLock::new();
+    let shell = powershell()?;
+    match OUTRANKED.get_or_init(|| policy_list(&shell).and_then(|list| outranking(&list))) {
+        Some(set) => {
+            println!("SKIPPED: {set}, by a group policy, which outranks the policy that this test sets");
+            None
+        }
+        None => Some(shell),
+    }
 }
 
 /// A pane as the program starts one, and the grid of what it gives.
@@ -167,7 +205,7 @@ fn the_start_line_of_a_pane_of_powershell_reads_the_profile_and_says_the_marks_a
 
 #[test]
 fn a_profile_that_prints_a_line_and_changes_the_folder_is_read_before_the_marks_and_the_marks_say_the_folder_it_left_the_shell_in() {
-    let Some(shell) = powershell() else {
+    let Some(shell) = powershell_that_follows_the_policy_of_the_test() else {
         return;
     };
     let home = Home::new("profile-prints-a-line");
@@ -188,7 +226,7 @@ fn a_profile_that_prints_a_line_and_changes_the_folder_is_read_before_the_marks_
 
 #[test]
 fn a_profile_that_fails_says_so_where_the_pane_shows_it_and_the_marks_still_come() {
-    let Some(shell) = powershell() else {
+    let Some(shell) = powershell_that_follows_the_policy_of_the_test() else {
         return;
     };
     // What names an error in every language is the label of its identifier, which PowerShell does not translate.
@@ -210,7 +248,7 @@ fn a_profile_that_fails_says_so_where_the_pane_shows_it_and_the_marks_still_come
 
 #[test]
 fn a_profile_that_sets_its_own_prompt_keeps_it_and_the_marks_go_round_it() {
-    let Some(shell) = powershell() else {
+    let Some(shell) = powershell_that_follows_the_policy_of_the_test() else {
         return;
     };
     let home = Home::new("profile-prompt").with_profile("function prompt { 'MY-PROMPT> ' }\r\n");
@@ -233,7 +271,7 @@ fn a_profile_that_sets_its_own_prompt_keeps_it_and_the_marks_go_round_it() {
 
 #[test]
 fn a_profile_whose_prompt_writes_to_the_screen_itself_has_its_prompt_marked_where_it_ends() {
-    let Some(shell) = powershell() else {
+    let Some(shell) = powershell_that_follows_the_policy_of_the_test() else {
         return;
     };
     let profile = "function prompt {\r\n    Write-Host '[12:00] ' -NoNewline -ForegroundColor Green\r\n    'MY> '\r\n}\r\n";
@@ -255,7 +293,7 @@ const CONSTRAINED: &str = "this PowerShell cannot run Cursio's marks (constraine
 
 #[test]
 fn a_profile_that_locks_the_session_into_the_constrained_language_leaves_a_prompt_with_no_marks_no_error_and_one_quiet_line_that_says_why() {
-    let Some(shell) = powershell() else {
+    let Some(shell) = powershell_that_follows_the_policy_of_the_test() else {
         return;
     };
     let home = Home::new("profile-constrained").with_profile("$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\r\n");
@@ -282,7 +320,7 @@ fn a_profile_that_locks_the_session_into_the_constrained_language_leaves_a_promp
 
 #[test]
 fn which_policy_lets_the_profile_be_read_is_the_policy_of_the_shell_and_the_marks_come_either_way() {
-    let Some(shell) = powershell() else {
+    let Some(shell) = powershell_that_follows_the_policy_of_the_test() else {
         return;
     };
     for (policy, read) in [("Restricted", false), ("AllSigned", false), ("RemoteSigned", true), ("Unrestricted", true), ("Bypass", true)] {
@@ -301,7 +339,7 @@ fn which_policy_lets_the_profile_be_read_is_the_policy_of_the_shell_and_the_mark
 
 #[test]
 fn a_profile_that_turns_on_strict_mode_and_stops_at_every_error_has_its_prompts_marked_and_no_error_of_the_marks() {
-    let Some(shell) = powershell() else {
+    let Some(shell) = powershell_that_follows_the_policy_of_the_test() else {
         return;
     };
     // Two lines that people keep in a profile: a variable that was never set is an error, and any error ends what runs. The prompt and the line that is read are functions that run under both.
@@ -325,7 +363,7 @@ fn a_profile_that_turns_on_strict_mode_and_stops_at_every_error_has_its_prompts_
 
 #[test]
 fn a_profile_whose_prompt_says_the_marks_of_another_terminal_has_each_prompt_marked_once_and_by_the_marks_of_the_pane() {
-    let Some(shell) = powershell() else {
+    let Some(shell) = powershell_that_follows_the_policy_of_the_test() else {
         return;
     };
     // The prompt that the documents of other terminals give for PowerShell: it ends the last command, begins its prompt, says its folder and ends its prompt, each with an escape of its own
@@ -354,7 +392,7 @@ fn a_profile_whose_prompt_says_the_marks_of_another_terminal_has_each_prompt_mar
 
 #[test]
 fn a_profile_whose_prompt_is_more_than_one_row_is_marked_from_its_first_row_and_the_command_is_typed_where_the_last_row_ends() {
-    let Some(shell) = powershell() else {
+    let Some(shell) = powershell_that_follows_the_policy_of_the_test() else {
         return;
     };
     // The prompts that themes give: a row of its own above the one the command is typed on, and an empty row in front of it. Each is the one text that the prompt returns.
@@ -376,4 +414,27 @@ fn a_profile_whose_prompt_is_more_than_one_row_is_marked_from_its_first_row_and_
         assert_eq!(marks::marks(&pane.screen.term)[1].up, 1, "{what}: the prompt is as many rows each time");
         pane.finish();
     }
+}
+
+#[test]
+fn a_policy_that_a_group_sets_outranks_the_one_of_a_test_and_a_policy_of_a_scope_below_it_does_not() {
+    let list = |machine: &str, user: &str, process: &str, current: &str, local: &str| format!("MachinePolicy={machine}\r\nUserPolicy={user}\r\nProcess={process}\r\nCurrentUser={current}\r\nLocalMachine={local}\r\n");
+    assert_eq!(outranking(&list("Undefined", "Undefined", "Undefined", "Undefined", "RemoteSigned")), None, "a computer that no group governs");
+    assert_eq!(outranking(&list("Undefined", "Undefined", "Bypass", "Restricted", "AllSigned")), None, "the scopes that the policy of a test is above, or is");
+    assert_eq!(outranking(&list("AllSigned", "Undefined", "Undefined", "Undefined", "Undefined")).as_deref(), Some("MachinePolicy is AllSigned"));
+    assert_eq!(outranking(&list("Undefined", "RemoteSigned", "Bypass", "Undefined", "Undefined")).as_deref(), Some("UserPolicy is RemoteSigned"), "a person's group, and the policy of the test in its own scope");
+    assert_eq!(outranking(&list("Bypass", "Restricted", "Undefined", "Undefined", "Undefined")).as_deref(), Some("MachinePolicy is Bypass"), "the machine's comes first");
+    assert_eq!(outranking("MachinePolicy = Unrestricted\nProcess=Undefined\n").as_deref(), Some("MachinePolicy is Unrestricted"), "blanks round the sign, and lines that end with no carriage return");
+    assert_eq!(outranking(""), None, "nothing said");
+    assert_eq!(outranking("PowerShell could not be started\nMachinePolicy\n"), None, "lines that are no scope with a policy");
+}
+
+#[test]
+fn the_shell_lists_its_policy_in_the_five_scopes_by_name_as_the_skip_reads_them() {
+    let Some(shell) = powershell() else {
+        return;
+    };
+    let list = policy_list(&shell).expect("the shell can be asked its policy");
+    let scopes: Vec<&str> = list.lines().filter_map(|line| line.split_once('=')).map(|(scope, _)| scope.trim()).collect();
+    assert_eq!(scopes, ["MachinePolicy", "UserPolicy", "Process", "CurrentUser", "LocalMachine"], "the list is:\n{list}");
 }
