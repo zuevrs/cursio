@@ -2024,11 +2024,8 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
             actions.push(Action::Review);
         }
         // `Add to the Thread` is the window's to add as well: it is the Thread beside the side that takes the words, and only a view of a side's rows knows which. It
-        // stands right after Copy, under a finished answer, while that Thread is at rest.
-        if this.add_to_thread_offered(actual, chat_msgs::in_flight(log, ix), cx) {
-            let after_copy = actions.iter().position(|action| *action == Action::Copy).map_or(0, |at| at + 1);
-            actions.insert(after_copy, Action::AddToThread);
-        }
+        // stands right after Copy, under a finished answer, while that Thread is at rest. The menu of the answer has the same line (`open_msg_menu`).
+        this.offer_add_to_thread(&mut actions, actual, chat_msgs::in_flight(log, ix), cx);
         let stamped = if by_user { Some(ix) } else { end_of_turn };
         // A thing that was told again from the session's own history shows the time that the session's file gave it, and none where it gave none.
         // The last row of a turn that was told again is no footer, so the file gave no time to its end: the answer has its own (never the moment that

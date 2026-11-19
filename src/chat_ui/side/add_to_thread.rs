@@ -3,7 +3,7 @@
 //! of their own over the side's pane (`SideCard::view`), and it knows the Thread that the side is beside only through `Beside`.
 
 use super::*;
-use crate::chat_msgs::Now;
+use crate::chat_msgs::{Action, Now};
 
 /// What the view of a side's rows knows of the Thread the side is beside: its program, which says whether the Thread is at work, and its view, which takes the words.
 #[derive(Clone)]
@@ -39,6 +39,15 @@ impl ChatView {
     pub(in crate::chat_ui) fn add_to_thread_offered(&self, item: &Item, in_flight: bool, cx: &App) -> bool {
         let Some(beside) = &self.side.beside else { return false };
         offered(item, in_flight, beside.program.read(cx).chat().map(Now::of))
+    }
+
+    /// `Add to the Thread` put among the `actions` of an answer where `add_to_thread_offered` says: right after Copy. The button under the answer (`cards::strip_facts`) and
+    /// the line of the answer's menu (`open_msg_menu`) are made by this one rule, so that the menu never lacks what the button has (b2678).
+    pub(in crate::chat_ui) fn offer_add_to_thread(&self, actions: &mut Vec<Action>, item: &Item, in_flight: bool, cx: &App) {
+        if self.add_to_thread_offered(item, in_flight, cx) {
+            let after_copy = actions.iter().position(|action| *action == Action::Copy).map_or(0, |at| at + 1);
+            actions.insert(after_copy, Action::AddToThread);
+        }
     }
 
     /// The button pressed under the answer at `ix` of the side's rows: the Thread takes the answer as a quote (`take_from_side`).

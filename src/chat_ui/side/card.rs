@@ -413,6 +413,12 @@ impl SideCard {
         self.ended
     }
 
+    /// The view whose rows are drawn in the card, for the tests that press what is in them.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn rows_view(&self) -> Entity<ChatView> {
+        self.view.clone()
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
@@ -862,7 +868,10 @@ impl Render for SideCard {
             .size_full()
             .on_key_down(cx.listener(Self::key_down))
             .child(measure)
-            .child(frame);
+            .child(frame)
+            // The menu of an answer (a right-click on it, or the menu key on its stop) is the one of the view that draws the rows, which is never drawn as a Thread: its layer
+            // stands here, over the whole pane as the Thread's own does, so that a line of it can reach past the card's edge (b2678).
+            .children(self.view.update(cx, |view, cx| view.msg_menu_layer(cx)));
         let root = named(self.listen_to_the_hand(root, cx), move || if sheet { "chat-side-sheet".to_string() } else { "chat-side".to_string() });
         // It comes up from a little below, as the other cards docked over the field do (`design::motion::TRAY_IN`); the root fills the pane, so the root is what is lowered.
         crate::chat_ui::motion::tray_in(crate::chat_ui::motion::tray_moves(), root, "chat-side-in", |root, below| root.top(px(below)))
