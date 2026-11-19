@@ -34,6 +34,15 @@ fn the_switch_is_whole_while_the_blink_is_off_because_a_glow_needs_no_blink(cx: 
     assert!(clear > 0.99, "the fade's switch is dim while the blink is off (it does nothing then), and the glow's is not: {clear}");
 }
 
+/// His A1013d (`pack_cards_text_walls_1119`): the words under the switch were THREE lines in this platform's column of 492 points (every character is 0.6 of its size wide here, 7.2 points at 12, about 1.4
+/// times the app's face: two in the app), with the flash's clause about less motion that the rows of the trail and of the copy flash say too. They are two lines at most here: what the glow is and when it brightens.
+#[gpui_kit::test]
+fn the_words_under_the_glow_switch_are_two_lines_at_most(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Terminal, &Config::default());
+    let words = drawn(cx, handle).at("settings-words-cursor-glow");
+    assert!(words.h <= 2.0 * DETAIL_LINE + 1.0, "the words are {} lines of {DETAIL_LINE} points, not two at most: {words:?}", (words.h / DETAIL_LINE).round());
+}
+
 #[gpui_kit::test]
 fn a_search_for_the_glow_finds_its_row_on_the_terminal_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
