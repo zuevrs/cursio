@@ -67,6 +67,105 @@ pub(super) fn touches_private(texts: &[&str]) -> bool {
     })
 }
 
+/// A name as the file system of Windows reads it, which is not always as it is written (b2833): a part that ends in dots or spaces is the part without them (`.git.\hooks` is `.git\hooks`:
+/// the file system drops what is at the end), and a part with a colon is the file or the folder before it, with a stream of it after (`.git::$INDEX_ALLOCATION\hooks` is `.git\hooks`: the
+/// folder is opened by the way of a stream). The parts are parted by `/`. It is done whatever the system is, as the backslash is: a Unix that is told of such a name (the agent is on
+/// another computer) asks about it as well, and a name of its own that ends in a dot is only asked about more often.
+fn read_as_windows_does(text: &str) -> String {
+    text.replace('\\', "/")
+        .split('/')
+        .map(|part| {
+            // A drive (`C:`) is the root of a path and no name with a stream.
+            if part.len() == 2 && part.as_bytes()[0].is_ascii_alphabetic() && part.ends_with(':') {
+                return part;
+            }
+            let name = part.split_once(':').map_or(part, |(name, _)| name);
+            // A part that is dots only (`.`, `..`) is a place and not a name with a dot at its end.
+            if name.chars().all(|ch| ch == '.') { name } else { name.trim_end_matches(['.', ' ']) }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Whether a part of a path has the shape of a short name that the disk made (`GIT~1`, `CREDEN~1.TXT`): some letters, a tilde, a number, and where there is more, a dot and the ending.
+fn is_short_name(part: &str) -> bool {
+    let Some((front, back)) = part.rsplit_once('~') else { return false };
+    let digits = back.chars().take_while(char::is_ascii_digit).count();
+    !front.is_empty() && digits > 0 && (back.len() == digits || back[digits..].starts_with('.'))
+}
+
+/// A path with its short names (`GIT~1`) said as the disk has them (`.git`), for the longest part of the path that is there and the rest as it is written (a file that is not made yet is
+/// judged by the folder it is to be made in). A path that is not whole is read from the folder of the project. None where no short name was said otherwise: there is none in the path, the
+/// system is not Windows (a Unix has no short names, and nothing is read from its disk here), the folder is not known, or the disk has no such name. The disk is asked only for a path that
+/// has the shape of a short name, since this is called at each change of the conversation that has a permission waiting in it, and a plain path costs no read.
+fn in_long_names(path: &str, cwd: &str) -> Option<String> {
+    if !cfg!(windows) || !path.contains('~') {
+        return None;
+    }
+    let path = read_as_windows_does(path);
+    let short = |text: &str| text.split('/').filter(|part| is_short_name(part)).count();
+    let before = short(&path);
+    if before == 0 {
+        return None;
+    }
+    let whole = if crate::os_paths::is_rooted(&path) {
+        std::path::PathBuf::from(&path)
+    } else if cwd.is_empty() {
+        return None;
+    } else {
+        std::path::Path::new(cwd).join(&path)
+    };
+    let mut rest = Vec::new();
+    let mut head = whole.as_path();
+    let mut real = loop {
+        if let Ok(real) = crate::os_fs::canonical(head) {
+            break real;
+        }
+        rest.push(head.file_name()?);
+        head = head.parent()?;
+    };
+    real.extend(rest.iter().rev());
+    let long = real.to_string_lossy().replace('\\', "/");
+    (short(&long) < before).then_some(long)
+}
+
+/// The words as `in_long_names` says them: the whole text as a path (a file that a call names), else each word of it by itself (a line of a command, or the title of a call).
+fn in_long_names_of(text: &str, cwd: &str) -> Option<String> {
+    if let Some(long) = in_long_names(text.trim(), cwd) {
+        return Some(long);
+    }
+    let mut changed = false;
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(|word| match in_long_names(word, cwd) {
+            Some(long) => {
+                changed = true;
+                long
+            }
+            None => word.to_string(),
+        })
+        .collect();
+    changed.then(|| words.join(" "))
+}
+
+/// Whether any of these words names something private, in any way that the file system of Windows reads the name: as it is written (`touches_private`), as it is once the dots at the end of
+/// its parts and the streams are read (`read_as_windows_does`), and as the disk has it where it is a short name (`in_long_names_of`). `cwd` is the folder of the project, which a path that is
+/// not whole is read from. What the disk says is what is asked, and a name that is not there yet is said by the part of it that is: what this answers for a file that does not exist yet
+/// is what it answers for the folder that it is to be made in, and for a short name of a folder that is not there, nothing, since the disk has no such name.
+fn names_private(texts: &[&str], cwd: &str) -> bool {
+    texts.iter().any(|text| {
+        let read = read_as_windows_does(text);
+        touches_private(&[text, read.as_str()]) || in_long_names_of(text, cwd).is_some_and(|long| touches_private(&[long.as_str()]))
+    })
+}
+
+/// Whether the folder of the project has a program that a shell of Windows runs for the word `program`: `cmd /c git status` looks in the folder that it is in before it looks in the folders of
+/// `PATH`, so a `git.exe` that a project holds is what a `git status` runs, and the list of commands that only look says of that program what it cannot know. A Unix shell does not look in
+/// its own folder for a word that has no `./` in front of it, and nothing is read from its disk here.
+fn folder_holds_program(cwd: &str, program: &str) -> bool {
+    cfg!(windows) && !cwd.is_empty() && crate::os_exec::program_in(std::path::Path::new(cwd), program).is_some()
+}
+
 /// The command line of a call that was asked about, as the agent's ask words it: `$ cargo test`.
 pub(super) fn command_of(details: &[Detail]) -> Option<&str> {
     details.iter().find_map(|detail| match detail {
@@ -159,7 +258,7 @@ pub(super) fn safe_command(command: &str) -> Option<String> {
 /// `execute:cargo test`. `kind` is the kind of the tool that is asked about; `ask_details` are what the ask shows of it and `tool_details`
 /// what the tool's own row has. Nothing for what is not safe to give for a whole session.
 pub(super) fn category(kind: &str, title: &str, ask_details: &[Detail], tool_details: &[Detail], cwd: &str) -> Option<String> {
-    if touches_private(&[title]) {
+    if names_private(&[title], cwd) {
         return None;
     }
     match kind {
@@ -171,17 +270,22 @@ pub(super) fn category(kind: &str, title: &str, ask_details: &[Detail], tool_det
             if files.is_empty() {
                 files = files_of(tool_details);
             }
-            if files.is_empty() || !files.iter().all(|file| inside_project(file, cwd)) || touches_private(&files) {
+            if files.is_empty() || !files.iter().all(|file| inside_project(file, cwd)) || names_private(&files, cwd) {
                 return None;
             }
             Some("edit".to_string())
         }
         "execute" => {
             let command = command_of(ask_details).or_else(|| command_of(tool_details))?;
-            if touches_private(&[command]) {
+            if names_private(&[command], cwd) {
                 return None;
             }
-            safe_command(command).map(|program| format!("execute:{program}"))
+            let program = safe_command(command)?;
+            // The program that the line starts is what a shell of Windows finds in the folder of the project first (b2833).
+            if folder_holds_program(cwd, program.split(' ').next().unwrap_or(&program)) {
+                return None;
+            }
+            Some(format!("execute:{program}"))
         }
         _ => None,
     }
@@ -785,6 +889,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
 
 #[cfg(test)]
 mod hostile_fourth_tests;
+mod hostile_fourth;
 
 #[cfg(test)]
 mod tests {
@@ -1098,3 +1203,6 @@ mod tests {
         assert_eq!(names_shown(&many, "/w"), "f0.rs, f1.rs, f2.rs +12,345 more");
     }
 }
+
+#[cfg(test)]
+mod windows_names;
