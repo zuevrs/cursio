@@ -852,13 +852,13 @@ fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep:
     // The agents say where they were as the system tells them (a program's folder never goes through a
     // link), and the shell may say it as it was typed: both are the project.
     let mut roots = vec![root.to_path_buf()];
-    if let Ok(real) = crate::os_fs::canonical(root)
+    if let Some(real) = real_place(root)
         && real != root
     {
         roots.push(real);
     }
     for copy in crate::projects::copies_of(root) {
-        if let Ok(real) = crate::os_fs::canonical(&copy.root)
+        if let Some(real) = real_place(&copy.root)
             && real != copy.root
             && !roots.contains(&real)
         {
@@ -1994,13 +1994,48 @@ pub fn recap_of(said: &str) -> Option<String> {
 /// The agents say it as the program saw it: through a link or not, so what the
 /// link leads to is the project's as well.
 pub(crate) fn within(roots: &[PathBuf], cwd: &Path) -> bool {
+    within_by(roots, cwd, real_place, crate::projects::infer_copy_root)
+}
+
+/// `within`, with the two questions that it puts to the disk given (where a folder really is, and which project a folder is a copy of), so that a test can see which of
+/// them are asked and for which folder.
+fn within_by(
+    roots: &[PathBuf],
+    cwd: &Path,
+    real: impl FnOnce(&Path) -> Option<PathBuf>,
+    copy_of: impl FnOnce(&Path) -> Option<(PathBuf, PathBuf)>,
+) -> bool {
     // `starts_with` reads names and not the disk: `/proj/../../etc` begins with `/proj` and is not in it. A folder that climbs
     // out of where it begins is not any place that is said.
     let Some(cwd) = collapsed(cwd) else { return false };
+    // What the words do not say is asked of the disk (where the folder really is, and whose copy it is, which looks into it for the project's own folder): not for a folder
+    // that names a share or a device, which is in the project by its words or not at all (b2834).
     roots.iter().any(|root| crate::os_fs::is_within(&cwd, root))
-        || crate::os_fs::canonical(&cwd).is_ok_and(|real| roots.iter().any(|root| crate::os_fs::is_within(&real, root)))
-        || crate::projects::infer_copy_root(&cwd)
-            .is_some_and(|(proj, _)| roots.iter().any(|root| crate::projects::same_folder(root, &proj)))
+        || (!names_a_share_or_device(&cwd)
+            && (real(&cwd).is_some_and(|real| roots.iter().any(|root| crate::os_fs::is_within(&real, root)))
+                || copy_of(&cwd).is_some_and(|(proj, _)| roots.iter().any(|root| crate::projects::same_folder(root, &proj)))))
+}
+
+/// Where a folder that a session or a project names really is, as the system tells it: None where the system cannot tell, and for a folder that names a share or a device
+/// of Windows (see `names_a_share_or_device`), which the system is not asked of. Making a path real is a question that goes to the network for `\\host\share\x`, so a
+/// list that was drawn waited for the computer that a stored folder named, and a session file that says `\\host\share` would have made this one ask a computer of the
+/// file's choosing. Such a folder is read as it is spelled, the way a folder is that is gone; the other readers of paths that come from outside leave a share alone as well (b2830).
+pub(crate) fn real_place(path: &Path) -> Option<PathBuf> {
+    real_place_by(path, |path| crate::os_fs::canonical(path))
+}
+
+/// `real_place`, with the question to the system given, so that a test can see whether it is asked.
+fn real_place_by(path: &Path, canonical: impl FnOnce(&Path) -> std::io::Result<PathBuf>) -> Option<PathBuf> {
+    if names_a_share_or_device(path) {
+        return None;
+    }
+    canonical(path).ok()
+}
+
+/// Whether a path names a share or a device of Windows: it begins with two separators of either kind (`\\host\share\x`, `//host/share/x`, `\\?\UNC\host\share\x`, `\\.\pipe\x`,
+/// `\\?\C:\x`). A path of Unix may begin with two slashes, and is as it was.
+fn names_a_share_or_device(path: &Path) -> bool {
+    cfg!(windows) && matches!(path.as_os_str().as_encoded_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
 }
 
 /// A path with its `.` and `..` read out, without asking the disk: `/proj/a/../b` is `/proj/b`. None where it climbs out of
@@ -2209,6 +2244,11 @@ mod cache_write_reading_tests;
 // What a dsh superagent's worker sessions are to the Sessions panel (b1859).
 #[cfg(test)]
 mod worker_sessions_tests;
+// Where a folder that a session names is asked for, and the folders that are not (b2834): `running` is the window's, so the test of its folders is too.
+#[cfg(test)]
+mod real_place_tests;
+#[cfg(all(test, feature = "gui"))]
+mod real_place_running_tests;
 
 #[cfg(test)]
 mod tests {
