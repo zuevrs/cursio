@@ -1967,6 +1967,13 @@ fn parse_when_idle(args: &Args) -> Result<bool, String> {
     }
 }
 
+/// What was piped in for `send` and `agent prompt` as the text to type: all of it, less the mark of UTF-8 that Windows PowerShell puts in front (`os_fs::read_piped`)
+/// and the line ends at its end.
+pub(crate) fn piped_text(mut from: impl std::io::Read) -> Result<String, String> {
+    let piped = crate::os_fs::read_piped(&mut from).map_err(|error| crate::io_words::cannot("read", "what was piped in", &error))?;
+    Ok(piped.trim_end_matches(['\n', '\r']).to_string())
+}
+
 fn send(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--no-enter", "--force"], &["--when"])?;
     let when_idle = parse_when_idle(&args)?;
@@ -1975,8 +1982,7 @@ fn send(rest: &[String]) -> Done {
     let pane = words.next();
     let text: Vec<&String> = words.collect();
     let text = if text.len() == 1 && text[0] == "-" {
-        let piped = crate::os_fs::read_piped(&mut std::io::stdin()).map_err(|error| crate::io_words::cannot("read", "what was piped in", &error))?;
-        piped.trim_end_matches('\n').to_string()
+        piped_text(std::io::stdin())?
     } else {
         text.iter().map(|word| word.as_str()).collect::<Vec<_>>().join(" ")
     };
@@ -4004,8 +4010,7 @@ fn agent_prompt(rest: &[String]) -> Done {
     let pane = words.next();
     let text: Vec<&str> = words.map(String::as_str).collect();
     let text = if text == ["-"] {
-        let piped = crate::os_fs::read_piped(&mut std::io::stdin()).map_err(|error| crate::io_words::cannot("read", "what was piped in", &error))?;
-        piped.trim_end_matches('\n').to_string()
+        piped_text(std::io::stdin())?
     } else {
         text.join(" ")
     };
