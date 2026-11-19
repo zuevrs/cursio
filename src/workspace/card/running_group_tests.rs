@@ -16,6 +16,13 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 /// an agent does stands only where the title keeps its room, which is from about 300 points; below, the dot at the tile and the tip say it.
 const WIDTHS: [f32; 3] = [180.0, 244.0, 420.0];
 
+/// The wall clock of this test stands where it is now, until the test ends (b2852). A row began `began` seconds before the instant that `running` read, and the group says `since` at the instant
+/// that `running_describe` reads, so every second that the test spent between the two (a window waits for the one that is open before it, and a machine that builds beside the run took half a
+/// minute for that) went into what the row said: `since 2m` of a row that began 90 seconds before. With the clock held, the two read the same instant and a row says what its `began` says.
+fn frozen() -> sessions::WallPin {
+    sessions::pin_wall_in_test(sessions::wall_now())
+}
+
 /// A session of `product` that runs in `folder` and began `began` seconds ago, as the pid file of an agent says.
 fn running(product: Product, id: &str, title: &str, folder: &str, began: u64) -> Running {
     let now = sessions::wall_now();
@@ -156,6 +163,7 @@ fn a_panel_with_nothing_running_has_no_group_no_word_over_the_earlier_ones_and_n
 
 #[gpui_kit::test]
 fn the_group_is_the_first_one_with_its_count_at_the_heading_and_a_row_for_each(cx: &mut TestAppContext) {
+    let _wall = frozen();
     for width in WIDTHS {
         let (_guard, handle, view) = panel(cx, width, vec![past("run-two-old", "Fix the loader", 60)]);
         plant(
@@ -208,6 +216,7 @@ fn the_group_is_the_first_one_with_its_count_at_the_heading_and_a_row_for_each(c
 fn a_row_has_the_folder_as_a_chip_only_where_the_title_keeps_its_room(cx: &mut TestAppContext) {
     // At the width the panel opens at (244) and below, no chip leaves the title its room, and its place is the tip. A short folder fits at 300 points; one of 25
     // letters leaves the title less than it should have there, and is left out, and at 420 points both fit.
+    let _wall = frozen();
     for (width, folder, chip) in
         [(180.0, "/tmp/app", false), (244.0, "/tmp/app", false), (300.0, "/tmp/app", true), (300.0, ROOT, false), (420.0, "/tmp/app", true), (420.0, ROOT, true)]
     {
@@ -334,6 +343,9 @@ fn a_press_on_a_row_goes_back_to_the_session_as_a_press_on_an_earlier_row_does(c
 
 #[gpui_kit::test]
 fn the_group_is_read_from_the_files_of_the_agents_and_leaves_out_a_folder_that_is_not_the_project(cx: &mut TestAppContext) {
+    // A file written to less than 30 seconds ago is a session that goes on (`sessions::LIVE`): with the clock held, the one that was written to 3 seconds before this instant stays so for
+    // as long as the test waits for the window (b2852: a machine that built beside the run made it wait for half a minute and the group was empty).
+    let _wall = frozen();
     let dir = folder("files");
     let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") };
     let _homes = sessions::homes_for_test(homes);
@@ -522,6 +534,7 @@ fn case_empty_every_reader_says_nothing_runs_and_the_panel_has_no_group_no_word_
 
 #[gpui_kit::test]
 fn case_one_a_single_session_is_a_group_of_one_with_the_one_fact_its_agent_says(cx: &mut TestAppContext) {
+    let _wall = frozen();
     for width in WIDTHS {
         let claude = quick(said(vec![doing(running(Product::Claude, "run-one", "Refactor the parser", ROOT, 12 * 60), Doing::Working)]));
         let _readers = stand::install(vec![(Product::Claude, sessions::Way::Files, claude)]);
@@ -552,6 +565,7 @@ fn case_one_a_single_session_is_a_group_of_one_with_the_one_fact_its_agent_says(
 
 #[gpui_kit::test]
 fn case_many_each_agent_says_its_own_the_newest_is_first_and_the_head_puts_the_rows_away(cx: &mut TestAppContext) {
+    let _wall = frozen();
     for width in WIDTHS {
         let claude = quick(said(vec![
             doing(running(Product::Claude, "run-a", "Refactor the parser", ROOT, 12 * 60), Doing::Working),
