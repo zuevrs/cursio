@@ -76,6 +76,45 @@ fn escape_on_a_card_whose_answer_is_over_ends_the_side_as_it_did(cx: &mut TestAp
     assert!(!drawn(cx, handle, &view, 860.0, 700.0).keys().any(|name| name.starts_with("chat-side")));
 }
 
+/// What a card that is out of sight leaves in the Thread (b2677): a chip over the field, `Side answer`, there while the card is away, which a press on brings the card
+/// back with. Its dot says how the answer stands (on its way, come, or failed): the planner's own test has the dots; here is the chip, where it stands, and what its press does.
+#[gpui_kit::test]
+fn a_card_out_of_sight_leaves_a_chip_over_the_field_that_brings_it_back_and_the_chip_is_there_when_the_answer_has_come(cx: &mut TestAppContext) {
+    const CHIP: &str = "chat-foot-chip-side";
+    let (_guard, handle, view, standing) = answering(cx);
+    let in_sight = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(!in_sight.contains_key(CHIP), "the card is in sight: nothing stands for it: {:?}", names(&in_sight));
+    press(cx, handle, "escape");
+    let away = drawn(cx, handle, &view, 860.0, 700.0);
+    let on_its_way = away.get(CHIP).copied().unwrap_or_else(|| panic!("the card is out of sight with its answer on its way: the chip is there: {:?}", names(&away)));
+    let field = away["chat-field"];
+    assert!(on_its_way.1 + on_its_way.3 <= field.1 + 0.5, "the chip stands over the field, on the strip that holds the others: {on_its_way:?} {field:?}");
+    // The answer comes while the card is away: the chip is still there, as the one thing that says so, and the card has not come back by itself.
+    side_hears(cx, &standing, vec![Event::Done { how: How::Fine, words: String::new(), secs: 4 }]);
+    let came = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(came.contains_key(CHIP), "the answer has come and the card is away: {:?}", names(&came));
+    assert!(hidden(cx, &view) && !came.keys().any(|name| name.starts_with("chat-side")));
+    // A press on it is what `Ask on the side` does for a card that is away: the same card comes back with the answer in it and the keyboard, and the chip goes.
+    press_named(cx, handle, CHIP);
+    assert!(!hidden(cx, &view), "the press brought the card back");
+    let back = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(back.contains_key("chat-side-card") && back.keys().any(|name| name.starts_with("chat-said-")), "the card is back with the answer in it: {:?}", names(&back));
+    assert!(!back.contains_key(CHIP), "a card that is in sight needs no chip: {:?}", names(&back));
+    assert_eq!(standing.borrow().lines.len(), 1, "no second side was started");
+}
+
+/// A side that ended has no chip: Escape on a card whose answer is over ends the side, and with it goes what stood for it.
+#[gpui_kit::test]
+fn a_side_that_ended_leaves_no_chip(cx: &mut TestAppContext) {
+    let (_guard, handle, view, standing) = answering(cx);
+    press(cx, handle, "escape");
+    side_hears(cx, &standing, vec![Event::Done { how: How::Fine, words: String::new(), secs: 4 }]);
+    assert!(drawn(cx, handle, &view, 860.0, 700.0).contains_key("chat-foot-chip-side"));
+    cx.update(|cx| view.update(cx, |view, cx| view.end_side(cx)));
+    let ended = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(!cx.update(|cx| view.read(cx).side_is_open()) && !ended.contains_key("chat-foot-chip-side"), "{:?}", names(&ended));
+}
+
 #[gpui_kit::test]
 fn a_side_that_is_out_of_sight_goes_with_the_thread_it_is_beside(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, standing) = thread(cx, true);

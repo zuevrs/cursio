@@ -18,6 +18,8 @@
 pub(super) enum Kind {
     Plan,
     Agents,
+    /// The card of a side that is out of sight (b2677, `slot.rs`): its answer is on its way, it has come, or the side failed, and a press on the chip brings the card back.
+    Side,
     Queue,
     Files,
     Changes,
@@ -30,13 +32,14 @@ pub(super) enum Kind {
 impl Kind {
     /// All of them, in the order of the row.
     #[cfg(test)]
-    pub(super) const ALL: [Kind; 8] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports, Kind::Running, Kind::Busy];
+    pub(super) const ALL: [Kind; 9] = [Kind::Plan, Kind::Agents, Kind::Side, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports, Kind::Running, Kind::Busy];
 
     /// The name of its chip, which a script presses (`ctl chat-foot-chip-plan`).
     pub(super) fn probe(self) -> &'static str {
         match self {
             Kind::Plan => "chat-foot-chip-plan",
             Kind::Agents => "chat-foot-chip-agents",
+            Kind::Side => "chat-foot-chip-side",
             Kind::Queue => "chat-foot-chip-queue",
             Kind::Files => "chat-foot-chip-files",
             Kind::Changes => "chat-foot-chip-changes",
@@ -47,9 +50,10 @@ impl Kind {
     }
 }
 
-/// The colour of a dot on a chip. Every chip but the one of the agents has a dot only where the thing needs the person (`Waiting`: a pane that was started asks, or the Mac is busy and work may be stopped;
+/// The colour of a dot on a chip. Every chip but the one of the agents and the one of a side has a dot only where the thing needs the person (`Waiting`: a pane that was started asks, or the Mac is busy and work may be stopped;
 /// `Danger`: one that failed). The chip of the agents is a tab that stands for a card of helpers, and so it always says how they stand with ONE dot: those two, and
-/// `Working` while one is at work and `Done` once every one is over (`agents_dot`).
+/// `Working` while one is at work and `Done` once every one is over (`agents_dot`). The chip of a side that is out of sight says how its answer stands the same way:
+/// `Working` while it is on its way, `Done` when it has come, `Danger` when the side failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Dot {
     Waiting,
@@ -117,6 +121,9 @@ pub(super) struct Facts {
     /// Whether the agent has a goal: where there is no plan the chip is the goal's.
     pub goal: bool,
     pub agents: AgentsFacts,
+    /// How the answer of a side stands while its card is out of sight: the dot of the chip that brings the card back. None while the card is in sight, and where
+    /// there is no side.
+    pub side: Option<Dot>,
     /// How many messages wait for their turn (the ones that wait for the agent to come up too).
     pub queued: usize,
     /// How many files are offered to the message and not turned away.
@@ -236,6 +243,9 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
         let text = if facts.agents.started > 0 { format!("Agents {}", facts.agents.started) } else { "Agents".to_string() };
         put(Kind::Agents, text, agents_dot(&facts.agents), false);
     }
+    if let Some(dot) = facts.side {
+        put(Kind::Side, tr!("Side answer").to_string(), Some(dot), false);
+    }
     if facts.queued > 0 {
         put(Kind::Queue, format!("Queue {}", facts.queued), None, false);
     }
@@ -286,7 +296,12 @@ pub(super) fn plan(facts: &Facts, room: f32, pill: Option<f32>) -> Row {
 /// The chip that holds what was folded: how many, and a dot where a pane that the Thread started asks the person something (the one thing that a chip
 /// calls for).
 fn more_of(folded: &[Chip]) -> More {
-    let asks = folded.iter().any(|chip| chip.kind == Kind::Agents && chip.dot == Some(Dot::Waiting));
+    // What calls for the person is not lost behind the count: a pane that asks, and the answer of a side that has come or the side that failed.
+    let asks = folded.iter().any(|chip| match chip.kind {
+        Kind::Agents => chip.dot == Some(Dot::Waiting),
+        Kind::Side => matches!(chip.dot, Some(Dot::Done | Dot::Danger)),
+        _ => false,
+    });
     More { count: folded.len(), dot: asks.then_some(Dot::Waiting) }
 }
 
@@ -372,6 +387,7 @@ mod tests {
             plan: PlanFacts::at(3, 7),
             goal: false,
             agents: AgentsFacts { started: 2, running: 2, ..AgentsFacts::default() },
+            side: None,
             queued: 2,
             files: 3,
             error: false,
@@ -389,6 +405,7 @@ mod tests {
         Facts {
             plan: has(Kind::Plan).then(|| PlanFacts::at(1, 4).unwrap()),
             agents: AgentsFacts { started: usize::from(has(Kind::Agents)), running: usize::from(has(Kind::Agents)), ..AgentsFacts::default() },
+            side: has(Kind::Side).then_some(Dot::Done),
             queued: usize::from(has(Kind::Queue)),
             files: usize::from(has(Kind::Files)),
             changes: has(Kind::Changes).then(|| "Commit".to_string()),
@@ -520,6 +537,30 @@ mod tests {
         assert_eq!((both[0].text.as_str(), both[0].dot), ("Agents 2", Some(Dot::Danger)), "what was started is counted, and the refusal is still the dot");
         let asking = chips(&Facts { agents: AgentsFacts { started: 2, running: 2, asks: true, refused: true, ..AgentsFacts::default() }, ..Facts::default() });
         assert_eq!(asking[0].dot, Some(Dot::Waiting), "a pane that asks the person is what the dot says first");
+    }
+
+    // b2677: a card that is out of sight leaves a chip that brings it back, and the chip says how its answer stands: the dot is the only sign that an answer came while the card was away.
+    #[test]
+    fn a_side_that_is_out_of_sight_is_a_chip_after_the_agents_with_the_dot_of_how_its_answer_stands() {
+        let side = |dot: Dot| chips(&Facts { side: Some(dot), ..Facts::default() });
+        for dot in [Dot::Working, Dot::Done, Dot::Danger] {
+            assert_eq!(side(dot), vec![Chip { kind: Kind::Side, text: "Side answer".into(), dot: Some(dot), lead: false }], "alone it is a row of one chip, with the dot of how the answer stands");
+        }
+        assert!(chips(&Facts::default()).is_empty(), "a card in sight, or no side, has no chip");
+        let with = chips(&Facts { side: Some(Dot::Done), ..all_facts() });
+        assert_eq!(kinds(&with), [Kind::Plan, Kind::Agents, Kind::Side, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports], "after the agents it stands among the things that the agent does");
+        assert!(chips(&Facts { side: Some(Dot::Done), asking: true, ..all_facts() }).is_empty(), "what the Thread asks in a card of its own is the one thing over the field");
+        assert_eq!(Kind::Side.probe(), "chat-foot-chip-side");
+    }
+
+    #[test]
+    fn behind_the_count_a_side_that_answered_or_failed_lights_its_dot_and_one_that_works_does_not() {
+        let folded = |dot: Dot| plan(&Facts { side: Some(dot), ..Facts::default() }, 10.0, None);
+        for (dot, lit) in [(Dot::Working, None), (Dot::Done, Some(Dot::Waiting)), (Dot::Danger, Some(Dot::Waiting))] {
+            let row = folded(dot);
+            assert!(row.chips.is_empty() && row.has(Kind::Side), "nothing fits, and the chip is behind the count: {row:?}");
+            assert_eq!(row.more.as_ref().map(|more| more.dot), Some(lit), "{dot:?}: an answer that has come is not lost behind `+N`");
+        }
     }
 
     // Mended to the new fact (the card is the open state of the tab `Agents N`): the chip counts every helper that was started, the ones that are over too, and has ONE

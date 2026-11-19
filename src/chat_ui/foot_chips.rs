@@ -201,6 +201,8 @@ impl ChatView {
             plan: plan.facts,
             goal: plan.goal,
             agents,
+            // The card of a side that is out of sight leaves its chip, which says how its answer stands (b2677).
+            side: self.side_standing(cx),
             queued,
             files: files.len(),
             error: error.is_some(),
@@ -320,14 +322,15 @@ impl ChatView {
         let piece = |taken: Option<AnyElement>| div().flex_none().children(taken);
         let kind = chip.kind;
         match kind {
-            Kind::Plan | Kind::Agents | Kind::Queue | Kind::Files | Kind::Running | Kind::Busy => self.count_chip(chip, open, cx),
+            Kind::Plan | Kind::Agents | Kind::Side | Kind::Queue | Kind::Files | Kind::Running | Kind::Busy => self.count_chip(chip, open, cx),
             Kind::Changes => named(piece(acts.changes.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Ports => named(piece(acts.ports.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
         }
     }
 
     /// A chip that opens a card: a rectangle of the ladder 24 high with its words in the ink of the text, a dot before them only where the thing needs the
-    /// person, and the fill of a pressed choice while its card is open. It is no stop of the Tab key: Tab belongs to the field and the terminal.
+    /// person, and the fill of a pressed choice while its card is open. It is no stop of the Tab key: Tab belongs to the field and the terminal. The chip of a
+    /// side opens no card of the row: its press brings the side's own card back, where it was (b2677).
     fn count_chip(&self, chip: &Chip, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let kind = chip.kind;
@@ -348,7 +351,13 @@ impl ChatView {
             .cursor_pointer()
             .text_size(px(META))
             .text_color(theme.text)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.foot_toggle(Slot::Chip(kind), cx)))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match kind {
+                Kind::Side => {
+                    this.foot_close(cx);
+                    this.ask_on_the_side(window, cx);
+                }
+                _ => this.foot_toggle(Slot::Chip(kind), cx),
+            }))
             .children(dot)
             .child(SharedString::from(chip.text.clone()));
         named(chip, move || kind.probe().to_string()).into_any_element()
