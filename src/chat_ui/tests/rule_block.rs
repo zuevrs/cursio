@@ -73,7 +73,8 @@ fn what_is_not_a_rule_is_what_it_was() {
 #[test]
 fn a_rule_is_found_by_no_search_and_equals_another() {
     let said = SharedBlock::from_block(Block::Rule);
-    assert!(!said.contains_query("-") && !said.contains_query("rule"));
+    let asks = |words: &str| said.says(&crate::find_kit::Matcher::new(words, crate::find_kit::Options::default()));
+    assert!(!asks("-") && !asks("rule"));
     assert!(said.matches_block(&Block::Rule) && !said.matches_block(&Block::Prose("---".into())));
 }
 

@@ -284,6 +284,8 @@ mod files;
 #[cfg(feature = "gui")]
 mod files_list;
 #[cfg(feature = "gui")]
+mod find_kit;
+#[cfg(feature = "gui")]
 mod findbar;
 // A readout of the frames on request (`CURSIO_FRAME_LOG`), and the sample of the process while the window does not answer (b2026).
 #[cfg(feature = "gui")]

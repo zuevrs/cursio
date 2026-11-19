@@ -1,0 +1,342 @@
+//! The kit of the find bars (b2692): what the find bar of a terminal and the find bar of a Thread have in common, so that the two say the same things
+//! and cannot drift apart. Three switches (`Aa`: capitals count, `ab`: a match stands by itself, `.*`: the words are a pattern), the keys that turn
+//! them (Option with C, W and R; Alt on a keyboard that has no Option), the button that empties the field, and what each switch makes of a text: the
+//! rule of a whole word, the pattern that a regular expression is made into, and the `Matcher` that a bar asks of each text. What a bar does with a
+//! match is its own: the one lights cells of its pane, the other a row of its list.
+
+use crate::keymap::chord::{Chord, Mods};
+use crate::scale::px;
+use crate::theme::Theme;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{App, ClickEvent, Div, InteractiveElement, Keystroke, MouseButton, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div, svg};
+use regex::{Regex, RegexBuilder};
+
+/// How the words of a find bar are read: the three switches. The default is what a bar did before them: the letters as typed, a capital and its
+/// small letter alike, a match anywhere, even inside a longer word.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// A capital and its small letter are two letters (`Aa`).
+    pub case: bool,
+    /// A match stands by itself (`ab`): the letter before it and the letter after it are no part of a word (see `stands_alone`).
+    pub word: bool,
+    /// The words are a regular expression (`.*`). A match with no letter in it is no match.
+    pub regex: bool,
+}
+
+/// One of the three switches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switch {
+    Case,
+    Word,
+    Regex,
+}
+
+impl Switch {
+    /// In the order that a bar draws them.
+    pub const ALL: [Switch; 3] = [Switch::Case, Switch::Word, Switch::Regex];
+
+    /// The mark on the switch.
+    pub fn face(self) -> &'static str {
+        match self {
+            Switch::Case => tr!("Aa"),
+            Switch::Word => tr!("ab"),
+            Switch::Regex => ".*",
+        }
+    }
+
+    /// What it says when it is rested on.
+    pub fn says(self) -> &'static str {
+        match self {
+            Switch::Case => tr!("Match case"),
+            Switch::Word => tr!("Match whole word"),
+            Switch::Regex => tr!("Regular expression"),
+        }
+    }
+
+    /// The letter that turns it with Option.
+    fn letter(self) -> &'static str {
+        match self {
+            Switch::Case => "c",
+            Switch::Word => "w",
+            Switch::Regex => "r",
+        }
+    }
+
+    /// The keys that turn it, as a person reads them on the keys of the system the window runs on (`⌥C`, `Alt+C`).
+    pub fn key(self) -> String {
+        Chord::new(Mods { alt: true, ..Mods::NONE }, self.letter()).glyphs()
+    }
+
+    /// Whether `options` have it on.
+    pub fn is_on(self, options: Options) -> bool {
+        match self {
+            Switch::Case => options.case,
+            Switch::Word => options.word,
+            Switch::Regex => options.regex,
+        }
+    }
+
+    /// `options` with this switch turned the other way.
+    pub fn flipped(self, options: Options) -> Options {
+        match self {
+            Switch::Case => Options { case: !options.case, ..options },
+            Switch::Word => Options { word: !options.word, ..options },
+            Switch::Regex => Options { regex: !options.regex, ..options },
+        }
+    }
+}
+
+/// The switch that a key press turns: Option with C, W or R, and nothing else held. Alt does it on a keyboard that has no Option. A letter that is
+/// typed with Option is no text for a find field, so the bar takes the press for itself.
+pub fn switch_for(keystroke: &Keystroke) -> Option<Switch> {
+    let held = &keystroke.modifiers;
+    if !held.alt || held.control || held.platform || held.shift || held.function {
+        return None;
+    }
+    match keystroke.key.as_str() {
+        "c" => Some(Switch::Case),
+        "w" => Some(Switch::Word),
+        "r" => Some(Switch::Regex),
+        _ => None,
+    }
+}
+
+/// A letter, a digit or an underscore: what a word is made of.
+pub fn is_word(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+/// Whether a match stands by itself, with `before` and `after` on its two sides (none at the ends of the text), `first` and `last` its own first
+/// and last letter: each side is where a word ends, either because the letter beside it is no part of a word, or because the match itself begins (ends)
+/// with a letter that is none. `foo.` is a whole word in `foo.bar`, as an editor reads it; `foo` is not one in `foobar` nor in `foo_bar`.
+pub fn stands_alone(before: Option<char>, first: char, last: char, after: Option<char>) -> bool {
+    let left = !before.is_some_and(is_word) || !is_word(first);
+    let right = !after.is_some_and(is_word) || !is_word(last);
+    left && right
+}
+
+/// `stands_alone` for the match at `start..end` of `text` (byte places on letter edges): the letters beside it are the text's own. A match with nothing in it stands
+/// nowhere.
+pub fn stands_alone_in(text: &str, start: usize, end: usize) -> bool {
+    let inside = &text[start..end];
+    match (inside.chars().next(), inside.chars().next_back()) {
+        (Some(first), Some(last)) => stands_alone(text[..start].chars().next_back(), first, last, text[end..].chars().next()),
+        _ => false,
+    }
+}
+
+/// A letter made small the way a find compares one letter with another (`crate::fold::letter`: the sigma that ends a word is the sigma, b2728).
+pub fn fold(ch: char) -> char {
+    crate::fold::letter(ch)
+}
+
+/// The regular expression that `query` is under `options`: none where it does not parse (or is too big to be made). With the switch for a whole word the
+/// pattern is held between word edges (`\b`) where it begins and ends with a letter of a word, so that the search can look for another way to match where one
+/// does not stand by itself; a pattern that does not parse on its own is none, though held between those it might (`a)(b`). What it matches is still to be read
+/// with `stands_alone_in` where the switch is on: a pattern that begins or ends in a mark of the pattern (`\d+`, `do.`) has no edge to hold, and what it matches
+/// may be inside a longer word.
+pub fn pattern(query: &str, options: Options) -> Option<Regex> {
+    let build = |source: &str| RegexBuilder::new(source).case_insensitive(!options.case).build().ok();
+    let plain = build(query)?;
+    if !options.word {
+        return Some(plain);
+    }
+    let first = if query.chars().next().is_some_and(is_word) { r"\b" } else { "" };
+    let last = if query.chars().next_back().is_some_and(is_word) { r"\b" } else { "" };
+    build(&format!("{first}(?:{query}){last}"))
+}
+
+/// Whether `haystack`, made small, has `needle_lower` in it. For plain text a haystack shorter than the needle cannot, and that test is
+/// made there only: a capital that grows when it is made small (`Ⱥ` is two bytes and its small form three) makes the small text longer than
+/// the text, so a text that is exactly the words typed would be turned away for being too short.
+pub fn contains_folded(haystack: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle_lower.is_ascii() {
+        if haystack.len() < needle_lower.len() {
+            return false;
+        }
+        let h = haystack.as_bytes();
+        let n = needle_lower.as_bytes();
+        let first = n[0];
+        let first_up = first.to_ascii_uppercase();
+        let rest = &n[1..];
+        let end = h.len() - n.len();
+        for i in 0..=end {
+            let b = h[i];
+            if (b == first || b == first_up) && h[i + 1..i + n.len()].eq_ignore_ascii_case(rest) {
+                return true;
+            }
+        }
+        false
+    } else {
+        crate::fold::lower(haystack).contains(needle_lower)
+    }
+}
+
+/// The words of a bar, made ready once and asked of each text: whether the text says them, as the three switches read them.
+#[derive(Clone, Debug, Default)]
+pub struct Matcher {
+    how: How,
+}
+
+#[derive(Clone, Debug, Default)]
+enum How {
+    /// Nothing is asked: no text says it.
+    #[default]
+    Nothing,
+    /// A pattern that does not parse: no text says it either.
+    Invalid,
+    /// The words made small, looked for in a text made small: capitals do not count, and a match may be inside a word.
+    Folded(String),
+    /// The words as they are.
+    Exact(String),
+    /// The words as letters, looked for where they stand by themselves; `folded` where capitals do not count.
+    Whole { needle: Vec<char>, folded: bool },
+    /// A regular expression; with `whole`, a hit counts where it stands by itself.
+    Pattern { regex: Regex, whole: bool },
+}
+
+impl Matcher {
+    pub fn new(query: &str, options: Options) -> Matcher {
+        let how = if query.is_empty() {
+            How::Nothing
+        } else if options.regex {
+            pattern(query, options).map_or(How::Invalid, |regex| How::Pattern { regex, whole: options.word })
+        } else if options.word {
+            How::Whole { needle: query.chars().map(|ch| if options.case { ch } else { fold(ch) }).collect(), folded: !options.case }
+        } else if options.case {
+            How::Exact(query.to_string())
+        } else {
+            How::Folded(crate::fold::lower(query))
+        };
+        Matcher { how }
+    }
+
+    /// Whether the words are a pattern that does not parse.
+    pub fn is_invalid(&self) -> bool {
+        matches!(self.how, How::Invalid)
+    }
+
+    /// Whether `text` says the words.
+    pub fn says(&self, text: &str) -> bool {
+        match &self.how {
+            How::Nothing | How::Invalid => false,
+            How::Folded(needle) => contains_folded(text, needle),
+            How::Exact(needle) => text.contains(needle.as_str()),
+            How::Whole { needle, folded } => says_whole(text, needle, *folded),
+            How::Pattern { regex, whole } => regex.find_iter(text).any(|hit| !hit.is_empty() && (!*whole || stands_alone_in(text, hit.start(), hit.end()))),
+        }
+    }
+}
+
+/// Whether `text` has `needle` in it where it stands by itself (`folded`: each letter of the text is made small before it is compared).
+fn says_whole(text: &str, needle: &[char], folded: bool) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    text.char_indices().any(|(start, _)| {
+        let mut chars = text[start..].chars();
+        let mut length = 0;
+        for &want in needle {
+            let Some(got) = chars.next() else { return false };
+            let small = if folded { fold(got) } else { got };
+            if small != want {
+                return false;
+            }
+            length += got.len_utf8();
+        }
+        let end = start + length;
+        let first = text[start..].chars().next().unwrap_or(' ');
+        let last = text[..end].chars().next_back().unwrap_or(' ');
+        stands_alone(text[..start].chars().next_back(), first, last, text[end..].chars().next())
+    })
+}
+
+/// Which bar a control is in: the names that the tests and the scripts find it by are the bar's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bar {
+    Terminal,
+    Thread,
+}
+
+impl Bar {
+    pub fn switch_name(self, switch: Switch) -> &'static str {
+        match (self, switch) {
+            (Bar::Terminal, Switch::Case) => "find-case",
+            (Bar::Terminal, Switch::Word) => "find-word",
+            (Bar::Terminal, Switch::Regex) => "find-regex",
+            (Bar::Thread, Switch::Case) => "chat-find-case",
+            (Bar::Thread, Switch::Word) => "chat-find-word",
+            (Bar::Thread, Switch::Regex) => "chat-find-regex",
+        }
+    }
+
+    pub fn empty_name(self) -> &'static str {
+        match self {
+            Bar::Terminal => "find-empty",
+            Bar::Thread => "chat-find-empty",
+        }
+    }
+}
+
+/// A switch of the bar that is a mark in letters, lit while it is on.
+pub fn switch_button(bar: Bar, switch: Switch, options: Options, theme: Theme) -> Stateful<Div> {
+    let id = bar.switch_name(switch);
+    let on = switch.is_on(options);
+    let button = div()
+        .id(id)
+        .h(px(24.0))
+        .min_w(px(26.0))
+        .px(px(4.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(crate::design::R_SMALL))
+        .cursor_pointer()
+        .text_size(px(11.5))
+        .text_color(if on { theme.text } else { theme.text_faint })
+        .when(on, |button| button.bg(theme.pill_active))
+        .hover(|style| style.bg(theme.pill_hover))
+        // The press is the button's: the pane under the bar does not take the keyboard from the field for it (a Thread's does, for a press nothing took).
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .tooltip(crate::widgets::tip(switch.says(), None, Some(switch.key()), theme))
+        .child(switch.face());
+    crate::probe::named(button, || id.to_string())
+}
+
+/// The three switches in a row, lit as `options` say; `press` gives the listener of each (a bar listens for its own entity).
+pub fn strip<L>(bar: Bar, options: Options, theme: Theme, press: impl Fn(Switch) -> L) -> Div
+where
+    L: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+{
+    let mut row = div().flex_none().flex().items_center().gap(px(2.0));
+    for switch in Switch::ALL {
+        row = row.child(switch_button(bar, switch, options, theme).on_click(press(switch)));
+    }
+    row
+}
+
+/// The button that empties the field: a small eraser, which a bar draws while the field has something in it.
+pub fn empty_button(bar: Bar, theme: Theme) -> Stateful<Div> {
+    let id = bar.empty_name();
+    let button = div()
+        .id(id)
+        .size(px(24.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .tooltip(crate::widgets::tip(tr!("Empty the field"), None, None, theme))
+        .child(svg().path(crate::assets::ERASER).size(px(crate::controls::ICON)).flex_none().text_color(theme.text_faint));
+    crate::probe::named(button, || id.to_string())
+}
+
+#[cfg(test)]
+mod matcher_tests;

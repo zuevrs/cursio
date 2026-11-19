@@ -1,5 +1,5 @@
-//! The two switches of the find bar as the search reads them (`Options`): capitals that count, and a query that is a regular expression, over a line
-//! that wrapped, over the cells of a wide letter, and with nothing to look for when it does not parse.
+//! The three switches of the find bar as the search reads them (`Options`): capitals that count, a match that stands by itself, and a query that is a
+//! regular expression, over a line that wrapped, over the cells of a wide letter, and with nothing to look for when it does not parse.
 
 use super::*;
 use crate::lines::testing::{feed, terminal};
@@ -9,9 +9,53 @@ fn at(line: i32, column: usize) -> Point {
     Point::new(Line(line), Column(column))
 }
 
-const CASE: Options = Options { case: true, regex: false };
-const PATTERN: Options = Options { case: false, regex: true };
-const BOTH: Options = Options { case: true, regex: true };
+const CASE: Options = Options { case: true, word: false, regex: false };
+const PATTERN: Options = Options { case: false, word: false, regex: true };
+const BOTH: Options = Options { case: true, word: false, regex: true };
+const WORD: Options = Options { case: false, word: true, regex: false };
+const WORD_AND_CASE: Options = Options { case: true, word: true, regex: false };
+const WORD_PATTERN: Options = Options { case: false, word: true, regex: true };
+
+#[test]
+fn a_whole_word_is_found_where_it_stands_by_itself_and_not_inside_a_longer_word() {
+    let mut term = terminal(40, 5);
+    feed(&mut term, "cat cats concat cat_x (cat) CAT\r\n");
+    assert_eq!(find_all_with(&term, "cat", Options::default(), 100).matches.len(), 6, "as before the switch: inside a word too");
+    let hits = |found: Found| found.matches.iter().map(|hit| (hit.start.column.0, hit.end.column.0)).collect::<Vec<_>>();
+    assert_eq!(hits(find_all_with(&term, "cat", WORD, 100)), vec![(0, 2), (23, 25), (28, 30)], "not cats, concat or cat_x: a letter, a digit and an underscore are of a word");
+    assert_eq!(hits(find_all_with(&term, "cat", WORD_AND_CASE, 100)), vec![(0, 2), (23, 25)], "and capitals count when they are asked to");
+    assert_eq!(hits(find_all_with(&term, "cats", WORD, 100)), vec![(4, 7)]);
+    assert!(find_all_with(&term, "ca", WORD, 100).matches.is_empty(), "the start of a word is no word");
+    let mut dots = terminal(40, 3);
+    feed(&mut dots, "foo.bar foobar x(cat)y\r\n");
+    assert_eq!(hits(find_all_with(&dots, "foo.", WORD, 100)), vec![(0, 3)], "a match that ends in a mark ends a word there: as an editor reads it");
+    assert_eq!(hits(find_all_with(&dots, "(cat)", WORD, 100)), vec![(16, 20)], "and one that begins and ends in marks needs no gap beside it");
+}
+
+#[test]
+fn a_whole_word_is_found_over_the_edge_of_a_wrapped_line_and_as_a_pattern() {
+    let mut term = terminal(10, 4);
+    feed(&mut term, "01234567 cat dogs\r\n");
+    assert_eq!(find_all_with(&term, "cat", WORD, 10).matches, vec![Match { start: at(0, 9), end: at(1, 1) }], "the word that wrapped is one word");
+    assert!(find_all_with(&term, "dog", WORD, 10).matches.is_empty(), "the letter after it is `s`");
+    assert_eq!(find_all_with(&term, "dogs", WORD, 10).matches, vec![Match { start: at(1, 3), end: at(1, 6) }], "and the blanks after a row are no part of a word");
+    assert_eq!(find_all_with(&term, "ca.", WORD_PATTERN, 10).matches, vec![Match { start: at(0, 9), end: at(1, 1) }]);
+    assert!(find_all_with(&term, "do.", WORD_PATTERN, 10).matches.is_empty(), "the pattern stands by itself too: `dog` is not the whole of `dogs`");
+    assert_eq!(find_all_with(&term, "d.gs", WORD_PATTERN, 10).matches, vec![Match { start: at(1, 3), end: at(1, 6) }], "and `dogs` is");
+    let mut cats = terminal(20, 3);
+    feed(&mut cats, "cat cats\r\n");
+    assert_eq!(find_all_with(&cats, "cat", WORD_PATTERN, 10).matches, vec![Match { start: at(0, 0), end: at(0, 2) }]);
+    assert!(find_all_with(&cats, "(", WORD_PATTERN, 10).invalid, "a pattern that does not parse says so, with the switch or without it");
+}
+
+#[test]
+fn a_pattern_with_no_letter_at_its_edge_is_a_whole_word_only_where_what_it_matched_stands_by_itself() {
+    let mut term = terminal(30, 3);
+    feed(&mut term, "abc123def 456 x7\r\n");
+    let hits = |found: Found| found.matches.iter().map(|hit| (hit.start.column.0, hit.end.column.0)).collect::<Vec<_>>();
+    assert_eq!(hits(find_all_with(&term, r"\d+", PATTERN, 100)), vec![(3, 5), (10, 12), (15, 15)], "as a pattern alone: the digits inside a word too");
+    assert_eq!(hits(find_all_with(&term, r"\d+", WORD_PATTERN, 100)), vec![(10, 12)], "with the switch: only the digits of a word of their own");
+}
 
 #[test]
 fn capitals_count_only_when_asked() {

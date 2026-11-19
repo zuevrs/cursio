@@ -3,6 +3,7 @@
 //! its switches from one opening of the bar to the next. What each switch makes of a text is pinned in `search::options_tests`.
 
 use super::*;
+use crate::find_kit::Switch;
 use crate::findbar::FindBar;
 use crate::osc::{self, Taps};
 use crate::probe::{WindowGuard, centre, drawn_of};
@@ -108,27 +109,27 @@ fn the_case_switch_and_the_pattern_switch_change_what_the_bar_finds_and_a_patter
     let bar = open_bar(cx, handle, &view);
     type_into(cx, handle, &bar, "error");
     assert_eq!(found(cx, &bar).0, 3, "as before the switches: a capital and its small letter alike");
-    cx.update(|cx| bar.update(cx, |bar, cx| bar.toggle_case(cx)));
+    cx.update(|cx| bar.update(cx, |bar, cx| bar.turn(Switch::Case, cx)));
     let (count, said) = found(cx, &bar);
     assert_eq!(count, 1, "capitals count: only `error two`; {said}");
     assert!(said.ends_with(" case"), "a script reads that the switch is on: {said}");
-    cx.update(|cx| bar.update(cx, |bar, cx| bar.toggle_case(cx)));
+    cx.update(|cx| bar.update(cx, |bar, cx| bar.turn(Switch::Case, cx)));
     assert_eq!(found(cx, &bar).0, 3, "and the same press turns it off");
 
     type_into(cx, handle, &bar, " (one|two)");
     assert_eq!(found(cx, &bar).0, 0, "as plain letters the brackets are brackets");
-    cx.update(|cx| bar.update(cx, |bar, cx| bar.toggle_regex(cx)));
+    cx.update(|cx| bar.update(cx, |bar, cx| bar.turn(Switch::Regex, cx)));
     let (count, said) = found(cx, &bar);
     assert_eq!(count, 2, "as a regular expression it finds `Error one` and `error two`: {said}");
     assert!(said.ends_with(" regex"), "{said}");
-    cx.update(|cx| bar.update(cx, |bar, cx| bar.toggle_case(cx)));
+    cx.update(|cx| bar.update(cx, |bar, cx| bar.turn(Switch::Case, cx)));
     assert_eq!(found(cx, &bar).0, 1, "and with capitals counting, `error two` alone");
 
     type_into(cx, handle, &bar, " (");
     let (count, said) = found(cx, &bar);
     assert_eq!(count, 0);
     assert!(said.contains("Invalid pattern"), "a pattern that does not parse says so where the count stood: {said}");
-    cx.update(|cx| bar.update(cx, |bar, cx| bar.toggle_regex(cx)));
+    cx.update(|cx| bar.update(cx, |bar, cx| bar.turn(Switch::Regex, cx)));
     let (count, said) = found(cx, &bar);
     assert!(count == 0 && !said.contains("Invalid pattern") && said.contains("No results"), "as plain letters it is only a text that is not there: {said}");
 }
@@ -147,14 +148,80 @@ fn the_switches_are_drawn_in_the_bar_are_pressed_like_its_other_controls_and_sta
     assert!(regex.0 + regex.2 <= pane_right + 0.5, "the bar has them inside the pane: {regex:?} {pane_right}");
 
     press(cx, handle, "find-regex");
-    assert_eq!(cx.update(|cx| bar.read(cx).options()), crate::search::Options { case: false, regex: true }, "a press on `.*` turns it on");
+    assert_eq!(cx.update(|cx| bar.read(cx).options()), crate::search::Options { regex: true, ..Default::default() }, "a press on `.*` turns it on");
     press(cx, handle, "find-case");
-    assert_eq!(cx.update(|cx| bar.read(cx).options()), crate::search::Options { case: true, regex: true });
+    assert_eq!(cx.update(|cx| bar.read(cx).options()), crate::search::Options { case: true, regex: true, ..Default::default() });
 
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.close_find(window, cx))).expect("the window is open");
     let again = open_bar(cx, handle, &view);
-    assert_eq!(cx.update(|cx| again.read(cx).options()), crate::search::Options { case: true, regex: true }, "the pane keeps its switches");
+    assert_eq!(cx.update(|cx| again.read(cx).options()), crate::search::Options { case: true, regex: true, ..Default::default() }, "the pane keeps its switches");
     press(cx, handle, "find-case");
     press(cx, handle, "find-regex");
     assert_eq!(cx.update(|cx| again.read(cx).options()), crate::search::Options::default(), "and a press on each turns it off again");
+}
+
+/// A key, pressed with the keyboard where the bar's field has it, and the frame that follows.
+fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| window.press(keys, cx)).expect("the window is open");
+    draw(cx, handle);
+}
+
+#[gpui_kit::test]
+fn the_whole_word_switch_stands_between_the_other_two_and_option_with_c_w_and_r_turn_the_three_while_the_field_has_the_keyboard(cx: &mut TestAppContext) {
+    // b2692: the third switch (`ab`, a match that stands by itself) and the keys of all three, Option with C, W and R, which a person presses where the cursor is.
+    let (_guard, handle, view) = pane(cx, "the parse\nthe parser\nParse and parser\n");
+    let bar = open_bar(cx, handle, &view);
+    let (case, word, regex) = (drawn_of("find-case").expect("`Aa` is drawn"), drawn_of("find-word").expect("`ab` is drawn"), drawn_of("find-regex").expect("`.*` is drawn"));
+    assert!(case.0 + case.2 <= word.0 + 0.5 && word.0 + word.2 <= regex.0 + 0.5, "in the order Aa, ab, .*: {case:?} {word:?} {regex:?}");
+    assert!((case.1 - word.1).abs() <= 0.5 && (word.1 - regex.1).abs() <= 0.5, "on one line: {case:?} {word:?} {regex:?}");
+
+    type_into(cx, handle, &bar, "parse");
+    assert_eq!(found(cx, &bar).0, 4, "as before the switches: the inside of a word counts, and a capital is a small letter");
+    key(cx, handle, "alt-w");
+    let (count, said) = found(cx, &bar);
+    assert_eq!(count, 2, "only `the parse` and `Parse and` have it as a word of its own: {said}");
+    assert!(said.ends_with(" word"), "a script reads that the switch is on: {said}");
+    key(cx, handle, "alt-c");
+    let (count, said) = found(cx, &bar);
+    assert_eq!(count, 1, "capitals count too: `Parse` is not `parse`: {said}");
+    assert!(said.ends_with(" case word"), "{said}");
+    key(cx, handle, "alt-w");
+    key(cx, handle, "alt-c");
+    assert_eq!(found(cx, &bar).0, 4, "the same keys turn them off, and what was found is what it was");
+
+    type_into(cx, handle, &bar, "r$");
+    assert_eq!(found(cx, &bar).0, 0, "as letters, `parser$` is not on the screen");
+    key(cx, handle, "alt-r");
+    let (count, said) = found(cx, &bar);
+    assert_eq!(count, 2, "as a pattern it is `parser` at the end of a line: {said}");
+    assert!(said.ends_with(" regex"), "{said}");
+    // Pressed on the switch itself, the third one goes as the others do.
+    press(cx, handle, "find-word");
+    assert!(found(cx, &bar).1.contains(" word"), "a press on `ab` turns it on: {}", found(cx, &bar).1);
+    // The press leaves the keyboard in the field, so that the key of the switch is still the field's and typing goes on.
+    assert!(cx.update_window(handle, |_, window, cx| bar.read(cx).has_focus(window, cx)).expect("the window is open"), "a press on a switch keeps the keyboard in the field");
+    key(cx, handle, "alt-w");
+    assert!(!found(cx, &bar).1.contains(" word"), "and the key turns the switch off again: {}", found(cx, &bar).1);
+}
+
+#[gpui_kit::test]
+fn the_empty_button_is_there_while_the_field_has_words_and_a_press_on_it_empties_the_field_and_leaves_the_keyboard_in_it(cx: &mut TestAppContext) {
+    // b2692: the button at the end of the field. It has nothing to do while the field is empty, so it is not drawn then.
+    let (_guard, handle, view) = pane(cx, "alpha\nbeta\n");
+    let bar = open_bar(cx, handle, &view);
+    crate::probe::forget_exact("find-empty");
+    draw(cx, handle);
+    assert!(drawn_of("find-empty").is_none(), "an empty field has nothing to empty");
+    type_into(cx, handle, &bar, "alpha");
+    draw(cx, handle);
+    let (switch, button) = (drawn_of("find-case").expect("the switches are drawn"), drawn_of("find-empty").expect("the field has words: its empty button is drawn"));
+    assert!(button.0 + button.2 <= switch.0 + 0.5, "it is at the end of the field, before the count and the switches: {button:?} {switch:?}");
+    assert_eq!(found(cx, &bar).0, 1);
+
+    press(cx, handle, "find-empty");
+    assert_eq!(cx.update(|cx| bar.read(cx).query().to_string()), "", "a press on it empties the field");
+    assert_eq!(found(cx, &bar).0, 0, "and nothing is looked for");
+    assert!(cx.update_window(handle, |_, window, cx| bar.read(cx).has_focus(window, cx)).expect("the window is open"), "the keyboard is in the field, to type on");
+    type_into(cx, handle, &bar, "beta");
+    assert_eq!(found(cx, &bar).0, 1, "what is typed next is the new words");
 }

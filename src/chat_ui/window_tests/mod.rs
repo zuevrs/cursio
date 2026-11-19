@@ -646,3 +646,5 @@ mod resume_by_message;
 mod command_background;
 // A link of a Thread goes where the setting `Open web links in` says: the system's browser, or Cursio's own Browser through the window (b2674).
 mod web_links_setting;
+// The three switches of the Thread's find bar at every width of the pane, the keys that turn them, the field's empty button and the words of a pattern that does not parse (b2692, b2675).
+mod find_switches;

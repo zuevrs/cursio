@@ -1,4 +1,5 @@
 use super::*;
+use crate::find_kit::{Matcher, Options};
 use gpui_kit::component::text::TextViewMotion;
 use gpui_kit::RenderOnce;
 #[cfg(test)]
@@ -211,33 +212,34 @@ impl SharedBlock {
         }
     }
 
-    pub(super) fn contains_query(&self, needle_lower: &str) -> bool {
-        if needle_lower.is_empty() {
-            return false;
-        }
+    /// Whether the words of this part say what `matcher` asks (the find bar's switches are in it: capitals, a whole word, a pattern).
+    pub(super) fn says(&self, matcher: &Matcher) -> bool {
         match self {
-            Self::Prose(words) | Self::Heading(_, words) | Self::Quote(words) => {
-                crate::fold::lower(&chat_msgs::plain_of(words.as_ref())).contains(needle_lower)
-            }
-            Self::Code { code, .. } => crate::fold::lower(code).contains(needle_lower),
-            Self::Call(words) => crate::fold::lower(words.as_ref()).contains(needle_lower),
+            Self::Prose(words) | Self::Heading(_, words) | Self::Quote(words) => matcher.says(&chat_msgs::plain_of(words.as_ref())),
+            Self::Code { code, .. } => matcher.says(code),
+            Self::Call(words) => matcher.says(words.as_ref()),
             Self::Rule => false,
             Self::Fold { summary, body, .. } => {
-                crate::fold::lower(&chat_msgs::plain_of(summary.as_ref())).contains(needle_lower) || body.iter().any(|block| block.contains_query(needle_lower))
+                matcher.says(&chat_msgs::plain_of(summary.as_ref())) || body.iter().any(|block| block.says(matcher))
             }
-            Self::List(items) => items
-                .iter()
-                .any(|b| crate::fold::lower(&chat_msgs::plain_of(b.text.as_ref())).contains(needle_lower)),
+            Self::List(items) => items.iter().any(|b| matcher.says(&chat_msgs::plain_of(b.text.as_ref()))),
         }
     }
 }
 
+/// The first part of an answer that says the plain words `query` (a search of the window's brought the Thread to it): the part to light, or the
+/// first where none does.
 pub(super) fn first_matching_part(blocks: &[SharedBlock], query: &str) -> usize {
-    let needle = crate::fold::lower(query.trim());
-    if needle.is_empty() {
+    let query = query.trim();
+    if query.is_empty() {
         return 0;
     }
-    blocks.iter().position(|b| b.contains_query(&needle)).unwrap_or(0)
+    first_part_matching(blocks, &Matcher::new(query, Options::default()))
+}
+
+/// The first part of an answer that says what `matcher` asks: the part that the find lights, or the first where none does.
+pub(super) fn first_part_matching(blocks: &[SharedBlock], matcher: &Matcher) -> usize {
+    blocks.iter().position(|b| b.says(matcher)).unwrap_or(0)
 }
 
 /// How many blocks or bytes an answer may have before each block is given a row of its own in the list: a short answer fits in one
@@ -245,6 +247,9 @@ pub(super) fn first_matching_part(blocks: &[SharedBlock], query: &str) -> usize 
 /// while a longer answer is virtualized block by block so only the blocks in sight are laid out and painted.
 pub(super) const SPLIT_BLOCKS: usize = 12;
 pub(super) const SPLIT_BYTES: usize = 1_200;
+
+/// The last question that `first_part_with` was asked (the words and how they are read) and the part that it answered.
+type FirstHit = Option<((String, Options), usize)>;
 
 #[derive(Clone, Debug)]
 pub(super) struct CachedSaid {
@@ -255,19 +260,19 @@ pub(super) struct CachedSaid {
     pub(super) blocks: Arc<[SharedBlock]>,
     pub(super) block_sigs: Arc<[u64]>,
     /// The last question that `first_part_with` was asked and its answer: the row of each part asks it in each frame while a find is open.
-    first_hit: Arc<std::sync::Mutex<Option<(String, usize)>>>,
+    first_hit: Arc<std::sync::Mutex<FirstHit>>,
 }
 
 impl CachedSaid {
-    /// `first_matching_part` of this answer, asked once for each query: an answer of a thousand parts has a row for each of them, each row asks
-    /// in each frame which part holds the word that is looked for, and the question reads the whole answer (b476).
-    pub(super) fn first_part_with(&self, query: &str) -> usize {
+    /// `first_part_matching` of this answer for the words `query`, read as `options` say, asked once for each: an answer of a thousand parts has a row
+    /// for each of them, each row asks in each frame which part holds the word that is looked for, and the question reads the whole answer (b476).
+    pub(super) fn first_part_with(&self, query: &str, options: Options) -> usize {
         let mut last = self.first_hit.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match last.as_ref() {
-            Some((asked, part)) if asked == query => *part,
+            Some(((asked, how), part)) if asked == query && *how == options => *part,
             _ => {
-                let part = first_matching_part(&self.blocks, query);
-                *last = Some((query.to_string(), part));
+                let part = if query.is_empty() { 0 } else { first_part_matching(&self.blocks, &Matcher::new(query, options)) };
+                *last = Some(((query.to_string(), options), part));
                 part
             }
         }
@@ -1235,8 +1240,8 @@ pub(super) fn said_part_row(
             let hit = this
                 .find
                 .hit(ix)
-                .filter(|_| cached.first_part_with(this.find.query()) == part)
-                .or_else(|| this.hit_light(ix).filter(|_| cached.first_part_with(this.hit_word()) == part));
+                .filter(|_| cached.first_part_with(this.find.query(), this.find.options()) == part)
+                .or_else(|| this.hit_light(ix).filter(|_| cached.first_part_with(this.hit_word().trim(), Options::default()) == part));
             let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
             let motion = reveal::motion_for(this.said_blocks.cut(), ix);
             // The room that the block over this one leaves is the pair's, as in the answer that is one row.
@@ -1966,8 +1971,10 @@ fn fold_view(
     let key = format!("details-{id}");
     let found = view
         .read_with(cx, |this, _| {
-            let needle = crate::fold::lower(this.find.query().trim());
-            this.find.is_open() && this.find.item() == Some(ix) && !needle.is_empty() && body.iter().any(|block| block.contains_query(&needle))
+            this.find.is_open()
+                && this.find.item() == Some(ix)
+                && !this.find.query().trim().is_empty()
+                && body.iter().any(|block| block.says(this.find.matcher()))
         })
         .unwrap_or(false);
     let open = found || view.read_with(cx, |this, _| this.is_open(&key, usual)).unwrap_or(usual);

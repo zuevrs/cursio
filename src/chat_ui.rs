@@ -471,6 +471,12 @@ const BRAIN: &str = "cursio/mark-brain.svg";
 const BRAIN_SIZE: f32 = crate::controls::ICON_SMALL;
 /// The height of the bar of the find (Command-F) that is set over the conversation.
 const FIND_BAR: f32 = 34.0;
+/// The width of a Thread from which the bar of the find has its three switches beside the field: the sign, the field with a place to type in, the button that
+/// empties it, the count (`Invalid pattern` at its longest), the switches, the two arrows and the close need that much. A narrower Thread has the switches in a
+/// row of their own under the field (b2675), and its bar is that much higher.
+const SWITCHES_BESIDE: f32 = 480.0;
+/// The height of that row of switches.
+const SWITCH_ROW: f32 = 28.0;
 /// The shield that says how freely the agent acts (one of the pictures a mark can have).
 const SHIELD: &str = "cursio/mark-shield.svg";
 /// How many lines of a change are shown before the way to all of them.
