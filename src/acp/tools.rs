@@ -423,7 +423,7 @@ pub(super) fn servers_here(level: ChatTools) -> Vec<McpServerSpec> {
             servers
         }
         Err(error) => {
-            eprintln!("cursio: acp: no tools for this chat: where is cursio? {error}");
+            eprintln!("cursio: acp: no tools for this chat: where is cursio? {}", crate::io_words::why(&error));
             Vec::new()
         }
     }

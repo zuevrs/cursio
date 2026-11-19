@@ -247,7 +247,7 @@ impl ChatView {
         let kept = match keep(words, &context_dir()) {
             Ok(kept) => kept,
             Err(why) => {
-                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: it could not be kept for the message: {why}"), cx));
+                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why)), cx));
                 return None;
             }
         };
@@ -268,7 +268,7 @@ impl ChatView {
             Ok(words) => Some(words),
             Err(why) => {
                 let lead = Kind::Paste.lead();
-                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead} is not there to show: {why}"), cx));
+                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead} is not there to show: {}", crate::io_words::why_at(std::path::Path::new(path), &why)), cx));
                 None
             }
         }
