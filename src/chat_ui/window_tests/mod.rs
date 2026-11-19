@@ -656,6 +656,8 @@ mod send_keys;
 mod column_look;
 // The choice `Hide calls` in a Thread that is open: the rows of the calls that worked, of all of them and of the thoughts go and come back, and the live line says what the agent does where its call has no row (`hide_calls`).
 mod calls_hidden;
+// The find of a Thread that is made under `Hide calls`, or with the thoughts left out, looks where the rows are: the calls and the thoughts that have no row are not counted, as in a Thread that is told the choice after it is made (`find_update`).
+mod find_follows_rows;
 // The card of a request for secrets says where what is typed goes, and that the agent is not shown it (b2752).
 mod secret_to_card;
 // A block whose language is `visual`: code until the switch is on, then a card with its source and the reason; html is code; the switch reaches a Thread that is open.

@@ -1695,6 +1695,26 @@ pub(crate) fn with_test_calls<R>(calls: Calls, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static TEST_CONFIG: std::cell::RefCell<Option<crate::config::Config>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `f` with every Thread that it makes reading `config` as the file of the person (`config_of_the_thread`), in place of the defaults that a test's Thread has, and as it was after it:
+/// a Thread that is made under a choice (`Hide calls`, `Show thinking`) is not one that is told it afterwards, and a test of the window tells the two roads apart.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn with_test_config<R>(config: crate::config::Config, f: impl FnOnce() -> R) -> R {
+    struct Guard(Option<crate::config::Config>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            TEST_CONFIG.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    let prev = TEST_CONFIG.with(|slot| slot.borrow_mut().replace(config));
+    let _guard = Guard(prev);
+    f()
+}
+
 /// How the work of a turn is set in a Thread when it is made: what the file says (or what a window that a script drives has), and what the settings say
 /// after that (`set_calls_grouped`).
 fn calls_of_the_thread() -> Calls {
@@ -1707,12 +1727,12 @@ fn calls_of_the_thread() -> Calls {
     config_of_the_thread().thread_calls()
 }
 
-/// The config as a Thread reads it when it is made: the owner's file in the app and the defaults in a test, where his `chat_tools` or
+/// The config as a Thread reads it when it is made: the owner's file in the app and the defaults in a test (or what `with_test_config` says), where his `chat_tools` or
 /// his `checkpoints` would otherwise decide what a window draws. It is the one place of this file that loads the config (a test audits that).
 fn config_of_the_thread() -> crate::config::Config {
     #[cfg(test)]
     {
-        crate::config::Config::default()
+        TEST_CONFIG.with(|slot| slot.borrow().clone()).unwrap_or_default()
     }
     #[cfg(not(test))]
     {
