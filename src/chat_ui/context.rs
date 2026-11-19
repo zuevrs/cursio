@@ -1130,6 +1130,8 @@ mod curlrc_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod hostile_times_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
