@@ -152,7 +152,7 @@ pub enum Command {
     ChangeTheme,
     /// The desktop shows through the window, or stops.
     ToggleGlass,
-    /// The tabs down the left side of the window, in a list that says how each agent is.
+    /// The tabs down the side of the window that the list stands at (the left, or the right where `tabs_side` put it), in a list that says how each agent is.
     VerticalTabs,
     /// The tabs in a strip along the top, as they were.
     HorizontalTabs,
@@ -428,6 +428,9 @@ pub enum Command {
     ChangeInterfaceStyle,
     /// The list of the vertical tabs is not drawn beside the panes: it comes over them when the pointer is at the left edge of the window
     /// (`tabs_hide = "auto"`, the choice `Hidden at the edge` of the row `Tab list` of Settings, Appearance; `build124` t2). Listed while the tabs are vertical and the list stands.
+    /// The list of the vertical tabs is not drawn beside the panes: it comes over them when the pointer is at the edge of the window that the list stands at, the left one
+    /// or, where it was put on the right (`tabs_side`), the right one (`tabs_hide = "auto"`, the row `Auto-hide the tab list` of Settings, Appearance; `build124` t2).
+    /// Listed while the tabs are vertical and the list stands.
     HideTabListUntilNeeded,
     /// The list of the vertical tabs stands beside the panes again (`tabs_hide = "never"`). Listed while the list hides.
     AlwaysShowTabList,
