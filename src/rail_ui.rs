@@ -1552,7 +1552,11 @@ fn limits_block(said: Option<&crate::limits::Said>, theme: Theme) -> gpui_kit::D
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if stale { theme.text_dim } else { theme.text })
-                            .child(SharedString::from(format!("{}%", part.percent))),
+                            .child(SharedString::from(if crate::limits::showing_left() {
+                                tr_f!("{percent}% left", percent = part.shown_percent())
+                            } else {
+                                format!("{}%", part.percent)
+                            })),
                     )
                     .when(part.pace == crate::limits::Pace::Over, |this| {
                         this.child(div().flex_none().size(px(5.0)).rounded_full().bg(theme.warn))
@@ -1576,7 +1580,7 @@ fn limits_block(said: Option<&crate::limits::Said>, theme: Theme) -> gpui_kit::D
                     .child(
                         div()
                             .h_full()
-                            .w(relative(part.fill.clamp(0.0, 1.0)))
+                            .w(relative(part.shown_fill().clamp(0.0, 1.0)))
                             .rounded_full()
                             .bg(color),
                     ),

@@ -917,7 +917,12 @@ pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLi
         lines.push(line(words, TipTone::Quiet));
     }
     if let Some((which, part)) = said.and_then(told_first) {
-        lines.push(line(format!("{which} limit {}%", part.percent), TipTone::Limit(Level::of(part))));
+        let words = if crate::limits::showing_left() {
+            tr_f!("{which} limit {percent}% left", which = which, percent = part.shown_percent())
+        } else {
+            format!("{which} limit {}%", part.percent)
+        };
+        lines.push(line(words, TipTone::Limit(Level::of(part))));
     }
     lines
 }

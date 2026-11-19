@@ -3746,6 +3746,9 @@ pub struct Config {
     /// and a profile that cannot be started from here (its agent is not installed) is told, and the agent that a new Thread would take starts
     /// (`workspace::agent_switch::default_profile_start`).
     pub default_profile: Option<String>,
+    /// Whether every bar of a plan's limits says how much is LEFT (`58% left`, the bar as full as what is left) and not how much is used (b2780; the row `Show what is left` of Settings,
+    /// Subscriptions). Off: the bars say what is used, as they always did. The windows that are told, when they reset and the levels that colour a bar go by what is used either way.
+    pub limits_left: bool,
     /// Limits on subagent orchestration (`[orchestration]`).
     pub orchestration: OrchestrationConfig,
     /// What a plain click on the icon in the menu bar opens: `bar` (the default: the quick-entry bar, and the menu on the right
@@ -4096,6 +4099,7 @@ impl Default for Config {
             profiles: Vec::new(),
             default_chat_agent: None,
             default_profile: None,
+            limits_left: false,
             orchestration: OrchestrationConfig::default(),
             menubar_click: MenubarClick::default(),
             quick_entry: QuickEntryConfig::default(),
@@ -4864,6 +4868,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # everything without asking or may do more than it could at the stop. Your own message, Stop, another account or closing the window
 # cancels it. Off: you are told (Settings, Notifications) and you press Continue.
 # limit_go_on = false
+
+# Whether every bar of a plan's limits says how much is left (58% left, the bar as full as what is left) and not how much is
+# used. The windows, when they reset and the colour of a bar do not change. Off: the bars say what is used (Settings,
+# Subscriptions, "Show what is left").
+# limits_left = false
 
 # The master switch of remote control: whether a program in a pane may reach into the window at all. On leaves each of the
 # settings it covers as you set it. Off shuts all of them together, whatever they say: no agent may bring a tab to the front
