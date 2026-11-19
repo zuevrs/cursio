@@ -8,12 +8,15 @@ use crate::config::ThreadBackground;
 use crate::theme::{Appearance, FAINT_LEAST, Theme, contrast, over, schemes};
 use gpui_kit::Hsla;
 
+/// How a background that is drawn in pieces makes its plan.
+type PlanOf = fn(&Scene) -> Plan;
+
 /// The plans that the list draws, with their words.
-fn plans() -> Vec<(&'static str, fn(&Scene) -> Plan)> {
+fn plans() -> Vec<(&'static str, PlanOf)> {
     LIST.iter().filter_map(|entry| if let Draw::Pieces { plan, .. } = entry.draw { Some((entry.key, plan)) } else { None }).collect()
 }
 
-fn plan_of(key: &str) -> fn(&Scene) -> Plan {
+fn plan_of(key: &str) -> PlanOf {
     plans().into_iter().find(|(known, _)| *known == key).map(|(_, plan)| plan).unwrap_or_else(|| panic!("the list has {key}"))
 }
 
