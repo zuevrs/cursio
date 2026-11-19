@@ -124,6 +124,8 @@ impl Engine {
             return self.hold_for_room(prompt, announce, full, out);
         }
         self.room_over(out);
+        // The person's own instructions go before the words of the first turn of an agent that was not told them in its system prompt (`paragraph.rs`).
+        let prompt = self.with_instructions_note(prompt);
         let id = self.next_id();
         self.enter(Phase::Turn(id));
         self.turn_began = self.now;
@@ -1058,7 +1060,7 @@ impl Engine {
             && self.queue.is_empty()
             && let Some(shown) = self.folder_removed()
         {
-            self.refuse_in_removed_folder(&shown, Saying { text: line, files, wake: false }, out);
+            self.refuse_in_removed_folder(&shown, Saying { text: line, files, wake: false, note: String::new() }, out);
             return;
         }
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
@@ -1070,7 +1072,7 @@ impl Engine {
         let full = if free && !moved && !self.side_wait && self.model_wait.is_none() { self.takes_a_place().err() } else { None };
         let waits = !free || moved || self.side_wait || self.model_wait.is_some() || full.is_some();
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
-        let message = Saying { text: line, files, wake: false };
+        let message = Saying { text: line, files, wake: false, note: String::new() };
         if !waits {
             self.begin_turn(message, true, false, out);
         } else {
@@ -1132,6 +1134,10 @@ impl Engine {
             // The words are blank and every file is gone by now (taken away while the message waited). The prompt is not sent empty: the agent is told which
             // files the person meant, in the words that an agent whose links lose their address is given, and can say that they are not there.
             blocks.extend(message.files.iter().map(|path| json!({"type": "text", "text": format!("Attached file: {path}")})));
+        }
+        // The person's own instructions come first, in a block of their own: the first turn of an agent that was not told them in its system prompt.
+        if !message.note.is_empty() {
+            blocks.insert(0, json!({"type": "text", "text": message.note}));
         }
         Value::Array(blocks)
     }

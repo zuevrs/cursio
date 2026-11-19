@@ -545,6 +545,9 @@ pub enum Pick {
     /// What this Mac is called in the list of tabs and on the Computers page (`this_mac_name`, `build132_rex_small_parity` t2, b649); empty, or only
     /// spaces, takes the key out, so that it is `This Mac` again.
     ThisMacName(String),
+    /// The person's own instructions to every agent (`custom_instructions`, b2751): written trimmed and cut at `config::CUSTOM_INSTRUCTIONS_MOST` letters;
+    /// empty, or only spaces, takes the key out, so that no agent is told anything of the kind.
+    CustomInstructions(String),
     /// The models starred for ONE agent (the agent's key, and the values in the order they were starred): `[model_stars]` says them under the key.
     /// No value at all takes the key out, so that an agent with no star has no key (`build138_thread_send_models`).
     ModelStars(&'static str, Vec<String>),
@@ -973,6 +976,8 @@ impl Pick {
             Pick::ListRows(rows) => one("", "list_rows", Setting::Text(rows.word().to_string())),
             Pick::ThisMacName(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "this_mac_name" }],
             Pick::ThisMacName(text) => one("", "this_mac_name", Setting::Text(text.trim().to_string())),
+            Pick::CustomInstructions(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "custom_instructions" }],
+            Pick::CustomInstructions(text) => one("", "custom_instructions", Setting::Text(config::instructions_of(text))),
             Pick::ModelStars(agent, values) if values.is_empty() => vec![Change::Unset { table: "model_stars", key: agent }],
             Pick::ModelStars(agent, values) => one("model_stars", agent, Setting::List(values.clone())),
             Pick::SmallJobModel(agent, Some(model)) if !model.trim().is_empty() => one("small_job_model", agent, Setting::Text(model.trim().to_string())),

@@ -88,6 +88,8 @@ mod terminal_command_row;
 mod trusted_links;
 // The Computers page's block `Name this Mac` (`this_mac_name`, `build132_rex_small_parity` t2, b649).
 mod this_mac_name_row;
+// The block `Custom instructions` in the fold `More` of the Agents page: one text that every agent is told (`custom_instructions`, b2751).
+mod instructions_row;
 mod pane_rows;
 mod new_tab_row;
 mod notify_grid;
@@ -1029,6 +1031,9 @@ pub struct SettingsView {
     terminal_command: Entity<Field>,
     /// The field of the Computers page's block `Name this Mac` (`this_mac_name_row.rs`, the key `this_mac_name`).
     this_mac_name: Entity<Field>,
+    /// The text area of the block `Custom instructions` of the fold `More` on the Agents page (`instructions_row.rs`, the key `custom_instructions`), and what listens to it.
+    instructions: Entity<gpui_kit::component::input::TextareaState>,
+    _instructions_listening: Subscription,
     /// The editor that a door to the editor started last, as the window that opened the settings knows it (`set_last_editor`): the Editor row says
     /// that Auto takes it first (`editor_row.rs`).
     last_editor: Option<crate::editor::Editor>,
@@ -1065,6 +1070,7 @@ impl SettingsView {
             field.preset(&config.this_mac_name, window, cx);
             field
         });
+        let (instructions, instructions_listening) = instructions_row::new_field(config, window, cx);
         let library = library_page::LibraryPage::new(theme, window, cx);
         let customize = customize::CustomizePage::new(theme, window, cx);
         let catalogue = catalogue_page::CataloguePage::new(config, theme, window, cx);
@@ -1184,6 +1190,8 @@ impl SettingsView {
             visits: visits::Visits::new(initial_page),
             terminal_command,
             this_mac_name,
+            instructions,
+            _instructions_listening: instructions_listening,
             last_editor: None,
             editor_more: false,
         };
@@ -1792,6 +1800,8 @@ impl SettingsView {
         out.push_str(&self.visits.told());
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
         out.push_str(&format!("  this mac name: {:?} (shown as {})\n", self.config.this_mac_name, self.this_mac_shown()));
+        // How long the person's instructions are in the file, never the words: a dump is read by scripts and pasted into reports.
+        out.push_str(&format!("  custom instructions: {} letters\n", config::instructions_of(&self.config.custom_instructions).chars().count()));
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
         out.push_str(&format!("  text contrast: {}\n", self.config.text_contrast.word()));
         out.push_str(&format!("  sound volume: {}\n", self.config.notifications.sound_volume.word()));
@@ -2358,6 +2368,7 @@ impl SettingsView {
         let in_history = self.history_file.read(cx).focus.is_focused(window);
         let in_terminal_command = self.terminal_command.read(cx).focus.is_focused(window);
         let in_this_mac_name = self.this_mac_name.read(cx).focus.is_focused(window);
+        let in_instructions = self.in_custom_instructions(window, cx);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
         let in_selection = self.selection.has_keyboard(window, cx);
@@ -2365,7 +2376,7 @@ impl SettingsView {
         let in_customize = self.customize_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_root || in_fallback
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_instructions || in_root || in_fallback
             || in_selection
             || in_library
             || in_customize
@@ -2398,7 +2409,7 @@ impl SettingsView {
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
-                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name, in_fallback || in_selection) {
+                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_instructions, in_fallback || in_selection) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
@@ -4498,6 +4509,7 @@ impl SettingsView {
                         "teach tab tabs focus front go note move allow agents bring may_focus",
                         more,
                     ),
+                    (tr!(instructions_row::CUSTOM_INSTRUCTIONS), String::new(), instructions_row::CUSTOM_INSTRUCTIONS_WORDS, more),
                     (
                         "Keep a checkpoint at each turn",
                         checkpoints_page::CHECKPOINTS_ABOUT.to_string(),

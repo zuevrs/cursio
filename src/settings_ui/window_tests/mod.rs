@@ -497,3 +497,5 @@ mod column_look_rows;
 mod hide_calls_row;
 // The row `Close finished helpers` of More, after `Helpers open`: four words that are a select, the sentence that says what the time does, and what a press on a word picks.
 mod helpers_close_row;
+// The block `Custom instructions` of the fold `More` of the Agents page: one text for every agent, 4,000 letters at most (b2751).
+mod custom_instructions_row;

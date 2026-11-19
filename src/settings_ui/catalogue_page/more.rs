@@ -117,6 +117,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.agents_may_focus != start.agents_may_focus
         || config.agents_name_tabs != start.agents_name_tabs
         || config.remote_control != start.remote_control
+        || !config.custom_instructions_text().is_empty()
         || crate::hint::Line::SWITCHED.into_iter().any(|line| config.tells(line) != start.tells(line))
         || config.checkpoints_in_chats() != start.checkpoints_in_chats()
         || config.search_threads() != start.search_threads()
@@ -159,6 +160,12 @@ impl SettingsView {
         // card of rows and draws no heading, so the headings of those two groups are not carried in (each row says what it is).
         let rows_of = |items: Vec<Item>| items.into_iter().filter(|item| !matches!(item, Item::Heading(_))).collect::<Vec<_>>();
         inside.extend(rows_of(self.teach_items(cx)));
+        // What the person tells every agent besides, in their own words: one text, after what Cursio itself tells them (b2751).
+        inside.push(Item::Block {
+            label: tr!(crate::settings_ui::instructions_row::CUSTOM_INSTRUCTIONS),
+            words: crate::settings_ui::instructions_row::CUSTOM_INSTRUCTIONS_WORDS,
+            body: self.custom_instructions_block(window, cx).into_any_element(),
+        });
         inside.extend(rows_of(self.checkpoint_items(cx)));
         // The words said in the Threads, which the one search finds a message by: an index on the disk, kept apart from the checkpoints' above.
         let search_threads = self.switch("search-threads", config.search_threads(), Pick::SearchThreads, cx);

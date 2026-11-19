@@ -1588,6 +1588,8 @@ fn run(mut options: Options) -> i32 {
     engine.tells_where_by(super::system_paragraph::tells_where_by_config);
     // How many Threads of this computer may work at once, when the person set a limit (`engine/room.rs`): each turn that begins asks the settings file.
     engine.limit_work_by(super::places::Places::of_this_computer());
+    // The person's own instructions (`custom_instructions`) go with it: in the same field for the agents that take it, in a note at the first turn for the rest.
+    engine.custom_instructions_by(super::system_paragraph::custom_text_by_config);
     let mut outs = engine.on(Ev::Start, started.elapsed());
     let mut out_buf = Vec::with_capacity(64 * 1024);
     // What ran under the agent when the turn that goes on began, for the Stop that ends the commands that the turn started (`engine/command_end.rs`).
