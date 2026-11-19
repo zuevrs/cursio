@@ -385,13 +385,13 @@ impl ImageStore {
         if width == 0 || height == 0 || width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM || bytes.is_empty() {
             return None;
         }
-        let byte_len = bytes.len();
-        if byte_len > MAX_BYTES {
+        if bytes.len() > MAX_BYTES {
             return None;
         }
         let png_bytes = match format {
             PixelFormat::Png => {
-                if (width as usize).checked_mul(height as usize)?.checked_mul(4)? > MAX_BYTES {
+                // A PNG is held twice (as it came and as the one that is drawn from), so one of more than half the bound is refused before it is copied.
+                if (width as usize).checked_mul(height as usize)?.checked_mul(4)? > MAX_BYTES || bytes.len().checked_mul(2)? > MAX_BYTES {
                     return None;
                 }
                 bytes.clone()
@@ -411,6 +411,12 @@ impl ImageStore {
                 encode_uncompressed_png(width, height, 6, &bytes[..expected])?
             }
         };
+        // The store holds both copies, so both are charged (b2687): `MAX_BYTES` is what a pane may spend on pictures, and a store that was charged for the first alone held up to twice as much as it
+        // said. A picture whose two copies are more than the bound is refused here, before any picture that is held is evicted for it.
+        let byte_len = bytes.len().checked_add(png_bytes.len())?;
+        if byte_len > MAX_BYTES {
+            return None;
+        }
 
         let assigned_id = id.filter(|&id| id > 0).unwrap_or_else(|| {
             self.next_id = self.next_id.wrapping_add(1).max(1);
@@ -1015,7 +1021,9 @@ pub fn decode_base64(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Reads pixel dimensions from PNG, GIF, JPEG, or BMP headers without decoding the full image.
+/// Reads pixel dimensions from PNG, GIF, BMP, JPEG, or WebP headers without decoding the full image. A size beyond what a pane takes (`MAX_IMAGE_DIM`) is none, as is a head that is cut.
+/// A JPEG and a WebP are read from their own heads since b2687: a picture that came through `OSC 1337` is held to the pixels that it says it has (`handle_iterm2`), and not to the 64 by 64 that is
+/// taken where the sender says nothing or the one pixel that it may say; a Kitty `f=100` that names a file or shared memory that holds one of them is taken as a PNG is.
 pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     // PNG: 8-byte signature + 4-byte length + "IHDR" + u32 width + u32 height.
     if bytes.len() >= 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" && &bytes[12..16] == b"IHDR" {
@@ -1041,7 +1049,72 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
             return Some((w, h));
         }
     }
+    // JPEG and WebP: the size is in the head, after the segments or the chunk header that come first.
+    jpeg_head(bytes).or_else(|| webp_head(bytes)).filter(|&(w, h)| w > 0 && h > 0 && w <= MAX_IMAGE_DIM && h <= MAX_IMAGE_DIM)
+}
+
+/// How many segments at the head of a JPEG are walked to find its frame: a real file has a handful (`APP0`, the `EXIF` and the colour profile, the tables), and a file that is a long run of empty
+/// ones costs no more than a short file.
+const JPEG_SEGMENTS: usize = 256;
+
+/// The size of a JPEG, from the first frame header (`SOF0` to `SOF15`, but not `C4`, the table of codes, `C8`, the extension, and `CC`, the table of the arithmetic coding): the segment says the
+/// precision, then the height and the width as two bytes each. None for a head that is cut, a file that is no JPEG, a scan that comes before any frame, and a size of nothing.
+fn jpeg_head(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut at = 2;
+    for _ in 0..JPEG_SEGMENTS {
+        if at + 4 > bytes.len() || bytes[at] != 0xFF {
+            return None;
+        }
+        let marker = bytes[at + 1];
+        // Filler bytes, and the markers that stand alone and have no length.
+        if marker == 0xFF {
+            at += 1;
+            continue;
+        }
+        if marker == 0x01 || (0xD0..=0xD8).contains(&marker) {
+            at += 2;
+            continue;
+        }
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            if at + 9 > bytes.len() {
+                return None;
+            }
+            let height = u32::from(u16::from_be_bytes([bytes[at + 5], bytes[at + 6]]));
+            let width = u32::from(u16::from_be_bytes([bytes[at + 7], bytes[at + 8]]));
+            return Some((width, height));
+        }
+        // The scan is the end of the head: no frame came before it.
+        if marker == 0xDA {
+            return None;
+        }
+        // The length counts its own two bytes; a length that says less is no length, and the walk goes on by the least that a segment is.
+        let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        at += 2 + length.max(2);
+    }
     None
+}
+
+/// The size of a WebP, from the first chunk after its RIFF header: `VP8 ` (lossy; 14 bits each, after the frame tag and the start code, with two bits of scale above that are no part of the size),
+/// `VP8L` (lossless; 14 bits each, less one) or `VP8X` (extended: the canvas, 24 bits each, less one). None for a head that is cut and for a file that is another RIFF's.
+fn webp_head(bytes: &[u8]) -> Option<(u32, u32)> {
+    // A lossless head is 25 bytes long, the other two 30.
+    if bytes.len() < 25 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    match &bytes[12..16] {
+        b"VP8L" if bytes[20] == 0x2F => {
+            let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+            Some(((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1))
+        }
+        b"VP8 " if bytes.len() >= 30 && bytes[23..26] == [0x9D, 0x01, 0x2A] => {
+            Some((u32::from(u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF), u32::from(u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF)))
+        }
+        b"VP8X" if bytes.len() >= 30 => Some((u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]) + 1, u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]) + 1)),
+        _ => None,
+    }
 }
 
 /// Decompresses an RFC 1950 zlib stream (`o=z` in Kitty Graphics) up to `max_out` bytes,
@@ -1780,14 +1853,15 @@ mod tests {
         assert!(store.get(5).is_some());
         assert!(store.get(6).is_none());
 
-        // Byte cap (32 MiB): two 20 MiB images cannot coexist; inserting the second evicts the first.
+        // Byte cap (32 MiB): two 10 MiB images cannot coexist, for each is held twice (as it came and as the PNG that is drawn from; mended to the NEW fact, b2687, when the charge was the first
+        // copy alone and the test took 20 MiB ones); inserting the second evicts the first.
         let mut byte_store = ImageStore::new();
-        let twenty_mib: usize = 20 * 1024 * 1024;
-        byte_store.insert_image(Some(1), PixelFormat::Png, 10, 10, vec![0u8; twenty_mib]).unwrap();
-        assert_eq!(byte_store.total_bytes(), twenty_mib);
-        byte_store.insert_image(Some(2), PixelFormat::Png, 10, 10, vec![1u8; twenty_mib]).unwrap();
+        let ten_mib: usize = 10 * 1024 * 1024;
+        byte_store.insert_image(Some(1), PixelFormat::Png, 10, 10, vec![0u8; ten_mib]).unwrap();
+        assert_eq!(byte_store.total_bytes(), 2 * ten_mib);
+        byte_store.insert_image(Some(2), PixelFormat::Png, 10, 10, vec![1u8; ten_mib]).unwrap();
         assert_eq!(byte_store.len(), 1);
-        assert_eq!(byte_store.total_bytes(), twenty_mib);
+        assert_eq!(byte_store.total_bytes(), 2 * ten_mib);
         assert!(byte_store.get(1).is_none());
         assert!(byte_store.get(2).is_some());
 
