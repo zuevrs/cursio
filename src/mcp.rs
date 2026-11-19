@@ -2990,7 +2990,7 @@ fn pane_meant(panes: &Value, wanted: &str) -> Option<u64> {
         .as_array()?
         .iter()
         .filter_map(|pane| {
-            let name = pane.get("name").and_then(Value::as_str).map(str::to_lowercase);
+            let name = pane.get("name").and_then(Value::as_str).map(crate::fold::lower);
             Some((pane.get("pane")?.as_u64()?, name))
         })
         .collect();
@@ -2998,7 +2998,7 @@ fn pane_meant(panes: &Value, wanted: &str) -> Option<u64> {
     if let Ok(number) = wanted.parse::<u64>() {
         return all.iter().any(|(id, _)| *id == number).then_some(number);
     }
-    let lower = wanted.to_lowercase();
+    let lower = crate::fold::lower(wanted);
     if let Some((id, _)) = all.iter().find(|(_, name)| name.as_deref() == Some(lower.as_str())) {
         return Some(*id);
     }
@@ -3017,7 +3017,7 @@ fn pane_meant(panes: &Value, wanted: &str) -> Option<u64> {
 fn tab_panes_meant(tabs: &Value, wanted: &str) -> Option<Vec<u64>> {
     let list = tabs.as_array()?;
     let trimmed = wanted.trim();
-    let lower = trimmed.to_lowercase();
+    let lower = crate::fold::lower(trimmed);
     let num_str = lower
         .strip_prefix("tab ")
         .or_else(|| lower.strip_prefix("tab"))
@@ -3036,7 +3036,7 @@ fn tab_panes_meant(tabs: &Value, wanted: &str) -> Option<Vec<u64>> {
     }
     if let Some(item) = list
         .iter()
-        .find(|item| item.get("name").and_then(Value::as_str).is_some_and(|name| name.eq_ignore_ascii_case(trimmed)))
+        .find(|item| item.get("name").and_then(Value::as_str).is_some_and(|name| crate::fold::lower(name) == lower))
     {
         return panes_of(item);
     }
@@ -3045,7 +3045,7 @@ fn tab_panes_meant(tabs: &Value, wanted: &str) -> Option<Vec<u64>> {
         .filter(|item| {
             item.get("name")
                 .and_then(Value::as_str)
-                .is_some_and(|name| !lower.is_empty() && name.to_lowercase().starts_with(&lower))
+                .is_some_and(|name| !lower.is_empty() && crate::fold::lower(name).starts_with(&lower))
         })
         .collect();
     match near.as_slice() {

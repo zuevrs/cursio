@@ -1,6 +1,6 @@
 //! What `cursio` does when it is told the name of a pane or a tab in other alphabets (`cursio send NAME`, `cursio tab focus NAME`): the name is
-//! looked for whole and then as the beginning of a name that no other has, each made small as a whole (`str::to_lowercase`: `İ` is `i` and a dot,
-//! a sigma that ends a word is `ς`). A name is found by its beginning only, so a query that is in the middle of one is not it, and that is said here
+//! looked for whole and then as the beginning of a name that no other has, each folded as a whole (`fold::lower`: small letters, a letter and its
+//! mark written apart are the letter, `İ` is `i`, a sigma that ends a word is `ς`). A name is found by its beginning only, so a query that is in the middle of one is not it, and that is said here
 //! in the one pair that is in the middle (`line_separator_between_words`). The name that is looked in is what the entry made of it
 //! (`wire::tidy_name` for a pane, `tabs::clean_name` for a tab: a line separator is a blank there and a mark that turns the text round is gone),
 //! because a name never gets here as it was typed.
@@ -24,17 +24,11 @@ fn in_a_tab_name(pair: &Pair) -> Outcome {
 
 #[test]
 fn a_pane_is_named_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whole() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYY---Y--Y---YY-Y-YY-Y-Y-Y-YY-----";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYY---YYYY---YY-Y-YY-Y-Y-Y-YY-----";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "vi_stacked_capital",
         "vi_stacked_apart_in_text",
         "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "zero_width_space_in_a_word",
         "byte_order_mark_before_text",
         "line_separator_between_words",
@@ -46,25 +40,33 @@ fn a_pane_is_named_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whole() 
 #[cfg(feature = "gui")]
 #[test]
 fn a_tab_is_named_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whole() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY---Y-Y-YYYY-YY";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY---Y-Y-YYYY-YY";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "family_whole",
         "line_separator_between_words",
     ];
     pairs::run("tab name", golden, &deviations, in_a_tab_name);
 }
 
+/// b2729: a name is held up against the query in the one form (`fold::lower`), as the other places that look for a person's words do: a letter written as itself and the same letter
+/// written as a letter and its mark are one letter, in the name of a pane and in the name of a tab, whichever of the two the name has and whichever the person types.
+#[test]
+fn a_pane_or_a_tab_is_found_by_a_name_whose_letters_are_written_apart_and_the_other_way_round() {
+    let (one, apart) = ("\u{419}\u{43e}\u{434}", "\u{418}\u{306}\u{43e}\u{434}");
+    let (syllables, jamo) = ("\u{d55c}\u{ad6d}", "\u{1112}\u{1161}\u{11ab}\u{1100}\u{116e}\u{11a8}");
+    let (stacked, apart_stacked) = ("\u{1ea4}n", "\u{c2}\u{301}n");
+    for (name, query) in [(one, apart), (apart, one), (syllables, jamo), (jamo, syllables), (stacked, apart_stacked), (apart_stacked, stacked)] {
+        let mut pane = pane_info_for_test(7);
+        pane.name = Some(name.to_string());
+        assert_eq!(find(&[pane], query).map(|found| found.id), Ok(7), "the pane {name:?} for {query:?}");
+        let tabs = [TabSummary { tab: 3, name: Some(name.to_string()), panes: vec![7], folder: None }];
+        assert_eq!(find_tab(&tabs, query).map(|found| found.tab), Ok(3), "the tab {name:?} for {query:?}");
+    }
+}
+
 #[test]
 fn a_tab_that_is_the_beginning_of_another_is_found_whole_in_any_alphabet_by_the_command_line() {
-    // The tool of an agent (`mcp::tab_panes_meant`) compares the whole name with `eq_ignore_ascii_case` and refuses this: its test says so.
+    // The tool of an agent (`mcp::tab_panes_meant`) takes it the same way (b2729): its test says so.
     let tab = |tab: u32, name: &str| TabSummary { tab, name: Some(name.into()), panes: vec![tab + 3], folder: None };
     let tabs = [tab(1, "\u{419}\u{43e}\u{434}"), tab(2, "\u{419}\u{43e}\u{434}\u{43b}\u{44c}")];
     assert_eq!(find_tab(&tabs, "\u{439}\u{43e}\u{434}").map(|found| found.tab), Ok(1));
