@@ -931,6 +931,7 @@ impl Workspace {
                 page: false,
                 picture_told: false,
                 browser: None,
+                offer_closed: None,
             },
         );
         id

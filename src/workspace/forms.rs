@@ -1489,6 +1489,10 @@ mod restart_drafts_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "thread_at_once_whole_tests.rs"]
 mod thread_at_once_whole_tests;
+// The Thread of an agent that a person typed in a Terminal pane is offered in the same pane as one quiet line with one button (`thread_offer`, b1588).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "thread_offer_tests.rs"]
+mod thread_offer_tests;
 
 #[cfg(test)]
 mod tests {
