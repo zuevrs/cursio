@@ -1446,7 +1446,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_list",
             "List known coding agents",
-            "The coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`, `hermes`, `agy`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`), then the person's profiles (`profile: true`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them. Call `agent_list` before picking a helper agent or model when the user named none, and ask first before a stronger model than yours, or a paid one when a free one will do.",
+            "The coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`, `hermes`, `agy`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`), then the person's profiles (`profile: true`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where known. Call `agent_list` before picking a helper agent or model when the user named none, and ask first before a stronger model than yours, or a paid one when a free one will do.",
             Group::Panes,
             Effect::Reads,
             vec![],
