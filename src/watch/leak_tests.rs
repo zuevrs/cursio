@@ -1,7 +1,7 @@
 //! What the listening to a folder leaves behind when it is let go of: nothing. A listening is a handle on the folder, the thread of the system that reads what the folder
 //! says, and the thread that sorts it (`start` for a project, `start_schemes` for the looks written by hand, `start_plugin` for a plugin's folder): all of them end with the
 //! `Watch` that is dropped, and what the process holds comes back to what it was. A handle or a thread that stays for each project that is opened and closed is thousands in a
-//! day of them. The work is done in a process of its own (`--ignored --exact`), so that the counts, which only say how many (`testkit::process_counts`), are the work's.
+//! day of them. The work is done in a process of its own (the test runs itself with `--exact` and a variable that says it is the work), so that the counts, which only say how many (`testkit::process_counts`), are the work's.
 
 use super::{start, start_plugin, start_schemes};
 use crate::testkit::process_counts::counts;
@@ -60,10 +60,11 @@ fn settled(files: usize, threads: usize) -> (usize, usize) {
     counts()
 }
 
+/// The variable that says that a process of the test below is the one that does the work.
+const CHILD: &str = "CURSIO_WATCH_LEAK_CHILD";
+
 /// The work of the test below, in a process of its own: it says `COUNTS files before after threads before after` for the work that it did.
-#[test]
-#[ignore = "run by the test that asks for the counts, in a process of its own"]
-fn listenings_child() {
+fn the_work() {
     let root = a_clone();
     // One of each kind first, so that what a process keeps for good (the first of everything, the threads of the system's pool) is counted before and not after.
     listenings_that_are_let_go_of(&root);
@@ -77,10 +78,14 @@ fn listenings_child() {
 
 #[test]
 fn listenings_that_are_let_go_of_leave_no_handle_and_no_thread() {
+    if std::env::var_os(CHILD).is_some() {
+        return the_work();
+    }
     let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
     let program = std::env::current_exe().expect("the test program's own path");
     let output = Command::new(program)
-        .args(["--exact", &format!("{module}::listenings_child"), "--ignored", "--nocapture", "--test-threads=1"])
+        .env(CHILD, "1")
+        .args(["--exact", &format!("{module}::listenings_that_are_let_go_of_leave_no_handle_and_no_thread"), "--nocapture", "--test-threads=1"])
         .output()
         .expect("the test program runs itself");
     let said = String::from_utf8_lossy(&output.stdout).to_string();

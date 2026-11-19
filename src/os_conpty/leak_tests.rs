@@ -1,7 +1,7 @@
 //! What a pane leaves behind on Windows when it is closed: nothing. A console is made with its program, the job that holds what the program starts, the pipes
 //! that keys go in at and the screen comes out of, and three threads (one reads the screen, one waits for the program, one closes the console); a group that a
 //! caller holds to itself is a job. Every one of them is let go of when the pane is, or the group, and what the program holds comes back to what it was: a handle or
-//! a thread that stays for each pane is thousands in a day of panes opened and closed. The work is done in a process of its own (`--ignored --exact`), so that the
+//! a thread that stays for each pane is thousands in a day of panes opened and closed. The work is done in a process of its own (the test runs itself with `--exact` and a variable that says it is the work), so that the
 //! counts, which only say how many (`testkit::process_counts`), are the work's.
 
 use super::win_tests::{ended_within, start};
@@ -75,10 +75,11 @@ fn settled(files: usize, threads: usize) -> (usize, usize) {
     counts()
 }
 
-/// The work of the tests below, in a process of its own: it says `COUNTS files before after threads before after` for the work that it did.
-#[test]
-#[ignore = "run by the tests that ask for the counts, in a process of its own"]
-fn consoles_and_groups_child() {
+/// The variable that says that a process of the test below is the one that does the work.
+const CHILD: &str = "CURSIO_CONPTY_LEAK_CHILD";
+
+/// The work of the test below, in a process of its own: it says `COUNTS files before after threads before after` for the work that it did.
+fn the_work() {
     // One of each kind first, so that what a process keeps for good (the first of everything, the threads of the system's pool) is counted before and not after.
     for work in [consoles_that_end_and_consoles_that_are_closed, consoles_that_are_closed_in_the_middle_of_a_flood, groups_that_are_held_and_let_go_of] {
         work();
@@ -98,10 +99,14 @@ fn consoles_and_groups_child() {
 
 #[test]
 fn consoles_and_groups_that_are_let_go_of_leave_no_handle_and_no_thread() {
+    if std::env::var_os(CHILD).is_some() {
+        return the_work();
+    }
     let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
     let program = std::env::current_exe().expect("the test program's own path");
     let output = Command::new(program)
-        .args(["--exact", &format!("{module}::consoles_and_groups_child"), "--ignored", "--nocapture", "--test-threads=1"])
+        .env(CHILD, "1")
+        .args(["--exact", &format!("{module}::consoles_and_groups_that_are_let_go_of_leave_no_handle_and_no_thread"), "--nocapture", "--test-threads=1"])
         .output()
         .expect("the test program runs itself");
     let said = String::from_utf8_lossy(&output.stdout).to_string();
