@@ -1,0 +1,246 @@
+//! Window capture by one key (b2604): the key takes a picture of the window that is in front, of any app, and puts it on the line of the Thread that has the focus.
+//! Nothing is sent: the picture waits in the field for the person's words.
+//!
+//! This file knows which window is meant, where the picture is kept and why there is none. The key is `Shell`'s (`shell/window_capture_key.rs`) and the line is
+//! the workspace's (`Workspace::show_agent`). What the system is asked is behind `Eyes`: `Mac` asks it, and `StandIn` (a test, a scripted run) answers with
+//! windows that are not there and a picture of one pixel, so that nothing here asks macOS for a leave or takes a real picture outside the Mac that runs the app.
+//!
+//! It is off until a person switches it on (Settings, macOS permissions: `[capture] enabled`); until then the key is not registered with the system at all.
+
+use crate::screen::{self, Front, Window};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A window that is smaller than this is a bar, a badge or a pop-up, not what a person calls the window of an app.
+const LEAST_WIDTH: f64 = 100.0;
+const LEAST_HEIGHT: f64 = 60.0;
+
+/// A capture that is on the disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shot {
+    /// The picture: a file of Cursio's own folder, readable by the person alone.
+    pub path: PathBuf,
+    /// The app that the window belongs to, as the Mac names it.
+    pub app: String,
+}
+
+/// Why there is no capture. `words` says it for the pill.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// macOS has not let Cursio record the screen (step 1 of the setup).
+    NeedsRecording,
+    /// The window in front is Cursio's own: a picture of what the person is looking at is no use to them.
+    OwnWindow,
+    /// The app in front has no window that a person would call one.
+    NoWindow,
+    /// The system could not make the picture or the disk could not keep it; what it said, in the words of `io_words` where it is the disk's.
+    Failed(String),
+}
+
+impl Refusal {
+    pub fn words(&self) -> String {
+        match self {
+            Refusal::NeedsRecording => tr!("macOS has not let Cursio record the screen: allow it in Settings, macOS permissions").to_string(),
+            Refusal::OwnWindow => tr!("Cursio is in front: bring the window you want to the front and press the key again").to_string(),
+            Refusal::NoWindow => tr!("The app in front has no window to take a picture of").to_string(),
+            Refusal::Failed(why) => tr_f!("The window could not be captured: {why}", why = why),
+        }
+    }
+}
+
+/// What the capture asks of the system. The calls can be slow (a list of the windows, a picture), so a capture is made off the window's thread, which is why the
+/// eyes are `Send + Sync`.
+pub trait Eyes: Send + Sync {
+    /// Whether macOS lets Cursio record the screen.
+    fn may_record(&self) -> bool;
+    /// The app that has the keyboard.
+    fn front(&self) -> Option<Front>;
+    /// The windows on the screen, front to back.
+    fn windows(&self) -> Result<Vec<Window>, String>;
+    /// A picture of one window, in the file `out`: the window alone, with no shadow and no sound.
+    fn picture(&self, window: &Window, out: &Path) -> Result<(), String>;
+}
+
+/// The Mac's own eyes: what `cursio screen` reads, the same calls.
+pub struct Mac;
+
+impl Eyes for Mac {
+    fn may_record(&self) -> bool {
+        screen::access().recording
+    }
+
+    fn front(&self) -> Option<Front> {
+        screen::app_in_front()
+    }
+
+    fn windows(&self) -> Result<Vec<Window>, String> {
+        screen::windows_on_screen()
+    }
+
+    fn picture(&self, window: &Window, out: &Path) -> Result<(), String> {
+        screen::picture_of_window(window, out)
+    }
+}
+
+/// Eyes for a screen that is not there: a test, and a scripted run (which has no screen to take a picture of). The windows and the app in front are what the
+/// fields say, and a picture is the one-pixel placeholder of `region`.
+pub struct StandIn {
+    pub recording: bool,
+    pub front: Option<Front>,
+    pub windows: Vec<Window>,
+    /// What the system says when it is asked for a picture and cannot (None: it makes one).
+    pub broken: Option<String>,
+    /// How many pictures were asked for.
+    pub taken: AtomicUsize,
+}
+
+impl StandIn {
+    /// A screen with Cursio's own window on top and two windows of other apps below it; the app in front is the first of those.
+    pub fn sample() -> StandIn {
+        let window = |id: u32, pid: i32, app: &str, title: &str, y: f64| Window {
+            id,
+            pid,
+            app: app.to_string(),
+            title: title.to_string(),
+            layer: 0,
+            alpha: 1.0,
+            x: 40.0,
+            y,
+            width: 800.0,
+            height: 600.0,
+        };
+        StandIn {
+            recording: true,
+            front: Some(Front { name: "Notes".to_string(), bundle: Some("com.apple.Notes".to_string()), pid: Some(4101) }),
+            windows: vec![
+                window(101, std::process::id() as i32, "Cursio", "Cursio", 20.0),
+                window(102, 4101, "Notes", "Shopping list", 40.0),
+                window(103, 4102, "Safari", "Cursio docs", 60.0),
+            ],
+            broken: None,
+            taken: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl Eyes for StandIn {
+    fn may_record(&self) -> bool {
+        self.recording
+    }
+
+    fn front(&self) -> Option<Front> {
+        self.front.clone()
+    }
+
+    fn windows(&self) -> Result<Vec<Window>, String> {
+        Ok(self.windows.clone())
+    }
+
+    fn picture(&self, _: &Window, out: &Path) -> Result<(), String> {
+        self.taken.fetch_add(1, Ordering::SeqCst);
+        if let Some(why) = &self.broken {
+            return Err(why.clone());
+        }
+        std::fs::write(out, crate::region::placeholder()).map_err(|error| crate::io_words::why(&error))
+    }
+}
+
+/// The eyes of this run: a screen that is not there for a run that a script drives and for a test (which never asks macOS for a leave or takes a real picture), the
+/// Mac's own for the app.
+pub fn eyes(stand_in: bool) -> Arc<dyn Eyes> {
+    if stand_in || cfg!(test) { Arc::new(StandIn::sample()) } else { Arc::new(Mac) }
+}
+
+/// Whether a capture may be of this window: a window of an app, big enough to be one, and not Cursio's.
+fn takeable(window: &Window) -> bool {
+    window.is_app_window() && !window.is_cursios() && window.width >= LEAST_WIDTH && window.height >= LEAST_HEIGHT
+}
+
+/// The window in front: the topmost window of the app that has the keyboard.
+pub fn in_front(eyes: &dyn Eyes) -> Result<Window, Refusal> {
+    let front = eyes.front();
+    if front.as_ref().is_some_and(Front::is_cursio) {
+        return Err(Refusal::OwnWindow);
+    }
+    let windows = eyes.windows().map_err(Refusal::Failed)?;
+    let mut tops = windows.into_iter().filter(takeable);
+    let found = match &front {
+        Some(front) => tops.find(|window| front.owns(window)),
+        // Nobody has the keyboard (the system did not say): the topmost window of any app is the one.
+        None => tops.next(),
+    };
+    found.ok_or(Refusal::NoWindow)
+}
+
+/// A capture of the window in front, kept in the file `into`.
+pub fn capture_front(eyes: &dyn Eyes, into: &Path) -> Result<Shot, Refusal> {
+    if !eyes.may_record() {
+        return Err(Refusal::NeedsRecording);
+    }
+    let window = in_front(eyes)?;
+    take(eyes, &window, into)
+}
+
+/// A picture of `window`, kept in the file `into`: made beside it first, so that `into` is whole or not there (`atomic_file`), and readable by the person alone.
+pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path) -> Result<Shot, Refusal> {
+    let Some(folder) = into.parent() else {
+        return Err(Refusal::Failed(tr!("the folder of the pictures is not known").to_string()));
+    };
+    let name = into.file_name().and_then(|name| name.to_str()).unwrap_or("window.png");
+    if let Err(error) = crate::atomic_file::make_private_folders(folder) {
+        let why = crate::io_words::why(&crate::atomic_file::folder_cause(folder, error));
+        return Err(Refusal::Failed(tr_f!("{folder} cannot be made: {why}", folder = folder.display(), why = why)));
+    }
+    // The system writes its own file; it starts with a dot, which the folder's tidying leaves alone, and is gone when it has been read.
+    let made = folder.join(format!(".{name}.shot"));
+    let _ = std::fs::remove_file(&made);
+    let asked = eyes.picture(window, &made).map_err(Refusal::Failed);
+    let read = asked.and_then(|()| {
+        std::fs::read(&made).map_err(|error| Refusal::Failed(tr_f!("the picture cannot be read: {why}", why = crate::io_words::why(&error))))
+    });
+    let _ = std::fs::remove_file(&made);
+    let bytes = read?;
+    if bytes.is_empty() {
+        return Err(Refusal::Failed(tr!("the window made an empty picture").to_string()));
+    }
+    if let Err(error) = crate::atomic_file::write(into, &bytes, crate::atomic_file::PRIVATE) {
+        return Err(Refusal::Failed(tr_f!("{path} cannot be written: {why}", path = into.display(), why = crate::io_words::why(&error))));
+    }
+    crate::kept_pictures::kept(into, folder);
+    Ok(Shot { path: into.to_path_buf(), app: window.app.clone() })
+}
+
+/// Where the captures are kept: in the folder of Cursio's own data, where nothing takes them away but the cap of `kept_pictures` (half a gigabyte, the one used
+/// longest ago going first), so that a capture is there for as long as a Thread shows it. The frames of `region` are not kept here: they are pruned to fifty.
+pub fn directory() -> PathBuf {
+    crate::config::data_dir().join("captures")
+}
+
+/// The name of the capture that is the `counter`th of this run, made at `unix_secs`: names go up with time, and the counter keeps two in one second apart.
+pub fn picture_name(unix_secs: u64, counter: u32) -> String {
+    format!("window-{unix_secs:012}-{counter:03}.png")
+}
+
+/// What the pill says when the capture is on the line of the pane in front, as a path is (a terminal, or no Thread to take it).
+pub fn on_the_line(app: &str) -> String {
+    tr_f!("Window of {app} put on the line", app = app)
+}
+
+/// What it says when the capture is in the draft of the agent called `name`.
+pub fn added_to(name: &str, app: &str) -> String {
+    tr_f!("Window of {app} added to {name}\u{2019}s prompt", app = app, name = name)
+}
+
+/// What it says when there are several agents and the one that is to have it is to be picked.
+pub fn to_pick(app: &str) -> String {
+    tr_f!("Pick the agent for the window of {app}", app = app)
+}
+
+/// What it says when there is no pane at all: the picture is kept, and the line says where.
+pub fn kept_at(shot: &Shot) -> String {
+    tr_f!("No pane to put the window of {app} in: the picture is at {path}", app = shot.app, path = shot.path.display())
+}
+
+#[cfg(test)]
+mod tests;

@@ -1226,6 +1226,10 @@ mod os_token;
 // What Windows ends a program with when it crashes or cannot be loaded, said in hex and in words (`b2228`): a plain table, so that a test on any system holds it.
 #[cfg(any(windows, test))]
 mod win_exit_words;
+// The key that takes a picture of the window in front, of any app, into the draft of the Thread (`b2604`). A Mac's: a PC has no such key yet. Written as
+// `not(all(windows, not(test)))`, which is `any(not(windows), test)`: the lint of the clocks takes a file whose `mod` line has the bare word `test` for a test's file.
+#[cfg(all(feature = "gui", not(all(windows, not(test)))))]
+mod window_capture;
 
 #[cfg(test)]
 mod tests {

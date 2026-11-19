@@ -117,7 +117,8 @@ fn the_file_of_windows_is_the_same_kind_of_file_and_is_read_the_same_way() {
     assert_eq!(read, mac_read, "both are comments only, so both read as the defaults");
     // The keys that only a Mac has are not in it, and the others are: the first key and the last of the file are the Mac's.
     // `# focus_mute = ` joined the list with the switch of the tone in a Focus (b2336): a Focus is a Mac's, and the Settings page of Windows has no row for it (`settings_ui::mac_only`).
-    for gone in ["# glass = ", "# interface_style = ", "# secure_keyboard_entry = ", "# swap_ctrl_cmd = ", "# focus_mute = ", "# [menubar]", "# [region]", "# [voice]"] {
+    // Mended to the NEW fact (b2604): the key that takes a picture of the window in front is a Mac's, so `[capture]` is left out of the file of Windows with the words above it.
+    for gone in ["# glass = ", "# interface_style = ", "# secure_keyboard_entry = ", "# swap_ctrl_cmd = ", "# focus_mute = ", "# [menubar]", "# [region]", "# [capture]", "# [voice]"] {
         assert!(TEMPLATE.contains(gone) && !file.contains(gone), "{gone}");
     }
     // Mended to the NEW fact (b2597): the keys that work from any program are Windows keys since b1929 (`hotkey::win32`; they start off and the switch of the Shortcuts page sets them), so the

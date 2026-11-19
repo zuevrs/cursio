@@ -9,15 +9,15 @@ use crate::screen::{Access, Need};
 use crate::settings_ui::permissions_page::Fake;
 use crate::speech;
 
-const NONE: Access = Access { recording: false, accessibility: false };
-const SCREEN_ONLY: Access = Access { recording: true, accessibility: false };
+pub(super) const NONE: Access = Access { recording: false, accessibility: false };
+pub(super) const SCREEN_ONLY: Access = Access { recording: true, accessibility: false };
 
 /// The four, by the word that names their controls to a script, in the order of the page.
 const WORDS: [&str; 4] = ["screen-recording", "accessibility", "microphone", "notifications"];
 
 /// The page, opened over a window that was opened on another page: the Mac is `fake` from the moment the page opens, so that nothing is asked of macOS. The card has risen when this
 /// returns (its 120 ms arrival would put a box a fraction of a point off).
-fn page(cx: &mut TestAppContext, fake: &Rc<RefCell<Fake>>) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+pub(super) fn page(cx: &mut TestAppContext, fake: &Rc<RefCell<Fake>>) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let (guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -259,7 +259,9 @@ fn in_the_narrowest_window_every_row_is_whole_and_every_button_a_hand_wide(cx: &
     }
     // What macOS says of each (`permission-<word>-standing`) is words to read, 19 high like any line of a row: the button beside it is what a hand presses,
     // and it was measured above to be a hand tall.
-    let standings: Vec<String> = WORDS.iter().map(|word| format!("permission-{word}-standing")).collect();
+    // The step of the capture that says the same of the screen (`capture-screen`, b2604) is the same word beside the same kind of button.
+    let mut standings: Vec<String> = WORDS.iter().map(|word| format!("permission-{word}-standing")).collect();
+    standings.push("capture-screen-standing".to_string());
     let mut excused: Vec<(&str, &str)> = super::agents::NOT_PRESSED.to_vec();
     for name in &standings {
         excused.push((name.as_str(), "how macOS stands, as words to read: the button beside it is pressed"));

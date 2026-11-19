@@ -109,6 +109,8 @@ mod computer_order;
 mod diagnostics_page;
 // The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).
 mod permissions_page;
+// The setup of the capture of the window in front, under the four rows of that page: the switch, the leave to record the screen and the key (b2604).
+mod permissions_capture;
 #[cfg(test)]
 mod pc_words_tests;
 #[cfg(test)]
@@ -1947,6 +1949,8 @@ impl SettingsView {
             (Shortcut::Region, config.region.enabled, &config.region.key),
             (Shortcut::NextWaiting, !config.next_waiting.trim().is_empty(), &config.next_waiting),
             (Shortcut::QuickEntry, !config.quick_entry.key.trim().is_empty(), &config.quick_entry.key),
+            // The system is asked for the key of the capture only while it is on, so only then is the key somebody's (`Shell::register_shortcuts`).
+            (Shortcut::Capture, config.capture.enabled && !config.capture.key.trim().is_empty(), &config.capture.key),
         ]
         .into_iter()
         .find(|(other, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
@@ -3485,6 +3489,7 @@ impl SettingsView {
             Shortcut::Region => (config.region.key.as_str(), config.region.enabled, 3),
             Shortcut::NextWaiting => (config.next_waiting.as_str(), !config.next_waiting.trim().is_empty(), 4),
             Shortcut::QuickEntry => (config.quick_entry.key.as_str(), !config.quick_entry.key.trim().is_empty(), 5),
+            Shortcut::Capture => (config.capture.key.as_str(), !config.capture.key.trim().is_empty(), 6),
         };
         let recording = self.recording == Some(which);
         let valid = hotkey::parse(spec).is_ok();
@@ -5119,6 +5124,7 @@ fn shortcut_name(which: Shortcut) -> &'static str {
         Shortcut::Region => "Point at the screen",
         Shortcut::NextWaiting => "Next agent that waits",
         Shortcut::QuickEntry => "Quick Entry",
+        Shortcut::Capture => tr!("Capture the window in front"),
     }
 }
 

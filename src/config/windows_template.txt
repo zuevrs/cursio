@@ -23,6 +23,7 @@ leave key rail.key
 leave key notifications.focus_mute
 leave table menubar
 leave table region
+leave table capture
 leave table voice
 
 # The keys that work from any program are Windows keys too, since `hotkey::win32` (b1929), so the tables of Show Cursio and of Quick Entry are in the file, said as a PC has them: off at the start, and

@@ -52,6 +52,9 @@ pub enum Command {
     /// (Ctrl-Opt-1 to 9). Again, it goes.
     #[cfg(any(not(windows), test))]
     Tile(u8),
+    /// A picture of the window in front, of any app, onto the line of the Thread that has the focus (`window_capture`, the key of `[capture]`).
+    #[cfg(any(not(windows), test))]
+    CaptureWindow,
 }
 
 impl Command {
@@ -77,6 +80,7 @@ impl Command {
             Command::SystemLook => 16,
             // The tiles come after the numbers of the menu's own items, which stop well short of a hundred.
             Command::Tile(number) => TILE_TAGS + isize::from(number),
+            Command::CaptureWindow => 17,
         }
     }
 
@@ -99,6 +103,7 @@ impl Command {
             14 => Command::NextWaiting,
             15 => Command::QuickEntry,
             16 => Command::SystemLook,
+            17 => Command::CaptureWindow,
             tag if (TILE_TAGS + 1..=TILE_TAGS + 9).contains(&tag) => Command::Tile((tag - TILE_TAGS) as u8),
             _ => return None,
         })
@@ -150,6 +155,15 @@ pub fn inbox_key(down: bool) {
 pub fn region_key(down: bool) {
     if down {
         send(Command::PointAtScreen);
+    }
+}
+
+/// The shortcut for the capture of the window in front went down, or came up.
+#[cfg(any(not(windows), test))]
+#[cfg(unix)]
+pub fn capture_window_key(down: bool) {
+    if down {
+        send(Command::CaptureWindow);
     }
 }
 
@@ -399,12 +413,15 @@ mod tests {
             Command::SystemLook,
             Command::Tile(1),
             Command::Tile(9),
+            Command::CaptureWindow,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
         assert_eq!(Command::from_tag(0), None);
-        // 16 was the first number that no command had; the system's look (`build104` t1) took it, and 17 is the first now.
-        assert_eq!(Command::from_tag(17), None);
+        // 16 was the first number that no command had; the system's look (`build104` t1) took it, and 17 is the first now. Mended to the NEW fact (b2604): the key that takes a picture of the
+        // window in front took 17, and 18 is the first now.
+        assert_eq!(Command::CaptureWindow.tag(), 17);
+        assert_eq!(Command::from_tag(18), None);
         // The tiles' keys have their own numbers, 101 to 109, and no tenth.
         assert_eq!((Command::Tile(1).tag(), Command::Tile(9).tag()), (101, 109));
         assert_eq!((Command::from_tag(100), Command::from_tag(110)), (None, None));

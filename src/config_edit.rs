@@ -168,6 +168,9 @@ pub enum Shortcut {
     NextWaiting,
     /// Opens the quick-entry bar.
     QuickEntry,
+    /// Takes a picture of the window in front, of any app, onto the line of the Thread that has the focus (`[capture]`, b2604). Its well writes the key only: whether the
+    /// capture is on is the switch's (`Pick::CaptureWindow`), and an empty key is no key.
+    Capture,
 }
 
 /// What the settings window changes, one thing at a time, and what that is in
@@ -573,6 +576,9 @@ pub enum Pick {
     LimitNear(bool),
     /// Whether a Claude Code Thread that is gone back to after an hour or more asks before its first message (`ask_before_cold_resume`, b2780): written both ways, as the other switches are.
     AskBeforeColdResume(bool),
+    /// Whether the key takes a picture of the window in front (`[capture] enabled`, b2604): off until a person switches it on, and it writes that and nothing else, so
+    /// that the key a person chose stays theirs.
+    CaptureWindow(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -687,6 +693,8 @@ impl Pick {
                     (Shortcut::Region, None) => vec![set("region", "enabled", Setting::Bool(false))],
                     (Shortcut::NextWaiting, key) => vec![set("", "next_waiting", Setting::Text(key.clone().unwrap_or_default()))],
                     (Shortcut::QuickEntry, key) => vec![set("quick_entry", "key", Setting::Text(key.clone().unwrap_or_default()))],
+                    // The key alone: the capture is switched on and off by its own switch, and a key that is crossed out is an empty one.
+                    (Shortcut::Capture, key) => vec![set("capture", "key", Setting::Text(key.clone().unwrap_or_default()))],
                 }
             }
             // Show Cursio has a switch of its own in the file (`enabled`), and keeps the key it has, as `Pick::Shortcut(Shortcut::Window, None)` does; the other two are on by a key
@@ -726,6 +734,7 @@ impl Pick {
             Pick::DictationSend(on) => one("voice", "send", Setting::Bool(*on)),
             Pick::DictationOnDevice(on) => one("voice", "on_device", Setting::Bool(*on)),
             Pick::RegionTalk(on) => one("region", "talk", Setting::Bool(*on)),
+            Pick::CaptureWindow(on) => one("capture", "enabled", Setting::Bool(*on)),
             Pick::DictationLanguage(language) => one("voice", "language", Setting::Text(language.clone())),
             Pick::NotifyBell(on) => one("notifications", "bell", Setting::Bool(*on)),
             Pick::NotifyPrograms(on) => one("notifications", "programs", Setting::Bool(*on)),
@@ -2537,6 +2546,26 @@ mod tests {
         assert_eq!(Config::parse(&waiting).unwrap().font.size, 14.0, "{waiting}");
         let gone = apply(&waiting, &Pick::Shortcut(Shortcut::NextWaiting, None).changes()).unwrap();
         assert_eq!(Config::parse(&gone).unwrap().next_waiting, "", "{gone}");
+    }
+
+    #[test]
+    fn the_capture_is_switched_on_by_its_switch_and_its_key_is_written_by_the_well_and_neither_writes_the_other() {
+        // The switch writes `enabled` and nothing else, so that the key a person chose stays theirs; the well writes the key and does not switch the capture on.
+        let keyed = apply("[font]\nsize = 14\n", &Pick::Shortcut(Shortcut::Capture, Some("ctrl-alt-j".into())).changes()).unwrap();
+        let config = Config::parse(&keyed).unwrap();
+        assert_eq!((config.capture.enabled, config.capture.key.as_str()), (false, "ctrl-alt-j"), "{keyed}");
+        assert_eq!(config.font.size, 14.0, "what was there stays:\n{keyed}");
+        let on = apply(&keyed, &Pick::CaptureWindow(true).changes()).unwrap();
+        let config = Config::parse(&on).unwrap();
+        assert_eq!((config.capture.enabled, config.capture.key.as_str()), (true, "ctrl-alt-j"), "the switch keeps the key:\n{on}");
+        let off = apply(&on, &Pick::CaptureWindow(false).changes()).unwrap();
+        assert_eq!(Config::parse(&off).unwrap().capture, config::CaptureConfig { enabled: false, key: "ctrl-alt-j".into() }, "{off}");
+        // A key that is crossed out is an empty one, which is how the file says that there is none (the default would otherwise come back); the switch stays as it was.
+        let crossed = apply(&on, &Pick::Shortcut(Shortcut::Capture, None).changes()).unwrap();
+        let config = Config::parse(&crossed).unwrap();
+        assert_eq!((config.capture.enabled, config.capture.key.as_str()), (true, ""), "{crossed}");
+        // Nothing of the table is written before a person presses something.
+        assert!(!apply("[font]\nsize = 14\n", &[]).unwrap().contains("[capture]"));
     }
 
     #[test]

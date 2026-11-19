@@ -1478,6 +1478,56 @@ pub fn ask_for(need: Need) -> Need {
     need
 }
 
+// ---- the window in front, for the key that takes a picture of it (`window_capture`, b2604) ------------------------------
+
+/// Every window on the screen, front to back, as `cursio screen windows` lists them.
+#[cfg(any(not(windows), test))]
+pub fn windows_on_screen() -> Result<Vec<Window>, String> {
+    platform::windows()
+}
+
+/// The app that has the keyboard.
+#[cfg(any(not(windows), test))]
+pub fn app_in_front() -> Option<Front> {
+    platform::front()
+}
+
+/// A picture of one window, in the file `out`: the window alone, with no shadow and no sound.
+#[cfg(any(not(windows), test))]
+pub fn picture_of_window(window: &Window, out: &Path) -> Result<(), String> {
+    platform::capture(window.id, out)
+}
+
+#[cfg(any(not(windows), test))]
+impl Window {
+    /// Whether a person would call it the window of an app: on the ordinary layer (a menu bar, a Dock and a pop-up are on others), not clear glass, not a
+    /// speck, and not what the window server keeps on the screen itself.
+    pub fn is_app_window(&self) -> bool {
+        self.layer == 0 && self.visible() && !self.is_the_systems() && !self.app.trim().is_empty()
+    }
+
+    /// Whether it is Cursio's own window.
+    pub fn is_cursios(&self) -> bool {
+        is_cursio_window(self, std::process::id() as i32)
+    }
+}
+
+#[cfg(any(not(windows), test))]
+impl Front {
+    /// Whether the app that has the keyboard is Cursio itself.
+    pub fn is_cursio(&self) -> bool {
+        is_cursio_front(self, std::process::id() as i32)
+    }
+
+    /// Whether a window is one of this app's: by the process when the system said it, else by the name.
+    pub fn owns(&self, window: &Window) -> bool {
+        match self.pid {
+            Some(pid) if pid > 0 => window.pid == pid,
+            _ => window.app.trim().eq_ignore_ascii_case(self.name.trim()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
