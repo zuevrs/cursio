@@ -249,6 +249,9 @@ pub struct Taps {
     guard: guard::Guard,
     /// The first part of a letter that the last read ended in, held back from the emulator until the rest of it comes (`Letter`, b2685).
     letter: Letter,
+    /// The painting of a console of Windows that a read ended in the middle of, from its `ESC [ H` on, held back from the emulator until the next read (`os_pty::advance`). Empty
+    /// where nothing is held, and always on a system that has no console to paint.
+    repainting: Vec<u8>,
     /// The line feeds since a prompt began, while one has begun and not ended.
     prompt: Option<u16>,
     /// The prompt that began is the one that asks for the rest of a command (`k=s` or `k=c`), which is not marked.
@@ -642,7 +645,7 @@ pub fn advance<L: EventListener>(
 ) {
     let mut from = 0;
     for (end, tap) in taps.hear(bytes) {
-        advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &bytes[from..end]);
+        advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &mut taps.repainting, &bytes[from..end]);
         from = end;
         match tap {
             Tap::Version => {
@@ -724,7 +727,7 @@ pub fn advance<L: EventListener>(
             }
         }
     }
-    advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &bytes[from..]);
+    advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &mut taps.repainting, &bytes[from..]);
 }
 
 /// Feeds `bytes` to the terminal emulator, except a title or a write to the clipboard that the program cancels (`guard`).
@@ -733,9 +736,10 @@ fn advance_guarded<L: EventListener>(
     term: &mut Term<L>,
     guard: &mut guard::Guard,
     letter: &mut Letter,
+    repainting: &mut Vec<u8>,
     bytes: &[u8],
 ) {
-    guard.pass(bytes, |part| advance_without_chat(parser, term, letter, part));
+    guard.pass(bytes, |part| advance_without_chat(parser, term, letter, repainting, part));
 }
 
 /// The first part of a letter of two to four bytes that a read ended in the middle of: one to three bytes, kept until the rest of the letter comes. A pty gives a program's output in reads that end
@@ -773,12 +777,12 @@ fn unfinished_letter(bytes: &[u8]) -> usize {
 
 /// Feeds `bytes` to the parser, with what a letter that the last read began has held (`letter`) in front of them, and without the first part of a letter that these end in, which is kept for the next
 /// read. At most three bytes are kept, so there is nothing here for a program to fill; what the parser is given is what it would be given of the whole stream, in the same order.
-fn advance_whole_letters<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, letter: &mut Letter, bytes: &[u8]) {
+fn advance_whole_letters<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, letter: &mut Letter, repainting: &mut Vec<u8>, bytes: &[u8]) {
     if letter.len == 0 {
         let cut = bytes.len() - unfinished_letter(bytes);
         letter.keep(&bytes[cut..]);
         if cut > 0 {
-            feed(parser, term, &bytes[..cut]);
+            feed(parser, term, repainting, &bytes[..cut]);
         }
         return;
     }
@@ -788,7 +792,7 @@ fn advance_whole_letters<L: EventListener>(parser: &mut Processor<StdSyncHandler
     let cut = joined.len() - unfinished_letter(&joined);
     letter.keep(&joined[cut..]);
     if cut > 0 {
-        feed(parser, term, &joined[..cut]);
+        feed(parser, term, repainting, &joined[..cut]);
     }
 }
 
@@ -797,6 +801,7 @@ fn advance_without_chat<L: EventListener>(
     parser: &mut Processor<StdSyncHandler>,
     term: &mut Term<L>,
     letter: &mut Letter,
+    repainting: &mut Vec<u8>,
     bytes: &[u8],
 ) {
     const PREFIX: &[u8] = b"\x1b]7700;";
@@ -810,7 +815,7 @@ fn advance_without_chat<L: EventListener>(
                 && bytes[after + end_off] == BEL
             {
                 if pos > from {
-                    advance_whole_letters(parser, term, letter, &bytes[from..pos]);
+                    advance_whole_letters(parser, term, letter, repainting, &bytes[from..pos]);
                 }
                 from = after + end_off + 1;
                 scan = from;
@@ -820,16 +825,20 @@ fn advance_without_chat<L: EventListener>(
         scan = pos + 1;
     }
     if from < bytes.len() {
-        advance_whole_letters(parser, term, letter, &bytes[from..]);
+        advance_whole_letters(parser, term, letter, repainting, &bytes[from..]);
     }
 }
 
-/// Gives the terminal emulator `bytes`. A console of Windows paints its screen again when it is resized, which is met on the way (`os_pty::advance`).
-fn feed<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, bytes: &[u8]) {
+/// Gives the terminal emulator `bytes`. A console of Windows paints its screen again when it is resized, which is met on the way, and what of a painting a read ends in the middle of
+/// is held in `repainting` for the next (`os_pty::advance`).
+fn feed<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, repainting: &mut Vec<u8>, bytes: &[u8]) {
     #[cfg(any(windows, test))]
-    crate::os_pty::advance(parser, term, bytes);
+    crate::os_pty::advance(parser, term, repainting, bytes);
     #[cfg(not(any(windows, test)))]
-    parser.advance(term, bytes);
+    {
+        let _ = repainting;
+        parser.advance(term, bytes);
+    }
 }
 
 /// A program that goes to a screen of its own (an editor with a terminal in it, which says its marks there) or comes back from it

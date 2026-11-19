@@ -157,26 +157,61 @@ const HOMES: [&[u8]; 2] = [b"\x1b[H", b"\x1b[1;1H"];
 #[cfg(any(windows, test))]
 const WITNESSES: usize = 3;
 
+/// The most that is held back of a painting that is cut (`advance`): the first rows of a screen of letters that are four bytes long and four hundred wide are under it. Where a
+/// painting is cut after more than this it is given as it comes, and is not met.
+#[cfg(any(windows, test))]
+const MOST_HELD: usize = 8192;
+
 /// Gives the emulator what a console said, and meets on the way the painting that follows a resize (`mend`): the console hides the cursor and, when it has printed since it
 /// painted last, takes it to the last row for a line feed there, and then it says `ESC [ H` and its rows (both are seen of ConPTY of Windows 11, `os_conpty/resize_loss_tests.rs`).
-/// Where there is no such painting it is `Processor::advance`. A painting whose `ESC [ H` is cut between two reads is not met, and loses its lines as it did.
+/// Where there is no such painting it is `Processor::advance`.
+///
+/// A pipe gives what it holds when it is read, and that is not where a painting ends: a read may end inside the `ESC [ H` (it ends with `ESC [`, and the next begins with `H`) or
+/// after it and before the rows that tell where the painting is (`is_cut`), and a painting that is met by what a read holds does not know that. So where the grid was resized lately,
+/// the console is painting (it has hidden its cursor, and the screen is not a program's), and the read ends so, what there is from the `ESC` of the `ESC [ H` to its end is
+/// not given to the emulator but kept in `held`, and is put before what is read next: the emulator is given the same bytes in the same order, a read later, and the painting is
+/// met whole. What is kept is a piece of a sequence or of the first rows of a painting, which show nothing until more of them come, and no more than `MOST_HELD` bytes.
 #[cfg(any(windows, test))]
-pub(crate) fn advance<T: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<T>, bytes: &[u8]) {
+pub(crate) fn advance<T: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<T>, held: &mut Vec<u8>, bytes: &[u8]) {
+    let joined;
+    let bytes = if held.is_empty() {
+        bytes
+    } else {
+        joined = [held.as_slice(), bytes].concat();
+        held.clear();
+        joined.as_slice()
+    };
     let (mut from, mut scan) = (0, 0);
     while let Some(offset) = bytes[scan..].iter().position(|&byte| byte == 0x1b) {
         let at = scan + offset;
-        if let Some(home) = HOMES.iter().find(|home| bytes[at..].starts_with(home)) {
+        let rest = &bytes[at..];
+        let home = HOMES.iter().find(|home| rest.starts_with(home));
+        // What is left of the read is the beginning of one of them, and no more: the read ended inside it.
+        let begins_home = home.is_none() && HOMES.iter().any(|home| home.starts_with(rest));
+        if home.is_some() || begins_home {
             parser.advance(term, &bytes[from..at]);
             from = at;
-            let painting = &bytes[at + home.len()..];
             // Under a held update the bytes before it have not been acted on yet, and the rows are not the ones that the painting is about to write over.
             if parser.sync_bytes_count() == 0 && resized_lately(known_by(term)) {
-                mend(term, painting);
+                let painting = home.map_or(&[][..], |home| &rest[home.len()..]);
+                if painting_is_under_way(term) && rest.len() <= MOST_HELD && (begins_home || is_cut(painting)) {
+                    held.extend_from_slice(rest);
+                    return;
+                }
+                if home.is_some() {
+                    mend(term, painting);
+                }
             }
         }
         scan = at + 1;
     }
     parser.advance(term, &bytes[from..]);
+}
+
+/// Whether the console is painting its screen now: it hides its cursor to do it, and a program that is on a screen of its own has none that a console paints over.
+#[cfg(any(windows, test))]
+fn painting_is_under_way<T: EventListener>(term: &Term<T>) -> bool {
+    !term.mode().intersects(TermMode::ALT_SCREEN | TermMode::SHOW_CURSOR)
 }
 
 /// The grid is given its size at once and the console takes it when it reads the signal, and a program that prints in between is scrolling a console that
@@ -210,14 +245,37 @@ fn mend<T: EventListener>(term: &mut Term<T>, painting: &[u8]) {
 /// sequences that draw it. It stops where it meets what it does not know, which is where the console puts the cursor when it is done.
 #[cfg(any(windows, test))]
 fn painted_rows(painting: &[u8], most: usize) -> Vec<String> {
+    scan_painting(painting, most).0
+}
+
+/// Whether a painting that has been read as far as `painting` is to be read further before it can be told where its rows are (`advance` holds it back for that): the rows of
+/// what there is are fewer than `WITNESSES` and it ends where something was not ended (a letter, a sequence, a row) or where nothing is yet, and its first row, when it has one,
+/// is a row to look for (an empty one is none, and a painting that begins so is let be).
+#[cfg(any(windows, test))]
+fn is_cut(painting: &[u8]) -> bool {
+    let (rows, ran_out) = scan_painting(painting, WITNESSES);
+    ran_out && rows.len() < WITNESSES && rows.first().is_none_or(|row| !row.is_empty())
+}
+
+/// `painted_rows`, and whether what it read was all of `painting` without meeting what it does not know and before it had `most` rows: more of the painting may add rows.
+#[cfg(any(windows, test))]
+fn scan_painting(painting: &[u8], most: usize) -> (Vec<String>, bool) {
     let mut rows = Vec::new();
     let mut row = String::new();
     let mut at = 0;
+    let mut ran_out = false;
     while at < painting.len() && rows.len() < most {
         match painting[at] {
             0x1b => {
-                let Some(sequence) = painting[at..].strip_prefix(b"\x1b[") else { break };
-                let Some(end) = sequence.iter().position(|byte| (0x40..=0x7e).contains(byte)) else { break };
+                // `ESC` alone is the beginning of one that is read later.
+                let Some(sequence) = painting[at..].strip_prefix(b"\x1b[") else {
+                    ran_out = painting.len() - at == 1;
+                    break;
+                };
+                let Some(end) = sequence.iter().position(|byte| (0x40..=0x7e).contains(byte)) else {
+                    ran_out = true;
+                    break;
+                };
                 match sequence[end] {
                     // Cleared to the end of the row, or a colour: the letters are the same.
                     b'K' | b'm' => {}
@@ -239,13 +297,22 @@ fn painted_rows(painting: &[u8], most: usize) -> Vec<String> {
             byte if byte < 0x20 => break,
             _ => {
                 let end = painting[at..].iter().position(|&byte| byte < 0x20).map_or(painting.len(), |place| at + place);
-                let Ok(text) = std::str::from_utf8(&painting[at..end]) else { break };
+                let text = match std::str::from_utf8(&painting[at..end]) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        // A letter of which what there is of it is the beginning, and no more.
+                        ran_out = end == painting.len() && error.error_len().is_none();
+                        break;
+                    }
+                };
                 row.push_str(text);
                 at = end;
             }
         }
     }
-    rows
+    // All of it was read, and what is wanted of it is not all there.
+    ran_out |= at >= painting.len() && rows.len() < most;
+    (rows, ran_out)
 }
 
 /// The letters of a row of the screen, without the empty cells at its end.
@@ -421,14 +488,26 @@ mod tests {
 
         /// The same, and the console paints as it does when it has printed since it painted last (`Console::paint_after_scrolling`) where `scrolled_first` is said.
         fn resize_before_the_console_knows_painting(&mut self, columns: usize, rows: usize, printed: &[String], scrolled_first: bool) {
+            self.resize_and_paint_in_reads(columns, rows, printed, scrolled_first, None);
+        }
+
+        /// The same, and the painting is read in two reads, the first of `cut` of its bytes (none: it is read whole). What the painting is in bytes is given back.
+        fn resize_and_paint_in_reads(&mut self, columns: usize, rows: usize, printed: &[String], scrolled_first: bool, cut: Option<usize>) -> usize {
             resize_grid(&mut self.term, columns, rows);
             for text in printed {
                 self.line(text);
             }
             self.console.resized(columns, rows);
             let picture = if scrolled_first { self.console.paint_after_scrolling() } else { self.console.paint() };
-            self.feed(&picture);
+            match cut {
+                Some(at) => {
+                    self.feed(&picture[..at]);
+                    self.feed(&picture[at..]);
+                }
+                None => self.feed(&picture),
+            }
             assert_eq!((self.term.columns(), self.term.screen_lines()), (columns, rows));
+            picture.len()
         }
 
         /// Every row, from the oldest line of the history to the last of the screen that has anything in it.
@@ -604,5 +683,98 @@ mod tests {
         assert_eq!(painted_rows(b"one\r\n\x07bell\r\n", 3), ["one"], "and at a control that it does not know");
         assert_eq!(painted_rows("\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}\x1b[K\r\n".as_bytes(), 1), ["\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}"]);
         assert!(painted_rows(&[0xff, b'\r', b'\n'], 1).is_empty(), "bytes that are not letters are no row");
+    }
+
+    #[test]
+    fn a_painting_that_is_read_in_two_reads_cut_at_any_byte_is_met_as_one_that_is_read_whole() {
+        // The painting of ConPTY after a resize of a pane that is printing, in the two ways that it begins (`Console::paint`, `Console::paint_after_scrolling`), cut where a read can
+        // end: after each of its bytes, in its `ESC [ H`, in the letters of its first rows and after them. A pipe gives what it holds when it is read, and that is not where a painting ends.
+        for scrolled_first in [false, true] {
+            for (columns, rows) in [(20, 9), (30, 12)] {
+                // A console says the line feed first only when its program has printed since it painted last.
+                for count in if scrolled_first { 1..=4 } else { 0..=4 } {
+                    let printed = printed_after_twenty(count);
+                    let every: Vec<String> = (1..=20 + count).map(|number| format!("line {number}")).collect();
+                    let length = Pane::printing(20, 6, 20).resize_and_paint_in_reads(columns, rows, &printed, scrolled_first, None);
+                    let mut lost = Vec::new();
+                    for cut in 1..length {
+                        let mut pane = Pane::printing(20, 6, 20);
+                        pane.resize_and_paint_in_reads(columns, rows, &printed, scrolled_first, Some(cut));
+                        if pane.rows() != every {
+                            lost.push(cut);
+                        }
+                    }
+                    assert!(lost.is_empty(), "{columns}x{rows}, {count} lines printed before the console took its size, painting from `{}`: lines are lost when the {length} bytes are cut after byte {lost:?}", if scrolled_first { "a scroll" } else { "its first row" });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_painting_is_cut_where_it_ends_before_its_rows_are_known_and_is_not_where_what_is_not_known_ends_it() {
+        assert!(is_cut(b""), "nothing of it yet");
+        assert!(is_cut(b"one"), "a row that is not ended");
+        assert!(is_cut(b"one\r\ntwo\x1b[K"), "the second row is not ended yet");
+        assert!(is_cut(b"one\r\n\x1b"), "the beginning of a sequence");
+        assert!(is_cut(b"one\r\n\x1b[3"), "a sequence that has no end yet");
+        assert!(is_cut("\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}".as_bytes().split_at(3).0), "a letter of which one byte is read");
+        assert!(!is_cut(b"one\r\ntwo\x1b[K\r\nthree\x1b[K\r\nfour"), "three rows are the rows that are looked for");
+        assert!(!is_cut(b"\x1b[K\r\nrest"), "a first row that is empty is no row to look for");
+        assert!(!is_cut(b"one\r\n\x1b[2;3Hmoved"), "what is not known ends what can be read of it");
+        assert!(!is_cut(b"one\r\n\x07"), "a control that is not known");
+        assert!(!is_cut(&[0xff]), "bytes that are not letters");
+    }
+
+    #[test]
+    fn what_a_read_ends_in_the_middle_of_a_painting_is_given_to_the_emulator_with_the_next_read_and_never_more_than_the_most_that_is_held() {
+        let mut pane = Pane::printing(20, 6, 20);
+        resize_grid(&mut pane.term, 20, 9);
+        pane.feed("\x1b[?25l\x1b[Hnew");
+        assert!(!row_text(&pane.term, 0).starts_with("new"), "the cut painting waits for the rest of it: {:?}", row_text(&pane.term, 0));
+        // It waits for the rows that tell where it is (`WITNESSES`), and then all of it is given, in the order that it was said.
+        pane.feed("\x1b[K\r\ntwo\x1b[K\r\n");
+        assert!(!row_text(&pane.term, 0).starts_with("new"), "two rows are not enough to tell: {:?}", row_text(&pane.term, 0));
+        pane.feed("three\x1b[K\r\nfour\x1b[K");
+        assert_eq!((0..4).map(|line| row_text(&pane.term, line)).collect::<Vec<_>>(), ["new", "two", "three", "four"], "and is given with the read that has the rest");
+        let mut long = Pane::printing(20, 6, 20);
+        resize_grid(&mut long.term, 20, 9);
+        long.feed(&format!("\x1b[?25l\x1b[H{}", "x".repeat(MOST_HELD + 1)));
+        assert!(row_text(&long.term, 0).starts_with("xxxx"), "a painting that is cut after more than the most that is held is given as it comes");
+    }
+
+    #[test]
+    fn what_is_read_is_given_to_the_emulator_at_once_where_the_cursor_is_shown_or_the_screen_is_a_programs() {
+        // A console that paints hides its cursor and has its screen; a program that homes its cursor and writes is none of that.
+        let mut shown = Pane::printing(20, 6, 20);
+        resize_grid(&mut shown.term, 20, 9);
+        shown.feed("\x1b[Habc");
+        assert!(row_text(&shown.term, 0).starts_with("abc"), "a cursor that is shown: {:?}", row_text(&shown.term, 0));
+        let mut screen_of_its_own = Pane::printing(20, 6, 20);
+        resize_grid(&mut screen_of_its_own.term, 20, 9);
+        screen_of_its_own.feed("\x1b[?1049h\x1b[?25l\x1b[Habc");
+        assert!(row_text(&screen_of_its_own.term, 0).starts_with("abc"), "a screen of its own: {:?}", row_text(&screen_of_its_own.term, 0));
+    }
+
+    #[test]
+    fn a_stream_that_says_home_and_is_cut_at_any_byte_is_read_as_it_is_whole_in_a_grid_that_was_resized_and_in_one_that_was_not() {
+        // None of its rows is a row that the grid has, so nothing is mended: what the cut may change is the emulator's own reading of it, and it must not.
+        let stream = "\x1b[?25l\x1b[Hone\x1b[K\r\ntwo\x1b[K\r\nthree\x1b[K\r\nfour\x1b[1;1Hfive\x1b[K\x1b[1;31m red\x1b[0m\x1b[H\x1b[1;1Hsix\x1b[K\r\nseven";
+        // What a pane shows after it has read `reads` one after the other (it is resized where it is, and does not move after: a grid is known by its address).
+        let read = |resized: bool, reads: &[&str]| {
+            let mut pane = Pane::printing(20, 6, 20);
+            if resized {
+                resize_grid(&mut pane.term, 20, 9);
+            }
+            for text in reads {
+                pane.feed(text);
+            }
+            (pane.rows(), pane.term.grid().cursor.point, pane.term.mode().contains(TermMode::SHOW_CURSOR))
+        };
+        for resized in [false, true] {
+            let whole = read(resized, &[stream]);
+            for cut in 1..stream.len() {
+                assert_eq!(read(resized, &[&stream[..cut], &stream[cut..]]), whole, "resized: {resized}, cut after byte {cut}");
+            }
+        }
     }
 }
