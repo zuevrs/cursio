@@ -108,7 +108,7 @@ You get the files of a turn back as they were, with no git commands. Cursio keep
 
 If you changed a file since the turn ended, Cursio says which and asks before it writes over it.
 
-A checkpoint is a git commit that no branch has, under `refs/cursio/checkpoints`. Taking one touches none of your files, your index or your branches. In a Terminal pane they are kept only with `checkpoints = true`, and a project with more than 50,000 files or 2,048 MiB gets none.
+A checkpoint is a git commit that no branch has, under `refs/cursio/checkpoints`. Taking one touches none of your files, your index or your branches. In a Terminal pane they are kept only with `checkpoints = true`, and a project with more than 50,000 files or 2,048 MiB gets none. On Windows, a project with more than 20,000 files is not checked for a file that was written again with as many bytes and had its old write time put back (some tools keep the times of what they copy). A checkpoint may still hold the old text of such a file, and Undo does not put it back.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/branch-ready-dark.png">

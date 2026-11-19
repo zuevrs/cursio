@@ -2,7 +2,7 @@
 //! the version that git for Windows writes at first, 2; a repository that has `feature.manyFiles` set (the big ones) has version 4, and an entry that was added with `-N` or is left out of the
 //! folder has the two more bytes of flags of version 3, so the three are read from what git wrote and not from a text that this file made up.
 
-use super::restored_times::kept_of;
+use super::restored_times::{MOST_LOOKED_AT, kept_of};
 use super::*;
 
 #[test]
@@ -52,4 +52,18 @@ fn the_plain_files_of_an_index_are_read_in_each_version_and_a_file_that_git_is_t
     let whole = std::fs::read(dir.join(".git").join("index")).unwrap();
     assert!(kept_of(&whole[..12 + 70]).is_none(), "an index that ends in the middle of its entries is not read");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The number as the guide writes it: `20,000`.
+fn with_comma(number: usize) -> String {
+    format!("{},{:03}", number / 1000, number % 1000)
+}
+
+#[test]
+fn the_guide_says_how_many_files_the_look_at_change_times_goes_to_and_that_a_file_beyond_it_is_not_put_back_by_undo() {
+    // Read as it stands (not built in), so that the words and the limit are looked at together whenever the test runs.
+    let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/GUIDE.md")).unwrap();
+    let limit = format!("more than {} files is not checked for a file that was written again", with_comma(MOST_LOOKED_AT));
+    assert!(guide.contains(&limit), "docs/GUIDE.md does not say `{limit}`: a limit of the undo that the guide does not say is one that a person finds out by losing a file");
+    assert!(guide.contains("and Undo does not put it back"), "docs/GUIDE.md does not say what the undo does not do for such a file");
 }
