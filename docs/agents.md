@@ -28,7 +28,7 @@ cursio hooks uninstall claude
 - `cursio hooks install claude --usage` has Cursio also run the status line of Claude Code, to show how much of its 5-hour and weekly limits is used in the card and the rail. Yours runs inside it, and `uninstall` puts it back.
 - dsh has no hook that runs a command, so `cursio hooks install dsh` adds a small plugin to the patch file that dsh reads (`cordis.patch.yml`), and `uninstall` takes it out again.
 
-Most agents have a variable that moves their settings, and Cursio follows it: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `OMP_CODING_AGENT_DIR` (omp also reads `PI_CODING_AGENT_DIR`, as pi does), `OPENCODE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`. dsh's card looks in `~/.dsh` only: its `DSH_HOME` moves the sessions and the plugin that Cursio reads, and not its card.
+Most agents have a variable that moves their settings, and Cursio follows it: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `OMP_CODING_AGENT_DIR` (omp also reads `PI_CODING_AGENT_DIR`, as pi does), `OPENCODE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`, `HERMES_HOME`. Droid, Antigravity and Devin follow none. dsh's card looks in `~/.dsh` only: its `DSH_HOME` moves the sessions and the plugin that Cursio reads, and not its card.
 
 For its hooks, Cursor Agent is the exception. It reads `hooks.json` from the `.cursor` folder of your home folder and from nowhere else, so that is where Cursio puts them, whatever `CURSOR_CONFIG_DIR` says. The variable still moves the rest of what Cursor Agent keeps, its sessions among it.
 
