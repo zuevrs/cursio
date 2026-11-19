@@ -2108,7 +2108,8 @@ impl Workspace {
             div().flex_none().h(px(CHIP_ROW)).px(px(CHIP_SIDE)).flex().items_center().child(chip)
         });
         // The way to a new tab, at the right of the foot row (it stood at the left until the funnel took that place, design36: Rex has its two new-tab buttons at the right).
-        let plus = probe::named(
+        // A new tab that the person hid has no plus in the foot, as the strip and the capsule have none (`chrome_buttons::offered` lists it for the list too): its key and the palette's line stay.
+        let plus = (!self.config.bar_buttons().has("new-tab")).then(|| probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                     btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
@@ -2147,7 +2148,7 @@ impl Workspace {
                     this.drop_paths_on_strip(dropped.paths(), window, cx);
                 })),
             || "new-tab".to_string(),
-        );
+        ));
         // The foot is one row of the list's own ground: the filter's funnel at the left and the plus at the right, in the 28 point round-rects of the head.
         // The one menu stands between the funnel and the plus while the list is in the layout (`chrome_buttons::plan`, his A858: Rex's foot has its menu there); the funnel is at
         // the left end of the row and the group at the right.
@@ -2169,7 +2170,7 @@ impl Workspace {
             .items_center()
             .justify_between()
             .child(div().flex().items_center().gap(px(FUNNEL_COUNT_GAP)).child(funnel).children(count))
-            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(update).children(more).child(plus));
+            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(update).children(more).children(plus));
         let scrolling = probe::named(
             div()
                 .id("side-list")

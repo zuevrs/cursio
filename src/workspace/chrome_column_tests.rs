@@ -305,6 +305,16 @@ fn a_search_that_was_hidden_is_a_line_of_the_menu_and_stands_nowhere(cx: &mut Te
     assert!(seen.contains_key("side-more"), "and the menu itself is where it is");
 }
 
+/// A new tab that the person hid has no plus in the foot of the list, as it has none in the strip and none in the capsule of a window in one row (b1711): Customize View lists it for the list
+/// too (`chrome_buttons::offered`), and the plus was drawn whatever the file said. Its key and the palette's line stay the way to a new tab.
+#[gpui_kit::test]
+fn a_new_tab_that_was_hidden_has_no_plus_in_the_foot_of_the_list(cx: &mut TestAppContext) {
+    let (_guard, handle, _workspace) = open(cx, 1000.0, |ws| ws.config.bar_buttons_hidden = Some(vec!["new-tab".to_string()]));
+    let seen = boxes(cx, handle);
+    assert!(!seen.contains_key("new-tab"), "the plus is drawn nowhere: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(seen.contains_key("side-eye") && seen.contains_key("side-more"), "the rest of the foot stands where it did: {:?}", seen.keys().collect::<Vec<_>>());
+}
+
 // ---- the bar's room (data) ----
 
 /// The bar that has handed the search and the menu to the column keeps less at its right end, 56 points less, and draws what it draws in the same order: a room that held a

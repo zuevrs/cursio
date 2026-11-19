@@ -586,6 +586,22 @@ fn picture_inks(state: State, chrome: bool, theme: &Theme) -> (Hsla, Option<Hsla
     (ink(state, theme), None)
 }
 
+/// The picture of a button of the window's frame that is no `IconButton` (the Board's door in the bar grows by the width of its number): drawn as `IconButton::chrome` draws its own, in
+/// `Theme::chrome_rest` at rest and, once the pointer is on the box that wears `group`, in the quiet ink (`picture_inks`); picked, in the text's colour. It says what it wears to
+/// `pictures_drawn` under `id`, as an icon button does.
+pub fn chrome_picture(id: &str, icon: &'static str, picked: bool, group: impl Into<SharedString>, theme: &Theme) -> gpui_kit::Svg {
+    let (colour, pointed) = picture_inks(if picked { State::Active } else { State::Rest }, true, theme);
+    #[cfg(test)]
+    PICTURES.with(|list| list.borrow_mut().insert(id.to_string(), (colour, pointed)));
+    #[cfg(not(test))]
+    let _ = id;
+    let picture = glyph(icon, ICON, colour);
+    match pointed {
+        Some(full) => picture.group_hover(group.into(), move |style| style.text_color(full)),
+        None => picture,
+    }
+}
+
 // What the icon buttons drew their pictures in the last time, by the id of the button: `(now, pointed_at)` as `picture_inks` says. Only a
 // test reads it (`pictures_drawn`), to say what a button wears, for GPUI keeps the ink that it paints to itself. A window is one thread, so
 // this is a list for each test.
