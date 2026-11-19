@@ -98,9 +98,10 @@ fn the_page(cx: &mut TestAppContext, dir: &Path) -> (WindowGuard, AnyWindowHandl
     (guard, handle, view)
 }
 
-/// The row that opens the card is pressed, and what it started is done.
+/// The row that opens the card is pressed (the page is taken down to it first: it stands at the foot of the column), and what it started is done.
 #[cfg(unix)]
-fn open_the_card(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+fn open_the_card(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Drawn {
+    scrolled_to(cx, handle, view, "agents-find-open");
     click(cx, handle, "agents-find-open");
     cx.run_until_parked();
     drawn(cx, handle)
@@ -141,7 +142,7 @@ fn nothing_is_read_when_the_page_opens_and_the_card_is_one_row(cx: &mut TestAppC
 fn opening_the_card_reads_the_file_once_and_lists_what_is_in_it_by_name(cx: &mut TestAppContext) {
     let dir = stand_in("opened", Some(&registry_text()));
     let (_guard, handle, view) = the_page(cx, &dir);
-    let boxes = open_the_card(cx, handle);
+    let boxes = open_the_card(cx, handle, &view);
     assert_eq!(calls(&dir), 1, "one read");
     for id in ["alpha-agent", "birch", "claude-acp", "zeta"] {
         assert!(boxes.has(&format!("agents-find-row-{id}")), "{id} has a row: {:?}", boxes.0.keys().filter(|name| name.starts_with("agents-find")).collect::<Vec<_>>());
@@ -166,7 +167,7 @@ fn opening_the_card_reads_the_file_once_and_lists_what_is_in_it_by_name(cx: &mut
     // The program of a row that has to be brought says so.
     assert!(boxes.has("agents-find-needs-birch") && !boxes.has("agents-find-needs-zeta"), "only the program that is brought is said to be needed");
     // The hand-made list above it is as it was.
-    assert!(boxes.has("catalogue-row-claude-code") && boxes.has("catalogue-row-codex"), "the list of agents is still there");
+    assert!(boxes.has(&super::agent_list::row_of("Claude Code")) && boxes.has(&super::agent_list::row_of("Codex")), "the list of agents is still there");
 }
 
 #[cfg(unix)]
@@ -174,16 +175,16 @@ fn opening_the_card_reads_the_file_once_and_lists_what_is_in_it_by_name(cx: &mut
 fn a_second_opening_inside_a_day_asks_nothing_and_shutting_puts_the_rows_away(cx: &mut TestAppContext) {
     let dir = stand_in("again", Some(&registry_text()));
     let (_guard, handle, view) = the_page(cx, &dir);
-    open_the_card(cx, handle);
+    open_the_card(cx, handle, &view);
     assert_eq!(calls(&dir), 1);
     // Close: the rows go, the row stays.
-    click(cx, handle, "agents-find-open");
+    press(cx, handle, &view, "agents-find-open");
     cx.run_until_parked();
     let boxes = drawn(cx, handle);
     assert!(boxes.has("agents-find-open") && !boxes.has("agents-find-search") && !boxes.has("agents-find-row-zeta"), "shut: only the row");
     assert!(said(cx, &view).contains("  find: closed\n"));
     // Open again: the copy, with no request.
-    let boxes = open_the_card(cx, handle);
+    let boxes = open_the_card(cx, handle, &view);
     assert!(boxes.has("agents-find-row-zeta"), "the rows are back");
     assert_eq!(calls(&dir), 1, "a copy of less than a day is read and nothing is asked");
     assert!(said(cx, &view).contains(", not asked\n"), "{}", said(cx, &view));
@@ -194,7 +195,7 @@ fn a_second_opening_inside_a_day_asks_nothing_and_shutting_puts_the_rows_away(cx
 fn an_agent_that_the_list_has_already_says_added_and_has_no_button(cx: &mut TestAppContext) {
     let dir = stand_in("added", Some(&registry_text()));
     let (_guard, handle, view) = the_page(cx, &dir);
-    let boxes = open_the_card(cx, handle);
+    let boxes = open_the_card(cx, handle, &view);
     // Claude Code's own card pins `@agentclientprotocol/claude-agent-acp@0.102.0` and the registry names a newer one: it is the same agent.
     assert!(boxes.has("agents-find-added-claude-acp") && !boxes.has("agents-find-add-claude-acp"), "Added and no button");
     assert!(boxes.has("agents-find-add-zeta") && !boxes.has("agents-find-added-zeta"), "an agent that is not in the list has the button");
@@ -206,7 +207,7 @@ fn an_agent_that_the_list_has_already_says_added_and_has_no_button(cx: &mut Test
 fn typing_narrows_the_rows_by_name_and_by_what_they_say_and_nothing_found_says_so(cx: &mut TestAppContext) {
     let dir = stand_in("search", Some(&registry_text()));
     let (_guard, handle, view) = the_page(cx, &dir);
-    open_the_card(cx, handle);
+    open_the_card(cx, handle, &view);
     type_find(cx, handle, &view, "rev");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("agents-find-row-zeta") && !boxes.has("agents-find-row-alpha-agent") && !boxes.has("agents-find-row-birch"), "what Zeta says is found");
@@ -235,7 +236,7 @@ fn add_fills_the_form_with_the_registrys_command_and_saves_nothing_until_the_for
     let dir = stand_in("add", Some(&registry_text()));
     let (_guard, handle, view) = the_page(cx, &dir);
     let (picked, _listening) = listen(cx, &view);
-    open_the_card(cx, handle);
+    open_the_card(cx, handle, &view);
     press(cx, handle, &view, "agents-find-add-alpha-agent");
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
@@ -269,7 +270,7 @@ fn a_command_of_a_stranger_is_one_line_in_the_form_and_the_same_words_when_saved
     let dir = stand_in("hostile", Some(&text));
     let (_guard, handle, view) = the_page(cx, &dir);
     let (picked, _listening) = listen(cx, &view);
-    open_the_card(cx, handle);
+    open_the_card(cx, handle, &view);
     press(cx, handle, &view, "agents-find-add-evil");
     drawn(cx, handle);
     press(cx, handle, &view, "catalogue-add-save");
@@ -288,16 +289,16 @@ fn a_command_of_a_stranger_is_one_line_in_the_form_and_the_same_words_when_saved
 fn no_network_and_no_copy_says_so_in_one_quiet_line_and_leaves_the_list_alone(cx: &mut TestAppContext) {
     let dir = stand_in("offline", None);
     let (_guard, handle, view) = the_page(cx, &dir);
-    let boxes = open_the_card(cx, handle);
+    let boxes = open_the_card(cx, handle, &view);
     assert_eq!(calls(&dir), 1);
     assert!(boxes.has("agents-find-says") && !boxes.has("agents-find-search") && !boxes.has("agents-find-row-zeta"), "one line and no rows");
     let seen = said(cx, &view);
     assert!(seen.contains("  find: 0 agents, 0 left out, no file, No network\n"), "{seen}");
-    assert!(boxes.has("catalogue-row-claude-code") && boxes.has("catalogue-row-codex"), "the list of agents of this computer is still there");
+    assert!(boxes.has(&super::agent_list::row_of("Claude Code")) && boxes.has(&super::agent_list::row_of("Codex")), "the list of agents of this computer is still there");
     // A second press shuts it, and the next one asks again (there is no copy to read).
-    click(cx, handle, "agents-find-open");
+    press(cx, handle, &view, "agents-find-open");
     cx.run_until_parked();
-    open_the_card(cx, handle);
+    open_the_card(cx, handle, &view);
     assert_eq!(calls(&dir), 2, "with no copy, opening asks again");
 }
 
@@ -306,8 +307,8 @@ fn no_network_and_no_copy_says_so_in_one_quiet_line_and_leaves_the_list_alone(cx
 fn no_network_with_an_old_copy_shows_the_copy_with_its_age_in_quiet_words(cx: &mut TestAppContext) {
     let dir = stand_in("copy", Some(&registry_text()));
     let (_guard, handle, view) = the_page(cx, &dir);
-    open_the_card(cx, handle);
-    click(cx, handle, "agents-find-open");
+    open_the_card(cx, handle, &view);
+    press(cx, handle, &view, "agents-find-open");
     cx.run_until_parked();
     // The copy is three days old, and the network is gone.
     let kept = dir.join("kept.json");
@@ -316,7 +317,7 @@ fn no_network_with_an_old_copy_shows_the_copy_with_its_age_in_quiet_words(cx: &m
     value["fetched"] = json!(now - 3 * 86_400);
     std::fs::write(&kept, value.to_string()).unwrap();
     online(&dir, false);
-    let boxes = open_the_card(cx, handle);
+    let boxes = open_the_card(cx, handle, &view);
     assert_eq!(calls(&dir), 2, "the old copy is asked for again, and the network refuses");
     assert!(boxes.has("agents-find-row-zeta") && boxes.has("agents-find-add-zeta"), "the copy is listed");
     let seen = said(cx, &view);
@@ -328,8 +329,8 @@ fn no_network_with_an_old_copy_shows_the_copy_with_its_age_in_quiet_words(cx: &m
 #[gpui_kit::test]
 fn under_480_points_the_two_buttons_go_under_the_words(cx: &mut TestAppContext) {
     let dir = stand_in("narrow", Some(&registry_text()));
-    let (_guard, handle, _view) = the_page(cx, &dir);
-    open_the_card(cx, handle);
+    let (_guard, handle, view) = the_page(cx, &dir);
+    open_the_card(cx, handle, &view);
     let wide = drawn(cx, handle);
     let (name, add) = (wide.at("agents-find-name-alpha-agent"), wide.at("agents-find-add-alpha-agent"));
     assert!(add.x >= name.right() - 1.0 && add.y < name.bottom() + 30.0, "wide: the buttons are beside the words: {name:?} {add:?}");
@@ -345,7 +346,7 @@ fn return_in_the_search_does_not_save_the_form_and_a_search_for_the_card_finds_i
     let dir = stand_in("keys", Some(&registry_text()));
     let (_guard, handle, view) = the_page(cx, &dir);
     let (picked, _listening) = listen(cx, &view);
-    open_the_card(cx, handle);
+    open_the_card(cx, handle, &view);
     press(cx, handle, &view, "agents-find-add-zeta");
     // The keyboard goes to the search, and Return there is nothing: the form stays as it was.
     cx.update_window(handle, |_, window, cx| {

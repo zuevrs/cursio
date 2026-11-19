@@ -2260,7 +2260,6 @@ impl Workspace {
             .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner))
             // The sheet of omp's settings, while it is open over omp's own screen (`omp_door`): over the body, under the switch's card.
             .children(pane.omp_sheet.as_ref().filter(|_| !shows_chat).map(|door| door.element()))
-            .children(pane.agent_sheet.as_ref().filter(|_| !shows_chat).map(|door| door.element()))
             // The card of a pane that is being switched, over everything that the body has (`switch_cover`).
             .children(layer.card)
             .into_any_element();

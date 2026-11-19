@@ -18,7 +18,7 @@ fn the_row_is_behind_more_until_it_is_off_and_then_the_fold_opens_by_itself(cx: 
     {
         let (_guard, handle, view) = the_page(cx, "");
         assert!(!drawn(cx, handle).has("ask-cold-resume"), "the fold is closed while every row in it is as it starts");
-        click(cx, handle, "settings-advanced-agents");
+        super::agents_calm::open_more(cx, handle, &view);
         let boxes = scrolled_to(cx, handle, &view, "ask-cold-resume");
         assert!(boxes.has("ask-cold-resume") && boxes.has("resume-agents"), "{:?}", boxes.0.keys().filter(|name| name.contains("resume")).collect::<Vec<_>>());
         assert!(boxes.at("resume-agents").bottom() <= boxes.at("ask-cold-resume").y + 1.0, "after the row of carrying on agents, with the rows of what a resume does");
@@ -33,7 +33,7 @@ fn a_press_picks_the_key_the_other_way_from_what_the_file_says(cx: &mut TestAppC
         let (_guard, handle, view) = the_page(cx, text);
         let (picked, _listening) = listen(cx, &view);
         if text.is_empty() {
-            click(cx, handle, "settings-advanced-agents");
+            super::agents_calm::open_more(cx, handle, &view);
         }
         scrolled_to(cx, handle, &view, "ask-cold-resume");
         click(cx, handle, "ask-cold-resume");

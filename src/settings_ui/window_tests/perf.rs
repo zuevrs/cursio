@@ -80,6 +80,10 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
+                // What the Agents page says depends on how the first agent of the computer stands (an agent that is not here has no frames): the page is given one that is here and
+                // signed in, the same on every computer, and has not read its files yet.
+                let claude = crate::catalogue::merged(&Config::default()).entries.into_iter().find(|entry| entry.name == "Claude Code").expect("Claude Code is in the catalogue");
+                view.catalogue_stand_in(vec![(claude, crate::catalogue::State::Ready)]);
                 for page in Page::ALL {
                     let items = view.items(page, window, cx);
                     let mut from_items = Vec::new();

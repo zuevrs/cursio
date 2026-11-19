@@ -1,10 +1,10 @@
-//! The accounts of an agent on the Agents page, in the window (`build32_add_account_row`): `Add account` in the panel asks for a name in a line
-//! of its own, refuses what `add_in` would refuse and says why, makes the account once, hands the new tab the agent's sign-in with the variable
-//! of its folder, and does not make the account the one in use; and the switch of the rotation is there from two accounts on and writes for
-//! that agent. The store is a folder of the test's own, and what a tab is asked to type is only heard, never typed anywhere.
+//! The accounts of an agent on the page of that agent, in the window (`build32_add_account_row`): `Add account` at the end of the menu in the head asks for a name in a line
+//! of its own in the frame `Cursio in <Agent>`, refuses what `add_in` would refuse and says why, makes the account once, hands the new tab the agent's sign-in with the variable
+//! of its folder, and does not make the account the one in use; the switch of the rotation is there from two accounts on and writes for that agent; and a pick of an account
+//! in the menu moves to it. The store is a folder of the test's own, and what a tab is asked to type is only heard, never typed anywhere.
 
 use super::agent_list::{entries_named, home_of, the_list};
-use super::agents_calm::{click_on, open_panel};
+use super::agents_calm::{open_panel, press_into};
 use super::*;
 use crate::accounts;
 use crate::atomic_file::kit;
@@ -38,6 +38,12 @@ fn the_page(cx: &mut TestAppContext, base: &std::path::Path, open: &str) -> (Win
     (guard, handle, view)
 }
 
+/// A press on the menu of the accounts in the head of the page and then on its last entry, as a hand does: the form of a new account opens in the frame.
+fn open_the_form(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    click(cx, handle, "select-agent-page-account");
+    click(cx, handle, "agent-page-account-add-account");
+}
+
 /// What the new tab is asked to type for `command` with the variable `name` set to `folder`: the line of the shell that a tab starts here.
 fn sign_in_words(name: &str, folder: &str, command: &str) -> String {
     crate::os_shell::typed_form().with_variable(name, folder, command).expect("a folder with no control character")
@@ -54,13 +60,13 @@ fn a_name_that_is_refused_says_why_and_makes_nothing_and_a_good_one_makes_the_ac
     let (_guard, handle, view) = the_page(cx, &base, "claude-code");
     let (tabs, _listening) = listen_for_tabs(cx, &view);
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("agent-account-add-claude"), "the panel has the button: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(!boxes.has("agent-account-name"), "the form is not there until the button is pressed");
-    click_on(cx, handle, "agent-account-add-claude");
+    assert!(boxes.has("select-agent-page-account"), "the head has the menu that ends in Add account: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("agent-account-name"), "the form is not there until the entry is pressed");
+    open_the_form(cx, handle);
     assert!(drawn(cx, handle).has("agent-account-name"), "a press asks for a name in the page's own line");
 
     type_name(cx, handle, &view, "my work");
-    click_on(cx, handle, "agent-account-save");
+    press_into(cx, handle, &view, "agent-account-save");
     let said_now = said(cx, &view);
     assert!(said_now.contains("accounts claude refused: A name can have letters, digits, - _ and . only, with no space\n"), "{said_now}");
     assert!(drawn(cx, handle).has("agent-account-said-claude"), "the reason is drawn under the field");
@@ -68,7 +74,7 @@ fn a_name_that_is_refused_says_why_and_makes_nothing_and_a_good_one_makes_the_ac
 
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.account_escape(window, cx))).expect("the window is open");
     type_name(cx, handle, &view, "work");
-    click_on(cx, handle, "agent-account-save");
+    press_into(cx, handle, &view, "agent-account-save");
     let made = accounts::list_in(&base, Some(Product::Claude), 1);
     assert_eq!(made.iter().map(|info| info.profile.as_str()).collect::<Vec<_>>(), ["work"], "the account is made, once");
     assert!(!made[0].active && accounts::active_profile_in(&base, Product::Claude, 1).is_none(), "and it is not the one in use");
@@ -88,9 +94,9 @@ fn a_name_that_is_refused_says_why_and_makes_nothing_and_a_good_one_makes_the_ac
     assert!(!said_now.contains("accounts form:"), "the form is put away");
 
     // The same name again is the account that is there: refused, and no second tab.
-    click_on(cx, handle, "agent-account-add-claude");
+    open_the_form(cx, handle);
     type_name(cx, handle, &view, "WORK");
-    click_on(cx, handle, "agent-account-save");
+    press_into(cx, handle, &view, "agent-account-save");
     assert!(said(cx, &view).contains("accounts claude refused: There is already an account called WORK\n"), "{}", said(cx, &view));
     assert_eq!(accounts::list_in(&base, Some(Product::Claude), 1).len(), 1);
     let _ = std::fs::remove_dir_all(&base);
@@ -102,9 +108,9 @@ fn an_agent_with_no_sign_in_command_is_given_its_line_typed_and_not_run_and_the_
     accounts::add_in(&base, Product::Omp, "main", 1).unwrap();
     let (_guard, handle, view) = the_page(cx, &base, "omp");
     let (tabs, _listening) = listen_for_tabs(cx, &view);
-    click_on(cx, handle, "agent-account-add-omp");
+    open_the_form(cx, handle);
     type_name(cx, handle, &view, "second");
-    click_on(cx, handle, "agent-account-save");
+    press_into(cx, handle, &view, "agent-account-save");
     let tabs = tabs.borrow().clone();
     assert_eq!(tabs.len(), 1, "{tabs:?}");
     assert!(!tabs[0].1, "typed, so that the person starts it");
@@ -134,11 +140,11 @@ fn the_switch_is_not_there_with_one_account_and_is_there_with_two_and_writes_for
     assert!(said_now.contains("  accounts claude: 2 accounts, moves to the next at a limit off\n"), "the store's default is what it shows: {said_now}");
     assert!(!said_now.contains("accounts omp:"), "omp has one account and no switch: {said_now}");
 
-    click_on(cx, handle, "agent-account-auto-claude");
+    press_into(cx, handle, &view, "agent-account-auto-claude");
     assert!(accounts::auto_rotate_in(&base, Product::Claude), "the store is written");
     assert!(!accounts::auto_rotate_in(&base, Product::Omp) && !accounts::auto_rotate_in(&base, Product::Codex), "for Claude alone");
     assert!(said(cx, &view).contains("  accounts claude: 2 accounts, moves to the next at a limit on\n"), "{}", said(cx, &view));
-    click_on(cx, handle, "agent-account-auto-claude");
+    press_into(cx, handle, &view, "agent-account-auto-claude");
     assert!(!accounts::auto_rotate_in(&base, Product::Claude));
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -151,7 +157,7 @@ fn a_switch_that_cannot_be_saved_says_so_under_itself_and_stays_where_the_store_
     std::fs::remove_file(base.join("accounts.json")).unwrap();
     std::fs::create_dir(base.join("accounts.json")).unwrap();
     let (_guard, handle, view) = the_page(cx, &base, "claude-code");
-    click_on(cx, handle, "agent-account-auto-claude");
+    press_into(cx, handle, &view, "agent-account-auto-claude");
     let said_now = said(cx, &view);
     assert!(said_now.contains("accounts claude rotation: Could not save the change: "), "{said_now}");
     assert!(!said_now.contains("os error"), "{said_now}");
@@ -169,36 +175,31 @@ fn an_agent_with_no_variable_for_its_folder_or_one_that_is_not_here_has_no_row(c
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.accounts_stand_in(base.clone()))).expect("the window is open");
     open_panel(cx, handle, &view, "claude-code");
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("agent-account-add-claude") && !boxes.has("agent-account-add-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("select-agent-page-account"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // Codex is not here: its page has no menu of accounts.
+    let boxes = open_panel(cx, handle, &view, "codex");
+    assert!(!boxes.has("select-agent-page-account"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     let _ = std::fs::remove_dir_all(&base);
 }
 
 #[gpui_kit::test]
-fn the_account_chip_with_no_account_or_one_says_there_is_nothing_to_move_to_and_two_move_to_the_next(cx: &mut TestAppContext) {
+fn the_menu_in_the_head_shows_the_account_in_use_and_a_pick_of_another_moves_to_it_and_a_pick_of_the_one_in_use_does_nothing(cx: &mut TestAppContext) {
     let base = kit::folder("window-account-chip");
-    let (_guard, handle, view) = the_page(cx, &base, "claude-code");
-    assert!(drawn(cx, handle).has("account-switch-claude"), "the chip is in the panel");
-    assert!(!said(cx, &view).contains("accounts claude nothing"), "{}", said(cx, &view));
-    // No account: the press made an empty one called `default` and moved to it, with the chip's words as they were and not a word said.
-    click_on(cx, handle, "account-switch-claude");
-    assert!(accounts::list_in(&base, Some(Product::Claude), 1).is_empty(), "the press makes no account");
-    let said_now = said(cx, &view);
-    assert!(said_now.contains("accounts claude nothing: No account is set up yet; Add account\u{2026} makes the first\n"), "{said_now}");
-    assert!(drawn(cx, handle).has("agent-account-said-claude"), "the line is drawn under the buttons of the panel");
-    // One account: there is nothing to move to either, and the press writes nothing (the first account that is made is the one in use).
     accounts::add_in(&base, Product::Claude, "work", 1).unwrap();
-    let store_before = std::fs::read_to_string(base.join("accounts.json")).expect("the store is written");
-    click_on(cx, handle, "account-switch-claude");
-    let said_now = said(cx, &view);
-    assert!(said_now.contains("accounts claude nothing: This is the only account; Add account\u{2026} makes another to switch to\n"), "{said_now}");
-    assert_eq!(std::fs::read_to_string(base.join("accounts.json")).expect("the store is still there"), store_before, "the press writes nothing");
-    // Two accounts: the press moves to the other one, and the line goes.
     accounts::add_in(&base, Product::Claude, "home", 1).unwrap();
-    let before = accounts::active_profile_in(&base, Product::Claude, 1).map(|info| info.profile);
-    assert_eq!(before.as_deref(), Some("work"), "the first account that was made is in use");
-    click_on(cx, handle, "account-switch-claude");
+    let (_guard, handle, view) = the_page(cx, &base, "claude-code");
+    assert!(drawn(cx, handle).has("select-agent-page-account"), "the menu is in the head");
+    assert_eq!(accounts::active_profile_in(&base, Product::Claude, 1).map(|info| info.profile).as_deref(), Some("work"), "the first account that was made is in use");
+    // The one in use is lit in the menu and a press on it changes nothing: the store is not written.
+    let store_before = std::fs::read_to_string(base.join("accounts.json")).expect("the store is written");
+    click(cx, handle, "select-agent-page-account");
+    click(cx, handle, "agent-page-account-work");
+    assert_eq!(std::fs::read_to_string(base.join("accounts.json")).expect("the store is still there"), store_before, "the press writes nothing");
+    // A pick of the other moves to it.
+    click(cx, handle, "select-agent-page-account");
+    click(cx, handle, "agent-page-account-home");
     let moved = accounts::active_profile_in(&base, Product::Claude, 1).expect("an account is in use now");
-    assert_eq!(moved.profile, "home", "the press moved to the other account");
-    assert!(!said(cx, &view).contains("accounts claude nothing"), "{}", said(cx, &view));
+    assert_eq!(moved.profile, "home", "the pick moved to the other account");
+    assert!(!said(cx, &view).contains("accounts claude refused"), "{}", said(cx, &view));
     let _ = std::fs::remove_dir_all(&base);
 }

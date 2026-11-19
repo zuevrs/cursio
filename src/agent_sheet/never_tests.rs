@@ -1,8 +1,9 @@
-//! What the readers and the cards of the settings sheet must NEVER do, said as tests that fail the day one does (the owner chose the way
+//! What the readers and the cards of the settings of an agent must NEVER do, said as tests that fail the day one does (the owner chose the way
 //! that only reads, 2026-10-21; way B, with controls that write a key into an agent's file, came for Codex alone, one agent at a time, and
 //! its one writer is `agent_sheet::write`, which a press on a control calls and a read never does): write a byte of an agent's files or make
 //! a folder for it by reading, hold a call that writes or starts a program outside that writer, say that a running agent has what a file
-//! says, or word a way to ask no questions. The window side of the same is `chat_ui::window_tests::agent_sheet_never`.
+//! says, or word a way to ask no questions. The window side of the same is `settings_ui::window_tests::agent_page_never`, and the writer's one door is
+//! pinned by `settings_ui::tests::agent_page_writes`.
 
 use super::test_home::TestHome;
 use crate::vendors::VendorId;
@@ -63,7 +64,6 @@ const WRITERS: &[&str] = &[
 fn the_modules_of_the_sheet_have_no_call_that_writes_makes_moves_or_starts() {
     let modules = [
         ("src/agent_sheet.rs", include_str!("../agent_sheet.rs")),
-        ("src/chat_ui/agent_sheet.rs", include_str!("../chat_ui/agent_sheet.rs")),
         ("src/vendors/settings_sheet.rs", include_str!("../vendors/settings_sheet.rs")),
     ];
     let mut found = String::new();
@@ -157,7 +157,7 @@ fn no_file_of_the_program_but_the_page_names_the_writer() {
         let path = file.to_string_lossy().replace('\\', "/");
         // Mended to the new fact (`agent_page_starts`, his answer `d69_writes`): the page of one agent in Settings is the second door of the writer, for the four keys of Codex's file that
         // Cursio ever writes, by a press and an Undo (`settings_ui/agent_page/starts.rs`); `settings_ui/tests/agent_page_writes.rs` pins that file to those two calls and to Codex's keys.
-        let own = ["src/agent_sheet.rs", "src/agent_sheet/write.rs", "src/chat_ui/agent_sheet.rs", "src/settings_ui/agent_page/starts.rs"].iter().any(|own| path.ends_with(own));
+        let own = ["src/agent_sheet.rs", "src/agent_sheet/write.rs", "src/settings_ui/agent_page/starts.rs"].iter().any(|own| path.ends_with(own));
         if !path.ends_with(".rs") || is_test_file(&path) || own || path.contains("src/agent_sheet/write/") {
             continue;
         }
@@ -170,25 +170,4 @@ fn no_file_of_the_program_but_the_page_names_the_writer() {
         }
     }
     assert!(found.is_empty(), "the one writer of an agent's file is called from a press on a control of the sheet's page, and from nowhere else (a read, a command, a script step, an agent's tool):\n{found}");
-}
-
-#[test]
-fn the_page_calls_the_writer_from_a_press_and_an_undo_and_from_no_other_place() {
-    let page = include_str!("../chat_ui/agent_sheet.rs");
-    let mut inside = String::new();
-    let (mut calls, mut in_tests) = (0, false);
-    for (number, line) in page.lines().enumerate() {
-        if line.starts_with("#[cfg(test)]") {
-            in_tests = true;
-        }
-        if let Some(name) = line.strip_prefix("    fn ").or_else(|| line.strip_prefix("    pub(in crate::chat_ui) fn ")) {
-            inside = name.split(['(', '<']).next().unwrap_or_default().to_string();
-        }
-        let code = line.split("//").next().unwrap_or_default();
-        if !in_tests && ["write::set(", "write::unset(", "write::put_back("].iter().any(|call| code.contains(call)) {
-            calls += 1;
-            assert!(inside == "press" || inside == "undo", "line {}: the writer is called from `{inside}`; a press and an undo are the only doors: {}", number + 1, line.trim());
-        }
-    }
-    assert_eq!(calls, 4, "a press asks for a default, a word and a switch, and an undo puts back");
 }

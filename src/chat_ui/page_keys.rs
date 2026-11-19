@@ -24,7 +24,7 @@ impl ChatView {
     /// has Home and End for itself while it has the keyboard (the first and the last of his messages), and so has the block of the levels in the model's menu (the
     /// first stop and the last): a bound key is asked before the keys of an element, so a key that is taken here would never reach it, and it is passed on.
     pub(super) fn page_by_key(&mut self, key: PageKey, window: &Window, cx: &mut Context<Self>) {
-        if self.omp_sheet.is_some() || self.agent_sheet.is_some() || self.picker_sheet.is_some() {
+        if self.omp_sheet.is_some() || self.picker_sheet.is_some() {
             cx.propagate();
             return;
         }

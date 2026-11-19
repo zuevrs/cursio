@@ -182,9 +182,9 @@ const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
 ];
 
 /// The lines that are drawn as a pointer and are a DOOR to another place of the window and not a pointer to a setting: the page, the title, and why. Such a
-/// line has no setting at its far end, so the table above (which says where a setting is) does not list it. build172, C6: the Agents page opens Customize.
-const DOORS: &[(Page, &str, &str)] =
-    &[(Page::Agents, "Customize", "what the agents can use (skills, MCP servers, rules ...) is in the sheet of Customize, which is no page of the settings and holds no setting")];
+/// line has no setting at its far end, so the table above (which says where a setting is) does not list it. MENDED to the new fact (agent_page_retire): the row `Customize` that the
+/// Agents page drew as a pointer went with the old list, and the page's door to the sheet is the button `agents-customize` under the list of agents, which is no row; none is left.
+const DOORS: &[(Page, &str, &str)] = &[];
 
 #[gpui_kit::test]
 fn the_pointers_of_the_settings_are_the_ones_in_the_table_and_each_names_a_row_of_the_page_it_opens(cx: &mut TestAppContext) {

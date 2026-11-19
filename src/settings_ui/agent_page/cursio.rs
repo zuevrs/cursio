@@ -1,7 +1,7 @@
 //! The section `Cursio in <Agent>` of the page of one agent (`agent_page`): how Cursio stands in the agent (its status, then its hooks and skill with the one button that sets them up or
 //! takes them out), the level of Cursio's tools that Threads of this agent are given, what a helper it starts may do, how it opens, whether it is the default, the model for small
-//! jobs, and its accounts (the menu of the account is in the head of the page). The rows that were in the old card of the agent (`catalogue_page::card`) are drawn here by the
-//! same functions, so that the two pages cannot disagree; the old card keeps working beside this one.
+//! jobs, and its accounts (the menu of the account is in the head of the page). The rows that were in the card that opened under the agent's old row are here: the functions that
+//! draw `Opens as`, the model for small jobs and the accounts are the ones that drew them there.
 //!
 //! The level of the tools is a word of the person's own table for the agent (`Pick::AgentStart`, `StartWord::Tools`): nothing of the agent's files is written for it, and the hooks
 //! and the skill are what `setup_change` always wrote.
@@ -29,8 +29,11 @@ impl SettingsView {
     pub(super) fn frame_cursio(&self, row: &Listed<'_>, data: &Data, window: &Window, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let ink = if data.status.fault { theme.warn } else { theme.text_dim };
-        let mut lines: Vec<AnyElement> = vec![self.agent_page_line("agent-page-status".to_string(), tr!("Status"), None, Some((data.status.words.clone(), ink)))];
+        // At its right, whether Cursio has heard a pane of the agent tell how it stands (`Heard 2m ago`, `Not heard yet`), which the old row said in the faint ink.
+        let heard = self.agent_heard(row.entry, self.row_stand(row.entry, &row.state, &row.line));
+        let mut lines: Vec<AnyElement> = vec![self.agent_page_line("agent-page-status".to_string(), tr!("Status"), heard, Some((data.status.words.clone(), ink)))];
         lines.extend(self.cursio_hooks_line(row, cx));
+        lines.extend(self.cursio_health_line(row, cx));
         lines.push(self.cursio_tools_line(data.vendor, cx));
         lines.extend(self.cursio_helper_line(row));
         lines.extend(self.cursio_opens_line(row, cx));
@@ -38,7 +41,7 @@ impl SettingsView {
         lines.extend(self.cursio_small_jobs_line(row, cx));
         lines.extend(self.agent_accounts(row.entry, &row.state, window, cx).map(|accounts| div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(accounts).into_any_element()));
         let heading = tr_f!("Cursio in {name}", name = row.agent.title());
-        self.agent_page_frame_as(heading, tr!("Cursio in the agent"), "cursio status hooks skill tools helper opens default small jobs account", "cursio", lines)
+        self.agent_page_frame_as(heading, tr!(FRAME_CURSIO.0), FRAME_CURSIO.1, "cursio", lines)
     }
 
     /// One line of the frame with a control at its right and quiet lines of words under its title.
@@ -105,22 +108,26 @@ impl SettingsView {
         let hooks = self.cursio_hooks_facts(row)?;
         let mut buttons: Vec<AnyElement> = Vec::new();
         if hooks.set_up {
-            buttons.push(
-                named(
-                    widgets::button("agent-page-hooks-set-up", tr!("Set up"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, true, cx))),
-                    || "agent-page-hooks-set-up".to_string(),
-                )
-                .into_any_element(),
-            );
+            let mut button = widgets::button("agent-page-hooks-set-up", tr!("Set up"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, true, cx)));
+            // What it does is said where it is pressed (the old row's tip of the same button).
+            button.interactivity().tooltip(widgets::tip(
+                tr!("Set up"),
+                Some(tr!(rows::SET_UP_TIP)),
+                None,
+                theme,
+            ));
+            buttons.push(named(button, || "agent-page-hooks-set-up".to_string()).into_any_element());
         }
         if hooks.take_out {
-            buttons.push(
-                named(
-                    widgets::button("agent-page-hooks-take-out", tr!("Take out"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, false, cx))),
-                    || "agent-page-hooks-take-out".to_string(),
-                )
-                .into_any_element(),
-            );
+            let mut button = widgets::button("agent-page-hooks-take-out", tr!("Take out"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, false, cx)));
+            // What it removes is said where it is pressed, and not in a line under the buttons.
+            button.interactivity().tooltip(widgets::tip(
+                tr!(rows::TAKE_OUT),
+                Some(tr!(rows::TAKE_OUT_SAYS)),
+                None,
+                theme,
+            ));
+            buttons.push(named(button, || "agent-page-hooks-take-out".to_string()).into_any_element());
         }
         let control = div()
             .flex()
@@ -131,6 +138,15 @@ impl SettingsView {
             .into_any_element();
         // words-allow: the owner's own label of the row in his design of the page (`Hooks and skill`): `hooks` is the name of the kind, as the agents' own documents say it
         Some(self.cursio_line("agent-page-hooks", tr!("Hooks and skill"), hooks.says, Some(control)))
+    }
+
+    /// What is wrong with how the agent stands that the head and the hooks line do not say, in one line with the one button of its fix (`The adapter is 2.3.0, this Cursio uses 2.6.0` and
+    /// `Move now`): the worst fact that the look at the computer found, as the line under the agent's old row had it. None where nothing is wrong.
+    fn cursio_health_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let stand = self.row_stand(row.entry, &row.state, &row.line);
+        let (said, fix) = self.page_health(row.entry, &row.state, &row.line, stand, cx)?;
+        let ink = if said.missing { self.theme.warn } else { self.theme.text_dim };
+        Some(self.cursio_line("agent-page-health", crate::i18n::text(said.kind.label()), vec![(said.words, ink)], fix))
     }
 
     /// The settings that hold for the project of the front tab, and the general ones where no tab has a project: what the rule of the project says of the tools.

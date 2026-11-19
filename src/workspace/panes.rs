@@ -927,7 +927,6 @@ impl Workspace {
                 given_up: None,
                 own_name: None,
                 omp_sheet: None,
-                agent_sheet: None,
                 page: false,
                 picture_told: false,
                 browser: None,

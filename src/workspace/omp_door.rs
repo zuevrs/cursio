@@ -53,7 +53,7 @@ impl Workspace {
     /// Opens omp's sheet over the agent's screen in the pane `id`, or puts it away when it is open (the line of the menu once more); for another agent's screen it asks the window for the
     /// agent's page in Settings, which is no sheet of the pane's, so asking again asks again.
     pub(super) fn toggle_omp_door(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panes.get(&id).is_some_and(|pane| pane.omp_sheet.is_some() || pane.agent_sheet.is_some()) {
+        if self.panes.get(&id).is_some_and(|pane| pane.omp_sheet.is_some()) {
             self.close_omp_door(id, window, cx);
             return;
         }
@@ -78,7 +78,7 @@ impl Workspace {
 
     /// Puts the sheet away: the keyboard goes back to the screen under it.
     pub(super) fn close_omp_door(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        let was_open = self.panes.get_mut(&id).is_some_and(|pane| pane.omp_sheet.take().is_some() | pane.agent_sheet.take().is_some());
+        let was_open = self.panes.get_mut(&id).is_some_and(|pane| pane.omp_sheet.take().is_some());
         if was_open {
             self.focus_pane(id, window, cx);
             cx.notify();

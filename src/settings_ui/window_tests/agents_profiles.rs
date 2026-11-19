@@ -55,9 +55,9 @@ fn the_card_is_one_row_when_there_is_no_profile_and_the_form_is_not_drawn_until_
     assert!(boxes.has("agents-profiles") && boxes.has("agents-profile-add"), "the card and its one button: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("agents-profile-save") && !boxes.has("agents-profile-name") && !boxes.has("agents-profile-choose-claude"), "no form yet");
     assert!(said(cx, &view).contains("  profiles: 0\n"), "{}", said(cx, &view));
-    // It stands under the list of agents and over `Find an agent`, as one more card of the page.
-    let (list, card, find) = (boxes.at("agent-list"), boxes.at("agents-profiles"), boxes.at("agents-find"));
-    assert!(list.bottom() <= card.y + 1.0 && card.bottom() <= find.y + 1.0, "list, profiles, find: {list:?} {card:?} {find:?}");
+    // It stands under the page of the picked agent and over `Find an agent`, as one more card of the page.
+    let (foot, card, find) = (boxes.at("agent-page-homepage"), boxes.at("agents-profiles"), boxes.at("agents-find"));
+    assert!(foot.bottom() <= card.y + 1.0 && card.bottom() <= find.y + 1.0, "foot of the page, profiles, find: {foot:?} {card:?} {find:?}");
 }
 
 #[gpui_kit::test]

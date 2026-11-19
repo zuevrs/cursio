@@ -1,9 +1,9 @@
 //! What the doors to the settings of an agent, over the agent's own screen, must NEVER do (a door only asks for the page: the owner chose that way, 2026-10-21; Codex's page has controls
 //! that write since his later word, and a door never presses one): write a byte of a file of any agent or make a folder for it, add a pane or a tab, run a program in a pane, or ask for
-//! anything over a pane that has no agent in front of it. The Thread's side is `chat_ui::window_tests::agent_sheet_never`, and the readers' is `agent_sheet::never_tests`. The files are a
+//! anything over a pane that has no agent in front of it. The readers' side is `agent_sheet::never_tests`, and the page's is `settings_ui::window_tests::agent_page_never`. The files are a
 //! throwaway home's; the panes are stand-ins whose session is closed.
 
-use super::agent_door_tests::{menu_of, press_settings_line, screen_sheet, settings_asked, window_of};
+use super::agent_door_tests::{menu_of, press_settings_line, settings_asked, window_of};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
 use gpui_kit::TestAppContext;
@@ -30,7 +30,6 @@ fn the_line_over_the_screen_of_each_agent_that_has_one_asks_for_its_page_writes_
 
         press_settings_line(cx, handle, &workspace, PANE);
         assert_eq!(*asked.borrow(), [key], "{program}: the line asked for the page of its agent, and for nothing else");
-        assert!(screen_sheet(cx, handle, &workspace, PANE).is_none(), "{program}: and no sheet opened over the screen");
 
         assert_eq!(counts(cx), at_first, "{program}: no pane was added, no tab, and the program in the pane is the one that was there");
         assert_eq!(home.snapshot(), before, "{program}: a file or a folder of the home was written, made or taken away");
@@ -55,7 +54,6 @@ fn a_pane_that_has_no_agent_in_front_of_it_has_no_line_to_press_and_no_page_is_a
         })
         .unwrap();
         cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_omp_door(PANE, window, cx))).unwrap();
-        assert!(screen_sheet(cx, handle, &workspace, PANE).is_none(), "{program}: nothing opened");
         assert!(asked.borrow().is_empty(), "{program}: and no page was asked for: {:?}", asked.borrow());
         cx.update_window(handle, |_, _, cx| assert_eq!(workspace.read(cx).panes.len(), 1)).unwrap();
     }

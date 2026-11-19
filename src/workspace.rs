@@ -1307,8 +1307,6 @@ struct Pane {
     own_name: Option<String>,
     /// The sheet of omp's settings, while it is open over omp's own screen in this pane (`omp_door`). A Thread holds its own.
     omp_sheet: Option<crate::chat_ui::OmpDoor>,
-    /// The settings sheet of an agent other than omp, while it is open over that agent's own screen in this pane (`omp_door`).
-    agent_sheet: Option<crate::chat_ui::AgentDoor>,
     /// Whether the pane's Thread is the new tab's page (`start_page`, `Workspace::show_page`): nothing has been chosen on it yet, so its tab is called `New tab`, its
     /// mark is neutral and its head says no agent. Where the person chooses, this is false again and the pane is the Thread (or the Terminal) of the choice.
     page: bool,
@@ -1335,9 +1333,6 @@ impl Pane {
             return seat.page.clone();
         }
         if let Some(door) = self.omp_sheet.as_ref().filter(|_| !self.shows_chat()) {
-            return door.focus(cx);
-        }
-        if let Some(door) = self.agent_sheet.as_ref().filter(|_| !self.shows_chat()) {
             return door.focus(cx);
         }
         match &self.chat {

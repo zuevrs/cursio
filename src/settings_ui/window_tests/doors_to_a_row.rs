@@ -30,13 +30,24 @@ fn in_sight(boxes: &Drawn, name: &str) -> Result<(), String> {
     if seen { Ok(()) } else { Err(format!("{name} {at:?} is not in the window {body:?}")) }
 }
 
+/// The door of the palette's Teach My Agents About Cursio, with the page as it is once the look at the computer is back (the window asks for the page and then the files are read): the
+/// first agent is here, and the frame `Cursio in the agent` that the door lights is in its page.
+fn teach_door() -> Door {
+    Box::new(|view, window, cx| {
+        view.show_teach(window, cx);
+        let home = super::agent_list::home_of("door-teach");
+        let agents = super::agent_list::entries_named(&["Claude Code"]).into_iter().map(|entry| (entry, crate::catalogue::State::Ready)).collect();
+        super::agent_list::put_in_view(view, agents, &home, cx);
+    })
+}
+
 /// Every door that names a control: what it is called, the control it names (by its probe name), and the call.
 fn doors(computer: &'static str) -> Vec<(String, String, Door)> {
     let case = |name: &str, target: &str, door: Door| (name.to_string(), target.to_string(), door);
     let ix = |last: bool| if last { "5" } else { "0" };
     let row = format!("machine-row-{}", ix(computer == "m6"));
     vec![
-        case("show_teach (Teach My Agents About Cursio)", "settings-lit", Box::new(|view, window, cx| view.show_teach(window, cx))),
+        case("show_teach (Teach My Agents About Cursio)", "settings-lit", teach_door()),
         case("show_chat_agents (Add a Chat Agent)", "catalogue-add-name", Box::new(|view, window, cx| view.show_chat_agents(window, cx))),
         case("show_machines (Open Computers, Add a Computer)", "machine-host", Box::new(|view, window, cx| view.show_machines(window, cx))),
         case("show_computer Forward", "forward-local", Box::new(move |view, window, cx| view.show_computer(computer, Computing::Forward, window, cx))),
@@ -119,11 +130,11 @@ fn the_doors_that_name_only_a_page_open_it_at_its_top(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_door_that_teaches_agents_lights_the_list_and_says_so(cx: &mut TestAppContext) {
+fn the_door_that_teaches_agents_lights_the_frame_of_cursio_in_the_agent_and_says_so(cx: &mut TestAppContext) {
     for size in [WIDE, NARROW] {
-        let door: Door = Box::new(|view, window, cx| view.show_teach(window, cx));
+        let door = teach_door();
         let (boxes, told, _) = through(cx, size, &rich(), &door);
-        assert!(told.contains("  lit: Agents on this computer on agents\n"), "{size:?}: {told}");
+        assert!(told.contains("  lit: Cursio in the agent on agents\n"), "{size:?}: {told}");
         assert_eq!(in_sight(&boxes, "settings-lit"), Ok(()), "{size:?}");
     }
 }

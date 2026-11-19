@@ -928,12 +928,6 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ),
     ("src/workspace/panes.rs", 0, 0, "the Processes and Services cards are made by `hud_card` from the frame and the head of the anatomy, and nothing here draws an edge"),
     ("src/workspace/proc_card.rs", 0, 0, "the rows, the words and the question of the Processes card sit in the frame that `hud_card` makes, and draw no edge of their own"),
-    (
-        "src/chat_ui/agent_sheet.rs",
-        0,
-        0,
-        "the sheet is the frame, head, facts and foot of the anatomy; the sunken well of the config file is a tone inside the card and not an edge of it",
-    ),
     ("src/chat_ui/family_bar.rs", 0, 0, "the family card is of the corner and the ring of its own ground, its words are the library's ghost button, and no line stands in it"),
     ("src/workspace/overview/trays.rs", 0, 0, "the cards of the Board have the ring and the tone of their lane, the open part has no line across it, and its quiet acts keep the faint box of the picture he chose"),
     ("src/workspace/card/branch_block.rs", 1, 0, "the one border is the two point ring of the verdict's wait mark, a round thing and not the card's edge, which is the frame's alone"),

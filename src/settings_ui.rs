@@ -627,7 +627,9 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
             Item::Row(row) => {
                 into.push((row.title, row.detail.as_ref().map(|(detail, _)| detail.to_string()).unwrap_or_default(), row.words, group))
             }
-            Item::Block { label, words, .. } | Item::Card { label, words, .. } => into.push((*label, String::new(), *words, group)),
+            // A block with no label is a part of a page that a search does not list (the strip of the agents' marks, where the window is narrow).
+            Item::Block { label, words, .. } | Item::Card { label, words, .. } if !label.is_empty() => into.push((*label, String::new(), *words, group)),
+            Item::Block { .. } | Item::Card { .. } => {}
             Item::Advanced(inner) => searchable(&inner.items, Some(inner.id), into),
             Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) => {}
         }
@@ -2455,9 +2457,6 @@ impl SettingsView {
                     window.focus(&self.focus, cx);
                 } else if self.customize_escape(window, cx) {
                     // Something of the Customize page was put away: the words in its search, the menu of places, the form, the open row.
-                } else if self.page == Page::Agents && self.catalogue_close_panel(cx) {
-                    // The panel of an agent's row was open and is put away before the settings are (the calm Agents page): the keyboard
-                    // stays where it was, on the row's chevron.
                 } else if self.close_tools_panel(window, cx) {
                     // A row of the Tools page was open: it is shut, and the settings stay.
                 } else {
@@ -3619,19 +3618,6 @@ impl SettingsView {
         Item::Pointer(row)
     }
 
-    /// The line of the Agents page that opens Customize: the settings are put away and the sheet opens (`SettingsEvent::OpenCustomize`). A search
-    /// does not list it: the sheet is found by its own name.
-    fn customize_pointer(&self, cx: &mut Context<Self>) -> Item {
-        let link = named(
-            widgets::button("agents-customize", "Customize agents\u{2026}", Kind::Quiet, self.theme)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenCustomize))),
-            || "agents-customize".to_string(),
-        );
-        const ABOUT: &str = "Skills, MCP servers, rules, commands, hooks, subagents and plugins of every agent, in one place"; // words-allow: the names of the seven kinds, as the agents' own documents say them
-        let Item::Row(row) = self.row("Customize", ABOUT, "", link) else { unreachable!("a row is a row") };
-        Item::Pointer(row)
-    }
-
     /// The row about what macOS lets Cursio listen to, when it does not yet:
     /// what it says, and a button to be asked now if it has not been asked.
     fn access_row(&self, cx: &mut Context<Self>) -> Option<Item> {
@@ -4069,15 +4055,9 @@ impl SettingsView {
     }
 
     fn agent_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        // The calm Agents page (build6_settings_agents): the one list of agents, and everything else behind one line, More.
+        // The page of one agent (`agent_page`), and everything that is not about one agent behind one line, More. The one door to Customize is under the page's list of agents.
         let mut items = self.catalogue_items(window, cx);
         items.push(self.agents_more(window, cx));
-        // The door to Customize stands under the page's first line: what the agents can use, they have in one place.
-        let at = items.iter().position(|item| matches!(item, Item::About(_))).map_or(0, |at| at + 1);
-        // The page of one agent has the one door to Customize under its list (`agent_page`).
-        if !self.agent_page_on() {
-            items.insert(at, self.customize_pointer(cx));
-        }
         // Where `This project` is chosen the page says first what the default agent comes to for the project (the list below makes the choice).
         if self.in_project() {
             items.insert(0, self.default_agent_row(cx));
@@ -4487,7 +4467,14 @@ impl SettingsView {
                 // search opens it on the hit.
                 let more = Some(ADVANCED_AGENTS);
                 let mut entries = vec![
+                    // The page as `agent_page_items` lays it out: the row that stands for the list and the head (a search for an agent or for how it stands finds the page by it), the frames
+                    // of the picked agent, then what belongs to the page and to no one agent.
                     (catalogue_page::AGENT_LIST, String::new(), catalogue_page::AGENT_LIST_WORDS, None),
+                    (catalogue_page::agent_page::FRAME_STARTS.0, String::new(), catalogue_page::agent_page::FRAME_STARTS.1, None),
+                    (catalogue_page::agent_page::FRAME_CURSIO.0, String::new(), catalogue_page::agent_page::FRAME_CURSIO.1, None),
+                    (catalogue_page::agent_page::FRAME_HAS.0, String::new(), catalogue_page::agent_page::FRAME_HAS.1, None),
+                    (catalogue_page::agent_page::FRAME_SESSIONS.0, String::new(), catalogue_page::agent_page::FRAME_SESSIONS.1, None),
+                    (catalogue_page::agent_page::FOOT.0, String::new(), catalogue_page::agent_page::FOOT.1, None),
                     (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, None),
                     (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, None),
                     (

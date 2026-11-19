@@ -85,7 +85,7 @@ impl ChatView {
     /// keyboard for themselves).
     fn field_takes_letters(&self, cx: &App) -> bool {
         let usable = self.takes_words(cx);
-        usable && self.agent_sheet.is_none() && self.omp_sheet.is_none() && self.picker_sheet.is_none() && !self.find.is_open() && self.editing.is_none()
+        usable && self.omp_sheet.is_none() && self.picker_sheet.is_none() && !self.find.is_open() && self.editing.is_none()
     }
 
     /// The keyboard is on the words of message `ix`: on its stop, or on the text that a press on the words focused inside it (`TextView`), and on

@@ -5,12 +5,11 @@
 //! The text system of a test lays out no glyphs, so what the layer painted is read from the record that it leaves for the tests (`paint::LAST`: its box, the
 //! moment it drew, how much of it showed and how many cells stood and were lit), not from the scene.
 
-use super::agent_sheet::{open as open_agent_sheet, resize, thread_of};
+use super::agent_settings_doors::resize;
 use super::menus_and_slash::slash_window;
 use super::omp_field_stays::{hello as omp_hello, omp_window, Begins};
 use super::omp_sheet_kit::{as_omp, close_sheet, open_sheet, StandInOmp};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
 use crate::chat_ui::glyph_field::engine::{Moment, TICKS_A_SECOND};
 use crate::chat_ui::glyph_field::paint::{Painted, FRAMES, LAST, MARK, MIN_WIDTH};
 use crate::chat_ui::glyph_field::rhythm::{ASKED, DISSOLVE, FALL, REST_AFTER, RISE};
@@ -288,30 +287,6 @@ fn an_omp_sheet_takes_the_field_away_and_putting_it_away_brings_it_back(cx: &mut
 }
 
 #[gpui_kit::test]
-fn the_sheet_of_another_agent_takes_the_field_away_and_putting_it_away_brings_it_back(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
-    let home = TestHome::new("field-under-the-sheet");
-    let (_guard, handle, _terminal, view) = thread_of(cx, "Codex", &home);
-    key_to_the_field(cx, handle, &view);
-    resize(cx, handle, 1440.0, 900.0);
-    assert!(painted().is_some(), "the empty Thread of Codex has the field");
-    open_agent_sheet(cx, handle, &view);
-    pass(cx, Duration::from_secs(1));
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(painted().is_none(), "with the sheet of the agent up the layer is not made");
-    })
-    .unwrap();
-    assert!(!on(cx, &view) && !asleep(cx, &view), "and no task is asleep for it");
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| view.close_settings(window, cx));
-        window.render_frame(cx);
-        assert!(painted().is_some(), "and it is back when the sheet is put away");
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn while_the_agent_starts_the_field_is_there_from_the_first_frame_and_goes_on_when_the_agent_is_up(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     // `Reset` and a `Hello` that is not ready: the program has been asked for and has not said it is up. Nothing is said in the Thread and nothing covers its room.
@@ -382,38 +357,6 @@ fn a_start_that_has_something_said_in_it_or_is_signing_in_or_is_over_has_no_fiel
         cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_none(), "{what}: no field")).unwrap();
         assert!(!on(cx, &view) && !asleep(cx, &view), "{what}: no clock was read and no task was made");
     }
-}
-
-#[gpui_kit::test]
-fn the_sheet_of_the_agent_takes_the_field_of_a_start_away_and_putting_it_away_brings_it_back(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
-    let home = TestHome::new("field-under-the-sheet-of-a-start");
-    let (_guard, handle, terminal, view) = thread_of(cx, "Codex", &home);
-    // The agent is on its way again: not up, nothing said in the Thread.
-    let project = home.project();
-    cx.update_window(handle, |_, _, cx| {
-        terminal.update(cx, |terminal, cx| {
-            terminal.hears(&[Event::Reset, Event::Hello { who: "Codex".into(), cwd: project.to_string_lossy().into_owned(), ready: false, session: None }], cx)
-        });
-    })
-    .unwrap();
-    key_to_the_field(cx, handle, &view);
-    resize(cx, handle, 1440.0, 900.0);
-    assert!(painted().is_some(), "the start of a Codex Thread has the field");
-    open_agent_sheet(cx, handle, &view);
-    pass(cx, Duration::from_secs(1));
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(painted().is_none(), "with the sheet of the agent up the layer is not made, as it is not for a Thread that is up");
-    })
-    .unwrap();
-    assert!(!on(cx, &view) && !asleep(cx, &view), "and no task is asleep for it");
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| view.close_settings(window, cx));
-        window.render_frame(cx);
-        assert!(painted().is_some(), "and it is back when the sheet is put away");
-    })
-    .unwrap();
 }
 
 #[gpui_kit::test]

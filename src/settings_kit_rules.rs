@@ -85,8 +85,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Shortcuts", "Cursio", 9, KEYS_TO_SCAN),
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
     ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
-    // Mended in r206 to the new fact: build172 put the pointer row `Customize` (`customize_pointer`, a way to the sheet) at the top of the Agents page, alone and with no head over it.
-    ("Agents", "first", 1, "the pointer row `Customize` that opens the Customize sheet, alone at the top of the page with no word over it: the Agents page's own item"),
+    // Mended to the new fact (agent_page_retire): the pointer row `Customize` that stood alone at the top of the Agents page is gone with the old list; the page's one door to Customize is
+    // the button under the list of agents (`agents-customize`), which is no row of a card.
     // Mended to the new fact (design38_helpers_fold): the row `Helpers open` (where a helper opens: in a tab or beside its Manager) is one more row of this fold, 22 -> 23.
     // Mended to the new fact (b2780): the row `Ask before an old Thread` (the question before a cold resume of a Claude Code Thread, key `ask_before_cold_resume`) is one more row of this fold, 23 -> 24.
     // Mended to the new fact (b2753): the row `Threads working at once` (the most Threads that work at once on this computer, beside the cap on what one agent starts) is one more, 24 -> 25.

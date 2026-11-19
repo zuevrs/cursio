@@ -1,4 +1,4 @@
-//! The page of one agent in Settings, Agents (`agent_page`; it stands behind the hidden key of that name, which is off): the list of the nine at the left, 176 points
+//! The page of one agent in Settings, Agents (`agent_page`): the list of the nine at the left, 176 points
 //! wide, that stays while the page scrolls, the head of 56 over a column of 360 with its one button only where the agent cannot be used as it is, the strip of nine
 //! marks in a window narrower than 760, and the one door to Customize. Each window has the files of the agents in a home of the test's own (`Places::under`) and a list
 //! that the test says (`catalogue_stand_in`): nothing of this computer's agents is read, written or run.
@@ -24,22 +24,28 @@ fn nine(states: &[(&str, State)]) -> Vec<(Entry, State)> {
         .collect()
 }
 
-/// The page of one agent, with the key on: the nine agents in these states, what the look at the computer finds of each fine, and their files in a home and a project
+/// The page of one agent: the nine agents in these states, what the look at the computer finds of each fine, and their files in a home and a project
 /// of the test's own. The page is of the first agent of the list until a test presses another.
 pub(super) fn the_page(cx: &mut TestAppContext, name: &str, states: &[(&str, State)]) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>, PathBuf) {
     the_page_with(cx, name, states, Config::default())
 }
 
-/// The same with a config that the test says (the key of the page is on whatever it says): what a person's own table holds for the agents, say.
+/// The same with a config that the test says: what a person's own table holds for the agents, say.
 pub(super) fn the_page_with(cx: &mut TestAppContext, name: &str, states: &[(&str, State)], config: Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>, PathBuf) {
     let home = home_of(name);
     let project = home.join("project");
     std::fs::create_dir_all(&project).unwrap();
-    let config = Config { agent_page: true, ..config };
-    let (guard, handle, view) = the_list(cx, &config, nine(states), &home);
-    told(cx, &view, Agent::all().iter().map(|agent| (agent.id(), fine("/stand-in"))).collect());
-    cx.update(|cx| view.update(cx, |view, cx| view.agent_page_in(Source::under(&home, &project), cx)));
+    let (guard, handle, view) = the_page_at(cx, &home, states, config);
     (guard, handle, view, home)
+}
+
+/// The page over a home that the test made itself, with its project folder in it (`agent_sheet::test_home::TestHome`): the files of the agents are the ones that it laid.
+pub(super) fn the_page_at(cx: &mut TestAppContext, home: &std::path::Path, states: &[(&str, State)], config: Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+    let project = home.join("project");
+    let (guard, handle, view) = the_list(cx, &config, nine(states), home);
+    told(cx, &view, Agent::all().iter().map(|agent| (agent.id(), fine("/stand-in"))).collect());
+    cx.update(|cx| view.update(cx, |view, cx| view.agent_page_in(Source::under(home, &project), cx)));
+    (guard, handle, view)
 }
 
 /// The page in this window with another config, and the agents as the test gave them: `open_again` reads the agents from the computer in place of them, which these rows must not
@@ -47,7 +53,7 @@ pub(super) fn the_page_with(cx: &mut TestAppContext, name: &str, states: &[(&str
 pub(super) fn set_config(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, config: Config) {
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
-            view.config = Config { agent_page: true, ..config };
+            view.config = config;
             cx.notify();
         })
     })
@@ -65,15 +71,15 @@ fn names(boxes: &Drawn) -> Vec<&String> {
 }
 
 #[gpui_kit::test]
-fn with_the_key_off_the_agents_page_is_the_one_list_and_nothing_of_the_page_of_one_agent_is_drawn(cx: &mut TestAppContext) {
-    let home = home_of("agent-page-off");
-    let config = Config::default();
-    assert!(!config.agent_page, "the key is off until it is set");
-    let (_guard, handle, view) = the_list(cx, &config, nine(&[]), &home);
+fn the_agents_page_is_the_page_of_one_agent_with_no_key_to_turn_it_on_and_nothing_of_the_old_list_or_its_open_card_is_drawn(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-only", &[]);
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("agent-list") && boxes.has("agents-customize"), "{:?}", names(&boxes));
-    assert!(boxes.0.keys().all(|name| !name.starts_with("agent-page-")), "{:?}", names(&boxes));
-    assert!(!said(cx, &view).contains("agent page:"), "the dump has no line of the page");
+    assert!(boxes.has("agent-page-list") && boxes.has("agent-page-head") && boxes.has("agent-page-frame-cursio"), "{:?}", names(&boxes));
+    // The rows of the old list (a row, its state word, its one button, the chevron) and what opened under one (the groups, `Details`, the command) are gone.
+    for old in ["agent-list", "catalogue-row-", "catalogue-state-", "catalogue-start", "catalogue-check-", "catalogue-all", "agent-group-", "agent-details", "agent-command", "agent-more-"] {
+        assert!(boxes.0.keys().all(|name| !name.starts_with(old)), "{old} is drawn: {:?}", names(&boxes));
+    }
+    assert!(said(cx, &view).contains("agent page:"), "the dump has the page's line");
 }
 
 #[gpui_kit::test]

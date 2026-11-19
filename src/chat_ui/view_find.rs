@@ -226,7 +226,7 @@ impl ChatView {
 
     /// Command-F for this Thread, whoever asks: the key with the keyboard in the Thread (`render`), or the window's own Find with the keyboard
     /// anywhere else in the window (the palette's row, the key with the keyboard on a panel). The sheet of omp's settings has a search of its
-    /// own, the sheet of another agent has none (and the find of the Thread behind it is not for the person), and else it is the Thread's bar.
+    /// own, and so has the picker (and the find of the Thread behind either is not for the person); else it is the Thread's bar.
     pub(crate) fn find_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &self.omp_sheet {
             open.sheet.update(cx, |sheet, cx| sheet.look(window, cx));
@@ -234,7 +234,7 @@ impl ChatView {
             // The picker has a search of its own: the key takes the keyboard to it, and the find of the Thread behind it is not for the person.
             let focus = open.sheet.read(cx).search_focus(cx);
             window.focus(&focus, cx);
-        } else if self.agent_sheet.is_none() {
+        } else {
             self.open_find(window, cx);
         }
     }

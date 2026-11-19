@@ -998,10 +998,9 @@ impl ChatView {
         agentless || self.where_chain(cx).is_none() || self.row.foot_seen.borrow().as_ref().is_some_and(|seen| !seen.chain)
     }
 
-    /// Whether a sheet is up over the Thread: the settings of omp, the one that reads the files of another agent, or the picker (omp's
-    /// sessions and models). All are modal.
+    /// Whether a sheet is up over the Thread: the settings of omp, or the picker (omp's sessions and models). Both are modal.
     pub(super) fn a_sheet_is_up(&self) -> bool {
-        self.omp_sheet.is_some() || self.agent_sheet.is_some() || self.picker_sheet.is_some()
+        self.omp_sheet.is_some() || self.picker_sheet.is_some()
     }
 
     /// The root's children for a field that stands in the middle: the row (where it stands whole: `row_stands`), the card of the field and, hanging from its foot, what is under it

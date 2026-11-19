@@ -469,21 +469,21 @@ impl SettingsView {
         )
     }
 
-    /// The Agents page at its list, with the caps further down: what the palette's Teach My Agents About Cursio asks for, and what the note on
-    /// a row that was refused a start points at. The page is scrolled to the list, which is lit a moment, as when a search is gone to it.
+    /// The Agents page at what Cursio is in the agent that is picked, with the caps further down: what the palette's Teach My Agents About Cursio asks for, and what the note on
+    /// a row that was refused a start points at. The page is scrolled to that frame, which is lit a moment, as when a search is gone to it.
     pub fn show_teach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Agents, window, cx);
         // The caps are behind More on the calm page: they are open, since that is what a refused start points at.
         self.open_more();
         window.focus(&self.focus, cx);
-        self.flash_agent_list(cx);
+        self.flash_cursio_frame(cx);
     }
 
-    /// The list of agents of the Agents page is lit for a moment, as when a search is gone to it (`show_teach`, `show_agent_catalogue`).
-    pub(super) fn flash_agent_list(&mut self, cx: &mut Context<Self>) {
+    /// The frame `Cursio in <Agent>` of the Agents page is lit for a moment, as when a search is gone to it (`show_teach`).
+    pub(super) fn flash_cursio_frame(&mut self, cx: &mut Context<Self>) {
         self.flash_epoch = self.flash_epoch.wrapping_add(1);
         let epoch = self.flash_epoch;
-        self.flash = Some(Flash::new(Page::Agents, catalogue_page::AGENT_LIST, epoch));
+        self.flash = Some(Flash::new(Page::Agents, tr!(catalogue_page::CURSIO_IN), epoch));
         self._flash_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FLASH).await;
             let _ = this.update(cx, |this, cx| {

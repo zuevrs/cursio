@@ -4,9 +4,7 @@
 //! focus to a tracked element after the element's own listeners have run, so the keyboard that the Thread had been given back was taken into the
 //! handle of the sheet that was gone, and nothing typed went anywhere until the next click on the field.
 
-use super::agent_sheet::{is_open, open, thread_of};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
 use crate::omp_config::{Error, Out, Runner};
 use std::sync::Arc;
 
@@ -48,20 +46,6 @@ impl Runner for OneSetting {
         };
         Ok(Out { status: 0, stdout: stdout.to_string(), stderr: String::new() })
     }
-}
-
-#[gpui_kit::test]
-fn a_click_beside_the_settings_sheet_of_an_agent_puts_it_away_and_the_keyboard_is_in_the_thread(cx: &mut TestAppContext) {
-    let home = TestHome::new("click-away");
-    let (_guard, handle, _terminal, view) = thread_of(cx, "Claude Code", &home);
-    open(cx, handle, &view);
-    assert!(is_open(cx, handle, &view), "the sheet is open");
-    click_beside_the_card(cx, handle);
-    assert!(!is_open(cx, handle, &view), "the click beside the card puts the sheet away");
-    cx.update_window(handle, |_, window, cx| {
-        assert!(view.read(cx).focus.is_focused(window), "the keyboard is in the Thread again, not in the sheet that is gone");
-    })
-    .unwrap();
 }
 
 #[gpui_kit::test]

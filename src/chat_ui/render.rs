@@ -1180,7 +1180,7 @@ impl ChatView {
         // The field of glyphs behind the room: in an empty Thread, wherever the field stands (a list of offers that puts it at the
         // foot does not take the background away: it would dissolve and begin again each time a slash is typed). A sheet over the pane does: it covers the
         // room, and the field would be painted under it for nothing.
-        let backdrop = glyph_field::paint::room(self, alive && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), &who, window, cx);
+        let backdrop = glyph_field::paint::room(self, alive && self.omp_sheet.is_none() && self.picker_sheet.is_none(), &who, window, cx);
         let placed = self.field_placed(middle, composer, hang, lift, window, cx);
         named(
             div()
@@ -1378,7 +1378,6 @@ impl ChatView {
                 .children(self.msg_menu_layer(cx))
                 .children(self.small_menu_layer(cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone()))
-                .children(self.agent_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.picker_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.side_card()),
             || "chat".to_string(),

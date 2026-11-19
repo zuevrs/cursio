@@ -20,6 +20,7 @@ mod agent_page;
 mod agent_page_cursio;
 mod agent_page_doors;
 mod agent_page_has;
+mod agent_page_never;
 mod agent_page_starts;
 mod agent_page_states;
 mod agents;
@@ -62,7 +63,6 @@ mod tools_cost;
 mod released;
 mod about;
 mod agents_update;
-mod agents_first_hour;
 mod one_size_rows;
 mod command_line_row;
 // The Subscriptions page: what each agent says of its plan, and what the agents used (`build280_subscriptions_place`).
@@ -72,8 +72,6 @@ mod subscriptions_used;
 mod project_choice;
 mod rex_rail;
 mod mac_only_rows;
-mod agents_card_doors;
-mod agents_card_groups;
 mod helpers_open_row;
 mod hidden_rows;
 mod mac_words;
@@ -438,7 +436,6 @@ mod agents_health_fix_adapter;
 mod agents_health_comes_back;
 mod agents_press_keeps;
 #[cfg(unix)]
-mod agents_second_copy;
 // The card of an agent whose version is known not to work: `Needs an update` and an Update that types the card's line (`fix292_pi_card_honest`, A677).
 mod agents_outdated_card;
 // The row `Agent icons` says what the stack of cards is, and is found by the words that a person looks for it by (`build201_tabs_calm` t2, A667).

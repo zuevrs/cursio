@@ -69,7 +69,7 @@ impl Workspace {
         let Some(pane) = self.panes.get(&id) else {
             return false;
         };
-        pane.omp_sheet.is_some() || pane.agent_sheet.is_some() || self.pane_asks_the_person(id, cx)
+        pane.omp_sheet.is_some() || self.pane_asks_the_person(id, cx)
     }
 
     /// The pointer moved over pane `over`, which is at `at` in the window: gives it the keyboard when `focus_follows_mouse` says so.
