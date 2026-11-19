@@ -51,9 +51,12 @@ fn is_web_or_file(scheme: &str) -> bool {
     matches!(scheme, "http" | "https" | "file")
 }
 
-/// Whether a scheme is one that is never opened, whatever is set and whatever is trusted.
+/// Whether a scheme is one that is never opened, whatever is set and whatever is trusted: the ones that run what the address says (`javascript`, `vbscript`), a page that the address holds
+/// (`data`), Cursio's own marks, and the four that Windows hands to a program of its own that acts on the address (b2686): `ms-msdt` (the Support Diagnostic Tool, which runs the
+/// parameters of the address), `search-ms` (a search window on a folder of a computer that the address names), `ms-appinstaller` (installs the package that the address points to) and
+/// `ms-officecmd` (the way that Office is told what to do by an address). A program that printed such a link is not a person who asked for any of them.
 pub fn never_opened(scheme: &str) -> bool {
-    matches!(scheme, "javascript" | "vbscript" | "data" | "cursio") || scheme.starts_with("cursio-")
+    matches!(scheme, "javascript" | "vbscript" | "data" | "cursio" | "ms-msdt" | "search-ms" | "ms-appinstaller" | "ms-officecmd") || scheme.starts_with("cursio-")
 }
 
 /// Whether an address is fit to be shown in the sheet and given to the system: not too long, with no control character in it and none of those
