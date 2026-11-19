@@ -959,3 +959,5 @@ mod hermes_wire;
 mod start_error_mode;
 // The agent's own machinery, told apart from what its commands left: the engine keeps what began outside every command and tells it as its own (b2648).
 mod tray_own;
+// The person's own instructions, one text of Settings that every agent is told: in the system prompt where the agent takes it, as a note at the first turn where it does not (b2751).
+mod custom_instructions;

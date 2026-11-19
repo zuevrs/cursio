@@ -3740,6 +3740,16 @@ fn cut_out_of(items: &mut toml::de::DeArray<'_>, span: &std::ops::Range<usize>, 
     None
 }
 
+/// The most letters (`char`s) that the person's own instructions may hold (`Config::custom_instructions`): the field of the settings keeps it, and what is read
+/// from the file is cut at it, so that a file made by hand cannot make the first message of every agent as long as a book.
+pub const CUSTOM_INSTRUCTIONS_MOST: usize = 4_000;
+
+/// `text` as instructions: without the spaces at its two ends, and cut at the last whole letter within `CUSTOM_INSTRUCTIONS_MOST` (`graphemes::head`).
+/// Nothing but spaces is no instructions: it is empty.
+pub fn instructions_of(text: &str) -> String {
+    crate::graphemes::head(text.trim(), CUSTOM_INSTRUCTIONS_MOST).trim_end().to_string()
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -4099,6 +4109,10 @@ pub struct Config {
     /// (`sidebar::this_mac_label`: one line, trimmed, cut by whole letters). A computer that was added keeps the name it was given, and a window
     /// with one computer shows no heading at all.
     pub this_mac_name: String,
+    /// The person's own instructions to every agent (b2751): one text of at most `CUSTOM_INSTRUCTIONS_MOST` letters, added to what a Thread's agent is told
+    /// of itself (`acp::system_paragraph`): with the instructions that Claude Code and Codex are given, and as a note with the first message for every
+    /// other agent. Empty adds nothing. It is a person's text, kept as it is; what is sent is made of it where it is sent (`Config::custom_instructions_text`).
+    pub custom_instructions: String,
     /// `comfortable` or `compact`: how tall the head of a pane is and how much room it keeps round its pieces (`design::pane_head`).
     pub pane_style: PaneStyle,
     /// `normal` or `higher`: how far the words of the window stand from what is behind them (`theme::text_contrast`; the window's side is `workspace::look`).
@@ -4378,6 +4392,7 @@ impl Default for Config {
             theme_dark: ThemeChoice::Auto,
             terminal_command: String::new(),
             this_mac_name: String::new(),
+            custom_instructions: String::new(),
             pane_style: PaneStyle::Comfortable,
             text_contrast: TextContrast::Normal,
             autobalance_panes: false,
@@ -4560,6 +4575,12 @@ impl Config {
     /// The most Threads that may work at once on this computer, when the person limits it: none where the file says nothing or says `0`.
     pub fn max_working_threads(&self) -> Option<u32> {
         self.max_working_threads.filter(|most| *most > 0)
+    }
+
+    /// The person's own instructions as they are sent to an agent (`custom_instructions`): trimmed and cut at the most, and empty where there are none,
+    /// which sends nothing at all.
+    pub fn custom_instructions_text(&self) -> String {
+        instructions_of(&self.custom_instructions)
     }
 
     /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way.
@@ -5637,6 +5658,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # this Mac's own name changes: a computer that you added keeps the name you gave it, and a window with only this
 # Mac in it shows no heading. It is one line, cut at 40 letters. Empty is This Mac. An example is Studio.
 # this_mac_name = ""
+# Your own instructions to every agent, up to 4,000 characters: a language to answer in, a habit to keep. Claude Code
+# and Codex are given them with the instructions that Cursio gives them; every other agent gets them as a note with
+# your first message of a Thread. A Thread that is at work already is not told again. Empty adds nothing. (The
+# settings, Agents, More, set it.)
+# custom_instructions = ""
 # Whether a thread shows what the agent thought, as one line for each thought (`Thinking` while it
 # is written; after it, the title that the thought gave itself and how long it took, `Mapping the
 # loader 4s`, or `Thought 4s` where it had no title; press the line to read the words). false shows
@@ -9688,3 +9714,6 @@ mod hide_calls_tests;
 // `[orchestration] helpers_close`: how long the tab of a helper that has finished stays before the window closes it.
 #[cfg(test)]
 mod helpers_close_tests;
+// `custom_instructions` (b2751): the person's own text for every agent, cut at 4,000 letters where it is used.
+#[cfg(test)]
+mod custom_instructions_tests;

@@ -409,15 +409,18 @@ struct Saying {
     text: String,
     files: Vec<String>,
     wake: bool,
+    /// The person's own instructions, as the note that goes before the words at the FIRST turn of an agent that was not told them in its system prompt
+    /// (`Engine::with_instructions_note`, b2751). Empty for every other turn. It is no part of what the person said: no window is shown it.
+    note: String,
 }
 
 impl Saying {
     fn words(text: String) -> Saying {
-        Saying { text, files: Vec::new(), wake: false }
+        Saying { text, files: Vec::new(), wake: false, note: String::new() }
     }
 
     fn wake(text: String) -> Saying {
-        Saying { text, files: Vec::new(), wake: true }
+        Saying { text, files: Vec::new(), wake: true, note: String::new() }
     }
 }
 
@@ -831,6 +834,14 @@ pub struct Engine {
     /// Whether this Thread tells its agent where it runs (the config's `client_prompt`), asked at each request that begins a session or goes back to
     /// one. `cursio acp` sets it (`tells_where_by`); an engine that nobody set it for tells nothing.
     tells_where: fn() -> bool,
+    /// Where the person's own instructions are read from (the config's `custom_instructions`, b2751), asked ONCE, at the first request that needs them, and
+    /// kept in `custom`: Codex refuses a changed text for a thread that is at work and Claude Code keeps the first one, so an engine says one text for as
+    /// long as it runs. `cursio acp` sets it (`custom_instructions_by`); an engine that nobody set it for has none.
+    custom_by: fn() -> String,
+    custom: std::sync::OnceLock<String>,
+    /// The first turn of this engine has been looked at for the note of the person's instructions (`with_instructions_note`): it carried the note, or
+    /// the session was gone back to or the field carried the text, so no turn after it does. A first turn that is a command of the agent leaves it unset.
+    note_spent: bool,
     can_image: bool,
     /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
     can_embed: bool,
@@ -1058,6 +1069,9 @@ impl Engine {
             can_extra_dirs: false,
             can_system_prompt: false,
             tells_where: super::system_paragraph::never,
+            custom_by: super::system_paragraph::no_custom,
+            custom: std::sync::OnceLock::new(),
+            note_spent: false,
             can_image: false,
             can_embed: false,
             replaying: false,
@@ -1914,6 +1928,7 @@ impl Engine {
                 text: item.text,
                 files: item.files,
                 wake: false,
+                note: String::new(),
             });
         }
     }

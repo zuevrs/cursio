@@ -8,6 +8,10 @@
 //! The words are pure: the same agent and the same tools give the same bytes every time, with no number, path, clock or random in them, because
 //! Codex refuses a changed text for a thread that is at work and Claude Code keeps the first one it was given. Which agents have words is decided
 //! here (`paragraph`): Claude Code and Codex, and no other.
+//!
+//! The same field carries the person's own instructions (`custom_instructions`, b2751) for those two agents, after the paragraph and in the same block: one text
+//! that is read once by an engine, so that it is as pure as the words are. Every other agent, and those two where they did not advertise the field, is told the text
+//! as a note at the first turn instead (`first_turn_note`), once.
 
 use serde_json::{Value, json};
 
@@ -79,4 +83,28 @@ pub(super) fn tells_where_by_config() -> bool {
 /// The answer of an engine that nobody told to say where it runs: no. Only `cursio acp` makes an engine that does (`tells_where_by`).
 pub(super) fn never() -> bool {
     false
+}
+
+/// The text of an engine that nobody told to read the person's instructions: none. Only `cursio acp` makes an engine that does (`custom_instructions_by`).
+pub(super) fn no_custom() -> String {
+    String::new()
+}
+
+/// The person's own instructions (`custom_instructions`, b2751) as the config says them now: trimmed and cut at the most, empty where there are none. An engine
+/// asks once (`Engine::custom_text`), so a change of the setting reaches the next Thread and never one that is at work.
+pub(super) fn custom_text_by_config() -> String {
+    let (config, _) = crate::config::Config::load();
+    config.custom_instructions_text()
+}
+
+/// Whether the person's instructions go in the system prompt of this agent: the two agents that `paragraph` has words for, and no other. A field that goes to an
+/// agent that was not tried with it is a session that fails, so the others, whatever they advertise, are told in a note (`first_turn_note`).
+pub(super) fn takes_field(agent: VendorId) -> bool {
+    matches!(agent, VendorId::Claude | VendorId::Codex)
+}
+
+/// What an agent that is not told the person's instructions in its system prompt is told with its first message: the text, with one line that says whose it is
+/// and where it was set, in a block of its own before the person's words.
+pub(super) fn first_turn_note(text: &str) -> String {
+    format!("Standing instructions from the user, set in Cursio's Settings for every agent:\n\n{text}")
 }

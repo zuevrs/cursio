@@ -87,6 +87,9 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // taller than 24, so it needs no excuse.)
     // Words and values that are shown, not pressed.
     ("checkpoints-max-*", "a value that is shown (it is set in the config file), not a control"),
+    // MENDED to the new fact (b2751): the block `Custom instructions` of the fold `More` draws how many of its letters the text area holds as one line of words;
+    // its `Use` and `Reset` and the text area itself are held to the rule.
+    ("custom-instructions-count", "the line under the text area that says how many of the 4,000 letters it holds (b2751): words, not a control"),
     ("notify-grid-way-*", "the word over a column of the notification grid (Mark, Banner, Badge, Sound): shown, and the switches under it are the controls"),
     ("shortcut-panel-*", "a shortcut key badge that is shown, not a control"),
     ("catalogue-state-*", "the state word inside the row of an agent (catalogue-row-*), which takes the press"),
