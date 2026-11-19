@@ -657,13 +657,16 @@ fn commands_of(line: &str, into: &mut Vec<Vec<String>>) -> bool {
 /// Every command a line holds, as a shell reads it: the Unix way (`commands_of`), and on Windows, where the shell of a pane is PowerShell or cmd, also
 /// the way of those two. There a backslash is a part of a path and no escape (the Unix way drops it and joins the letters, so a path to an agent is no
 /// agent's name), and a backtick (PowerShell) or a caret (cmd) only quotes the letter after it (the Unix way reads one as the end of a command, the other
-/// as a letter). A line asks for what the higher of the two readings says, so that nothing that the first one finds is lost. The second answer says whether either reading left anything of the
+/// as a letter), and a caret or a backtick at the end of a line joins it to the next (`continued`: `cla^` and a new line and `ude` is `claude`, which the Unix way reads as two words). A line asks
+/// for what the higher of the two readings says, so that nothing that the first one finds is lost. The second answer says whether either reading left anything of the
 /// line unread (`commands_of`).
 fn commands_in(line: &str) -> (Vec<Vec<String>>, bool) {
     let mut commands = Vec::new();
     let mut cut = commands_of(line, &mut commands);
     if cfg!(windows) && line.contains(['\\', '`', '^']) {
-        let flat: String = line.chars().take(LINE).filter(|ch| !matches!(ch, '`' | '^')).map(|ch| if ch == '\\' { '/' } else { ch }).collect();
+        let head: String = line.chars().take(LINE).collect();
+        let head = continued(&head, &JOINS_OF_WINDOWS).unwrap_or(head);
+        let flat: String = head.chars().filter(|ch| !matches!(ch, '`' | '^')).map(|ch| if ch == '\\' { '/' } else { ch }).collect();
         cut |= commands_of(&flat, &mut commands);
     }
     (commands, cut)
@@ -680,15 +683,59 @@ fn unread_asks_all(cut: bool, line: &str) -> Level {
 /// words at the blanks and the characters that end a command (`; & | ( ) < >`), and each word is asked of the cards as the reader asks it (`vendor_of`: a program, a path to one, a
 /// package that an `npx` runs). A quote or a backslash inside a word is dropped, so that `cla''ude` is `claude`, as a shell reads it, and a word is also read with its backslashes as the
 /// parts of a path (`C:\Users\me\npm\claude.cmd`) and with its backticks and carets dropped, as a Windows shell reads it, so that the scan is the same on every system and finds what any of
-/// the readings of the line could find. It is bounded in itself: a line of more than `SCAN` bytes is not scanned and is read as if it named an agent, a word of more than `NAME` bytes
-/// is no program's name, and words past `SCAN_WORDS` are not looked at (a line that has more is read as if it named one), so that it costs the same for any line.
+/// the readings of the line could find. A word that a line continues (`cla\` and a new line and `ude`, which a Unix shell joins into `claude`, as cmd does with a caret and PowerShell with a backtick) is
+/// one word to the readers, so the line is scanned once more as each of those shells joins it (`continued`): a name that is cut across two lines is the name that the reader reads, and
+/// a line that decoys cut cannot hide it by that (a line is scanned as it is, and as each of the two joins of it is, which are three scans of a line that has both kinds). It is bounded in itself:
+/// a line of more than `SCAN` bytes is not scanned and is read as if it named an agent, a word of more than `NAME` bytes is no program's name, and words past `SCAN_WORDS` are not looked at (a line
+/// that has more is read as if it named one), so that it costs the same for any line.
 /// The server asks it of a start line that a pane is given, to know whether the program in it is an agent's: a helper whose agent never says a word is owed to its Manager (`server_ends`).
 pub fn names_an_agent(line: &str) -> bool {
     if line.len() > SCAN {
         return true;
     }
+    scan_words(line) || [&JOINS_OF_UNIX[..], &JOINS_OF_WINDOWS[..]].into_iter().any(|marks| continued(line, marks).is_some_and(|joined| scan_words(&joined)))
+}
+
+/// The scan of `names_an_agent` over one text: its words, as many as `SCAN_WORDS` of them, each asked of the cards.
+fn scan_words(text: &str) -> bool {
     let ends = |ch: char| ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')' | '<' | '>');
-    line.split(ends).filter(|word| !word.is_empty()).enumerate().any(|(seen, word)| seen >= SCAN_WORDS || names_a_program(word))
+    text.split(ends).filter(|word| !word.is_empty()).enumerate().any(|(seen, word)| seen >= SCAN_WORDS || names_a_program(word))
+}
+
+/// What ends a line that a Unix shell goes on with on the next: the backslash.
+const JOINS_OF_UNIX: [char; 1] = ['\\'];
+/// What ends a line that the shells of Windows go on with on the next: the caret of cmd and the backtick of PowerShell.
+const JOINS_OF_WINDOWS: [char; 2] = ['^', '`'];
+
+/// `text` as a shell reads it that joins a line to the next when the line ends in one of `marks`: the mark, a carriage return after it and the new line are gone, so that the words on the two
+/// sides are one word. A mark that has one of its own kind before it is that one's (`\\` at the end of a line is a backslash, and joins nothing), as the readers have it. None where
+/// nothing is joined. One pass, and a run of marks is counted once.
+fn continued(text: &str, marks: &[char]) -> Option<String> {
+    if !text.contains('\n') || !text.contains(marks) {
+        return None;
+    }
+    let mut joined = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if !marks.contains(&ch) {
+            joined.push(ch);
+            continue;
+        }
+        let mut run = 1;
+        while chars.next_if_eq(&ch).is_some() {
+            run += 1;
+        }
+        let mut after = chars.clone();
+        after.next_if_eq(&'\r');
+        if run % 2 == 1 && after.next_if_eq(&'\n').is_some() {
+            // The last mark of the run, the carriage return and the new line are the join.
+            joined.extend(std::iter::repeat_n(ch, run - 1));
+            chars = after;
+        } else {
+            joined.extend(std::iter::repeat_n(ch, run));
+        }
+    }
+    (joined.len() != text.len()).then_some(joined)
 }
 
 /// Whether one word of a line is the name of an agent's program, read as a shell would read it, and as the shell of Windows would (`names_an_agent`).
