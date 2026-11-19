@@ -50,6 +50,10 @@ mod words_tests;
 #[path = "palette/text_folding_tests.rs"]
 mod text_folding_tests;
 
+#[cfg(test)]
+#[path = "palette/text_folding_windows_tests.rs"]
+mod text_folding_windows_tests;
+
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
 
@@ -3291,6 +3295,9 @@ fn title_marks(query: &str, title: &str) -> Vec<usize> {
 /// Which characters of the name of a file, and of the folders it is in, are what was typed: those of the name when it was the name
 /// that matched, else those along the whole path.
 fn path_marks(query: &str, rel: &str, by_name: bool) -> (Vec<usize>, Vec<usize>) {
+    // The names of the index have `/` between the folders, and `goto` ranked the path as typed with `/` (`rank_paths_step`): a `\` typed on Windows is marked as that.
+    let slashed = crate::os_paths::with_slashes(query);
+    let query: &str = &slashed;
     if query.trim().is_empty() {
         return (Vec::new(), Vec::new());
     }
