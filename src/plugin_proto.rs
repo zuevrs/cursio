@@ -66,6 +66,9 @@ pub const MAX_PICTURE_PATH: usize = 128;
 /// The deepest a layer may lie in steps, and the furthest in points that a layer one step deep may follow the pointer on one axis.
 pub const MAX_LAYER_DEPTH: f32 = 8.0;
 pub const MAX_PARALLAX: f32 = 40.0;
+/// The most bytes of one picture file (2 MiB) and of all the pictures of one scene (8 MiB): the window reads them from the plugin's folder (`plugin_scenes`).
+pub const MAX_PICTURE_BYTES: u64 = 2 * 1024 * 1024;
+pub const MAX_SCENE_BYTES: u64 = 8 * 1024 * 1024;
 /// The first Cursio that reads `[[backgrounds]]`. A manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio refuses the
 /// plugin at the turn-on in words that say which Cursio it needs (`plugin_host::backgrounds`).
 pub const BACKGROUNDS_SINCE: &str = "0.1.0-alpha.5";

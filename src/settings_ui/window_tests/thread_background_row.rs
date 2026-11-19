@@ -129,7 +129,7 @@ fn the_tick_is_in_the_scenes_row_while_its_plugin_is_on_and_in_the_first_row_whi
         let account = said(cx, &view);
         assert!(account.contains("thread background: forest/dawn\n"), "{account}");
         assert!(
-            account.contains("  thread scene: forest/dawn \"Forest dawn\"\n"),
+            account.contains("  thread scene: forest/dawn \"Forest dawn\" layers [back.png depth 0 png 1 bytes] parallax 14 9 reduced motion still\n"),
             "the account tells what was read of the scene, for the scripts: {account}"
         );
         into_view(cx, handle, &view, "select-thread-background");
