@@ -382,6 +382,8 @@ pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> 
 mod storm_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(test)]
+mod leak_tests;
 
 #[cfg(test)]
 mod tests {
