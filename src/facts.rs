@@ -477,10 +477,18 @@ pub struct Row {
     pub links: Vec<u16>,
 }
 
+/// The label of the row that says how many files changed: its value (`3 files changed`) says what it is, so the card draws it with no label over it.
+pub const CHANGES: &str = "Changes";
+
 impl Row {
     /// It is the line of how the tab stands, which has the whole width of the card.
     pub fn is_state(&self) -> bool {
         self.label == STATE
+    }
+
+    /// Its value says what it is, so a label over it would say it twice (his A1013d): the card draws it as the one line.
+    pub fn says_itself(&self) -> bool {
+        self.label == CHANGES
     }
 }
 
@@ -518,7 +526,7 @@ pub fn card(facts: &Facts, now: u64) -> Vec<Row> {
         if branch.dirty > 0 {
             let many = if branch.dirty == 1 { "file" } else { "files" };
             let tone = if accent { Tone::Calm } else { Tone::Dirty };
-            rows.push(row("Changes", format!("{} {many} changed", branch.dirty), tone));
+            rows.push(row(CHANGES, format!("{} {many} changed", branch.dirty), tone));
         }
         let (ahead, behind) = (branch.ahead, branch.behind);
         if ahead > 0 || behind > 0 {
@@ -623,6 +631,19 @@ pub struct ProgramRow<M> {
     pub held: Option<u64>,
     /// What the agent runs on (`AgentLine::how`), said after the folder.
     pub how: Option<String>,
+}
+
+impl<M> ProgramRow<M> {
+    /// Whether the agent in the pane is at work: the one state in which its row has a second line (`said_line`).
+    pub fn works(&self) -> bool {
+        self.word.as_deref() == Some(crate::activity::state_word(Some(AgentState::Working)))
+    }
+
+    /// The sentence the card draws under this row (his A1013d: a pane is ONE line, and a second line only for a pane that works, so that the card
+    /// is not a wall of sentences). An agent that is done, waits or failed has said it already: in how the tab stands, or in the tab's `Last` row.
+    pub fn said_line(&self) -> Option<&str> {
+        self.said.as_deref().filter(|_| self.works())
+    }
 }
 
 /// Whether a pane has a row: its program ended, an agent runs in it, or the program in front is no shell. A shell at its prompt is
@@ -761,13 +782,13 @@ pub fn programs_plain<M>(rows: &[ProgramRow<M>]) -> Vec<String> {
         .collect()
 }
 
-/// Whether one of the rows says what the tab's `Last` row would say. A tab whose list of programs carries what each agent said has the
-/// words of its last one on that agent's row, so the `Last` row, which is the sentence of the first pane that has one, would say them
-/// twice and is left out. It stays when no row has its words: the pane that said it has no row in the list (it is past the cut, or it
-/// is not listed), or the tab has no list at all (one program), where nothing else says it.
+/// Whether one of the rows says what the tab's `Last` row would say. A tab whose list of programs draws what an agent that works said
+/// (`said_line`) has the words of its last one on that agent's row, so the `Last` row, which is the sentence of the first pane that has one,
+/// would say them twice and is left out. It stays when no row draws its words: the pane that said it is not at work (its row has one line),
+/// has no row in the list (it is past the cut, or it is not listed), or the tab has no list at all (one program), where nothing else says it.
 pub fn rows_say<'a, M: 'a>(rows: impl IntoIterator<Item = &'a ProgramRow<M>>, last: &Last) -> bool {
     let words = last.text.trim();
-    !words.is_empty() && rows.into_iter().any(|row| row.said.as_deref() == Some(words))
+    !words.is_empty() && rows.into_iter().any(|row| row.said_line() == Some(words))
 }
 
 // ---- the last message ---------------------------------------------------------------------------------------------
