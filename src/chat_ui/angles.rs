@@ -92,26 +92,45 @@ struct Tag<'a> {
     closing: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many of the tags that wait for their pair were looked at to find the one that a closing tag closes, for a test to count (`tests`): a closing tag
+    /// that no tag of its name waits for is words with no look at all, and one that has a tag waiting is looked for among the ones that wait, and not in
+    /// the text.
+    static WAITING_LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The places of the `<` that are put a backslash in front of, in the order of the text.
 fn marks_in(words: &str) -> Vec<usize> {
     let tags = tags_in(words);
     let mut marks = Vec::new();
     // The tags of `MARKUP` that were opened and are not closed yet, as places in `tags`.
     let mut open: Vec<usize> = Vec::new();
+    // How many of them there are for each name of `MARKUP`: a closing tag of a name that none waits for is words, and the ones that wait are not read to learn it.
+    let mut waiting = [0usize; MARKUP.len()];
     for (n, tag) in tags.iter().enumerate() {
-        let known = MARKUP.iter().any(|name| name.eq_ignore_ascii_case(tag.name));
-        if !known {
+        let Some(kind) = MARKUP.iter().position(|name| name.eq_ignore_ascii_case(tag.name)) else {
             marks.push(tag.at);
-        } else if ALONE.iter().any(|name| name.eq_ignore_ascii_case(tag.name)) {
+            continue;
+        };
+        if ALONE.iter().any(|name| name.eq_ignore_ascii_case(tag.name)) {
             // A tag that stands alone is the whole of itself.
         } else if !tag.closing {
             if open.len() < MOST_OPEN {
                 open.push(n);
+                waiting[kind] += 1;
             } else {
                 marks.push(tag.at);
             }
-        } else if let Some(place) = open.iter().rposition(|&o| tags[o].name.eq_ignore_ascii_case(tag.name)) {
+        } else if waiting[kind] > 0
+            && let Some(place) = open.iter().rposition(|&o| {
+                #[cfg(test)]
+                WAITING_LOOKED_AT.with(|looks| looks.set(looks.get() + 1));
+                tags[o].name.eq_ignore_ascii_case(tag.name)
+            })
+        {
             open.remove(place);
+            waiting[kind] -= 1;
         } else {
             // A tag that closes what was never opened.
             marks.push(tag.at);
@@ -625,5 +644,80 @@ mod tests {
             assert!(made.len() >= text.len(), "text {n} lost bytes");
             assert!(took < LIMIT, "text {n} took {took:?} of thread CPU time");
         }
+    }
+
+    /// The marks of `words` by the plain definition of a pair: a closing tag of `MARKUP` is paired with the last tag of its name that waits, which is looked for among all
+    /// that wait.
+    fn plain_marks(words: &str) -> Vec<usize> {
+        let tags = tags_in(words);
+        let mut marks = Vec::new();
+        let mut open: Vec<usize> = Vec::new();
+        for (n, tag) in tags.iter().enumerate() {
+            let known = MARKUP.iter().any(|name| name.eq_ignore_ascii_case(tag.name));
+            if !known {
+                marks.push(tag.at);
+            } else if ALONE.iter().any(|name| name.eq_ignore_ascii_case(tag.name)) {
+                // A tag that stands alone is the whole of itself.
+            } else if !tag.closing {
+                if open.len() < MOST_OPEN {
+                    open.push(n);
+                } else {
+                    marks.push(tag.at);
+                }
+            } else if let Some(place) = open.iter().rposition(|&o| tags[o].name.eq_ignore_ascii_case(tag.name)) {
+                open.remove(place);
+            } else {
+                marks.push(tag.at);
+            }
+        }
+        marks.extend(open.into_iter().map(|n| tags[n].at));
+        marks.sort_unstable();
+        marks
+    }
+
+    #[test]
+    fn the_marks_of_a_text_are_the_ones_the_plain_definition_of_a_pair_gives() {
+        let pieces = ["<b>", "</b>", "<i>", "</i>", "<p>", "</p>", "<br>", "<T>", "</T>", "<a href=\"x\">", "</a>", " word ", "Vec<u8>", "`<b>`", "\n", "<B>", "</I>", "<kbd>", "</KBD>"];
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for soup in 0..400 {
+            let count = 1 + (next() % 60) as usize;
+            let text: String = (0..count).map(|_| pieces[(next() % pieces.len() as u64) as usize]).collect();
+            assert_eq!(marks_in(&text), plain_marks(&text), "soup {soup}: {text:?}");
+        }
+        // The tags that wait are more than the room for them, and the ones that close are of the names that wait and of names that do not.
+        let over = MOST_OPEN + 76;
+        for text in [
+            format!("{}{}", "<b>".repeat(over), "</b>".repeat(over)),
+            format!("{}{}", "<b>".repeat(MOST_OPEN), "</i></b></p>".repeat(over)),
+            format!("{}{}{}", "<b>".repeat(500), "<i>".repeat(over), "</b></i>".repeat(over)),
+            format!("{}{}", "<i><b>".repeat(over), "</I></B>".repeat(over)),
+        ] {
+            assert_eq!(marks_in(&text), plain_marks(&text), "{} bytes of tags", text.len());
+        }
+    }
+
+    #[test]
+    fn a_closing_tag_that_no_tag_waits_for_is_marked_with_no_look_at_the_tags_that_wait() {
+        // As many tags wait for their pair as there is room for (`MOST_OPEN`), and every closing tag after them is of another name: each is words, and the tags that wait
+        // are not read again for each of them.
+        let closers = 5_000;
+        let text = format!("{}{}", "<b>".repeat(MOST_OPEN), "</i>".repeat(closers));
+        WAITING_LOOKED_AT.with(|looks| looks.set(0));
+        let marks = marks_in(&text);
+        let looked = WAITING_LOOKED_AT.with(|looks| looks.get());
+        assert_eq!(marks.len(), MOST_OPEN + closers, "every tag of it is words");
+        assert!(looked <= closers, "{looked} looks at the tags that wait, for {closers} closing tags that no tag waits for");
+        // The tags that do wait are found where they stand: the last of them is the first one looked at.
+        let text = format!("{}{}", "<b>".repeat(MOST_OPEN), "</b>".repeat(MOST_OPEN));
+        WAITING_LOOKED_AT.with(|looks| looks.set(0));
+        assert!(marks_in(&text).is_empty(), "a pair is no words");
+        let looked = WAITING_LOOKED_AT.with(|looks| looks.get());
+        assert!(looked <= 2 * MOST_OPEN, "{looked} looks to close {MOST_OPEN} tags that each close the last that waits");
     }
 }
