@@ -73,7 +73,8 @@ fn a_tone_that_is_off_in_the_grid_stays_off_at_every_volume() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("`done_sound`, `sound_volume`"), "docs/REFERENCE.md names the key in the row of [notifications]");
+    // b2336 put `focus_mute` between the two keys in the row; the fact the pin holds is that the row names `sound_volume`.
+    assert!(REFERENCE.contains("`done_sound`, `focus_mute`, `sound_volume`"), "docs/REFERENCE.md names the key in the row of [notifications]");
     assert!(REFERENCE.contains("`sound_volume` is \"quiet\", \"normal\" or \"loud\""), "and says what its words are");
     assert!(!REFERENCE.contains("there is no volume"), "the page no longer says that the tone has no volume");
     assert!(TEMPLATE.contains("# sound_volume = \"normal\""), "the template has the key, commented out, with today's word");
