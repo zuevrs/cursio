@@ -1,5 +1,5 @@
 //! The backgrounds of an empty Thread besides the field of glyphs (`chat_ui::backdrops`, b2636): the list that the row of Settings is made from and the words of the file, what each plan is in
-//! every scheme (the words of the Thread read over it, it can be seen, the clock moves only what it should, nothing in it is a colour that the look does not have), and the pictures for the desk.
+//! every scheme (the words of the Thread read over it, it can be seen, the clock moves only what it should, nothing in it is a colour that the look does not have), and the pictures that show them.
 
 use crate::chat_ui::backdrops::{self, Draw, LIST, OVERLAP, Piece, Plan, Scene};
 use crate::chat_ui::glyph_field::paint::luma;
@@ -265,12 +265,12 @@ fn a_picture_comes_and_goes_whole_by_its_fade() {
     }
 }
 
-/// The pictures for the desk (`$RUN/pics/`): each background in the two looks of the house at one crop, 960 by 640 points, with bars in the colours of the text, the dim words and the faint words where
+/// The pictures that show each background in the two looks of the house at one crop, 960 by 640 points, with bars in the colours of the text, the dim words and the faint words where
 /// the greeting, its line, the card of the composer and the hint at the foot stand. Written only where `CURSIO_BACKDROP_PICS` names a folder; the pixels are the plan's, which the window paints with the
 /// same arithmetic, so they show the colours and the softness and not the window's own antialiasing.
 #[cfg(feature = "offscreen")]
 #[test]
-fn the_pictures_of_the_backgrounds_for_the_desk() {
+fn the_pictures_of_the_backgrounds_are_written_where_a_folder_is_named() {
     let Ok(folder) = std::env::var("CURSIO_BACKDROP_PICS") else { return };
     std::fs::create_dir_all(&folder).expect("the folder of the pictures");
     let size = (960u32, 640u32);
