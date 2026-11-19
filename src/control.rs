@@ -1330,6 +1330,9 @@ pub fn server_words(error: &std::io::Error) -> String {
         std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
             "no session server is running (open Cursio, or start a pane with `cursio spawn`)".to_string()
         }
+        // A server that closed the connection before it had answered (it is ending, or it has no room for one more connection to wait): `read_exact` words that as
+        // `failed to fill whole buffer`, which is the library's. A message that a program wrote for itself is kept, as `io_words::why` keeps it.
+        std::io::ErrorKind::UnexpectedEof if error.get_ref().is_none() => "the session server hung up before it answered".to_string(),
         _ => {
             let why = crate::io_words::why(error);
             // The refusal of a server of another build already says whose it is (`the session server speaks version 1, ...`).

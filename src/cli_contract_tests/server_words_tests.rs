@@ -38,6 +38,19 @@ fn no_word_about_the_server_carries_the_number_of_the_system() {
     }
 }
 
+/// A server that closes the connection before it has said all that it was to say (it is ending, or it has no room for one more connection to wait: `os_socket::MOST_WAITING`)
+/// leaves `read_exact` to word it, and its words are the library's: `the session server: failed to fill whole buffer`, or `unexpected end of file`, which say nothing of a server.
+#[test]
+fn a_server_that_hung_up_before_it_answered_is_told_so_and_not_in_the_words_of_the_library() {
+    let nothing = crate::wire::read_raw(&mut std::io::empty()).err().expect("a line with nothing on it has no frame");
+    let cut = crate::wire::read_raw(&mut &[0_u8, 9, 0, 0, 0, b'{'][..]).err().expect("a frame that is cut short is no frame");
+    assert_eq!(nothing.kind(), std::io::ErrorKind::UnexpectedEof, "{nothing:?}");
+    assert_eq!(cut.kind(), std::io::ErrorKind::UnexpectedEof, "{cut:?}");
+    for error in [nothing, cut] {
+        assert_eq!(server_words(&error), "the session server hung up before it answered", "{error:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_server_that_took_too_long_is_told_so_and_a_refusal_is_not_given_the_name_of_the_server_twice() {
