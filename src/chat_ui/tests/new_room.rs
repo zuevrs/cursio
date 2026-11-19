@@ -94,18 +94,45 @@ fn the_folder_in_the_row_is_the_last_word_of_the_path_the_head_shows() {
 /// `pad_for` asks for is one more under the block, and it is asked for until the room over the block is a whole number of points.
 #[test]
 fn a_point_is_added_under_the_block_while_the_room_over_it_is_on_a_half() {
-    assert!(!pad_for(None, false), "no frame has measured the room yet: nothing is added for a measure that is not there");
-    assert!(!pad_for(Some(150.0), false), "a whole number of points over the block: nothing to add");
-    assert!(pad_for(Some(150.5), false), "a half over it: the point is added in the next frame");
-    assert!(pad_for(Some(150.0), true), "and with the point in the room over the block is whole: the point stays");
-    assert!(!pad_for(Some(150.5), true), "a point that makes it a half is the wrong one (the pane changed by a point): it goes");
+    assert!(!pad_for(None, false, 0.0), "no frame has measured the room yet: nothing is added for a measure that is not there");
+    assert!(!pad_for(Some(150.0), false, 0.0), "a whole number of points over the block: nothing to add");
+    assert!(pad_for(Some(150.5), false, 0.0), "a half over it: the point is added in the next frame");
+    assert!(pad_for(Some(150.0), true, 0.0), "and with the point in the room over the block is whole: the point stays");
+    assert!(!pad_for(Some(150.5), true, 0.0), "a point that makes it a half is the wrong one (the pane changed by a point): it goes");
     for left in 600..606 {
         let mut padded = false;
         for _ in 0..3 {
             let over = (left as f32 - f32::from(padded)) / 2.0;
-            padded = pad_for(Some(over), padded);
+            padded = pad_for(Some(over), padded, 0.0);
         }
         let over = (left as f32 - f32::from(padded)) / 2.0;
         assert_eq!(over.fract(), 0.0, "{left} points left over are settled to {over} over the block");
+    }
+}
+
+/// A strip that comes to the card puts its lift over it in one frame, so what is left of the pane is that much less than the last frame measured, and with a lift that is an odd
+/// number (27 here; `foot_chips::STRIP` is 28 today) the point under the block is the other one in that very frame: it is told from the change of the lift and not left to the
+/// frame after, which has the measure of the strip.
+#[test]
+fn the_point_under_the_block_is_told_for_the_frame_in_which_a_strip_comes_or_goes_and_not_for_the_one_before_it() {
+    // 300 points were left and the point was not there: even. The strip comes, 27 more of the block, and 273 are left: odd, so the point is wanted at once.
+    assert!(pad_for(Some(150.0), false, 27.0), "a strip that comes puts an odd number of points over the card: the point is wanted in the first frame of it");
+    // The point was there (301 were left, whole halves of 150): the strip makes it 274, which is even, and the point goes.
+    assert!(!pad_for(Some(150.0), true, 27.0), "with the point in, the same strip leaves an even room: the point goes in the first frame");
+    // The strip goes: the 27 points are given back to the room, and what was odd is even again, and what was even is odd.
+    assert!(pad_for(Some(150.0), false, -27.0), "a strip that goes turns the parity as well: 300 left, 327 after it");
+    assert!(!pad_for(Some(150.0), true, -27.0), "and the point that was in goes with it: 301 left, 328 after it");
+    // A lift that is even (the 28 that a strip has) leaves the parity where the last frame measured it, and so does no change of the lift at all.
+    assert!(!pad_for(Some(150.0), false, 28.0) && pad_for(Some(150.5), false, 28.0));
+    assert!(!pad_for(Some(150.0), false, 0.0) && pad_for(Some(150.5), false, 0.0));
+    // Whatever was left of the pane, and whatever the block grew by, the frame that has the change in it has whole halves over the block and under it.
+    for (left, grown) in [(600, 27.0f32), (601, 27.0), (600, -27.0), (601, -27.0), (602, 28.0), (601, 0.0)] {
+        let was = left as f32;
+        // The frame before the change: `left` points left of the pane, with the point where `pad_for` puts it for a block that did not change.
+        let padded = pad_for(Some(was / 2.0), false, 0.0);
+        let before = (was - f32::from(padded)) / 2.0;
+        let now = pad_for(Some(before), padded, grown);
+        let over = (was - grown - f32::from(now)) / 2.0;
+        assert_eq!(over.fract(), 0.0, "{left} points left, the block {grown} higher: {over} over it in the first frame of the change");
     }
 }
