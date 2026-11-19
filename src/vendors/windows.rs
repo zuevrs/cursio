@@ -54,14 +54,88 @@ impl OnWindows {
     /// An agent that runs in WSL only.
     pub const NEEDS_WSL: OnWindows = OnWindows { way: Way::NeedsWsl, ..OnWindows::UNKNOWN };
 
-    /// What the agent's row says on Windows in the place where a line that installs it would be: that it needs WSL, or, for a card that has no line
-    /// for Windows and says where to look (`install_words`), those words. None for every other card, which has nothing to add to what the row says
-    /// everywhere.
-    pub const fn words(&self) -> Option<&'static str> {
+    /// What the agent's row says on Windows in the place where a line that installs it would be: that it needs WSL where no distribution of it is listed on this
+    /// computer (`wsl_listed`: asked once, where a card is first read), or, for a card that has no line for Windows and says where to look (`install_words`), those words.
+    /// None for every other card, which has nothing to add to what the row says everywhere.
+    pub fn words(&self) -> Option<&'static str> {
+        self.words_when(self.way == Way::NeedsWsl && wsl_listed())
+    }
+
+    /// `words` for a computer that is said to have a distribution of WSL listed or not. Where one is listed the sentence that the agent needs WSL is not said: the person has it,
+    /// and no word of the card says more of an agent that is run in it than the row says everywhere, so the card says nothing (the card's own lines for a Unix shell stay unoffered
+    /// on Windows, `install_for`, since none of them is known to be run in the distribution that the person has).
+    pub const fn words_when(&self, listed: bool) -> Option<&'static str> {
         match (self.way, self.install_words) {
+            (Way::NeedsWsl, _) if listed => None,
             (Way::NeedsWsl, _) => Some("Needs WSL on Windows: it has no native way there."),
             (Way::Unknown | Way::Native, words) => words,
         }
+    }
+}
+
+/// The names of the distributions of WSL in what `wsl.exe -l -q` printed, one to a line. The program writes UTF-16 (little-endian, with a mark or without), and some builds of it
+/// write UTF-8 where `WSL_UTF8=1` is set; a computer that has no WSL, or none with a distribution, gets a message in the same coding in the place of a list, and its lines have
+/// words in them (a name of a distribution has none, and `(Default)` after one is the mark of the one that starts when none is named). A computer that was said nothing, or
+/// a message, lists none. Only Windows asks for it, and the tests, which read it on every system.
+#[cfg(any(windows, test))]
+pub fn wsl_distributions(printed: &[u8]) -> Vec<String> {
+    let text = match printed {
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, false),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, true),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        // No mark: a letter and a zero byte after it is UTF-16 (little-endian) with an ASCII name first, which is what `wsl.exe` writes.
+        [first, 0, ..] if *first != 0 => utf16(printed, false),
+        _ => String::from_utf8_lossy(printed).into_owned(),
+    };
+    let mut names = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}' || c == '\0');
+        let name = line.strip_suffix("(Default)").map_or(line, str::trim_end);
+        if name.is_empty() {
+            continue;
+        }
+        // A line with words in it is the message: the output is no list.
+        if name.contains(char::is_whitespace) {
+            return Vec::new();
+        }
+        names.push(name.to_string());
+    }
+    names
+}
+
+#[cfg(any(windows, test))]
+fn utf16(bytes: &[u8], big_endian: bool) -> String {
+    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| if big_endian { u16::from_be_bytes(*pair) } else { u16::from_le_bytes(*pair) }).collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// Whether a distribution of WSL is listed on this computer, or could not be told: either way a card does not say that WSL is missing. It is asked of `wsl.exe -l -q` the first
+/// time a card that needs WSL is read, which is where the cards are built, and kept for the session. Only Windows is asked, and a test starts no program: a Mac, a Linux and a test have none
+/// listed, which is what a card that says it needs WSL said before it was asked.
+fn wsl_listed() -> bool {
+    #[cfg(all(windows, not(test)))]
+    {
+        static LISTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *LISTED.get_or_init(ask_wsl)
+    }
+    #[cfg(not(all(windows, not(test))))]
+    {
+        false
+    }
+}
+
+/// What `wsl.exe -l -q` says, within three seconds: a distribution is listed (or it said nothing that could be read, so none is claimed missing), or none is. A program that is not
+/// found is a computer without WSL, which is where it says the same as one that has no distribution.
+#[cfg(all(windows, not(test)))]
+fn ask_wsl() -> bool {
+    let (told, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = told.send(crate::os_exec::command("wsl.exe").args(["-l", "-q"]).stdin(std::process::Stdio::null()).output());
+    });
+    match heard.recv_timeout(std::time::Duration::from_secs(3)) {
+        Ok(Ok(out)) => !wsl_distributions(&out.stdout).is_empty(),
+        Ok(Err(error)) => error.kind() != std::io::ErrorKind::NotFound,
+        Err(_) => true,
     }
 }
 
