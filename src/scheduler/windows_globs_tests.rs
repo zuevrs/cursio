@@ -26,6 +26,24 @@ fn a_glob_is_put_under_the_project_unless_it_starts_at_the_root_on_a_unix() {
     assert_eq!(watch_glob(&schedule, "/data/*.log"), "/data/*.log");
 }
 
+/// A glob that a prompt wrote with `.\` in front (what PowerShell completes a folder of the project as) is under the project as `./` is: the dot is no folder.
+#[test]
+#[cfg(windows)]
+fn a_glob_that_begins_with_a_dot_and_a_backslash_is_put_under_the_project_as_one_with_a_dot_and_a_slash_is() {
+    let schedule = schedule_in(r"C:\proj\");
+    assert_eq!(watch_glob(&schedule, r".\src\*.rs"), "C:/proj/src/*.rs");
+    assert_eq!(watch_glob(&schedule, r".\src/**/*.rs"), "C:/proj/src/**/*.rs");
+    assert_eq!(watch_glob(&schedule, r".\.\src\*.rs"), "C:/proj/src/*.rs");
+}
+
+/// What a Unix does with the words above: a backslash is a letter of a name there, so the glob is put under the project as it was written.
+#[test]
+#[cfg(unix)]
+fn on_a_unix_a_glob_with_a_dot_and_a_backslash_is_put_under_the_project_as_written() {
+    let schedule = schedule_in("/work/proj/");
+    assert_eq!(watch_glob(&schedule, r".\src\*.rs"), r"/work/proj/.\src\*.rs");
+}
+
 #[test]
 #[cfg(windows)]
 fn the_files_that_a_glob_with_slashes_names_are_found_on_windows() {
