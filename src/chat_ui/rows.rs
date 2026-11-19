@@ -1674,6 +1674,9 @@ pub(super) fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: 
 /// `fix7_thread_look`: a failure is not drawn red and is not counted in the words of a run); the number is for the dump of the Thread
 /// (`ChatView::runs_describe`), where a window test and a script read it. The one thing that the closed line says of a failure is NOT in these words:
 /// that the last command of the turn failed (`turn::last_command_failed`), which `fold_row` draws after them (`fix186` t2).
+///
+/// This is the words of a run that is open, which the tests of the words ask for: the window and the dump ask `fold_words_of_run_in`, with the state that the run is in (b2112).
+#[cfg(test)]
 pub(super) fn fold_words_of_run(
     items: &[Item],
     ix: usize,
