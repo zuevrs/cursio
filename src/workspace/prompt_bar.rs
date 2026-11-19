@@ -123,8 +123,8 @@ pub fn complete_file_mentions(query: &str, files: &[String], limit: usize) -> Ve
         return Vec::new();
     }
     // Both sides are put in the one form first (fix153 t3, `fold::form`: a name that macOS wrote with a letter and its mark is found by the letter typed as
-    // one, and the other way); the case folding stays ASCII only, as it was.
-    let q = crate::fold::form(query.trim()).to_ascii_lowercase();
+    // one, and the other way); the case folding stays ASCII only, as it was. The names have `/` between the folders: a `\` typed on Windows is read as one.
+    let q = crate::fold::form(&crate::os_paths::with_slashes(query.trim())).to_ascii_lowercase();
     let mut scored: Vec<(u8, usize, &String)> = files
         .iter()
         .filter_map(|path| {
@@ -807,6 +807,9 @@ mod tests {
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod text_folding_windows_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod revived_draft_tests;
