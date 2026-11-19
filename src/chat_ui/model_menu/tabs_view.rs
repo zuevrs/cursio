@@ -61,6 +61,10 @@ pub(in crate::chat_ui) struct AgentTabs {
     /// How much of the height of the menu the rows under the head have, while they are not drawn (a tab that is not the Thread's own agent's has none of them): the list is taller
     /// by it, so that the menu keeps its height while the tabs are walked.
     foot: f32,
+    /// What each agent of the tabs had starred when the menu was first drawn, by the key of its card (taken at the first plan, not in `new`, where the Thread may be being updated and cannot be read). The lists of
+    /// the agents' tabs stand their starred models first in THIS order, and not in the order of the stars now, so that a press on a star moves no row of the open list (`model_stars`: where the list is made, and not
+    /// while it is open). The star tab and the fill of each star ask for what is starred now.
+    opened_with: std::cell::OnceCell<std::collections::BTreeMap<&'static str, Vec<String>>>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     _field: Subscription,
@@ -109,7 +113,7 @@ impl AgentTabs {
             focus.focus(window, cx);
             told.update(cx, |chat, _| chat.model_search = Some(known)).ok();
         });
-        AgentTabs { tabs, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width: 264.0, cap, foot: 0.0, live, view, _field: query, _keys: keys }
+        AgentTabs { tabs, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width: 264.0, cap, foot: 0.0, opened_with: std::cell::OnceCell::new(), live, view, _field: query, _keys: keys }
     }
 
     /// Where the keyboard is while it is in the head: in the field.
@@ -144,7 +148,17 @@ impl AgentTabs {
     fn plan(&self, cx: &App) -> Vec<Entry> {
         let chat = self.view.upgrade();
         let seen = |key: &str| crate::small_jobs::listed(key);
+        // An agent's tab orders its rows by the stars that stood when the menu was first drawn, so that a press on a star moves no row under the pointer; the star tab lists what is starred now.
+        let opened_with = self.opened_with.get_or_init(|| {
+            let stars_of = |key: &'static str| chat.as_ref().map(|chat| chat.read(cx).stars.list(key).values()).unwrap_or_default();
+            self.tabs.agents().filter_map(|who| who.key).map(|key| (key, stars_of(key))).collect()
+        });
+        let in_star_tab = matches!(self.tabs.items.get(self.at), Some(Tab::Star));
         let starred = |key: &str| -> Vec<String> {
+            let frozen = if in_star_tab { None } else { opened_with.get(key) };
+            if let Some(then) = frozen {
+                return then.clone();
+            }
             let (Some(chat), Some(vendor)) = (chat.as_ref(), crate::vendors::by_key(key)) else { return Vec::new() };
             chat.read(cx).stars.list(vendor.spec().key).values()
         };

@@ -15,7 +15,7 @@ fn ready(name: &str, in_use: bool) -> AgentRow {
 }
 
 /// The window's list when Claude Code is the Thread's agent and Codex and Gemini CLI are ready too.
-fn three_ready() -> AgentList {
+pub(super) fn three_ready() -> AgentList {
     AgentList { rows: vec![ready("Claude Code", true), ready("Codex", false), ready("Gemini CLI", false)], current: "Claude Code".into(), ..AgentList::default() }
 }
 
@@ -87,7 +87,7 @@ fn opened_at(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity
     .unwrap()
 }
 
-fn opened(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>) -> Boxes {
+pub(super) fn opened(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>) -> Boxes {
     opened_at(cx, handle, terminal, view, 860.0)
 }
 

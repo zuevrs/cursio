@@ -650,3 +650,5 @@ mod web_links_setting;
 mod find_switches;
 // The row of Antigravity in the Thread's list of agents is made from the facts of its card: its tip says its command and what the card lacks (`antigravity_row.rs`).
 mod antigravity_row;
+// A star pressed in the first menu's tabbed list moves no row while the menu is open, and the next opening has the starred model first (the stars of `model_stars` where the menu has tabs).
+mod model_tabs_stars_stay;
