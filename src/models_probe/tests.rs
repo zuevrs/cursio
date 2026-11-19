@@ -36,15 +36,18 @@ fn every_card_says_how_its_models_are_read_and_the_plan_is_what_it_says() {
     assert_eq!(said("pi"), Plan::Command { program: "pi", argv: &["--list-models"], parse: Parse::PiTable, within: COMMAND_WITHIN });
     assert_eq!(said("opencode"), Plan::Command { program: "opencode", argv: &["models"], parse: Parse::Slugs, within: COMMAND_WITHIN });
     assert_eq!(said("cursor"), Plan::Command { program: "cursor-agent", argv: &["--list-models"], parse: Parse::IdDashName, within: COMMAND_WITHIN });
-    // Seven have no way that is known to leave nothing behind, and the card says why (Droid's page says a command prints the models, and nobody has seen how). Mended to the new fact: Hermes Agent is the fifth, for its models
-    // come in the answer to `session/new`, and a session that is opened only to read them stays in a person's list. Antigravity is the sixth: it has `agy models`, a table that no reader here is written for.
-    // Devin is the seventh: it has a command whose output nobody has seen.
-    for key in ["gemini", "grok", "dsh", "droid", "hermes", "antigravity", "devin"] {
+    // Six have no way that is known to leave nothing behind, and the card says why (Droid's page says a command prints the models, and nobody has seen how). Mended to the new fact: Hermes Agent is the fourth, for its models
+    // come in the answer to `session/new`, and a session that is opened only to read them stays in a person's list. Antigravity is the fifth: it has `agy models`, a table that no reader here is written for.
+    // Devin is the sixth: it has a command whose output nobody has seen. Mended to the new fact (dsh is asked once, with a probe session): dsh was the third of the seven and is not one of these any more.
+    for key in ["gemini", "grok", "droid", "hermes", "antigravity", "devin"] {
         match said(key) {
             Plan::Nothing { why } => assert!(why.len() > 20, "{key} says why in a line: {why:?}"),
             other => panic!("{key} is not read: {other:?}"),
         }
     }
+    // Mended to the new fact (dsh is asked once, with a probe session): dsh is read over a connection of its own like the two above, but it can close a session and not delete one, so its read leaves one empty
+    // session behind and is asked ONCE for a home: its plan is a kind of its own, and `once_tests` pins when it is asked.
+    assert_eq!(said("dsh"), Plan::OneShotOnce { command: start.clone(), within: ONE_SHOT_WITHIN });
 }
 
 #[test]
@@ -66,6 +69,17 @@ fn the_cards_of_a_one_shot_read_are_the_two_whose_sessions_were_recorded_to_stay
     // The slice is a decision about what a read leaves behind: a card does not take a one-shot read without that being written down in its row of the lists.
     let one_shots: Vec<&str> = crate::vendors::all().iter().filter(|vendor| vendor.spec().model_list == ModelList::OneShot).map(|vendor| vendor.spec().key).collect();
     assert_eq!(one_shots, ["claude", "codex"]);
+    // Mended to the new fact (dsh is asked once, with a probe session): a read that LEAVES a session behind is a kind of its own, never a third card of the one above, and dsh is the one card that takes it,
+    // with the words that say what is left behind in its row of the lists.
+    let once: Vec<(&str, &str)> = crate::vendors::all()
+        .iter()
+        .filter_map(|vendor| match vendor.spec().model_list {
+            ModelList::OneShotOnce { why } => Some((vendor.spec().key, why)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(once.iter().map(|(key, _)| *key).collect::<Vec<_>>(), ["dsh"]);
+    assert!(once.iter().all(|(_, why)| why.len() > 60), "the card says what is left behind: {once:?}");
 }
 
 // ---- what a command prints ---------------------------------------------------------------------
