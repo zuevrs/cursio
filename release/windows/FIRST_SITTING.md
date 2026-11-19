@@ -6,7 +6,7 @@ first-run screen writes into your agents' own folders (`%USERPROFILE%\.claude`, 
 each file is kept). Bring the zip (`cursio-VERSION-windows-x64.zip`), Node.js, and an account for Claude Code and for
 Codex. Everything else was already run on a Windows PC, offscreen, with stand-in agents (`release/windows/proof/`, 24
 proofs, 22 of them green on 19.11 and 2 red on faults of the product, and the scenes of `release/windows/scenes/`).
-Of the 159 rows of `release/windows/proof/matrix_2026-11-19.tsv` 86 are HAS, 16 PARTLY, 12 NO, 40 UNSURE and 5
+Of the 159 rows of `release/windows/proof/matrix_2026-11-19.tsv` 86 are HAS, 18 PARTLY, 12 NO, 38 UNSURE and 5
 NOT-FOR-US; the UNSURE rows are what this page asks of you (the closing paragraph names those that no step reaches).
 Mark each line OK or NOT OK with one line of what you saw (a picture when NOT OK). A bracket names the rows of that
 matrix that are still UNSURE (PARTLY where it says so) and, after the colon, why a run on a shared PC could not show
@@ -106,19 +106,20 @@ them; the app's logs are in `%LOCALAPPDATA%\cursio\logs`.
     flashes its button and stays behind is to be written down). The first banner writes the key
     `HKCU\Software\Classes\AppUserModelId\dev.cursio.terminal`: remove it afterwards with
     `Remove-Item -Recurse 'HKCU:\Software\Classes\AppUserModelId\dev.cursio.terminal'`.
-11. **Typing, and the shells** [W36: real keys of other layouts and an input method are not pressed by a script; T11:
-    PowerShell 7 is not on the shared PC and a script runs with `-NoProfile`; W17: high contrast is a setting of the
+11. **Typing, and the shells** [W36: real keys of other layouts and an input method are not pressed by a script; T11 is
+    PARTLY: tests started PowerShell panes with a profile and with each script policy in a made-up home (12 passed), but
+    PowerShell 7 is not on the shared PC and no profile of a person was read; W17: high contrast is a setting of the
     system that a scripted run must not turn on; T15 is PARTLY: in proofs 20 and 21 a scripted key `ctrl-c` reached no
     pane while a typed byte 3 stopped the program, so whether your own Ctrl+C reaches a pane is the question]. AltGr+Q,
-    AltGr+7 on a German layout and typing in Russian, in a pane and in a Thread's field; an input method (Japanese) in
-    a Thread's field; Ctrl+C copies with text selected and interrupts without: try the interrupt in a PowerShell, a
-    Command Prompt and a Git Bash pane while `ping -n 30 127.0.0.1` or `sleep 30` runs. With your own PowerShell
-    profile (a custom `prompt`) and the default script policy, and with PowerShell 7: no red "running scripts is
-    disabled" in the first row, the tab follows `cd`. The menu of `+` lists the shells of the PC (T13 is HAS: Windows
-    PowerShell and Command Prompt, and Git Bash and PowerShell 7 where they are found; the 19.11 picture had the first
-    two on a PC whose Git is a scoop install, with no Git Bash in the usual place): open each. In a Command Prompt and a
-    Git Bash pane a `cd` does not move the Files panel or a new split yet (T16 is NO, proofs 20 and 21); in PowerShell
-    it does. Turn High contrast on: the colours follow.
+    AltGr+7 on a German layout and typing in Russian, in a pane and in a Thread's field; an input method (Japanese) in a
+    Thread's field; Ctrl+C copies with text selected and interrupts without: try the interrupt in a PowerShell, a
+    Command Prompt and a Git Bash pane while `ping -n 30 127.0.0.1` or `sleep 30` runs. With your own PowerShell profile
+    (a custom `prompt`) and the default script policy, and with PowerShell 7: no red "running scripts is disabled" in
+    the first row, the tab follows `cd`. The menu of `+` lists the shells of the PC (T13 is HAS: Windows PowerShell and
+    Command Prompt, and Git Bash and PowerShell 7 where they are found; the 19.11 picture had the first two on a PC
+    whose Git is a scoop install, with no Git Bash in the usual place): open each. In a Command Prompt and a Git Bash
+    pane a `cd` does not move the Files panel or a new split yet (T16 is NO, proofs 20 and 21); in PowerShell it does.
+    Turn High contrast on: the colours follow.
 12. **If you have them** [S15: the shared PC is Windows 11 past 24H2, where the hang of a busy pane was gone; R03: no
     WSL distribution is on it; W37: no scene drags a file]: Windows 10 22H2 or 11 23H2: run `1..200000 | % { $_ }` and
     close the pane at once, ten times. Expect: Task Manager shows no `conhost.exe`, `OpenConsole.exe` or `cursio.exe`
@@ -128,7 +129,8 @@ them; the app's logs are in `%LOCALAPPDATA%\cursio\logs`.
 Afterwards: quit with Alt+Shift+Q (Exit and end all panes: closing the window leaves the session server and your panes
 running). The rows that no step above reaches [S11: a real update needs a release on the network and a person; R05: the
 daily ask of GitHub, npm and the download pages needs the network; R04: the Recycle Bin is where a person's own files
-go; R01 R02: another computer; V15 V16: no real agent ran; G14: none of the other agents is installed; L15: no window
-was started again; T12 G25 V13 are PARTLY: their server side ran in tests against a real session server (18, 15 and 11
+go; R01: another computer; V15 V16: no real agent ran; G14: none of the other agents is installed; L15: no window was
+started again; R02 is PARTLY: the scripts that another Cursio sends ran here in tests (22 passed), with no ssh and no
+second computer; T12 G25 V13 are PARTLY: their server side ran in tests against a real session server (18, 15 and 11
 tests passed), and no verb was run against a server that a window is attached to] need another computer, a real
 update or an account: the matrix says why for each.

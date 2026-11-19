@@ -3,6 +3,7 @@ S06	UNSURE	PARTLY	start_tests (5) and control::open (37) pass: the start of the 
 W39	(new)	PARTLY	new: caption buttons hidden at rest in a person's own window (9c2d94920); proof 23 shows them gone at rest, the pill under the pointer is not shown
 W40	(new)	UNSURE	new: Keep this PC awake while agents work (Settings, General); the row is shown, the hold cannot be seen here
 T08	PARTLY	HAS	b2372 mended the lost lines: proof 17 has 0 of 250 numbers missing in 8 of 8 resized runs (16.11: one lost in each); its counts are checks now
+T11	UNSURE	PARTLY	pty::profile_tests (12) starts PowerShell panes as a pane starts them, with profiles and policies of a made-up home, none skipped; pwsh, a person's own profile and a window's pane are not covered
 T12	UNSURE	PARTLY	server::family_tests runs cursio -e against a real server started as a child (3 tests); no window shows the tab
 T13	(new)	HAS	new: the shells of the PC as rows of the + menu and the palette (b2507); the picture lists two
 T14	(new)	HAS	new: proof 19 (right-hand prompt, table, wide letters at four widths) GREEN 28 of 28
@@ -25,4 +26,5 @@ G30	(new)	HAS	new: Settings, Usage and limits page; proof 24
 V07	UNSURE	HAS	the cost of the hook line is measured here: median 330 and 440 ms in two runs of 10 (hook_cost.ps1)
 V13	UNSURE	PARTLY	the verbs run against a real server in tests (18 + 11 + 15 + 2 passed); none against a server with a window
 V14	UNSURE	PARTLY	the real run of 15.11 stands; doctor says ok browser; the browser tests (13 + 31 + 24) pass on this build; not run again for a window
+R02	UNSURE	PARTLY	remote_windows (22): the update and start scripts that another Cursio sends run in PowerShell here over a folder of the test's own; no ssh and no second computer
 R07	(new)	HAS	new: Settings, Diagnostics page; proof 24
