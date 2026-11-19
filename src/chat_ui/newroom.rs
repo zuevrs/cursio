@@ -168,10 +168,12 @@ pub(super) fn covers_head(anchor: f32, lift: f32, list: f32) -> bool {
 /// block and the room under it are equal, and when what is left of the pane is an odd number of points each is a half more than a whole
 /// one: the card, its border and every control in it then stand on a half point, and a screen with one pixel to the point draws their
 /// edges soft. `content` is how high the room over the block was in the last frame in which the field stood in the middle, and `padded`
-/// whether that frame had the point; what was left of the pane then is twice that, and the point.
-pub(super) fn pad_for(content: Option<f32>, padded: bool) -> bool {
+/// whether that frame had the point; what was left of the pane then is twice that, and the point. `grown` is how much higher the block is in
+/// this frame than it was in that one: a strip that comes puts its lift over the card (`foot_chips::STRIP`) and one that goes takes it away, and what is left of the pane is
+/// that much less or more, so that with a lift that is an odd number the parity that the last frame measured is the wrong one for exactly the frame in which the strip changes.
+pub(super) fn pad_for(content: Option<f32>, padded: bool, grown: f32) -> bool {
     let Some(content) = content else { return false };
-    ((2.0 * content).round() as i64 + i64::from(padded)).rem_euclid(2) == 1
+    ((2.0 * content).round() as i64 + i64::from(padded) - grown.round() as i64).rem_euclid(2) == 1
 }
 
 /// Where the field stands in this frame. `wants_middle`: the Thread has nothing in it, or its agent is starting. `list`: how tall the list
@@ -299,6 +301,9 @@ struct Marks {
     height: Cell<Option<f32>>,
     /// Whether that frame had the point of `pad_for` under the block.
     padded: Cell<bool>,
+    /// How high the gap over the card was in that frame, in real points (the 8 points and the lift of the strip on the card's edge): what the block grows by when a strip comes
+    /// or goes is the change of it (`pad_for`).
+    gap: Cell<f32>,
     /// The top of what the list of offers stands on: the card of the field and what is docked over it.
     anchor: Cell<Option<f32>>,
     /// The bottom left of the agent's door: where the hand-off door opens from, for the mouse and for the keyboard alike.
@@ -1010,8 +1015,10 @@ impl ChatView {
     pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, lift: f32, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let marks = &self.placing.marks;
         let margin = self.column_margin();
-        let pad = pad_for(marks.height.get(), marks.padded.get());
+        let gap = crate::scale::lens(S2 + lift);
+        let pad = pad_for(marks.height.get(), marks.padded.get(), gap - marks.gap.get());
         marks.padded.set(pad);
+        marks.gap.set(gap);
         // The gaps of the block are children of their own that give way: in a pane lower than the block the block shrinks, and what it gives is, in this order, the 8 points
         // under the card (they are the composer's padding, which no eye sees), the 8 over the card down to the `lift` of the line on its edge, and then the row over the field
         // (`GIVES_FIRST`, `GIVES_THEN`, `GIVES_LAST`). Where the block fits nothing moves; where it did not, the foot of the card was drawn past the pane's foot, where the

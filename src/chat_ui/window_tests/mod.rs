@@ -408,6 +408,7 @@ mod rows_whole;
 mod follow_calm;
 mod foot_height;
 mod foot_ask_opens;
+mod new_room_strip_comes;
 mod foot_card_empties;
 mod foot_band;
 mod foot_one_place;
