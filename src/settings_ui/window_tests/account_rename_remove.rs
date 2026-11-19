@@ -59,7 +59,7 @@ fn every_account_of_the_agent_has_a_line_with_rename_and_remove_and_the_one_in_u
         }
     }
     let said_now = said(cx, &view);
-    assert!(said_now.contains("  account claude/work: in use\n") && said_now.contains("  account claude/home:\n"), "{said_now}");
+    assert!(said_now.contains("  account claude/work: in-use\n") && said_now.contains("  account claude/home:\n"), "{said_now}");
     assert!(!boxes.has("agent-account-row-claude-main"), "an account of another agent is on the panel of that agent");
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -116,9 +116,9 @@ fn renaming_the_account_in_use_keeps_it_in_use_and_the_letters_of_a_name_alone_a
     click_on(cx, handle, "agent-account-save");
     assert_eq!(names(&base), ["Work", "home"]);
     assert_eq!(accounts::active_profile_in(&base, Product::Claude, 2).map(|info| info.profile), Some("Work".to_string()), "the one in use is still it");
-    assert!(said(cx, &view).contains("  account claude/Work: in use\n"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("  account claude/Work: in-use\n"), "{}", said(cx, &view));
     // The name that it has is no change: the form closes and says nothing.
-    click_on(cx, handle, "agent-account-rename-claude-Work");
+    click_on(cx, handle, "agent-account-rename-claude-work");
     click_on(cx, handle, "agent-account-save");
     let said_now = said(cx, &view);
     assert!(!said_now.contains("accounts form:") && !said_now.contains("refused") && !said_now.contains(" made:"), "{said_now}");
@@ -140,7 +140,7 @@ fn remove_asks_once_and_the_second_press_deletes_that_folder_and_only_it(cx: &mu
     // A press on another account's Remove takes the question about the first back, and asks about the second.
     click_on(cx, handle, "agent-account-remove-claude-work");
     let said_now = said(cx, &view);
-    assert!(said_now.contains("  account claude/work: in use asked to remove\n") && said_now.contains("  account claude/home:\n"), "{said_now}");
+    assert!(said_now.contains("  account claude/work: in-use asked to remove\n") && said_now.contains("  account claude/home:\n"), "{said_now}");
     assert_eq!(names(&base), ["home", "work"], "still nothing is deleted");
 
     click_on(cx, handle, "agent-account-remove-claude-home");
