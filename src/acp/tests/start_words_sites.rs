@@ -198,7 +198,7 @@ fn omp_says_a_file_that_is_no_program_with_its_name_and_no_template_of_the_syste
     let scratch = crate::testkit::scratch::Scratch::new("cannot-run-words-omp");
     let program = no_program(&scratch);
     let omp = crate::omp_config::Local { program: Some(program.clone().into()), env: Vec::new(), timeout: std::time::Duration::from_secs(10) };
-    let words = omp.run(&[]).err().expect("a file of text was run").to_string();
+    let words = omp.run(&[]).expect_err("a file of text was run").to_string();
     assert!(words.starts_with(&format!("cannot run {program}: ")), "{words}");
     assert!(!words.contains("%1") && !words.contains("os error"), "what the system says of a file that is no program, in no template and no number: {words}");
 }
