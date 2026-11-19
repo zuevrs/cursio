@@ -469,3 +469,5 @@ mod sound_volume_row;
 mod text_contrast_row;
 // The row `New Thread starts with` at the end of the card `Profiles` of the Agents page: a profile by its name, or the agent used last.
 mod default_profile_row;
+// `Rename` and `Remove` on the line of each account of an agent, on the panel of the Agents page.
+mod account_rename_remove;

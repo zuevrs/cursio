@@ -876,6 +876,97 @@ pub fn use_profile(product: Product, profile: &str) -> Result<ProfileInfo, Strin
     use_profile_in(&accounts_dir(), product, profile, limits::now())
 }
 
+/// The words for a folder of an account that is a link and not a folder: it is left alone, since what it points at is not the accounts' own.
+fn link_words(profile: &str, dir: &Path) -> String {
+    format!("The folder of {profile} is a link, not a folder, so it is left alone: {}", dir.display())
+}
+
+/// What is at the folder of an account, looked at without following a link: `Ok(true)` for a folder, `Ok(false)` for no folder at all (an account that only the store
+/// knows), and an error, in the words of the window, for a link or a file, which an account is not and which are never moved or deleted.
+fn account_folder(profile: &str, dir: &Path) -> Result<bool, String> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(link_words(profile, dir)),
+        Ok(meta) if meta.is_dir() => Ok(true),
+        Ok(_) => Err(format!("{} is a file, not a folder, so it is left alone", dir.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(crate::io_words::cannot("look at", dir.display(), &e)),
+    }
+}
+
+/// Gives the account `from` of `product` the name `to` for the Agents page (`Rename`): its folder moves with what the agent kept in it, and the store follows, which
+/// account is in use and what was last read of its limits. A name that another account has in any case (a folder of the same name in other letters is the same folder on a
+/// Mac), one that is no name, an account that is not there and a folder that is a link are told and nothing moves; the same name is no change; the letters of a name alone
+/// are a rename. The store is written as a click writes it (`save_store_in_a_click`), and a store that cannot be written gives the folder back.
+pub fn rename_in_a_click(base: &Path, product: Product, from: &str, to: &str, now: i64) -> Result<ProfileInfo, String> {
+    let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
+    let from = valid_profile_name(from)?;
+    let to = valid_profile_name(to)?;
+    let _lock = lock_store(base)?;
+    let mut store = load_store(base);
+    let slug = product_slug(product);
+    let known = profile_names_in(base, &store, product);
+    if !known.iter().any(|name| name == from) {
+        return Err(format!("There is no account called {from}"));
+    }
+    if from == to {
+        return Ok(build_profile_info(base, &store, product, from, now));
+    }
+    if let Some(other) = known.iter().find(|name| name.as_str() != from && name.eq_ignore_ascii_case(to)) {
+        return Err(format!("There is already an account called {other}"));
+    }
+    let (old, new) = (profile_dir_in(base, product, from), profile_dir_in(base, product, to));
+    let moves = account_folder(from, &old)?;
+    if moves {
+        // Another folder under the new name is no place to move to (for the letters of one name alone, the folder that is there is the old one).
+        if !from.eq_ignore_ascii_case(to) && std::fs::symlink_metadata(&new).is_ok() {
+            return Err(format!("{} is there already", new.display()));
+        }
+        std::fs::rename(&old, &new).map_err(|e| crate::io_words::cannot("rename", old.display(), &e))?;
+    }
+    let ps = store.products.entry(slug.to_string()).or_default();
+    if let Some(stored) = ps.profiles.remove(from) {
+        ps.profiles.insert(to.to_string(), stored);
+    }
+    if ps.active.as_deref() == Some(from) {
+        ps.active = Some(to.to_string());
+    }
+    if let Err(why) = save_store_in_a_click(base, &store) {
+        if moves {
+            let _ = std::fs::rename(&new, &old);
+        }
+        return Err(why);
+    }
+    Ok(build_profile_info(base, &store, product, to, now))
+}
+
+/// Takes the account `profile` of `product` away for the Agents page (`Remove`): the store forgets it (the agent goes back to its own login where it was the one in use),
+/// and then its folder is deleted with what the agent kept in it, its login too. Only `<base>/<agent>/<name>` is ever deleted: a link inside the folder is taken away as a
+/// link and never followed, and a folder that is itself a link, a name that is no account and one that is no name are told before anything is touched.
+pub fn remove_in_a_click(base: &Path, product: Product, profile: &str) -> Result<(), String> {
+    let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
+    let profile = valid_profile_name(profile)?;
+    let _lock = lock_store(base)?;
+    let mut store = load_store(base);
+    let slug = product_slug(product);
+    if !profile_names_in(base, &store, product).iter().any(|name| name == profile) {
+        return Err(format!("There is no account called {profile}"));
+    }
+    let dir = profile_dir_in(base, product, profile);
+    let present = account_folder(profile, &dir)?;
+    if let Some(ps) = store.products.get_mut(slug) {
+        ps.profiles.remove(profile);
+        if ps.active.as_deref() == Some(profile) {
+            ps.active = None;
+        }
+    }
+    // The store is written first, so that a store that cannot be written leaves the account whole, and a folder that cannot be deleted is listed again as the account it is.
+    save_store_in_a_click(base, &store)?;
+    if present {
+        std::fs::remove_dir_all(&dir).map_err(|e| crate::io_words::cannot("remove", dir.display(), &e))?;
+    }
+    Ok(())
+}
+
 /// Lists configured profiles for `product` (or all supported products when `None`).
 pub fn list_in(base: &Path, product: Option<Product>, now: i64) -> Vec<ProfileInfo> {
     let store = load_store(base);
@@ -1556,6 +1647,9 @@ mod refused_rotation_tests;
 mod not_saved_tests;
 #[cfg(test)]
 mod reset_clock_tests;
+// Renaming and removing an account of the Agents page.
+#[cfg(test)]
+mod rename_remove_tests;
 
 #[cfg(test)]
 mod tests {
