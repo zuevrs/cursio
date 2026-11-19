@@ -227,6 +227,31 @@ pub fn keyboard_facts() -> Option<KeyFacts> {
     None
 }
 
+/// What this system can do for a native page, asked before anything is made.
+pub fn caps() -> Caps {
+    #[cfg(target_os = "macos")]
+    {
+        macos::caps()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Caps::default()
+    }
+}
+
+/// The host of the person's pages in this window, or why there is none (the window then keeps the pages as pictures).
+pub fn create(window: &Window, events: Arc<Events>, root: &Path) -> Result<Box<dyn Host>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::Page::new(window, events, root).map(|page| Box::new(page) as Box<dyn Host>)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, events, root);
+        Err("a native page is not made on this system yet".to_string())
+    }
+}
+
 /// What a window test puts in the place of the system's answer about the keyboard of a window that has no pages: a host of its own, that the keyboard is asked of.
 #[cfg(test)]
 pub(crate) mod seam {
@@ -255,30 +280,5 @@ pub(crate) mod seam {
     pub(crate) fn install(host: Rc<dyn Host>) -> Standing {
         HOST.with(|slot| *slot.borrow_mut() = Some(host));
         Standing
-    }
-}
-
-/// What this system can do for a native page, asked before anything is made.
-pub fn caps() -> Caps {
-    #[cfg(target_os = "macos")]
-    {
-        macos::caps()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Caps::default()
-    }
-}
-
-/// The host of the person's pages in this window, or why there is none (the window then keeps the pages as pictures).
-pub fn create(window: &Window, events: Arc<Events>, root: &Path) -> Result<Box<dyn Host>, String> {
-    #[cfg(target_os = "macos")]
-    {
-        macos::Page::new(window, events, root).map(|page| Box::new(page) as Box<dyn Host>)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (window, events, root);
-        Err("a native page is not made on this system yet".to_string())
     }
 }

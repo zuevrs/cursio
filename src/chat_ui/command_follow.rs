@@ -73,7 +73,7 @@ fn follow(lines: &[&str], most: usize) -> Vec<Row> {
 fn open_blocks(lines: &[&str]) -> Vec<usize> {
     let mut open: Vec<usize> = Vec::new();
     let mut quote: Option<char> = None;
-    let mut heredoc: Option<(String, bool)> = None;
+    let mut heredoc: Option<Heredoc> = None;
     for (at, line) in lines.iter().enumerate() {
         let line: &str = if at == 0 { script_head(line) } else { line };
         if let Some((end, tabs)) = heredoc.clone() {
@@ -116,9 +116,15 @@ fn script_head(line: &str) -> &str {
     script.trim_start().strip_prefix(['\'', '"']).unwrap_or(line)
 }
 
+/// A word of a line of shell with whether a command may begin at it.
+type Word = (String, bool);
+
+/// The here-document that a line opens: the word that ends it, and whether tabs may come before that word (`<<-`).
+type Heredoc = (String, bool);
+
 /// A word that ended: it goes into `words` with whether a command may begin at it, and where a command may begin after it depends on what it is. A word that had a quote
 /// or a backslash in it is marked, so that it is never the keyword that it spells.
-fn end_word(words: &mut Vec<(String, bool)>, word: &mut String, quoted: &mut bool, begins: &mut bool) {
+fn end_word(words: &mut Vec<Word>, word: &mut String, quoted: &mut bool, begins: &mut bool) {
     if word.is_empty() && !*quoted {
         return;
     }
@@ -132,8 +138,8 @@ fn end_word(words: &mut Vec<(String, bool)>, word: &mut String, quoted: &mut boo
 
 /// The words of one line of shell, each with whether a command may begin at it, and the here-document that the line opens (its end word, and whether tabs may
 /// come before that word: `<<-`). `quote` is the quote that is open at the start of the line and is left as it is open at its end, for a string may run over lines.
-fn words_of(line: &str, quote: &mut Option<char>) -> (Vec<(String, bool)>, Option<(String, bool)>) {
-    let mut words: Vec<(String, bool)> = Vec::new();
+fn words_of(line: &str, quote: &mut Option<char>) -> (Vec<Word>, Option<Heredoc>) {
+    let mut words: Vec<Word> = Vec::new();
     let mut body = None;
     let (mut word, mut quoted, mut begins) = (String::new(), false, true);
     let chars: Vec<char> = line.chars().collect();

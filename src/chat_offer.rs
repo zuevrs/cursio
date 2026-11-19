@@ -327,7 +327,9 @@ impl Section {
 
     /// Whether a quiet head stands over each part of a list of these rows: where the list has more than one part, and where the earlier
     /// Threads stand under rows that are not theirs (the files), for a row with a logo and an agent's name is no file and should not be
-    /// taken for one. A list of the `/` menu that has one part has none.
+    /// taken for one. A list of the `/` menu that has one part has none. The window asks this of its own list in `slash_doors::parted`, which also
+    /// knows the rows that are doors of the window; the tests ask it here of the rows alone, to pin what `Offer::section` says of each.
+    #[cfg(test)]
     pub fn parted(rows: &[Offer]) -> bool {
         let sections: Vec<Section> = rows.iter().filter_map(Offer::section).collect();
         sections.windows(2).any(|pair| pair[0] != pair[1]) || sections.contains(&Section::Threads)

@@ -231,7 +231,7 @@ fn with_main_thread_ms(answer: &str, took: Duration) -> String {
         Ok(value @ Value::Object(_)) => (value, true),
         _ => (json!({ "note": answer.trim() }), false),
     };
-    let ms = (answered && took < MAIN_THREAD_LIMIT).then(|| took.as_millis() as u64);
+    let ms = (answered && took < MAIN_THREAD_LIMIT).then_some(took.as_millis() as u64);
     value["main_thread_ms"] = json!(ms);
     let mut text = serde_json::to_string_pretty(&value).unwrap_or_default();
     text.push('\n');
