@@ -3959,6 +3959,9 @@ impl SettingsView {
         // Going on by itself needs no banner, so the row is not one of those that hang under them.
         let go_on = self.switch("settings-limit-go-on", self.config.limit_go_on, Pick::LimitGoOn, cx);
         items.push(self.row("Go on when a limit resets", page_words::LIMIT_GO_ON_ABOUT, page_words::LIMIT_GO_ON_WORDS, go_on));
+        // The earlier line of a limit stands in the Thread and needs no banner either.
+        let near = self.switch("settings-limit-near", self.config.limit_near, Pick::LimitNear, cx);
+        items.push(self.row(page_words::LIMIT_NEAR, page_words::LIMIT_NEAR_ABOUT, page_words::LIMIT_NEAR_WORDS, near));
         items
     }
 
@@ -4114,6 +4117,7 @@ impl SettingsView {
                     ]);
                 }
                 entries.push(("Go on when a limit resets", page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, None));
+                entries.push((page_words::LIMIT_NEAR, page_words::LIMIT_NEAR_ABOUT.to_string(), page_words::LIMIT_NEAR_WORDS, None));
                 entries
             }
             Page::Shortcuts => {

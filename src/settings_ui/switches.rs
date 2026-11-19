@@ -470,6 +470,16 @@ pub const SWITCHES: &[Switch] = &[
         needs: None,
         hand: Hand::Made,
     },
+    Switch {
+        id: "settings-limit-near",
+        page: Page::Notifications,
+        named: "warn when a limit is near",
+        words: "limit near almost close warn warning plan usage thread line",
+        on: |config| config.limit_near,
+        pick: Pick::LimitNear,
+        needs: None,
+        hand: Hand::Made,
+    },
 ];
 
 /// The name that a cell of the grid has on the page and in a script: `notify-grid-needs-banner`.

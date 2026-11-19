@@ -279,7 +279,8 @@ fn clock_for(deterministic: bool) -> (i64, i64) {
     (unix(now), crate::sessions::utc_offset(now))
 }
 
-fn clock() -> (i64, i64) {
+/// The time now and how far the user's clock is ahead of UTC, as the cards say a reset (a scripted run has a fixed one).
+pub(crate) fn clock() -> (i64, i64) {
     #[cfg(feature = "offscreen")]
     let deterministic = crate::widgets::deterministic_clock();
     #[cfg(not(feature = "offscreen"))]
@@ -1786,6 +1787,8 @@ mod tests {
     }
 }
 
+// The earlier line of a limit: which windows of a plan are near their end, and which were told (`workspace/limit_near.rs` puts the line in the Thread).
+pub mod near;
 mod codex_ask;
 // The window's cards ask and say; the headless server has no card.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]

@@ -473,3 +473,5 @@ mod default_profile_row;
 mod account_rename_remove;
 // The row `Show what is left` of the Subscriptions page: every bar of a plan says what is left, or what is used.
 mod limits_left_row;
+// The row `Warn when a limit is near` of the Notifications page: the earlier line of a limit, once for each window of a plan.
+mod limit_near_row;
