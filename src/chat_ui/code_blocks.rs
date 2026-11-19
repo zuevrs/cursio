@@ -1309,7 +1309,7 @@ pub(super) fn said_part_row(
     let row = outer.into_any_element();
     // The first message of a new day has the quiet line of that day over it (`when::with_day_line`), over the New line where it has one.
     let day = if part == 0 { view.read_with(cx, |this, cx| this.day_words_of(ix, cx)).ok().flatten() } else { None };
-    super::when::with_day_line(with_new_line(row, fresh, slot.gap, false, theme), ix, day, slot.gap, false, theme)
+    super::when::with_day_line(with_new_line(row, fresh, slot.gap, theme), ix, day, slot.gap, theme)
 }
 
 /// Paragraphs of Markdown, set by the library, with the way to copy a block of code that it sets itself.

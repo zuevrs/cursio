@@ -225,14 +225,14 @@ pub(super) fn day_line(ix: usize, words: String, theme: Theme) -> AnyElement {
 
 /// Puts the line of a new day over a row, in the same row of the list as the New line is (`with_new_line`): `gap` is the room that the
 /// row has over it, which the line takes in its place.
-pub(super) fn with_day_line(row: AnyElement, ix: usize, words: Option<String>, gap: f32, inside: bool, theme: Theme) -> AnyElement {
+pub(super) fn with_day_line(row: AnyElement, ix: usize, words: Option<String>, gap: f32, theme: Theme) -> AnyElement {
     let Some(words) = words else { return row };
     div()
         .w_full()
         .flex()
         .flex_col()
         .pt(px(gap))
-        .child(in_column(div().w_full().when(inside, |this| this.pl(px(S4))).child(day_line(ix, words, theme))))
+        .child(in_column(div().w_full().child(day_line(ix, words, theme))))
         .child(row)
         .into_any_element()
 }

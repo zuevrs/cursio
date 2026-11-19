@@ -684,8 +684,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     };
     // The first message of a new day has the quiet line of that day over it (`when::with_day_line`), over the New line where it has one.
     let day = if stamped { view.read_with(cx, |this, cx| this.day_words_of(ix, cx)).ok().flatten() } else { None };
-    // No row of a run is set in (b2486), so neither of the lines over a row is.
-    when::with_day_line(with_new_line(row, slot.fresh, slot.gap, false, theme), ix, day, slot.gap, false, theme)
+    // No row of a run is set in (b2486), so neither of the lines over a row is: they stand across the column.
+    when::with_day_line(with_new_line(row, slot.fresh, slot.gap, theme), ix, day, slot.gap, theme)
 }
 
 /// How high the `"New"` divider line is above the first unread item.
@@ -727,7 +727,7 @@ pub(super) fn new_line_row(theme: Theme) -> AnyElement {
     .into_any_element()
 }
 
-pub(super) fn with_new_line(row: AnyElement, fresh: bool, gap: f32, inside: bool, theme: Theme) -> AnyElement {
+pub(super) fn with_new_line(row: AnyElement, fresh: bool, gap: f32, theme: Theme) -> AnyElement {
     if !fresh {
         return row;
     }
@@ -736,7 +736,7 @@ pub(super) fn with_new_line(row: AnyElement, fresh: bool, gap: f32, inside: bool
         .flex()
         .flex_col()
         .pt(px(gap))
-        .child(in_column(div().w_full().when(inside, |this| this.pl(px(S4))).child(new_line_row(theme))))
+        .child(in_column(div().w_full().child(new_line_row(theme))))
         .child(row)
         .into_any_element()
 }
