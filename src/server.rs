@@ -427,6 +427,9 @@ struct PaneInner {
     /// that edits its own line turns off when it is ready for a command), and `None` when its last look found a program in front, or a shell
     /// that is still reading its startup files, whose terminal is as the system made it (fix96, p1).
     shell_idle_at: Option<Instant>,
+    /// Whether this pane's Manager is owed the word that the agent of the line that started it never said anything and its program is over
+    /// (`ends::Unstarted`, `PaneInner::unstarted_to_tell`).
+    unstarted: ends::Unstarted,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
     /// What the windows that look at the pane asked of its size, and whose ask the size is (build108, t4, b492: `server_sizes.rs`).
@@ -2565,6 +2568,7 @@ impl Server {
                 shell_in_front_at: None,
                 password: false,
                 shell_idle_at: None,
+                unstarted: ends::Unstarted::Not,
                 stop_clock: None,
                 asks: sizes::Asks::default(),
             }),
@@ -2958,6 +2962,13 @@ impl Server {
                 shell_in_front_at: None,
                 password: false,
                 shell_idle_at: None,
+                // A helper whose line names an agent is owed to its Manager if that agent never says a word and its program ends (`server_ends`); a pane that
+                // takes the place of one that ended is the same work going on, and a command in a pane is no agent.
+                unstarted: if parent_pane.is_some() && replaced.is_none() && spec.input.as_deref().is_some_and(crate::vendors::power::names_an_agent) {
+                    ends::Unstarted::Owed
+                } else {
+                    ends::Unstarted::Not
+                },
                 #[cfg(test)]
                 stop_clock: None,
                 asks: sizes::Asks::default(),
@@ -4240,8 +4251,12 @@ impl Server {
                 .filter_map(|&(cid, parent)| (parent == Some(pane.id) && cid != pane.id).then_some(cid))
                 .collect();
             child_panes.sort_unstable();
-            let state = inner.status.as_ref().map(|s| s.state);
-            let message = inner.status.as_ref().and_then(|s| s.message.clone());
+            // A helper that is gone with no status left (its shell is back, or the program of its line is over before it said a word) is `Done` as the cap
+            // reads it (`agent_state`). The screen alone cannot say so: a prompt that a theme draws (`➜  proj git:(main) ✗`) is no prompt to `screen_prompt_match`, and
+            // a `cursio wait` on such a pane never returned, while the Manager's wake for its end was held back because the Manager was waiting (`hand_ending_to`).
+            let gone = inner.status.is_none() && inner.agent_state() == Some(AgentState::Done);
+            let state = inner.status.as_ref().map(|s| s.state).or(gone.then_some(AgentState::Done));
+            let message = inner.status.as_ref().and_then(|s| s.message.clone()).or_else(|| gone.then(|| "its program ended and its shell is back".to_string()));
             let last_hook_event = inner.status.as_ref().map(|status| {
                 let src = inner.last_status_source.unwrap_or("SetStatus");
                 format!("{src}:{:?}", status.state)
@@ -6061,6 +6076,12 @@ fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: pty::Process) {
         std::thread::sleep(Duration::from_millis(5));
     }
     server.pane_exited(&pane, code);
+    // A pane whose program ends with the agent of its start line never having said a word is no helper that was at work: it is told on its own, after
+    // the grace that lets the start call of its Manager close it first (`ends::Unstarted`).
+    let unstarted = lock(&pane.inner).unstarted_to_tell();
+    if unstarted {
+        server.tell_unstarted(&pane, ends::SHELL_BACK_GRACE);
+    }
 }
 
 impl Server {
@@ -6325,6 +6346,8 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             // An agent that was at work and is gone, with its shell in front again, is a helper that stopped without a word (`server_ends`): the Manager is
             // told after a short grace, for the word that ends a turn may still be on its way. A Thread is no shell: its own program is in front.
             let back = if forgotten && pane.chat.is_none() { inner.at_work() } else { None };
+            // An agent that never said a word and whose program is over is no helper at work, and has no word to tell its end (`ends::Unstarted`).
+            let unstarted = inner.unstarted_to_tell();
             // What a program said of its own state goes with the program: the shell in front again is the end of it, as it is of a hook's word.
             if at_the_prompt {
                 inner.voice.forget();
@@ -6357,6 +6380,9 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             drop(inner);
             if let Some(was) = back {
                 server.tell_shell_back(pane, was, ends::SHELL_BACK_GRACE);
+            }
+            if unstarted {
+                server.tell_unstarted(pane, ends::SHELL_BACK_GRACE);
             }
             if let Some(dir) = cwd_changed_to {
                 server.notify_plugin_event(crate::plugin_proto::PluginEvent::CwdChanged {
@@ -7099,6 +7125,12 @@ mod hooks_tests;
 #[cfg(test)]
 #[path = "server_helper_end_tests.rs"]
 mod helper_end_tests;
+
+/// What a Manager's agent is told of a helper whose start line ended before its agent said a word: not installed, dead at its first word, back at its shell
+/// (`night_manager_helpers_hostile`).
+#[cfg(test)]
+#[path = "server_helper_unstarted_tests.rs"]
+mod helper_unstarted_tests;
 
 /// What a Manager's agent is told of a helper that is closed, whose program ends, or that is lost, each in one line with the cause (`research60` I08).
 #[path = "server_ends.rs"]
@@ -9098,6 +9130,7 @@ sleep 6
                 shell_in_front_at: None,
                 password: false,
                 shell_idle_at: None,
+                unstarted: ends::Unstarted::Not,
                 stop_clock: None,
                 asks: sizes::Asks::default(),
             }),

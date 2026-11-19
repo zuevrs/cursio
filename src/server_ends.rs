@@ -10,9 +10,11 @@
 //! itself (the pane is gone, or ended).
 //!
 //! It is told only for a helper that was AT WORK (`Working` or `Waiting`) at that moment, which is what `PaneInner::at_work` says: one that had
-//! finished said so, and one that never spoke has the failed start of its Manager's own `agent start` to say it (that command closes the dead
-//! pane, which is no end for the Manager to be told of twice). What is told ends the work (the status goes with the program), so a pane that
-//! is closed after its program ended says nothing again. A helper that was lost with the server is told when its Manager comes back, because
+//! finished said so. One that never spoke at all is told on its own (`Unstarted`, `night_manager_helpers_hostile`): its Manager's `agent start`
+//! used to say how its start failed, but with a prompt (and since b1634, with none) the call returns as soon as the pane is there, so a program that
+//! is not installed or dies at its first word ended for nobody, and a Manager that waited to be woken slept for ever. It is told once the program of the
+//! start line is over and after the same short grace as the others, so that a start call that closes the dead pane itself is not told of twice. What
+//! is told ends the work (the status goes with the program), so a pane that is closed after its program ended says nothing again. A helper that was lost with the server is told when its Manager comes back, because
 //! only then is there an agent to tell (`tell_lost`, once for each helper: `Kin::told`).
 
 use super::*;
@@ -32,6 +34,21 @@ pub(super) enum Ending {
     Back,
     /// The server that held it stopped.
     Lost,
+    /// The program of its start line is over and the agent in it never said anything: it never began, or it began and ended with no word (`Unstarted`).
+    Unstarted,
+}
+
+/// Whether the Manager of a helper is owed the word that the program of its start line ended before its agent said anything. A pane that was started
+/// with a line that names an agent, by a Manager, is `Owed` until that is told, or the agent speaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Unstarted {
+    /// The pane has no Manager, or its line names no agent (a command in a pane), or what was owed has been told: nothing is owed.
+    #[default]
+    Not,
+    /// The line named an agent and nothing of it was told.
+    Owed,
+    /// The look of the watch found the line over and the telling is on its way, after the grace (`Server::tell_unstarted_now` tells it once).
+    Told,
 }
 
 /// What a helper was when it was at work, taken under its lock before anything of it is cleared.
@@ -50,6 +67,26 @@ impl PaneInner {
         let status = self.status.as_ref().filter(|status| matches!(status.state, AgentState::Working | AgentState::Waiting))?;
         let who = self.name.clone().or_else(|| status.agent.clone()).unwrap_or_else(|| self.process.clone());
         Some(Was { who, last: quiet::last_step(status.activity.as_deref()) })
+    }
+
+    /// Whether this pane's Manager is owed the word that its agent never began (`Unstarted`): the line that started it named an agent, the agent
+    /// has said nothing, ever, and the program of the line is over (the shell is idle at its prompt a grace after the line, `start_line_is_over`, or the
+    /// pane's own program ended). True once: the pane is marked told. Asked at each look of `watch_panes` and when a program ends.
+    pub(super) fn unstarted_to_tell(&mut self) -> bool {
+        if self.unstarted != Unstarted::Owed || self.status.is_some() || self.last_status_at.is_some() {
+            return false;
+        }
+        if self.exited.is_none() && !self.start_line_is_over() {
+            return false;
+        }
+        self.unstarted = Unstarted::Told;
+        true
+    }
+
+    /// What a helper that never began was, for its Manager's line: the name it is known by, and no last step (it took none).
+    fn was_unstarted(&self) -> Was {
+        let who = self.name.clone().unwrap_or_else(|| self.process.clone());
+        Was { who, last: None }
     }
 }
 
@@ -85,6 +122,10 @@ pub(super) fn ending_words(who: &str, pane: u32, ending: Ending, last: Option<&s
         Ending::Lost => format!(
             "pane {pane} ({who}) was lost before it finished: the server that held it stopped{said}. It is gone: the user can bring it back from the Board."
         ),
+        // Not "never came up": an agent that has no hooks runs well and says nothing either. What is known is that its program is over, and that it said nothing.
+        Ending::Unstarted => format!(
+            "pane {pane} ({who}) ended without a word: the program it was started with is over and it never said anything (read what it printed: cursio read {pane})"
+        ),
     }
 }
 
@@ -98,6 +139,7 @@ pub(super) fn ending_note(who: &str, ending: Ending) -> String {
         Ending::Exited(_) => format!("{who} ended before it finished"),
         Ending::Back => format!("{who} stopped before it finished: its shell is back"),
         Ending::Lost => format!("{who} was lost: the server that held it stopped"),
+        Ending::Unstarted => format!("{who} ended without a word: its program is over and it never said anything"),
     }
 }
 
@@ -108,12 +150,35 @@ impl Server {
         let Some(parent) = child.parent().filter(|&parent| parent != child.id) else {
             return;
         };
+        // What a Manager counts of its helpers (`status.subagents`: the rail's `1 subagent`, and a Manager that has no word of its own is `Working` while one is
+        // not done) is told that this one is over, as `close_pane` tells it for a pane that closes: it stayed at work for as long as the Manager stood.
+        if matches!(ending, Ending::Back | Ending::Unstarted | Ending::Exited(_)) {
+            self.mark_helper_over(parent, child.id);
+        }
+        // The row of a helper whose program ended with the pane still there (its shell is back) says `Ended` in the bar and the feed of its Manager, as it does for
+        // a pane that closed or exited (`pane_exited`, `close_pane`); without this it said `Started` for as long as the pane stood, over a Thread that said it was over.
+        if matches!(ending, Ending::Back | Ending::Unstarted) {
+            let called = lock(&child.inner).name.clone().unwrap_or_default();
+            self.note_feed(parent, child.id, &called, FeedKind::Ended, None, None);
+        }
         // A good end is the one that `Stuck` holds back, and this is not one.
         if !child.wake_mode().wakes(AgentState::Error) {
             return;
         }
         let said = ending_words(&was.who, child.id, ending, was.last.as_deref());
         self.hand_ending_to(parent, child.id, was.who.as_str(), said, ending_note(&was.who, ending), now);
+    }
+
+    /// The helper `child` of `parent_id` is over: its note among the helpers of the Manager is done (a note that is not there stays out), and a Manager whose
+    /// status is only what its helpers make of it is `Done` when none is left at work. The helper's lock is not held.
+    fn mark_helper_over(&self, parent_id: u32, child: u32) {
+        let Some(parent) = self.pane(parent_id) else {
+            return;
+        };
+        let done = SubagentNote { id: format!("pane-{child}"), name: None, task: None, activity: None, done: true };
+        let mut parent_inner = lock(&parent.inner);
+        self.apply_helper(&parent, &mut parent_inner, &done);
+        self.refresh_parent_subagent_status(&parent, &mut parent_inner);
     }
 
     /// The door of an ending: a Thread is woken with the line and a note, a Terminal has the line in its inbox. The helper's lock is not held, as
@@ -182,6 +247,38 @@ impl Server {
             }
         }
         self.tell_ending(pane, was, Ending::Back, Instant::now());
+    }
+
+    /// The agent that a helper's start line ran never said a word and its program is over (`PaneInner::unstarted_to_tell`): told after `grace`, and only if
+    /// the pane is still there and has said nothing in that time. The start call of the Manager closes a pane that failed to come up when it waits for it,
+    /// and that is the Manager's own answer: this says nothing then.
+    pub(super) fn tell_unstarted(self: &Arc<Self>, pane: &Arc<Pane>, grace: Duration) {
+        let (server, pane) = (self.clone(), pane.clone());
+        // With no thread to wait in it is not told, as for `tell_shell_back`: the Board and the windows still say it.
+        let _ = std::thread::Builder::new().name("helper never began".into()).spawn(move || {
+            std::thread::sleep(grace);
+            server.tell_unstarted_now(&pane);
+        });
+    }
+
+    /// The part of `tell_unstarted` that comes after the grace: nothing if the pane is gone, has spoken since, or has a program in front again. What the
+    /// look of the watch found (`Told`) is told here once, and is owed no more after.
+    pub(super) fn tell_unstarted_now(&self, pane: &Arc<Pane>) {
+        if self.pane(pane.id).is_none() {
+            return;
+        }
+        let was = {
+            let mut inner = lock(&pane.inner);
+            if inner.unstarted != Unstarted::Told {
+                return;
+            }
+            inner.unstarted = Unstarted::Not;
+            if inner.status.is_some() || inner.last_status_at.is_some() || (inner.exited.is_none() && inner.shell_in_front_at.is_none()) {
+                return;
+            }
+            inner.was_unstarted()
+        };
+        self.tell_ending(pane, was, Ending::Unstarted, Instant::now());
     }
 
     /// A Manager that is back (its agent said its session, which the person marked): the helpers it started that the server LOST while they were at
