@@ -322,4 +322,45 @@ mod tests {
         assert_eq!(row_of("next-prompt").expect("a row").default_chords(), ["cmd-down"], "a Mac: the next prompt");
         assert_eq!(prompt_keys_as(false), "Cmd-Up and Cmd-Down");
     }
+
+    /// The files whose failure notices name the computer that the program is on (b2742): a port that is in use, a Tailscale that is off, a plugin that is not built from an agent's pane, a key that
+    /// runs a program, a path that is opened from outside, a task that is made, the Changes of a folder where git is not installed. A PC is told `this PC` in each of them, as it is in the pages
+    /// (`this_computer`, which the window builds alone: a file that the headless shape builds says it through `system_words("this Mac")`, which `this_computer::in_a_sentence` asks).
+    const NOTICES_THAT_NAME_THIS_COMPUTER: [(&str, &str); 7] = [
+        ("src/forward.rs", include_str!("forward.rs")),
+        ("src/tailscale.rs", include_str!("tailscale.rs")),
+        ("src/plugin_cmd.rs", include_str!("plugin_cmd.rs")),
+        ("src/workspace/key_run.rs", include_str!("workspace/key_run.rs")),
+        ("src/workspace/open_from_outside.rs", include_str!("workspace/open_from_outside.rs")),
+        ("src/workspace/isolation/doors.rs", include_str!("workspace/isolation/doors.rs")),
+        ("src/workspace/card/ship_view.rs", include_str!("workspace/card/ship_view.rs")),
+    ];
+
+    /// A notice that says `this Mac` in these files is a Mac's on every system: a PC reads `Port 8080 is in use on this Mac`. The word is said through `system_words("this Mac")` (or
+    /// `this_computer::in_a_sentence()`) and not typed; and each file says it that way at least once, so that what is read is the part of the file that has the notice.
+    #[test]
+    fn the_failure_notices_that_name_this_computer_say_it_through_the_one_word_and_keep_no_mac_of_their_own() {
+        for (name, text) in NOTICES_THAT_NAME_THIS_COMPUTER {
+            // What is after the tests of a file is not what a notice says.
+            let code = text.split("\n#[cfg(test)]").next().unwrap_or(text);
+            let mut through_the_word = 0;
+            for (at, line) in code.lines().enumerate() {
+                let line = line.trim_start();
+                if line.starts_with("//") {
+                    continue;
+                }
+                let said = line.split("//").next().unwrap_or(line);
+                if said.contains("system_words(\"this Mac\")") || said.contains("in_a_sentence()") {
+                    through_the_word += 1;
+                }
+                let said = said.replace("system_words(\"this Mac\")", "");
+                assert!(
+                    !said.contains("this Mac") && !said.contains("This Mac") && !said.contains("your Mac"),
+                    "{name}:{}: a notice says the computer in a Mac's words, and a PC reads them too: say it through `os_words::system_words(\"this Mac\")` (`this_computer::in_a_sentence` in the window's files): {line}",
+                    at + 1
+                );
+            }
+            assert!(through_the_word >= 1, "{name}: no line says the computer through the one word: the part of the file that is read does not have the notice any more, or the notice is not said");
+        }
+    }
 }

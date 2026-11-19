@@ -741,7 +741,8 @@ fn build_refused_from_pane(verb: &str, id: &str, data_dir: &std::path::Path, fro
         .filter(|label| !label.is_empty())
         .map_or_else(|| "a source".to_string(), |label| format!("`{label}`"));
     Some(format!(
-        "refused: `cursio plugin {verb} {id}` is not allowed from an agent pane, because `{id}` came from {from} and a build runs that code on this Mac (a person can run it in their own terminal, and turning the plugin on builds it)"
+        "refused: `cursio plugin {verb} {id}` is not allowed from an agent pane, because `{id}` came from {from} and a build runs that code on {} (a person can run it in their own terminal, and turning the plugin on builds it)",
+        crate::os_words::system_words("this Mac")
     ))
 }
 

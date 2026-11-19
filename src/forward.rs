@@ -59,7 +59,7 @@ pub fn parse_ports(text: &str) -> Result<(u16, u16), String> {
 /// Whether a port of this Mac can be listened on: it is bound and let go, and nothing answers on it (a program that
 /// listens on every address does not stop a bind to one of them on a Mac). Why not, in words.
 pub fn local_free(port: u16) -> Result<(), String> {
-    let in_use = || format!("Port {port} is in use on this Mac: choose another, or end what listens on it.");
+    let in_use = || format!("Port {port} is in use on {}: choose another, or end what listens on it.", crate::os_words::system_words("this Mac"));
     if port < LEAST_LOCAL {
         return Err(format!("Port {port} is one that only the administrator may listen on: use {LEAST_LOCAL} or more."));
     }

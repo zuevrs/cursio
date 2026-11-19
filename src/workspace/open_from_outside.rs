@@ -12,7 +12,7 @@ impl Workspace {
     /// A folder to open as a tab, or a file to show.
     pub fn open_from_outside(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> Said {
         if self.machine.is_some() {
-            return Said::Refused("this window shows another Computer: a path of this Mac is not opened in it".to_string());
+            return Said::Refused(format!("this window shows another Computer: a path of {} is not opened in it", crate::this_computer::in_a_sentence()));
         }
         let home = crate::procinfo::home();
         let shown = projects::shown(path, home.as_deref());
