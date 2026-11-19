@@ -92,26 +92,6 @@ const PARTS: &[&[u8]] = &[
     b"\x1b_", b"\x1bP", b"\x00", b"\x7f", b"x\ty",
 ];
 
-/// `bytes` in one to five pieces, which may be empty, cut where a pipe may cut them but not inside a letter. The emulator draws what follows a letter that two reads
-/// share without the byte after it (pinned in `term_hostile_stream_tests`, and open while `vte` is 0.15.0): a cut inside a letter would find that in every run,
-/// and not what this is about.
-fn cut_at_letters<'a>(rng: &mut Rng, bytes: &'a [u8]) -> Vec<&'a [u8]> {
-    let mut cuts: Vec<usize> = (0..rng.below(5)).map(|_| rng.below(bytes.len() + 1)).collect();
-    for cut in &mut cuts {
-        while *cut < bytes.len() && (0x80..=0xbf).contains(&bytes[*cut]) {
-            *cut += 1;
-        }
-    }
-    cuts.sort_unstable();
-    let (mut pieces, mut from) = (Vec::new(), 0);
-    for cut in cuts {
-        pieces.push(&bytes[from..cut]);
-        from = cut;
-    }
-    pieces.push(&bytes[from..]);
-    pieces
-}
-
 fn a_stream(rng: &mut Rng) -> Vec<u8> {
     let mut stream = Vec::new();
     for _ in 0..1 + rng.below(40) {
@@ -142,7 +122,9 @@ fn what_the_emulator_hears_through_the_guard_is_what_it_hears_without_it_but_for
             .collect();
         said_at_all += want.len();
         let ones: Vec<&[u8]> = stream.chunks(1).collect();
-        for (how, pieces) in [("whole", vec![stream.as_slice()]), ("cut", cut_at_letters(&mut rng, &stream)), ("a byte at a time", ones)] {
+        // Mended to the NEW fact (b2685): the pieces are cut anywhere, inside a letter of two to four bytes too (`osc::advance` keeps the first part of a letter itself and gives the emulator
+        // a letter only whole, so a letter that two reads share no longer costs the character after it, which `vte` 0.15.0 stepped over).
+        for (how, pieces) in [("whole", vec![stream.as_slice()]), ("cut", mutate::pieces(&mut rng, &stream)), ("a byte at a time", ones)] {
             let (heard, shows) = guarded(&pieces);
             let cut = pieces.iter().map(|piece| mutate::show(piece)).collect::<Vec<_>>().join(" | ");
             assert_eq!(heard, want, "seed {SEED:#x}, stream {number} {how}: what the emulator said of {cut}");

@@ -168,6 +168,9 @@ mod term_hostile_places_tests;
 mod term_hostile_images_tests;
 #[cfg(test)]
 mod term_hostile_guard_tests;
+// A letter that two reads of a program's output share (b2685).
+#[cfg(test)]
+mod osc_letters_tests;
 #[cfg(test)]
 mod wall_clock_bound_tests;
 #[cfg(all(test, feature = "gui"))]
