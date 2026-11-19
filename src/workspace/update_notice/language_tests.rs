@@ -1,6 +1,7 @@
-//! The list and the card of the update notice in the ONE language of a block (design62_blocks_cards_look, his A949e): the head is one line with at most ONE filled action and the sign that
-//! puts the list away, the rows are told apart by a hairline that is inset (none runs under the head or after the last row), a row is its mark, its name and under the name what it is
-//! behind, the act of a row is a quiet word unless it is the one thing the list is for, and the foot is one line. The windows are GPUI's test platform with the rows given by hand
+//! The list and the card of the update notice in the ONE language of a block (design62_blocks_cards_look, his A949e): the head has at most ONE filled action and the sign that puts the list away
+//! (and, since his A1013d, the quiet line of when the look was made, which was a foot of its own), the rows are told apart by a hairline that is inset (none runs under the head or after the last row),
+//! a row is its mark, its name and what it is behind (beside the name where both fit one line, under it where they do not: `one_line_tests.rs`), and the act of a row is a quiet word unless it is
+//! the one thing the list is for. The windows are GPUI's test platform with the rows given by hand
 //! (`update_rows_tests::open`): nothing is started and nothing is asked of a network. Each test opens ONE window, as the others of the notice do.
 
 use crate::design::card as anatomy;
@@ -13,13 +14,13 @@ use std::collections::BTreeMap;
 const NEWEST: &str = "0.1.0-alpha.2";
 
 /// Where a name was last drawn, exactly (`probe::all` rounds to whole points, which is too coarse for a line of one point): its left and top edge, its width and its height.
-fn at(name: &str) -> [f32; 4] {
+pub(super) fn at(name: &str) -> [f32; 4] {
     let (x, y, w, h, ..) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("`{name}` is not drawn"));
     [x, y, w, h]
 }
 
 /// A window `width` points wide with the list open: from a wide one by the mark (every card was drawn before), from a narrow one by `Review` on the card, as a person does.
-fn opened(cx: &mut TestAppContext, width: f32, name: &str, rows: crate::update_check::Record) -> Scene {
+pub(super) fn opened(cx: &mut TestAppContext, width: f32, name: &str, rows: crate::update_check::Record) -> Scene {
     let wide = width > 400.0;
     let scene = open(cx, width, name, rows, wide);
     click(cx, scene.1, "", if wide { "update-mark" } else { "update-card-review" });
@@ -37,7 +38,7 @@ fn filled(kinds: &BTreeMap<String, Kind>) -> Vec<&str> {
 }
 
 /// What the list drew in a window of `width` points for Cursio and three agents: the places of its names, exact where they are read with `at`.
-fn the_list(cx: &mut TestAppContext, width: f32, name: &str) -> (Scene, BTreeMap<String, [f32; 4]>) {
+pub(super) fn the_list(cx: &mut TestAppContext, width: f32, name: &str) -> (Scene, BTreeMap<String, [f32; 4]>) {
     let scene = opened(cx, width, name, record(NEWEST, three()));
     let all = boxes(cx, scene.1);
     (scene, all)
@@ -102,15 +103,18 @@ fn the_card_of_several_things_has_review_as_its_one_filled_action_and_later_as_a
     assert_eq!(kinds.get("update-card-later"), Some(&Kind::Quiet), "{kinds:?}");
 }
 
-/// The head is one line, and the rows are told apart by inset hairlines, in a window `width` points wide.
+/// The head is its title over the quiet line, and the rows are told apart by inset hairlines, in a window `width` points wide.
 fn head_and_rules(cx: &mut TestAppContext, width: f32, name: &str) {
     let keys = ["app", "claude", "codex", "gemini"];
     let (_scene, all) = the_list(cx, width, name);
     let list = at("update-list");
 
-    // The head is one line: `Update all` and the sign that puts the list away stand on one level in it, `Update all` first, and the head is as high as a button with its room.
+    // The head is its title over the one quiet line that says when the look was made (his A1013d, `pack_cards_text_walls_1119`: that line was the foot of the list and is the head's own now):
+    // `Update all` and the sign that puts the list away stand on one level in it, `Update all` first, and the head is as high as those two lines with the room above and below them.
+    // MENDED to the new fact: the head was one line high, as a button with its room (40), and the list had a foot of its own.
     let (head, update_all, close) = (at("update-list-head"), at("update-list-all"), at("update-list-close"));
-    assert!((head[3] - (crate::controls::ICON_BUTTON + 2.0 * crate::design::SM)).abs() < 0.5, "{width}: the head is one line high: {head:?}");
+    let two_lines = 2.0 * crate::controls::card_kit::PAD_Y + crate::controls::card_kit::TITLE_LINE + crate::controls::card_kit::NOTE_LINE;
+    assert!((head[3] - two_lines).abs() < 0.5, "{width}: the head is its title and the quiet line, {two_lines} points: {head:?}");
     assert!(update_all[0] + update_all[2] <= close[0] + 0.5, "{width}: `Update all` before the sign: {update_all:?} {close:?}");
     for part in [update_all, close] {
         assert!(part[1] >= head[1] - 0.5 && part[1] + part[3] <= head[1] + head[3] + 0.5, "{width}: {part:?} stands in the head {head:?}");
@@ -128,10 +132,9 @@ fn head_and_rules(cx: &mut TestAppContext, width: f32, name: &str) {
     }
     assert!(!drawn(&all, "update-list-rule-gemini"), "{width}: nothing follows the last row: {:?}", all.keys().collect::<Vec<_>>());
 
-    // The list is its head, its rows, its three rules and its foot, and nothing else: a line from edge to edge under the head or before the foot would be a point more.
+    // The list is its head, its rows and its three rules, and nothing else (MENDED: and its foot, which is gone into the head): a line from edge to edge under the head or after the last row would be a point more.
     let rows: f32 = keys.iter().map(|key| at(&format!("update-list-row-{key}"))[3]).sum();
-    let foot = at("update-list-foot");
-    assert!((list[3] - (head[3] + rows + 3.0 + foot[3])).abs() < 0.5, "{width}: the list is {} high, its parts make {}", list[3], head[3] + rows + 3.0 + foot[3]);
+    assert!((list[3] - (head[3] + rows + 3.0)).abs() < 0.5, "{width}: the list is {} high, its parts make {}", list[3], head[3] + rows + 3.0);
 }
 
 #[gpui_kit::test]
@@ -144,30 +147,26 @@ fn at_384_the_head_is_one_line_and_no_rule_runs_to_an_edge(cx: &mut TestAppConte
     head_and_rules(cx, 384.0, "rules_narrow");
 }
 
-/// The versions stand under the name, and the foot is one line, in a window `width` points wide.
-fn versions_and_foot(cx: &mut TestAppContext, width: f32, name: &str) {
-    let (_scene, all) = the_list(cx, width, name);
+/// The words of a row (its name and its versions, wherever they stand) keep clear of its button, and the button is the act of a row, in a window `width` points wide. MENDED to the new fact
+/// (his A1013d, `pack_cards_text_walls_1119`): this said that the versions stand UNDER the name in every row and that the foot is one line; the versions stand beside the name where both fit one
+/// line (`update_notice/one_line_tests.rs`), and the foot is the head's own quiet line, so what is left of it here is what holds in both layouts.
+fn the_words_of_a_row_keep_clear_of_its_button(cx: &mut TestAppContext, width: f32, name: &str) {
+    let (_scene, _all) = the_list(cx, width, name);
     for key in ["app", "claude", "codex"] {
         let (title, note) = (at(&format!("update-list-{key}-title")), at(&format!("update-list-{key}-note")));
-        assert!(note[1] >= title[1] + title[3] - 0.5, "{width} {key}: the versions are under the name: {title:?} {note:?}");
-        assert!((note[0] - title[0]).abs() < 0.5, "{width} {key}: and begin where the name begins: {title:?} {note:?}");
         let (row, press) = (at(&format!("update-list-row-{key}")), at(&format!("update-list-update-{key}")));
         assert!(title[0] + title[2] <= press[0] + 0.5 && note[0] + note[2] <= press[0] + 0.5, "{width} {key}: neither stands over the button: {press:?}");
         assert!((press[3] - crate::controls::card_kit::ROW_BUTTON).abs() < 0.5, "{width} {key}: the act of a row is a button of 24 points: {press:?}");
         assert!(press[1] >= row[1] && press[1] + press[3] <= row[1] + row[3] + 0.5, "{width} {key}: {press:?} stands in its row {row:?}");
     }
-    // The foot is ONE line of the faint ink: a line of the note's size and the room above and below it, never the two sentences it was.
-    let foot = at("update-list-foot");
-    let one_line = crate::controls::card_kit::NOTE_LINE + 2.0 * crate::design::SM;
-    assert!((foot[3] - one_line).abs() < 0.5, "{width}: the foot is one line, {one_line} points, and not {} ({:?})", foot[3], all.get("update-list-foot"));
 }
 
 #[gpui_kit::test]
-fn at_1440_the_versions_stand_under_the_name_and_the_foot_is_one_line(cx: &mut TestAppContext) {
-    versions_and_foot(cx, 1440.0, "under_wide");
+fn at_1440_the_words_of_a_row_keep_clear_of_its_button(cx: &mut TestAppContext) {
+    the_words_of_a_row_keep_clear_of_its_button(cx, 1440.0, "clear_wide");
 }
 
 #[gpui_kit::test]
-fn at_384_the_versions_stand_under_the_name_and_the_foot_is_one_line(cx: &mut TestAppContext) {
-    versions_and_foot(cx, 384.0, "under_narrow");
+fn at_384_the_words_of_a_row_keep_clear_of_its_button(cx: &mut TestAppContext) {
+    the_words_of_a_row_keep_clear_of_its_button(cx, 384.0, "clear_narrow");
 }

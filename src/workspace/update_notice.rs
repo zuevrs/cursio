@@ -209,6 +209,15 @@ impl Action {
     }
 }
 
+/// Why a row has no button, in three words at most, where the list draws it in the button's place (his A1013d): only the row of an agent whose card knows no line to update it
+/// has none for that reason. An update that is on its way says so in the row's own words (`agent_update_sentence`), and the row of Cursio itself always has its button.
+pub(super) fn why_no_button(action: &Action) -> Option<&'static str> {
+    match action {
+        Action::Told { .. } => Some(tr!("No command known")),
+        Action::OpenPage(_) | Action::InWindow | Action::TypeLine { .. } => None,
+    }
+}
+
 /// One thing that has a newer version out: its row in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Newer {
@@ -1007,26 +1016,33 @@ impl Workspace {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_update_list(window, cx))),
                 || "update-list-close".to_string(),
             );
-            // The head is ONE line: the title, and at the right the filled action where there is one (`Update all`) and the sign that puts the list away. No line runs under it: the room of the rows
-            // does that.
+            // The head is the title with the one quiet line of when the look was made under it (it was a line of its own under the rows, in the words the app has for an age; what is asked of whom, and how to
+            // turn the look off, is said where that is set, Settings, About), and at the right the filled action where there is one (`Update all`) and the sign that puts the list away. No line runs under it:
+            // the room of the rows does that.
+            let title = probe::named(
+                div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child("Updates available"),
+                || "update-list-title".to_string(),
+            );
+            let looked = self.update.looked.map(|at| {
+                probe::named(
+                    div()
+                        .truncate()
+                        .text_size(px(card_kit::NOTE))
+                        .line_height(px(card_kit::NOTE_LINE))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(tr_f!("Looked {ago}", ago = crate::elapsed::ago(update_check::now().saturating_sub(at))))),
+                    || "update-list-looked".to_string(),
+                )
+            });
             let head = div()
                 .w_full()
-                .h(px(controls::ICON_BUTTON + 2.0 * design::SM))
+                .min_h(px(controls::ICON_BUTTON + 2.0 * design::SM))
                 .px(px(anatomy::PAD))
+                .py(px(card_kit::PAD_Y))
                 .flex()
                 .items_center()
                 .gap(px(design::SM))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(card_kit::TITLE))
-                        .line_height(px(card_kit::TITLE_LINE))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child("Updates available"),
-                )
+                .child(div().flex_1().min_w_0().flex().flex_col().child(title).children(looked))
                 .children(all)
                 .child(close);
             let mut list = anatomy::frame(&theme, Tone::Floating)
@@ -1062,10 +1078,13 @@ impl Workspace {
                 // after the colon too: they stand there instead, in the ink of words, and wrap. Cursio's own row says the one word of its download after its versions.
                 let said = row.action.agent().is_some_and(|key| self.agent_update_sentence(key).is_some());
                 let kit = card_kit::Row::new(lead, row.name.clone()).parts(format!("update-list-{key}")).note(self.update_versions_line(row));
-                let kit = if said { kit } else { kit.note_ink(theme.text_faint).note_tabular() };
-                let kit = match press {
-                    Some(press) => kit.tail(press),
-                    None => kit,
+                // The versions stand on the name's line where both fit it and under it where they do not (`note_beside`); the sentences of an update that is followed wrap, so they stay under the name.
+                let kit = if said { kit } else { kit.note_ink(theme.text_faint).note_tabular().note_beside() };
+                // No button: the word that says why stands in its place, in the same line (his A1013d), where the row said nothing and left a person to guess.
+                let kit = match (press, why_no_button(&row.action)) {
+                    (Some(press), _) => kit.tail(press),
+                    (None, Some(why)) => kit.tail(probe::named(card_kit::tail_word(&theme, why), move || format!("update-list-why-{key}"))),
+                    (None, None) => kit,
                 };
                 drawn.push(
                     probe::named(div().w_full().px(px(anatomy::PAD)).child(kit.build(&theme)), move || format!("update-list-row-{key}")).into_any_element(),
@@ -1076,18 +1095,6 @@ impl Workspace {
                 let key = rows[at].action.key();
                 probe::named(card_kit::hairline(&theme, Tone::Floating, anatomy::PAD), move || format!("update-list-rule-{key}")).into_any_element()
             }));
-            // The foot is ONE faint line: when the look was made, in the words the app has for an age. What is asked of whom, and how to turn the look off, is said where that is set (Settings, About).
-            if let Some(at) = self.update.looked {
-                let foot = div()
-                    .w_full()
-                    .px(px(anatomy::PAD))
-                    .py(px(design::SM))
-                    .text_size(px(card_kit::NOTE))
-                    .line_height(px(card_kit::NOTE_LINE))
-                    .text_color(theme.text_faint)
-                    .child(SharedString::from(tr_f!("Looked {ago}", ago = crate::elapsed::ago(update_check::now().saturating_sub(at)))));
-                list = list.child(probe::named(foot, || "update-list-foot".to_string()));
-            }
             let close = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_update_list(window, cx));
             let close_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_update_list(window, cx));
             return Some(
@@ -1206,9 +1213,13 @@ impl Workspace {
     }
 }
 
-/// The list and the card in the one language of a block (his A949e): one filled action, inset hairlines, the versions under the name, one line of foot.
+/// The list and the card in the one language of a block (his A949e): one filled action, inset hairlines, a row that is one line where its name, versions and button fit one (his A1013d), and the look's age in the head.
 #[cfg(all(test, feature = "offscreen"))]
 mod language_tests;
+
+/// The list as lines and not a wall (his A1013d, `pack_cards_text_walls_1119`): one line to a row where it fits, why a row has no button, the look's age in the head.
+#[cfg(all(test, feature = "offscreen"))]
+mod one_line_tests;
 
 #[cfg(test)]
 mod room_tests {
