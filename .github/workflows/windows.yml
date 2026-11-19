@@ -2,7 +2,7 @@ name: Windows
 
 # What runs here, and why it is a file of its own (ci.yml is not touched):
 #
-# * windows_check, on every push, every pull request of THIS repository and once a week: does Cursio still COMPILE for Windows? It
+# * windows_check, on every push to main, every pull request of THIS repository and once a week: does Cursio still COMPILE for Windows? It
 #   needs no Windows machine: `cargo check --target x86_64-pc-windows-msvc` runs on the machine that runs ci.yml's linux job (our own
 #   Mac when the repository variable CI_RUNS_ON says so, GitHub's Ubuntu when it does not), so it costs Linux minutes or nothing and not
 #   Windows minutes. release/windows/check.sh counts the errors in three shapes (headless, window, test code) and

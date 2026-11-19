@@ -1,5 +1,5 @@
 //! What the compiler cannot say about Windows. `release/windows/check.sh` counts what does not build there (the numbers in
-//! `.github/windows-errors.txt`, which only go down); this module counts what builds and is then wrong without a word. Twelve kinds of
+//! `.github/windows-errors.txt`, which only go down); this module counts what builds and is then wrong without a word. Thirteen kinds of
 //! place in the program (not in the tests), each a table of files, how many places, and a few words on what the place does:
 //! - `HOME`: a read of the variable. A Mac has it for every program; Windows has `USERPROFILE`, and `HOME` only under Git Bash.
 //! - `Command::new(`: a child program. From a program with no console of its own (a window on Windows) every child opens a console
@@ -19,11 +19,15 @@
 //!   kept `C:\` for a project): ask `has_root() && parent().is_none()`.
 //! - a Mac's key glyphs (the marks of Command, Option, Shift and Control) written in a string. A Windows window binds Ctrl and Alt keys
 //!   and has no such marks, so the text of a command's keys asks the key map (`keymap::live::keys_or`, `tip_keys`), which says the Mac's
-//!   words on a Mac and the window's own keys on a PC. This kind and the next are read in the strings, which no other kind is: a run of
+//!   words on a Mac and the window's own keys on a PC. This kind and the next two are read in the strings, which no other kind is: a run of
 //!   the marks inside a string is one place, and the Mac's words that are given to those two calls (and to `chord_or`, for a key that is no
 //!   command of the table) are not.
 //! - the words of a Mac's file manager and bin (Finder, Reveal, Trash) written in a string. A Windows window says Explorer and the Recycle
 //!   Bin, so a line that names them goes through `os_words::file_words`, and the line that is given to it is not a place.
+//! - the words of a Mac's modifier keys (Cmd, Option, Command-, Command key) written in a string to a person. A Windows window says Ctrl
+//!   and Alt, so a line that names them goes through `os_words::system_words` (or says the key with `alt_key`, `held_with`, `prompt_keys`
+//!   or `example_chord`), and the line that is given to those is not a place; a string that is no words for a person (a setting of another
+//!   program, named as that program names it) is a place that says so in its row.
 //!
 //! A table only shrinks. A file that has MORE places than its row, or has a place and no row, fails the test and names the file and the
 //! line, so that a new place is mended (the helpers of the Windows work, `docs/WINDOWS.md` says which) or, if it has to stay, given a

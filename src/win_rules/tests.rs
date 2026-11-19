@@ -1325,3 +1325,19 @@ fn every_line_that_a_place_gives_file_words_has_a_form_for_windows() {
     }
     assert!(same.is_empty(), "a line that goes through `file_words` and has no form there is said as the Mac says it:\n{}", same.join("\n"));
 }
+
+/// b2731: the header of the module counts the kinds of place that it has tables for, in words (it said twelve when the table of a Mac's key words made thirteen), and says what each of the
+/// last three reads. A table that is added is a kind that the header has to name, so the number is read from the header and not remembered.
+#[test]
+fn the_header_of_the_module_counts_its_kinds_of_place_as_the_tables_do_and_names_the_kinds_that_are_read_in_strings() {
+    const NUMBERS: [&str; 17] =
+        ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen"];
+    let source = fs::read_to_string(root().join("src/win_rules.rs")).expect("src/win_rules.rs");
+    let header = source.lines().take_while(|line| line.starts_with("//!")).map(|line| line.trim_start_matches("//!").trim()).collect::<Vec<_>>().join(" ");
+    let counted = NUMBERS[TABLES.len()];
+    assert!(header.contains(&format!("{counted} kinds of place")), "the header does not say `{counted} kinds of place`, and the module has {} tables", TABLES.len());
+    for (kind, table) in [("Cmd", &MAC_KEY_WORDS), ("Finder", &FILE_MANAGER_WORDS), ("glyphs", &MAC_KEYS)] {
+        assert!(header.contains(kind), "the header does not name the kind of place of `{}`: it has no word `{kind}`", table.what);
+    }
+    assert!(header.contains("os_words::system_words"), "the header does not say what a line that names a Mac's modifier keys is given to");
+}
