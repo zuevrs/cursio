@@ -34,6 +34,7 @@ fn a_windows_home_folder_is_a_tilde_wherever_a_path_begins_with_it_whichever_sla
 /// The home folder of a Windows person is in the files of a report in the spellings of the files: a config that is TOML writes a backslash twice (`"C:\\Users\\Иван"`), a
 /// log that prints a path with `{:?}` does too, what git and node say has slashes, a person types the case that comes to mind, and the system's own `canonicalize` ends in
 /// `\\?\`. Before the mend only `C:\Users\Иван` as it is written by Windows was taken out, and the name that a person logs in with went on in the others.
+/// A Unix has the one spelling of its home folder (`/Users/ivan`, which the tests above take out), and a backslash there is a letter of a name.
 #[test]
 #[cfg(windows)]
 fn a_windows_home_folder_is_a_tilde_in_every_spelling_that_a_file_of_the_person_has_it_in() {
