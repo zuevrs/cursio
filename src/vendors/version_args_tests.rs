@@ -24,6 +24,8 @@ fn every_card_says_how_its_program_is_asked_for_its_version_or_says_none() {
             // Mended to a deliberate change (2026-11-19): Grok's CLI reference lists the command `grok version`, and no page shows that its program takes the flag.
             ("grok", COMMAND),
             ("dsh", FLAG),
+            // Mended to the new fact (the card of Droid): no saved page names a flag that prints its version, so nothing reads it.
+            ("droid", None),
         ]
     );
 }

@@ -87,7 +87,9 @@ fn a_mark_that_already_read_on_the_well_is_kept_and_one_that_did_not_is_the_agen
     // MENDED for build86 e1, over its line: Cursio Dark lifts EIGHT of the ten looks and not nine. Dsh's tone is the pale one, which read 9 : 1 on the well
     // already, and Claude's is now the creature's own orange (it has no tone picked for the fill), which reads 3.5 : 1 on the well with the handle's light
     // over it. Cursio Light lifts none: its deep tone reads 12 to 14 : 1 on its pale well.
-    assert_eq!(lifted_on_dark.len(), 8, "{lifted_on_dark:?}");
+    // Mended to the new fact (the card of Droid): there are eleven looks now and Cursio Dark lifts NINE of them. Droid has no look of its own and takes the default look, which is
+    // lifted (the list has it as its own row, `the default look`), so Droid is lifted with it.
+    assert_eq!(lifted_on_dark.len(), 9, "{lifted_on_dark:?}");
     assert!(!lifted_on_dark.iter().any(|who| who == "Dsh" || who == "Claude"), "{lifted_on_dark:?}");
     assert!(lifted_on_light.is_empty(), "{lifted_on_light:?}");
 }

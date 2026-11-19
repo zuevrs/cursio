@@ -531,7 +531,8 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
 #[test]
 fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_grok() {
     use crate::vendors::{VendorId, settings_door};
-    assert_eq!(VendorId::ALL.len(), 9);
+    // Mended to the new fact (the card of Droid): ten cards, and Droid has no settings file that Cursio knows of, so it has no door, as Grok has none.
+    assert_eq!(VendorId::ALL.len(), 10);
     for vendor in VendorId::ALL {
         let expected = match vendor {
             VendorId::Omp => Some("omp settings"),
@@ -542,7 +543,7 @@ fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_gr
             VendorId::OpenCode => Some("OpenCode settings"),
             VendorId::Gemini => Some("Gemini CLI settings"),
             VendorId::Dsh => Some("dsh settings"),
-            VendorId::Grok => None,
+            VendorId::Grok | VendorId::Droid => None,
             VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
         };
         assert_eq!(settings_door(vendor), expected, "vendor {vendor:?}");

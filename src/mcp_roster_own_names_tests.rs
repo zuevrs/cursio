@@ -45,14 +45,15 @@ fn once(names: &[String], name: &str) -> usize {
 fn the_tool_gives_a_manager_an_entry_that_runs_a_cards_program_under_its_own_name_once_and_never_the_cards_own_name_twice() {
     // R1: a card's program under a name of its own, with flags, and one that names a card's adapter.
     let r1 = names_given("r1", &[("Fast Codex", "codex --profile fast"), ("My Claude", "claude-agent-acp")], &["codex"]);
-    assert_eq!((r1.len(), once(&r1, "Fast Codex"), once(&r1, "My Claude"), once(&r1, "Codex")), (11, 1, 1, 1), "{r1:?}");
+    // Mended to the new fact (the card of Droid): the cards are ten, so every length below is one more than it was.
+    assert_eq!((r1.len(), once(&r1, "Fast Codex"), once(&r1, "My Claude"), once(&r1, "Codex")), (12, 1, 1, 1), "{r1:?}");
     // R2: the card's own name, whatever the case and whatever the flags: the card's row and no other.
     let r2 = names_given("r2", &[("Claude Code", "claude --my-flags"), ("CODEX", "codex --fast")], &["claude", "codex"]);
-    assert_eq!((r2.len(), once(&r2, "Claude Code"), once(&r2, "Codex")), (9, 1, 1), "{r2:?}");
+    assert_eq!((r2.len(), once(&r2, "Claude Code"), once(&r2, "Codex")), (10, 1, 1), "{r2:?}");
     // R3: two entries of one program, a row each; one name twice is one row.
     let r3 = names_given("r3", &[("Fast Codex", "codex --fast"), ("Deep Codex", "codex --deep"), ("deep codex", "codex --deeper")], &["codex"]);
-    assert_eq!((r3.len(), once(&r3, "Fast Codex"), once(&r3, "deep codex"), once(&r3, "Deep Codex")), (11, 1, 1, 0), "{r3:?}");
+    assert_eq!((r3.len(), once(&r3, "Fast Codex"), once(&r3, "deep codex"), once(&r3, "Deep Codex")), (12, 1, 1, 0), "{r3:?}");
     // R4: the card's program is not on the folders: the entry is listed all the same.
     let r4 = names_given("r4", &[("Work Codex", "codex --work")], &[]);
-    assert_eq!((r4.len(), once(&r4, "Work Codex")), (10, 1), "{r4:?}");
+    assert_eq!((r4.len(), once(&r4, "Work Codex")), (11, 1), "{r4:?}");
 }

@@ -322,7 +322,9 @@ pub fn sign_in_line(agent: Agent) -> String {
 pub fn sign_in_note(agent: Agent) -> &'static str {
     match agent {
         Agent::Pi | Agent::Omp => "Type /login in it. This card comes back when it ends.",
-        Agent::Gemini | Agent::Dsh => "It asks how to sign in on its first screen. This card comes back when it ends.",
+        // An agent whose line to sign in is its program alone (Gemini CLI, dsh, Droid): its first screen asks. Read from the card, so a card that is added
+        // with such a line is told the same. Grok is not one since 2026-11-19: its card has `grok login`, so it is the arm below.
+        _ if agent.spec().sign_in == agent.spec().tui_binary => "It asks how to sign in on its first screen. This card comes back when it ends.",
         _ => "Go through it there: this card comes back when it is done.",
     }
 }
@@ -745,7 +747,9 @@ mod tests {
         let with_a_line: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Line(_))).map(|(agent, _)| *agent).collect();
         assert_eq!(with_a_line, known);
         let with_words: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Words(_))).map(|(agent, _)| *agent).collect();
-        assert_eq!(with_words, if cfg!(windows) { vec![Agent::Cursor] } else { Vec::new() });
+        // Mended to the new fact (the card of Droid): its card says where to look on Windows too, as Cursor Agent's does.
+        let droid = Agent::of_program("droid").expect("Droid has a card");
+        assert_eq!(with_words, if cfg!(windows) { vec![Agent::Cursor, droid] } else { Vec::new() });
         assert!(its.iter().all(|(agent, _)| !matches!(*agent, Agent::Dsh)), "{its:?}");
     }
 

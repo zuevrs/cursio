@@ -27,6 +27,8 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             // Mended to a deliberate change (2026-11-19): Grok's package is the one the ACP registry runs, and its CLI reference lists `grok update`; nothing was run.
             ("grok", Feed::Npm("@xai-official/grok"), Some("grok update")),
             ("dsh", Feed::None, None),
+            // Mended to the new fact (the card of Droid): no saved page says where its newest version is told or what line updates it.
+            ("droid", Feed::None, None),
         ]
     );
 }

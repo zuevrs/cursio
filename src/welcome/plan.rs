@@ -141,6 +141,7 @@ pub fn plan(rows: &[Row], on: bool) -> Plan {
     let gets = rows
         .iter()
         .filter(|row| Dot::of_row(row) == Dot::Ready)
+        .filter(|row| continue_can_write_for(row.agent.spec()))
         .map(|row| {
             let mut gets = Gets::of(row.agent);
             gets.place = place_of(row, &gets);
@@ -148,6 +149,13 @@ pub fn plan(rows: &[Row], on: bool) -> Plan {
         })
         .collect();
     Plan { gets }
+}
+
+/// Whether there is anything that Continue could write for the agent of this card: the hooks that its card says how to install, or the link of the
+/// skill of an agent that tells Cursio by itself. An agent whose card has neither (Droid: its pages name no file for hooks, and it says nothing of
+/// itself) is watched from its screen and in a Thread, and is not in the plan, so that the screen never says of it that something is written.
+pub(super) fn continue_can_write_for(card: &crate::vendors::VendorSpec) -> bool {
+    card.hooks.is_some() || agents_health::tells_itself(card)
 }
 
 /// The place an agent is changed at, as the table of "What exactly?" shows it.
@@ -407,7 +415,9 @@ mod tests {
             seen.push(agent);
         }
         for &agent in Agent::all() {
-            assert!(seen.contains(&agent), "{} is in the table", agent.title());
+            // Mended to the new fact (the card of Droid): a card with no hooks that tells nothing of itself has nothing for Continue to write, so it is not in the plan
+            // and has no row here (`vendors/droid_first_hour_tests.rs` says so for Droid).
+            assert!(seen.contains(&agent) || !continue_can_write_for(agent.spec()), "{} is in the table", agent.title());
         }
     }
 
@@ -415,7 +425,7 @@ mod tests {
     fn a_switch_that_is_off_applies_nothing_to_any_agent() {
         let rows = all_ready();
         assert!(plan(&rows, false).agents().is_empty() && !plan(&rows, false).note());
-        assert_eq!(plan(&rows, true).agents().len(), 9, "and on, it is for all nine");
+        assert_eq!(plan(&rows, true).agents().len(), 9, "and on, it is for all nine that Continue can write for, and not the tenth card, which has nothing to write");
     }
 
     #[test]

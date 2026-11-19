@@ -27,7 +27,8 @@ fn every_vendor_has_a_power_table_even_one_that_says_unknown() {
     // The pin of the table as it is: a fact about one more agent is a row in its card, and this list is mended to it, over the line.
     // Mended to the NEW fact (b191): omp, Cursor Agent and OpenCode have the words of their own `--help` (read on 2026-10-25) and are known;
     // Grok and dsh still say nothing, and pi (no approval step at all) was known already, with no word to give.
-    assert_eq!(known, ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini"]);
+    // Mended to the new fact (the card of Droid): it has the words of the page of `droid exec` (read on 2026-11-18) and is known.
+    assert_eq!(known, ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "droid"]);
     assert_eq!(unknown, ["grok", "dsh"]);
     for vendor in VendorId::ALL {
         let table = vendor.spec().power;

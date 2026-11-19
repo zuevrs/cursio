@@ -15,7 +15,8 @@ fn fixtures_of(vendor: VendorId) -> Vec<serde_json::Value> {
         VendorId::Omp => vec![fixtures::omp_non_reasoning(), fixtures::omp_reasoning()],
         VendorId::Gemini => vec![fixtures::gemini()],
         VendorId::Dsh => vec![fixtures::dsh()],
-        VendorId::Pi | VendorId::Grok => Vec::new(),
+        // Droid: its handshake was read and no session start of it is among the fixtures (no mode of it is recorded).
+        VendorId::Pi | VendorId::Grok | VendorId::Droid => Vec::new(),
         VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
     }
 }
@@ -28,9 +29,9 @@ fn every_card_names_the_mode_in_which_its_agent_only_reads_or_says_that_it_has_n
         if card.side.is_some() { with.push(card.key) } else { without.push(card.key) }
     }
     // The pin of the table as it is: a fact about one more agent is a row in its card, and this list is mended to it, over the line.
-    // Pi has no approval step and its `modes` are thinking levels; Grok has no session start among the fixtures.
+    // Pi has no approval step and its `modes` are thinking levels; Grok has no session start among the fixtures; nor has Droid (mended to the new fact: its card, a tenth row).
     assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "dsh"]);
-    assert_eq!(without, ["pi", "grok"]);
+    assert_eq!(without, ["pi", "grok", "droid"]);
     for vendor in VendorId::ALL {
         if vendor.spec().side.is_none() {
             assert_eq!(vendor.spec().side, NO_SIDE, "{}: an agent with no way has the card that says so", vendor.spec().key);

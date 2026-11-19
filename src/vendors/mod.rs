@@ -1,10 +1,11 @@
 //! One table of facts for every coding-agent vendor Cursio knows (`Claude`, `Codex`, `Omp`, `Pi`, `Cursor`,
-//! `OpenCode`, `Gemini`, `Grok`, `Dsh`). Each vendor's facts live in `src/vendors/<agent>.rs`; this module
+//! `OpenCode`, `Gemini`, `Grok`, `Dsh`, `Droid`). Each vendor's facts live in `src/vendors/<agent>.rs`; this module
 //! provides `VendorId`, `VendorSpec`, and the lookups by key and by binary.
 
 pub mod claude;
 pub mod codex;
 pub mod cursor;
+pub mod droid;
 pub mod dsh;
 pub mod effort_look;
 pub mod first_hour;
@@ -199,6 +200,8 @@ mod grok_tune_tests;
 // What the Gemini CLI card says of the one fault of its own that a page names (its hooks over ACP) and where it stops saying it.
 #[cfg(test)]
 mod gemini_tune_tests;
+// The card of Droid (Factory): what it says of itself, how it is had and signed in to, what its start words let it do, its look and what is said of Windows.
+mod droid_card_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -220,6 +223,7 @@ pub enum VendorId {
     Gemini,
     Grok,
     Dsh,
+    Droid,
     /// The card of a test build only (`tenth.rs`): not one of `ALL`, and in `all()` only inside `with_tenth`.
     #[cfg(test)]
     Tenth,
@@ -1460,7 +1464,7 @@ impl VendorSpec {
 
 impl VendorId {
     /// Every vendor in the order of the Settings Agents page (`agents::both_ways`).
-    pub const ALL: [VendorId; 9] = [
+    pub const ALL: [VendorId; 10] = [
         VendorId::Claude,
         VendorId::Codex,
         VendorId::Omp,
@@ -1470,6 +1474,7 @@ impl VendorId {
         VendorId::Gemini,
         VendorId::Grok,
         VendorId::Dsh,
+        VendorId::Droid,
     ];
 
     /// The static specification for this vendor.
@@ -1484,6 +1489,7 @@ impl VendorId {
             VendorId::Gemini => &gemini::SPEC,
             VendorId::Grok => &grok::SPEC,
             VendorId::Dsh => &dsh::SPEC,
+            VendorId::Droid => &droid::SPEC,
             #[cfg(test)]
             VendorId::Tenth => &tenth::SPEC,
         }
@@ -1707,7 +1713,8 @@ mod tests {
 
     #[test]
     fn every_vendor_has_a_spec_and_keys_and_binaries_are_unique() {
-        assert_eq!(all().len(), 9);
+        // Mended to the new fact (the card of Droid): ten cards, the test said nine.
+        assert_eq!(all().len(), 10);
         let mut keys = HashSet::new();
         let mut tui_binaries = HashSet::new();
         let mut display_names = HashSet::new();
@@ -1809,6 +1816,8 @@ mod tests {
                 VendorId::OpenCode,
                 VendorId::Omp,
                 VendorId::Dsh,
+                // Mended to the new fact (the card of Droid): a card that no list names comes last.
+                VendorId::Droid,
             ]
         );
         let welcome_words: Vec<&str> = crate::welcome::Agent::all()
@@ -1818,7 +1827,7 @@ mod tests {
             .collect();
         assert_eq!(
             welcome_words,
-            vec!["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh"]
+            vec!["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid"]
         );
 
         let vendor_order: Vec<&str> = all().iter().map(|v| v.spec().display_name).collect();
@@ -1834,6 +1843,7 @@ mod tests {
                 "Gemini CLI",
                 "Grok",
                 "dsh",
+                "Droid",
             ]
         );
 
@@ -1853,6 +1863,7 @@ mod tests {
                 "Gemini CLI",
                 "Cursor Agent",
                 "Grok",
+                "Droid",
             ]
         );
     }
@@ -2266,6 +2277,7 @@ mod tests {
 
     #[test]
     fn acp_quirks_dispatch_identifies_owning_vendors_across_all_nine_specs() {
+        // The name says nine and the loop reads every card, Droid's too: it overrides none of the three quirks looked at.
         for vendor in VendorId::ALL {
             let spec = vendor.spec();
             let has_cursor_rpc = spec

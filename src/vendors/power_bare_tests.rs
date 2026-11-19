@@ -103,6 +103,9 @@ fn the_other_eight_cards_read_as_they_did_and_only_claude_says_what_a_plain_star
         ("gemini", Level::Safe, Level::Safe),
         ("grok", Level::Unknown, Level::Unknown),
         ("dsh", Level::Unknown, Level::Unknown),
+        // Mended to the new fact (the card of Droid): a row for it, the nine others being what they were. Its words are those of `droid exec`; a plain start of `droid` asks for none
+        // of them, and its floor is the read-only one.
+        ("droid", Level::Safe, Level::Safe),
     ];
     assert_eq!(table.len(), VendorId::ALL.len(), "a card that is not in this table is read by nobody");
     for vendor in VendorId::ALL {

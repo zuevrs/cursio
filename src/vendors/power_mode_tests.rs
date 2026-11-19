@@ -46,6 +46,8 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
     ("gemini", &[("default", Level::Safe), ("autoEdit", Level::Edits), ("yolo", Level::Full), ("plan", Level::Safe)]),
     ("grok", &[]),
     ("dsh", &[("agent", Level::Unknown), ("plan", Level::Safe)]),
+    // Mended to the new fact (the card of Droid): a row for it. No mode of a session of Droid is recorded, so its card names none.
+    ("droid", &[]),
 ];
 
 fn rows_of(key: &str) -> Vec<(&'static str, Level)> {

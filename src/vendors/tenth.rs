@@ -16,8 +16,8 @@ pub static HOOKS: TenthHooks = TenthHooks;
 pub struct TenthAsked;
 pub static ASKED: TenthAsked = TenthAsked;
 
-/// The nine cards and the tenth, in the order of the registry.
-pub static ALL_WITH: [VendorId; 10] = [
+/// The ten cards of every build and the card of the test, in the order of the registry. The test card kept the name that it had when it was the tenth.
+pub static ALL_WITH: [VendorId; 11] = [
     VendorId::Claude,
     VendorId::Codex,
     VendorId::Omp,
@@ -27,6 +27,7 @@ pub static ALL_WITH: [VendorId; 10] = [
     VendorId::Gemini,
     VendorId::Grok,
     VendorId::Dsh,
+    VendorId::Droid,
     VendorId::Tenth,
 ];
 
@@ -39,7 +40,7 @@ pub fn is_on() -> bool {
     ON.with(Cell::get)
 }
 
-/// Runs `body` with the tenth card among the cards, on this thread only (a test that is not inside it sees nine cards, as every build
+/// Runs `body` with the tenth card among the cards, on this thread only (a test that is not inside it sees ten cards, as every build
 /// does). The switch is put back when `body` ends, also when it panics.
 pub fn with_tenth<R>(body: impl FnOnce() -> R) -> R {
     struct Restore(bool);

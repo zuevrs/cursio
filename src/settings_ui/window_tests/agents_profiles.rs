@@ -107,7 +107,8 @@ fn add_opens_a_form_with_the_nine_agents_to_choose_from_and_nothing_else_to_inst
     let boxes = drawn(cx, handle);
     // The nine cards of `vendors/` are the only list of agents: a button for each, and no field that names a program.
     let keys: Vec<&str> = crate::vendors::all().iter().map(|vendor| vendor.spec().key).collect();
-    assert_eq!(keys.len(), 9, "the nine cards");
+    // Mended to the new fact (the card of Droid): the form has a button for each card, ten now, and the name of the test says nine.
+    assert_eq!(keys.len(), 10, "the ten cards");
     for key in &keys {
         assert!(boxes.has(&format!("agents-profile-choose-{key}")), "{key} is a button of the form");
     }

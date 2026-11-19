@@ -20,6 +20,8 @@ fn control(agent: Agent) -> &'static str {
         Agent::OpenCode => "agent-install-terminal-opencode",
         Agent::Pi => "agent-install-terminal-pi",
         Agent::Omp => "agent-install-terminal-omp",
+        // Mended to the new fact (the card of Droid): it has a card and no named constant, so it is found by its word.
+        other if other.word() == "droid" => "agent-install-terminal-droid",
         _ => panic!("{agent:?} has no install line"),
     }
 }
@@ -34,7 +36,8 @@ fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_
     // new fact (build264, item 1): on Windows Cursor Agent has none (its card has a line for a Unix shell only, and says where to look), so there seven have a line, and the
     // row of Cursor Agent has its words in the box and no control. Mended again to a deliberate change (2026-11-19): Grok's card has the npm line of its registry entry, which was
     // seven and six before; its card says nothing of Windows, so its line is shown there as it stands.
-    assert_eq!(lines.len(), if cfg!(windows) { 7 } else { 8 }, "the agents that have a line that is known: {lines:?}");
+    // Mended to the new fact (the card of Droid): its card has a line for a Unix shell and, on Windows, words and no line (as Cursor Agent's has), so nine have a line and, on Windows, still seven.
+    assert_eq!(lines.len(), if cfg!(windows) { 7 } else { 9 }, "the agents that have a line that is known: {lines:?}");
 
     // The controls wait for the press-down that shows the lines, as the lines do.
     for (agent, _) in &lines {

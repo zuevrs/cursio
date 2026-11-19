@@ -811,8 +811,9 @@ fn with_no_agent_found_the_marks_are_grey_one_line_says_so_there_is_no_switch_an
         assert!(!names.iter().any(|name| name == gone), "{gone} is drawn where nothing is found: {names:?}");
     }
     assert!(!said.contains("  switch:") && !said.contains("  sentence:"), "{said}");
-    // A mark for each of the nine, and the one action and Continue.
-    assert_eq!(names.iter().filter(|name| name.starts_with("welcome-mark-")).count(), 9, "{names:?}");
+    // A mark for each card, and the one action and Continue. Mended to the new fact (the card of Droid): there are ten cards, and the count said nine.
+    assert_eq!(names.iter().filter(|name| name.starts_with("welcome-mark-")).count(), Agent::all().len(), "{names:?}");
+    assert_eq!(Agent::all().len(), 10);
     assert!(names.iter().any(|name| name == "first-tab-install") && names.iter().any(|name| name == "welcome-next"));
     assert!(!said.contains("    install:"), "the lines wait for the click: {said}");
 

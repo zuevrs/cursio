@@ -18,7 +18,9 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// said they ran in WSL2 only was old). The folder of Cursor Agent's program is from a real PC (`AppData\Local\cursor-agent`, 2026-11-14). Nothing else is known, so
 /// nothing else is written: the places of the others stay empty.
 /// Mended to the new fact (build264, item 2): the Thread of Claude Code and of Codex starts an npm adapter with `node`, as pi's does, so their cards say they need Node.js.
-const PAGES: [Page; 9] = [
+/// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. No saved page tells how Droid is had on Windows, where its program or its folder is,
+/// or what it asks of the computer, so its row is `Unknown` and empty; its card says where to look in the place of a line (`install_words`, `droid_windows_tests.rs`).
+const PAGES: [Page; 10] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
     (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
     (VendorId::Omp, Way::Native, &[], &[], None),
@@ -28,6 +30,7 @@ const PAGES: [Page; 9] = [
     (VendorId::Gemini, Way::Unknown, &[], &[], None),
     (VendorId::Grok, Way::Unknown, &[], &[], None),
     (VendorId::Dsh, Way::Unknown, &[], &[], None),
+    (VendorId::Droid, Way::Unknown, &[], &[], None),
 ];
 
 #[test]
