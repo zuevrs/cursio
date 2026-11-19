@@ -206,6 +206,7 @@ mod carried_narrow;
 mod not_open;
 mod footer_card_theme;
 mod reading_place;
+mod reading_place_told_again;
 mod omp_settings;
 mod thoughts_off;
 mod ask_one;

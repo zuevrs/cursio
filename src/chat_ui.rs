@@ -1110,6 +1110,8 @@ pub struct ChatView {
     /// The item that the list is to be shown at once the conversation is told: where the reader was when the pane went to the agent's own screen
     /// and came back (`reading_place`).
     come_back: Option<usize>,
+    /// The messages that `come_back` is looked for by once the conversation is told (`reading_place::Anchor`): its number is of the list that was left.
+    come_back_by: Vec<reading_place::Anchor>,
     /// Whether the window has been asked for such a place: once, when the session of the conversation is known.
     place_asked: bool,
     /// The font that code and what a step printed are set in.
@@ -1847,6 +1849,7 @@ impl ChatView {
             theme,
             card_theme: LiveTheme::new(std::cell::Cell::new(theme)),
             come_back: None,
+            come_back_by: Vec::new(),
             place_asked: false,
             mono,
             composer,
