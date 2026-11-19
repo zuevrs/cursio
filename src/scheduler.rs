@@ -111,7 +111,8 @@ fn watch_glob(schedule: &ScheduleConfig, glob: &str) -> String {
         glob
     } else {
         match schedule.project_dir() {
-            Some(root) => format!("{}/{}", tilde(root).trim_end_matches(crate::os_paths::separators()), glob.trim_start_matches("./")),
+            // A `.\` that a prompt wrote in front is a `./` as well: the dot is no folder of the project.
+            Some(root) => format!("{}/{}", tilde(root).trim_end_matches(crate::os_paths::separators()), crate::os_paths::with_slashes(&glob).trim_start_matches("./")),
             None => glob,
         }
     };
