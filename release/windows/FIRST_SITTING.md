@@ -43,10 +43,10 @@ them; the app's logs are in `%LOCALAPPDATA%\cursio\logs`.
    scale also open a page in a Browser pane (`cursio browser open https://example.com`, then the Browser tab): sharp
    and filling the pane; Take over, then a click and typing reach it; the pane's head is one quiet row like a Thread's
    (L18: no Browser pane was opened in a window of the 19.11 count). (V14 and L17 are PARTLY: a real run at 125 % on
-   15.11 showed a page in a Browser pane, and after Take over a click and typed keys posted to the window reached it,
-   and the browser's headless tests passed on 19.11; what only you see is the other scales and a real click and real
-   keys. The Mac's native web view with your own logins is not here, L19 is NO: the pane shows the pictures of the
-   agent's Chrome.)
+   an older build (313) showed a page in a Browser pane, and after Take over a click and typed keys posted to the
+   window reached it, and the browser's headless tests passed on 19.11; what only you see is the other scales and a
+   real click and real keys. The Mac's native web view with your own logins is not here, L19 is NO: the pane shows
+   the pictures of the agent's Chrome.)
 5. **A second monitor at another scale** [W09: it needs a second monitor with a scale of its own and a real window to
    drag between them]. Drag the window from one monitor to the other and back. Expect: text sharp again at once, no
    jump, no shrink.
