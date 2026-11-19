@@ -1838,8 +1838,9 @@ fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, 
     line.into_any_element()
 }
 
-/// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
-/// else what it did (`Edited 2 files, ran 4 commands +18 -3`, in Cursor's words and parts: `batch_words`); it opens to show the rows that are in it.
+/// The work of a turn, as one quiet line: what it did (`Edited 2 files, ran 4 commands +18 -3`, in Cursor's words and parts: `batch_words`), with how long its calls
+/// took after the words where the Thread groups them and the run is over (`· 14s`, b2111); only a run that has no words of its own says how long the agent worked
+/// (`Worked for 6m 34s`, `worked_words`), for the time of the whole turn is the title of the stamp under the answer (b2499). It opens to show the rows that are in it.
 /// `count` rows are in it, the one that the line is of the first of them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motion::Moving>, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
