@@ -441,11 +441,13 @@ fn a_hostile_line_is_read_within_bounds_and_never_panics() {
     ] {
         let _ = asked_by(&line);
     }
-    // Where the line is cut, the part that is read is read: a flag after the cut is not seen, and a start is not refused for what is not read.
+    // Where the line is cut, the part that is read is read: a flag after the cut is not seen, and a cut line that names an agent asks for full access for it (`power_cut_tests.rs`).
     // Mended to the NEW fact (b2681): a line is read to 256 KiB and not 64 KiB, so the padding that hides the start is longer than 70,000 spaces (`power_bounds_tests.rs`
     // says that one of 100,000 is read to the start).
-    assert_eq!(asks(&format!("{}claude --dangerously-skip-permissions", " ".repeat(300_000))), Level::Unknown);
+    // MENDED to the new fact (the cut line): this was `Unknown`, for a start that is not seen asked for nothing that is known; the line names an agent, so it asks for full access now.
+    assert_eq!(asks(&format!("{}claude --dangerously-skip-permissions", " ".repeat(300_000))), Level::Full);
     // Nesting beyond the depth that is read stops there, and the line is not a way to make the server spend time.
     assert_eq!(asked_by(&wrap(8)), Level::Full, "eight wrappers are read");
-    assert_ne!(asked_by(&nested), Level::Full, "a start that is wrapped ten deep is not read to the end");
+    // MENDED to the new fact (the cut line): this was `assert_ne!(.., Full)`, for a start that is wrapped ten deep was not read; it is the cut that asks for full access now.
+    assert_eq!(asked_by(&nested), Level::Full, "a start that is wrapped ten deep is not read to the end, and a cut line that names an agent asks for full access");
 }

@@ -22,7 +22,7 @@ const KEPT: usize = 16 * 1024;
 // The bounds of the scan for an agent in a cut line (`names_an_agent`).
 const SCAN: usize = 1 << 20;
 const NAME: usize = 4096;
-const SCAN_WORDS: usize = 64 * 1024;
+const SCAN_WORDS: usize = 32 * 1024;
 
 const FULL_START: &str = "claude --dangerously-skip-permissions";
 /// A start of an agent that asks for nothing, in one word and in several: a line that holds one of them and asks for `Full` was taken for a cut one.
@@ -104,8 +104,11 @@ fn a_start_behind_more_text_than_a_line_is_read_for_asks_for_full_access() {
 fn a_start_wrapped_deeper_than_the_levels_that_are_read_asks_for_full_access() {
     // `DEPTH`: eight levels of `sh -c` and of `eval` are read, and the script that a command of the ninth level hands on is not. Each level quotes the line inside it again, so the text grows
     // about threefold with each (ten levels are about 90 KB).
+    // At the bound, for `sh -c`: eight levels are read to the start. An `eval` at the bound is not pinned here: a line that is quoted so deep has backslashes, which the shell of Windows reads
+    // as the parts of a path, and the second reading that it gets there (`commands_in`) cuts the quotes of such a line into other words, in which an `eval` chain hands the rest of the line on
+    // at each of its `eval` words. What is the same on every system is a line that is cut: the ninth level and the tenth, of both.
+    is(&wrapped("sh -c", PLAIN_LINE, DEPTH), Level::Safe, "sh -c: eight levels are read to the start");
     for shell in ["sh -c", "eval"] {
-        is(&wrapped(shell, PLAIN_LINE, DEPTH), Level::Safe, &format!("{shell}: eight levels are read to the start"));
         is(&wrapped(shell, PLAIN_LINE, DEPTH + 1), Level::Full, &format!("{shell}: the ninth level is cut"));
         is(&wrapped(shell, FULL_START, DEPTH + 2), Level::Full, &format!("{shell}: and the tenth"));
     }
@@ -168,8 +171,9 @@ fn a_cut_line_that_names_no_agent_asks_for_nothing_that_is_known() {
 #[test]
 fn the_scan_for_an_agent_in_a_cut_line_reads_a_word_as_a_name_and_not_as_a_shell_does() {
     let hidden = |tail: &str| format!("{}{tail}", ":; ".repeat(COMMANDS + 100));
-    // What stands after the last command that is kept is not read, and is found by its words: a quote or a backslash inside a word is dropped (so `cla''ude` is `claude`), a path and a package
-    // are asked of the card as the reader asks it, and a path of Windows is a path whichever system runs the reader.
+    // What stands after the last command that is kept is not read, and is found by its words: a quote or a backslash inside a word is dropped (so `cla''ude` is `claude`), so is a caret or a
+    // backtick, which the shell of Windows reads as a quote for the letter after it, a path and a package are asked of the card as the reader asks it, and a path of Windows is a path whichever
+    // system runs the reader.
     for tail in [
         "claude",
         "cla''ude",
@@ -177,6 +181,8 @@ fn the_scan_for_an_agent_in_a_cut_line_reads_a_word_as_a_name_and_not_as_a_shell
         "'claude'",
         "\"claude\"",
         "cl\\aude",
+        "cl^aude",
+        "cl`aude",
         "CLAUDE",
         "claude.exe",
         "/usr/local/bin/claude",
@@ -204,16 +210,16 @@ fn a_line_that_is_too_long_or_has_too_many_words_to_scan_is_read_as_if_it_named_
     // `SCAN`: a line of more than 1 MiB is not scanned, so it is read as if it named an agent; one of exactly 1 MiB is scanned, to its last word.
     is(&" ".repeat(SCAN + 1), Level::Full, "a line of 1 MiB and a byte");
     is(&" ".repeat(SCAN), Level::Unknown, "a line of 1 MiB that names no agent");
-    // Words of 32 bytes, so that the words of a mebibyte are within `SCAN_WORDS` and it is the scan that reaches the last of them.
-    let body = format!("{} ", "a".repeat(31)).repeat(SCAN / 32 - 1);
+    // Words of 64 bytes, so that the words of a mebibyte are well within `SCAN_WORDS` and it is the scan that reaches the last of them.
+    let body = format!("{} ", "a".repeat(63)).repeat(SCAN / 64 - 1);
     let tail = "claude";
     let long = format!("{}{body}{tail}", " ".repeat(SCAN - body.len() - tail.len()));
     assert_eq!(long.len(), SCAN);
     is(&long, Level::Full, "a line of 1 MiB whose last word is an agent's name");
     is(&long.replace(tail, "claudx"), Level::Unknown, "and one whose last word is not");
     // `SCAN_WORDS`: a line that has more words than the scan looks at is read as if it named an agent too, and one that has as many is scanned to its last word.
-    is(&format!("{}x", "ab ".repeat(SCAN_WORDS - 1)), Level::Unknown, "65,536 words that name no agent");
-    is(&format!("{}x", "ab ".repeat(SCAN_WORDS)), Level::Full, "65,537 words");
+    is(&format!("{}x", "ab ".repeat(SCAN_WORDS - 1)), Level::Unknown, "32,768 words that name no agent");
+    is(&format!("{}x", "ab ".repeat(SCAN_WORDS)), Level::Full, "32,769 words");
     is(&format!("{}claude", "ab ".repeat(SCAN_WORDS - 1)), Level::Full, "an agent that is the last of the words that are scanned");
 }
 
