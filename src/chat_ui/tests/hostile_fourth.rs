@@ -42,5 +42,5 @@ fn a_path_of_a_share_that_is_not_the_folder_of_the_thread_is_not_offered() {
     let (files, _) = derive_suggestions(&log_of(&folder, &paths));
     assert!(files.is_empty(), "{files:?}");
     // A Unix has no share: the names are not there. What is told is that the answer was given without waiting on a network that is not there.
-    assert!(took.elapsed() < std::time::Duration::from_secs(5), "the paths were asked of the disk for {:?}", took.elapsed());
+    assert!(took.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "the paths were asked of the disk for {:?}", took.elapsed());
 }

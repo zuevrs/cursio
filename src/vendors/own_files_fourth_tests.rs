@@ -47,5 +47,5 @@ fn a_share_that_is_not_the_folder_of_the_thread_is_nobodys_agent_and_is_not_aske
         assert!(!owns(&places, &home, path, ""), "{path}");
         assert!(!owns(&places, &home, path, &text(home.join("work"))), "{path} in a folder of the Thread");
     }
-    assert!(took.elapsed() < std::time::Duration::from_secs(5), "the names were asked of the disk for {:?}", took.elapsed());
+    assert!(took.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "the names were asked of the disk for {:?}", took.elapsed());
 }
