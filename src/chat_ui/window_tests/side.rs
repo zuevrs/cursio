@@ -23,6 +23,7 @@ mod node_words;
 mod typed_btw;
 mod hides_mid_answer;
 mod add_to_thread;
+mod fork_from_a_side;
 mod link_in_a_side;
 
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;

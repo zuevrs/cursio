@@ -2007,6 +2007,11 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         let log = this.terminal.read(cx).chat()?;
         let actual = log.items.get(ix).unwrap_or(item);
         let mut actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
+        // A side's rows are drawn by a view of their own that the window does not listen to, and `Fork from here` is heard by the window alone (`ChatEvent::ForkFrom`,
+        // `workspace/forms.rs`): a button under a side's answer would do nothing, so a side has none (b2676). What it offers an answer is Copy and `Add to the Thread`.
+        if this.thread_beside().is_some() {
+            actions.retain(|action| *action != Action::Fork);
+        }
         let copied = this.copied.is_some_and(|(at, since)| at == ix && widgets::now().saturating_duration_since(since) < COPIED);
         let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
         let confirm = this.revert_confirm.as_ref().and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
