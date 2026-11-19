@@ -499,6 +499,8 @@ mod isolation_note;
 mod isolation_making;
 mod stop_not_heard;
 mod ask_long_list;
+// A row with a line of words under its label keeps the height of both where its list scrolls (`night_ask_cards_all_agents`).
+mod ask_rows_notes;
 mod math_typeset;
 mod plan_door;
 mod restart_cut;

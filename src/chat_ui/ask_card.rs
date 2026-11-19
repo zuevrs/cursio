@@ -62,7 +62,8 @@ const ROWS_SHOWN: usize = 7;
 /// The most rows that a card holds. Every row is an element that is built, laid out and painted in each frame, and an agent may offer as many choices
 /// as a message can hold (a hundred thousand in a few megabytes, which is seconds for each frame while the card is up): what is past the bound is left
 /// out of the card, as the rows of a surface that a program draws are (`tsp_view`), and the line for words of the person's own is still the row after the last.
-pub(super) const MOST_ROWS: usize = 400;
+/// It is as many as the program tells a window of (`chat::MOST_OFFERS`), which says what it leaves out, so that this bound cuts nothing that was told.
+pub(super) const MOST_ROWS: usize = crate::chat::MOST_OFFERS;
 /// What a window keeps for what is not the card when the card has pictures: the bars and the tabs over the thread, a few lines of the
 /// thread, and the field under the card (`room_of`).
 const ROOM_KEPT: f32 = 250.0;
@@ -1374,6 +1375,9 @@ fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
         .id(("ask-row", id as usize * 64 + at))
         .w_full()
         .min_h(px(ROW_HEIGHT))
+        // The rows stand in a box that scrolls once there are more of them than it shows. A row that may shrink there is squeezed down to its
+        // minimum and the line of words under its label is drawn over the row below: it keeps the height of its content.
+        .flex_none()
         .flex()
         .items_start()
         .gap(px(design::MD))
