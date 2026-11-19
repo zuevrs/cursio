@@ -7,6 +7,7 @@
 use super::hostile_kit::*;
 use super::*;
 use crate::remote::Needs;
+use crate::testkit::process_counts::counts;
 use crate::testkit::scratch::Scratch;
 
 /// Everything that holds a session's state: the handles, and each thread that works for it.
@@ -255,81 +256,6 @@ fn a_window_that_never_reads_does_not_slow_another_window_on_the_same_computer()
         let _ = asker.join();
         longest
     });
-}
-
-/// How many files the program has open and how many threads it runs, from the system's own count.
-#[cfg(target_os = "macos")]
-fn counts() -> (usize, usize) {
-    // SAFETY: plain system calls on the program's own id, with buffers of the size that is said; a count that cannot be had is 0.
-    unsafe {
-        let pid = libc::getpid();
-        let size = std::mem::size_of::<libc::proc_fdinfo>();
-        let wanted = libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0);
-        let room = (wanted.max(0) as usize) / size + 16;
-        let mut files: Vec<libc::proc_fdinfo> = vec![std::mem::zeroed(); room];
-        let got = libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, files.as_mut_ptr().cast(), (room * size) as libc::c_int);
-        let mut task: libc::proc_taskinfo = std::mem::zeroed();
-        let task_size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
-        let had = libc::proc_pidinfo(pid, libc::PROC_PIDTASKINFO, 0, (&raw mut task).cast(), task_size);
-        ((got.max(0) as usize) / size, if had == task_size { task.pti_threadnum.max(0) as usize } else { 0 })
-    }
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn counts() -> (usize, usize) {
-    let files = std::fs::read_dir("/proc/self/fd").map(|dir| dir.count()).unwrap_or(0);
-    let threads = std::fs::read_dir("/proc/self/task").map(|dir| dir.count()).unwrap_or(0);
-    (files, threads)
-}
-
-/// The same on Windows: the handles the program holds (a socket is one, as a file is) from the system's count, and the threads of the program
-/// from the snapshot that the system takes of every thread there is.
-#[cfg(windows)]
-fn counts() -> (usize, usize) {
-    use std::ffi::c_void;
-    #[repr(C)]
-    struct ThreadEntry {
-        size: u32,
-        usage: u32,
-        thread: u32,
-        owner: u32,
-        base_priority: i32,
-        delta_priority: i32,
-        flags: u32,
-    }
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetCurrentProcess() -> *mut c_void;
-        fn GetCurrentProcessId() -> u32;
-        fn GetProcessHandleCount(process: *mut c_void, count: *mut u32) -> i32;
-        fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> *mut c_void;
-        fn Thread32First(snapshot: *mut c_void, entry: *mut ThreadEntry) -> i32;
-        fn Thread32Next(snapshot: *mut c_void, entry: *mut ThreadEntry) -> i32;
-        fn CloseHandle(handle: *mut c_void) -> i32;
-    }
-    const SNAPSHOT_OF_THREADS: u32 = 0x4;
-    // SAFETY: plain system calls on the program's own id, with an entry of the size that is said; a count that cannot be had is 0, and the snapshot is closed.
-    unsafe {
-        let mut handles = 0_u32;
-        let files = if GetProcessHandleCount(GetCurrentProcess(), &mut handles) != 0 { handles as usize } else { 0 };
-        let me = GetCurrentProcessId();
-        let mut threads = 0;
-        let snapshot = CreateToolhelp32Snapshot(SNAPSHOT_OF_THREADS, 0);
-        if snapshot as usize != usize::MAX {
-            let size = size_of::<ThreadEntry>() as u32;
-            let mut entry = ThreadEntry { size, usage: 0, thread: 0, owner: 0, base_priority: 0, delta_priority: 0, flags: 0 };
-            let mut more = Thread32First(snapshot, &mut entry) != 0;
-            while more {
-                if entry.owner == me {
-                    threads += 1;
-                }
-                entry.size = size;
-                more = Thread32Next(snapshot, &mut entry) != 0;
-            }
-            CloseHandle(snapshot);
-        }
-        (files, threads)
-    }
 }
 
 /// The work of the test below, in a process of its own (`--ignored --exact`): nothing else runs there, so the counts are the work's.
