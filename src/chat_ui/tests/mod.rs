@@ -182,3 +182,5 @@ mod calls_hidden;
 mod visual_html_fence;
 // A plugin's scene is one entry more in the list of backgrounds, under its own key and drawn from data; a key is found late, and the slot holds the key (b2695).
 mod thread_scene_entries;
+// The painter of a plugin's scene without a window: the spring, where a layer lies, the colours that are read of a picture, and that the words stay legible over the lightest and the darkest scene (b2699).
+mod scene_paint_plan;

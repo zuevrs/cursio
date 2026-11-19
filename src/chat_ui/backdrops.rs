@@ -4,7 +4,8 @@
 //! A scene that a plugin gives is one entry more (b2695, data only, `plugin_scenes`): its key is `plugin-id/scene-id`, an owned string, and it is drawn from DATA (`Draw::Scene`), not by a
 //! function of ours. The scenes of the plugins that are on are a runtime registry that the window fills from its own plugin folder (`set_scenes`); `all` is the five and then the registry, and
 //! `of` finds a key LATE, when the Thread is drawn: a key that finds nothing (its plugin is off or gone) draws the first entry, the field of letters, and the setting keeps the key as it
-//! was written (`config::ThreadBackground`), so that the choice is there again when the plugin is. The pictures of a scene are not painted yet: until they are, a scene draws the plain ground.
+//! was written (`config::ThreadBackground`), so that the choice is there again when the plugin is. The pictures of a scene are painted by `scene_paint`, one painter for all of them: the layers
+//! with their depth, a spring on the pointer, and a veil that keeps the words legible.
 //!
 //! The three that draw are made of the same few PIECES (`Piece`: a ramp of one ink down the card, a soft light, a dot) that a PLAN gives out of a SCENE (the look, the size of the room, the
 //! field's clock, how awake the person is and where the pointer is), and ONE painter gives them to the window (`paint`). The plan is arithmetic, so the tests read it (`Plan::over`) as the
@@ -52,8 +53,8 @@ pub enum Draw {
     /// Pieces out of a plan, which the painter of this file gives to the window. `follows` is whether the picture changes with the pointer, so that the pointer's going about over the
     /// room asks for frames (`Heard::pointed`).
     Pieces { plan: fn(&Scene) -> Plan, follows: bool },
-    /// A scene that a plugin gives (b2695): layers of pictures as DATA that the window draws itself, never a function of the plugin's. The pictures are not painted yet (the next step is theirs),
-    /// so until they are this draws the plain ground. What was read of the scene is told by the dump that scripts read (`SettingsView::describe`).
+    /// A scene that a plugin gives (b2695): layers of pictures as DATA that the window draws itself, never a function of the plugin's (`scene_paint`, b2699). What was read of the scene is told by the
+    /// dump that scripts read (`SettingsView::describe`).
     Scene(Arc<SceneData>),
 }
 
@@ -263,7 +264,7 @@ fn reads(word: Hsla, under: Hsla) -> f32 {
 /// How much of what a picture wants of its ink the words of the Thread bear, 1 down to 0 in twentieths: `places` are the inks that lie over one another at the worst places of the picture
 /// (each with the alpha it is wanted at, at its strongest), and the share is the most of them under which the text, the dim and the faint words still read `FAINT_LEAST` over the pane with the
 /// inks laid on it, or what they read on the bare pane where that is less (a word that is under it already is never made to read less).
-fn bearable(theme: &Theme, places: &[Vec<Hsla>]) -> f32 {
+pub(super) fn bearable(theme: &Theme, places: &[Vec<Hsla>]) -> f32 {
     let ground = pane(*theme);
     let holds = |share: f32| {
         places.iter().all(|inks| {
@@ -463,11 +464,14 @@ std::thread_local! {
     pub static FRAMES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// Forgets what the layer painted (the Thread has none of these backgrounds in this frame): its name and its record.
+/// Forgets what the layer painted (the Thread has none of these backgrounds in this frame): its name and its record, and the record of a plugin's scene.
 pub fn forget() {
     probe::forget_exact(MARK);
     #[cfg(test)]
-    LAST.with(|last| *last.borrow_mut() = None);
+    {
+        LAST.with(|last| *last.borrow_mut() = None);
+        super::scene_paint::forget_record();
+    }
 }
 
 /// What one frame of the layer is made of.
@@ -520,10 +524,18 @@ fn layer(frame: Frame, heard: Rc<Heard>, view: WeakEntity<ChatView>) -> AnyEleme
 /// `on` is whether this frame is a room that has the background: a plain empty Thread whose agent is up; `keyed` whether the pane may move (`paint::room`). Where neither is so, no layer is
 /// made (but for the 400 ms in which a background that was on dissolves).
 pub fn layers(view: &mut ChatView, plan: fn(&Scene) -> Plan, follows: bool, on: bool, keyed: bool, shown: Option<Shown>, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
+    let Some((fade, moment)) = clock_of(view, on, keyed, shown) else { return Vec::new() };
+    let frame = Frame { plan, theme: view.theme, seconds: moment.tick as f32 / TICKS_A_SECOND as f32, awake: moment.lit, fade, follows: follows && keyed };
+    vec![layer(frame, view.glyphs.heard(), cx.entity().downgrade())]
+}
+
+/// What the room's clock gives a background of this file for the frame: how much of it shows and the moment it is drawn at, or none where there is no room for one (it is forgotten then). A pane
+/// that may not move keeps the picture it had, so that Aurora does not jump back to its first moment when the window goes behind another; one that is going keeps its last. A plugin's scene lives by
+/// the same clock (`scene_paint`), so that it comes, goes and rests as the others do.
+pub(super) fn clock_of(view: &ChatView, on: bool, keyed: bool, shown: Option<Shown>) -> Option<(f32, Moment)> {
     let heard = view.glyphs.heard();
-    let (fade, moment) = match shown {
+    match shown {
         Some(shown) => {
-            // A pane that may not move keeps the picture it had, so that Aurora does not jump back to its first moment when the window goes behind another; one that is going keeps its last.
             let moment = if keyed {
                 heard.keep(shown.moment);
                 shown.moment
@@ -532,14 +544,12 @@ pub fn layers(view: &mut ChatView, plan: fn(&Scene) -> Plan, follows: bool, on: 
             } else {
                 shown.moment
             };
-            (shown.fade, moment)
+            Some((shown.fade, moment))
         }
-        None if on => (1.0, Moment::STILL),
+        None if on => Some((1.0, Moment::STILL)),
         None => {
             forget();
-            return Vec::new();
+            None
         }
-    };
-    let frame = Frame { plan, theme: view.theme, seconds: moment.tick as f32 / TICKS_A_SECOND as f32, awake: moment.lit, fade, follows: follows && keyed };
-    vec![layer(frame, heard, cx.entity().downgrade())]
+    }
 }

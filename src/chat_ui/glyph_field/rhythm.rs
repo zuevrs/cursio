@@ -57,8 +57,9 @@ fn ask(cx: &mut Context<ChatView>) {
     cx.notify();
 }
 
-/// What time it is for the field: the executor's clock, or, in a run that steps motion by hand, the motion clock that `tick` steps.
-fn clock(cx: &App) -> Instant {
+/// What time it is for the field: the executor's clock, or, in a run that steps motion by hand, the motion clock that `tick` steps. A picture that is worked out by time since its last frame (a
+/// plugin's scene on its spring, `chat_ui::scene_paint`) reads the same clock, so that it keeps the field's time wherever the field is told.
+pub(in crate::chat_ui) fn clock(cx: &App) -> Instant {
     if widgets::step_mode() { widgets::now() } else { cx.background_executor().now() }
 }
 
@@ -230,6 +231,8 @@ pub struct Heard {
     /// The moment that the last frame of a pane that could move drew: a pane that cannot move (the window behind another, the keyboard elsewhere) draws it again, so that a
     /// picture that drifts (`backdrops`: Aurora) does not jump back to its first moment.
     kept: Cell<Option<Moment>>,
+    /// The frame that a picture which is still on its way (a plugin's scene whose spring has not come to rest) has asked for, with when it is due: one at a time, dropped when it has been.
+    settling: RefCell<Option<(Instant, Task<()>)>>,
     /// How many inputs were heard, for the tests that say which of them were.
     #[cfg(test)]
     count: Cell<u32>,
@@ -250,6 +253,7 @@ impl Default for Heard {
             pointer: Cell::new(None),
             pointed: Cell::new(None),
             kept: Cell::new(None),
+            settling: RefCell::new(None),
             #[cfg(test)]
             count: Cell::new(0),
         }
@@ -287,6 +291,26 @@ impl Heard {
     /// The moment that the last frame of a pane that could move drew, since the picture began.
     pub fn kept(&self) -> Option<Moment> {
         self.kept.get()
+    }
+
+    /// Asks for the next frame of a picture that is still on its way, a thirtieth of a second from now (`FOLLOW_A_SECOND`, the pace of the pointer), and for one only: a frame that was asked for
+    /// and is not yet due is the one that comes. The picture's own frame says again, if it is still not at rest. A run that steps motion by hand draws a frame at each step, and a timer of the
+    /// wall clock would be nobody's time there.
+    pub fn settle(self: &Rc<Self>, view: &WeakEntity<ChatView>, cx: &mut App) {
+        if widgets::step_mode() {
+            return;
+        }
+        let now = clock(cx);
+        if self.settling.borrow().as_ref().is_some_and(|(due, _)| *due > now) {
+            return;
+        }
+        let wait = Duration::from_secs_f32(1.0 / FOLLOW_A_SECOND as f32);
+        let view = view.clone();
+        let task = cx.spawn(async move |cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = view.update(cx, |_, cx| ask(cx));
+        });
+        *self.settling.borrow_mut() = Some((now + wait, task));
     }
 
     /// The pointer went to `at` (points from the pane's corner; none: it is out of the pane) at `now`. True when the frame that shows it must be asked for: the background follows
@@ -452,12 +476,19 @@ pub struct Glyphs {
     leaving: Option<Leaving>,
     /// What the layer keeps from one frame to the next: the shaped letters and the statics of the cells.
     cache: Rc<RefCell<Cache>>,
+    /// What the painter of a plugin's scene keeps from one frame to the next: its spring, when its pictures were ready and how much of them the words bear (`chat_ui::scene_paint`).
+    scene: Rc<RefCell<crate::chat_ui::scene_paint::State>>,
 }
 
 impl Glyphs {
     /// What the listeners of the layer share with this.
     pub fn heard(&self) -> Rc<Heard> {
         self.heard.clone()
+    }
+
+    /// What the painter of a plugin's scene keeps between its frames.
+    pub fn scene(&self) -> Rc<RefCell<crate::chat_ui::scene_paint::State>> {
+        self.scene.clone()
     }
 
     /// What the layer keeps between its frames.

@@ -22,7 +22,7 @@
 use super::engine::{self, BREATH, CELL_H, CELL_W, CHARS, Cell, Field, SIZES, Static};
 use super::rhythm::{self, Heard, Shown};
 use super::surface;
-use crate::chat_ui::{ChatView, backdrops, pane};
+use crate::chat_ui::{ChatView, backdrops, pane, scene_paint};
 use crate::config::AgentIcons;
 use crate::probe;
 use crate::scale;
@@ -377,14 +377,14 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
 pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     // What the setting asks for (`backdrops::LIST`): the letters with the ground under them, one of the pictures that `backdrops` draws, or nothing (`off`, the plain ground). The
     // letters and the pictures live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment.
-    let (setting, picture) = match backdrops::drawing(super::background()) {
-        backdrops::Draw::Field => (true, None),
-        backdrops::Draw::Nothing => (false, None),
-        backdrops::Draw::Pieces { plan, follows } => (false, Some((plan, follows))),
-        // A plugin's scene is data, and its pictures are not painted yet: it stands where `off` does, the plain ground, with no clock.
-        backdrops::Draw::Scene(_) => (false, None),
+    let (setting, picture, scene) = match backdrops::drawing(super::background()) {
+        backdrops::Draw::Field => (true, None, None),
+        backdrops::Draw::Nothing => (false, None, None),
+        backdrops::Draw::Pieces { plan, follows } => (false, Some((plan, follows)), None),
+        // A plugin's scene is data, painted by the one painter of `scene_paint` for every scene, by the same clock as the pictures above.
+        backdrops::Draw::Scene(data) => (false, None, Some(data)),
     };
-    let clocked = setting || picture.is_some();
+    let clocked = setting || picture.is_some() || scene.is_some();
     let moves = crate::widgets::moves();
     // In front by the window's own word, or by a script's (`active yes`): an offscreen window is never in front. Every Thread asks this in every frame, so a Thread that has
     // nothing behind its room spends nothing on it: no focus is looked at and no pane id read.
@@ -396,8 +396,19 @@ pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &
         surface::forget();
         probe::forget_exact(MARK);
         #[cfg(test)]
-        LAST.with(|last| *last.borrow_mut() = None);
+        {
+            LAST.with(|last| *last.borrow_mut() = None);
+            scene_paint::forget_record();
+        }
         return backdrops::layers(view, plan, follows, on, keyed, shown, cx);
+    }
+    if let Some(data) = scene {
+        // A plugin's scene stands where the field and its ground stood, as a picture of the list does.
+        surface::forget();
+        probe::forget_exact(MARK);
+        #[cfg(test)]
+        LAST.with(|last| *last.borrow_mut() = None);
+        return scene_paint::layers(view, data, on, keyed, shown, cx);
     }
     // And the letters, or nothing, stand where a picture stood: its name goes.
     backdrops::forget();
