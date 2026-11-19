@@ -143,6 +143,13 @@ pub fn run() {
             })
             .detach();
         }
+        // The system's drawing of a PDF stays in the process for a second after the last page, and a process that ends with it in ends in the graphics
+        // driver (Windows, `pdf_pages`): it goes out before the window does. Not a Mac's, which keeps nothing of it.
+        cx.on_app_quit(|_| {
+            crate::pdf_pages::leave();
+            async {}
+        })
+        .detach();
         // The end of the window, and the Mac's sleep and wake, are told to the window's own log. The sleep handler only records: the platform gives the
         // process a short time before it suspends.
         if !scripted {
