@@ -462,7 +462,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
     let at = node.source_range().map_or(0, |range| range.start);
     let name = crate::probe::slug(node.as_text(), || at.to_string());
     if let Some(Held::Remote(url)) = node.data::<Block>().map(|block| &block.held) {
-        return remote_words(node.as_text(), url, theme, format!("chat-said-picture-{name}-remote"));
+        return remote_words(node.as_text(), url, theme, format!("chat-said-picture-{name}-remote"), door);
     }
     let (picture_name, words_name) = (format!("chat-said-picture-{name}"), format!("chat-said-picture-{name}-unavailable"));
     // Whether the picture turned out not to be one (the words stand in its place): a picture like that has no menu and no viewer.
@@ -501,10 +501,10 @@ const REMOTE_WORDS_MOST: usize = 160;
 /// What the Thread shows of a picture that is on the web. Nothing is fetched, since an agent's words never make this
 /// computer ask for anything, so the words of the picture stand where it would, with the place it is at in the quiet ink, in one line that gives way at its
 /// end; a press opens the address as every link does. It was an empty gap that said nothing of what had been there.
-fn remote_words(alt: &str, url: &str, theme: Theme, name: String) -> AnyElement {
+fn remote_words(alt: &str, url: &str, theme: Theme, name: String, door: &WeakEntity<ChatView>) -> AnyElement {
     let place = crate::chat_tools::page(url, &[]).map_or_else(|| url.to_string(), |page| format!("{}{}", page.host, page.path));
     let called = alt_words(alt).unwrap_or_else(|| "Picture".to_string());
-    let address = url.to_string();
+    let (address, door) = (url.to_string(), door.clone());
     let line = div()
         .id(SharedString::from(name.clone()))
         .w_full()
@@ -519,7 +519,7 @@ fn remote_words(alt: &str, url: &str, theme: Theme, name: String) -> AnyElement 
         .text_size(px(THREAD_ROW))
         .child(div().min_w_0().max_w(px(REMOTE_WORDS_WIDTH)).truncate().text_color(theme.text).child(SharedString::from(called)))
         .child(div().min_w_0().flex_1().truncate().text_color(dim(theme)).child(SharedString::from(place)))
-        .on_click(move |_: &ClickEvent, _, cx| crate::links::clicked(&address, cx));
+        .on_click(move |_: &ClickEvent, _, cx| view_links::follow(&door, &address, cx));
     named(line, move || name).into_any_element()
 }
 

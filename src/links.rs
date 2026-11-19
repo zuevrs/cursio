@@ -191,6 +191,12 @@ pub fn clicked(url: &str, cx: &gpui_kit::App) {
     }
 }
 
+/// Whether a web link goes to Cursio's own Browser and not to the system's: the setting `Open web links in` says `Cursio`, and the address is a web address (`apps::is_web`).
+/// What a pane's output (`TerminalView::open_link`) and what a Thread says (`ChatView::open_link`) both ask, so that the one setting is one answer.
+pub fn goes_to_cursio(setting: crate::config::WebLinks, uri: &str) -> bool {
+    setting == crate::config::WebLinks::Cursio && apps::is_web(uri)
+}
+
 /// Opens an address in the browser. A scripted run (a test) opens nothing:
 /// it only appends the address to the file named by `CURSIO_OPENED`, if any.
 pub fn open(uri: &str, cx: &gpui_kit::App) {

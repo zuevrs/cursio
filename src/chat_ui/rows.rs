@@ -1574,7 +1574,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
                     .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme, &pictures_door))
                     .text_color(dim)
                     .on_link_click(move |url, event, window, cx| {
-                        if !link_menu::asked(&links_door, url, event, window, cx) { crate::links::clicked(url, cx) }
+                        if !link_menu::asked(&links_door, url, event, window, cx) { view_links::follow(&links_door, url, cx) }
                     })
             };
             let capped = capped_lines(text);

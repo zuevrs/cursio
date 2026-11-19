@@ -95,3 +95,44 @@ fn the_setting_goes_back_to_the_system_in_the_panes_that_are_open(cx: &mut TestA
     set(cx, &ws, WebLinks::System);
     assert_eq!(the_view_has(cx, &ws, SHELL), WebLinks::System, "a link goes to the system again, with no restart");
 }
+
+/// The pane `SHELL` hears of a Thread (the start line of an agent and what it says first), and the window makes the Thread's view for it, as it does in a session.
+fn made_a_thread(cx: &mut TestAppContext, ws: &Entity<Workspace>) {
+    use crate::chat::{Event, How};
+    let claude = crate::vendors::VendorId::Claude.spec();
+    let command = format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {}", claude.display_name, claude.default_acp_command.unwrap_or(claude.tui_binary));
+    let folder = crate::testkit::scratch::dir("web-link-thread").to_string_lossy().into_owned();
+    let events = vec![
+        Event::Reset,
+        Event::Hello { who: claude.display_name.into(), cwd: folder, ready: true, session: Some("s1".into()) },
+        Event::Forkable { can: true },
+        Event::User { text: "where are the docs?".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Said { text: "They are at https://example.com/docs.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: String::new(), secs: 1 },
+    ];
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&SHELL].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.started_as(&command);
+            terminal.hears(&events, cx);
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// What the Thread of `SHELL` has for the setting.
+fn the_thread_has(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> WebLinks {
+    cx.update(|cx| ws.read(cx).panes[&SHELL].chat.clone().expect("the pane shows a Thread").read(cx).web_links())
+}
+
+#[gpui_kit::test]
+fn the_setting_reaches_the_thread_of_a_pane_that_is_open(cx: &mut TestAppContext) {
+    let (_guard, _handle, ws) = with_a_shell(cx);
+    made_a_thread(cx, &ws);
+    assert_eq!(the_thread_has(cx, &ws), WebLinks::System, "a Thread that is made while the setting is at its default leaves a web link to the system");
+    set(cx, &ws, WebLinks::Cursio);
+    assert_eq!(the_thread_has(cx, &ws), WebLinks::Cursio, "the setting reaches the Thread that is open, with no restart");
+    set(cx, &ws, WebLinks::System);
+    assert_eq!(the_thread_has(cx, &ws), WebLinks::System, "and goes back to the system");
+}

@@ -24,15 +24,15 @@ pub(super) fn asked(door: &Door, url: &SharedString, event: &ClickEvent, window:
     door.update(cx, |this, cx| this.open_link_menu(url, at, window, cx)).is_ok()
 }
 
-/// The lines of the menu of an address: `Open link` where a click on it would open it, and `Copy link` for every one.
-fn lines_of(url: &str) -> Vec<Line> {
+/// The lines of the menu of an address: `Open link` where a click on it would open it (and it goes where the setting `Open web links in` says, as a click does), and `Copy link` for every one.
+fn lines_of(url: &str, door: &Door) -> Vec<Line> {
     let mut lines = Vec::new();
     if url.trim().is_empty() {
         return lines;
     }
     if crate::links::click_opens(url) {
-        let url = url.to_string();
-        lines.push(Line::new("Open link", "open", move |_, cx| crate::links::clicked(&url, cx)));
+        let (url, door) = (url.to_string(), door.clone());
+        lines.push(Line::new("Open link", "open", move |_, cx| view_links::follow(&door, &url, cx)));
     }
     let url = url.to_string();
     lines.push(Line::new("Copy link", "copy", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()))));
@@ -42,7 +42,8 @@ fn lines_of(url: &str) -> Vec<Line> {
 impl ChatView {
     /// Opens the menu of the link `url` at `at`.
     pub(super) fn open_link_menu(&mut self, url: String, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_small_menu("chat-link-menu", at, lines_of(&url), window, cx);
+        let door = cx.weak_entity();
+        self.open_small_menu("chat-link-menu", at, lines_of(&url, &door), window, cx);
     }
 }
 
@@ -52,7 +53,7 @@ mod tests {
 
     #[test]
     fn a_link_that_a_click_opens_has_both_lines_and_one_that_it_does_not_has_the_copy_only() {
-        let names = |url: &str| lines_of(url).iter().map(|line| line.name).collect::<Vec<_>>();
+        let names = |url: &str| lines_of(url, &Door::new_invalid()).iter().map(|line| line.name).collect::<Vec<_>>();
         assert_eq!(names("https://example.com/a?b=c#d"), ["open", "copy"]);
         assert_eq!(names("mailto:a@b.c"), ["open", "copy"]);
         for refused in ["shortcuts://run-shortcut?name=x", "smb://host/share", "#a-heading", "docs/page.md", "javascript:alert(1)", "file:///no/such/file.command"] {

@@ -475,6 +475,10 @@ impl Workspace {
             let web_links = new.terminal.web_links;
             for pane in self.panes.values() {
                 pane.view.update(cx, |view, _| view.web_links = web_links);
+                // The words of a Thread hold links too: they ask the same question (b2674).
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, _| chat.set_web_links(web_links));
+                }
             }
         }
         if crate::config::LensDoors::of(&new.terminal) != crate::config::LensDoors::of(&old.terminal) {

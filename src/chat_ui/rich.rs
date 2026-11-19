@@ -1211,6 +1211,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
             let url = page.as_ref().map(|page| page.url.clone());
             let heading = page.as_ref().and_then(|page| page.title.clone());
             let link = url.map(|url| {
+                let door = look.view.clone();
                 let words = format!("Open {}", url.trim_start_matches("https://").trim_start_matches("http://"));
                 let control = div()
                     .id(("tool-link", ix))
@@ -1226,7 +1227,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
                     .text_color(legible(theme.accent, theme))
                     .hover(|style| style.bg(theme.pill_hover))
                     .child(SharedString::from(words))
-                    .on_click(move |_: &ClickEvent, _, cx| crate::links::open(&url, cx));
+                    .on_click(move |_: &ClickEvent, _, cx| view_links::follow(&door, &url, cx));
                 named(control, move || format!("chat-tool-link-{ix}"))
             });
             Some(
@@ -1280,7 +1281,7 @@ fn web_search(look: &Look, cx: &App) -> AnyElement {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .children(found.iter().take(most).enumerate().map(|(at, hit)| web_place(hit, ix, at, theme)))
+                    .children(found.iter().take(most).enumerate().map(|(at, hit)| web_place(hit, ix, at, theme, look.view)))
                     .when(found.len() > most, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(more_places_words(found.len() - most)))))
                     .into_any_element(),
             )
@@ -1292,11 +1293,11 @@ fn web_search(look: &Look, cx: &App) -> AnyElement {
 
 /// A place that a search of the web found: what it is called in the ink of the row and its address after it in the quiet one (the host first, then the
 /// rest), both in one line that gives way at its end; a press opens it in the browser.
-fn web_place(hit: &tools::WebHit, ix: usize, at: usize, theme: Theme) -> AnyElement {
+fn web_place(hit: &tools::WebHit, ix: usize, at: usize, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
     let page = tools::page(&hit.url, &[]);
     let (host, path) = page.as_ref().map_or((hit.url.clone(), String::new()), |page| (page.host.clone(), page.path.clone()));
     let title = if hit.title.is_empty() { host.clone() } else { hit.title.clone() };
-    let url = hit.url.clone();
+    let (url, door) = (hit.url.clone(), door.clone());
     let line = div()
         .id(("web-place", ix.saturating_mul(1000).saturating_add(at)))
         .w_full()
@@ -1314,7 +1315,7 @@ fn web_place(hit: &tools::WebHit, ix: usize, at: usize, theme: Theme) -> AnyElem
         .hover(|style| style.bg(theme.pill_hover))
         .child(div().min_w_0().max_w(px(420.0)).truncate().text_color(theme.text).child(SharedString::from(title)))
         .child(div().min_w_0().flex_1().truncate().text_color(dim(theme)).child(SharedString::from(format!("{host}{path}"))))
-        .on_click(move |_: &ClickEvent, _, cx| crate::links::open(&url, cx));
+        .on_click(move |_: &ClickEvent, _, cx| view_links::follow(&door, &url, cx));
     named(line, move || format!("chat-web-place-{ix}-{at}")).into_any_element()
 }
 

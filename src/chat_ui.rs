@@ -202,6 +202,7 @@ mod tray_view;
 mod view_swap;
 mod view_thoughts;
 mod view_calls;
+mod view_links;
 mod view_pointer;
 mod history_rail;
 // The person's messages of a Thread as an index of items and rows, which the keys between them and the line that names the message being answered read.
@@ -1406,6 +1407,8 @@ pub struct ChatView {
     thought_rows: Thoughts,
     /// How the work of a turn is set in the rows (the choice `Calls in a Thread` of the settings: `view_calls`).
     calls: Calls,
+    /// Where a web link of the Thread goes (the setting `Open web links in`): the Thread reads it when it is made, and the window gives it when the setting moves (`view_links`).
+    web_links: crate::config::WebLinks,
     /// How many of the first items were told again from a session's history (`ChatLog::history`) when `slots` were set: the turns in them are
     /// over with no footer, and a Thread that is told that later (`Event::Resumed` comes after the items) sets all its slots again.
     history: usize,
@@ -1994,6 +1997,7 @@ impl ChatView {
             note_room: Default::default(),
             thought_rows,
             calls,
+            web_links: config_of_the_thread().terminal.web_links,
             history,
             new_page: config_of_the_thread().new_page(),
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),

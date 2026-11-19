@@ -306,6 +306,7 @@ fn chip_of(link: &markdown_ast::Link) -> Option<Chip> {
 /// GitHub has answered for. Asked for each view, every frame: what the library keeps of a document is told by `generation`, so a view
 /// parses again when an answer came, and not otherwise.
 pub(super) fn extensions(theme: Theme, door: &WeakEntity<ChatView>) -> MarkdownExtensions {
+    let chips_door = door.clone();
     let door = door.clone();
     let extensions = MarkdownExtensions::default()
         .parser_revision(generation())
@@ -313,12 +314,14 @@ pub(super) fn extensions(theme: Theme, door: &WeakEntity<ChatView>) -> MarkdownE
         .block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme, &door))
         // A picture on the web in the middle of a sentence is its words, not an empty stretch.
         .plugin(pictures::RemoteInline { theme });
-    if any() { extensions.plugin(Chips { theme }) } else { extensions }
+    if any() { extensions.plugin(Chips { theme, door: chips_door }) } else { extensions }
 }
 
 /// The plugin of the chips: a link node that has an answer becomes a node of its own, drawn as one object in the line.
 pub(super) struct Chips {
     pub theme: Theme,
+    /// The Thread's view: a press on a chip opens the page where the setting `Open web links in` says (`view_links`).
+    pub door: WeakEntity<ChatView>,
 }
 
 impl MarkdownPlugin for Chips {
@@ -335,7 +338,7 @@ impl MarkdownPlugin for Chips {
 
     fn render(&self, node: &MarkdownNode, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         match node.data::<Chip>() {
-            Some(chip) => drawn(chip, self.theme),
+            Some(chip) => drawn(chip, self.theme, &self.door),
             None => div().child(node.as_text().to_string()).into_any_element(),
         }
     }
@@ -343,9 +346,9 @@ impl MarkdownPlugin for Chips {
 
 /// The chip: a rectangle of the ladder with the dot of its state and its number, a press opens the page, and at rest the pointer brings
 /// the card with the title and the state. It is `chat-issue-chip-N` to a script.
-fn drawn(chip: &Chip, theme: Theme) -> AnyElement {
+fn drawn(chip: &Chip, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
     let (label, hint) = chip.known.card(chip.each.number);
-    let url = chip.url.clone();
+    let (url, door) = (chip.url.clone(), door.clone());
     let number = chip.each.number;
     named(
         div()
@@ -363,7 +366,7 @@ fn drawn(chip: &Chip, theme: Theme) -> AnyElement {
             .text_size(px(META + 1.0))
             .text_color(theme.text)
             .tooltip(widgets::tip_with(label, hint, theme))
-            .on_click(move |_: &ClickEvent, _, cx| crate::links::clicked(&url, cx))
+            .on_click(move |_: &ClickEvent, _, cx| view_links::follow(&door, &url, cx))
             .child(div().flex_none().child(widgets::dot(branch_dot(chip.known.standing.tone(), theme), 7.0)))
             .child(SharedString::from(format!("#{number}"))),
         move || format!("chat-issue-chip-{number}"),

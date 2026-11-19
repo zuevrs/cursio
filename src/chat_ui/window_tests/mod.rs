@@ -644,3 +644,5 @@ mod turn_time_title;
 mod resume_by_message;
 // `Move to background` on the row of a command that is at work, where the agent's steer moves it (b1699).
 mod command_background;
+// A link of a Thread goes where the setting `Open web links in` says: the system's browser, or Cursio's own Browser through the window (b2674).
+mod web_links_setting;
