@@ -158,6 +158,10 @@ fn working() -> Vec<Event> {
         user("Fix the build."),
         Event::Started,
         Event::Said { text: "Looking at the build.".into(), fresh: true },
+        // MENDED to b2493 (found red in the whole run of the batch of 2026-11-19: the scene ended on the agent's own words, under which the live line is silent, so the Thread asked 3 times at
+        // 60 Hz and 2 at 120 Hz, too few for the ratio to say anything): a call that is over is the last item, so the line has the work to tell and moves, which is what the test is about.
+        Event::ToolBegan { id: "last-call".into(), title: "Read src/main.rs".into(), kind: "read".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "last-call".into(), title: "Read src/main.rs".into(), ok: true, details: Vec::new(), stopped: false },
         Event::Working { doing: None, secs: 4 },
     ]
 }

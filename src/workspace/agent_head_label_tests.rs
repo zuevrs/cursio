@@ -43,9 +43,23 @@ fn three_things() -> Said {
     }
 }
 
-/// What an agent says that has only its models to choose among: its chip opens that list at once, with no first menu.
+/// What an agent says that has only its models to choose among: where more than one agent is ready its chip is the first menu with its row of tabs, as every agent's is
+/// (his A994 on b2224, b2257 and b2320); where one agent alone is ready it opens that list at once, with no first menu (`chat_ui::window_tests::one_list_tabs` holds that half,
+/// with the list of agents told by hand: a window that looks at the computer cannot make one agent ready on a computer that has several).
 fn only_models() -> Said {
     Said::Settings { items: vec![models()] }
+}
+
+/// What an agent says that is up and has nothing to change: it has no chip in its foot, so no row of the first menu, on any computer and with any number of agents ready. This is the
+/// foot whose head stays the door (before his A994 a chip of one list was one too).
+fn nothing_to_change() -> Said {
+    Said::Settings { items: Vec::new() }
+}
+
+/// Two agents besides the one in the Thread, which every computer then has ready (a program of the name is found first): the window's list of agents has its row of tabs, which is where
+/// a chip of one list is the first menu (`model_menu::opens_in_thread`).
+fn two_agents_are_ready() -> crate::testkit::programs_first::First {
+    crate::testkit::programs_first::with(&["codex", "opencode"])
 }
 
 fn tell(cx: &mut TestAppContext, ws: &Entity<Workspace>, id: PaneId, said: &[Said]) {
@@ -68,6 +82,7 @@ fn head_of(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspa
 #[gpui_kit::test]
 fn the_name_in_the_head_is_a_plain_label_where_the_foot_has_the_row_agent_and_a_door_where_it_has_not(cx: &mut TestAppContext) {
     let home = TestHome::new("head-label");
+    let _ready = two_agents_are_ready();
     let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "cursio"), (SHELL, "zsh")], false);
     begins_a_thread(&ws, THREAD, "Claude Code", &home, cx);
     // A Thread that has said nothing of what it can change has no chip in its foot, so no row: the head is the door.
@@ -76,9 +91,13 @@ fn the_name_in_the_head_is_a_plain_label_where_the_foot_has_the_row_agent_and_a_
     tell(cx, &ws, THREAD, &[three_things()]);
     cx.update(|cx| assert!(ws.read(cx).has_head_door(THREAD, cx), "the room over the field of an empty Thread still has its door"));
     assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "the foot has the row: no caret");
-    // One list only: the chip opens it at once and has no row, so the head is the door.
+    // One list only, in a window where more than one agent is ready: the chip is the first menu with its row of tabs as every agent's is, so the foot has the row and the head is only
+    // the mark and the name. MENDED to his A994 (the landing of b2224, b2257 and b2320 did not run this test): it said "a chip of one list has no row: the head is the door".
     tell(cx, &ws, THREAD, &[only_models()]);
-    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "a chip of one list has no row: the head is the way");
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "a chip of one list has the row where two agents are ready: the head is only the name");
+    // An agent that has nothing to change has no chip: no row, and the head is the way on.
+    tell(cx, &ws, THREAD, &[nothing_to_change()]);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "no chip, no row: the head is the way");
     tell(cx, &ws, THREAD, &[three_things()]);
     assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "and the label is back when the foot has the row again");
     // A shell has no door of any kind.
@@ -167,16 +186,18 @@ fn a_thread_that_starts_has_the_head_that_it_will_have_from_its_first_frame(cx: 
 #[gpui_kit::test]
 fn the_head_of_a_start_is_the_shape_that_the_agents_foot_had_the_last_time_it_was_up(cx: &mut TestAppContext) {
     let home = TestHome::new("head-label-remembers");
+    let _ready = two_agents_are_ready();
     let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "cursio")], false);
     // An agent seen for the first time: the foot that nearly every agent has, the one with the row.
     starts_a_thread(&ws, THREAD, "Gemini", &home, cx);
     assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "an agent never seen has the foot that the others have");
-    // It turns out to have one list only: the foot says so, and the head is the way on from then.
-    tell(cx, &ws, THREAD, &is_up(only_models(), "Gemini", &home));
+    // It turns out to have nothing to change, so no chip and no row: the foot says so, and the head is the way on from then. MENDED to his A994: the agent of this part had one list only,
+    // which is the first menu with its row where more than one agent is ready.
+    tell(cx, &ws, THREAD, &is_up(nothing_to_change(), "Gemini", &home));
     assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "once up, the foot's own word is the head's");
     // Its next start, in this window, is a door from the first frame: it is what the foot of that agent was.
     starts_a_thread(&ws, THREAD, "Gemini", &home, cx);
-    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "an agent whose chip opens one list starts with its door");
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "an agent whose foot has no chip starts with its door");
     // Another agent has its own foot, not this one's.
     starts_a_thread(&ws, THREAD, "Claude Code", &home, cx);
     assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "what one agent's foot was says nothing of another's");
@@ -223,6 +244,7 @@ fn a_pane_that_a_switch_is_opening_as_a_thread_has_the_foot_of_its_agent_before_
     // is no Thread has no foot and so no row. The pane that a switch is opening wears the head that the Thread it opens will have, as a Thread that starts does.
     const OPENING: PaneId = 85;
     let home = TestHome::new("head-label-opening");
+    let _ready = two_agents_are_ready();
     let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "cursio"), (OPENING, "zsh")], false);
     assert!(!has_the_row(cx, &ws, OPENING), "a pane that is no Thread and is opening nothing has no foot");
     // The agent was never seen: the foot that nearly every agent has.
@@ -232,10 +254,11 @@ fn a_pane_that_a_switch_is_opening_as_a_thread_has_the_foot_of_its_agent_before_
     // The way to the agent's own screen opens no Thread, and its head is its screen's.
     is_being_switched(cx, &ws, OPENING, Form::Terminal, "omp");
     assert!(!has_the_row(cx, &ws, OPENING), "the agent's own screen has no foot");
-    // The same agent, seen up in another pane with a chip of one list: its foot had no row, and the pane that opens a Thread of it has its door.
+    // The same agent, seen up in another pane with no chip: its foot had no row, and the pane that opens a Thread of it has its door. MENDED to his A994: the agent said one list here, which is
+    // the first menu with its row where more than one agent is ready.
     begins_a_thread(&ws, THREAD, "Claude Code", &home, cx);
-    tell(cx, &ws, THREAD, &[only_models()]);
-    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "the Thread of Claude Code is up with one list: its head is a door, and it is remembered");
+    tell(cx, &ws, THREAD, &[nothing_to_change()]);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "the Thread of Claude Code is up with nothing to change: its head is a door, and it is remembered");
     is_being_switched(cx, &ws, OPENING, Form::Chat, "Claude Code");
     assert!(!has_the_row(cx, &ws, OPENING), "a pane that opens a Thread of that agent has the door that its foot had");
     // Another agent's foot is its own.
