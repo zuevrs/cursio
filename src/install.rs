@@ -600,7 +600,9 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
     let understood = which.is_none_or(|word| {
         crate::hooks::card_named(word).is_some_and(|spec| spec.hooks.is_some() || spec.first_screen.tells_by_itself)
     });
-    if !understood || args.iter().any(|arg| arg.starts_with('-') && !known(arg)) {
+    // One agent at a time: a second word is none that is understood, and the first agent was done with nothing said of it (`hooks install claude codex` set up Claude Code only).
+    let named = args.iter().filter(|arg| !arg.starts_with('-')).count();
+    if !understood || named > 1 || args.iter().any(|arg| arg.starts_with('-') && !known(arg)) {
         let flags = match verb {
             "status" => "",
             "install" => " [--dry-run] [--no-trust]",
@@ -631,6 +633,7 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
             }
         }
         let (lines, problem) = hooks.install_or_remove(verb, dry, trust);
+        let lines = if writes_the_hook_line(spec.key) { with_pane_note(verb, dry, lines, &silent_places()) } else { lines };
         failed |= tell(name, lines, problem);
     }
     if let Some(word) = which
@@ -660,9 +663,51 @@ fn not_here(name: &str, folder: &str, folder_is_there: bool, program: Option<(&s
 pub fn change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
     let key = key_of_word(agent);
     match crate::vendors::by_key(key).and_then(|v| v.spec().hooks) {
-        Some(hooks) => hooks.install_or_remove(verb, false, true),
+        Some(hooks) => {
+            let (lines, problem) = hooks.install_or_remove(verb, false, true);
+            (if writes_the_hook_line(key) { with_pane_note(verb, false, lines, &silent_places()) } else { lines }, problem)
+        }
         None => (Vec::new(), Some(format!("{agent} has nothing to {verb}"))),
     }
+}
+
+/// What the line that says that the hooks are in (`added Cursio's hooks to ...`, `... already has Cursio's hooks`, `installed in ...`) says besides, where the line that is written
+/// for the agent is for panes only: a character in the place of this program or of the server's socket is one that a shell reads by its own rules (`hooks::silent_places`, which
+/// `cursio doctor` reads too). The settings are written all the same and the hooks work in a pane of Cursio, but an agent that is started outside one is told nothing by them, and the
+/// person was told that they were added.
+const FOR_PANES_ONLY: &str = "for panes only: a character of the path cannot be written in the line";
+
+/// `lines`, as `verb` came to them, with `FOR_PANES_ONLY` at the end of the first that says the hooks are in, where `silent` (the places that the line is not written with) has
+/// one. A dry run says what would be changed and not what was written, taking the hooks out says they are gone, and a line that says they are not all there says that.
+fn with_pane_note(verb: &str, dry: bool, mut lines: Vec<String>, silent: &[String]) -> Vec<String> {
+    if silent.is_empty() || dry || !matches!(verb, "install" | "status") {
+        return lines;
+    }
+    let says_they_are_in = |line: &str| line.starts_with(ADDED) || line.starts_with("installed in ") || line.contains(HAS);
+    if let Some(line) = lines.iter_mut().find(|line| says_they_are_in(line)) {
+        line.push_str("; ");
+        line.push_str(FOR_PANES_ONLY);
+    }
+    lines
+}
+
+/// The places that make the line of a hook for panes only on this computer, none where the line is whole. Only Windows has them to tell (a Mac or a Linux writes the line with a
+/// quote of its own, whatever the places have in them).
+fn silent_places() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        crate::hooks::silent_places()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// Whether what is written for the agent `key` is the line of a hook that a shell runs, and not a plugin or an extension that the agent loads (pi, OpenCode and dsh): only the
+/// line has places in it that a shell reads.
+fn writes_the_hook_line(key: &str) -> bool {
+    !matches!(key, "pi" | "opencode" | "dsh")
 }
 
 /// What was done to an agent, as it is said; whether something went wrong.
@@ -833,7 +878,10 @@ pub fn hooked_in_folder(agent: &str, folder: &Path) -> (Hooked, String) {
 pub fn change_in_folder(verb: &str, agent: &str, folder: &Path) -> (Vec<String>, Option<String>) {
     let key = key_of_word(agent);
     match crate::hooks::runs_hook_command(key).and_then(|spec| spec.hooks) {
-        Some(hooks) => hooks.install_or_remove_in(folder, verb, false, true),
+        Some(hooks) => {
+            let (lines, problem) = hooks.install_or_remove_in(folder, verb, false, true);
+            (if writes_the_hook_line(key) { with_pane_note(verb, false, lines, &silent_places()) } else { lines }, problem)
+        }
         None => (Vec::new(), Some(format!("{key} has nothing to {verb}"))),
     }
 }
@@ -1202,7 +1250,8 @@ mod disk_failure_windows_tests;
 mod disk_failure_line_ends_tests;
 #[cfg(test)]
 mod hooks_first_copy_tests;
-
+#[cfg(test)]
+mod pane_note_tests;
 
 #[cfg(test)]
 mod tests {
