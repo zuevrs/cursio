@@ -351,7 +351,7 @@ The [guide](GUIDE.md) keeps to what you do. This is what lies under some of its 
 
 ### A Manager and its helpers
 
-*Make this agent a Manager*, in the menu of a pane, makes the agent the lead of the panes it starts, and the Board has a card that counts them. *Brief this Manager* puts the words that say where to read how (`cursio --skill`) on its line and never presses Return. A Manager starts helpers with `cursio agent start`, `cursio tab new` or `cursio spawn`. `[orchestration]` limits how far it may go: `max_depth` is 1 and `max_children` is 6 unless you say more.
+*Make this agent a manager*, in the palette, makes the agent in the pane in front the lead of the panes it starts, and the Board has a card that counts them; *New Manager* starts a Thread that is one, with the brief on its line. *Brief this Manager*, in the menu of a pane or in the palette, puts the words that say where to read how (`cursio --skill`) on its line and never presses Return. A Manager starts helpers with `cursio agent start`, `cursio tab new` or `cursio spawn`. `[orchestration]` limits how far it may go: `max_depth` is 1 and `max_children` is 6 unless you say more.
 
 An agent that is refused is told that the limits are yours: it waits, closes a helper, does the work itself or tells you, and it never changes Cursio's own settings or `config.toml`. A helper never starts with more power than its Manager: such a start is refused whole, with exit 5. An agent may answer a helper's question or refuse its ask, but allowing what a helper asks is yours.
 

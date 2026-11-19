@@ -4,9 +4,9 @@
 //! card in the Board that counts them. Any agent can be one: it is a Claude, a Codex or whatever else, with the `cursio` skill.
 //!
 //! What it is to do is told by the brief, and the person's to send: the words that say where to read how (`cursio --skill`), put on the agent's
-//! line and never sent with Enter (see `manager::brief_words`). "Make this agent a Manager" marks it and puts the brief on its line in one press,
-//! as "New Manager" does for a Thread of its own, so that marking an agent that already runs gives it more than a badge; "Brief this Manager"
-//! puts the words there again.
+//! line and never sent with Enter (see `manager::brief_words`). "New Manager" starts a Thread that is marked and has the brief on its line; an
+//! agent that already runs is marked from the palette ("Make this agent a manager": the mark and nothing more), and "Brief this Manager" in the
+//! menu of its pane (or the palette) puts the words on its line.
 //!
 //! A pane that was not started by the manager can be put under it after the fact (`wire::Request::Adopt`): by carrying a row of the Sessions
 //! panel, a tab or the head of a pane onto the row of the manager, or by "Add to Manager" in the menu of the pane, which lists the managers.
@@ -47,8 +47,6 @@ fn manager_label(given: Option<&str>, agent: &str, folder: Option<&str>) -> Opti
 /// What the menu of a pane offers about its being a manager.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ManagerDo {
-    /// The mark, and the brief on the agent's line (`make_manager`).
-    Make,
     Unmake,
     Brief,
     /// A list of the managers opens, and the pane goes under the one that is picked.
@@ -67,21 +65,16 @@ pub(super) struct ManagerLine {
 }
 
 /// What the menu of an agent's pane says about managers, from what is known of it. With a server that cannot read what managers send,
-/// the two lines that would send it are there all the same, greyed and with the reason (a menu that quietly lacked them would leave a
-/// person looking for a thing that was said to be there).
-pub(super) fn manager_menu(served: bool, is_manager: bool, can_make: bool, has_agent: bool, managers_to_join: bool) -> Vec<ManagerLine> {
+/// the line that would send it is there all the same, greyed and with the reason (a menu that quietly lacked it would leave a person
+/// looking for a thing that was said to be there). There is no line here that makes an agent a Manager, because it was not clear what such a
+/// line gave besides the badge: the way is the palette's `Make this agent a manager`, and `New Manager` starts a Thread that is one.
+pub(super) fn manager_menu(served: bool, is_manager: bool, has_agent: bool, managers_to_join: bool) -> Vec<ManagerLine> {
     let line = |label: &str, key: &'static str, what| ManagerLine { label: label.to_string(), key, what, why_not: (!served).then_some(OLDER_SERVER) };
     if !served {
-        return if has_agent {
-            vec![line("Make this agent a Manager", "manager-make", ManagerDo::Make), line("Add to Manager\u{2026}", "manager-adopt", ManagerDo::Adopt)]
-        } else {
-            Vec::new()
-        };
+        return if has_agent { vec![line("Add to Manager\u{2026}", "manager-adopt", ManagerDo::Adopt)] } else { Vec::new() };
     }
     let mut lines = if is_manager {
         vec![line("Brief this Manager", "manager-brief", ManagerDo::Brief), line("Unmark this Manager", "manager-unmark", ManagerDo::Unmake)]
-    } else if can_make {
-        vec![line("Make this agent a Manager", "manager-make", ManagerDo::Make)]
     } else {
         Vec::new()
     };
@@ -216,26 +209,11 @@ impl Workspace {
         true
     }
 
-    /// "Make this agent a Manager" of the menu of a pane: the mark, and the brief on the agent's line as `New Manager` leaves it, so that one
-    /// press gives the agent what a Manager is told and not a badge alone. Nothing is sent: Enter is the person's. ONE note says both, since a
-    /// second would take the first one's place. A pane that is a Manager already is left as it is (the menu offers it `Brief this Manager`),
-    /// and where the mark does not take (`mark_quietly`: a server that cannot keep it) nothing is briefed.
-    pub(super) fn make_manager(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mark_quietly(id, true, cx) {
-            self.brief_saying(id, tr!("Marked as a Manager. The brief is on its line: read it, then send").to_string(), window, cx);
-        }
-    }
-
     /// Puts the words that tell a manager how to lead on its line, for the person to read and send: where to read how (`cursio --skill`).
     /// Nothing is sent. A conversation takes them in its field; a program in a terminal is typed them by the
     /// server, which does so through its typing guard: not over a question that waits for the person, and not while the agent is at work
     /// (it waits for it to be idle).
     pub(super) fn brief_manager(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        self.brief_saying(id, "The brief is on its line: read it, then send".to_string(), window, cx);
-    }
-
-    /// `brief_manager` with the note that is said once the words are on the line: `make_manager` has it say the mark too.
-    fn brief_saying(&mut self, id: PaneId, said: String, window: &mut Window, cx: &mut Context<Self>) {
         if !self.session.is_manager(id) {
             return;
         }
@@ -254,7 +232,7 @@ impl Workspace {
             Some(chat) => chat.update(cx, |chat, cx| chat.add_text(&format!("{words} "), window, cx)),
             None => self.session.request(&typed_brief(id, words)),
         }
-        self.say(id, said, false, cx);
+        self.say(id, "The brief is on its line: read it, then send".to_string(), false, cx);
     }
 
     /// New Manager: a new Thread of the agent that New Thread takes (`new_chat`), marked as a Manager, with the words that tell a Manager how to lead on its line
@@ -276,13 +254,12 @@ impl Workspace {
         self.brief_manager(pane, window, cx);
     }
 
-    /// What the menu of a pane offers about its being a manager: the mark, or the brief and the taking away of the mark; and, for an agent
+    /// What the menu of a pane offers about its being a manager: the brief and the taking away of the mark, for a manager; and, for an agent
     /// when there is a manager it is not under, the way to put it under one.
     pub(super) fn manager_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<ManagerLine> {
         manager_menu(
             self.session.serves_managers(),
             self.session.is_manager(id),
-            self.can_make_manager(id, cx),
             self.has_agent(id, cx),
             !self.managers_for(id, cx).is_empty(),
         )
@@ -293,7 +270,6 @@ impl Workspace {
         self.pane_menu = None;
         self.focus_current(window, cx);
         match what {
-            ManagerDo::Make => self.make_manager(id, window, cx),
             ManagerDo::Unmake => self.mark_manager(id, false, cx),
             ManagerDo::Brief => self.brief_manager(id, window, cx),
             ManagerDo::Adopt => self.pick_manager_for(id, window, cx),
@@ -513,35 +489,42 @@ mod tests {
     }
 
     #[test]
-    fn the_palette_says_the_three_manager_lines_in_the_words_of_the_menu_of_a_pane() {
+    fn the_palette_says_the_two_manager_lines_that_it_shares_with_the_menu_of_a_pane_in_the_words_of_the_menu() {
         // One door, one set of words: the palette's `Brief this manager` is the menu's `Brief this Manager`. They differ in the one capital
         // only because each follows its own rule: the palette's rows are in sentence case with Thread and Terminal for the only names
         // (`palette/titles_tests.rs`), and the menu keeps Manager as a name (`rules_tests/menus_tests.rs`).
+        // Mended to the new fact: the menu has no line that makes a Manager now, so the palette's `Make this agent a manager` has no line of the menu
+        // to be the same as. It is the one way to the mark, and the pages quote its words (`docs_tests`), so it is held to them here.
         use crate::palette::Command;
-        let menu = manager_menu(true, true, false, true, false);
+        let menu = manager_menu(true, true, true, false);
         assert_eq!(Command::BriefManager.title().to_lowercase(), menu[0].label.to_lowercase());
         assert_eq!(Command::UnmakeManager.title().to_lowercase(), menu[1].label.to_lowercase());
-        assert_eq!(Command::MakeManager.title().to_lowercase(), manager_menu(true, false, true, true, false)[0].label.to_lowercase());
+        assert_eq!(Command::MakeManager.title(), "Make this agent a manager");
     }
 
     #[test]
     fn a_server_that_reads_managers_is_offered_what_the_agent_can_do_and_nothing_is_greyed() {
-        // `manager_menu(served, is_manager, can_make, has_agent, managers_to_join)`
-        assert!(manager_menu(true, false, false, false, true).is_empty(), "a pane that is no agent is offered nothing");
-        assert_eq!(seen(&manager_menu(true, false, true, true, false)), [("manager-make", true)]);
-        assert_eq!(seen(&manager_menu(true, false, true, true, true)), [("manager-make", true), ("manager-adopt", true)]);
-        assert_eq!(seen(&manager_menu(true, true, false, true, false)), [("manager-brief", true), ("manager-unmark", true)]);
-        assert_eq!(
-            seen(&manager_menu(true, true, false, true, true)),
-            [("manager-brief", true), ("manager-unmark", true), ("manager-adopt", true)]
-        );
+        // `manager_menu(served, is_manager, has_agent, managers_to_join)`
+        assert!(manager_menu(true, false, false, true).is_empty(), "a pane that is no agent is offered nothing");
+        // Mended to the new fact: an agent that is no Manager is offered no line that makes it one (the palette does), so with no Manager to join it
+        // is offered nothing, and with one it is offered the way under it alone.
+        assert!(manager_menu(true, false, true, false).is_empty(), "no line that makes an agent a Manager");
+        assert_eq!(seen(&manager_menu(true, false, true, true)), [("manager-adopt", true)]);
+        assert_eq!(seen(&manager_menu(true, true, true, false)), [("manager-brief", true), ("manager-unmark", true)]);
+        assert_eq!(seen(&manager_menu(true, true, true, true)), [("manager-brief", true), ("manager-unmark", true), ("manager-adopt", true)]);
+        // The key that made one is in no state at all: whatever is known of the pane, the menu has no `manager-make`.
+        for bits in 0..16u32 {
+            let flag = |bit: u32| bits & (1 << bit) != 0;
+            assert!(manager_menu(flag(0), flag(1), flag(2), flag(3)).iter().all(|line| line.key != "manager-make"), "{bits:04b}");
+        }
     }
 
     #[test]
-    fn a_server_that_does_not_say_it_reads_managers_has_the_two_lines_greyed_with_the_way_out() {
-        let lines = manager_menu(false, false, true, true, false);
-        assert_eq!(seen(&lines), [("manager-make", false), ("manager-adopt", false)]);
-        assert_eq!((lines[0].label.as_str(), lines[1].label.as_str()), ("Make this agent a Manager", "Add to Manager\u{2026}"));
+    fn a_server_that_does_not_say_it_reads_managers_has_the_line_greyed_with_the_way_out() {
+        // Mended to the new fact: the menu has no line that makes a Manager, so what is greyed for an agent is `Add to Manager...` alone.
+        let lines = manager_menu(false, false, true, false);
+        assert_eq!(seen(&lines), [("manager-adopt", false)]);
+        assert_eq!(lines[0].label, "Add to Manager\u{2026}");
         assert!(lines.iter().all(|line| line.why_not == Some(OLDER_SERVER)));
         // Said as the owner worded it: where to quit, and that it is opened again.
         assert_eq!(
@@ -549,9 +532,9 @@ mod tests {
             "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to use managers."
         );
         // It is no matter what else is known of the pane: nothing can be a manager there, and what is shown is the same.
-        assert_eq!(seen(&manager_menu(false, true, false, true, true)), seen(&lines));
+        assert_eq!(seen(&manager_menu(false, true, true, true)), seen(&lines));
         // A pane that is no agent has no line to grey.
-        assert!(manager_menu(false, false, false, false, false).is_empty());
+        assert!(manager_menu(false, false, false, false).is_empty());
     }
 
     #[cfg(feature = "offscreen")]
