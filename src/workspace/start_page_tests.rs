@@ -663,6 +663,37 @@ fn the_paste_keys_of_a_pc_start_the_thread_with_the_words_on_the_clipboard_as_co
     }
 }
 
+/// A log as a person copies it: `lines` lines, each of them its own, which is far more than the thousand letters from which a paste is a chip.
+fn a_long_text(lines: usize) -> String {
+    (1..=lines).map(|n| format!("line {n:05}: the quick brown fox jumps over it\n")).collect()
+}
+
+/// The files that go along with the message that the Thread in `pane` is writing, each as its path.
+fn attached_to(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
+    cx.update(|cx| ws.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).attached()).unwrap_or_default())
+}
+
+#[gpui_kit::test]
+fn a_long_text_pasted_on_a_page_is_one_chip_over_the_field_of_the_thread_that_it_starts_and_not_words_in_it(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("page-long-paste");
+    let home = TestHome::new("page-long-paste");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let text = a_long_text(20_000);
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone())));
+    // The page with the ring on the lit agent (the Thread under it goes on) has the paste as ONE chip over the field of that Thread, as a paste into the field has, and nothing of it
+    // as words in the field (a text of this size in the field costs a quarter of a second a frame).
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    crate::keymap::windows::as_a_pc(|| cx.simulate_keystrokes(handle, "ctrl-v"));
+    cx.run_until_parked();
+    assert_eq!(front(cx, &ws), page, "the Thread under the page goes on");
+    assert!(!is_page(cx, &ws, page), "the page is gone");
+    assert_eq!(field_of(cx, &ws, page).len(), 0, "none of the words are in the field");
+    let kept = attached_to(cx, &ws, page);
+    assert_eq!(kept.len(), 1, "one chip over the field: {kept:?}");
+    assert!(std::fs::read_to_string(&kept[0]).is_ok_and(|words| words == text), "and its file is the words, all of them");
+}
+
 // ---- a page that is not the tab's first screen ------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
@@ -759,6 +790,22 @@ fn typed_words_in_the_window_with_no_tab_start_the_lit_agent_with_them_in_its_fi
     let made = front(cx, &ws);
     assert!(line_of(cx, &ws, made).contains("--name \"Alpha\""), "the lit one");
     assert_eq!(field_of(cx, &ws, made), "hello");
+}
+
+#[gpui_kit::test]
+fn a_long_text_pasted_in_the_window_with_no_tab_is_one_chip_over_the_field_of_the_tab_that_it_opens_and_not_words_in_it(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("page-empty-long-paste");
+    let (_guard, handle, ws) = emptied(cx);
+    let text = a_long_text(20_000);
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone())));
+    crate::keymap::windows::as_a_pc(|| cx.simulate_keystrokes(handle, "ctrl-v"));
+    cx.run_until_parked();
+    assert_eq!(tabs(cx, &ws), 1, "the paste starts the tab of the lit agent");
+    let made = front(cx, &ws);
+    assert_eq!(field_of(cx, &ws, made).len(), 0, "none of the words are in the field");
+    let kept = attached_to(cx, &ws, made);
+    assert_eq!(kept.len(), 1, "one chip over the field: {kept:?}");
+    assert!(std::fs::read_to_string(&kept[0]).is_ok_and(|words| words == text), "and its file is the words, all of them");
 }
 
 #[gpui_kit::test]
