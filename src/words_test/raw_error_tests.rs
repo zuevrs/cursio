@@ -18,7 +18,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Walk, is_test_file, without_test_items};
+use super::{Walk, blank_items_marked, is_test_file, without_test_items};
 
 /// The macros that make a line, and how many arguments stand before its text (`write!(out, "..")` has the writer first).
 const LINE_MACROS: &[(&str, usize)] = &[("format", 0), ("tr_f", 0), ("print", 0), ("println", 0), ("eprint", 0), ("eprintln", 0), ("write", 1), ("writeln", 1)];
@@ -80,7 +80,6 @@ const NOT_YET_MENDED: &[(&str, usize)] = &[
     ("src/mcp.rs", 3),
     ("src/mcp_setup.rs", 1),
     ("src/omp_config.rs", 2),
-    ("src/peer.rs", 1),
     ("src/project.rs", 1),
     ("src/remote.rs", 5),
     ("src/screen.rs", 3),
@@ -998,12 +997,31 @@ pub(super) fn sites_in(path: &str, source: &str, declared: &Declared) -> Vec<Sit
     out
 }
 
+/// The attributes of the tests that only a kind of PC or a build of the window compiles, which `without_test_items` does not take out
+/// (it takes out `#[cfg(test)]` and the tests of the offscreen build).
+const TESTS_OF_ONE_KIND_OF_PC: &[&str] = &[
+    "#[cfg(all(test, windows))]",
+    "#[cfg(all(test, unix))]",
+    "#[cfg(all(test, target_os = \"macos\"))]",
+    "#[cfg(all(test, feature = \"gui\"))]",
+    "#[cfg(all(test, feature = \"offscreen\", unix))]",
+    "#[cfg(all(test, feature = \"offscreen\", not(windows)))]",
+    "#[cfg(all(test, feature = \"offscreen\", windows))]",
+    "#[cfg(all(test, feature = \"offscreen\", target_os = \"macos\"))]",
+    "#[cfg(all(test, windows, feature = \"offscreen\"))]",
+];
+
+/// The code of a source with its tests blanked, of whatever kind of PC they are for.
+fn without_tests(source: &str) -> String {
+    TESTS_OF_ONE_KIND_OF_PC.iter().fold(without_test_items(source), |code, mark| blank_items_marked(&code, mark))
+}
+
 /// The sources the rule reads: the code of the program, with the test items blanked.
 fn program() -> Vec<(&'static str, String)> {
     crate::testkit::sources::by_path()
         .iter()
         .filter(|(path, _)| !is_test_file(path) && !path.starts_with("src/testkit/"))
-        .map(|(path, source)| (*path, without_test_items(source)))
+        .map(|(path, source)| (*path, without_tests(source)))
         .collect()
 }
 
@@ -1280,6 +1298,17 @@ fn b(path: &Path, out: &mut dyn Write) {
 }
 "#;
         assert_eq!(names_in(source), ["why", "error"]);
+    }
+
+    #[test]
+    fn a_test_of_one_kind_of_pc_is_not_the_code_of_the_program_and_the_lines_keep_their_numbers() {
+        let source = "#[cfg(all(test, unix))]\nmod tests {\n    fn a(path: &Path) {\n        if let Err(error) = std::fs::write(path, \"x\") {\n            println!(\"{error}\");\n        }\n    }\n}\nfn b(path: &Path) {\n    if let Err(error) = std::fs::write(path, \"x\") {\n        println!(\"{error}\");\n    }\n}\n";
+        let code = without_tests(source);
+        assert_eq!(code.lines().count(), source.lines().count());
+        let sources = [("src/x.rs", code.clone())];
+        let declared = declared(&sources);
+        let lines: Vec<usize> = sites_in("src/x.rs", &code, &declared).into_iter().map(|site| site.line).collect();
+        assert_eq!(lines, [11], "the test is left out and the function after it is not");
     }
 
     #[test]
