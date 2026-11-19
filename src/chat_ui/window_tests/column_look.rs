@@ -9,6 +9,8 @@ use super::*;
 use crate::chat::{Detail, How};
 use crate::config::ThreadWidth;
 
+type Box4 = (f32, f32, f32, f32);
+
 /// An answer that is one block of code of `lines` lines, one of which is `long` letters wide, as a person's question and its answer.
 fn code_thread(lines: usize, long: usize) -> Vec<Event> {
     let body: String = (0..lines).map(|at| if at == 1 { format!("let long = \"{}\";\n", "x".repeat(long)) } else { format!("let short_{at} = {at};\n") }).collect();
@@ -35,7 +37,7 @@ fn at(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) -> Boxes {
 }
 
 /// The block of code that is drawn and the box of its lines.
-fn block_and_lines(boxes: &Boxes) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
+fn block_and_lines(boxes: &Boxes) -> (Box4, Box4) {
     let lines = names_with(boxes, "chat-block-lines-");
     assert_eq!(lines.len(), 1, "one block of code: {:?}", names_with(boxes, "chat-"));
     let id = lines[0].trim_start_matches("chat-block-lines-").to_string();

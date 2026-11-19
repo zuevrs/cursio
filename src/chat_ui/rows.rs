@@ -1691,7 +1691,9 @@ pub(super) fn fold_words_of_run(
 /// the answer. `worked` is the time of the turn and is what a run says only where it has no words to say (a line has to say something). A turn that the person's Thread
 /// groups says how long its calls took after the words (`Explored 1 file, ran 3 commands · 14s`, b2111) where `tell_took` is true, once they took a second or more:
 /// `took_secs` is the sum of the calls' own times (`Took::how_long`), and is the time of a thought where the run is thoughts only. These are the words of the settled
-/// line; the line of a batch that is still open (`fold_phrase_of_run`) says the same in the present.
+/// line; the line of a batch that is still open (`fold_phrase_of_run`) says the same in the present. Only the tests of the words ask for it: the Thread itself asks for
+/// `ChatView::run_line`.
+#[cfg(test)]
 pub(super) fn fold_words_of_run_in(
     items: &[Item],
     ix: usize,
