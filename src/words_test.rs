@@ -2002,3 +2002,6 @@ mod tests { fn t() { let _ = "A text in a test."; } }
         assert_eq!(named_argument(" f(x) = y"), None);
     }
 }
+
+// The rule that an `io::Error` is not put bare into a line, and the scanner that holds it.
+mod raw_error_tests;
