@@ -200,16 +200,12 @@ fn first_word(proc: &ProcStat) -> &str {
     crate::os_paths::last_part(word)
 }
 
-/// The program that `cursio acp` was told to run, if its words say it (the first word after its `--`), by the name of the file.
-fn engine_target(engine: &ProcStat) -> Option<&str> {
-    let word = engine.command.split_whitespace().skip_while(|word| *word != "--").nth(1)?;
-    Some(crate::os_paths::last_part(word))
-}
-
-/// Whether `child` is what an engine ran for its Thread: the interpreter of a script, a launcher, or the program that it was told to run. Never a shell.
-fn is_what_the_engine_ran(child: &ProcStat, target: Option<&str>) -> bool {
+/// Whether `child` is what an engine ran for its Thread: the interpreter of a script, a launcher, or a program that the card of the Thread's agent names (`cursio acp --name
+/// Codex -- codex-acp` runs `codex-acp`). Never a shell. The program that the engine was told to run is not read from the engine's own words: what a sample says of a process
+/// stops at its first flag (`project::command_words`), so the words after the `--` of `cursio acp --name Codex -- codex-acp` are never in it.
+fn is_what_the_engine_ran(child: &ProcStat, vendor: VendorId) -> bool {
     let word = first_word(child);
-    !is_a_shell(word) && (is_interpreter(word) || is_launcher(word) || target == Some(word))
+    !is_a_shell(word) && (is_interpreter(word) || is_launcher(word) || vendors::by_binary(word) == Some(vendor))
 }
 
 /// Whether `below` is the agent going on and not something that it started. While the agent is still being launched (`launching`: no process
@@ -229,9 +225,10 @@ fn goes_on(above: &ProcStat, below: &ProcStat, launching: bool) -> bool {
 /// is a script that a launcher runs, `node index.js`, or `npx -y pkg`, the shell that `npx` runs it through and the script it ran, or a wrapper
 /// script of the person's) and the processes that this hands on to, one below another (the agent's own program, `node cli.js`, `bun cli.ts`).
 /// No card knows those names, so the agent was counted as a program that it had started, and `1 running` stood in the head of a Thread that
-/// did nothing. The first is chosen by its words (an interpreter, a launcher, the program the engine was told to run) and else it is the oldest
-/// child of the engine, which begins the agent before anything else (a wrapper script is none of those words, and the moment before it has
-/// become its program is one that a look can fall on, as the first look at a new pane does); a `git` is what the engine runs for the
+/// did nothing. The first is chosen by its words (an interpreter, a launcher, a program that the card of the agent names) and else it is the oldest
+/// child of the engine that is no shell, which begins the agent before anything else (a wrapper script is none of those words, and the moment before it has
+/// become its program is one that a look can fall on, as the first look at a new pane does; a number is no order once the system has gone round its numbers, so
+/// what a person began in the Thread, a shell or a program, is no first for being numbered below the agent); a `git` is what the engine runs for the
 /// checkpoints and never the agent. The chain ends where the agent has started something: a shell after the adapter's interpreter (what it ran
 /// through one is a row), more than one child that is not Cursio's, a program that is not run by the same interpreter, and a process that a
 /// card knows already. What is left out is a limit that is said: a program that the agent started with no shell, as the only child of an adapter
@@ -240,9 +237,8 @@ fn thread_agents(procs: &[ProcStat], is: &[Is], parent: &[Option<usize>], vendor
     let kids = |at: usize| -> Vec<usize> { (0..procs.len()).filter(|kid| parent[*kid] == Some(at) && is[*kid] != Is::Helper).collect() };
     let mut found: Vec<usize> = Vec::new();
     for engine in (0..procs.len()).filter(|at| is[*at] == Is::Helper && speaks_for_a_thread(&procs[*at])) {
-        let target = engine_target(&procs[engine]);
         let mut firsts: Vec<usize> = kids(engine).into_iter().filter(|kid| first_word(&procs[*kid]) != "git").collect();
-        firsts.sort_by_key(|kid| (!is_what_the_engine_ran(&procs[*kid], target), procs[*kid].pid));
+        firsts.sort_by_key(|kid| (!is_what_the_engine_ran(&procs[*kid], vendor), is_a_shell(first_word(&procs[*kid])), procs[*kid].pid));
         let Some(&first) = firsts.first() else { continue };
         let mut launching = true;
         let mut at = first;
