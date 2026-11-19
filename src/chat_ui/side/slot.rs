@@ -57,6 +57,9 @@ struct Open {
     card: Entity<SideCard>,
     /// The card is out of sight with its answer still on its way (`Hidden`): the side runs on, and `Ask on the side` brings the card back as it was.
     hidden: bool,
+    /// The Thread watches the card while it is out of sight (b2677): the answer that comes, or the side that fails, is told by the chip that brings the card back, and it is
+    /// the Thread that draws the chip. While the card is in sight it draws itself, and the Thread is not drawn again for each word of the answer.
+    _watch: Option<Subscription>,
     _closed: Subscription,
     /// The card was closed while an answer was on its way (`hide_side`).
     _hides: Subscription,
@@ -154,6 +157,7 @@ impl ChatView {
         if let Some(open) = &mut self.side.open {
             // A card that was put out of sight with its answer on its way comes back as it was, with the answer in it.
             let was_hidden = std::mem::take(&mut open.hidden);
+            open._watch = None;
             let card = open.card.clone();
             card.update(cx, |card, cx| card.take_keyboard(window, cx));
             if was_hidden {
@@ -179,7 +183,7 @@ impl ChatView {
         let again = cx.subscribe_in(&card, window, |this, _, again: &Again, window, cx| this.side_again(&again.0, window, cx));
         // The person's hand moved or sized the card: the window is told, and it writes down what is in the shared memory.
         let kept = cx.subscribe(&card, |_, _, _: &Kept, cx| cx.emit(ChatEvent::SideCard));
-        self.side.open = Some(Open { card: card.clone(), hidden: false, _closed: closed, _hides: hidden, _again: again, _kept: kept });
+        self.side.open = Some(Open { card: card.clone(), hidden: false, _watch: None, _closed: closed, _hides: hidden, _again: again, _kept: kept });
         card.update(cx, |card, cx| card.take_keyboard(window, cx));
         cx.notify();
         true
@@ -242,9 +246,23 @@ impl ChatView {
     fn hide_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &mut self.side.open {
             open.hidden = true;
+            // The answer comes, or the side fails, while the card is away: the chip that brings it back says so (`side_standing`).
+            open._watch = Some(cx.observe(&open.card, |_, _, cx| cx.notify()));
             window.focus(&self.focus, cx);
             cx.notify();
         }
+    }
+
+    /// How the side stands while its card is out of sight, for the chip over the field that brings it back (b2677): its answer is on its way, it has come, or the side
+    /// failed. None while the card is in sight (it says so itself) and where no side is open.
+    pub(in crate::chat_ui) fn side_standing(&self, cx: &App) -> Option<crate::chat_ui::foot_row::Dot> {
+        use crate::chat_ui::foot_row::Dot;
+        let open = self.side.open.as_ref().filter(|open| open.hidden)?;
+        Some(match &open.card.read(cx).phase {
+            Phase::Failed(_) => Dot::Danger,
+            Phase::Ready => Dot::Done,
+            Phase::Starting | Phase::Asking => Dot::Working,
+        })
     }
 
     /// The card, over the pane, when a side is open and in sight.
