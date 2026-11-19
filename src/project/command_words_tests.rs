@@ -82,6 +82,7 @@ fn only_cursios_own_helpers_are_helpers() {
     assert!(!is_cursio_helper(&[]));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_holder_that_cursio_keeps_in_an_agents_group_is_a_helper_and_a_shell_that_is_only_called_alike_is_not() {
     // The group of an agent's adapter has one `/bin/sh` of Cursio's own in it (`os_process::guard_group_gently`), told from a program of the agent's by the
@@ -89,6 +90,15 @@ fn the_holder_that_cursio_keeps_in_an_agents_group_is_a_helper_and_a_shell_that_
     // started it: the card of a Thread's programs listed it as a row, the one program of a Thread that ran nothing else.
     assert!(is_cursio_helper(&args(&["/bin/sh", "-c", "read line; kill -TERM -- \"-$1\"", "cursio-holder", "4242"])));
     // The same shell with another name in that place is the person's own script.
+    assert!(!is_cursio_helper(&args(&["/bin/sh", "-c", "sleep 100", "my-script", "4242"])));
+}
+
+/// What Unix does with the words of the holder (the test above): there it is Cursio's own shell and not a program of the person's. On Windows a group is
+/// held by a job, which is in no listing of programs (`os_process::is_holder`), so the same words are a program that is only called alike: the person's.
+#[cfg(windows)]
+#[test]
+fn on_windows_the_words_of_a_unix_holder_are_a_program_of_the_person_as_no_holder_is_started_there() {
+    assert!(!is_cursio_helper(&args(&["/bin/sh", "-c", "read line; kill -TERM -- \"-$1\"", "cursio-holder", "4242"])));
     assert!(!is_cursio_helper(&args(&["/bin/sh", "-c", "sleep 100", "my-script", "4242"])));
 }
 
