@@ -3754,7 +3754,7 @@ pub struct Config {
     /// is looking at, and it makes no sound and no banner.
     pub limit_near: bool,
     /// Whether a Claude Code Thread that is gone back to after its prompt cache went cold (its session was last written to an hour ago or more) asks before its first message, which would read
-    /// the whole conversation again: one card over the field with `Resume` and `Not now`, asked once for a Thread (b2780; the row `Ask before an old conversation` of Settings, Agents, under More).
+    /// the whole conversation again: one card over the field with `Resume` and `Not now`, asked once for a Thread (b2780; the row `Ask before an old Thread` of Settings, Agents, under More).
     /// On unless the file says off.
     pub ask_before_cold_resume: bool,
     /// Limits on subagent orchestration (`[orchestration]`).
@@ -4890,8 +4890,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # limit_near = true
 
 # Whether a Claude Code Thread that you go back to after an hour or more asks first (Resume, or Not now, which closes it): its
-# first message reads the whole conversation again, which costs more of your plan than a message does. Asked once for a Thread.
-# Off: it resumes without asking (Settings, Agents, More, "Ask before an old conversation").
+# first message reads the whole Thread again, which costs more of your plan than a message does. Asked once for a Thread.
+# Off: it resumes without asking (Settings, Agents, More, "Ask before an old Thread").
 # ask_before_cold_resume = true
 
 # The master switch of remote control: whether a program in a pane may reach into the window at all. On leaves each of the

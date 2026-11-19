@@ -58,7 +58,7 @@ pub(in crate::settings_ui) const RESUME_AGENTS: &str = "Carry on agents after a 
 pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = "Starts each agent back in its session when Cursio reopens";
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
 /// The row that asks before a cold resume (`ask_before_cold_resume`, b2780): its title, the line under it and the words that find it.
-pub(in crate::settings_ui) const ASK_COLD: &str = tr_const!("Ask before an old conversation");
+pub(in crate::settings_ui) const ASK_COLD: &str = tr_const!("Ask before an old Thread");
 pub(in crate::settings_ui) const ASK_COLD_ABOUT: &str = tr_const!("Claude Code asks first when you go back to a Thread that was quiet for an hour or more, as its next message costs more");
 pub(in crate::settings_ui) const ASK_COLD_WORDS: &str = "ask question cold resume old idle quiet hour cache expired claude thread conversation cost expensive confirm";
 

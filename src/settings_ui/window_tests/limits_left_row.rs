@@ -58,7 +58,7 @@ fn with_the_switch_on_the_cards_of_the_plans_say_what_is_left_and_off_what_is_us
     limits::set_showing_left(true);
     cx.update_window(handle, |_, _, cx| view.update(cx, |_, cx| cx.notify())).unwrap();
     let boxes = drawn(cx, handle);
-    assert_eq!(plan_line(cx, &view, "Codex"), "subscription: Codex: 5h 85%, week 67%, month - (left)", "the figures that the bars say, and that they say what is left");
+    assert_eq!(plan_line(cx, &view, "Codex"), "subscription: Codex: 5h 85%, week 67%, month - shown-as-left", "the figures that the bars say, and that they say what is left");
     assert!(boxes.has("card-subscriptions-codex-0-used") && boxes.has("card-subscriptions-codex-0-bar") && boxes.has("card-subscriptions-codex-0-left"), "the block has its three parts either way");
     limits::set_showing_left(false);
     cx.update_window(handle, |_, _, cx| view.update(cx, |_, cx| cx.notify())).unwrap();

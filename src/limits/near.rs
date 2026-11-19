@@ -64,7 +64,7 @@ pub fn near(limits: &Limits, now: i64, offset: i64) -> Vec<Near> {
         .into_iter()
         .filter_map(|(span, part, window)| {
             let (part, window) = (part?, window?);
-            (part.percent >= NEAR_PERCENT).then(|| Near { span, percent: part.percent, resets_at: window.resets_at, resets_in: part.resets_in, at: part.at })
+            (part.percent >= NEAR_PERCENT).then_some(Near { span, percent: part.percent, resets_at: window.resets_at, resets_in: part.resets_in, at: part.at })
         })
         .collect()
 }
