@@ -1,4 +1,5 @@
 use super::*;
+use crate::find_kit::{self, Bar, Switch};
 
 /// How far below the top of the list a message stands that a search has brought into sight, as a part of the list's height: a third, so that
 /// some of what led to the message is over it and the rest of what follows is under it, and it is not at the very edge where a person's eye
@@ -104,7 +105,7 @@ impl ChatView {
                     .and_then(|log| match log.items.get(ix) {
                         Some(Item::Said(text)) => {
                             ensure_split_said(&self.said_blocks, ix, text)
-                                .map(|cached| first_matching_part(&cached.blocks, self.find.query()))
+                                .map(|cached| first_part_matching(&cached.blocks, self.find.matcher()))
                         }
                         _ => None,
                     })
@@ -267,6 +268,28 @@ impl ChatView {
         }
     }
 
+    /// A switch of the bar is turned, by a press on it or by Option with its letter: the rows that say the words are looked for again as the
+    /// switches read them, and the match that was looked at stays the one that is looked at while it still says them.
+    pub(super) fn find_switch(&mut self, switch: Switch, cx: &mut Context<Self>) {
+        self.find_update(true, cx, |find, items| find.turn(switch, items));
+    }
+
+    /// A press on a switch of the bar: it turns as it does for its key, and the keyboard is in the field, where it was or where the press took it from, to type on.
+    pub(super) fn find_switch_pressed(&mut self, switch: Switch, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_switch(switch, cx);
+        let focus = self.find_field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    }
+
+    /// The button at the end of the field: the field is emptied, and the keyboard stays in it to type the next words.
+    pub(super) fn find_empty(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_field.update(cx, |field, cx| field.clear(window, cx));
+        self.find_changed(cx);
+        let focus = self.find_field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
     /// Enter, the arrows and Command-G: the next match, or the one before it. The list goes to it.
     pub(super) fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
         self.find_update(true, cx, |find, _| {
@@ -286,13 +309,13 @@ impl ChatView {
     /// Changes what the find holds, and shows what that comes to: the rows that were opened for the match that is left are shut, those for
     /// the match that comes are opened and the list goes to it, when `scroll` says that the person asked for it.
     pub(super) fn find_update(&mut self, scroll: bool, cx: &mut Context<Self>, change: impl FnOnce(&mut find::Find, &[Item])) {
-        let (was, was_asked) = (self.find.item(), self.find.query().to_string());
+        let (was, was_asked, was_read) = (self.find.item(), self.find.query().to_string(), self.find.options());
         if let Some(log) = self.terminal.read(cx).chat() {
             change(&mut self.find, &log.items);
             self.find_told = log.told;
         }
         let now = self.find.item();
-        self.find_rows(was, now, was_asked != self.find.query(), cx);
+        self.find_rows(was, now, was_asked != self.find.query() || was_read != self.find.options(), cx);
         if let Some(ix) = now.filter(|_| scroll) {
             self.glide_to(ix, cx);
         }
@@ -359,6 +382,7 @@ impl ChatView {
             .px(px(S1))
             .text_size(px(META))
             .text_color(if self.find.nothing_found() { theme.warn } else { dim(theme) })
+            // A pattern that does not parse says so where the count stands (`Find::label`), as the Terminal's bar does.
             .child(SharedString::from(self.find.label()));
         type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
         let button = |id: &'static str, icon: &'static str, label: &'static str, key: &'static str, click: ClickHandler| {
@@ -382,23 +406,58 @@ impl ChatView {
                 button("chat-find-next", assets::CHEVRON_DOWN, "Next match", "Enter", Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(true, cx)))),
             ]
         };
+        // The three switches that the Terminal's bar has (the kit of the two bars: `Aa`, `ab`, `.*`) stand beside the field where the bar has room for them and in a
+        // row of their own under it where it has not (b2675): a Thread of any width has them. A Thread that no frame has measured yet is drawn as a wide one is.
+        let beside = self.thread_width().is_none_or(|width| width >= SWITCHES_BESIDE);
+        let switches = find_kit::strip(Bar::Thread, self.find.options(), theme, |switch| cx.listener(move |this, _: &ClickEvent, window, cx| this.find_switch_pressed(switch, window, cx)));
+        let (beside_field, under_field) = if beside { (Some(switches), None) } else { (None, Some(switches)) };
+        // The button that empties the field is there while the field has words in it: at the end of the field where the bar is one row, and at the end of the row of the
+        // switches where it is two, so that the field keeps the room that it had before the switches came.
+        let empty = (!self.find_field.read(cx).text().is_empty())
+            .then(|| find_kit::empty_button(Bar::Thread, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.find_empty(window, cx))));
+        let (empty_beside, empty_under) = if beside { (empty, None) } else { (None, empty) };
+        let line = div()
+            .w_full()
+            .h(px(FIND_BAR - 2.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .children(sign)
+            .child(named(div().flex_1().min_w_0().child(self.find_field.clone()), || "chat-find-input".to_string()))
+            .children(empty_beside)
+            .child(named(count, || "chat-find-count".to_string()))
+            .children(beside_field)
+            .children(arrows)
+            .child(button(
+                "chat-find-close",
+                assets::CLOSE,
+                "Close",
+                "Esc",
+                Box::new(cx.listener(|this, _: &ClickEvent, window, cx| this.close_find(window, cx))),
+            ));
         let bar = div()
             .id("chat-find-bar")
             .w_full()
             .max_w(px(COLUMN))
-            .h(px(FIND_BAR))
+            .h(px(if beside { FIND_BAR } else { FIND_BAR + SWITCH_ROW }))
             .px(px(if small { S2 } else { S3 }))
             .flex()
-            .items_center()
-            .gap(px(S2))
+            .flex_col()
             .rounded(px(CARD))
             .bg(field_ground(theme))
             .border_1()
             .border_color(theme.outline_of(field_ground(theme)))
             // Enter and the arrows go through the matches and Escape shuts the bar, as they do in the find of a terminal; the field leaves
             // them to whoever holds it (see `app::field_keys`), and none of them gets on to the chat's own keys while the bar has the keyboard.
+            // Option with C, W or R turns a switch, and the letter that it would type is none of the field's.
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let keys = &event.keystroke;
+                if let Some(switch) = find_kit::switch_for(keys) {
+                    this.find_switch(switch, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 match keys.key.as_str() {
                     "escape" => this.close_find(window, cx),
                     "enter" => this.find_step(!keys.modifiers.shift, cx),
@@ -408,17 +467,8 @@ impl ChatView {
                 }
                 cx.stop_propagation();
             }))
-            .children(sign)
-            .child(named(div().flex_1().min_w_0().child(self.find_field.clone()), || "chat-find-input".to_string()))
-            .child(named(count, || "chat-find-count".to_string()))
-            .children(arrows)
-            .child(button(
-                "chat-find-close",
-                assets::CLOSE,
-                "Close",
-                "Esc",
-                Box::new(cx.listener(|this, _: &ClickEvent, window, cx| this.close_find(window, cx))),
-            ));
+            .child(line)
+            .children(under_field.map(|switches| div().w_full().h(px(SWITCH_ROW)).flex_none().flex().items_center().justify_between().child(switches).children(empty_under)));
         // Above the list, a row of its own like that of the Env chip: it covers no message.
         Some(
             div()

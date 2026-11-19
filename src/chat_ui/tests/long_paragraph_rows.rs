@@ -223,7 +223,10 @@ fn a_long_paragraph_is_found_in_the_row_that_says_the_word_and_a_word_across_the
     assert_eq!(first_matching_part(&said.blocks, "Word996"), 0, "the first row that has this one");
     // Each row of the answer asks it in each frame while a find is open: it is read once for a question, and again for another.
     let again = ensure_said(&cache, 1, &text);
-    assert_eq!(again.first_part_with("needle"), said.blocks.len() - 1);
-    assert_eq!(said.first_part_with("Word996"), 0, "another question is answered by what it asks");
-    assert_eq!(again.first_part_with("needle"), said.blocks.len() - 1, "the cache of the answer is the one of its copies");
+    let plain = crate::find_kit::Options::default();
+    assert_eq!(again.first_part_with("needle", plain), said.blocks.len() - 1);
+    assert_eq!(said.first_part_with("Word996", plain), 0, "another question is answered by what it asks");
+    assert_eq!(again.first_part_with("needle", plain), said.blocks.len() - 1, "the cache of the answer is the one of its copies");
+    let whole = crate::find_kit::Options { word: true, ..plain };
+    assert_eq!(said.first_part_with("needle", whole), said.blocks.len() - 1, "a switch is another question: asked as a whole word it is read again");
 }

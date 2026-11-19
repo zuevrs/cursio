@@ -5,6 +5,7 @@
 use crate::acp::Detail;
 use crate::chat::Item;
 use crate::chat_msgs;
+use crate::find_kit::{Matcher, Options, Switch};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -29,6 +30,10 @@ pub struct Find {
     open: bool,
     /// What is looked for, as it was typed. It stays when the bar is shut, for the next time the bar opens.
     query: String,
+    /// How the words are read: the three switches of the bar, which are the Terminal's too (`find_kit`). They stay as the words stay.
+    options: Options,
+    /// The words made ready for the texts that are asked (it is made again when the words or the switches are another).
+    matcher: Matcher,
     /// The items that say it, by their place among the items, oldest first. None while the bar is shut or nothing is asked.
     matches: Vec<usize>,
     /// The match that is looked at: its place in `matches` (0 while there are none).
@@ -37,8 +42,10 @@ pub struct Find {
     said_plain: Vec<Option<CachedSaidPlain>>,
     /// Deduplicated `plain_of` results by `(len, hash)` while the bar is open.
     said_by_hash: HashMap<(usize, u64), Arc<str>>,
-    /// Lowercased needle and item bounds of the last search pass, used to narrow from `matches` when a new query extends the previous one.
+    /// Lowercased needle (the words as typed where capitals count) and item bounds of the last search pass, used to narrow from `matches` when a
+    /// new query extends the previous one, read the same way (`last_options`).
     last_needle: String,
+    last_options: Options,
     last_items_len: usize,
     last_first_sig: Option<u64>,
     last_tail_sig: Option<u64>,
@@ -53,6 +60,32 @@ impl Find {
 
     pub fn query(&self) -> &str {
         &self.query
+    }
+
+    /// How the words are read now (the bar shows the switches lit by it, and keeps them for the next time it opens).
+    pub fn options(&self) -> Options {
+        self.options
+    }
+
+    /// The words made ready: the text of a part of an answer or a line of a card is asked whether it says them.
+    pub fn matcher(&self) -> &Matcher {
+        &self.matcher
+    }
+
+    /// Something is asked and it is a pattern that does not parse: nothing is looked for, and the bar says so.
+    pub fn pattern_is_invalid(&self) -> bool {
+        !blank(&self.query) && self.matcher.is_invalid()
+    }
+
+    /// A switch is turned the other way, and the matches are looked for again from the first item, for what was narrowed from the last pass was
+    /// looked for the other way. The match that was looked at stays the one that is looked at while it still says the words.
+    pub fn turn(&mut self, switch: Switch, items: &[Item]) {
+        self.options = switch.flipped(self.options);
+        self.matcher = Matcher::new(&self.query, self.options);
+        self.last_needle.clear();
+        if self.open {
+            self.look(items);
+        }
     }
 
     #[cfg(test)]
@@ -99,6 +132,7 @@ impl Find {
     /// the row does not jump away as the words are typed on; when it does not, it is the next one after it.
     pub fn ask(&mut self, items: &[Item], query: &str) {
         self.query = query.to_string();
+        self.matcher = Matcher::new(&self.query, self.options);
         self.look(items);
     }
 
@@ -125,9 +159,15 @@ impl Find {
             self.last_tail_sig = tail_sig;
             return;
         }
-        let needle = crate::fold::lower(&self.query);
+        let needle = if self.options.case { self.query.clone() } else { crate::fold::lower(&self.query) };
+        let matcher = self.matcher.clone();
         let pairs = super::govern::PermissionPairs::of(items);
+        // Longer words narrow the matches of the shorter ones where a text that has the longer has the shorter too: read the same way, and neither
+        // as a whole word (`cats` is a whole word where `cat` is not) nor as a pattern.
         let can_narrow = !self.last_needle.is_empty()
+            && self.last_options == self.options
+            && !self.options.word
+            && !self.options.regex
             && needle.contains(&self.last_needle)
             && items.len() >= self.last_items_len
             && first_sig == self.last_first_sig
@@ -144,14 +184,14 @@ impl Find {
                     if at >= unchanged_end {
                         break;
                     }
-                    if self.item_matches(at, &items[at], items, &pairs, &needle) {
+                    if self.item_matches(at, &items[at], items, &pairs, &matcher) {
                         next.push(at);
                     }
                 }
             }
             for (offset, item) in items[unchanged_end..].iter().enumerate() {
                 let at = unchanged_end + offset;
-                if self.item_matches(at, item, items, &pairs, &needle) {
+                if self.item_matches(at, item, items, &pairs, &matcher) {
                     next.push(at);
                 }
             }
@@ -159,13 +199,14 @@ impl Find {
         } else {
             let mut next = Vec::new();
             for (at, item) in items.iter().enumerate() {
-                if self.item_matches(at, item, items, &pairs, &needle) {
+                if self.item_matches(at, item, items, &pairs, &matcher) {
                     next.push(at);
                 }
             }
             self.matches = next;
         }
         self.last_needle = needle;
+        self.last_options = self.options;
         self.last_items_len = items.len();
         self.last_first_sig = first_sig;
         self.last_tail_sig = tail_sig;
@@ -195,7 +236,7 @@ impl Find {
         item: &Item,
         items: &[Item],
         pairs: &super::govern::PermissionPairs,
-        needle: &str,
+        matcher: &Matcher,
     ) -> bool {
         // The first message of a Thread that went on with another agent is a card of the window's, not words of the person's.
         if matches!(item, Item::User { .. }) && super::carried::is_card(items, at) {
@@ -206,36 +247,31 @@ impl Find {
         }
         if let Item::Said(text) = item {
             let plain = self.said_plain_at(at, text);
-            return contains_folded(plain, needle);
+            return matcher.says(plain);
         }
-        if needle.contains('\n') {
-            return contains_folded(&words_at(items, at, item, pairs), needle);
+        if self.query.contains('\n') {
+            return matcher.says(&words_at(items, at, item, pairs));
         }
         match item {
             Item::User { queued: true, .. } | Item::Footer { .. } | Item::Checkpoint { .. } | Item::Git(_) | Item::Help(_) => false,
             Item::User { text, files, .. } => {
-                contains_folded(text, needle)
-                    || files
-                        .iter()
-                        .any(|file| contains_folded(crate::os_paths::last_part(file), needle))
+                matcher.says(text) || files.iter().any(|file| matcher.says(crate::os_paths::last_part(file)))
             }
             Item::Said(_) => unreachable!(),
-            Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => {
-                contains_folded(text, needle)
-            }
-            Item::Report { name, state, said, .. } => contains_folded(&report_words(name, *state, said), needle),
-            Item::Failure(failure) => contains_folded(&super::notes::failure_words(failure), needle),
+            Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => matcher.says(text),
+            Item::Report { name, state, said, .. } => matcher.says(&report_words(name, *state, said)),
+            Item::Failure(failure) => matcher.says(&super::notes::failure_words(failure)),
             Item::Tool(tool) => {
-                contains_folded(&tool.title, needle)
-                    || tool.args.as_deref().is_some_and(|args| contains_folded(args, needle))
+                matcher.says(&tool.title)
+                    || tool.args.as_deref().is_some_and(|args| matcher.says(args))
                     || tool
                         .details
                         .iter()
                         .chain(&tool.whole)
                         .filter_map(printed)
-                        .any(|text| contains_folded(text, needle))
+                        .any(|text| matcher.says(text))
             }
-            Item::Plan(steps) => steps.iter().any(|step| contains_folded(&step.what, needle)),
+            Item::Plan(steps) => steps.iter().any(|step| matcher.says(&step.what)),
             Item::Ask(ask) => {
                 if pairs.permission_hidden(items, at) {
                     return false;
@@ -245,14 +281,14 @@ impl Find {
                     let kind = pairs.call_near(items, at, &ask.title).map_or("", |tool| tool.kind.as_str());
                     super::ask_card::answered_find_words(ask, answer, kind)
                 });
-                contains_folded(&ask.title, needle)
-                    || answered.as_deref().is_some_and(|s| !s.is_empty() && contains_folded(s, needle))
-                    || ask.offers.iter().any(|offer| contains_folded(offer, needle))
+                matcher.says(&ask.title)
+                    || answered.as_deref().is_some_and(|s| !s.is_empty() && matcher.says(s))
+                    || ask.offers.iter().any(|offer| matcher.says(offer))
                     || ask
                         .details
                         .iter()
                         .filter_map(printed)
-                        .any(|text| contains_folded(text, needle))
+                        .any(|text| matcher.says(text))
             }
         }
     }
@@ -287,13 +323,13 @@ impl Find {
         if self.item() != Some(ix) {
             return false;
         }
-        let needle = crate::fold::lower(&self.query);
-        if needle.contains('\n') || blank(&needle) {
+        if self.query.contains('\n') || blank(&self.query) {
             return false;
         }
-        let at_rest = contains_folded(&tool.title, &needle)
-            || tool.args.as_deref().is_some_and(|args| contains_folded(args, &needle))
-            || tool.details.iter().take(shown).filter_map(printed).any(|text| contains_folded(text, &needle));
+        let matcher = &self.matcher;
+        let at_rest = matcher.says(&tool.title)
+            || tool.args.as_deref().is_some_and(|args| matcher.says(args))
+            || tool.details.iter().take(shown).filter_map(printed).any(|text| matcher.says(text));
         !at_rest
     }
 
@@ -302,10 +338,13 @@ impl Find {
         !blank(&self.query) && self.matches.is_empty()
     }
 
-    /// What the count says: `2 of 5`; `No matches` when something is asked and nothing says it; nothing while nothing is asked.
+    /// What the count says: `2 of 5`; `No matches` when something is asked and nothing says it; `Invalid pattern` where the words are a pattern that does not parse
+    /// (the bar of a terminal says it in the same words); nothing while nothing is asked.
     pub fn label(&self) -> String {
         if blank(&self.query) {
             String::new()
+        } else if self.pattern_is_invalid() {
+            tr!("Invalid pattern").to_string()
         } else if self.matches.is_empty() {
             "No matches".to_string()
         } else {
@@ -335,35 +374,6 @@ pub fn matches(items: &[Item], query: &str) -> Vec<usize> {
     let mut find = Find::default();
     find.ask(items, query);
     find.matches
-}
-
-/// Whether `haystack`, made small, has `needle_lower` in it. For plain text a haystack shorter than the needle cannot, and that test is
-/// made there only: a capital that grows when it is made small (`Ⱥ` is two bytes and its small form three) makes the small text longer than
-/// the text, so a text that is exactly the words typed would be turned away for being too short.
-fn contains_folded(haystack: &str, needle_lower: &str) -> bool {
-    if needle_lower.is_empty() {
-        return true;
-    }
-    if haystack.is_ascii() && needle_lower.is_ascii() {
-        if haystack.len() < needle_lower.len() {
-            return false;
-        }
-        let h = haystack.as_bytes();
-        let n = needle_lower.as_bytes();
-        let first = n[0];
-        let first_up = first.to_ascii_uppercase();
-        let rest = &n[1..];
-        let end = h.len() - n.len();
-        for i in 0..=end {
-            let b = h[i];
-            if (b == first || b == first_up) && h[i + 1..i + n.len()].eq_ignore_ascii_case(rest) {
-                return true;
-            }
-        }
-        false
-    } else {
-        crate::fold::lower(haystack).contains(needle_lower)
-    }
 }
 
 fn quick_str_hash(text: &str) -> u64 {

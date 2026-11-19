@@ -8,6 +8,7 @@
 
 use crate::assets;
 use crate::field::{Field, FieldEvent};
+use crate::find_kit::{self, Bar, Switch};
 use crate::search::{self, Match};
 use crate::terminal::Terminal;
 use crate::theme::Theme;
@@ -30,8 +31,8 @@ const QUICK: Duration = Duration::from_millis(2);
 const COVERED: i32 = 3;
 /// How high the bar is at the top of its pane: what else floats there (the selection's buttons) stands under it.
 pub const HEIGHT: f32 = 40.0;
-/// How wide the bar is where its pane has room: the field kept what it had when the two switches (`Aa`, `.*`) came in.
-const WIDTH: f32 = 440.0;
+/// How wide the bar is where its pane has room: the field kept what it had when the switches (`Aa`, `ab`, `.*`) and the button that empties it came in.
+const WIDTH: f32 = 500.0;
 
 pub enum FindEvent {
     /// The bar was dismissed.
@@ -94,7 +95,8 @@ pub struct FindBar {
     truncated: bool,
     /// The query is a regular expression that does not parse.
     invalid: bool,
-    /// How the query is read: the two switches of the bar, `Aa` (capitals count) and `.*` (a regular expression).
+    /// How the query is read: the three switches of the bar (the kit's, as the Thread's bar has them), `Aa` (capitals count), `ab` (a match
+    /// stands by itself) and `.*` (a regular expression).
     options: search::Options,
     current: Option<usize>,
     /// Where the current match is, counted from the top of the history, so
@@ -168,7 +170,15 @@ impl FindBar {
 
     /// What the bar says, as the test harness reads it: what is looked for, and where among the matches it is.
     pub fn describe(&self) -> String {
-        format!("{:?} {}{}{}", self.query, self.label(), if self.options.case { " case" } else { "" }, if self.options.regex { " regex" } else { "" })
+        let options = self.options;
+        format!(
+            "{:?} {}{}{}{}",
+            self.query,
+            self.label(),
+            if options.case { " case" } else { "" },
+            if options.word { " word" } else { "" },
+            if options.regex { " regex" } else { "" }
+        )
     }
 
     pub fn matches(&self) -> &[Match] {
@@ -184,16 +194,17 @@ impl FindBar {
         self.options
     }
 
-    /// Tells capitals from small letters, or stops telling them (`Aa`), and looks again; the current match stays on its text where it can.
-    pub fn toggle_case(&mut self, cx: &mut Context<Self>) {
-        self.options.case = !self.options.case;
+    /// Turns a switch the other way and looks again; the current match stays on its text where it can. `Aa` tells capitals from small letters (or
+    /// stops telling them), `ab` wants a match to stand by itself, `.*` reads the query as a regular expression, or as the letters it is.
+    pub fn turn(&mut self, switch: Switch, cx: &mut Context<Self>) {
+        self.options = switch.flipped(self.options);
         self.search(true, cx);
     }
 
-    /// Reads the query as a regular expression, or as the letters it is (`.*`), and looks again.
-    pub fn toggle_regex(&mut self, cx: &mut Context<Self>) {
-        self.options.regex = !self.options.regex;
-        self.search(true, cx);
+    /// Empties the query, and the keyboard stays in the field to type another.
+    pub fn empty(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.clear(window, cx));
+        self.focus(window, cx);
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -287,6 +298,12 @@ impl FindBar {
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let modifiers = &keystroke.modifiers;
+        // Option with C, W or R turns a switch (and types no letter of its own into the field).
+        if let Some(switch) = find_kit::switch_for(keystroke) {
+            self.turn(switch, cx);
+            cx.stop_propagation();
+            return;
+        }
         match keystroke.key.as_str() {
             "escape" => cx.emit(FindEvent::Close),
             "enter" => self.step(!modifiers.shift, cx),
@@ -303,28 +320,6 @@ impl FindBar {
         }
         search::count_text(&self.query, self.current, self.matches.len(), self.truncated).into()
     }
-}
-
-/// A switch of the bar that is a mark in letters, lit while it is on: `Aa` for capitals that count, `.*` for a regular expression.
-fn switch(id: &'static str, face: &'static str, says: &'static str, on: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
-    let button = div()
-        .id(id)
-        .h(px(24.0))
-        .min_w(px(26.0))
-        .px(px(4.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::design::R_SMALL))
-        .cursor_pointer()
-        .text_size(px(11.5))
-        .text_color(if on { theme.text } else { theme.text_faint })
-        .when(on, |button| button.bg(theme.pill_active))
-        .hover(|style| style.bg(theme.pill_hover))
-        .tooltip(crate::widgets::tip(says, None, None, theme))
-        .child(face);
-    crate::probe::named(button, || id.to_string())
 }
 
 fn button(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -381,6 +376,10 @@ impl Render for FindBar {
                     .text_color(theme.text_faint),
             )
             .child(div().flex_1().min_w_0().child(self.field.clone()))
+            // The button that empties the field is there while the field has words in it.
+            .when(!self.query.is_empty(), |bar| {
+                bar.child(find_kit::empty_button(Bar::Terminal, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.empty(window, cx))))
+            })
             .child(
                 div()
                     .flex_none()
@@ -388,18 +387,13 @@ impl Render for FindBar {
                     .text_color(if nothing { theme.danger } else { theme.text_faint })
                     .child(self.label()),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.0))
-                    .child(switch("find-case", tr!("Aa"), tr!("Match case"), self.options.case, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_case(cx))))
-                    .child(
-                        switch("find-regex", ".*", tr!("Regular expression"), self.options.regex, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_regex(cx))),
-                    ),
-            )
+            // A press on a switch keeps the keyboard in the field, as the press on the button that empties it does.
+            .child(find_kit::strip(Bar::Terminal, self.options, theme, |switch| {
+                cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.turn(switch, cx);
+                    this.focus(window, cx);
+                })
+            }))
             .child(
                 button("find-older", assets::CHEVRON_UP, theme).on_click(cx.listener(
                     |this, _: &ClickEvent, _, cx| this.step(true, cx),

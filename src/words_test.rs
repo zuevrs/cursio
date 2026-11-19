@@ -65,6 +65,7 @@ const UI: &[&str] = &[
     "src/workspace/",
     "src/files_list.rs",
     "src/findbar.rs",
+    "src/find_kit.rs",
     "src/import_ui.rs",
     "src/theme_editor_ui.rs",
     "src/theme/custom/edit.rs",

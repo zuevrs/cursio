@@ -1,18 +1,25 @@
 //! Looking for text in the screen and the history.
 //!
-//! The search is for what was typed, letter for letter, ignoring case; the two
-//! switches of the find bar change that (`Options`): capitals that count, and a
-//! query that is a regular expression. It follows lines that wrapped at the
-//! edge of the window, so what is found does not depend on how wide the window
-//! happens to be.
+//! The search is for what was typed, letter for letter, ignoring case; the three
+//! switches of the find bar change that (`Options`, which the Thread's find bar
+//! has too): capitals that count, a match that stands by itself, and a query
+//! that is a regular expression. It follows lines that wrapped at the edge of
+//! the window, so what is found does not depend on how wide the window happens
+//! to be.
 
+use crate::find_kit::{fold, pattern, stands_alone, stands_alone_in};
 use crate::lines::{self, Logical};
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::{Dimensions as _, Scroll};
 use alacritty_terminal::index::{Line, Point};
 use alacritty_terminal::term::Term;
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 use std::ops::Range;
+
+/// How a query is read: the three switches of the find bar, which are the kit's (see `find_kit::Options`). In the terminal a regular expression is
+/// matched against a line as it was written, the rows that wrapped joined: `^` and `$` are the ends of that line and not of a row of the window,
+/// and the blanks that end a row do not count.
+pub use crate::find_kit::Options;
 
 /// More than this is not worth listing: the window shows a number and the
 /// next one is a key press away. When there are more, the newest are kept.
@@ -43,21 +50,6 @@ impl Match {
     }
 }
 
-fn fold(ch: char) -> char {
-    crate::fold::letter(ch)
-}
-
-/// How a query is read: the two switches of the find bar. The default is what the bar did before them: the letters as typed, a capital and its
-/// small letter alike.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Options {
-    /// A capital and its small letter are two letters (`Aa`).
-    pub case: bool,
-    /// The query is a regular expression (`.*`), matched against a line as it was written, the rows that wrapped joined: `^` and `$` are the ends of
-    /// that line and not of a row of the window, and the blanks that end a row do not count. A match with no letter in it is no match.
-    pub regex: bool,
-}
-
 /// What a search found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Found {
@@ -71,10 +63,11 @@ pub struct Found {
 
 /// A query made ready for the lines it is looked for in.
 enum Reader {
-    /// The letters of the query, folded where capitals do not count (a line is folded the same way before it is compared).
-    Plain { needle: Vec<char>, folded: bool },
-    /// A regular expression, matched against the text of a line.
-    Pattern(Regex),
+    /// The letters of the query, folded where capitals do not count (a line is folded the same way before it is compared); with `whole`, a
+    /// match counts where it stands by itself (`find_kit::stands_alone`).
+    Plain { needle: Vec<char>, folded: bool, whole: bool },
+    /// A regular expression, matched against the text of a line; with `whole`, a hit counts where it stands by itself (`find_kit::stands_alone_in`).
+    Pattern { regex: Regex, whole: bool },
 }
 
 /// Room for one line, kept from line to line so that a long history does not ask for it again at every one.
@@ -89,30 +82,37 @@ impl Reader {
     /// `None` where a regular expression does not parse.
     fn new(query: &str, options: Options) -> Option<Reader> {
         if options.regex {
-            return RegexBuilder::new(query).case_insensitive(!options.case).build().ok().map(Reader::Pattern);
+            return pattern(query, options).map(|regex| Reader::Pattern { regex, whole: options.word });
         }
         let folded = !options.case;
-        Some(Reader::Plain { needle: query.chars().map(|ch| if folded { fold(ch) } else { ch }).collect(), folded })
+        Some(Reader::Plain { needle: query.chars().map(|ch| if folded { fold(ch) } else { ch }).collect(), folded, whole: options.word })
     }
 
     /// Puts the matches of the line `logical` after those in `into`, oldest first.
     fn scan(&self, logical: &Logical, scratch: &mut Scratch, into: &mut Vec<Match>) {
         match self {
-            Reader::Plain { needle, folded } => {
+            Reader::Plain { needle, folded, whole } => {
                 let text = &mut scratch.text;
                 text.clear();
                 text.extend(logical.glyphs.iter().map(|glyph| if *folded { fold(glyph.ch) } else { glyph.ch }));
+                let glyphs = &logical.glyphs;
                 let mut at = 0;
                 while at + needle.len() <= text.len() {
-                    if text[at..at + needle.len()] == needle[..] {
-                        into.push(Match { start: logical.glyphs[at].first, end: logical.glyphs[at + needle.len() - 1].last });
-                        at += needle.len();
+                    let end = at + needle.len();
+                    // The letters on the two sides are those of the line as it was printed, whatever is made small to be compared.
+                    let stands = || {
+                        !*whole
+                            || stands_alone(at.checked_sub(1).map(|b| glyphs[b].ch), glyphs[at].ch, glyphs[end - 1].ch, glyphs.get(end).map(|g| g.ch))
+                    };
+                    if text[at..end] == needle[..] && stands() {
+                        into.push(Match { start: glyphs[at].first, end: glyphs[end - 1].last });
+                        at = end;
                     } else {
                         at += 1;
                     }
                 }
             }
-            Reader::Pattern(pattern) => {
+            Reader::Pattern { regex, whole } => {
                 // The cells that end the last row are blank, and `$` is the end of what was printed.
                 let shown = logical.glyphs.iter().rposition(|glyph| glyph.ch != ' ').map_or(0, |last| last + 1);
                 scratch.line.clear();
@@ -121,8 +121,8 @@ impl Reader {
                     scratch.starts.push(scratch.line.len());
                     scratch.line.push(glyph.ch);
                 }
-                for hit in pattern.find_iter(&scratch.line) {
-                    if hit.is_empty() {
+                for hit in regex.find_iter(&scratch.line) {
+                    if hit.is_empty() || (*whole && !stands_alone_in(&scratch.line, hit.start(), hit.end())) {
                         continue;
                     }
                     // A hit begins and ends between two letters, and each letter is one glyph: the glyphs are found by where they begin.
