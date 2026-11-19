@@ -1101,10 +1101,16 @@ fn run_app() {
     os_console::let_go_when_alone();
     // Windows: a second Cursio for this home is not a second window and a second icon in the notification area (b1929): it asks the window that runs to come forward, and where that
     // did, it ends here and says nothing. A window that cannot be asked, or does not answer that it did, leaves it to start as it always did. A scripted run is a test and is no one's second.
+    // The window that opens holds the claim on the home until it ends (b2596): a second start that comes before the door of the first is open waits for the door, and does not open a window too.
     #[cfg(windows)]
-    if std::env::var_os("CURSIO_SCRIPT").is_none() && open_door::first_comes_forward() {
-        return;
-    }
+    let _claim = if std::env::var_os("CURSIO_SCRIPT").is_none() {
+        match open_door::start() {
+            open_door::Start::Forward => return,
+            open_door::Start::Window(claim) => claim,
+        }
+    } else {
+        None
+    };
     // Windows: the taskbar is told what the program is before the first window is made, so that the pinned icon and the window are one.
     #[cfg(windows)]
     os_identity::set();

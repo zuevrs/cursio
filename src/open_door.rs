@@ -30,7 +30,7 @@ pub enum Asked {
     Open(PathBuf),
     /// The tab that has this pane to the front.
     Go(u32),
-    /// The window itself to the front: what a second Cursio asks of the first (Windows, `first_comes_forward`), which has no window of its own to start.
+    /// The window itself to the front: what a second Cursio asks of the first (Windows, `start`), which has no window of its own to start.
     Show,
 }
 
@@ -86,13 +86,108 @@ pub fn ask_at(path: &Path, question: &str) -> Door {
     }
 }
 
-/// A second Cursio for this home asks the window that runs to come forward (Windows: one window and one icon in the notification area, not two), and says whether it did. Only the
-/// window's own word that it did (`Said::Forward`) ends the start of the second: no window here, one that cannot be asked, one of a build that does not know the question and one that
-/// is leaving for a new build (`leaving`) all leave the second to start as it always did.
+/// What a start of Cursio for one home comes to (Windows: one window and one icon in the notification area, not two). A start asks the window that runs to come forward, and only the
+/// window's own word that it did (`Said::Forward`) ends the start (`Forward`): no window here, one that cannot be asked, one of a build that does not know the question and one that is
+/// leaving for a new build (`leaving`) all leave the start to open a window, as it always did.
+///
+/// A window is not asked for until it has opened its door, a second or two after its start begins, so a second start that came within that time found no door and opened a window of its
+/// own (b2596). The window that opens holds a claim on the home while it runs (`StartClaim`), and a start that meets none at the door but finds the claim held waits for the door.
+#[cfg(any(all(windows, feature = "gui"), test))]
+pub enum Start {
+    /// This start opens the window. It holds the claim until it ends, where it could be had: `None` where another start holds it and its window cannot be asked to come forward (or it
+    /// does not come up in time), and where the folder of the claim cannot be written.
+    Window(Option<StartClaim>),
+    /// The window that runs for this home came forward at the asking of this start: there is nothing to open.
+    Forward,
+}
+
+/// The claim on opening the window of one home: an exclusive lock on a file of the data folder, held as long as this is. The system lets it go when the process ends, however it ends (a
+/// window that was killed leaves no claim behind), and the programs that a pane starts do not have it (the handle is not inherited).
+#[cfg(any(all(windows, feature = "gui"), test))]
+pub struct StartClaim {
+    _file: std::fs::File,
+}
+
+/// What the claim on a home came to.
+#[cfg(any(all(windows, feature = "gui"), test))]
+enum Claim {
+    Got(StartClaim),
+    /// Another start holds it: a window is on its way up, or is up.
+    Held,
+    /// No claim can be made here (the folder cannot be written, or the system does not lock): this start goes on as it did before there was one.
+    Unclaimable,
+}
+
+/// The claim on the home whose data folder is `folder`, if no other start holds it.
+#[cfg(any(all(windows, feature = "gui"), test))]
+fn claim_at(folder: &Path) -> Claim {
+    let _ = std::fs::create_dir_all(folder);
+    let Ok(file) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(folder.join("start.lock")) else {
+        return Claim::Unclaimable;
+    };
+    match file.try_lock() {
+        Ok(()) => Claim::Got(StartClaim { _file: file }),
+        Err(std::fs::TryLockError::WouldBlock) => Claim::Held,
+        Err(std::fs::TryLockError::Error(_)) => Claim::Unclaimable,
+    }
+}
+
+/// How long a start waits for the door of a window that another start is bringing up: that window opens its door a second or two after it begins, and longer on a slow disk.
 #[cfg(all(windows, feature = "gui"))]
-pub fn first_comes_forward() -> bool {
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The start of Cursio for this home (`start_at` for its data folder and its door), with the right to the front passed on to the window that is asked to come forward.
+#[cfg(all(windows, feature = "gui"))]
+pub fn start() -> Start {
     pass_on_the_front();
-    first_comes_forward_at(&door_path())
+    start_at(&crate::config::data_dir(), &door_path(), PATIENCE)
+}
+
+/// What a start comes to for the home whose data folder is `folder` and whose window listens at `door`, waiting for a window that is on its way up for `patience` at the most.
+#[cfg(any(all(windows, feature = "gui"), test))]
+pub fn start_at(folder: &Path, door: &Path, patience: Duration) -> Start {
+    let until = std::time::Instant::now() + patience;
+    loop {
+        match asked_to_come_forward(door) {
+            Reply::Forward => return Start::Forward,
+            // A window that is there and does not come forward is not waited for: this start opens one, as it always did.
+            Reply::Declined => {
+                return Start::Window(match claim_at(folder) {
+                    Claim::Got(claim) => Some(claim),
+                    Claim::Held | Claim::Unclaimable => None,
+                });
+            }
+            Reply::Nobody => {}
+        }
+        match claim_at(folder) {
+            Claim::Got(claim) => return Start::Window(Some(claim)),
+            Claim::Unclaimable => return Start::Window(None),
+            // Another start holds the claim, and its window is on its way up: its door is waited for, for as long as this start has patience.
+            Claim::Held if std::time::Instant::now() >= until => return Start::Window(None),
+            Claim::Held => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+}
+
+/// What the window at a door does when it is asked to come forward.
+#[cfg(any(all(windows, feature = "gui"), test))]
+enum Reply {
+    /// It came forward: its own word says so, and nothing else does.
+    Forward,
+    /// No window listens there.
+    Nobody,
+    /// A window is there and did not say that it came forward: one of a build that does not know the question, one that is leaving (`said_to_a_second`), one that hangs up, one that cannot be asked.
+    Declined,
+}
+
+/// Asks the window at `door` to come forward (`Asked::Show`), and tells what it did.
+#[cfg(any(all(windows, feature = "gui"), test))]
+fn asked_to_come_forward(door: &Path) -> Reply {
+    match ask_at(door, &question(&Asked::Show)) {
+        Door::Answered(text) if Said::read(&text) == Said::Forward => Reply::Forward,
+        Door::Nobody => Reply::Nobody,
+        Door::Answered(_) | Door::Failed(_) => Reply::Declined,
+    }
 }
 
 /// Windows lets only the program that had the last input take the front, so a window that is asked to come forward by another program would only flash its button. A second Cursio is
@@ -111,10 +206,11 @@ fn pass_on_the_front() {
     }
 }
 
-/// `first_comes_forward` for the window that listens at `path`.
-#[cfg(any(all(windows, feature = "gui"), test))]
+/// Whether the window that listens at `path` comes forward when it is asked to (`Start::Forward`): its own word that it did, and nothing else, says so. What a start does with the
+/// other answers is `start_at`'s.
+#[cfg(test)]
 pub fn first_comes_forward_at(path: &Path) -> bool {
-    matches!(ask_at(path, &question(&Asked::Show)), Door::Answered(text) if Said::read(&text) == Said::Forward)
+    matches!(asked_to_come_forward(path), Reply::Forward)
 }
 
 /// What the window says to a second Cursio that asks it to come forward: that it does, or, while it is leaving for a new build that is starting already, that it does not, so that the

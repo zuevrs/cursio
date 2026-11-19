@@ -1,6 +1,7 @@
 //! The words between the command line and the window, and how the window is asked (`open_door`, build84, c2).
 
 use super::*;
+use std::time::Instant;
 
 #[cfg(unix)]
 fn path_of(bytes: &[u8]) -> PathBuf {
@@ -209,3 +210,84 @@ fn a_second_cursio_opens_when_no_window_answers_that_it_came_forward() {
     window.join().unwrap();
 }
 
+
+// ---- two starts a moment apart are one window (Windows, b2596) -----------------------------------------------------------------------
+
+/// A made-up data folder for the claim of a start, and the door of the window that it would open.
+fn start_place(name: &str) -> (PathBuf, PathBuf) {
+    (crate::testkit::scratch::fresh(&format!("start-{name}")), socket(&format!("start-{name}")))
+}
+
+/// Whether the thread of a listener took its question within `wait`. A test joins one only when it was asked: nothing else ends it.
+fn was_asked(window: &std::thread::JoinHandle<()>, wait: Duration) -> bool {
+    let until = Instant::now() + wait;
+    while !window.is_finished() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    window.is_finished()
+}
+
+#[test]
+fn two_starts_a_moment_apart_are_one_window_the_second_waits_for_the_door_of_the_first_and_asks_it_to_come_forward() {
+    // b2596: the window of the first start opens its door a second or two after the start begins. A second start that came within that time asked, found no door, and opened a window of its
+    // own: two windows and two icons in the notification area.
+    let (folder, door) = start_place("two");
+    let first = start_at(&folder, &door, Duration::from_secs(5));
+    assert!(matches!(first, Start::Window(Some(_))), "the first start of a home is its window, and it holds the claim while it runs");
+    let second = std::thread::spawn({
+        let (folder, door) = (folder.clone(), door.clone());
+        move || start_at(&folder, &door, Duration::from_secs(10))
+    });
+    // The first is not up yet, and the second does not open a window of its own meanwhile.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!second.is_finished(), "the second start did not wait for the window of the first");
+    // The window of the first comes up and answers.
+    let window = window_that_answers_show(&door, false);
+    assert!(matches!(second.join().unwrap(), Start::Forward), "the window came forward at the asking of the second start, which has nothing to open");
+    window.join().unwrap();
+    drop(first);
+}
+
+#[test]
+fn a_start_that_finds_no_door_in_the_time_it_has_opens_a_window_too_as_it_always_did() {
+    let (folder, door) = start_place("patience");
+    let _first = start_at(&folder, &door, Duration::from_secs(1));
+    let began = Instant::now();
+    let second = start_at(&folder, &door, Duration::from_millis(400));
+    assert!(matches!(second, Start::Window(None)), "no door and no claim: it opens a window, as every start did before the claim");
+    assert!(began.elapsed() >= Duration::from_millis(400) && began.elapsed() < crate::testkit::slack_for(Duration::from_secs(5)), "it waited {:?}", began.elapsed());
+}
+
+#[test]
+fn the_claim_goes_with_the_first_start_and_the_next_start_is_a_window_at_once() {
+    let (folder, door) = start_place("ended");
+    let first = start_at(&folder, &door, Duration::from_secs(1));
+    assert!(matches!(first, Start::Window(Some(_))));
+    // A window that ends, or is killed, holds nothing: the system lets a lock go with its process.
+    drop(first);
+    let began = Instant::now();
+    let next = start_at(&folder, &door, Duration::from_secs(10));
+    assert!(matches!(next, Start::Window(Some(_))), "the claim of an ended window is for the next start");
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(2), Duration::from_secs(10)), "the next start waited {:?} for a window that is gone", began.elapsed());
+}
+
+#[test]
+fn a_window_that_is_leaving_or_is_of_an_older_build_or_hangs_up_is_no_reason_to_wait_and_the_start_opens() {
+    for (name, answer) in [
+        ("leaving", Some(said_to_a_second(true).line())),
+        ("older", Some("cursio: the window has no answer to that\n".to_string())),
+        ("hangs-up", None),
+    ] {
+        let (folder, door) = start_place(name);
+        let first = start_at(&folder, &door, Duration::from_secs(1));
+        assert!(matches!(first, Start::Window(Some(_))), "{name}: the first start has the claim");
+        let window = listens(&door, move |_| answer.clone());
+        let began = Instant::now();
+        let second = start_at(&folder, &door, Duration::from_secs(10));
+        assert!(matches!(second, Start::Window(None)), "{name}: a window that does not come forward leaves the start to open one, with no claim: the first still holds it");
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(3), Duration::from_secs(10)), "{name}: the start waited {:?} for a window that had answered", began.elapsed());
+        assert!(was_asked(&window, Duration::from_secs(3)), "{name}: the window was not asked");
+        window.join().unwrap();
+        drop(first);
+    }
+}

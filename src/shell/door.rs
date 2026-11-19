@@ -43,7 +43,7 @@ impl Shell {
         said
     }
 
-    /// A second Cursio asks the window to come forward (Windows: it starts no window of its own, `open_door::first_comes_forward`). It does, as the icon in the notification area and the
+    /// A second Cursio asks the window to come forward (Windows: it starts no window of its own, `open_door::start`). It does, as the icon in the notification area and the
     /// key do, unless it is leaving for a new build that is starting already: it says no then, and that one opens.
     pub fn show_asked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Said {
         let said = open_door::said_to_a_second(open_door::is_leaving());
