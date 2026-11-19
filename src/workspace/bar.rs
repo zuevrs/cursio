@@ -825,7 +825,7 @@ impl Workspace {
             let hidden = folded_out || (no_room && !strip_items_vec.is_empty()) || (!lone && self.tab_scroll.max_offset().x > px(2.0));
             // The next frame measures the room with the list in it, or without, as this one is drawn.
             self.strip_listed.set(hidden);
-            // Where the strip goes on past its edge there is a fade into the bar on that side: more tabs, and no button to say so.
+            // Where the strip goes on past its edge there is a fade into the bar on that side (where the ground covers: `fades`): more tabs, and no button to say so.
             let (more_before, more_after) = {
                 let seen = -f32::from(self.tab_scroll.offset().x);
                 (seen > 2.0, seen < f32::from(self.tab_scroll.max_offset().x) - 2.0)
@@ -861,6 +861,10 @@ impl Workspace {
         // not bring its button back for it then, and a window that has no column has the button come back as it always did.
         let waits_in_the_bar = alerts.total() > 0 && doors.board != Some(chrome_buttons::Home::Funnel);
         let ground = strip_ground(&theme, self.header_ground());
+        // A fade ends in the colour of the ground and hides what goes under it only where that colour covers. The Glass lays a see-through ground at the root of the window and the bar
+        // paints nothing of its own, so a fade of that ground over it is a second layer of the same tint on the first: each end of the strip had a band of another tone (b1891). There the
+        // strip has no fade, and the list of all tabs (`tabs-all`) is what says that there are more.
+        let fades = ground.a >= 0.999;
 
         let pad_left = if left > 0.0 {
             controls::LG
@@ -1053,8 +1057,8 @@ impl Workspace {
                                         div().absolute().top_0().bottom_0().left(px(shadow_room)).right(px(shadow_room)).child(mark)
                                     })),
                             )
-                            .when(more_before, |this| this.child(edge_fade(ground, true)))
-                            .when(more_after, |this| this.child(edge_fade(ground, false))),
+                            .when(more_before && fades, |this| this.child(edge_fade(ground, true)))
+                            .when(more_after && fades, |this| this.child(edge_fade(ground, false))),
                     )
             })
             .children(front)
