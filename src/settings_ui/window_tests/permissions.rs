@@ -262,6 +262,7 @@ fn in_the_narrowest_window_every_row_is_whole_and_every_button_a_hand_wide(cx: &
     // The step of the capture that says the same of the screen (`capture-screen`, b2604) is the same word beside the same kind of button.
     let mut standings: Vec<String> = WORDS.iter().map(|word| format!("permission-{word}-standing")).collect();
     standings.push("capture-screen-standing".to_string());
+    standings.push("capture-text-access-standing".to_string());
     let mut excused: Vec<(&str, &str)> = super::agents::NOT_PRESSED.to_vec();
     for name in &standings {
         excused.push((name.as_str(), "how macOS stands, as words to read: the button beside it is pressed"));

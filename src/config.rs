@@ -2437,11 +2437,13 @@ pub struct CaptureConfig {
     pub enabled: bool,
     /// Modifiers and a key, joined by dashes, as for the window.
     pub key: String,
+    /// Whether the words that the window shows (as Accessibility gives them) go along with the picture. Off until a person switches it on: it needs a leave of macOS of its own.
+    pub text: bool,
 }
 
 impl Default for CaptureConfig {
     fn default() -> Self {
-        CaptureConfig { enabled: false, key: CAPTURE_KEY.to_string() }
+        CaptureConfig { enabled: false, key: CAPTURE_KEY.to_string(), text: false }
     }
 }
 
@@ -5365,9 +5367,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the line of the Thread you are in, with the name of the app and the title of the window. Nothing is sent: you say
 # what it is about. It is off until you switch it on in Settings, macOS permissions, which also asks macOS to let
 # Cursio record the screen (the one thing it needs). While it is on, Settings does not give its key to another shortcut.
+# `text` (off) takes the words that the window shows along with the picture, for the agent to read: that needs
+# Accessibility as well, and the fields for passwords are left out.
 # [capture]
 # enabled = false
 # key = "ctrl-alt-w"
+# text = false
 
 # The quick-entry bar: a line that opens over whatever you are doing, to type a prompt for an
 # agent, add files or a picture of the screen, and send it, without bringing Cursio forward.

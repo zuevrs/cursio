@@ -15,7 +15,7 @@ fn front(name: &str, pid: i32) -> Option<Front> {
 
 /// A screen of what is said, with the leave to record.
 fn screen(front: Option<Front>, windows: Vec<Window>) -> StandIn {
-    StandIn { recording: true, front, windows, broken: None, taken: AtomicUsize::new(0) }
+    StandIn { recording: true, front, windows, broken: None, taken: AtomicUsize::new(0), reading: true, words: None, told: AtomicUsize::new(0) }
 }
 
 /// The folder of the captures that has not been made yet, and the file that a capture is to be kept in.
@@ -51,7 +51,7 @@ fn a_window_of_cursio_is_never_taken_and_the_key_in_cursio_says_so() {
     // The keyboard is in Cursio: its own window is what the person looks at, and no picture is made.
     let eyes = screen(front("Cursio", own), vec![window(1, own, "Cursio", "Cursio"), window(2, 4101, "Notes", "x")]);
     assert_eq!(in_front(&eyes), Err(Refusal::OwnWindow));
-    assert_eq!(capture_front(&eyes, Path::new("/nowhere/never.png")), Err(Refusal::OwnWindow));
+    assert_eq!(capture_front(&eyes, Path::new("/nowhere/never.png"), false), Err(Refusal::OwnWindow));
     assert_eq!(eyes.taken.load(Ordering::SeqCst), 0, "nothing was asked of the system");
     // The keyboard is in another app and Cursio's window lies above its own: the other app's window is the one.
     let eyes = screen(front("Notes", 4101), vec![window(1, own, "Cursio", "Cursio"), window(2, 4101, "Notes", "x")]);
@@ -102,7 +102,7 @@ fn without_the_leave_to_record_the_system_is_asked_for_nothing_and_nothing_is_ma
     let (scratch, into) = place("window-capture-no-leave");
     let mut eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "x")]);
     eyes.recording = false;
-    assert_eq!(capture_front(&eyes, &into), Err(Refusal::NeedsRecording));
+    assert_eq!(capture_front(&eyes, &into, false), Err(Refusal::NeedsRecording));
     assert_eq!(eyes.taken.load(Ordering::SeqCst), 0, "no picture was asked for");
     assert!(!scratch.path().exists(), "no folder was made");
 }
@@ -111,8 +111,8 @@ fn without_the_leave_to_record_the_system_is_asked_for_nothing_and_nothing_is_ma
 fn a_capture_is_a_picture_in_a_folder_of_its_own_that_only_the_person_can_read_and_nothing_else_is_left() {
     let (scratch, into) = place("window-capture-made");
     let eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "Shopping list")]);
-    let shot = capture_front(&eyes, &into).unwrap();
-    assert_eq!(shot, Shot { path: into.clone(), about: Glimpse::new("Notes", "Shopping list", None) }, "the app and the title of the window ride with the picture");
+    let shot = capture_front(&eyes, &into, false).unwrap();
+    assert_eq!(shot, Shot { path: into.clone(), about: Glimpse::new("Notes", "Shopping list", None), text: Text::NotAsked }, "the app and the title of the window ride with the picture");
     assert_eq!(eyes.taken.load(Ordering::SeqCst), 1);
     let bytes = std::fs::read(&into).unwrap();
     assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "a PNG");
@@ -134,7 +134,7 @@ fn a_picture_that_the_system_cannot_make_leaves_no_file_and_says_why() {
     let (scratch, into) = place("window-capture-broken");
     let mut eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "x")]);
     eyes.broken = Some("the window 1 could not be pictured (is it minimised, or on another desktop?)".to_string());
-    let refused = capture_front(&eyes, &into).unwrap_err();
+    let refused = capture_front(&eyes, &into, false).unwrap_err();
     assert_eq!(refused, Refusal::Failed("the window 1 could not be pictured (is it minimised, or on another desktop?)".to_string()));
     assert!(!into.exists(), "no capture");
     let left = std::fs::read_dir(into.parent().unwrap()).unwrap().count();
@@ -164,11 +164,11 @@ impl Eyes for Writes {
 #[test]
 fn a_picture_with_nothing_in_it_is_no_capture() {
     let (scratch, into) = place("window-capture-empty");
-    let refused = capture_front(&Writes(Vec::new()), &into).unwrap_err();
+    let refused = capture_front(&Writes(Vec::new()), &into, false).unwrap_err();
     assert!(matches!(refused, Refusal::Failed(_)), "{refused:?}");
     assert!(!into.exists());
     // What the system wrote is read whole, whatever it is, and kept as it is.
-    let shot = capture_front(&Writes(b"not even a picture".to_vec()), &into).unwrap();
+    let shot = capture_front(&Writes(b"not even a picture".to_vec()), &into, false).unwrap();
     assert_eq!(std::fs::read(&shot.path).unwrap(), b"not even a picture");
     drop(scratch);
 }
@@ -180,7 +180,7 @@ fn a_folder_that_cannot_be_made_is_told_in_the_words_of_the_disk() {
     // A file stands where the folder should be.
     std::fs::write(root.join("captures"), b"in the way").unwrap();
     let eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "x")]);
-    let refused = capture_front(&eyes, &root.join("captures").join(picture_name(1, 1))).unwrap_err();
+    let refused = capture_front(&eyes, &root.join("captures").join(picture_name(1, 1)), false).unwrap_err();
     let words = refused.words();
     assert!(words.starts_with("The window could not be captured: ") && words.contains("cannot be made"), "{words}");
     assert!(!words.contains("os error"), "{words}");
@@ -202,7 +202,7 @@ fn the_captures_are_kept_in_the_folder_of_the_data_where_nothing_tidies_them_awa
     // The newest of a full folder is never the one that goes (`kept_pictures`).
     let (scratch, into) = place("window-capture-kept");
     let eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "x")]);
-    capture_front(&eyes, &into).unwrap();
+    capture_front(&eyes, &into, false).unwrap();
     assert!(into.exists());
     drop(scratch);
 }
@@ -228,7 +228,7 @@ fn the_pill_names_the_app_and_where_the_picture_went() {
     assert!(added.contains("Notes") && added.contains("Claude Code") && added.ends_with("prompt"), "{added}");
     assert!(!added.to_lowercase().contains("sent"), "nothing was sent: {added}");
     assert!(to_pick("Notes").contains("Notes"));
-    let shot = Shot { path: PathBuf::from("/data/captures/window-1-001.png"), about: Glimpse::new("Notes", "", None) };
+    let shot = Shot { path: PathBuf::from("/data/captures/window-1-001.png"), about: Glimpse::new("Notes", "", None), text: Text::NotAsked };
     let kept = kept_at(&shot);
     assert!(kept.contains("Notes") && kept.contains("/data/captures/window-1-001.png"), "{kept}");
 }
@@ -241,4 +241,55 @@ fn the_screen_of_a_scripted_run_has_cursio_on_top_and_a_window_in_front_that_is_
     assert!(windows.first().is_some_and(Window::is_cursios), "Cursio's own window is the topmost, as it is when the key is pressed from another app and Cursio lies above");
     let found = in_front(&*eyes).unwrap();
     assert_eq!((found.app.as_str(), found.title.as_str()), ("Notes", "Shopping list"));
+}
+
+// ---- the words of the window (b2604, c) ----------------------------------------------------------------------------------------------------------------------
+
+/// A screen whose window says `words` when Accessibility is asked, and that does or does not let Cursio read other apps.
+fn reading(words: Option<&str>, may: bool) -> StandIn {
+    let mut eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "Shopping list")]);
+    eyes.reading = may;
+    eyes.words = words.map(str::to_string);
+    eyes
+}
+
+#[test]
+fn the_words_of_the_window_are_asked_for_only_when_the_switch_is_on_and_macos_has_allowed_it() {
+    // Not asked for: Accessibility is not asked for anything, and the picture goes alone.
+    let (_scratch, into) = place("window-capture-no-words");
+    let eyes = reading(Some("Milk\nEggs"), true);
+    let shot = capture_front(&eyes, &into, false).unwrap();
+    assert_eq!((shot.text, shot.about.text.as_deref()), (Text::NotAsked, None));
+    assert_eq!(eyes.told.load(Ordering::SeqCst), 0, "the words were not asked for");
+    // Asked for and allowed: the words ride with the picture, and the app and the title with them.
+    let (_scratch, into) = place("window-capture-words");
+    let eyes = reading(Some("Milk\nEggs"), true);
+    let shot = capture_front(&eyes, &into, true).unwrap();
+    assert_eq!((shot.text, shot.about.text.as_deref()), (Text::Taken, Some("Milk\nEggs")));
+    assert_eq!((shot.about.app.as_str(), shot.about.title.as_str()), ("Notes", "Shopping list"));
+    assert_eq!(eyes.told.load(Ordering::SeqCst), 1);
+    // Asked for and not allowed: the picture is made all the same, Accessibility is asked for nothing, and the capture knows why there are no words.
+    let (_scratch, into) = place("window-capture-no-leave-to-read");
+    let eyes = reading(Some("Milk"), false);
+    let shot = capture_front(&eyes, &into, true).unwrap();
+    assert_eq!((shot.text, shot.about.text), (Text::NoLeave, None));
+    assert_eq!(eyes.told.load(Ordering::SeqCst), 0, "no leave, no ask");
+    assert_eq!(eyes.taken.load(Ordering::SeqCst), 1, "the picture was made");
+    // A window that shows no words, or only blanks, has none.
+    for words in [None, Some("  \n\t ")] {
+        let (_scratch, into) = place("window-capture-empty");
+        let shot = capture_front(&reading(words, true), &into, true).unwrap();
+        assert_eq!((shot.text, shot.about.text), (Text::Nothing, None), "{words:?}");
+    }
+}
+
+#[test]
+fn the_pill_says_why_there_are_no_words_and_says_nothing_where_there_are_or_none_were_asked_for() {
+    let shot = |text| Shot { path: PathBuf::from("/data/captures/window-1-001.png"), about: Glimpse::new("Notes", "", None), text };
+    assert_eq!(text_note(&shot(Text::NotAsked)), None);
+    assert_eq!(text_note(&shot(Text::Taken)), None);
+    let off = text_note(&shot(Text::NoLeave)).expect("a reason");
+    assert!(off.contains("without its text") && off.contains("macOS"), "{off}");
+    let none = text_note(&shot(Text::Nothing)).expect("a reason");
+    assert!(none.contains("no text"), "{none}");
 }

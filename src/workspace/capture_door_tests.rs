@@ -36,7 +36,7 @@ fn a_capture_is_a_card_in_the_draft_of_the_thread_and_nothing_is_said_to_the_age
     let (_guard, handle, workspace, thread) = one_tab(cx, 60);
     let folder = crate::testkit::scratch::Scratch::new("capture-draft");
     let into = folder.join("captures").join(window_capture::picture_name(1_795_000_000, 1));
-    let shot = window_capture::capture_front(&StandIn::sample(), &into).expect("a capture of the stand-in screen");
+    let shot = window_capture::capture_front(&StandIn::sample(), &into, true).expect("a capture of the stand-in screen");
     crate::chat_ui::ChatView::forget_told();
     let shown = cx
         .update_window(handle, |_, window, cx| {
@@ -52,6 +52,9 @@ fn a_capture_is_a_card_in_the_draft_of_the_thread_and_nothing_is_said_to_the_age
         assert_eq!(attached[0], shot.path.to_string_lossy());
         assert!(attached[1].starts_with(&*crate::chat::context_dir().to_string_lossy()) && attached[1].contains("/window-"), "the chip is a file of the folder of the chips: {attached:?}");
         assert_eq!(chat.chips(), ["window: Notes \u{b7} Shopping list"], "called by the app and the title of the window that the key took");
+        // The words of the window were asked for, and they are in the file under the chip, which is what the agent reads of it.
+        let under = std::fs::read_to_string(&attached[1]).expect("the file under the chip");
+        assert!(under.contains("App: Notes") && under.contains("Window title: Shopping list") && under.contains("Milk\nEggs\nBread"), "{under}");
         assert!(chat.draft(cx).trim().is_empty(), "and no path of it is in the words: {:?}", chat.draft(cx));
         let note = ws.panes[&thread].note.as_ref().map(|note| note.text.clone());
         assert_eq!(note.as_deref(), Some("Picture attached to the message: say what about it"));

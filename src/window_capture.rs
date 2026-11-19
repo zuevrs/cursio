@@ -24,6 +24,21 @@ pub struct Shot {
     pub path: PathBuf,
     /// What the window is: the app that it belongs to, as the Mac names it, and its title. They go along with the picture as one chip (`glimpse.rs`).
     pub about: Glimpse,
+    /// What became of the window's words (`[capture] text`): the pill says it where they are missing for a reason that the person can mend.
+    pub text: Text,
+}
+
+/// What became of the words that the window shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Text {
+    /// They were not asked for (the switch of the words is off).
+    NotAsked,
+    /// They are on the chip.
+    Taken,
+    /// They were asked for and macOS has not let Cursio read other apps (the Accessibility step of the setup).
+    NoLeave,
+    /// They were asked for and allowed, and the window showed none (or its app did not answer in time).
+    Nothing,
 }
 
 /// Why there is no capture. `words` says it for the pill.
@@ -61,6 +76,14 @@ pub trait Eyes: Send + Sync {
     fn windows(&self) -> Result<Vec<Window>, String>;
     /// A picture of one window, in the file `out`: the window alone, with no shadow and no sound.
     fn picture(&self, window: &Window, out: &Path) -> Result<(), String>;
+    /// Whether macOS lets Cursio read what other apps show (Accessibility): the words of a window are asked for only when it does.
+    fn may_read(&self) -> bool {
+        false
+    }
+    /// The words that one window shows, none where it shows none or its app does not answer in time.
+    fn text(&self, _window: &Window) -> Option<String> {
+        None
+    }
 }
 
 /// The Mac's own eyes: what `cursio screen` reads, the same calls.
@@ -82,6 +105,14 @@ impl Eyes for Mac {
     fn picture(&self, window: &Window, out: &Path) -> Result<(), String> {
         screen::picture_of_window(window, out)
     }
+
+    fn may_read(&self) -> bool {
+        screen::access().accessibility
+    }
+
+    fn text(&self, window: &Window) -> Option<String> {
+        screen::words_of_window(window, crate::glimpse::MOST_TEXT)
+    }
 }
 
 /// Eyes for a screen that is not there: a test, and a scripted run (which has no screen to take a picture of). The windows and the app in front are what the
@@ -94,6 +125,12 @@ pub struct StandIn {
     pub broken: Option<String>,
     /// How many pictures were asked for.
     pub taken: AtomicUsize,
+    /// Whether macOS lets Cursio read what other apps show (Accessibility).
+    pub reading: bool,
+    /// What every window shows, when it is asked (None: it shows no words).
+    pub words: Option<String>,
+    /// How many times the words were asked for.
+    pub told: AtomicUsize,
 }
 
 impl StandIn {
@@ -121,6 +158,9 @@ impl StandIn {
             ],
             broken: None,
             taken: AtomicUsize::new(0),
+            reading: true,
+            words: Some("Milk\nEggs\nBread".to_string()),
+            told: AtomicUsize::new(0),
         }
     }
 }
@@ -144,6 +184,15 @@ impl Eyes for StandIn {
             return Err(why.clone());
         }
         std::fs::write(out, crate::region::placeholder()).map_err(|error| crate::io_words::why(&error))
+    }
+
+    fn may_read(&self) -> bool {
+        self.reading
+    }
+
+    fn text(&self, _: &Window) -> Option<String> {
+        self.told.fetch_add(1, Ordering::SeqCst);
+        self.words.clone()
     }
 }
 
@@ -174,17 +223,18 @@ pub fn in_front(eyes: &dyn Eyes) -> Result<Window, Refusal> {
     found.ok_or(Refusal::NoWindow)
 }
 
-/// A capture of the window in front, kept in the file `into`.
-pub fn capture_front(eyes: &dyn Eyes, into: &Path) -> Result<Shot, Refusal> {
+/// A capture of the window in front, kept in the file `into`; with its words where `with_text` says so and macOS has let Cursio read other apps.
+pub fn capture_front(eyes: &dyn Eyes, into: &Path, with_text: bool) -> Result<Shot, Refusal> {
     if !eyes.may_record() {
         return Err(Refusal::NeedsRecording);
     }
     let window = in_front(eyes)?;
-    take(eyes, &window, into)
+    take(eyes, &window, into, with_text)
 }
 
-/// A picture of `window`, kept in the file `into`: made beside it first, so that `into` is whole or not there (`atomic_file`), and readable by the person alone.
-pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path) -> Result<Shot, Refusal> {
+/// A picture of `window`, kept in the file `into`: made beside it first, so that `into` is whole or not there (`atomic_file`), and readable by the person alone. The words that the
+/// window shows are asked of Accessibility after the picture, and only when `with_text` is so and macOS has let Cursio read other apps: a picture is never held back for them.
+pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path, with_text: bool) -> Result<Shot, Refusal> {
     let Some(folder) = into.parent() else {
         return Err(Refusal::Failed(tr!("the folder of the pictures is not known").to_string()));
     };
@@ -209,7 +259,16 @@ pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path) -> Result<Shot, Refus
         return Err(Refusal::Failed(tr_f!("{path} cannot be written: {why}", path = into.display(), why = crate::io_words::why(&error))));
     }
     crate::kept_pictures::kept(into, folder);
-    Ok(Shot { path: into.to_path_buf(), about: Glimpse::new(&window.app, &window.title, None) })
+    let may = with_text && eyes.may_read();
+    let words = if may { eyes.text(window) } else { None };
+    let about = Glimpse::new(&window.app, &window.title, words.as_deref());
+    let text = match (with_text, may, about.text.is_some()) {
+        (false, ..) => Text::NotAsked,
+        (true, false, _) => Text::NoLeave,
+        (true, true, true) => Text::Taken,
+        (true, true, false) => Text::Nothing,
+    };
+    Ok(Shot { path: into.to_path_buf(), about, text })
 }
 
 /// Where the captures are kept: in the folder of Cursio's own data, where nothing takes them away but the cap of `kept_pictures` (half a gigabyte, the one used
@@ -241,6 +300,15 @@ pub fn to_pick(app: &str) -> String {
 /// What it says when there is no pane at all: the picture is kept, and the line says where.
 pub fn kept_at(shot: &Shot) -> String {
     tr_f!("No pane to put the window of {app} in: the picture is at {path}", app = shot.about.app, path = shot.path.display())
+}
+
+/// What the pill adds where the words of the window were asked for and are not there for a reason that the person can mend or should know.
+pub fn text_note(shot: &Shot) -> Option<String> {
+    match shot.text {
+        Text::NoLeave => Some(tr!("without its text: macOS has not let Cursio read other apps").to_string()),
+        Text::Nothing => Some(tr!("the window showed no text").to_string()),
+        Text::NotAsked | Text::Taken => None,
+    }
 }
 
 #[cfg(test)]

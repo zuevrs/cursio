@@ -8,6 +8,7 @@ use crate::config::{Config, State};
 use crate::session::Session;
 use crate::theme::Appearance;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use std::sync::Arc;
 
 struct Opened {
     _guard: crate::probe::WindowGuard,
@@ -83,4 +84,32 @@ fn the_system_is_asked_for_the_key_only_while_the_capture_is_on_and_has_one() {
     assert!(!why.is_empty() && !why.contains("os error"), "a key that is not one says why: {why:?}");
     config.capture.enabled = false;
     assert_eq!(wanted(&config), Ok(None), "off says nothing of a key that is wrong");
+}
+
+#[gpui_kit::test]
+fn the_words_of_the_window_asked_for_without_the_leave_to_read_other_apps_leave_the_picture_alone_and_the_pill_says_why(cx: &mut TestAppContext) {
+    let mut config = Config::default();
+    config.capture.enabled = true;
+    config.capture.text = true;
+    let o = opened(cx, config);
+    o.shell.update(cx, |shell, _| shell.capture.eyes = Arc::new(crate::window_capture::StandIn { reading: false, ..crate::window_capture::StandIn::sample() }));
+    press(cx, &o);
+    let (path, words) = kept(cx, &o);
+    assert!(path.is_some_and(|path| path.exists()), "the picture was made all the same");
+    let words = words.unwrap_or_default();
+    assert!(words.contains("Notes") && words.contains("without its text"), "the pill says what happened to the words: {words}");
+
+    // The lock of the windows is one for the process and is not taken twice by one test: this window lets go of it before the next opens.
+    drop(o);
+    // With the leave, and with the words switched off, the pill has nothing to add.
+    for (text, reading) in [(true, true), (false, false)] {
+        let mut config = Config::default();
+        config.capture.enabled = true;
+        config.capture.text = text;
+        let o = opened(cx, config);
+        o.shell.update(cx, |shell, _| shell.capture.eyes = Arc::new(crate::window_capture::StandIn { reading, ..crate::window_capture::StandIn::sample() }));
+        press(cx, &o);
+        let words = kept(cx, &o).1.unwrap_or_default();
+        assert!(words.contains("Notes") && !words.contains("without its text"), "text {text}, reading {reading}: {words}");
+    }
 }

@@ -52,7 +52,7 @@ impl Permission {
     pub(super) fn works(self) -> &'static str {
         match self {
             Permission::ScreenRecording => tr!("Lets Cursio see other apps: the screen tools, Point at the screen and the window in front"),
-            Permission::Accessibility => tr!("Lets Cursio use the mouse and keyboard in other apps: the screen tools of your agents"),
+            Permission::Accessibility => tr!("Lets Cursio use other apps: the screen tools of your agents, and the text of a captured window"),
             Permission::Microphone => tr!("Lets Dictation hear you. It needs Speech Recognition as well"),
             Permission::Notifications => tr!("Banners when an agent needs you or has finished, while Cursio is behind other windows"),
         }
@@ -62,7 +62,7 @@ impl Permission {
     pub(super) const fn search_words(self) -> &'static str {
         match self {
             Permission::ScreenRecording => "permission permissions macos privacy security screen recording record capture picture screenshot point at the screen tools allow",
-            Permission::Accessibility => "permission permissions macos privacy security accessibility mouse keyboard click type control screen tools allow",
+            Permission::Accessibility => "permission permissions macos privacy security accessibility mouse keyboard click type control screen tools read text window capture allow",
             Permission::Microphone => "permission permissions macos privacy security microphone mic speech recognition dictation voice listen allow",
             Permission::Notifications => "permission permissions macos privacy security notifications banners alerts sounds allow",
         }

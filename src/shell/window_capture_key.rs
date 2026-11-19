@@ -76,8 +76,9 @@ impl Shell {
         let secs = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
         let into = window_capture::directory().join(window_capture::picture_name(secs, self.capture.count));
         let eyes = self.capture.eyes.clone();
+        let with_text = self.config.capture.text;
         self.capture._task = Some(cx.spawn_in(window, async move |this, cx| {
-            let made = cx.background_executor().spawn(async move { window_capture::capture_front(&*eyes, &into) }).await;
+            let made = cx.background_executor().spawn(async move { window_capture::capture_front(&*eyes, &into, with_text) }).await;
             let _ = this.update_in(cx, |this, window, cx| this.captured(made, window, cx));
         }));
     }
@@ -121,6 +122,11 @@ impl Shell {
             Shown::Pane => (window_capture::on_the_line(&shot.about.app), false),
             Shown::Agent(name) => (window_capture::added_to(name, &shot.about.app), false),
             Shown::Asking => (window_capture::to_pick(&shot.about.app), false),
+        };
+        // Where the words of the window were asked for and are not there, the pill says why.
+        let words = match window_capture::text_note(&shot) {
+            Some(note) if !trouble => tr_f!("{said}; {note}", said = words, note = note),
+            _ => words,
         };
         self.capture_says(words, trouble, window, cx);
     }

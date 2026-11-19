@@ -34,7 +34,7 @@ fn the_capture_is_a_switch_that_is_off_and_two_steps_in_the_order_they_are_done(
     assert!(same(standing.middle(), button.middle()) && standing.right() <= button.x + 0.5, "the word of step 1 stands left of its button on one line: {standing:?} {button:?}");
     assert!(boxes.at("permission-notifications-open").y < switch.y, "the four rows come first and the capture is under them");
     let told = said(cx, &view);
-    assert!(told.contains("  capture: off, key \u{2303}\u{2325}W\n"), "the page says how the capture stands to a script, and that it is off until a person switches it on: {told}");
+    assert!(told.contains("  capture: off, key \u{2303}\u{2325}W, text off\n"), "the page says how the capture stands to a script, and that it is off until a person switches it on: {told}");
     assert!(fake.borrow().asked.is_empty() && fake.borrow().opened.is_empty(), "drawing the setup asks macOS nothing");
 }
 
@@ -120,6 +120,8 @@ fn the_search_finds_the_capture_by_what_a_person_would_type(cx: &mut TestAppCont
         ("screenshot", "Capture the window in front"),
         ("shortcut", "2. Choose the key"),
         ("record the screen", "1. Let Cursio record the screen"),
+        ("window text", "Take the words of the window too"),
+        ("read other apps", "Let Cursio read other apps"),
     ] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
@@ -140,9 +142,28 @@ fn in_the_narrowest_window_the_steps_are_whole_and_their_controls_a_hand_wide(cx
     let (_guard, handle, _view) = page(cx, &fake);
     let boxes = super::welcome_settings::narrow(cx, handle, 560.0, 900.0);
     let body = boxes.at("settings-body");
-    for name in ["capture-window", "capture-screen-standing", "capture-screen-open", "shortcut-6"] {
+    for name in ["capture-window", "capture-screen-standing", "capture-screen-open", "shortcut-6", "capture-text", "capture-text-access-standing", "capture-text-access-open"] {
         let spot = boxes.at(name);
         assert!(spot.x >= body.x - 0.5 && spot.right() <= body.right() + 0.5, "{name} {spot:?} is not whole in {body:?}");
     }
     assert!(boxes.at("capture-screen-open").h >= 24.0 && boxes.at("capture-window").h >= 24.0, "the button and the switch are a hand tall");
+}
+
+#[gpui_kit::test]
+fn the_words_of_the_window_are_a_switch_and_a_step_of_their_own_and_the_step_asks_for_accessibility_alone(cx: &mut TestAppContext) {
+    let fake = Fake::saying(NONE, speech::Access::Ready, Some(2));
+    let (_guard, handle, view) = page(cx, &fake);
+    let boxes = drawn(cx, handle);
+    let (key, text, access) = (boxes.at("shortcut-6"), boxes.at("capture-text"), boxes.at("capture-text-access-open"));
+    assert!(key.y < text.y && text.y < access.y, "the switch of the words and its step come after the two steps of the capture: {key:?} {text:?} {access:?}");
+    assert!(said(cx, &view).contains(", text off\n"), "the page says that the words are off until a person switches them on: {}", said(cx, &view));
+    let (picked, _listening) = listen(cx, &view);
+    reach(cx, handle, &view, "capture-text");
+    click(cx, handle, "capture-text");
+    assert_eq!(*picked.borrow(), [Pick::CaptureText(true)], "the switch of the words is the one pick: it does not switch the capture itself");
+    assert!(fake.borrow().asked.is_empty(), "switching the words on asks macOS for nothing: the step beside it says where to go");
+    reach(cx, handle, &view, "capture-text-access-open");
+    click(cx, handle, "capture-text-access-open");
+    assert_eq!(fake.borrow().asked, [Need::Accessibility], "the step asks for Accessibility alone, and not for the screen");
+    assert_eq!(fake.borrow().opened, [Need::Accessibility.pane_address()], "and opens its pane");
 }
