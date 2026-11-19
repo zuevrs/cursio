@@ -498,10 +498,10 @@ pub fn choose_local_port(machine: &str, remote: u16, forwards: &[ForwardConfig])
         return Ok(remote);
     }
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .map_err(|error| format!("cannot choose a free local port on 127.0.0.1: {error}"))?;
+        .map_err(|error| format!("cannot choose a free local port on 127.0.0.1: {}", crate::io_words::why(&error)))?;
     let chosen = listener
         .local_addr()
-        .map_err(|error| format!("cannot read local port: {error}"))?
+        .map_err(|error| format!("cannot read local port: {}", crate::io_words::why(&error)))?
         .port();
     Ok(chosen)
 }
