@@ -1450,12 +1450,14 @@ mod translations {
     /// is how macOS stands towards banners. It is the name of an Apple class and no text of the window, so no `tr!` can hold it; the scanner counts the C string of a class
     /// lookup, as it counts the seven that stand in the same file already (`NSGlassEffectView`, `NSData`, `NSSound`, `SMAppService`). The page's own words, and the three addresses
     /// of System Settings that it opens (they stand in `screen.rs` with the two that the screen tools open), add nothing.
+    /// The row that says which key sends (b2783) took the three bare texts of the tip of a send button (`Send` and `New line` of the rows that say the keys, and the `New line` of the
+    /// row that a send button with nothing at work says) into one `tr_const!` and `tr!` calls in `chat_ui/send_ways.rs`: the Thread goes from 1280 to 1277 where the pack met the batches (it was 1293 to 1290 before) (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         // Lowered by 1 where the four agent cards met the Q8 and Q9 batches (settle_batch_1118q9, the scanner of this file said so): 2624 to 2623.
         ("Workspace", 2623),
         ("Settings", 1907),
-        // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280.
-        ("Thread", 1280),
+        // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
+        ("Thread", 1277),
         ("Other window files", 941),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.

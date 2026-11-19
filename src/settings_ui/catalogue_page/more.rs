@@ -26,7 +26,7 @@ pub(in crate::settings_ui) const CALLS_WORDS: &str = "calls call grouped group g
 pub(in crate::settings_ui) const HIDE_CALLS: &str = tr_const!("Hide calls");
 pub(in crate::settings_ui) const HIDE_CALLS_ABOUT: &str =
     tr_const!("The ones that worked: only those leave the Thread. All: every call does. Answers only: the calls and the thinking. A call that failed or that asks always stays.");
-pub(in crate::settings_ui) const HIDE_CALLS_WORDS: &str = "hide hidden calls call tools tool worked failed errors all answers only show shown rows thread chat work quiet clean verbose";
+pub(in crate::settings_ui) const HIDE_CALLS_WORDS: &str = "hide hidden calls call tools tool worked failed errors all answers only show shown rows thread work quiet clean verbose";
 pub(in crate::settings_ui) const SWITCH_CARRIES: &str = "When I switch agent, carry";
 pub(in crate::settings_ui) const SWITCH_CARRIES_ABOUT: &str =
     "What goes along when a Thread goes on with another agent: all of it, a summary with the changes, or the plan only. A hand-off from the palette chooses for one Thread.";

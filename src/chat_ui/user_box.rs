@@ -265,8 +265,9 @@ mod tests {
         use crate::config::ThreadWidth;
         let line = |chars: usize| "word ".repeat(chars / 5 + 1).chars().take(chars).collect::<String>();
         assert_eq!(line_chars(), LINE_CHARS, "the column that nothing chooses is the one that the count was made for");
-        // Three lines and a letter of the narrow column (103 letters to a line) are a fourth line there, and three lines of the usual one.
-        let words = line(103 * 3 + 1);
+        // Three lines of the narrow column (103 letters to a line) and a letter past them are a fourth line there, and three lines of the usual one (the first of the two
+        // extra characters is a space, which the end of a text drops, so the second is the letter).
+        let words = line(103 * 3 + 2);
         assert!(!user_fold(&words), "at the usual column these words are three lines");
         column::take(ThreadWidth::Narrow, false);
         assert!(user_fold(&words), "a narrower column sets them over a fourth");
