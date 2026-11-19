@@ -25,7 +25,7 @@ fn ink_of(cx: &mut TestAppContext, path: &str) -> Ink {
     let side = (pixels.len() as f32 / 4.0).sqrt().round() as usize;
     assert_eq!(side * side * 4, pixels.len(), "{path} is drawn square");
     let (mut left, mut top, mut right, mut bottom) = (side, side, 0, 0);
-    for (at, pixel) in pixels.chunks_exact(4).enumerate() {
+    for (at, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
         if pixel[3] >= 128 {
             let (x, y) = (at % side, at / side);
             (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));

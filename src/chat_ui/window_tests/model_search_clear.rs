@@ -33,19 +33,19 @@ fn the_search_of_the_models_list_has_a_button_that_empties_it_while_there_are_wo
     let rows = names_with(&whole, "chat-setting-model-");
     // The keyboard is in the field when the menu has opened: what is typed is what is searched for.
     in_a_step(cx, handle, |window, cx| window.input("gemini", cx));
-    let narrowed = in_a_step(cx, handle, |window, cx| drawn_again(window, cx));
+    let narrowed = in_a_step(cx, handle, drawn_again);
     assert_eq!(names_with(&narrowed, "chat-setting-model-").len(), 4, "the four models that say gemini");
     assert!(narrowed.contains_key("chat-model-search-clear"), "words are in the field: {:?}", names_with(&narrowed, "chat-model-"));
     inside_at_the_end(&narrowed, "the plain list");
     in_a_step(cx, handle, |window, cx| click_on(window, cx, "chat-model-search-clear"));
-    let cleared = in_a_step(cx, handle, |window, cx| drawn_again(window, cx));
+    let cleared = in_a_step(cx, handle, drawn_again);
     assert_eq!(names_with(&cleared, "chat-setting-model-"), rows, "the whole list is back");
     assert!(cleared.contains_key("chat-model-search") && !cleared.contains_key("chat-model-search-clear"), "the button goes with the words and the field stays: {:?}", names_with(&cleared, "chat-model-"));
     // The keyboard is in the field still: the next words narrow the list again.
     in_a_step(cx, handle, |window, cx| window.input("deepseek", cx));
-    let again = in_a_step(cx, handle, |window, cx| drawn_again(window, cx));
+    let again = in_a_step(cx, handle, drawn_again);
     assert_eq!(names_with(&again, "chat-setting-model-").len(), 4, "the four of DeepSeek: {:?}", names_with(&again, "chat-setting-model-"));
-    in_a_step(cx, handle, |window, cx| close_menu(window, cx));
+    in_a_step(cx, handle, close_menu);
 }
 
 fn two_ready() -> AgentList {
@@ -77,15 +77,15 @@ fn the_search_under_the_row_of_tabs_has_the_same_button(cx: &mut TestAppContext)
     let rows = names_with(&boxes, "chat-setting-model-");
     assert_eq!(rows.len(), 3, "the three models of the lit agent: {rows:?}");
     in_a_step(cx, handle, |window, cx| view.update(cx, |view, cx| view.type_text("opus", window, cx)));
-    let narrowed = in_a_step(cx, handle, |window, cx| drawn_again(window, cx));
+    let narrowed = in_a_step(cx, handle, drawn_again);
     assert_eq!(names_with(&narrowed, "chat-setting-model-"), ["chat-setting-model-opus"], "typing narrows the list");
     inside_at_the_end(&narrowed, "under the tabs");
     in_a_step(cx, handle, |window, cx| click_on(window, cx, "chat-model-search-clear"));
-    let cleared = in_a_step(cx, handle, |window, cx| drawn_again(window, cx));
+    let cleared = in_a_step(cx, handle, drawn_again);
     assert_eq!(names_with(&cleared, "chat-setting-model-"), rows, "the whole list is back");
     assert!(!cleared.contains_key("chat-model-search-clear") && cleared.contains_key("chat-model-tabs"), "the button goes and the tabs stay: {:?}", names_with(&cleared, "chat-model-"));
     in_a_step(cx, handle, |window, cx| view.update(cx, |view, cx| view.type_text("haiku", window, cx)));
-    let again = in_a_step(cx, handle, |window, cx| drawn_again(window, cx));
+    let again = in_a_step(cx, handle, drawn_again);
     assert_eq!(names_with(&again, "chat-setting-model-"), ["chat-setting-model-haiku"], "the field takes the next words");
-    in_a_step(cx, handle, |window, cx| close_menu(window, cx));
+    in_a_step(cx, handle, close_menu);
 }
