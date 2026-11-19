@@ -49,7 +49,17 @@ pub(crate) fn now_secs() -> u64 {
     if widgets::deterministic_clock() {
         return 0;
     }
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
+    let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    // In an offscreen build or a test the clock that a script or a test moves (`widgets::advance_clock`) moves the seconds of a program that has been there too, as it
+    // moves the time of a message (`when::wall`): a test cannot wait a minute to see the seconds go on (b2694).
+    #[cfg(any(feature = "offscreen", test))]
+    {
+        wall + widgets::clock_ms() / 1000
+    }
+    #[cfg(not(any(feature = "offscreen", test)))]
+    {
+        wall
+    }
 }
 
 impl ChatView {

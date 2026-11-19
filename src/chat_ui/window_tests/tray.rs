@@ -256,6 +256,49 @@ fn the_tray_follows_the_programs_and_not_the_turn_and_the_last_program_ending_gi
         .unwrap();
 }
 
+/// b2694: how long a program has been there goes on with the clock. The Thread's ticker is a second long and draws the Thread again at every third second while
+/// something is left running (`tray::is_read_second`), and each drawing says what the clock says then. The clock is moved by hand (`widgets::advance_clock`), as
+/// the `tick` of a script moves it. The window names boxes and not words, so the words are read by their width: a program that has been there for twenty seconds
+/// is told in three letters and one that has been there for a second in two; when nine seconds have gone by on the clock the second says ten, and is wider than it was.
+/// The wall goes on while the window opens, so the numbers are far from the turn of a minute and of ten seconds.
+#[gpui_kit::test]
+fn the_seconds_a_program_has_been_there_go_on_with_the_clock_and_the_ticker_draws_the_tray_again_at_the_third_second(cx: &mut TestAppContext) {
+    let now = crate::chat_ui::running_card::now_secs();
+    if now == 0 {
+        // A picture run holds this clock at nothing on purpose (`widgets::deterministic_clock`): there is no clock to move.
+        return;
+    }
+    let programs = vec![left(4101, now - 20, "sleep 601", StopState::Running), left(4102, now - 1, "sleep 602", StopState::Running)];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs));
+    let widths = |cx: &mut TestAppContext| {
+        handle
+            .update(cx, |_, window, cx| {
+                let boxes = drawn_at(window, cx, 700.0);
+                (boxes["chat-tray-time-0"].2, boxes["chat-tray-time-1"].2)
+            })
+            .unwrap()
+    };
+    let (older, younger) = widths(cx);
+    assert!(older > younger, "twenty seconds are told in more letters than one, so the older is wider: {older} {younger}");
+    let redraws = std::rc::Rc::new(std::cell::Cell::new(0u32));
+    let _watch = cx.update(|cx| {
+        let redraws = redraws.clone();
+        cx.observe(&view, move |_, _| redraws.set(redraws.get() + 1))
+    });
+    // Nine seconds go by on the clock. The ticker is at its second second: nothing asks for the tray yet.
+    crate::widgets::advance_clock(Duration::from_secs(9));
+    for _ in 0..2 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    assert_eq!(redraws.get(), 0, "the first two seconds of the ticker draw nothing: a Thread that is not at work has nothing to count but the tray");
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(redraws.get() >= 1, "the third second of the ticker draws the Thread again, for the tray");
+    let (_, younger_now) = widths(cx);
+    assert!(younger_now > younger + 0.5, "`1s` has become `10s`, which is wider: {younger} then {younger_now}");
+}
+
 #[gpui_kit::test]
 fn a_thread_whose_program_ended_has_no_tray_because_nobody_is_left_to_take_a_stop(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(2)));
