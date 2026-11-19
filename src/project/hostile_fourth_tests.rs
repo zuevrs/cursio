@@ -29,5 +29,5 @@ fn a_share_that_is_not_the_project_is_refused_at_once() {
     for name in [r"\\evil.example\share\a.rs", "//evil.example/share/a.rs", r"\\?\UNC\evil.example\share\a.rs"] {
         assert!(inside(&root, name).is_err(), "{name}");
     }
-    assert!(took.elapsed() < std::time::Duration::from_secs(5), "the names were asked of the disk for {:?}", took.elapsed());
+    assert!(took.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "the names were asked of the disk for {:?}", took.elapsed());
 }

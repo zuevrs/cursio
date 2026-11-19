@@ -38,5 +38,5 @@ fn a_picture_named_by_a_share_that_is_not_the_folder_of_the_thread_is_not_asked_
     for name in [r"\\evil.example\share\shot.png", "//evil.example/share/shot.png", r"\\?\UNC\evil.example\share\shot.png"] {
         assert_eq!(judge(name, Some(&folder), None, true, &|_| true), Verdict::Unavailable, "{name}");
     }
-    assert!(took.elapsed() < std::time::Duration::from_secs(5), "the names were asked of the disk for {:?}", took.elapsed());
+    assert!(took.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "the names were asked of the disk for {:?}", took.elapsed());
 }

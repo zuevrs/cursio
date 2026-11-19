@@ -6586,7 +6586,7 @@ fn connect_with(
     end_within: Duration,
 ) -> std::io::Result<UnixStream> {
     if let Ok(stream) = UnixStream::connect(path) {
-        if !crate::os_token::ends_the_running_server(server_is_elevated, this_program_is_elevated) {
+        if !ends_the_running_server(server_is_elevated, this_program_is_elevated) {
             return Ok(stream);
         }
         drop(stream);
@@ -6594,6 +6594,29 @@ fn connect_with(
     }
     start()?;
     wait_for_socket(path)
+}
+
+/// Whether a server that is running is ended before it is used (`os_token`). Only Windows has tokens of two levels, and `os_token` is built there and in the tests that stand in for it:
+/// anywhere else a server that is running is the one that is used.
+#[cfg(any(windows, test))]
+fn ends_the_running_server(server_is_elevated: impl FnOnce() -> std::io::Result<bool>, this_program_is_elevated: impl FnOnce() -> std::io::Result<bool>) -> bool {
+    crate::os_token::ends_the_running_server(server_is_elevated, this_program_is_elevated)
+}
+
+#[cfg(not(any(windows, test)))]
+fn ends_the_running_server(_server_is_elevated: impl FnOnce() -> std::io::Result<bool>, _this_program_is_elevated: impl FnOnce() -> std::io::Result<bool>) -> bool {
+    false
+}
+
+/// What a server that was asked to end and did not leaves a person to do (the words are `os_token`'s, which Windows builds; elsewhere no server is ever asked).
+#[cfg(any(windows, test))]
+fn did_not_end() -> std::io::Error {
+    crate::os_token::did_not_end()
+}
+
+#[cfg(not(any(windows, test)))]
+fn did_not_end() -> std::io::Error {
+    std::io::Error::from(std::io::ErrorKind::TimedOut)
 }
 
 /// Asks the server at `path` to end, and waits until it has: its key file is gone, or nothing answers at it. A server that has not within `within` is an error, and nothing is started
@@ -6604,7 +6627,7 @@ fn end_running(path: &std::path::Path, within: Duration) -> std::io::Result<()> 
     let until = Instant::now() + within;
     while path.exists() && UnixStream::connect(path).is_ok() {
         if Instant::now() >= until {
-            return Err(crate::os_token::did_not_end());
+            return Err(did_not_end());
         }
         std::thread::sleep(Duration::from_millis(25));
     }

@@ -341,7 +341,7 @@ impl Drop for Ends {
     fn drop(&mut self) {
         let number = std::fs::read_to_string(&self.pid_file).ok().and_then(|text| text.trim().parse::<crate::os_process::Pid>().ok());
         let _ = ask_at(&self.key_file, Request::Shutdown, Duration::from_secs(5));
-        let until = Instant::now() + Duration::from_secs(15);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(15));
         while self.pid_file.exists() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }

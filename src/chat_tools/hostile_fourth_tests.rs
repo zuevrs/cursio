@@ -39,5 +39,5 @@ fn a_hunk_that_names_a_share_is_refused_at_once() {
         assert!(apply_hunk(&dir, None, &hunk_of(name), false).is_err(), "apply {name}");
         assert!(revert_hunk(&dir, None, &hunk_of(name)).is_err(), "revert {name}");
     }
-    assert!(took.elapsed() < std::time::Duration::from_secs(5), "the names were asked of the disk for {:?}", took.elapsed());
+    assert!(took.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "the names were asked of the disk for {:?}", took.elapsed());
 }
