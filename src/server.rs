@@ -7325,6 +7325,10 @@ pub enum Probe {
 /// What a socket that the system would not let the command line use is told as, to `cursio server status` and `cursio doctor`: the cause in the words of every
 /// other verb (`control::server_words`), and not the sentence of the system, in the language of the person's own system and with its number.
 pub(crate) fn troubled(error: &std::io::Error) -> Probe {
+    // A socket that was closed before the server said welcome is `read_exact`'s `failed to fill whole buffer`, which is the library's.
+    if error.kind() == std::io::ErrorKind::UnexpectedEof && error.get_ref().is_none() {
+        return Probe::Troubled("it hung up before it said welcome".to_string());
+    }
     Probe::Troubled(crate::io_words::why(error))
 }
 

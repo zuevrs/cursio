@@ -195,6 +195,18 @@ fn a_socket_that_the_system_will_not_let_through_is_told_in_words_with_no_number
     }
 }
 
+/// A socket that is taken and closed before the server has said welcome (it has no room for one more connection to wait, or it is ending) is a server that hung up, which is
+/// what `server status` and `cursio doctor` say of it, and not `failed to fill whole buffer`, which is `read_exact`'s.
+#[test]
+fn a_socket_that_was_closed_before_the_server_said_welcome_is_told_as_a_hang_up() {
+    let error = crate::wire::read_raw(&mut std::io::empty()).err().expect("a line with nothing on it has no frame");
+    let Probe::Troubled(told) = server::troubled(&error) else {
+        panic!("a socket that was closed is a trouble");
+    };
+    assert_eq!(told, "it hung up before it said welcome");
+    assert_eq!(troubled_words(&told), "the session server: it hung up before it said welcome");
+}
+
 /// Set in the child that follows the log.
 const FOLLOWER: &str = "CURSIO_TEST_LOG_FOLLOWER";
 const FOLLOWER_TEST: &str = "server_cmd::tests::a_child_follows_the_log_when_the_test_that_started_it_asks";
