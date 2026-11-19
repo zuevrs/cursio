@@ -499,3 +499,17 @@ fn a_lock_that_a_dead_thread_held_is_used_all_the_same() {
     assert!(mutex.is_poisoned());
     assert_eq!(*lock(&mutex), 5);
 }
+
+#[test]
+fn the_doc_says_what_the_windows_terminal_that_was_seen_has_and_names_no_conpty_dll_that_it_has_not() {
+    // b2601: the doc said that the ConPTY that Windows Terminal ships with is "a `conpty.dll` and an `OpenConsole.exe` of its own". The Windows Terminal of this PC (1.25.3131.0, the one of the
+    // Store) has an `OpenConsole.exe` and an `OpenConsoleProxy.dll` in its folder and no `conpty.dll`, so there is no DLL of it that a program could load, and the doc must not say there is.
+    let source = include_str!("../os_conpty.rs");
+    let doc: Vec<&str> = source.lines().take_while(|line| line.starts_with("//!")).map(|line| line.trim_start_matches("//!")).collect();
+    let doc = doc.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(!doc.contains("a `conpty.dll` and an `OpenConsole.exe` of its own"), "the doc says that Windows Terminal ships a conpty.dll, which the one that was seen does not have");
+    assert!(
+        doc.contains("1.25.3131.0") && doc.contains("`OpenConsole.exe`") && doc.contains("no `conpty.dll`"),
+        "the doc says which Windows Terminal was looked at, and what is in its folder: an OpenConsole.exe and no conpty.dll"
+    );
+}

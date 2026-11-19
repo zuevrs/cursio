@@ -59,7 +59,8 @@
 //! graphics protocol and the DCS of a sixel, so a program that prints the first (`wezterm imgcat`, `chafa -f iterm`) shows a picture in a pane and one that prints the others (`icat`,
 //! `chafa -f kitty`, `chafa -f sixels`) shows nothing; the question that such a program asks first (the kitty query) does not reach the terminal either, though the answer, typed, reaches
 //! the program. A flag of 1, tried to see that a flag does reach the call, held the program back until the terminal told where its cursor is. What the console of this Windows drops is not
-//! this program's to mend; the ConPTY that Windows Terminal ships with (a `conpty.dll` and an `OpenConsole.exe` of its own) was not tried, and is not here.
+//! this program's to mend. The Windows Terminal that was looked at (1.25.3131.0, the one of the Store) has an `OpenConsole.exe` in its folder and no `conpty.dll`, so there was no ConPTY of its
+//! own that a program could load, and none was tried.
 
 #[cfg(any(windows, test))]
 use std::collections::VecDeque;
