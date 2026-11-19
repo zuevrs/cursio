@@ -6,6 +6,7 @@
 //! Every part is bounded here, once, whoever made it: an app may call a window by a paragraph, and a window may show a book.
 //!
 //! A Mac's key makes a `Glimpse` (`window_capture`); a PC has no such key yet, and what the chip draws from a file is read the same on both, so the makers are idle there.
+// dead-allow: a PC has no key that makes the picture of a window, so the makers of this file are idle there
 #![cfg_attr(windows, allow(dead_code))]
 
 use crate::graphemes;
