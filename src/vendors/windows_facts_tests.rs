@@ -22,6 +22,8 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// or what it asks of the computer, so its row is `Unknown` and empty; its card says where to look in the place of a line (`install_words`, `droid_windows_tests.rs`).
 /// Antigravity is the twelfth card: native by the registry of agents of 2026-11-18, which lists a build of its server for `windows-x86_64` and `windows-aarch64` (`agy_acp_server.exe`). Its card says where to
 /// look on a PC (it has the installer of a Unix shell only), and no page that was read names a folder or a need of it there, so its places stay empty.
+/// Devin CLI is native by the list of Agent Client Protocol programs of 2026-11-18, which gives it a zip for `windows-x86_64` and for `windows-aarch64` with the program at
+/// `bin\devin.exe`; where a PC puts it and what its shell must have beside it, no page that was read says, so no folder, no place and no need is written for it.
 const PAGES: [Page; 13] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
     (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
@@ -36,7 +38,7 @@ const PAGES: [Page; 13] = [
     // Mended to the new fact: Hermes Agent is the eleventh card, and no saved page of it says anything of Windows, so its row says nothing either.
     (VendorId::Hermes, Way::Unknown, &[], &[], None),
     (VendorId::Antigravity, Way::Native, &[], &[], None),
-    (VendorId::Devin, Way::Unknown, &[], &[], None),
+    (VendorId::Devin, Way::Native, &[], &[], None),
 ];
 
 #[test]
