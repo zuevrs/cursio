@@ -319,7 +319,8 @@ fn row_width(plan: &Plan, items: &[Item], bare: Option<f32>) -> f32 {
 /// `plan_with_bare` for controls that have no chip of where the work will run.
 fn plan_core(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
     let of = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
-    let (send, model, more) = (of(Slot::Send).unwrap_or(0.0), of(Slot::Model), of(Slot::More).unwrap_or(MORE));
+    // The send is the card's control: the foot line under it has none, and a line that has none holds neither room nor a gap for one.
+    let (send, model, more) = (of(Slot::Send), of(Slot::Model), of(Slot::More).unwrap_or(MORE));
     let bare = model.zip(bare).filter(|&(model, bare)| bare + EPS < model).map(|(_, bare)| bare);
     // The chip of what is left of the plan is not kept in the order of the others, for it has no place among them: it stands where the
     // bar has room for everything else and for it, and is not there where it has not, and neither stands behind the overflow nor makes
@@ -357,9 +358,9 @@ fn plan_core(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
     // overflow where there are others behind it.
     let held = |kept: usize, model_width: f32| {
         let behind = kept < rest.len() || !menus.is_empty();
-        let count = 1 + usize::from(model.is_some()) + kept + usize::from(behind);
+        let count = usize::from(send.is_some()) + usize::from(model.is_some()) + kept + usize::from(behind);
         let words: f32 = rest[..kept].iter().map(|item| item.width).sum();
-        send + model_width + words + if behind { more } else { 0.0 } + GAP * (count - 1) as f32
+        send.unwrap_or(0.0) + model_width + words + if behind { more } else { 0.0 } + GAP * count.saturating_sub(1) as f32
     };
     let kept = (0..=rest.len()).rev().find(|&kept| held(kept, whole) <= width + EPS).unwrap_or(0);
     // Not even the send and the model made it: the model says less, the word of how much it thinks first.
@@ -372,7 +373,7 @@ fn plan_core(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
         .then(|| (model_width - (held(kept, model_width) - width)).max(MODEL_LEAST.min(model_width)));
 
     let mut shown: Vec<Slot> = rest[..kept].iter().map(|item| item.slot).collect();
-    shown.push(Slot::Send);
+    shown.extend(send.map(|_| Slot::Send));
     shown.extend(model.map(|_| Slot::Model));
     let behind = in_order(rest[kept..].iter().map(|item| item.slot).chain(menus.iter().copied()).collect());
     if !behind.is_empty() {
@@ -797,7 +798,7 @@ impl Element for Bar {
             if foot {
                 row.sort_by_key(|slot| slot.foot_order());
             }
-            // A slot that the plan names and no control stands for (the send, which the foot row has none of) takes no room and no gap.
+            // A slot that the plan names and no control stands for takes no room and no gap (the plan of the foot row does not name the send, which it has none of: `plan_core`).
             row.retain(|slot| at(*slot).is_some());
             let top = bounds.origin.y + (row_height + row_gap) * number as f32;
             let mut put = |slot: Slot, x: Pixels, window: &mut Window, cx: &mut App| {
@@ -1435,8 +1436,8 @@ mod tests {
         assert_eq!(plan(bar_in(360.0), &five_settings()).behind.len(), 5, "the old bar of a pane of this width: five things behind the overflow");
     }
 
-    /// The foot line of an access chip (120), the chain (90), the overflow and, where it is asked for, the chip of the place the Thread runs at (80). The plan holds a place for the
-    /// send that the foot line has none of (`plan_core`), so the room that the others take is 120 + 90 and the three gaps of the row of four: the place needs 302 points.
+    /// The foot line of an access chip (120), the chain (90), the overflow and, where it is asked for, the chip of the place the Thread runs at (80). The line has no send, so the
+    /// plan holds no room and no gap for one (`plan_core`): the three chips and the two gaps between them are all the place needs, 298 points.
     fn foot_items(place: bool) -> Vec<Item> {
         let mut items = vec![Item { slot: Slot::Mode, width: 120.0 }, Item { slot: Slot::Where, width: 90.0 }, Item { slot: Slot::More, width: field::FOOT_CHIP }];
         if place {
@@ -1446,11 +1447,22 @@ mod tests {
     }
 
     #[test]
+    fn a_foot_line_holds_no_room_and_no_gap_for_a_send_that_it_has_none_of() {
+        // The access chip, the chain and the place are 290 points and the two gaps between them 8: 298, and nothing is held after them for the send that only the card has.
+        let line = plan(298.0, &foot_items(true));
+        assert_eq!(line.shown(), vec![Slot::Where, Slot::Place, Slot::Mode], "the three chips and their two gaps are all that it needs: {line:?}");
+        for width in 100..700 {
+            let line = plan(width as f32, &foot_items(true));
+            assert!(!line.shown().contains(&Slot::Send), "at {width} the plan names no send for a line that has none: {line:?}");
+        }
+    }
+
+    #[test]
     fn the_chip_of_the_place_stands_after_the_chain_where_the_room_holds_it_whole_and_is_drawn_nowhere_else() {
-        let with = plan(302.0, &foot_items(true));
-        assert_eq!(with.rows, vec![vec![Slot::Where, Slot::Place, Slot::Mode, Slot::Send]], "it stands after the chain in the order of the bar: {with:?}");
+        let with = plan(298.0, &foot_items(true));
+        assert_eq!(with.rows, vec![vec![Slot::Where, Slot::Place, Slot::Mode]], "it stands after the chain in the order of the bar: {with:?}");
         assert_eq!(with.chain, None, "and the chain is whole beside it: {with:?}");
-        let short = plan(301.0, &foot_items(true));
+        let short = plan(297.0, &foot_items(true));
         assert!(!short.shown().contains(&Slot::Place) && !short.behind.contains(&Slot::Place), "a point short it is not drawn, and it is no row of the overflow either: {short:?}");
         assert_eq!(short.chain, None, "and the chain did not give up a letter for it: {short:?}");
         // The chip is never the reason that another control goes or that the chain is cut: where it stands the rest stands as it did without it, at every width.
@@ -1472,12 +1484,12 @@ mod tests {
         // Room for the chip of the isolation (60) and not for the place after it: the place is not drawn, the isolation is.
         let mut items = foot_items(true);
         items.push(Item { slot: Slot::Isolation, width: 60.0 });
-        let room = plan(302.0 + 64.0 - 1.0, &items);
+        let room = plan(298.0 + 64.0 - 1.0, &items);
         assert!(room.shown().contains(&Slot::Isolation) && !room.shown().contains(&Slot::Place), "{room:?}");
-        let both = plan(302.0 + 64.0, &items);
+        let both = plan(298.0 + 64.0, &items);
         assert!(both.shown().contains(&Slot::Isolation) && both.shown().contains(&Slot::Place), "{both:?}");
         // Where the isolation is a menu behind the overflow, the place is not drawn and is not in that list either.
-        let tight = plan(302.0 - 40.0, &items);
+        let tight = plan(298.0 - 40.0, &items);
         assert!(!tight.shown().contains(&Slot::Place) && !tight.behind.contains(&Slot::Place), "{tight:?}");
     }
 

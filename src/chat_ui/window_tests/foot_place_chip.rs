@@ -99,15 +99,21 @@ fn the_chip_is_drawn_only_where_the_chain_beside_it_is_whole_and_the_chain_and_t
         drawn_in(window, cx, 1_100.0);
         let wide = drawn_with(&view, "", window, cx);
         assert!(wide.contains_key("chat-place"), "in a pane of 1100 there is room for it: {:?}", names_with(&wide, "chat-"));
-        let natural = box_of(&wide, "chat-where").2;
+        let natural_wide = box_of(&wide, "chat-where").2;
+        // A pane under `narrow::WIDE_FROM` says the chain as the branch's name alone (`where_entry`), which is shorter: that is the chain whole there, read where the chip is not drawn.
+        drawn_in(window, cx, 300.0);
+        let narrow = drawn_with(&view, "", window, cx);
+        assert!(!narrow.contains_key("chat-place"), "in a pane of 300 there is no room for the chip: {:?}", names_with(&narrow, "chat-"));
+        let natural_narrow = box_of(&narrow, "chat-where").2;
         let mut gone_somewhere = false;
         for width in [900.0f32, 700.0, 560.0, 480.0, 420.0, 340.0, 300.0] {
             drawn_in(window, cx, width);
             let boxes = drawn_with(&view, "", window, cx);
             assert!(boxes.contains_key("chat-where") && boxes.contains_key("chat-setting-mode"), "at {width}: the chain and the access stand with or without the chip: {:?}", names_with(&boxes, "chat-"));
             if boxes.contains_key("chat-place") {
-                // The chain is what it is in a wide pane, with its gap before the chip: the chip took no letter of it.
+                // The chain is what it is without the chip (whole, as wide as the pane's class says it), with its gap before the chip: the chip took no letter of it.
                 let (chain, place) = (box_of(&boxes, "chat-where"), box_of(&boxes, "chat-place"));
+                let natural = if width < crate::chat_ui::narrow::WIDE_FROM { natural_narrow } else { natural_wide };
                 assert!((chain.2 - natural).abs() <= 0.5, "at {width}: the chain is whole beside the chip, {} wide and not {natural}", chain.2);
                 assert!(place.0 >= chain.0 + chain.2 + slots::GAP - 0.5, "at {width}: after the chain with its gap: {chain:?} {place:?}");
             } else {
