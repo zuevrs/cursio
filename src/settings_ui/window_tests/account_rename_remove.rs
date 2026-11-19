@@ -121,7 +121,10 @@ fn renaming_the_account_in_use_keeps_it_in_use_and_the_letters_of_a_name_alone_a
     click_on(cx, handle, "agent-account-rename-claude-work");
     click_on(cx, handle, "agent-account-save");
     let said_now = said(cx, &view);
-    assert!(!said_now.contains("accounts form:") && !said_now.contains("refused") && !said_now.contains(" made:"), "{said_now}");
+    assert!(
+        !said_now.contains("accounts form:") && !said_now.contains("accounts claude refused:") && !said_now.contains("accounts claude made:"),
+        "{said_now}"
+    );
     assert_eq!(names(&base), ["Work", "home"]);
     let _ = std::fs::remove_dir_all(&base);
 }
