@@ -495,3 +495,5 @@ mod send_keys_rows;
 mod column_look_rows;
 // The row `Hide calls` of More: four words that are a select, found by the words a person looks for it by, and what a press on a word picks.
 mod hide_calls_row;
+// The row `Close finished helpers` of More, after `Helpers open`: four words that are a select, the sentence that says what the time does, and what a press on a word picks.
+mod helpers_close_row;
