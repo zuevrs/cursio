@@ -199,7 +199,11 @@ pub struct Shape {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
     /// The file that the call is on, for a permission whose question and lines do not name it: the card says it in one dim line under the
-    /// question (b628). A window that does not know the field reads none.
+    /// question (b628). On the card of a secret that Cursio itself writes to a file of the project's folder (`request_secret`,
+    /// `elicit::Form::secret_to`) it is the name of that file, and the card says that the line is written there and not shown to the agent, in the
+    /// place of the words of any other secret card, which would not be true of this one. It is carried here and not in a field of its own: a new field
+    /// makes every `Shape`, and with it `Event::Ask`, larger, and the lists of the hostile matrix (`acp::tests::hostile_second`) held 1.5 MiB more for
+    /// a list of 40,000 offers when one was added. A window that does not know the field reads none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// The plan that a permission to leave planning is asked for (Markdown, as the agent wrote it): the card sets it as the Thread sets an

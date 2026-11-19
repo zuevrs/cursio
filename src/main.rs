@@ -514,6 +514,8 @@ mod theme_editor_ui;
 mod escapes;
 // The models of an agent that no Thread of the window has run, read for the first menu's tab of that agent (build322). It is of the window's build by its own first line.
 mod models_probe;
+// The dotenv file of a project's folder, that the tool which asks a person for a secret writes: private, whole or not at all, the lines it did not write kept.
+mod dotenv;
 
 use wire::Request;
 

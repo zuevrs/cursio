@@ -961,3 +961,5 @@ mod start_error_mode;
 mod tray_own;
 // The person's own instructions, one text of Settings that every agent is told: in the system prompt where the agent takes it, as a note at the first turn where it does not (b2751).
 mod custom_instructions;
+// Cursio's tool that asks the person for a secret at the Thread's door: the values go to the project's dotenv file and to nothing else, in no event, row, log or file of the run (b2752).
+mod secret_request;

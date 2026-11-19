@@ -31,14 +31,16 @@ pub(super) fn listed_for(key: &str) -> (Vec<String>, Value) {
 }
 
 #[test]
-fn the_question_tool_is_in_the_list_of_dsh_and_codex_and_in_no_other_and_the_rest_of_each_list_is_the_same() {
+fn the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_and_codex_and_in_no_other_and_the_rest_of_each_list_is_the_same() {
     let mut base: Option<Vec<String>> = None;
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let (names, _) = listed_for(card.key);
         assert!(names.iter().any(|name| name == "pane_list"), "{}: the tools of the level `panes`: {names:?}", card.key);
         assert_eq!(names.iter().any(|name| name == "ask_user_question"), matches!(vendor, VendorId::Dsh | VendorId::Codex), "{}: {names:?}", card.key);
-        let without: Vec<String> = names.into_iter().filter(|name| name != "ask_user_question").collect();
+        // The tool that asks for a secret (b2752) comes by the same door and is listed where the question tool is, and nowhere else.
+        assert_eq!(names.iter().any(|name| name == "request_secret"), matches!(vendor, VendorId::Dsh | VendorId::Codex), "{}: {names:?}", card.key);
+        let without: Vec<String> = names.into_iter().filter(|name| name != "ask_user_question" && name != "request_secret").collect();
         assert_eq!(*base.get_or_insert_with(|| without.clone()), without, "{}: a card's list is the same tools as every other's", card.key);
     }
 }

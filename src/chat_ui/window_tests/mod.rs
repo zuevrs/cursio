@@ -665,3 +665,5 @@ mod send_keys;
 mod column_look;
 // The choice `Hide calls` in a Thread that is open: the rows of the calls that worked, of all of them and of the thoughts go and come back, and the live line says what the agent does where its call has no row (`hide_calls`).
 mod calls_hidden;
+// The card of a request for secrets says where what is typed goes, and that the agent is not shown it (b2752).
+mod secret_to_card;

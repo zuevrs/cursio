@@ -46,6 +46,12 @@ pub(super) const LINE_HEIGHT: f32 = thread_card::LINE;
 /// What a card that asks for a secret says under its question: where the value goes, and that it goes nowhere else.
 pub(crate) const SECRET_NOTE: &str = "What you type goes to the agent and is kept nowhere else.";
 
+/// The note of a card of a secret that Cursio writes itself (`Shape::path`, the tool `request_secret`): the file that the line goes to, and that the agent is
+/// not shown it. It says what is true of this card, which the words of `SECRET_NOTE` are not.
+pub(crate) fn secret_to_note(file: &str) -> String {
+    tr_f!("What you type is written to {file} in this folder. The agent is not shown it.", file = file)
+}
+
 /// The words of the card that asks to sign in (`Shape::sign_in`, `build240`): the line under `NAME is not signed in` and the one button that goes. There is no
 /// button that lets it be: leaving is Escape (his word, A710: the Thread keeps the sentence and the one `Sign in`). The agent's own words are not these; what it
 /// said of why is behind `Details`.
@@ -965,7 +971,10 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                 spec.secret = true;
                 spec.typed = None;
                 spec.picked.clear();
-                spec.notes.push(SECRET_NOTE.to_string());
+                spec.notes.push(match &shape.path {
+                    Some(file) => secret_to_note(file),
+                    None => SECRET_NOTE.to_string(),
+                });
             }
         }
     }
@@ -2143,6 +2152,8 @@ mod sign_in_words_tests;
 mod key_hint_tests;
 #[cfg(test)]
 mod plan_ready_tests;
+#[cfg(test)]
+mod secret_to_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
