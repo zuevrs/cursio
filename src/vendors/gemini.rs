@@ -146,6 +146,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
+    // False, and it stays false: the field is a spike (see its doc). The ACP page of Gemini CLI names no method of the client for a terminal, and no page says whether it would run
+    // its commands through the client's if one were offered (it has a shell tool and a sandbox of its own): unknown: whether it uses the client's terminal. One real turn with a
+    // stand-in that offers it would say, and only then may this change.
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
@@ -174,7 +177,10 @@ pub const SPEC: VendorSpec = VendorSpec {
 };
 
 /// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`): Default "prompts for approval", Auto Edit `autoEdit` (the edits
-/// are approved), YOLO `yolo` "auto-approves all tools" and Plan.
+/// are approved), YOLO `yolo` "auto-approves all tools" and Plan. Its ACP page words the call `setSessionMode` as "the approval level for tool calls, for example
+/// `auto-approve`", but that example is none of the four ids that its source builds, so no row is written for it: an id that nobody has seen is a quiet dot. The model of a
+/// Thread is written with `session/set_model` (the page calls it `unstable_setSessionModel`), which the engine does for any agent whose `session/new` lists `models` and no
+/// `configOptions`: Gemini's does, so the card needs no word of its own for it (`acp::tests::gemini_dialect` pins both).
 const MODE_LOOK: super::mode_look::ModeLook = {
     use super::mode_look::ModeKind::*;
     super::mode_look::ModeLook { modes: &[("default", AsksFirst), ("autoEdit", EditsOnly), ("yolo", FullAccess), ("plan", Plan)], others: &[] }

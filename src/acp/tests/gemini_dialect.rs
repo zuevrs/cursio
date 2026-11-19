@@ -6,7 +6,7 @@
 //! No agent runs here and no hook is ever fired. Over ACP the real Gemini never runs its `SessionStart` and `Notification` hooks (google-gemini/gemini-cli issue 30129,
 //! seen in 0.66.0), so what a Thread of it shows has to come from ACP alone, and these tests give the engine nothing else.
 
-use super::dialect_helpers::{ends_turn, say, state_of, thread_of};
+use super::dialect_helpers::{ends_turn, ids, ready, say, setting, state_of, thread_of, values};
 use super::*;
 use crate::chat_options::fixtures;
 use crate::vendors::VendorId;
@@ -85,4 +85,44 @@ fn a_thread_of_gemini_takes_its_state_and_its_asks_from_acp_alone_and_waits_for_
     talk.update(said("hello"));
     ends_turn(&mut talk, "end_turn");
     assert_eq!(state_of(&talk), Some(AgentState::Done), "done at the end of the turn, which ACP says and no hook does");
+}
+
+#[test]
+fn a_thread_of_gemini_asks_initialize_and_then_the_session_and_is_ready_with_its_older_modes_and_models() {
+    let mut talk = Talk::new(gemini());
+    talk.ev(Ev::Start);
+    assert_eq!(talk.sent_methods(), ["initialize"]);
+    talk.hears(hello(1));
+    // Four ways to sign in are listed and none is gone through before the session says that one is needed.
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": session()}));
+    let told = talk.heard();
+    assert!(ready(&told), "{told:?}");
+    // The older lists of its source: modes (Plan among them) and models, and no option of the new kind.
+    let items = settings_told(&told);
+    assert_eq!(ids(&items), ["mode", "model"]);
+    let (mode, model) = (setting(&items, "mode"), setting(&items, "model"));
+    assert_eq!((mode.current.as_str(), values(mode)), ("default", vec!["default", "autoEdit", "yolo", "plan"]));
+    assert_eq!((model.current.as_str(), values(model)), ("auto-gemini-3", vec!["auto-gemini-3", "gemini-3-pro-preview", "gemini-3-flash-preview"]));
+    // What its handshake says it takes: pictures, and no session list, so the Thread's own list is not asked for one.
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Takes { image: true })), "{told:?}");
+    assert!(!talk.sent_methods().iter().any(|method| method == "session/list"));
+}
+
+#[test]
+fn the_mode_and_the_model_of_gemini_are_asked_for_with_the_older_methods_that_its_page_names() {
+    let mut talk = up();
+    talk.heard();
+    talk.says(chat::Input::Set { id: "mode".into(), value: "yolo".into() });
+    let asked = talk.sent.last().unwrap().clone();
+    assert_eq!(asked["method"], "session/set_mode");
+    assert_eq!(asked["params"], json!({"sessionId": "s1", "modeId": "yolo"}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked["id"].clone(), "result": {}}));
+    // Its page calls the model's method `unstable_setSessionModel`; the engine writes it as `session/set_model` for any agent that lists `models` and no
+    // `configOptions`, which is what Gemini's source builds, so the card needs no word of its own for it.
+    talk.says(chat::Input::Set { id: "model".into(), value: "gemini-3-flash-preview".into() });
+    let asked = talk.sent.last().unwrap().clone();
+    assert_eq!(asked["method"], "session/set_model");
+    assert_eq!(asked["params"], json!({"sessionId": "s1", "modelId": "gemini-3-flash-preview"}));
+    assert!(!talk.sent_methods().iter().any(|method| method == "session/set_config_option"), "{:?}", talk.sent_methods());
 }

@@ -128,6 +128,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
+    // False, and it stays false: the field is a spike (see its doc). The example of its headless page offers `terminal: true` among the client's capabilities, but no page says whether
+    // Grok then runs its commands through the client's terminal or keeps its own: unknown: whether it uses the client's terminal. One real turn with a stand-in that offers it
+    // would say, and only then may this change.
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
@@ -145,7 +148,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No reader (build272): Grok keeps no list of what runs that a program which only looks can read.
     #[cfg(feature = "gui")]
     running: None,
-    // Nothing is known of Grok's modes (see the note at the top of its power table): every row is a quiet dot.
+    // No mode of Grok is known, and the one recorded `session/new` of it (an older Grok, 1.0.41, a third party's capture) lists none: it gives the model and the level of its thinking as
+    // options, and its permissions come as the four offers of each ask. A mode that nobody has seen is a quiet dot, so the table is empty (`--always-approve` is a flag of its start and
+    // not a mode: its CLI reference names it, and no row of its power table says what it allows yet, Seen, not mended).
     mode_look: super::mode_look::NO_MODE_LOOK,
     // No command of Grok CLI opens a second screen onto a session that runs (`screens.tsv` of build273).
     #[cfg(feature = "gui")]
