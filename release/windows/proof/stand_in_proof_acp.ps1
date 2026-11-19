@@ -18,8 +18,9 @@
 #   session/fork               a new session with the turns of the first, and the settings that a Claude-like agent has: a mode, `default` or `plan`
 #   session/set_config_option  the mode of the session, kept (and an error for a value that is not one of its two)
 #   session/prompt             what is said back, by what the message asks:
-#                                the word "edit"   it changes README.md, src\lib.rs and makes docs\made_by_agent.txt in the folder of the session, and shows a tool
-#                                                  call of kind edit with a diff for each; in the mode `plan` it changes nothing and says so
+#                                the word "edit"   it asks the window's leave (session/request_permission, Allow once or Reject) and, when it has it, changes README.md,
+#                                                  src\lib.rs and makes docs\made_by_agent.txt in the folder of the session, and shows a tool call of kind edit with a
+#                                                  diff for each; in the mode `plan` it asks nothing, changes nothing and says so
 #                                "show FILE"       in one line: the file's length, how many carriage returns and lines it has and its last line (`README.md length=57 cr=0 lines=4
 #                                                  last=[...]`), or that it is not there
 #                                anything else     "You said: ..." and, for a session that is a fork, that it is
@@ -128,6 +129,28 @@ function Edit-File($session, [string]$folder, [string]$relative, [string]$tool, 
     Log 'edit' $session ("{0} {1} bytes -> {2} bytes" -f $relative, $before.Length, $new.Length)
 }
 
+# The leave of the window for the turn's edits, asked as an agent in its default mode asks it (session/request_permission): true when "Allow once" is chosen. The answer is the next
+# message that has no method and the id of the ask; whatever else comes in meanwhile is let go. The window makes the snapshot of a turn's start while this ask waits (it goes to the agent
+# at once, and only the agent's first ask for a tool is held for the snapshot), so an agent that edited with no ask would change the files before the snapshot was made.
+$script:asked = 9000
+function Ask-Leave($session) {
+    $script:asked++
+    $id = $script:asked
+    Send @{ jsonrpc = '2.0'; id = $id; method = 'session/request_permission'; params = @{ sessionId = $session; toolCall = @{ toolCallId = "standin-leave-$id"; title = 'Edit README.md, src\lib.rs and docs\made_by_agent.txt'; kind = 'edit'; status = 'pending'; rawInput = @{ files = @('README.md', 'src\lib.rs', 'docs\made_by_agent.txt') } }; options = @(@{ optionId = 'allow-once'; name = 'Allow once'; kind = 'allow_once' }, @{ optionId = 'reject-once'; name = 'Reject'; kind = 'reject_once' }) } }
+    Log 'permission' $session "asked id=$id"
+    while ($true) {
+        $line = $reader.ReadLine()
+        if ($null -eq $line) { return $false }
+        if (-not $line.Trim()) { continue }
+        try { $heard = $line | ConvertFrom-Json } catch { continue }
+        if ($null -eq $heard.method -and $heard.id -eq $id) {
+            $chosen = if ($heard.result.outcome.outcome -eq 'selected') { [string]$heard.result.outcome.optionId } else { 'none' }
+            Log 'permission' $session "answered id=$id chosen=$chosen"
+            return ($chosen -eq 'allow-once')
+        }
+    }
+}
+
 function Answer-Prompt($got, $kept) {
     $session = $got.params.sessionId
     $said = (@($got.params.prompt) | ForEach-Object { $_.text }) -join ' '
@@ -139,11 +162,16 @@ function Answer-Prompt($got, $kept) {
             Say $session $words
         } else {
             Say $session "I will change three files.`n`n"
-            Edit-File $session $folder 'README.md' 'standin-edit-1' { param($text) $text + "A line the stand-in agent added in its turn.`n" }
-            Edit-File $session $folder 'src\lib.rs' 'standin-edit-2' { param($text) $text.Replace('a + b', 'b + a') }
-            Edit-File $session $folder 'docs\made_by_agent.txt' 'standin-edit-3' { param($text) "made by the stand-in agent`n" }
             # The turn's number in the session, so that a script that waits for the end of one edit turn is not answered by the end of an earlier one.
-            $words = "`n`nThe three files are changed (turn $(@($kept.turns).Count + 1))."
+            $turn = @($kept.turns).Count + 1
+            if (Ask-Leave $session) {
+                Edit-File $session $folder 'README.md' 'standin-edit-1' { param($text) $text + "A line the stand-in agent added in its turn.`n" }
+                Edit-File $session $folder 'src\lib.rs' 'standin-edit-2' { param($text) $text.Replace('a + b', 'b + a') }
+                Edit-File $session $folder 'docs\made_by_agent.txt' 'standin-edit-3' { param($text) "made by the stand-in agent`n" }
+                $words = "`n`nThe three files are changed (turn $turn)."
+            } else {
+                $words = "`n`nI was not let to change the files (turn $turn)."
+            }
             Say $session $words
         }
     } elseif ($said -match '\bshow\s+(\S+)') {
