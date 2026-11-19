@@ -20,9 +20,10 @@
 //! many others the thread shares it with. `Row::grow` keeps the largest reading that it saw (`Grown::slowness`) so that `budgets::check` scales its bound
 //! by it. The exponents are ratios and need no scaling.
 //!
-//! Every row prints one line, `SCALE row | n | cpu | peak | exponent time | exponent memory | verdict | machine`, so that a run with `--nocapture` is the table.
+//! Every row prints one line, `SCALE row | n | cpu | peak | exponent time | exponent memory | verdict | machine | asked` (the last is the bytes that the
+//! work asked the allocator for at each size, `Grown::asked`), so that a run with `--nocapture` is the table.
 
-use crate::testkit::alloc::peak_of;
+use crate::testkit::alloc::{asked_by, peak_of};
 use crate::testkit::mutate::thread_cpu_time;
 use crate::testkit::scratch::Scratch;
 use std::cell::{Cell, RefCell};
@@ -314,6 +315,9 @@ pub struct Grown {
     pub cpu: [Duration; 3],
     /// The most memory held at once, the median at each size, in bytes.
     pub peak: [usize; 3],
+    /// The bytes that the work asked the allocator for in all (`alloc::asked_by`), the median at each size: what a row builds and copies, which is the
+    /// same on every machine and at every load, as the CPU that it costs is not. 0 for the size that was not run.
+    pub asked: [u64; 3],
     /// The exponent of the CPU time and of the memory between the first and the last size (between the first two when the last was not run).
     pub time: f64,
     pub memory: f64,
@@ -377,12 +381,12 @@ fn median<T: Ord + Copy>(mut three: [T; RUNS]) -> T {
     three[RUNS / 2]
 }
 
-/// One run: what the work cost on this thread's CPU clock, what it held at its most, and what it gave (dropped by the caller after the
-/// clock has stopped: the end of a result is not the work).
-fn one_run<F: FnOnce() -> R, R>(work: F) -> (Duration, usize, R) {
+/// One run: what the work cost on this thread's CPU clock, what it held at its most, what it asked the allocator for, and what it gave (dropped by the
+/// caller after the clock has stopped: the end of a result is not the work).
+fn one_run<F: FnOnce() -> R, R>(work: F) -> (Duration, usize, u64, R) {
     let began = clock();
-    let (out, peak) = peak_of(work);
-    (clock().saturating_sub(began), peak, out)
+    let ((out, asked), peak) = peak_of(|| asked_by(work));
+    (clock().saturating_sub(began), peak, asked, out)
 }
 
 /// The exponent that takes `from` to `to` over a growth of `by` times.
@@ -447,7 +451,7 @@ impl Row<'_> {
         let mut n = self.n.max(1);
         for _ in 0..GROWTHS {
             let ready = work(n);
-            let (took, _, out) = one_run(ready);
+            let (took, _, _, out) = one_run(ready);
             drop(out);
             if took >= NOISE || n.saturating_mul(4) > self.ceiling {
                 break;
@@ -457,6 +461,7 @@ impl Row<'_> {
         let sizes = [n, n * STEPS[1], n * STEPS[2]];
         let mut cpu = [Duration::ZERO; 3];
         let mut peak = [0_usize; 3];
+        let mut asked = [0_u64; 3];
         let mut skipped = false;
         for (step, size) in sizes.iter().enumerate() {
             if step == 2 {
@@ -478,13 +483,14 @@ impl Row<'_> {
             }
             let mut took = [Duration::ZERO; RUNS];
             let mut held = [0_usize; RUNS];
+            let mut requested = [0_u64; RUNS];
             for run in 0..RUNS {
                 let ready = work(*size);
-                let (spent, most, out) = one_run(ready);
+                let (spent, most, bytes, out) = one_run(ready);
                 drop(out);
-                (took[run], held[run]) = (spent, most);
+                (took[run], held[run], requested[run]) = (spent, most, bytes);
             }
-            (cpu[step], peak[step]) = (median(took), median(held));
+            (cpu[step], peak[step], asked[step]) = (median(took), median(held), median(requested));
         }
         let floor = |bytes: usize| bytes.max(MEMORY_FLOOR) as f64;
         let last = if skipped { 1 } else { 2 };
@@ -498,9 +504,10 @@ impl Row<'_> {
         machine = machine.max((self.reading)());
         machine_files = machine_files.map(|before| before.max(yardstick_files()));
         let slowness = slowness_both(machine, machine_files);
-        let grown = Grown { row: self.name.to_string(), n: sizes, cpu, peak, time, memory, legs, skipped, verdict: verdict_of(time, memory), slowness, files: machine_files };
+        let grown = Grown { row: self.name.to_string(), n: sizes, cpu, peak, asked, time, memory, legs, skipped, verdict: verdict_of(time, memory), slowness, files: machine_files };
         let files = machine_files.map_or(String::new(), |reading| format!(", files {} us", reading.as_micros()));
-        eprintln!("{} | machine {} us{files}, x{:.2}", grown.line(), machine.as_micros(), grown.slowness);
+        let asked = format!("{} / {} / {} KiB", asked[0] >> 10, asked[1] >> 10, asked[2] >> 10);
+        eprintln!("{} | machine {} us{files}, x{:.2} | asked {asked}", grown.line(), machine.as_micros(), grown.slowness);
         grown
     }
 }
@@ -514,7 +521,7 @@ pub fn grow<F: FnOnce() -> R, R>(name: &str, n: usize, work: impl Fn(usize) -> F
 /// `REAL row | n | cpu | peak`.
 pub fn once<F: FnOnce() -> R, R>(name: &str, n: usize, work: impl FnOnce(usize) -> F) -> (Duration, usize) {
     let ready = work(n);
-    let (took, held, out) = one_run(ready);
+    let (took, held, _, out) = one_run(ready);
     drop(out);
     eprintln!("REAL {name} | {n} | {} | {}", millis(took), size_words(held));
     (took, held)
@@ -828,6 +835,7 @@ mod tests {
             n: [10, 40, 160],
             cpu: [Duration::from_millis(6), Duration::from_millis(24), Duration::from_millis(96)],
             peak: [100 << 10, 400 << 10, 3 << 20],
+            asked: [1 << 20, 4 << 20, 16 << 20],
             time: 1.0,
             memory: 1.1,
             legs: [1.0, 1.0],

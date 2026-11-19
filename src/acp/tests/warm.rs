@@ -19,6 +19,9 @@ pub(super) const ANSWER: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVe
 /// How long the stand-in takes to answer `initialize`: the wait that a held adapter has already paid when a Thread comes for it.
 const SLOW: &str = "1.5";
 
+/// How long the stand-in takes that is not to answer in the time of a test: far more than the 30 s that a Thread waits for an answer.
+const NEVER: &str = "100";
+
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /// A name that nothing else made, for a file of this test's own in the temporary folder.
@@ -209,25 +212,34 @@ fn the_first_line_a_holder_says_is_the_one_an_engine_says_first_for_each_kind_of
 // ---- what a held adapter is, and what taking it saves
 
 /// The point of it all: an adapter that takes 1.5 s to answer `initialize` has paid that while the screen was quiet, and the Thread that takes it has the answer
-/// at once. The same Thread started cold waits for it. The two see the same events, so the engine goes on from the answer as it always did.
+/// without starting an adapter of its own. The same Thread started cold waits for it. The two see the same events, so the engine goes on from the answer as it
+/// always did.
+///
+/// That the answer came without a wait is told by what the Thread would have had to wait for, and not by a time (b2671: "under 700 ms" failed at a load of fifteen
+/// to twenty, where the hand-over alone is slow, and a bound of seconds would pass a Thread that waited for the adapter's start). The holder takes only the same
+/// command, so the one stand-in is slow the first time it is started, which is the holder's, and never answers when it is started again, which is what a Thread
+/// that did not take the held one would do: an answer that the Thread hears is the held adapter's.
 #[test]
-fn a_thread_that_takes_a_held_adapter_hears_the_answer_at_once_where_a_cold_start_waits_for_the_adapter() {
+fn a_thread_that_takes_a_held_adapter_hears_the_answer_where_a_cold_start_waits_for_the_adapter() {
     let log = scratch("quick", "log");
-    let options = options_for(adapter(SLOW, ANSWER, &log, &keeps(&log)));
-    let holder = hold(options_for(adapter(SLOW, ANSWER, &log, &keeps(&log))));
+    let started = scratch("quick", "started");
+    let once = format!("$(if [ -e '{started}' ]; then echo {NEVER}; else : > '{started}'; echo {SLOW}; fi)", started = started.display());
+    let options = options_for(adapter(&once, ANSWER, &log, &keeps(&log)));
+    let holder = hold(options_for(adapter(&once, ANSWER, &log, &keeps(&log))));
     let paid = holder.ready().expect("the adapter answered");
     assert!(paid >= Duration::from_millis(1400), "the stand-in takes 1.5 s: the holder was ready after {paid:?}");
 
     let warm = run_thread(&options, Some(&holder.socket), &[]);
-    let quick = warm.answered_after.expect("the answer came");
-    assert!(quick < crate::testkit::slack_for(Duration::from_millis(700)), "a Thread that took the adapter waited {quick:?} for its answer");
+    assert!(warm.answered_after.is_some(), "the answer came, and a second start of the adapter would not have given it: {:?}", warm.events);
     assert_eq!(holder.ended_with(), code::TAKER_LEFT, "the Thread left, and the holder with it");
 
-    let cold = run_thread(&options, None, &[]);
+    let own = options_for(adapter(SLOW, ANSWER, &log, &keeps(&log)));
+    let cold = run_thread(&own, None, &[]);
     let slow = cold.answered_after.expect("the answer came");
     assert!(slow >= Duration::from_millis(1400), "a cold start waits for the adapter's own start: {slow:?}");
     assert_eq!(warm.events, cold.events, "the engine hears the same of a taken adapter and of a started one");
     let _ = std::fs::remove_file(&log);
+    let _ = std::fs::remove_file(&started);
 }
 
 /// The holder says `initialize` and nothing else: what the stand-in was given while it was held is that one line, and it is the line a Thread says first. The

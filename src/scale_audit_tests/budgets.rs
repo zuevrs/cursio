@@ -9,7 +9,8 @@
 //! fixed piece of work that is no part of the app, read on the thread's CPU clock; a laptop that swaps cost the six rows that failed on it in
 //! r123 1.2 to 2 times their bounds, which is 2.4 to 4 times the table's figure, with no change in the code, and a bound that was twice the
 //! figure could never be met there). The factor is never under 1,
-//! so the bound is never tighter than the Mac mini's; the exponents are ratios and are not scaled.
+//! so the bound is never tighter than the Mac mini's; the exponents are ratios and are not scaled. A row that this left too little room for at a load
+//! (`COUNTED`, below) is held to the bytes that it asks the allocator for instead, which no load changes.
 //! The exponent of time is held to `LINEAR_TIME` for every row; a row that is looser has a REASON written beside it, which
 //! is the one way for the table to go up. A row that costs more than a second at its largest size is `#[ignore]`d and is run alone, by hand:
 //! none does today. The sizes of the rows are fixed (`scale::fixed`), so that a faster machine does not make a row larger than the one that was measured.
@@ -96,12 +97,22 @@ pub(crate) const BUDGETS: &[Budget] = &[
     Budget { row: "rail/sidebar_sections", n: 1280, ms: 33, exponent: LINEAR_TIME, reason: "", reads: "`sidebar::sections`: a row found its group by reading all the groups (2.06 before its `places`)", run: Some(rail::sidebar_sections) },
 ];
 
+/// The rows that are held to the bytes that they ask the allocator for and not to the CPU that they cost: each with the most that its sizes asked, in KiB, on the
+/// day it was measured (`Grown::asked`, the last column of the line of the row; it is the same from one run to the next to a tenth of a percent). A bound of
+/// twice that is the bound, on any machine and at any load. A row of a window is one of these when its CPU was red at a load: forty frames of the Thread allocate
+/// all the time, and a machine that is short of memory makes such a row cost 5 to 8 times its table in page faults and cache misses, which the thread's own CPU
+/// clock counts as its own, where the yardstick (a walk over a table that fits in the cache, and fresh pages) said 3.2: 2350 ms against a bound of 2157 ms in one
+/// run of twenty at a load of 13 to 75, with the exponent at 0.17 (b2671, 2026-11-19). The exponents of time and of memory are ratios of the runs of one row, and
+/// stay for these rows as for every other.
+pub(crate) const COUNTED: &[(&str, u64)] = &[("thread_view/stream_chunks", 213_300)];
+
 /// Whether the row is within its budget: `Err` says which row, what it cost, and where to read.
 pub(crate) fn check(grown: &Grown) -> Result<(), String> {
     let Some(budget) = BUDGETS.iter().find(|budget| budget.row == grown.row) else {
         return Err(format!("{}\n  the row has no line in `scale_audit_tests/budgets.rs`: add one with the CPU that it costs", grown.line()));
     };
     let bound = bound_of(budget, grown.slowness);
+    let counted = COUNTED.iter().find(|(row, _)| *row == grown.row).map(|(_, kib)| *kib);
     let mut said = Vec::new();
     if grown.n[0] != budget.n {
         said.push(format!("the row ran at {} and the table says {}: a row that is given another size is measured again on the Mac mini, and the table is made new (with a reason in the commit)", grown.n[0], budget.n));
@@ -109,7 +120,17 @@ pub(crate) fn check(grown: &Grown) -> Result<(), String> {
     if grown.skipped {
         said.push(format!("the largest size was not run (it was projected over the guard of a few seconds): the row is a loop in a loop now, read {}", budget.reads));
     }
-    if grown.largest() > bound {
+    if let Some(kib) = counted {
+        let most = grown.asked.iter().copied().max().unwrap_or_default() >> 10;
+        if most > kib.saturating_mul(2) {
+            said.push(format!(
+                "it asks the allocator for {most} KiB at its largest size ({} units) and the bound is {} KiB (twice the {kib} KiB that it asked on the day it was measured, whatever the load): read {}",
+                grown.n[2],
+                kib.saturating_mul(2),
+                budget.reads
+            ));
+        }
+    } else if grown.largest() > bound {
         said.push(format!(
             "it costs {:.0} ms of CPU at its largest size ({} units) and the bound is {} ms (twice the {} ms that it cost on the Mac mini{}): read {}",
             grown.largest().as_secs_f64() * 1000.0,
@@ -236,6 +257,7 @@ fn measured(row: &str, largest: u64, slowness: f64) -> Grown {
         n: [budget.n, budget.n * 4, budget.n * 16],
         cpu: [ms(largest) / 16, ms(largest) / 4, ms(largest)],
         peak: [1 << 20, 4 << 20, 16 << 20],
+        asked: [1 << 20, 4 << 20, 16 << 20],
         time: 1.0,
         memory: 1.0,
         legs: [1.0, 1.0],
@@ -274,6 +296,29 @@ fn a_machine_that_is_slow_does_not_make_a_loop_in_a_loop_a_loop() {
     grown.time = 1.9;
     let said = check(&grown).expect_err("an exponent is a ratio and is not scaled by the machine");
     assert!(said.contains("its exponent of time is 1.90"), "{said}");
+}
+
+/// The rows that the table holds to the bytes that they ask the allocator for (b2671): a load that makes the row cost eight times its table's CPU, with a yardstick
+/// that did not see it, changes nothing for them, and twice the bytes of their day is the edge.
+#[test]
+fn a_counted_row_is_held_to_the_bytes_that_it_asks_for_and_not_to_the_cpu_that_it_costs() {
+    for &(row, kib) in COUNTED {
+        let budget = budget_of(row);
+        assert!(budget.run.is_none() && kib > 0, "{row}: a counted row is a row of a window and has the figure of its day");
+        let sized = |asked_kib: u64, cpu_ms: u64| {
+            let mut grown = measured(row, cpu_ms, 1.0);
+            grown.asked = [asked_kib << 8, asked_kib << 9, asked_kib << 10];
+            grown
+        };
+        check(&sized(kib, budget.ms * 8)).unwrap_or_else(|why| panic!("{row}: the bytes of the day are within their bound, whatever the CPU: {why}"));
+        check(&sized(kib * 2, 1)).unwrap_or_else(|why| panic!("{row}: twice the bytes of the day is the edge and is within it: {why}"));
+        let said = check(&sized(kib * 2 + 4, 1)).expect_err("more than twice the bytes of the day is over");
+        assert!(said.contains("asks the allocator for") && !said.contains("of CPU at its largest size"), "{row}: {said}");
+        let mut grown = sized(kib, 1);
+        grown.time = 1.9;
+        let said = check(&grown).expect_err("the exponent of time of a counted row is held as that of every row");
+        assert!(said.contains("its exponent of time is 1.90"), "{row}: {said}");
+    }
 }
 
 /// CPU burnt on this thread's own clock until `target` of it has gone, which no machine does faster or slower: it is the cost that a row would
