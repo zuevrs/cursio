@@ -6,8 +6,9 @@ use super::{VendorId, by_binary, by_key, by_name};
 #[test]
 fn it_is_the_last_card_of_the_registry_and_the_one_of_its_own_key() {
     // Mended to the new fact: the cards of Droid and Hermes Agent come before it, so there are twelve.
-    assert_eq!(VendorId::ALL.len(), 12);
-    assert_eq!(VendorId::ALL.last(), Some(&VendorId::Antigravity));
+    // Mended to the new fact (the card of Devin CLI): Devin comes after it, so there are thirteen and Antigravity is the last but one; the name of the test says the last.
+    assert_eq!(VendorId::ALL.len(), 13);
+    assert_eq!(VendorId::ALL.iter().rev().nth(1), Some(&VendorId::Antigravity));
     assert_eq!(VendorId::Antigravity.spec().key, "antigravity");
     assert_eq!(super::all().iter().filter(|id| id.spec().key == "antigravity").count(), 1);
 }

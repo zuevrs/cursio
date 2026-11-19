@@ -36,7 +36,7 @@ fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_
     let (_guard, handle, view) = welcome_window(cx, none_found(), Some(places), WIDE);
     let (heard, _listening) = listen(cx, &view);
     let lines = firstrun::install_lines();
-    // Eight agents have a line that is known: Codex and OpenCode have a native build on Windows and their cards give the npm line (`vendors::windows`, `build228` t1b). Mended to the
+    // Eleven agents have a line that is known on a Mac and Linux (mended to the new fact, with the cards of Droid, Antigravity and Devin, below): Codex and OpenCode have a native build on Windows and their cards give the npm line (`vendors::windows`, `build228` t1b). Mended to the
     // new fact (build264, item 1): on Windows Cursor Agent has none (its card has a line for a Unix shell only, and says where to look), so there seven have a line, and the
     // row of Cursor Agent has its words in the box and no control. Mended again to a deliberate change (2026-11-19): Grok's card has the npm line of its registry entry, which was
     // seven and six before; its card says nothing of Windows, so its line is shown there as it stands.

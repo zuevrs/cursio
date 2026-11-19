@@ -44,7 +44,7 @@ fn once(names: &[String], name: &str) -> usize {
 #[test]
 fn the_tool_gives_a_manager_an_entry_that_runs_a_cards_program_under_its_own_name_once_and_never_the_cards_own_name_twice() {
     // Mended to the new fact (the four counts below): Hermes Agent is the eleventh card, so each count is one more than it was after Droid.
-    // Mended to the new fact (the card of Devin CLI): the ten cards are the rows before the entries.
+    // Mended to the new fact (the card of Devin CLI): the thirteen cards are the rows before the entries.
     // R1: a card's program under a name of its own, with flags, and one that names a card's adapter.
     let r1 = names_given("r1", &[("Fast Codex", "codex --profile fast"), ("My Claude", "claude-agent-acp")], &["codex"]);
     // Mended to the new fact (the card of Droid): the cards are ten, so every length below is one more than it was.
