@@ -10,7 +10,7 @@
 //! of a `match` or an `if let` over a call that returns one, or by the closure of a `map_err` (or `unwrap_or_else`, ...) over such a call, or it is
 //! given as `error: &io::Error`. A call that is made into a variable first (`let read = if .. { io::read_to_string(..) } else { fs::read_to_string(..) };`)
 //! is followed that one step. A call returns an `io::Error` when it is a function of `std::fs` or `std::io`, of a `File` or a socket, a program that is
-//! started (`spawn()`, `output`, `status`), a method of `Read` or `Write`, a function of a type of this program that is declared to return an `io::Result`
+//! started (`spawn()`, `output`, `status`) or a thread that a `thread::Builder` starts (`spawn(..)`), a method of `Read` or `Write`, a function of a type of this program that is declared to return an `io::Result`
 //! (`Line::open`), a function of this program that is, or a function of another module that the file of that module declares so (`os_fs::canonical`,
 //! `crate::os_fs::canonical`), a function that a parameter holds and is declared to give one (`connect: impl Fn(bool) -> io::Result<Session>`), or a chain that makes an
 //! `io::Error` itself (`Err(io::Error::other(..))`). The other way that the words get into a text, `error.to_string()`,
@@ -995,9 +995,11 @@ impl Scan<'_> {
         let name = elem.name.as_str();
         if elem.method {
             return match name {
-                // `spawn` with nothing in its parentheses is the start of a program (a thread is started with the function it runs).
+                // `spawn` with nothing in its parentheses is the start of a program; a thread that is started with the function it runs gives an `io::Result` only from a `Builder`
+                // (`std::thread::spawn` panics where the system has no thread to give), and that is read too.
                 "spawn" | "output" | "status" => {
                     (name == "spawn" && !elem.args)
+                        || (name == "spawn" && chain.iter().any(|e| e.path.ends_with("Builder::") && e.name == "new"))
                         || chain.iter().any(|e| {
                             e.path.contains("Command")
                                 || matches!(e.name.as_str(), "arg" | "args" | "current_dir" | "env" | "envs" | "env_remove" | "env_clear" | "stdin" | "stdout" | "stderr")

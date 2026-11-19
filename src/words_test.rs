@@ -2017,3 +2017,5 @@ mod tests { fn t() { let _ = "A text in a test."; } }
 
 // The rule that an `io::Error` is not put bare into a line, and the scanner that holds it.
 mod raw_error_tests;
+// The scanner reads a thread that a `thread::Builder` starts.
+mod thread_spawn_tests;
