@@ -86,9 +86,10 @@ fn the_list_is_176_wide_the_head_is_56_tall_and_the_column_under_it_is_360_wide(
     assert!(same(head.h, 56.0), "the head is 56 tall: {head:?}");
     assert!(same(column.w, 360.0), "the column of the page is 360 wide: {column:?}");
     assert!(same(head.x, list.right()), "the head stands at the right of the list, from its edge: {list:?} {head:?}");
-    // The rows of the list are one under another, one for each of the nine agents, each as wide as the list less its sides.
+    // The rows of the list are one under another, one for each of the thirteen agents, each as wide as the list less its sides. Mended to the new fact: the list is every card there
+    // is (`Agent::all()`), the nine of the first screen and the cards of Droid, Hermes, Antigravity and Devin that landed after this page was written, so it said nine and the registry says thirteen.
     let keys: Vec<&str> = Agent::all().iter().map(|agent| agent.spec().key).collect();
-    assert_eq!(keys.len(), 9, "the first screen has nine agents");
+    assert_eq!(keys.len(), 13, "the first screen has thirteen agents");
     let mut above = list.y;
     for key in &keys {
         let row = boxes.at(&format!("agent-page-row-{key}"));
