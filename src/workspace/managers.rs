@@ -134,8 +134,10 @@ impl Workspace {
             .and_then(command_has_panes_tools)
             .or_else(|| terminal.chat_command().and_then(command_has_panes_tools))
             .unwrap_or_else(|| {
+                // No command was recorded: the level that holds for the agent of the Thread in its folder (its own where the person set one).
+                let agent = terminal.chat().and_then(|log| crate::vendors::by_name(&log.who));
                 matches!(
-                    self.settings_in(terminal.cwd.as_deref()).chat_tools,
+                    self.settings_in(terminal.cwd.as_deref()).tools_for(&self.config, agent),
                     crate::config::ChatTools::Panes | crate::config::ChatTools::All
                 )
             })

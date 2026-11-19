@@ -1718,9 +1718,14 @@ fn config_of_the_thread() -> crate::config::Config {
 }
 
 /// What a Thread has in tools when it is made, in words, and what a plain Thread has: the level that holds in its `folder` (a project may
-/// say its own, never above the general one), where it is a folder of this Mac.
-fn initial_chat_tools(folder: Option<&Path>) -> (Option<String>, Option<String>) {
-    let at = |cfg: &crate::config::Config| folder.map_or_else(|| cfg.chat_tools(), |folder| cfg.for_folder(folder).chat_tools);
+/// say its own, never above the general one), where it is a folder of this Mac, and, where the person set one on the page of the agent `who`, that agent's own level
+/// (`View::tools_for`: the rule of the project still caps it, and the master switch turns every level off).
+fn initial_chat_tools(folder: Option<&Path>, who: &str) -> (Option<String>, Option<String>) {
+    let agent = crate::vendors::by_name(who);
+    let at = |cfg: &crate::config::Config| match folder {
+        Some(folder) => cfg.for_folder(folder).tools_for(cfg, agent),
+        None => cfg.general_view().tools_for(cfg, agent),
+    };
     #[cfg(test)]
     let (level, plain) = TEST_CHAT_TOOLS.with(|slot| slot.get()).unwrap_or_else(|| {
         let cfg = config_of_the_thread();
@@ -1757,7 +1762,7 @@ impl ChatView {
         let hide_calls = config_of_the_thread().hide_calls();
         // Its tools are the level of the folder it is in (a Thread on another computer is in no folder of this Mac).
         let folder = if local { terminal.read(cx).cwd.clone() } else { None };
-        let (tools, plain_tools) = initial_chat_tools(folder.as_deref());
+        let (tools, plain_tools) = initial_chat_tools(folder.as_deref(), &who);
         let history = terminal.read(cx).chat().map_or(0, |log| log.history);
         let slots = terminal.read(cx).chat().map(|log| slots_hiding(hide_calls, thought_rows, calls, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
