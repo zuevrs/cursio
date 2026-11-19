@@ -214,13 +214,17 @@ impl ToastAction {
     pub const MOST: usize = 80;
 
     /// The action as a plugin wrote it: an object with a `label` and a `command`, neither empty, neither long, neither with a control character in it.
-    /// Anything else is no action (a plugin that sends a wrong one is told, and the toast is not shown as if it had none).
+    /// The label is read without the characters that turn a line round (`wire::without_turning`: the button shows what a plugin wrote, and reads from
+    /// the left as it is); a command is a name of the plugin's, and a name that has one of them is no command of it. Anything else is no action (a
+    /// plugin that sends a wrong one is told, and the toast is not shown as if it had none).
     pub fn read(value: &serde_json::Value) -> Option<ToastAction> {
-        let word = |key: &str| {
-            let text = value.get(key)?.as_str()?.trim();
+        let word = |text: &str| {
+            let text = text.trim();
             (!text.is_empty() && text.chars().count() <= Self::MOST && !text.chars().any(char::is_control)).then(|| text.to_string())
         };
-        Some(ToastAction { label: word("label")?, command: word("command")? })
+        let said = |key: &str| value.get(key)?.as_str();
+        let command = word(said("command")?).filter(|command| !command.chars().any(crate::wire::is_turning))?;
+        Some(ToastAction { label: word(&crate::wire::without_turning(said("label")?))?, command })
     }
 }
 

@@ -99,6 +99,26 @@ fn the_words_are_one_line_each_cut_at_a_whole_letter_and_a_control_character_lea
     assert_eq!(kept, "a".repeat(MOST_PROFILE_WHEN - 2), "a family of emoji is never cut in two: it goes whole or not at all");
 }
 
+/// b2735: a character that turns the text round (`wire::is_turning`) is left out of every word of a profile, as it is of the other words that a person reads and somebody else wrote: the name that
+/// a menu and a row show, the agent's name that the card is found by, and the model, the effort, the mode and the words of when to use it.
+#[test]
+fn a_character_that_turns_the_text_round_is_left_out_of_every_word_of_a_profile() {
+    let text = "[[profile]]\nname = \"Re\\u202eview\\u2069\"\nagent = \"cla\\u202aude\"\nmodel = \"op\\u2066us\"\neffort = \"hi\\u202bgh\"\nmode = \"pl\\u202can\"\nwhen_to_use = \"A \\u202esecond\\u202c look\"\n";
+    let config = Config::parse(text).unwrap();
+    assert_eq!(config.profiles.len(), 1, "{:?}", config.profiles);
+    let profile = &config.profiles[0];
+    assert_eq!((profile.name.as_str(), profile.agent.as_str()), ("Review", "claude"));
+    assert_eq!((profile.model.as_deref(), profile.effort.as_deref(), profile.mode.as_deref()), (Some("opus"), Some("high"), Some("plan")));
+    assert_eq!(profile.when_to_use.as_deref(), Some("A second look"));
+    assert_eq!(profile.card(), Some(VendorId::Claude), "the agent is known by its name once the character is gone");
+    assert_eq!(ProfileConfig::find(&config.profiles, "review").map(|found| found.name.as_str()), Some("Review"), "and the profile by the name that is shown");
+    // A word of nothing else is no word, and a name or an agent of nothing else is none.
+    let text = "[[profile]]\nname = \"P\"\nagent = \"claude\"\nmodel = \"\\u202e\\u2069\"\nwhen_to_use = \"\\u2066\"\n[[profile]]\nname = \"\\u202e\"\nagent = \"claude\"\n[[profile]]\nname = \"Q\"\nagent = \"\\u2067\"\n";
+    let config = Config::parse(text).unwrap();
+    assert_eq!(names(&config), ["P"], "no name and no agent leave the entry out");
+    assert_eq!((config.profiles[0].model.clone(), config.profiles[0].when_to_use.clone()), (None, None));
+}
+
 #[test]
 fn what_a_mode_lets_the_agent_do_is_what_its_card_says_and_a_mode_nobody_names_is_not_guessed() {
     let level = |agent: &str, mode: Option<&str>| ProfileConfig { name: "p".into(), agent: agent.into(), mode: mode.map(str::to_string), ..Default::default() }.mode_level();

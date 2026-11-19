@@ -17,6 +17,22 @@ fn a_revision_of_a_source_is_shown_by_its_first_seven_letters_whatever_they_are(
     }
 }
 
+/// b2735: the action of a toast is read as the plugin's own words, without the characters that turn a line round (`wire::is_turning`): the label of its button is read without them, and is none when
+/// nothing is left of it; a command is a name of the plugin's, and a name that has one of them is no command of it.
+#[test]
+fn the_action_of_a_toast_is_read_without_the_characters_that_turn_the_text_round_in_its_label_and_has_none_in_its_command() {
+    let turning: Vec<char> = ('\u{2000}'..='\u{2fff}').filter(|ch| crate::wire::is_turning(*ch)).collect();
+    assert_eq!(turning.len(), 9);
+    for ch in turning {
+        let action = ToastAction::read(&serde_json::json!({"label": format!("Un{ch}do"), "command": "undo"})).expect("a label with one of them is read");
+        assert_eq!((action.label.as_str(), action.command.as_str()), ("Undo", "undo"), "{ch:?} in the label");
+        assert_eq!(ToastAction::read(&serde_json::json!({"label": "Undo", "command": format!("un{ch}do")})), None, "{ch:?} in the command");
+        assert_eq!(ToastAction::read(&serde_json::json!({"label": format!("{ch}"), "command": "undo"})), None, "a label of {ch:?} alone is no label");
+    }
+    let plain = ToastAction::read(&serde_json::json!({"label": "  Undo \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}  ", "command": " undo "})).expect("a plain action");
+    assert_eq!((plain.label.as_str(), plain.command.as_str()), ("Undo \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}", "undo"), "as it was read before");
+}
+
 #[test]
 fn a_source_url_in_any_script_is_shortened_whole_and_never_cut() {
     assert_eq!(short_source_url("https://example.com/Иван/репо.git", None), "Иван/репо");

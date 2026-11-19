@@ -79,10 +79,11 @@ impl ProfileConfig {
     }
 }
 
-/// A word of a profile as it is kept: trimmed, one line, none where nothing is left, cut at a whole letter where it is too long.
+/// A word of a profile as it is kept: without the characters that turn a line round (`wire::without_turning`), trimmed, one line, none where nothing
+/// is left, cut at a whole letter where it is too long.
 fn word(said: Option<String>, most: usize) -> Option<String> {
     let said = said?;
-    let one_line = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    let one_line = crate::wire::without_turning(&said).split_whitespace().collect::<Vec<_>>().join(" ");
     let cut = crate::graphemes::head(&one_line, most).to_string();
     (!cut.is_empty() && !cut.chars().any(char::is_control)).then_some(cut)
 }
@@ -92,8 +93,8 @@ fn word(said: Option<String>, most: usize) -> Option<String> {
 pub(super) fn settle(profiles: &mut Vec<ProfileConfig>) {
     let mut names = std::collections::HashSet::new();
     profiles.retain_mut(|profile| {
-        profile.name = profile.name.trim().to_string();
-        profile.agent = profile.agent.trim().to_string();
+        profile.name = crate::wire::without_turning(&profile.name).trim().to_string();
+        profile.agent = crate::wire::without_turning(&profile.agent).trim().to_string();
         profile.model = word(profile.model.take(), MOST_PROFILE_WORD);
         profile.effort = word(profile.effort.take(), MOST_PROFILE_WORD);
         profile.mode = word(profile.mode.take(), MOST_PROFILE_WORD);
