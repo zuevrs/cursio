@@ -57,6 +57,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // The plan-left chip of the composer's bar is a rectangle of the ladder since design39 (it opens the card of the plan's limits, as the other chips open their menus), so the figure that was a count is gone.
     ("src/controls/limits_card.rs", "bar 2", "the track and the fill of a window's bar in the card of an agent's plan limits, 6 points thick"),
     ("src/files_list.rs", "dot 1", "the change dot of a row, 6 points"),
+    // The find kit (b2692) is the one place that the button which empties the field of a find bar is drawn, for the Terminal's bar and the Thread's: a round button, icon only.
+    ("src/find_kit.rs", "icon 1", "the round button that empties the field of a find bar, icon only"),
     ("src/findbar.rs", "icon 1", "the round buttons of the find bar, icon only"),
     ("src/jump_button.rs", "icon 1", "the round jump-to-bottom button of a Terminal pane: an arrow and no word, as the round buttons of the Thread are"),
     ("src/machines.rs", "dot 1", "the status dot of a computer, 7 points"),

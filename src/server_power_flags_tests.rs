@@ -49,6 +49,8 @@ const WIDEST: &[(&str, &[&str])] = &[
     ("antigravity", &["agy", "--dangerously-skip-permissions"]),
     // Devin CLI (its card): `dangerous` is the value of `--permission-mode` that its page words as no asking at all (`yolo` and `bypass` are two more names of it).
     ("devin", &["devin", "--permission-mode", "dangerous"]),
+    // Droid (its card): `--skip-permissions-unsafe` is the word of `droid exec` that asks for no prompt at all, which Factory's page words as unsafe; `--auto high` is as wide, a row of the card's own table.
+    ("droid", &["droid", "--skip-permissions-unsafe"]),
 ];
 
 /// A start of each card that has a step between a plain start and the widest: it asks to change files without asking.
@@ -59,6 +61,8 @@ const MIDDLE: &[(&str, &[&str])] = &[
     ("omp", &["omp", "--approval-mode", "write"]),
     ("gemini", &["gemini", "--approval-mode", "auto_edit"]),
     ("devin", &["devin", "--permission-mode", "accept-edits"]),
+    // Droid: `--auto low` is the step that its page words as low-risk project file creation and edits; `medium` and `high` are read as Full (the card's table says why).
+    ("droid", &["droid", "--auto", "low"]),
 ];
 
 #[test]
