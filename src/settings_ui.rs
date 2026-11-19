@@ -243,6 +243,8 @@ const NOTE_HEIGHT: f32 = 16.0;
 const SECTION_GAP: f32 = 24.0;
 /// The height of a row's title line, which its control is centred on.
 const TITLE_LINE: f32 = 22.0;
+/// The height of one line of the words under a row's title (`row_line`): a row's words that stand as tall as two of these are two lines.
+const DETAIL_LINE: f32 = 17.0;
 /// How tall a chip is (`widgets::chip`): the first line of the chips of a row that has them stands as high as this, and the words of the row
 /// are centred on it.
 const CHIP_LINE: f32 = 26.0;
@@ -552,6 +554,15 @@ struct Row {
     /// The name of the box of the words under the title (`probe::named`), for the test or script that looks for that one line: only the row that asks
     /// has one (the About page's `Version` row, `about-update-by-hand`).
     detail_name: Option<&'static str>,
+}
+
+/// The row, with the box of the words under its title named `name` (`Row::detail_name`): for the test that says how many lines those words are (his A1013d: a row is not a wall of text).
+/// Any other item is as it was.
+fn words_named(item: Item, name: &'static str) -> Item {
+    match item {
+        Item::Row(row) => Item::Row(Row { detail_name: Some(name), ..row }),
+        other => other,
+    }
 }
 
 /// How the control of a row stands against its words.
@@ -3004,7 +3015,7 @@ impl SettingsView {
                     .when_some(row.detail, |column, (detail, color)| {
                         let words = div()
                             .text_size(px(12.0))
-                            .line_height(px(17.0))
+                            .line_height(px(DETAIL_LINE))
                             .text_color(look.map_or(color, |look| look.detail.0))
                             .when_some(look.filter(|look| look.detail.1 < 1.0), |words, look| words.opacity(look.detail.1))
                             .child(detail);

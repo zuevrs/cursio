@@ -111,6 +111,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("font-fallback-no-*", "a family that is not installed, said with a cross: words, not a control"),
     ("settings-row-*", "the title of a row, named for the scripts that read a page's type: words, and the row's own control or the row takes the press"),
     ("settings-header-*", "the name of a section, named for the scripts: words, not a control"),
+    ("settings-words-*", "the words under the title of a row, named for the tests that say how many lines they are (his A1013d, pack_cards_text_walls_1119): words, not a control"),
     ("settings-about-*", "the line under the name of a section, named for the tests that say it is one line (build170, p3): words, not a control"),
     ("settings-title", "the page's title in its head, named for the tests of the head (design51, his A835): words, not a control"),
     ("settings-lead", "the one sentence under the page's title, one line or two, named for the tests of the head (design51, his A835): words, not a control"),

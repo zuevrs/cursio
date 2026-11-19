@@ -74,14 +74,12 @@ fn the_sentence_says_what_the_choice_does_and_changes_with_the_layout(cx: &mut T
     let (left, right, without) = (tab_list_words(true, Left), tab_list_words(true, Right), tab_list_words(false, Left));
     // MENDED (his A980b): the row said `Hidden until the pointer touches the left edge, like the Dock. The bar then names only the tab in front` under a switch; it is one sentence now, under the two choices, that says
     // what `Hidden at the edge` does by the pointer and by the fingers (the swipe is on by itself there), at the edge the list stands at. A Mac and a PC read the same: there is no Dock in it.
-    assert_eq!(
-        left,
-        "Hidden at the edge: the list stays out of the way and slides out when the pointer touches the left edge, or when you swipe right with two fingers there",
-        "the sentence he asked for (A980b)"
-    );
+    // MENDED again to the new fact (his A1013d, `pack_cards_text_walls_1119`): the sentence began with the words of the choice that stands beside it ("Hidden at the edge: the list stays out of the way") and was four lines;
+    // it says only what the choice does, by the pointer and by the fingers, in two (`the_sentence_under_the_row_is_two_lines_at_most` measures that).
+    assert_eq!(left, "Slides out when the pointer touches the left edge or two fingers swipe right", "what the choice does, by the pointer and by the fingers (A980b, A1013d)");
     assert_eq!(
         right,
-        "Hidden at the edge: the list stays out of the way and slides out when the pointer touches the right edge, or when you swipe left with two fingers there",
+        "Slides out when the pointer touches the right edge or two fingers swipe left",
         "a list at the right is touched at the right edge, and the fingers go the other way"
     );
     assert_eq!(tab_list_words(false, Right), without, "with the tabs along the top there is no edge, so the side changes nothing");
@@ -92,6 +90,18 @@ fn the_sentence_says_what_the_choice_does_and_changes_with_the_layout(cx: &mut T
     assert!(without.contains("Horizontal") && without.contains("no list"), "the row says why it does nothing: {without:?}");
     assert_ne!(left, without);
     assert_ne!(left, right);
+}
+
+/// His A1013d (`pack_cards_text_walls_1119`, reopening his A949e): the sentence under `Tab list` was four lines in the narrow column that its two choices leave it (the picture `91_tab_list_one_row`), and
+/// began with the words of the choice that stands beside it. It is two lines at most there, and says what the choice does by the pointer and by the fingers. The test platform sets every character 0.6 of
+/// its size wide (7.2 points at 12), about 1.4 times the app's face, so this column of 227 points holds about 31 characters where the app's holds about 43: the old sentence was SIX lines here (it was four in the
+/// app), and two lines of the app are three here.
+#[gpui_kit::test]
+fn the_sentence_under_the_row_is_two_lines_at_most(cx: &mut TestAppContext) {
+    let config = Config::parse("tabs = \"vertical\"\n").unwrap();
+    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &config);
+    let words = drawn(cx, handle).at("settings-words-tab-list");
+    assert!(words.h <= 3.0 * DETAIL_LINE + 1.0, "the sentence is {} lines of {DETAIL_LINE} points, three at most here (two in the app): {words:?}", (words.h / DETAIL_LINE).round());
 }
 
 #[gpui_kit::test]
