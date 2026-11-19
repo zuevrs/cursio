@@ -5,6 +5,8 @@ mod asks;
 mod form_many_default;
 mod form_pages;
 mod ask_paths;
+// Every ask as each agent words it, driven for the cells (a), (b), (c), (e) and (f) of the audit `night_ask_cards_all_agents`.
+mod ask_cells;
 mod auth;
 mod cursor_pairs;
 mod dead_ends;

@@ -540,7 +540,7 @@ impl Engine {
             None => (None, None),
         };
         let base = chat::Shape {
-            head: field.note.clone(),
+            head: elicit::heading(&form, at),
             step: (form.fields.len() > 1).then_some((at, form.fields.len())),
             pictures,
             secret,
@@ -644,7 +644,8 @@ impl Engine {
             shape.pictures = pending.ask.pictures.clone();
         }
         shape.behind = self.asks.len().saturating_sub(1);
-        chat::Event::Ask {
+        // What a window takes is bounded (`ask_fit`): the answer of a row that is told is still the answer of the same place in the whole of the offers.
+        ask_fit::fit(chat::Event::Ask {
             id: pending.chat_id,
             what: match pending.what {
                 What::Permission => AskKind::Permission,
@@ -655,7 +656,7 @@ impl Engine {
             details: pending.ask.details.clone(),
             offers,
             shape,
-        }
+        })
     }
 
     /// An ask was put in the queue: drawn when it is the only one, and else the one that is drawn is told that one more waits behind it
@@ -681,10 +682,16 @@ impl Engine {
         let details: Vec<String> = glance(&pending.ask.details).iter().map(|detail| self.detail(detail)).collect();
         let lines = pending.choice.lines();
         let asked = self.ask_event(pending);
+        // What the card was not told of the ask is said once, where the card is first drawn.
+        let whole = (pending.window.as_ref().map_or(pending.choice.options.len(), |(offers, _)| offers.len()), pending.ask.title.chars().count());
+        let cut = ask_fit::said(whole, &asked);
         let writes = pending.choice.is_text();
         let room = self.room();
         let writing = pending.choice.redraw(room);
         self.window(out, asked);
+        if let Some(text) = cut {
+            self.window(out, chat::Event::Note { text, bad: false });
+        }
         self.transcript.shown_diff_of(&call);
         self.begin(out, Block::Tool, false);
         for line in details {

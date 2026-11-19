@@ -32,7 +32,8 @@ pub struct Offer {
     pub way: Way,
 }
 
-/// How many lines of a command that asks to be run are told to a window; `cap` keeps the first few and the last few of them.
+/// How many lines of a command that asks to be run are told to a window; `cap` keeps the first few and the last few of them, and the lines past
+/// these are counted as left out (`Detail::Left`), so that a command of a hundred lines never reads as one of forty.
 const MOST_COMMAND_LINES: usize = 40;
 
 /// How many characters of a plan are told to a window: some 150 lines of a plan that is written for a person to read, more than a card is
@@ -151,12 +152,18 @@ impl Ask {
                 if tool.kind == "execute"
                     && let Some(command) = tool.input.as_ref().and_then(command_of)
                 {
-                    let lines: Vec<&str> = command.lines().take(MOST_COMMAND_LINES).collect();
+                    let mut all = command.lines();
+                    let lines: Vec<&str> = all.by_ref().take(MOST_COMMAND_LINES).collect();
+                    let beyond = all.count();
                     if lines.is_empty() {
                         details.push(Detail::Output("$ ".to_string()));
                     }
                     for (at, line) in lines.into_iter().enumerate() {
                         details.push(Detail::Output(if at == 0 { format!("$ {}", cut(line, MOST_LINE)) } else { cut(line, MOST_LINE) }));
+                    }
+                    // A person who allows a command allows every line of it: the lines that are not told are said, as `cap` says what it leaves out.
+                    if beyond > 0 {
+                        details.push(Detail::Left(beyond));
                     }
                 }
                 let (more, pictures) = ask_details_of(&tool.content);

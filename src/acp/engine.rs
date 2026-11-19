@@ -1,4 +1,6 @@
 mod asks;
+// What a window is told of an ask is cut to what it takes, and the cut is said (`night_ask_cards_all_agents`).
+mod ask_fit;
 mod session;
 mod turns;
 mod updates;

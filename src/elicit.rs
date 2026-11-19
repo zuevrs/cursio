@@ -404,9 +404,36 @@ pub fn title_of(form: &Form) -> String {
     }
 }
 
+/// Whether the form is the one that Claude Code makes of a lone question: the question is the MESSAGE of the form, and its one field carries
+/// the header (a word or two over the question) as its title, with the line for the person's own words (`<key>_custom`) beside it and nothing
+/// else to say. Read as any other form is read, the title of the field is the question, and the question that the agent asked is on the card
+/// nowhere at all.
+fn asks_in_message(form: &Form, at: usize) -> bool {
+    let field = &form.fields[at];
+    form.fields.len() == 1
+        && field.note.is_none()
+        && !field.title.trim().is_empty()
+        && field.title != field.key
+        && form.message.trim() != field.title.trim()
+        && !form.message.trim().is_empty()
+        && field.other.as_ref().is_some_and(|(key, _)| key.ends_with("_custom"))
+}
+
+/// The quiet title over the question of a field: what the field says of itself, and for the lone question of Claude Code the header that its
+/// field carries as its title.
+pub fn heading(form: &Form, at: usize) -> Option<String> {
+    if asks_in_message(form, at) {
+        return Some(form.fields[at].title.clone());
+    }
+    form.fields[at].note.clone()
+}
+
 /// The question that is put for a field: what the field asks.
 pub fn asking(form: &Form, at: usize) -> String {
     let field = &form.fields[at];
+    if asks_in_message(form, at) {
+        return form.message.trim().to_string();
+    }
     // A field that has no words of its own (a form of one whose title is its key, or a title that the pictures took everything out of) is asked by
     // what the form says.
     if !form.message.trim().is_empty() && (field.title.trim().is_empty() || (form.fields.len() == 1 && field.title == field.key)) {
