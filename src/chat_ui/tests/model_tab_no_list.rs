@@ -50,7 +50,8 @@ fn a_tab_of_an_agent_with_no_list_says_why_in_one_quiet_line_keeps_its_row_and_h
         let Tab::Agent(who) = &tabs.items[tab] else { panic!("{name} is an agent's tab") };
         assert_eq!(
             said,
-            [Entry::NoList(format!("{name} lists its models once a Thread of it is open.")), Entry::Continue(who.clone())],
+            // MENDED (his A1013d, `pack_cards_text_walls_1119`): the line does not say the agent's name again, so it is one line for a name of ten letters as for three.
+            [Entry::NoList("No list until a Thread of it opens.".to_string()), Entry::Continue(who.clone())],
             "{name}: nothing kept and nothing being read, so the one line that says why and the row that goes on with it"
         );
         assert!(!said[0].is_row() && said[1].is_row(), "{name}: the line is no row, so the arrows rest on the row alone: {said:?}");

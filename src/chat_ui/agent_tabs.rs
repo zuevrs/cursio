@@ -283,7 +283,7 @@ fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
         } else {
             // Nothing is kept and nothing is being read (a card that has no way to ask for the models, or a read that gave none): a field over the one row searched nothing and read as models
             // that had not loaded, so the tab says why and what to do, over the row.
-            vec![Entry::NoList(tr_f!("{name} lists its models once a Thread of it is open.", name = who.name)), Entry::Continue(who.clone())]
+            vec![Entry::NoList(tr!("No list until a Thread of it opens.").to_string()), Entry::Continue(who.clone())]
         };
     }
     let stars = who.key.map(|key| (facts.starred)(key)).unwrap_or_default();
