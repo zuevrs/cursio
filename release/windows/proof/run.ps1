@@ -34,6 +34,8 @@
        #? nogaps FILES LOW HIGH REGEX   the same count as a check: it passes when none of the numbers LOW to HIGH is on none of the files that the name matches (and there is a file)
        #? exists FILE            the run wrote the file (a `*` in the name stands for the scale that a picture's name has: 2_open@*x.png)
      TEXT and REGEX are the rest of the line. The run ends with `PROOF NAME: N checks, M passed, K failed` and the exit code is 0 only when the scene ended well and none failed.
+     One more check is made with no line of its own, and counted only when it fails: a step of the proof that names a control that is not there is skipped by the app with
+     `cursio: there is no control called "NAME"` on its error stream and the scene ends well all the same, so each such line in the run's stderr.txt fails the proof.
 
   What it never does: what tools\scene.ps1 never does, and it writes nowhere but under OutRoot. No real agent, no `gh`, no sign-in: a proof that wants an agent has the stand-in
   on its PATH and a PATH of nothing else that is the person's.
@@ -180,6 +182,17 @@ function Run-One([string]$name) {
             }
         }
         if ($ok) { $passed++ ; Say ('  PASS  ' + $check.line) } else { $failed++ ; Say ('  FAIL  ' + $check.line + $(if ($have) { '' } else { '   (the run wrote no such file)' })) }
+    }
+    # A step that names a control that is not there is skipped by the app, with a line on its error stream (`cursio: there is no control called "NAME"`), and the scene
+    # still ends well: a proof whose premise is a step that hit nothing would pass on what is left. Such a line is a check of its own, and only then is it counted.
+    $errFile = Join-Path $results 'stderr.txt'
+    if (Test-Path -LiteralPath $errFile -PathType Leaf) {
+        $dead = @((Read-Utf8 $errFile) -split "`r?`n" | Where-Object { $_ -match '^cursio: there is no control called ' })
+        if ($dead.Count -gt 0) {
+            $checks.Add(@{ kind = 'dead'; file = 'stderr.txt'; text = ''; line = '#? no dead step stderr.txt' })
+            $failed++
+            Say ('  FAIL  #? no dead step: stderr.txt has {0} line(s) that say a step of the script hit no control, the first is: {1}' -f $dead.Count, $dead[0])
+        }
     }
     # A `gaps` line is a measurement and never a check: it says how many numbers of LOW..HIGH are on none of the pages (the files that the name matches), and which.
     foreach ($note in $notes) {
