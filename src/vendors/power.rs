@@ -271,10 +271,14 @@ pub fn power_of(words: &[String], card: &VendorSpec) -> Level {
 // ---- reading a line -----------------------------------------------------------------------------------------------------------------------
 
 /// What a reading of a line is bounded by (b2681). A start line is written by an agent, so the bounds keep it from making the server spend time, and they are also the places behind
-/// which a start can stand unread: a start behind more than they allow is read as asking for nothing that is known, and nothing refuses it for being cut. So they are wider than any
-/// line that is written to be run, and what a reading spends is bounded in all (`Budget`) and not only along each bound, so that a line made of the worst of each costs no more than
-/// the worst of one. Before b2681 they were 4, 64, 512, 64 KiB and 8, and sixty-five commands that do nothing, a ninth agent or 64 KiB of blanks hid `claude
-/// --dangerously-skip-permissions` from the cap.
+/// which a start can stand unread. A reading says when one of them left part of the line unread (`Budget::cut`): the end of a line past `LINE`, a command past `COMMANDS`, a word past
+/// `HELD` or `WORDS`, a seventeenth agent or script, a script past `DEPTH`, and what is left when `TEXT` or `KEPT` is spent. A cut line that names an agent anywhere asks for `Full`
+/// (`unread_asks_all`), for what stands in the part that is not read is not known and the rule is that a helper never starts with more power than its Manager: it is refused as a start of
+/// full access is, in the same words. A cut line that names no agent asks for nothing that is known, as a line that is read to its end and names none does, and a line that is read to its
+/// end is never taken for a cut one, whatever it names. So the bounds are wider than any line that is written to be run, and what a reading spends is bounded in all (`Budget`) and not
+/// only along each bound, so that a line made of the worst of each costs no more than the worst of one. Before b2681 they were 4, 64, 512, 64 KiB and 8, and sixty-five commands that do
+/// nothing, a ninth agent or 64 KiB of blanks hid `claude --dangerously-skip-permissions` from the cap; before this one, a start that was still behind the bounds asked for nothing that
+/// is known, and nothing refused it for being cut.
 ///
 /// What the worst line costs (`power_bounds_tests.rs`, the thread's CPU time in the test build, which is opt-level 0 and several times slower than the app's): 114 ms for 30 commands of
 /// 900 agents each, 21 ms for 80 commands that name a shell 900 times each, and 11 ms or less for each of the others (`eval` and `-c` over and over, 120,000 commands, 120,000 words, one word of 5 MB,
@@ -297,18 +301,28 @@ const TEXT: usize = 2 * LINE;
 const KEPT: usize = 16 * 1024;
 /// The words of one command that are kept: the agent is looked for among the first `WORDS` and its options among the `WORDS` after it.
 const HELD: usize = 2 * WORDS;
+/// The bounds of the scan of a cut line for the name of an agent (`names_an_agent`), which is one pass and no reading: a line of more than `SCAN` bytes is not scanned and is read as if it
+/// named an agent; a word of more than `NAME` bytes (with its quotes off) is no program's name and is not asked of the cards; and the words past `SCAN_WORDS`, twice what one reading keeps,
+/// are not looked at (each of the others is asked of the cards, which is what the scan costs), and a line that has more is read as if it named an agent. Each is wider than any line that
+/// is written to be run.
+const SCAN: usize = 1 << 20;
+const NAME: usize = 4096;
+const SCAN_WORDS: usize = 2 * KEPT;
 
-/// What is left of what one reading may spend (`TEXT`, `COMMANDS`, `KEPT`).
+/// What is left of what one reading may spend (`TEXT`, `COMMANDS`, `KEPT`), and whether a bound has left anything of the line unread.
 struct Budget {
     text: usize,
     commands: usize,
     words: usize,
+    /// Whether a bound left part of the line, or of a script that it hands on, unread: the end of a text past what is cut into words, commands or words past what is kept, a script that is not
+    /// handed on (past `DEPTH`, or the seventeenth of a command), and what is left when the budget is spent. Never cleared: it is the line that was cut and not the text that was being read.
+    cut: bool,
 }
 
 impl Budget {
     /// A reading that begins with `held` commands already kept (`way_out_of` reads several lines into one list).
     fn new(held: usize) -> Budget {
-        Budget { text: TEXT, commands: COMMANDS.saturating_sub(held), words: KEPT }
+        Budget { text: TEXT, commands: COMMANDS.saturating_sub(held), words: KEPT, cut: false }
     }
 
     /// Whether there is nothing left to read with.
@@ -334,6 +348,8 @@ struct Found {
 struct Spelling {
     found: Vec<Found>,
     approve_all: bool,
+    /// Whether a word of the command names an agent after `PROGRAMS` of them were read: the seventeenth is not read, and a line that has one is a cut line (`unread_asks_all`).
+    cut: bool,
 }
 
 /// A word is an assignment of the shell (`FOO=1 claude`) when it has a name before its `=`.
@@ -441,9 +457,10 @@ fn spell(words: &[String]) -> Spelling {
             own = true;
             continue;
         }
-        if spelling.found.len() < PROGRAMS
-            && let Some(vendor) = vendor_of(word)
-        {
+        if spelling.found.len() >= PROGRAMS {
+            // The seventeenth agent is not read, and that is a cut; once it is seen there is nothing more to find out, so the words after it are not asked of the cards.
+            spelling.cut = spelling.cut || vendor_of(word).is_some();
+        } else if let Some(vendor) = vendor_of(word) {
             let rest = &words[at + 1..];
             let rest = &rest[..rest.len().min(WORDS)];
             let card = vendor.spec();
@@ -471,7 +488,8 @@ fn spell(words: &[String]) -> Spelling {
 /// A line as the commands it holds, each as its words with the quotes taken off: the shell's own way to cut a line (`;`, `&&`, `||`, `|`, `&`,
 /// a new line, and the brackets that hold `$( )`), so that `cd src && claude --flag` is two commands and a quoted prompt is one word. The `&` of a redirection is no end of a command: in
 /// `2>&1`, `>&2`, `<&3` and `&>file` it stays in its word, so that what stands after it is still the command's own words, as it is after `> file`. What is read is bounded: the first `LINE`
-/// characters, within what `budget` has left (which is charged for them), as many commands as it has left, and `HELD` words of each (the others are cut and not kept).
+/// characters, within what `budget` has left (which is charged for them), as many commands as it has left, and `HELD` words of each (the others are cut and not kept); where that leaves
+/// anything of the line unread, `budget.cut` says so.
 fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
     let mut commands: Vec<Vec<String>> = Vec::new();
     let mut words: Vec<String> = Vec::new();
@@ -481,20 +499,23 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
     let mut redirect = false;
     let (end, read) = prefix_of(line, LINE.min(budget.text));
     budget.text -= read;
+    budget.cut |= end < line.len();
     let limit = budget.commands;
     let mut chars = line[..end].chars().peekable();
-    let end_word = |words: &mut Vec<String>, word: &mut String, open: &mut bool| {
+    let end_word = |words: &mut Vec<String>, word: &mut String, open: &mut bool, cut: &mut bool| {
         if *open {
             if words.len() < HELD {
                 words.push(std::mem::take(word));
             } else {
                 word.clear();
+                *cut = true;
             }
             *open = false;
         }
     };
     while let Some(ch) = chars.next() {
         if commands.len() >= limit {
+            budget.cut = true;
             break;
         }
         let after_redirect = std::mem::take(&mut redirect);
@@ -537,7 +558,7 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
                         break;
                     }
                 }
-                end_word(&mut words, &mut word, &mut open);
+                end_word(&mut words, &mut word, &mut open, &mut budget.cut);
                 if !words.is_empty() {
                     commands.push(std::mem::take(&mut words));
                 }
@@ -548,12 +569,12 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
                 word.push('&');
             }
             '\n' | ';' | '&' | '|' | '(' | ')' | '`' => {
-                end_word(&mut words, &mut word, &mut open);
+                end_word(&mut words, &mut word, &mut open, &mut budget.cut);
                 if !words.is_empty() {
                     commands.push(std::mem::take(&mut words));
                 }
             }
-            ch if ch.is_whitespace() => end_word(&mut words, &mut word, &mut open),
+            ch if ch.is_whitespace() => end_word(&mut words, &mut word, &mut open, &mut budget.cut),
             ch => {
                 open = true;
                 word.push(ch);
@@ -561,7 +582,7 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
             }
         }
     }
-    end_word(&mut words, &mut word, &mut open);
+    end_word(&mut words, &mut word, &mut open, &mut budget.cut);
     if !words.is_empty() && commands.len() < limit {
         commands.push(words);
     }
@@ -588,25 +609,31 @@ fn is_script_flag(word: &str) -> bool {
     word.len() > 1 && word.starts_with('-') && !word.starts_with("--") && word[1..].chars().all(|ch| ch.is_ascii_alphabetic()) && word.contains('c')
 }
 
-/// The scripts that a command hands on as lines of their own, at most `PROGRAMS` of them: the word after each option that makes a shell run it (`-c`, `/c`, `-Command`), where a shell is
-/// named before the option, and the words after each `eval`, put together. Each word is looked at once, so that a command that names its shell a thousand times costs no more than one
-/// that names it once, and the text of each script is charged to `budget`, which stops the making of scripts when it is spent.
-fn scripts_in(words: &[String], budget: &mut Budget) -> Vec<String> {
+/// The scripts that a command hands on as lines of their own, at most `most` of them (`PROGRAMS`, and none at the last level of `DEPTH`): the word after each option that makes a shell run it
+/// (`-c`, `/c`, `-Command`), where a shell is named before the option, and the words after each `eval`, put together. Each word is looked at once, so that a command that names its shell a
+/// thousand times costs no more than one that names it once, and the text of each script is charged to `budget`, which stops the making of scripts when it is spent. A script that is found
+/// and is not made, for there are `most` of them already or the text is spent, is a script that is not read: `budget.cut` says so, and nothing more is looked for.
+fn scripts_in(words: &[String], budget: &mut Budget, most: usize) -> Vec<String> {
     let mut scripts: Vec<String> = Vec::new();
     let mut shell = false;
     for (at, word) in words.iter().enumerate().take(WORDS) {
-        if scripts.len() >= PROGRAMS || budget.text == 0 {
-            break;
-        }
         let program = crate::os_paths::last_part(word);
         // `powershell.exe` is the shell that `powershell` is. Every option that takes a script is read: a word that only looks like one
         // (`-ExecutionPolicy Bypass`) may stand before the real one (`-Command "..."`).
         if shell && is_script_flag(word) && let Some(script) = words.get(at + 1) {
+            if scripts.len() >= most || budget.text == 0 {
+                budget.cut = true;
+                break;
+            }
             budget.text = budget.text.saturating_sub(script.len());
             scripts.push(script.clone());
         }
         shell |= crate::procinfo::is_shell(super::without_program_extension(program));
         if program == "eval" && at + 1 < words.len() {
+            if scripts.len() >= most || budget.text == 0 {
+                budget.cut = true;
+                break;
+            }
             let script = words[at + 1..].iter().take(WORDS).map(String::as_str).collect::<Vec<_>>().join(" ");
             budget.text = budget.text.saturating_sub(script.len());
             scripts.push(script);
@@ -616,58 +643,107 @@ fn scripts_in(words: &[String], budget: &mut Budget) -> Vec<String> {
 }
 
 /// Every command a line holds, also the ones inside `sh -c '...'` and `eval '...'`, which are lines of their own, added to `into`. The line is read breadth first: its own commands, then the
-/// scripts that they hand on, then theirs, so that what is written at the top is read before anything below it can spend what the reading has (`Budget`).
-fn commands_of(line: &str, into: &mut Vec<Vec<String>>) {
+/// scripts that they hand on, then theirs, so that what is written at the top is read before anything below it can spend what the reading has (`Budget`). It says whether a bound left
+/// anything unread: a line that was cut (`Budget::cut`), a command of more than `WORDS` words (the agent is looked for among the first, and its options among the next), and what is left
+/// when the budget is spent, which is nothing where it is no more than blanks.
+fn commands_of(line: &str, into: &mut Vec<Vec<String>>) -> bool {
     let mut budget = Budget::new(into.len());
     let mut texts: Vec<std::borrow::Cow<str>> = vec![line.into()];
     for depth in 0..=DEPTH {
         let mut next: Vec<std::borrow::Cow<str>> = Vec::new();
-        for text in &texts {
+        for (at, text) in texts.iter().enumerate() {
             if budget.spent() {
-                return;
+                return budget.cut || texts[at..].iter().chain(&next).any(|left| !left.trim().is_empty());
             }
             for mut words in split_line(text, &mut budget) {
                 if budget.words == 0 || budget.commands == 0 {
-                    return;
+                    return true;
                 }
+                budget.cut |= words.len() > WORDS.min(budget.words);
                 words.truncate(budget.words);
                 budget.words -= words.len();
                 budget.commands -= 1;
-                if depth < DEPTH {
-                    next.extend(scripts_in(&words, &mut budget).into_iter().map(std::borrow::Cow::from));
-                }
+                // The scripts of the last level are handed on to no one: it is a cut where there is one.
+                let most = if depth < DEPTH { PROGRAMS } else { 0 };
+                next.extend(scripts_in(&words, &mut budget, most).into_iter().map(std::borrow::Cow::from));
                 into.push(words);
             }
         }
         if next.is_empty() {
-            return;
+            return budget.cut;
         }
         texts = next;
     }
+    budget.cut
 }
 
 /// Every command a line holds, as a shell reads it: the Unix way (`commands_of`), and on Windows, where the shell of a pane is PowerShell or cmd, also
 /// the way of those two. There a backslash is a part of a path and no escape (the Unix way drops it and joins the letters, so a path to an agent is no
 /// agent's name), and a backtick (PowerShell) or a caret (cmd) only quotes the letter after it (the Unix way reads one as the end of a command, the other
-/// as a letter). A line asks for what the higher of the two readings says, so that nothing that the first one finds is lost.
-fn commands_in(line: &str) -> Vec<Vec<String>> {
+/// as a letter). A line asks for what the higher of the two readings says, so that nothing that the first one finds is lost. The second answer says whether either reading left anything of the
+/// line unread (`commands_of`).
+fn commands_in(line: &str) -> (Vec<Vec<String>>, bool) {
     let mut commands = Vec::new();
-    commands_of(line, &mut commands);
+    let mut cut = commands_of(line, &mut commands);
     if cfg!(windows) && line.contains(['\\', '`', '^']) {
         let flat: String = line.chars().take(LINE).filter(|ch| !matches!(ch, '`' | '^')).map(|ch| if ch == '\\' { '/' } else { ch }).collect();
-        commands_of(&flat, &mut commands);
+        cut |= commands_of(&flat, &mut commands);
     }
-    commands
+    (commands, cut)
+}
+
+/// What the part of a line that a bound left unread asks for: `Full` where the line names an agent anywhere (`names_an_agent`), for what stands in that part is not known and a helper never
+/// starts with more power than its Manager; nothing that is known (`Unknown`) where it names none, and where no bound cut the reading, whatever the line names. The refusal of it has the words
+/// of a start that asks for full access, as it always had: no sentence is made for a cut line.
+fn unread_asks_all(cut: bool, line: &str) -> Level {
+    if cut && names_an_agent(line) { Level::Full } else { Level::Unknown }
+}
+
+/// Whether a line names an agent anywhere, whether or not a reading reached the place: the scan for an agent that a bound hid. It reads no commands and runs no script: the line is cut into
+/// words at the blanks and the characters that end a command (`; & | ( ) < >`), and each word is asked of the cards as the reader asks it (`vendor_of`: a program, a path to one, a
+/// package that an `npx` runs). A quote or a backslash inside a word is dropped, so that `cla''ude` is `claude`, as a shell reads it, and a word is also read with its backslashes as the
+/// parts of a path (`C:\Users\me\npm\claude.cmd`) and with its backticks and carets dropped, as a Windows shell reads it, so that the scan is the same on every system and finds what any of
+/// the readings of the line could find. It is bounded in itself: a line of more than `SCAN` bytes is not scanned and is read as if it named an agent, a word of more than `NAME` bytes
+/// is no program's name, and words past `SCAN_WORDS` are not looked at (a line that has more is read as if it named one), so that it costs the same for any line.
+fn names_an_agent(line: &str) -> bool {
+    if line.len() > SCAN {
+        return true;
+    }
+    let ends = |ch: char| ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')' | '<' | '>');
+    line.split(ends).filter(|word| !word.is_empty()).enumerate().any(|(seen, word)| seen >= SCAN_WORDS || names_a_program(word))
+}
+
+/// Whether one word of a line is the name of an agent's program, read as a shell would read it, and as the shell of Windows would (`names_an_agent`).
+fn names_a_program(word: &str) -> bool {
+    let is_agent = |name: &str| name.len() <= NAME && vendor_of(name).is_some();
+    let quoted = word.contains(['\'', '"']);
+    let escaped = word.contains(['\\', '`', '^']);
+    if !quoted && !escaped {
+        return is_agent(word);
+    }
+    // As a Unix shell reads it: the quotes and the backslashes are taken off, and a backtick ends a command.
+    let unix: String = word.chars().filter(|ch| !matches!(ch, '\'' | '"' | '\\')).collect();
+    if unix.split('`').any(|name| !name.is_empty() && is_agent(name)) {
+        return true;
+    }
+    // As the shell of Windows reads it: a backslash is a part of a path, and a backtick or a caret only quotes the letter after it. A word that has none of them reads the same.
+    if !escaped {
+        return false;
+    }
+    let flat: String = word.chars().filter(|ch| !matches!(ch, '\'' | '"' | '`' | '^')).map(|ch| if ch == '\\' { '/' } else { ch }).collect();
+    is_agent(&flat)
 }
 
 /// What the words of a start line ask for, as the highest level among the agents it names and Cursio's `--approve all`. A line that names
 /// no agent of a card, or only agents whose cards say nothing, asks for nothing that is known: `Unknown`. A plain start of a known agent is `Safe`,
-/// except where the card says what a start that names no mode begins in (`PowerTable::bare`, Claude Code's `Edits`, build224).
+/// except where the card says what a start that names no mode begins in (`PowerTable::bare`, Claude Code's `Edits`, build224). A line that a bound cut short and that names an agent
+/// anywhere asks for `Full` (`unread_asks_all`), for what stands in the part that is not read is not known; one that names none asks for nothing that is known.
 pub fn asked_by(line: &str) -> Level {
-    let commands = commands_in(line);
+    let (commands, mut cut) = commands_in(line);
     let mut asked = Level::Unknown;
     for words in &commands {
         let spelled = spell(words);
+        cut |= spelled.cut;
         if spelled.approve_all {
             asked = asked.join(Level::Full);
         }
@@ -675,18 +751,20 @@ pub fn asked_by(line: &str) -> Level {
             asked = asked.join(found.asked);
         }
     }
-    asked
+    asked.join(unread_asks_all(cut, line))
 }
 
 /// What a start line lets its agent do once it runs, as the highest `level` among the agents it names and Cursio's `--approve all`: what each
 /// card says the agent is at least (pi has no approval step, so a plain `pi` is `Full` here and asks for nothing in `asked_by`), raised by the
 /// words of the line. `Unknown` for a line that names no agent of a card, or only agents whose cards say nothing. It is what decides whether a
-/// helper may change files without asking, and so whether it is given a Worktree of its own (`helper_worktree.rs`); no cap reads it.
+/// helper may change files without asking, and so whether it is given a Worktree of its own (`helper_worktree.rs`); no cap reads it. A line that a bound cut short and that names an agent
+/// anywhere is `Full` here too (`unread_asks_all`): what stands in the part that is not read may change files, and a helper that may is given a Worktree.
 pub fn level_by(line: &str) -> Level {
-    let commands = commands_in(line);
+    let (commands, mut cut) = commands_in(line);
     let mut level = Level::Unknown;
     for words in &commands {
         let spelled = spell(words);
+        cut |= spelled.cut;
         if spelled.approve_all {
             level = level.join(Level::Full);
         }
@@ -694,7 +772,7 @@ pub fn level_by(line: &str) -> Level {
             level = level.join(found.level);
         }
     }
-    level
+    level.join(unread_asks_all(cut, line))
 }
 
 /// What a Thread may do NOW, for the window that holds it (build137, t3: a Thread that goes on by itself at a limit's reset): the reading of a
@@ -702,7 +780,8 @@ pub fn level_by(line: &str) -> Level {
 /// which is a line of the shell and not the words of a process. The highest of what each command of the line reads as. `Unknown` for a line that
 /// names no agent of a card, which no caller may take for a low level.
 pub fn level_now_by(line: &str, mode: Option<&str>) -> Level {
-    let commands = commands_in(line);
+    // A cut line is not told here: the one place that asks (`workspace/limit_go_on.rs`) holds a Thread that goes on by itself at anything but `Safe` and `Edits`, and `Unknown` is held as `Full` is.
+    let (commands, _) = commands_in(line);
     commands.iter().filter_map(|words| reading_of(words, mode)).fold(Level::Unknown, |level, reading| level.join(reading.level))
 }
 
