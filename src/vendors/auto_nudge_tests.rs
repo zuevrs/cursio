@@ -5,7 +5,9 @@
 //! which the dialog comes (a mode other than `auto` in `settings.json`, a global config that has done its onboarding and never said it saw the dialog, no folder
 //! settings) and names only what it changes.
 
-use super::auto_nudge::{guarded, settings_file, shell_safe_word};
+use super::auto_nudge::{guarded, shell_safe_word};
+#[cfg(windows)]
+use super::auto_nudge::settings_file;
 use super::forced_effort::pin_environment_in_test;
 use crate::testkit::home::ThrowawayHome;
 use std::fs;
