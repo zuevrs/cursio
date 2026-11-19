@@ -77,6 +77,9 @@ mod windows_folders_tests;
 mod odd_names_tests;
 #[cfg(all(test, windows))]
 mod case_tests;
+// The folder of a project typed as a prompt completes it (a separator at its end), which is the place that the agents named their folders after.
+#[cfg(test)]
+mod typed_root_tests;
 // Cursor Agent's Thread store as the bridge sees it (`cursor_store`): whether a Thread has said anything, and the job of bringing a session over.
 pub mod cursor_live;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
@@ -850,8 +853,14 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
 /// fewer than `most` rows, with no `More sessions`, while real sessions stood behind them (build164 s5).
 fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep: impl Fn(&Past) -> bool) -> Vec<Past> {
     // The agents say where they were as the system tells them (a program's folder never goes through a
-    // link), and the shell may say it as it was typed: both are the project.
+    // link), and the shell may say it as it was typed: both are the project. A folder as a prompt completes it has a separator at its end: the
+    // place is the same without it, a `Path` takes no notice of it, but the name that Claude Code gives its folder is made of the letters of the text
+    // (`project_folder`), so the folder without it is a root of its own where the text is another.
     let mut roots = vec![root.to_path_buf()];
+    let plain: PathBuf = root.components().collect();
+    if plain.as_os_str() != root.as_os_str() {
+        roots.push(plain);
+    }
     if let Some(real) = real_place(root)
         && real != root
     {
