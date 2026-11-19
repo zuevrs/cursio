@@ -28,6 +28,21 @@ fn consoles_that_end_and_consoles_that_are_closed() {
     }
 }
 
+/// How many panes the work of a flood opens and closes: each needs a moment for the program to be well into its output.
+const FLOODS: usize = 3;
+
+/// A pane whose program prints without a pause while nobody reads its screen (what comes fills the queue of the screen, and the program waits for room), closed in the
+/// middle of it: the program ends with the pane, and the reader of the screen, held up by a full queue, is let go.
+fn consoles_that_are_closed_in_the_middle_of_a_flood() {
+    for _ in 0..FLOODS {
+        let (mut process, handle) = start(&["/c", "for /l %i in (1,1,2000000000) do @echo flood flood flood flood flood flood flood flood flood flood"]);
+        std::thread::sleep(crate::testkit::slack_for(Duration::from_millis(1500)));
+        assert!(process.try_wait().expect("the program can be asked").is_none(), "the program is still printing when its pane is closed");
+        drop(handle);
+        assert!(ended_within(&mut process, Duration::from_secs(20)).is_some(), "the program of a pane that is closed in the middle of its output is ended with it");
+    }
+}
+
 /// A group that is held by a job and ended by its guard, and one that its guard lets go of and that is then ended by its leader.
 fn groups_that_are_held_and_let_go_of() {
     for round in 0..ROUNDS {
@@ -62,16 +77,20 @@ fn settled(files: usize, threads: usize) -> (usize, usize) {
 #[ignore = "run by the tests that ask for the counts, in a process of its own"]
 fn consoles_and_groups_child() {
     // One of each kind first, so that what a process keeps for good (the first of everything, the threads of the system's pool) is counted before and not after.
-    for work in [consoles_that_end_and_consoles_that_are_closed, groups_that_are_held_and_let_go_of] {
+    for work in [consoles_that_end_and_consoles_that_are_closed, consoles_that_are_closed_in_the_middle_of_a_flood, groups_that_are_held_and_let_go_of] {
         work();
     }
     std::thread::sleep(Duration::from_millis(300));
     let (files_before, threads_before) = counts();
     consoles_that_end_and_consoles_that_are_closed();
     let (files_between, threads_between) = settled(files_before, threads_before);
+    consoles_that_are_closed_in_the_middle_of_a_flood();
+    let (files_flood, threads_flood) = settled(files_between, threads_between);
     groups_that_are_held_and_let_go_of();
     let (files_after, threads_after) = settled(files_before, threads_before);
-    println!("COUNTS consoles {files_before} {files_between} {threads_before} {threads_between} groups {files_before} {files_after} {threads_before} {threads_after}");
+    println!(
+        "COUNTS consoles {files_before} {files_between} {threads_before} {threads_between} floods {files_between} {files_flood} {threads_between} {threads_flood} groups {files_before} {files_after} {threads_before} {threads_after}"
+    );
 }
 
 #[test]
@@ -87,9 +106,11 @@ fn consoles_and_groups_that_are_let_go_of_leave_no_handle_and_no_thread() {
     let line = said.lines().find_map(|line| line.find("COUNTS ").map(|at| &line[at..])).unwrap_or_else(|| panic!("no counts in:\n{said}"));
     println!("{line}");
     let numbers: Vec<usize> = line.split_whitespace().filter_map(|word| word.parse().ok()).collect();
-    let [files_before, files_consoles, threads_before, threads_consoles, _, files_groups, _, threads_groups] = numbers[..] else { panic!("{line}") };
+    let [files_before, files_consoles, threads_before, threads_consoles, _, files_floods, _, threads_floods, _, files_groups, _, threads_groups] = numbers[..] else { panic!("{line}") };
     assert!(files_consoles <= files_before + ROOM, "{line}: handles were left by the consoles of {ROUNDS} panes that ended and {ROUNDS} that were closed");
     assert!(threads_consoles <= threads_before + ROOM, "{line}: threads were left by the consoles");
+    assert!(files_floods <= files_consoles + ROOM, "{line}: handles were left by {FLOODS} panes that were closed in the middle of a flood");
+    assert!(threads_floods <= threads_consoles + ROOM, "{line}: threads were left by {FLOODS} panes that were closed in the middle of a flood");
     // The first look at a group holds its leader open for a minute, up to 64 of them (`LEADERS` of `os_process`): that is one handle for each group that was held, and
     // the room is what is more than that, which would be a second handle left by each group.
     assert!(files_groups <= files_before + ROUNDS + ROOM, "{line}: handles were left by {ROUNDS} groups that were held, more than the leader of each");
