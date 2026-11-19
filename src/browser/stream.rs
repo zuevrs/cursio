@@ -769,21 +769,21 @@ impl Link {
 
 /// Opens a view of the browser of `profile`: what the host answered to it, the way to talk to it, and the end that is read.
 pub fn connect(profile: &str, tab: Option<usize>, viewport: (u32, u32), quality: u8) -> Result<(String, Link, UnixStream), String> {
-    let mut stream = UnixStream::connect(super::socket_for(profile)).map_err(|error| error.to_string())?;
-    stream.set_write_timeout(Some(Duration::from_secs(10))).map_err(|error| error.to_string())?;
-    stream.set_read_timeout(Some(Duration::from_secs(30))).map_err(|error| error.to_string())?;
+    let mut stream = UnixStream::connect(super::socket_for(profile)).map_err(|error| crate::io_words::cannot("reach", "the browser", &error))?;
+    stream.set_write_timeout(Some(Duration::from_secs(10))).map_err(|error| crate::io_words::why(&error))?;
+    stream.set_read_timeout(Some(Duration::from_secs(30))).map_err(|error| crate::io_words::why(&error))?;
     let start = Cmd::ViewStart { tab, width: viewport.0, height: viewport.1, quality };
     let mut line = serde_json::to_vec(&start).map_err(|error| error.to_string())?;
     line.push(b'\n');
-    stream.write_all(&line).map_err(|error| error.to_string())?;
-    let reply = read_line(&mut stream, 1 << 16).map_err(|error| error.to_string())?;
+    stream.write_all(&line).map_err(|error| crate::io_words::why(&error))?;
+    let reply = read_line(&mut stream, 1 << 16).map_err(|error| crate::io_words::why(&error))?;
     let answer: super::Answer = serde_json::from_str(&reply).map_err(|error| format!("a garbled answer: {error}"))?;
     if !answer.ok {
         return Err(answer.text);
     }
     // From here on the host speaks when it has something to say.
-    stream.set_read_timeout(None).map_err(|error| error.to_string())?;
-    let out = stream.try_clone().map_err(|error| error.to_string())?;
+    stream.set_read_timeout(None).map_err(|error| crate::io_words::why(&error))?;
+    let out = stream.try_clone().map_err(|error| crate::io_words::why(&error))?;
     Ok((answer.text, Link::new(out), stream))
 }
 
@@ -796,7 +796,7 @@ pub fn read_messages(mut stream: UnixStream, mut each: impl FnMut(Message) -> bo
         let got = match stream.read(&mut buffer) {
             Ok(0) => return Some("the browser ended".to_string()),
             Ok(got) => got,
-            Err(error) => return Some(error.to_string()),
+            Err(error) => return Some(crate::io_words::why(&error)),
         };
         match parser.feed(&buffer[..got]) {
             Ok(messages) => {

@@ -80,8 +80,6 @@ const READS_THE_TEXT: &[&str] = &["explain"];
 const NOT_YET_MENDED: &[(&str, usize)] = &[
     ("src/acp/omp_rpc.rs", 3),
     ("src/app.rs", 2),
-    ("src/browser.rs", 5),
-    ("src/browser/stream.rs", 8),
     ("src/complete.rs", 1),
     ("src/disk.rs", 1),
     ("src/gitops.rs", 1),
