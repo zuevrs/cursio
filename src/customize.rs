@@ -577,7 +577,7 @@ fn read_json(path: &Path) -> Result<Option<Value>, String> {
     if meta.len() > MOST_JSON {
         return Err(format!("is bigger than {} MB", MOST_JSON / (1024 * 1024)));
     }
-    let text = std::fs::read_to_string(path).map_err(|error| crate::io_words::why(&error))?;
+    let text = crate::os_fs::read_text(path).map_err(|error| crate::io_words::why(&error))?;
     serde_json::from_str(&text).map(Some).map_err(|_| "is not valid JSON".to_string())
 }
 
@@ -1036,3 +1036,5 @@ mod cut_tests;
 mod deep_paths_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod read_json_tests;
