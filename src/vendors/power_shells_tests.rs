@@ -14,17 +14,19 @@ fn asks(line: &str) -> Level {
 fn the_script_that_a_windows_shell_is_given_is_read_as_the_script_that_a_unix_shell_is_given() {
     // cmd takes its script after /c or /k, and PowerShell after -Command or the part of it that tells it from the other options (-c, -com), in any case
     // and with `.exe` after the name of the shell; a word that only looks like such an option (`-ExecutionPolicy`) is not the one that is read, and
-    // does not hide the real one that comes after it. A Unix names none of the three a shell (`procinfo::is_shell`), so there the quoted script is
-    // one word of a program that is no agent's, and the line asks for nothing that is known.
+    // does not hide the real one that comes after it. A Unix names neither `cmd` nor `powershell` a shell (`procinfo::is_shell`), so there the quoted script is
+    // one word of a program that is no agent's, and the line asks for nothing that is known. Mended to the NEW fact (b2690): it does name `pwsh` one (PowerShell 7 is
+    // run on a Mac and a Linux too), so the lines of `pwsh` are read to the script everywhere.
     let wants = if cfg!(windows) { Level::Full } else { Level::Unknown };
+    for line in [r#"pwsh -NoProfile -Command "claude --dangerously-skip-permissions""#, r#"pwsh -com "claude --dangerously-skip-permissions""#, r#"/usr/local/bin/pwsh -c "claude --dangerously-skip-permissions""#] {
+        assert_eq!(asks(line), Level::Full, "{line}");
+    }
     for line in [
         r#"cmd /c "claude --dangerously-skip-permissions""#,
         r#"cmd.exe /d /k "claude --dangerously-skip-permissions""#,
         r#"CMD /C "claude --dangerously-skip-permissions""#,
         r#"powershell -Command "claude --dangerously-skip-permissions""#,
         r#"powershell.exe -c "claude --dangerously-skip-permissions""#,
-        r#"pwsh -NoProfile -Command "claude --dangerously-skip-permissions""#,
-        r#"pwsh -com "claude --dangerously-skip-permissions""#,
         r#"powershell.exe -ExecutionPolicy Bypass -Command "& { claude --dangerously-skip-permissions }""#,
     ] {
         assert_eq!(asks(line), wants, "{line}");
