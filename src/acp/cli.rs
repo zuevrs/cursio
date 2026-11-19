@@ -1297,9 +1297,9 @@ fn chat_on_screen(key: Option<&chat::Token>, event: &chat::Event) -> Option<Stri
 
 /// What the system says of a program it could not run, for after `cannot run {program}: `: the words of `io_words::why`, with the program
 /// named where the system left the place of its name (`%1`: of a file that is no program Windows says "this version of %1 is not compatible
-/// with the version of Windows you are running").
+/// with the version of Windows you are running"). Every line of the program that says it goes through `io_words::why_not_run`, which this is.
 fn why_not_run(program: &str, error: &std::io::Error) -> String {
-    crate::io_words::why(error).replace("%1", program)
+    crate::io_words::why_not_run(program, error)
 }
 
 /// What the loop says where the agent's program could not be run and is begun again, `cannot run PROGRAM: WHY` (`why_not_run`): the Thread that wakes and the new start after a

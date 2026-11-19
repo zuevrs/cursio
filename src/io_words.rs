@@ -149,8 +149,15 @@ pub fn cannot(verb: &str, what: impl Display, error: &Error) -> String {
 pub fn not_started(program: impl Display, error: &Error) -> String {
     match error.kind() {
         ErrorKind::NotFound => format!("{program} was not found"),
-        _ => format!("{program} did not start: {}", why(error)),
+        _ => format!("{program} did not start: {}", why_not_run(&program, error)),
     }
+}
+
+/// `why` for a program that was found and was not run, for a line that says `cannot run PROGRAM: WHY`. Windows words some of what it will not run in a sentence of its own, in the language of the computer,
+/// with `%1` where the name of the program goes (`%1 is not a valid Win32 application`, error 193; `This version of %1 is not compatible with the version of Windows you're running`, error 216): a failed
+/// start does not fill that place in, so the name is put there, and no `%1` is left in the line. Every other cause is `why`'s.
+pub fn why_not_run(program: impl Display, error: &Error) -> String {
+    why(error).replace("%1", &program.to_string())
 }
 
 /// What a program that was to start in the folder `cwd` and did not start is told as. A start in a folder that is no folder fails in the system's words about a path, which name no folder:

@@ -221,7 +221,7 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
     crate::gitops::forget_repository(&mut command);
     // Its own group, so that a hook that never ends is ended with the git that was given up on, and not left running in the new folder.
     crate::gitops::lead_group(&mut command);
-    let mut child = command.spawn().map_err(|error| format!("cannot run git: {}", crate::io_words::why(&error)))?;
+    let mut child = command.spawn().map_err(|error| format!("cannot run git: {}", crate::io_words::why_not_run("git", &error)))?;
     let following = crate::gitops::follow_group(&child);
     let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
     let deadline = Instant::now() + patience;
@@ -1180,7 +1180,7 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
     crate::os_process::lead_session(&mut process);
     let mut child = match process.spawn() {
         Ok(child) => child,
-        Err(error) => return failed(format!("cannot run {}: {}", shell.display(), crate::io_words::why(&error))),
+        Err(error) => return failed(format!("cannot run {}: {}", shell.display(), crate::io_words::why_not_run(shell.display(), &error))),
     };
     let group = child.id() as crate::os_process::Pid;
     let deadline = Instant::now() + patience;

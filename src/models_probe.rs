@@ -227,7 +227,7 @@ pub(crate) fn run_command(program: &Path, argv: &[&str], cwd: &Path, within: Dur
         .env("PATH", crate::catalogue::path_for_agents())
         .env_remove("CURSIO_PANE");
     crate::os_process::lead_session(&mut command);
-    let mut child = crate::catalogue::spawn_until(&mut command, deadline).map_err(|error| format!("cannot run {}: {}", program.display(), crate::io_words::why(&error)))?;
+    let mut child = crate::catalogue::spawn_until(&mut command, deadline).map_err(|error| format!("cannot run {}: {}", program.display(), crate::io_words::why_not_run(program.display(), &error)))?;
     let pid = child.id() as crate::os_process::Pid;
     let (Some(stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
         let _ = crate::os_process::kill_hard_group(pid);
