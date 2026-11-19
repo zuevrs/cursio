@@ -87,17 +87,29 @@ impl ChatView {
     }
 
     /// Looks at the Thread, at each `sync` and each frame, and asks when `verdict` says so; a Thread that is `Never` is marked, so that it is not looked at again.
-    pub(super) fn cold_look(&mut self, cx: &mut Context<Self>) {
+    ///
+    /// `fresh` is a look from a frame: only that may ask the window (`cold_source`, and the Sessions list through `States::cold_found`), and what it was told is kept. A look from `sync`
+    /// has what the frames kept and nothing else, because the window calls `sync` while it is itself being updated (`git_note` puts a note into a Thread so, a switch of agent does), and a
+    /// window that is being updated cannot be read: GPUI panics, and the whole app ends (b2780's first run of the e2e suite, nine scripts). What is not kept yet is not known, and a Thread
+    /// whose facts are not known does not ask, as before; the next frame asks again.
+    pub(super) fn cold_look(&mut self, fresh: bool, cx: &mut Context<Self>) {
         if self.cold_looked {
             return;
         }
-        let wanted = self.cold_source.as_ref().map(|source| source(cx));
+        if fresh {
+            self.cold_wanted = self.cold_source.as_ref().map(|source| source(cx));
+        }
+        let wanted = self.cold_wanted;
         let (who, at_rest, over) = match self.terminal.read(cx).chat() {
             Some(log) => (log.who.clone(), log.ready && log.working.is_none(), log.over),
             None => (String::new(), false, false),
         };
         let claude = (!who.trim().is_empty()).then(|| crate::sessions::Product::named(&who) == Some(crate::sessions::Product::Claude));
-        let found = if wanted == Some(true) && claude == Some(true) { self.states.read(cx).cold_found(&who, cx) } else { None };
+        let found = match (wanted == Some(true) && claude == Some(true), fresh) {
+            (false, _) => None,
+            (true, true) => self.states.read(cx).cold_found(&who, cx),
+            (true, false) => self.states.read(cx).cold_kept(),
+        };
         let standing = Standing { wanted, claude, found, at_rest, over, asked: false };
         match verdict(&standing) {
             Verdict::Wait => {}
@@ -141,7 +153,7 @@ impl ChatView {
     /// The card over the field, or none where it does not stand (a question of the agent's has the place).
     pub(super) fn cold_ask_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         forget_named("chat-cold-ask");
-        self.cold_look(cx);
+        self.cold_look(true, cx);
         self.settle_cold_ask(cx);
         if asking {
             return None;

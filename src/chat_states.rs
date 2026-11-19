@@ -918,6 +918,11 @@ impl States {
         Some(decided)
     }
 
+    /// What `cold_found` decided, with no asking: none until a frame has decided it. For a look that must not read the window (`chat_ui/cold_ask.rs`, `cold_look`).
+    pub(crate) fn cold_kept(&self) -> Option<bool> {
+        self.cold.get()
+    }
+
     /// How long the session had been quiet when it was found cold or not; none until it was found.
     pub(crate) fn cold_quiet(&self) -> Option<std::time::Duration> {
         self.cold_age.get()
