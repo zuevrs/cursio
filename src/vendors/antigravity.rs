@@ -211,6 +211,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     side: super::side::NO_SIDE,
     // Its start says that it can load and resume a session, but no recorded handshake or Thread of it has been seen to come back.
     wake: super::wake::Wake::Never("its start says it can load and resume a session, but no Thread of it has been seen to come back"),
+    // Its real `initialize` has no `mcpCapabilities` (that field names only http and sse), and a stdio entry is the protocol's baseline that every agent has to take,
+    // so the door stays `Stdio`. Whether `agy acp` really takes Cursio's own tools is not known until a `--tools` turn of a signed-in one has been seen, and a card
+    // has no word yet for "takes no tool server".
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     // The installer that the real program was put on a Mac with, into `~/.local/bin` (no other way is on a page that was read): shown, copied or typed, never run by
