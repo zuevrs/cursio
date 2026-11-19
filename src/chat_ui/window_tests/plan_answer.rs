@@ -13,7 +13,7 @@ const KEEP: &str = "No, keep planning";
 const FIELD_WORDS: &str = "Tell it what to change, or press Enter to implement";
 
 /// A Thread whose turn asks to approve `PLAN`, as Claude Code's adapter tells it; `said_above` is a turn that said the plan in the Thread before it asked (Codex).
-fn plan_turn(said_above: bool) -> Vec<Event> {
+pub(super) fn plan_turn(said_above: bool) -> Vec<Event> {
     let mut events = vec![Event::User { text: "plan it".into(), queued: false, files: Vec::new() }, Event::Started];
     if said_above {
         events.push(Event::Said { text: PLAN.into(), fresh: true });
@@ -30,14 +30,14 @@ fn plan_turn(said_above: bool) -> Vec<Event> {
     events
 }
 
-fn asked(cx: &mut TestAppContext, events: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn asked(cx: &mut TestAppContext, events: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let (guard, handle, terminal, view) = chat_window(cx, true, events);
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_sync(window, cx))).unwrap();
     (guard, handle, terminal, view)
 }
 
 /// The window drawn at this width once the card has come up (a card eases in for about 200 ms when it is first shown).
-fn settled(window: &mut Window, cx: &mut App, width: f32) -> Boxes {
+pub(super) fn settled(window: &mut Window, cx: &mut App, width: f32) -> Boxes {
     drawn_at(window, cx, width);
     crate::widgets::advance_clock(Duration::from_millis(400));
     drawn_at(window, cx, width)

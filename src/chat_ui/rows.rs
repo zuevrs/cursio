@@ -1364,6 +1364,8 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
     };
     let send = {
         let (on, fills) = (view.clone(), design::primary(&theme));
+        // The keys that the tip names are the ones that send here as in the field under the conversation (`Send a message with` in the settings).
+        let send_with = view.read_with(cx, |this, _| this.send_choice().with).unwrap_or_default();
         named(
             div()
                 .id(("msg-edit-send", ix))
@@ -1383,10 +1385,7 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
                     this.cursor_pointer()
                         .hover(move |style| style.bg(fills.hover))
                         .active(move |style| style.bg(fills.pressed))
-                        .tooltip(widgets::tip_rows(
-                            vec![("Send", Some(send_ways::return_key().to_string())), ("New line", Some(send_ways::shift_return().to_string()))],
-                            theme,
-                        ))
+                        .tooltip(widgets::tip_rows(send_ways::idle_rows(send_with), theme))
                         .on_mouse_down(MouseButton::Left, keep_words)
                         .on_click(move |_: &ClickEvent, window, cx| {
                             on.update(cx, |this, cx| this.send_edit(window, cx)).ok();

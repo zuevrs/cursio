@@ -7,10 +7,15 @@
 //! the button says so, so that no key of the field does nothing. With no turn at work nothing is changed: both keys send, and the tip is the one it
 //! always had.
 //!
+//! Two rows of the settings move this (`send_with`, `send_while_working`): which key sends (Return, or Command and Return, with Return then a new line as Shift and
+//! Return is) and what the key that sends does while the agent works (queue, or steer where the agent takes a message into a turn). The way it was is what an empty
+//! file says, so nothing changes until a person picks.
+//!
 //! This file is the rule as plain data. `ChatView::send_with` (`view_draft.rs`) does it, `render.rs` draws the tip, and the `chat` step of a script
 //! reads `ChatView::send_describe`.
 
 use super::*;
+use crate::config::{SendWhileWorking, SendWith};
 use crate::keymap::live::chord_or;
 
 /// What a press of a send key does with the words that are written.
@@ -42,6 +47,25 @@ pub(super) enum SendKey {
     Command,
 }
 
+/// What the person chose for the keys of the field: which key sends (`Config::send_with`), and what that key does while the agent works
+/// (`Config::send_while_working`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Choice {
+    pub(super) with: SendWith,
+    pub(super) at_work: SendWhileWorking,
+}
+
+impl Choice {
+    /// The keys as they were before the choice: Return sends, and it queues while the agent works.
+    #[cfg(test)]
+    pub(super) const TODAY: Choice = Choice { with: SendWith::Return, at_work: SendWhileWorking::Queue };
+
+    /// What the config says.
+    pub(super) fn of(config: &crate::config::Config) -> Choice {
+        Choice { with: config.send_with(), at_work: config.send_while_working() }
+    }
+}
+
 /// What decides what the two keys do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SendFacts {
@@ -61,11 +85,13 @@ pub(super) struct SendFacts {
     pub(super) takes_files: bool,
     /// The message that is written has files with it.
     pub(super) files: bool,
+    /// What the person chose for the keys.
+    pub(super) choice: Choice,
 }
 
 impl SendFacts {
     /// The facts of a Thread whose agent is asked: `files` is whether the message has any, `stopping` whether a stop is on its way.
-    pub(super) fn of(log: &chat::ChatLog, files: bool, stopping: bool) -> SendFacts {
+    pub(super) fn of(log: &chat::ChatLog, files: bool, stopping: bool, choice: Choice) -> SendFacts {
         SendFacts {
             working: log.working.is_some(),
             stopping,
@@ -73,6 +99,7 @@ impl SendFacts {
             steers: log.send_now_tip().is_none(),
             takes_files: log.takes_in_turn,
             files,
+            choice,
         }
     }
 
@@ -86,7 +113,8 @@ impl SendFacts {
 /// What each key does now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Ways {
-    /// Return, and a press on the button.
+    /// Return, and a press on the button. Where Command and Return is the key that sends, Return writes a line and sends nothing, so this is what the button does, which
+    /// is what the key that sends does.
     pub(super) plain: SendAs,
     /// Command and Return.
     pub(super) command: SendAs,
@@ -102,13 +130,22 @@ impl Ways {
     }
 }
 
-/// What the keys do: with no turn at work both send; while one is, Return queues and Command and Return steers where it may and queues where it
-/// may not.
+/// What the keys do: with no turn at work both send. While one is, the key that sends does what the person chose (queue, or steer where the agent may be
+/// steered) and the other key does the other of the two; an agent that may not be steered queues with both. As it was before the choice: Return queues and Command
+/// and Return steers where it may and queues where it may not. Where Command and Return is the key that sends there is no other key (Return writes a line).
 pub(super) fn ways(facts: SendFacts) -> Ways {
     if !facts.working {
         return Ways { plain: SendAs::Send, command: SendAs::Send };
     }
-    Ways { plain: SendAs::Queue, command: if facts.may_steer() { SendAs::Steer } else { SendAs::Queue } }
+    let (main, other) = match (facts.may_steer(), facts.choice.at_work) {
+        (true, SendWhileWorking::Steer) => (SendAs::Steer, SendAs::Queue),
+        (true, SendWhileWorking::Queue) => (SendAs::Queue, SendAs::Steer),
+        (false, _) => (SendAs::Queue, SendAs::Queue),
+    };
+    match facts.choice.with {
+        SendWith::Return => Ways { plain: main, command: other },
+        SendWith::CommandReturn => Ways { plain: main, command: main },
+    }
 }
 
 /// The line under the rows of the tip where Command and Return queues as Return does and the person may wonder why: the agent has no way to take a
@@ -116,6 +153,10 @@ pub(super) fn ways(facts: SendFacts) -> Ways {
 /// is no wonder.
 pub(super) fn why_it_waits(facts: SendFacts) -> Option<&'static str> {
     if !facts.working || facts.stopping || facts.asked || facts.may_steer() {
+        return None;
+    }
+    // Where Command and Return is the one key that sends and it was asked to queue, nothing was asked that the agent cannot do.
+    if facts.choice.with == SendWith::CommandReturn && facts.choice.at_work == SendWhileWorking::Queue {
         return None;
     }
     Some(if facts.steers { FILES_WAIT } else { TURN_END_ONLY })
@@ -136,6 +177,11 @@ fn command_return() -> &'static str {
     chord_or("\u{2318}\u{21a9}", "ctrl-enter")
 }
 
+/// The key that sends where it is Command and Return, in words: for the line that the empty field says (`Tell it what to change, or press Command-Enter to implement`).
+pub(super) fn command_return_words() -> &'static str {
+    chord_or(tr!("Command-Enter"), "ctrl-enter")
+}
+
 pub(super) fn shift_return() -> &'static str {
     chord_or("\u{21e7}\u{21a9}", "shift-enter")
 }
@@ -146,14 +192,33 @@ pub(super) struct Tip {
     pub(super) hint: Option<&'static str>,
 }
 
+/// The word of the row of the tip that writes a line.
+const NEW_LINE: &str = tr_const!("New line");
+
+/// The rows of the tip of a send button that has nothing at work to say: `Send` on the key that sends and `New line` on the one that writes a line (Shift and Return, and
+/// Return where Command and Return is the key that sends).
+pub(super) fn idle_rows(with: SendWith) -> Vec<(&'static str, Option<String>)> {
+    let send = SendAs::Send.word();
+    match with {
+        SendWith::Return => vec![(send, Some(return_key().to_string())), (tr!(NEW_LINE), Some(shift_return().to_string()))],
+        SendWith::CommandReturn => vec![(send, Some(command_return().to_string())), (tr!(NEW_LINE), Some(return_key().to_string()))],
+    }
+}
+
 /// The tip of the button for these facts. With no turn at work it is what it has always been (`Send` on Return, `New line` on Shift and Return).
 pub(super) fn tip(facts: SendFacts) -> Tip {
     let ways = ways(facts);
-    let mut rows = vec![(ways.plain.word(), Some(return_key().to_string()))];
-    if ways.plain != SendAs::Send {
-        rows.push((ways.command.word(), Some(command_return().to_string())));
-    }
-    rows.push(("New line", Some(shift_return().to_string())));
+    let rows = match facts.choice.with {
+        SendWith::Return => {
+            let mut rows = vec![(ways.plain.word(), Some(return_key().to_string()))];
+            if ways.plain != SendAs::Send {
+                rows.push((ways.command.word(), Some(command_return().to_string())));
+            }
+            rows.push((tr!(NEW_LINE), Some(shift_return().to_string())));
+            rows
+        }
+        SendWith::CommandReturn => vec![(ways.command.word(), Some(command_return().to_string())), (tr!(NEW_LINE), Some(return_key().to_string()))],
+    };
     Tip { rows, hint: why_it_waits(facts) }
 }
 
@@ -162,19 +227,52 @@ impl ChatView {
     pub(super) fn send_facts(&self, cx: &App) -> SendFacts {
         let files = !self.files.is_empty();
         let stopping = self.stopping(cx);
+        let choice = self.send_choice;
         match self.terminal.read(cx).chat() {
-            Some(log) => SendFacts::of(log, files, stopping),
-            None => SendFacts { working: false, stopping, asked: false, steers: false, takes_files: false, files },
+            Some(log) => SendFacts::of(log, files, stopping, choice),
+            None => SendFacts { working: false, stopping, asked: false, steers: false, takes_files: false, files, choice },
         }
     }
 
+    /// What the person chose for the keys, as this Thread has it.
+    pub(super) fn send_choice(&self) -> Choice {
+        self.send_choice
+    }
+
+    /// The two rows of the settings about the keys of the field, as a Thread that is open takes them up (`Config::send_with`, `Config::send_while_working`): the tip of the
+    /// button and the words of the field say the new keys in the next frame, and a press does what they say, with no restart.
+    pub fn set_send_keys(&mut self, with: SendWith, at_work: SendWhileWorking, cx: &mut Context<Self>) {
+        let wanted = Choice { with, at_work };
+        if wanted == self.send_choice {
+            return;
+        }
+        self.send_choice = wanted;
+        cx.notify();
+    }
+
+    /// A press of Return (`Plain`) or of Command and Return (`Command`) in a field that sends on Return. Where Command and Return is the key that sends, Return writes another
+    /// line as Shift and Return does: the library's field sends on Return and writes no line, so the line is written here, in place of what is selected as a letter would be.
+    pub(super) fn entered(&mut self, key: SendKey, window: &mut Window, cx: &mut Context<Self>) {
+        if key == SendKey::Plain && self.send_choice.with == SendWith::CommandReturn {
+            self.composer.update(cx, |input, cx| input.replace("\n", window, cx));
+            return;
+        }
+        self.send_with(key, window, cx);
+    }
+
     /// What the two keys do while a turn is at work, in a line, for the `chat` step of a script (`Return Queue, Command-Return Steer`); none while no
-    /// turn is at work, where both send.
+    /// turn is at work, where both send (and Return is the key that sends).
     pub fn send_describe(&self, cx: &App) -> Option<String> {
         let facts = self.send_facts(cx);
         let ways = ways(facts);
-        (ways.plain != SendAs::Send).then(|| {
-            let mut line = format!("Return {}, Command-Return {}", ways.plain.word(), ways.command.word());
+        // Where Command and Return is the key that sends there is something to say with the agent idle: Return is a line.
+        (ways.plain != SendAs::Send || facts.choice.with == SendWith::CommandReturn).then(|| {
+            // Where Command and Return is the key that sends, Return is a line, and the line says so in the words of what a key does.
+            let (return_does, command_does) = match facts.choice.with {
+                SendWith::Return => (ways.plain.word(), ways.command.word()),
+                SendWith::CommandReturn => (NEW_LINE, ways.command.word()),
+            };
+            let mut line = format!("Return {return_does}, Command-Return {command_does}");
             if let Some(why) = why_it_waits(facts) {
                 line.push_str(&format!(" ({why})"));
             }
@@ -188,7 +286,12 @@ mod tests {
     use super::*;
 
     /// A turn at work, an agent that steers the words of a message, and a message of words alone.
-    const STEERS: SendFacts = SendFacts { working: true, stopping: false, asked: false, steers: true, takes_files: false, files: false };
+    const STEERS: SendFacts = SendFacts { working: true, stopping: false, asked: false, steers: true, takes_files: false, files: false, choice: Choice::TODAY };
+
+    /// The same facts for a person who chose these keys.
+    fn chose(facts: SendFacts, with: SendWith, at_work: SendWhileWorking) -> SendFacts {
+        SendFacts { choice: Choice { with, at_work }, ..facts }
+    }
 
     #[test]
     fn with_no_turn_at_work_both_keys_send() {
@@ -286,5 +389,67 @@ mod tests {
             assert!(words.chars().count() <= 44, "a tip is one line: {words}");
             assert!(!words.contains('!') && words.is_ascii(), "{words}");
         }
+    }
+
+    #[test]
+    fn what_an_empty_file_says_is_the_keys_as_they_were() {
+        assert_eq!(Choice::default(), Choice::TODAY);
+        assert_eq!(Choice::of(&crate::config::Config::default()), Choice::TODAY);
+    }
+
+    #[test]
+    fn steer_as_the_choice_makes_return_steer_and_command_return_queue_where_the_agent_takes_a_message_in() {
+        let facts = chose(STEERS, SendWith::Return, SendWhileWorking::Steer);
+        assert_eq!(ways(facts), Ways { plain: SendAs::Steer, command: SendAs::Queue });
+        assert_eq!(rows_of(facts), ["Steer \u{21a9}", "Queue \u{2318}\u{21a9}", "New line \u{21e7}\u{21a9}"]);
+        assert_eq!(tip(facts).hint, None, "where it steers there is nothing to explain");
+    }
+
+    #[test]
+    fn an_agent_that_cannot_be_steered_queues_whatever_was_chosen_and_the_tip_says_why() {
+        let facts = chose(SendFacts { steers: false, ..STEERS }, SendWith::Return, SendWhileWorking::Steer);
+        assert_eq!(ways(facts), Ways { plain: SendAs::Queue, command: SendAs::Queue }, "no key of the field does nothing");
+        assert_eq!(tip(facts).hint, Some(TURN_END_ONLY), "the person asked for a steer, and is told why it waits");
+        let files = chose(SendFacts { files: true, ..STEERS }, SendWith::Return, SendWhileWorking::Steer);
+        assert_eq!((ways(files).plain, tip(files).hint), (SendAs::Queue, Some(FILES_WAIT)), "files wait where the agent takes words only");
+    }
+
+    #[test]
+    fn the_choice_changes_nothing_while_no_turn_is_at_work() {
+        for with in [SendWith::Return, SendWith::CommandReturn] {
+            for at_work in [SendWhileWorking::Queue, SendWhileWorking::Steer] {
+                let facts = chose(SendFacts { working: false, ..STEERS }, with, at_work);
+                assert_eq!(ways(facts), Ways { plain: SendAs::Send, command: SendAs::Send }, "{with:?} {at_work:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn where_command_return_is_the_key_that_sends_the_button_and_the_key_do_one_thing() {
+        let queues = chose(STEERS, SendWith::CommandReturn, SendWhileWorking::Queue);
+        assert_eq!(ways(queues), Ways { plain: SendAs::Queue, command: SendAs::Queue });
+        let steers = chose(STEERS, SendWith::CommandReturn, SendWhileWorking::Steer);
+        assert_eq!(ways(steers), Ways { plain: SendAs::Steer, command: SendAs::Steer });
+        assert_eq!(steers.choice.with, SendWith::CommandReturn);
+        let stuck = chose(SendFacts { steers: false, ..STEERS }, SendWith::CommandReturn, SendWhileWorking::Steer);
+        assert_eq!(ways(stuck), Ways { plain: SendAs::Queue, command: SendAs::Queue });
+    }
+
+    #[test]
+    fn the_tip_where_command_return_sends_puts_the_line_on_return() {
+        let idle = chose(SendFacts { working: false, ..STEERS }, SendWith::CommandReturn, SendWhileWorking::Queue);
+        assert_eq!(rows_of(idle), ["Send \u{2318}\u{21a9}", "New line \u{21a9}"]);
+        assert_eq!(rows_of(chose(STEERS, SendWith::CommandReturn, SendWhileWorking::Queue)), ["Queue \u{2318}\u{21a9}", "New line \u{21a9}"]);
+        assert_eq!(rows_of(chose(STEERS, SendWith::CommandReturn, SendWhileWorking::Steer)), ["Steer \u{2318}\u{21a9}", "New line \u{21a9}"]);
+        assert_eq!(idle_rows(SendWith::Return).len(), 2);
+        assert_eq!(idle_rows(SendWith::CommandReturn)[1], ("New line", Some("\u{21a9}".to_string())));
+    }
+
+    #[test]
+    fn where_command_return_sends_and_queues_there_is_no_wonder_to_explain_for_an_agent_that_cannot_steer() {
+        let queues = chose(SendFacts { steers: false, ..STEERS }, SendWith::CommandReturn, SendWhileWorking::Queue);
+        assert_eq!(tip(queues).hint, None);
+        let steer = chose(SendFacts { steers: false, ..STEERS }, SendWith::CommandReturn, SendWhileWorking::Steer);
+        assert_eq!(tip(steer).hint, Some(TURN_END_ONLY));
     }
 }

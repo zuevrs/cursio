@@ -48,6 +48,8 @@ as The one search (Command-P) => The one search (Ctrl-Shift-P)
 as Equalize panes (Control-Command-=) => Equalize panes (Ctrl-Shift-E)
 as The command palette (Shift-Command-P) => The command palette (Ctrl-Shift-P)
 as beside the current pane with Command-Return. => beside the current pane with Ctrl-Enter.
+as "return": Return sends and Shift and Return\n# begin another line. "command-return": Command and Return sends (Ctrl and Enter on a PC) and Return\n# begins another line => "return": Enter sends and Shift and Enter\n# begin another line. "command-return": Ctrl and Enter sends and Enter\n# begins another line
+as With Return as the key that sends, Command and Return\n# does the other => With Enter as the key that sends, Ctrl and Enter\n# does the other
 
 # What the system says, and what refers to a key that is not there, or to what is left out above.
 as "auto" follows System Settings (Accessibility,\n# Display, Reduce motion), "on" and "off" => "auto" follows the setting of the system for\n# less motion, "on" and "off"

@@ -574,6 +574,15 @@ impl Workspace {
                 }
             }
         }
+        if new.send_with() != old.send_with() || new.send_while_working() != old.send_while_working() {
+            // Every open Thread says its keys as the rows say and a press does as they say, with no restart.
+            let (with, at_work) = (new.send_with(), new.send_while_working());
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_send_keys(with, at_work, cx));
+                }
+            }
+        }
         if new.model_stars != old.model_stars {
             // A file that was edited by hand (or by another Cursio) is what the lists of models star from the next time they open.
             self.model_stars_pushed(cx);

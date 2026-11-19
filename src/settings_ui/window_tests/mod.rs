@@ -489,3 +489,5 @@ mod permissions;
 mod capture_setup;
 // The row `Threads working at once` behind More on the Agents page: off until a number is asked for, a stepper, and a search that finds it.
 mod work_limit_stepper;
+// The rows `Send a message with` and `While the agent works` of More: two words each, found by the words a person looks for them by, and what a press picks.
+mod send_keys_rows;

@@ -490,6 +490,10 @@ pub enum Pick {
     NewTab(config::NewTabOpens),
     /// How the work of a turn is set in a Thread (`thread_calls`: `grouped` unless the file says `every`; the row `Calls in a Thread` of the Agents page).
     ThreadCalls(config::ThreadCalls),
+    /// Which key sends a message from the field of a Thread (`send_with`: Return unless the file says `command-return`; the row `Send a message with` of the Agents page).
+    SendWith(config::SendWith),
+    /// What the key that sends does while the agent works (`send_while_working`: `queue` unless the file says `steer`; the row `While the agent works` of the Agents page).
+    SendWhileWorking(config::SendWhileWorking),
     /// What goes along when a Thread is switched to another agent (`switch_carries`: `everything` unless the file says otherwise; the row `When I switch agent, carry`
     /// of the Agents page).
     SwitchCarries(config::SwitchCarries),
@@ -938,6 +942,8 @@ impl Pick {
             Pick::FocusFollowsMouse(on) => one("", "focus_follows_mouse", Setting::Bool(*on)),
             Pick::NewTab(opens) => one("", "new_tab", Setting::Text(opens.word().to_string())),
             Pick::ThreadCalls(calls) => one("", "thread_calls", Setting::Text(calls.word().to_string())),
+            Pick::SendWith(with) => one("", "send_with", Setting::Text(with.word().to_string())),
+            Pick::SendWhileWorking(way) => one("", "send_while_working", Setting::Text(way.word().to_string())),
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),

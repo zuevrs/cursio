@@ -348,9 +348,16 @@ impl ChatView {
             input.set_value(text.clone(), window, cx);
             input.set_cursor_position(end_of(&text), window, cx);
         });
-        let listening = cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
-            // Return sends; Shift and Return begin another line.
-            InputEvent::PressEnter { shift: false, .. } => this.send_edit(window, cx),
+        let listening = cx.subscribe_in(&field, window, |this, field, event: &InputEvent, window, cx| match event {
+            // Return sends; Shift and Return begin another line. Where the settings say that Command and Return sends, Return begins a line
+            // here as it does in the field under the conversation (`send_ways`).
+            InputEvent::PressEnter { shift: false, secondary } => {
+                if !*secondary && this.send_choice().with == crate::config::SendWith::CommandReturn {
+                    field.update(cx, |input, cx| input.replace("\n", window, cx));
+                } else {
+                    this.send_edit(window, cx)
+                }
+            }
             InputEvent::Change => this.edit_changed(cx),
             _ => {}
         });
