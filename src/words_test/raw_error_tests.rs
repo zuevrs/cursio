@@ -78,16 +78,9 @@ const READS_THE_TEXT: &[&str] = &["explain"];
 /// found when it learned to see more, less what has been mended since. The table only goes down: a place that is mended takes its number down (a
 /// file with none leaves the table), and a place that is new is a fault whatever the table says.
 const NOT_YET_MENDED: &[(&str, usize)] = &[
-    ("src/acp/omp_rpc.rs", 3),
     ("src/app.rs", 2),
-    ("src/complete.rs", 1),
-    ("src/disk.rs", 1),
-    ("src/gitops.rs", 1),
-    ("src/remote.rs", 1),
-    ("src/screen.rs", 1),
     ("src/server.rs", 6),
     ("src/shell.rs", 2),
-    ("src/watch.rs", 3),
     ("src/workspace/ship.rs", 1),
 ];
 

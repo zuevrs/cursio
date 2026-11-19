@@ -734,7 +734,13 @@ pub fn connect_machine(machine: &MachineConfig) -> io::Result<UnixStream> {
 /// Whether a machine answers: an ssh connection to it, and Cursio there saying
 /// it is ready. If not, why, as `explain` puts it.
 pub fn reach(machine: &MachineConfig) -> Result<(), String> {
-    connect_machine(machine).map(drop).map_err(|error| error.to_string())
+    connect_machine(machine).map(drop).map_err(|error| match error.get_ref() {
+        // What connect_with made of a failure is a sentence of its own, which Settings reads (is_missing): it is kept whole, to its last full stop, which
+        // why takes off.
+        Some(words) => words.to_string(),
+        // The one failure that is the system's (a thread that did not start) is put in words.
+        None => crate::io_words::why(&error),
+    })
 }
 
 /// How the Cursio on another computer is, against this one.

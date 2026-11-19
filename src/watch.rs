@@ -219,7 +219,7 @@ fn is_home(root: &Path, home: Option<PathBuf>) -> bool {
 /// no folder to listen to whole (nor is it when a clone is rooted in it). What cannot be listened to (the system
 /// refuses, or there is no such folder) is the reason in words, and the caller goes on looking on a timer, as it did.
 pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
-    let root = crate::os_fs::canonical(root).map_err(|why| why.to_string())?;
+    let root = crate::os_fs::canonical(root).map_err(|error| crate::io_words::why(&error))?;
     if is_home(&root, crate::os_paths::home_var().map(PathBuf::from)) {
         return Err("it is the home folder".to_string());
     }
@@ -309,7 +309,7 @@ pub fn looks_heard(event: &Event, dir: &Path) -> bool {
 pub fn start_schemes(dir: &Path) -> Result<(Watch, UnboundedReceiver<()>, bool), String> {
     let inside = dir.is_dir();
     let listened = if inside { dir } else { dir.parent().ok_or("there is no folder above it")? };
-    let listened = crate::os_fs::canonical(listened).map_err(|why| why.to_string())?;
+    let listened = crate::os_fs::canonical(listened).map_err(|error| crate::io_words::why(&error))?;
     // Where the folder is, or will be, as the system names it.
     let named = if inside { listened.clone() } else { listened.join(dir.file_name().ok_or("it has no name")?) };
     let (heard, sorted) = mpsc::channel();
@@ -332,7 +332,7 @@ pub fn start_schemes(dir: &Path) -> Result<(Watch, UnboundedReceiver<()>, bool),
 /// Starts listening to a plugin folder (`src/`, `Cargo.toml`, `plugin.toml`) with a 300 ms
 /// debounce using `Debounce`, without requiring the folder to be a git clone.
 pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> {
-    let root = crate::os_fs::canonical(root).map_err(|why| why.to_string())?;
+    let root = crate::os_fs::canonical(root).map_err(|error| crate::io_words::why(&error))?;
     let (heard, sorted) = mpsc::channel();
     let sender = heard.clone();
     let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
