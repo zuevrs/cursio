@@ -1,6 +1,7 @@
 //! What a pane's image store charges for a picture, and how it reads the size of one that a program sends inline (b2687). The store keeps a picture twice, as it came (`bytes`) and as the PNG
 //! that the window hands to its decoder (`png_bytes`: the very same bytes for a PNG, and a copy made of the pixels for raw RGB and RGBA), and `MAX_BYTES` is the memory that a pane may
-//! spend on pictures, so the charge is both: it was the first copy alone, and a store that was full of the largest pictures held twice what it said. The size of a picture that comes as a JPEG or a
+//! spend on pictures, so the charge is both: it was the first copy alone, and a store that was full of the largest pictures held twice what it said. And the pixels that the window decodes the PNG to
+//! when it paints it (4 bytes a pixel, kept in the picture's cache for as long as it is held) are a third copy, charged as well (b2812). The size of a picture that comes as a JPEG or a
 //! WebP through `OSC 1337` is read from the file's own head, as a PNG's, a GIF's and a BMP's are, and not taken from the `width` and `height` that the sender says (or from 64 by 64 where it says
 //! nothing): the bound on the pixels that a picture may have (`MAX_BYTES / 4`: what drawing it takes) is then held to what the file is, and a head that says a billion pixels is refused.
 
@@ -12,13 +13,13 @@ fn rgba(width: u32, height: u32, letter: u8) -> Vec<u8> {
     vec![letter; width as usize * height as usize * 4]
 }
 
-/// What the pictures of `store` that are there hold in memory: both copies of each.
+/// What the pictures of `store` that are there hold in memory: both copies of each, and the pixels that each is painted as (4 bytes a pixel, b2812).
 fn held(store: &ImageStore, ids: &[u32]) -> usize {
-    ids.iter().filter_map(|&id| store.get(id)).map(|image| image.bytes.len() + image.png_bytes.len()).sum()
+    ids.iter().filter_map(|&id| store.get(id)).map(|image| image.bytes.len() + image.png_bytes.len() + image.width as usize * image.height as usize * 4).sum()
 }
 
 /// The head of a JPEG file, with a frame (`SOF0`, or `SOF2` where `progressive`) that says `width` by `height`, and a little of what follows a head.
-fn jpeg(width: u16, height: u16, progressive: bool) -> Vec<u8> {
+pub(crate) fn jpeg(width: u16, height: u16, progressive: bool) -> Vec<u8> {
     let mut file = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
     file.extend([0xFF, if progressive { 0xC2 } else { 0xC0 }, 0x00, 0x11, 8]);
     file.extend(height.to_be_bytes());
@@ -30,7 +31,7 @@ fn jpeg(width: u16, height: u16, progressive: bool) -> Vec<u8> {
 }
 
 /// The head of a WebP file of the three kinds (`VP8X`, the extended one, `VP8L`, lossless, and `VP8 `, lossy) that says `width` by `height`.
-fn webp(kind: &str, width: u32, height: u32) -> Vec<u8> {
+pub(crate) fn webp(kind: &str, width: u32, height: u32) -> Vec<u8> {
     let mut file = b"RIFF\x40\0\0\0WEBP".to_vec();
     match kind {
         "VP8X" => {
@@ -66,25 +67,26 @@ fn a_picture_is_charged_for_the_bytes_it_came_in_and_the_png_that_the_window_dra
     for (id, format, bytes) in kinds {
         assert_eq!(store.insert_image(Some(id), format, 64, 32, bytes), Some(id), "{format:?}");
         let image = store.get(id).expect("kept");
-        assert_eq!(image.byte_len, image.bytes.len() + image.png_bytes.len(), "{format:?}: charged for what it holds");
+        assert_eq!(image.byte_len, image.bytes.len() + image.png_bytes.len() + 64 * 32 * 4, "{format:?}: charged for what it holds, and for the pixels that it is painted as");
     }
     assert_eq!(store.total_bytes(), held(&store, &[1, 2, 3]));
-    // A PNG is held twice, as it came and as the one that is drawn from; a raw picture once as pixels and once as the PNG made of them.
+    // A PNG is held twice, as it came and as the one that is drawn from; a raw picture once as pixels and once as the PNG made of them. The pixels that it is painted as are a third copy of each
+    // (mended to the NEW fact, b2812, when the charge was the two copies and the pixels were held beside the store's bound).
     let image = store.get(1).expect("the png");
-    assert_eq!((image.bytes.len(), image.png_bytes.len(), image.byte_len), (png.len(), png.len(), 2 * png.len()));
+    assert_eq!((image.bytes.len(), image.png_bytes.len(), image.byte_len), (png.len(), png.len(), 2 * png.len() + 64 * 32 * 4));
     // What is taken away is given back: the charge goes with the picture.
     let charged = store.get(2).expect("the rgba").byte_len;
     let before = store.total_bytes();
     store.insert_image(Some(2), PixelFormat::Png, 64, 32, png.clone()).expect("replaced");
-    assert_eq!(store.total_bytes(), before - charged + 2 * png.len());
+    assert_eq!(store.total_bytes(), before - charged + 2 * png.len() + 64 * 32 * 4);
 }
 
 #[test]
 fn a_store_filled_with_the_largest_pictures_it_takes_charges_what_they_hold_and_never_more_than_its_bound() {
     let mut store = ImageStore::new();
-    // 2048 by 2000 pixels: 16,384,000 bytes of RGBA, which with the PNG that is made of them is a little over the half of the store's 32 MiB, so each picture is the largest that a store
-    // can have one of beside none.
-    let (width, height) = (2048, 2000);
+    // 1600 by 1600 pixels: 10,240,000 bytes of RGBA, which with the PNG that is made of them and the pixels that it is painted as is 30.7 million of the store's 33.5 million, so each picture is one
+    // that a store can have beside none (mended to the NEW fact, b2812: 2048 by 2000 was that while the pixels that it is painted as were not charged).
+    let (width, height) = (1600, 1600);
     let mut ids = Vec::new();
     for round in 1..=4u32 {
         let id = store.insert_image(Some(round), PixelFormat::Rgba, width, height, rgba(width, height, round as u8)).expect("a picture of this size is taken");
@@ -94,16 +96,18 @@ fn a_store_filled_with_the_largest_pictures_it_takes_charges_what_they_hold_and_
         assert_eq!(store.total_bytes(), held(&store, &kept), "round {round}: the charge is what the store holds");
         assert!(store.total_bytes() <= MAX_BYTES, "round {round}: {} bytes", store.total_bytes());
     }
-    // Smaller ones fill it as far as the charge says: seven of 2 MiB of pixels hold 4 MiB each (the eighth would not fit beside them).
+    // Smaller ones fill it as far as the charge says: pictures of 2 MiB of pixels hold 6 MiB each, so five fit and the sixth takes the first one's place (seven were sent: the last five stay).
     let mut small = ImageStore::new();
     for id in 1..=7u32 {
         small.insert_image(Some(id), PixelFormat::Rgba, 512, 1024, rgba(512, 1024, id as u8)).expect("taken");
     }
-    assert_eq!((small.len(), small.total_bytes()), (7, held(&small, &[1, 2, 3, 4, 5, 6, 7])));
-    assert!(small.total_bytes() > 7 * 2 * 2 * 1024 * 1024, "both copies are charged: {}", small.total_bytes());
+    let kept: Vec<u32> = (1..=7u32).filter(|&id| small.get(id).is_some()).collect();
+    assert_eq!(kept, vec![3, 4, 5, 6, 7], "the ones that were used longest ago are the ones that go");
+    assert_eq!((small.len(), small.total_bytes()), (5, held(&small, &kept)));
+    assert!(small.total_bytes() > 5 * 3 * 2 * 1024 * 1024, "all three copies are charged: {}", small.total_bytes());
     // A picture whose pixels alone are the whole store is no picture that it can hold: its PNG has no room, and nothing that was there is thrown away for it.
     assert_eq!(small.insert_image(Some(9), PixelFormat::Rgba, 4096, 2048, rgba(4096, 2048, 1)), None);
-    assert_eq!(small.len(), 7, "a picture that cannot fit takes nothing out");
+    assert_eq!(small.len(), 5, "a picture that cannot fit takes nothing out");
     assert_eq!(store.insert_image(Some(9), PixelFormat::Rgba, 4096, 2048, rgba(4096, 2048, 1)), None);
     assert_eq!(store.len(), 1);
 }
@@ -148,7 +152,7 @@ fn a_jpeg_or_a_webp_that_a_program_sends_inline_is_stored_at_the_size_that_its_h
             let id = store.handle_iterm2(&inline(&file, said_width, said_height), 0, 0, 0).unwrap_or_else(|| panic!("{what} said as {said_width}x{said_height} is taken"));
             let image = store.get(id).expect("kept");
             assert_eq!((image.width, image.height), (3000, 2000), "{what} said as {said_width}x{said_height}");
-            assert_eq!(image.byte_len, 2 * file.len(), "{what}: held as it came and as the one that is drawn from");
+            assert_eq!(image.byte_len, 2 * file.len() + 3000 * 2000 * 4, "{what}: held as it came and as the one that is drawn from, and the pixels that it is painted as");
         }
     }
     // A head that says a billion pixels is refused, whatever the program says: it would be decoded at that size when it is drawn.

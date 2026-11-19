@@ -311,36 +311,10 @@ const HEAD_READ: u64 = 256 * 1024;
 /// How many files have their size kept: the Thread asks for it in every frame that shows a picture.
 const KEPT_SIZES: usize = 32;
 
-/// How big a picture is, in pixels, read from the head of its bytes without decoding it: PNG, GIF and BMP (`term_images`), JPEG (the
-/// browser's reader) and WebP. Nothing for anything else, or for a head that is cut short.
+/// How big a picture is, in pixels, read from the head of its bytes without decoding it: PNG, GIF, BMP, JPEG and WebP (`term_images::image_dimensions`, the one reader of
+/// the head of a WebP; the browser's reader of a JPEG is asked as well). Nothing for anything else, or for a head that is cut short.
 pub(super) fn pixels_of(bytes: &[u8]) -> Option<(u32, u32)> {
-    crate::term_images::image_dimensions(bytes).or_else(|| crate::browser::stream::jpeg_size(bytes)).or_else(|| webp_size(bytes))
-}
-
-/// The size of a WebP, from the first chunk after its RIFF header: `VP8 ` (lossy; 14 bits each, after the frame tag and the start code,
-/// with two bits of scale above that are no part of the size), `VP8L` (lossless; 14 bits each, less one) or `VP8X` (extended: the
-/// canvas, 24 bits each, less one).
-fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    // A lossless head is 25 bytes long, the other two 30.
-    if bytes.len() < 25 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
-        return None;
-    }
-    let (width, height) = match &bytes[12..16] {
-        b"VP8L" if bytes[20] == 0x2F => {
-            let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
-            ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
-        }
-        b"VP8 " if bytes.len() >= 30 && bytes[23..26] == [0x9D, 0x01, 0x2A] => (
-            u32::from(u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF),
-            u32::from(u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF),
-        ),
-        b"VP8X" if bytes.len() >= 30 => {
-            (u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]) + 1, u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]) + 1)
-        }
-        _ => return None,
-    };
-    let sane = 1..=crate::term_images::MAX_IMAGE_DIM;
-    (sane.contains(&width) && sane.contains(&height)).then_some((width, height))
+    crate::term_images::image_dimensions(bytes).or_else(|| crate::browser::stream::jpeg_size(bytes))
 }
 
 /// How big the picture in a file is, in pixels, read from the head of the file and kept with what the file was then (its length and
