@@ -562,8 +562,8 @@ impl Scan<'_> {
             return matching(code, start).unwrap_or(usize::MAX);
         }
         let mut depth = 0usize;
-        for i in start..code.len() {
-            match code[i] {
+        for (i, &byte) in code.iter().enumerate().skip(start) {
+            match byte {
                 b'(' | b'[' | b'{' => depth += 1,
                 b')' | b']' | b'}' if depth == 0 => return i,
                 b')' | b']' | b'}' => depth -= 1,
@@ -1047,8 +1047,8 @@ fn arguments(code: &[u8], open: usize, close: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut depth = 0usize;
     let mut start = open + 1;
-    for i in open + 1..close {
-        match code[i] {
+    for (i, &byte) in code.iter().enumerate().take(close).skip(open + 1) {
+        match byte {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth = depth.saturating_sub(1),
             b',' if depth == 0 => {
