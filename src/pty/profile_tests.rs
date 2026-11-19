@@ -179,6 +179,7 @@ fn a_profile_that_prints_a_line_and_changes_the_folder_is_read_before_the_marks_
     let (row, _) = pane.screen.find("Привет из профиля").unwrap_or_else(|| panic!("the line of the profile is on the screen:\n{}", pane.screen.text()));
     assert!(row < found[0].line.0, "the line of the profile is above the first prompt, which is on row {}; the screen has:\n{}", found[0].line.0, pane.screen.text());
     assert_eq!(pane.screen.row(found[0].line.0), plain_prompt(&elsewhere), "the prompt is the one of PowerShell, in the folder the profile went to");
+    assert!(!pane.screen.text().contains("constrained language"), "a pane whose language is full says nothing of it:\n{}", pane.screen.text());
     pane.type_in("'typed after the profile'\r");
     pane.until("a second prompt, marked", |screen| marked_in(screen, 2, &elsewhere));
     first_command_was_marked(&pane, 0);
@@ -249,8 +250,11 @@ fn a_profile_whose_prompt_writes_to_the_screen_itself_has_its_prompt_marked_wher
     pane.finish();
 }
 
+/// What a pane of PowerShell says, once, when its language does not let the marks run.
+const CONSTRAINED: &str = "this PowerShell cannot run Cursio's marks (constrained language): the Thread's command rows and the folder follow stay quiet in this pane";
+
 #[test]
-fn a_profile_that_locks_the_session_into_the_constrained_language_leaves_a_prompt_with_no_marks_and_no_error() {
+fn a_profile_that_locks_the_session_into_the_constrained_language_leaves_a_prompt_with_no_marks_no_error_and_one_quiet_line_that_says_why() {
     let Some(shell) = powershell() else {
         return;
     };
@@ -266,8 +270,13 @@ fn a_profile_that_locks_the_session_into_the_constrained_language_leaves_a_promp
     });
     let screen = pane.screen.text();
     assert!(screen.lines().any(|row| row == "ConstrainedLanguage"), "the profile did lock the session:\n{screen}");
-    assert!(!screen.contains("FullyQualifiedErrorId"), "the script of the marks does nothing in that language and says nothing of it:\n{screen}");
+    assert!(!screen.contains("FullyQualifiedErrorId"), "the script of the marks does nothing in that language and no error comes of it:\n{screen}");
     assert!(marks::marks(&pane.screen.term).is_empty(), "no prompt is marked in a session that may not call methods:\n{screen}");
+    // What it cannot do it says: one quiet line, once for the pane, above the first prompt.
+    let rows: Vec<&str> = screen.lines().collect();
+    let said: Vec<usize> = rows.iter().enumerate().filter(|(_, row)| **row == CONSTRAINED).map(|(at, _)| at).collect();
+    assert_eq!(said.len(), 1, "the line that says why is on the screen once:\n{screen}");
+    assert!(rows.iter().position(|row| *row == prompt).is_some_and(|first| said[0] < first), "and above the first prompt:\n{screen}");
     pane.finish();
 }
 

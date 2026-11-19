@@ -217,8 +217,9 @@ const WSLENV_SEPARATOR: &str = ":";
 /// start of a prompt (`OSC 133 ; A`), the folder (`OSC 9 ; 9`), the end of the prompt (`B`), and, before the next prompt, how the last command
 /// ended (`D`, which is 0 or 1: PowerShell says whether a command failed and not always how). `PSConsoleHostReadLine`, which PSReadLine gives, says
 /// that a command begins (`C`) when a line that is not empty was read. It is one line of statements with no quote, no `%`, no `\` and no new line, so
-/// that no command line or shell reads it in a way of its own, and it does nothing in a session that is not allowed to call methods (a constrained
-/// one). Nothing in it is written to a file.
+/// that no command line or shell reads it in a way of its own. In a session that is not allowed to call methods (a constrained one) it makes no marks
+/// and says so in one quiet line (the dim and italic that a note of a pane has), once, when the pane starts: the one place that knows the language
+/// mode is the session itself, and a session that has the marks says nothing. Nothing in it is written to a file.
 const POWERSHELL_MARKS: &str = concat!(
     "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') { ",
     "$global:__cursio_prompt = $function:prompt; ",
@@ -240,7 +241,9 @@ const POWERSHELL_MARKS: &str = concat!(
     "$line = & $global:__cursio_read; ",
     "if ($line -and $line.Trim()) { $global:__cursio_ran = $true; [Console]::Out.Write([string][char]27 + ']133;C;cursio' + [string][char]7) }; ",
     "$line ",
-    "} } }"
+    "} } } else { ",
+    "Write-Host (([string][char]27) + '[2;3m' + 'this PowerShell cannot run Cursio''s marks (constrained language): the Thread''s command rows and the folder follow stay quiet in this pane' + ([string][char]27) + '[0m') ",
+    "}"
 );
 
 /// The `PROMPT` of `cmd` with the marks round the person's own (`$P$G`, the one `cmd` shows, where they have none): `$E` is the escape, and `$E\` ends
@@ -742,6 +745,9 @@ mod outside_tests;
 /// The places that `cursio doctor` says the hooks are silent for: the ones that the line outside a pane is not written with (b2461).
 #[cfg(test)]
 mod silent_places_tests;
+/// The one quiet line of a PowerShell that cannot run the marks (constrained language).
+#[cfg(test)]
+mod constrained_note_tests;
 
 #[cfg(test)]
 mod tests {
