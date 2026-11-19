@@ -45,18 +45,21 @@ fn curl(dir: &Path) -> PathBuf {
         format!(
             "#!/bin/sh\nfor last; do :; done\necho \"$last\" >> '{here}/calls'\ncase \"$last\" in\n\
              https://github.com/*) printf '{head}';;\nhttps://registry.npmjs.org/@google/gemini-cli/latest) echo '{{\"version\":\"0.63.1\"}}';;\n\
+             https://registry.npmjs.org/@xai-official/grok/latest) echo '{{\"version\":\"1.0.89\"}}';;\n\
              https://downloads.claude.ai/*) echo 2.1.9;;\n*) exit 22;;\nesac\n"
         ),
     )
 }
 
-/// An agent in `bin` that says `line` for `--version` and writes down that it was started.
+/// An agent in `bin` that says `line` for `--version` (and for the word `version`, which is how Grok is asked) and writes down that it was started.
 #[cfg(unix)]
 fn agent(dir: &Path, name: &str, line: &str) {
     let here = dir.display();
     stage::executable(
         &dir.join("bin").join(name),
-        format!("#!/bin/sh\nprintf '%s %s\\n' {name} \"$*\" >> '{here}/agent-runs'\nif [ \"$1\" = \"--version\" ]; then echo '{line}'; fi\n"),
+        format!(
+            "#!/bin/sh\nprintf '%s %s\\n' {name} \"$*\" >> '{here}/agent-runs'\nif [ \"$1\" = \"--version\" ] || [ \"$1\" = \"version\" ]; then echo '{line}'; fi\n"
+        ),
     );
 }
 
@@ -75,6 +78,8 @@ fn agent_runs(dir: &Path) -> usize {
 const CLAUDE_PAGE: &str = "https://downloads.claude.ai/claude-code-releases/latest";
 #[cfg(unix)]
 const GEMINI_PAGE: &str = "https://registry.npmjs.org/@google/gemini-cli/latest";
+#[cfg(unix)]
+const GROK_PAGE: &str = "https://registry.npmjs.org/@xai-official/grok/latest";
 #[cfg(unix)]
 const APP_PAGE: &str = "https://github.com/cursio-dev/cursio/releases/latest";
 
@@ -155,24 +160,30 @@ fn the_window_looks_at_each_installed_agent_once_in_a_day_and_keeps_what_it_foun
     agent(&dir, "grok", "0.1.0");
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
     start(cx, &workspace, &dir, vec![dir.join("bin")]);
+    // The window pauses before each agent after the first: Gemini after one pause, and Grok after the next.
     a_pause(cx);
-    assert_eq!(asked(&dir), [APP_PAGE, CLAUDE_PAGE, GEMINI_PAGE], "the app's place, then the agents' in the order of the Agents page, one request each");
+    a_pause(cx);
+    assert_eq!(
+        asked(&dir),
+        [APP_PAGE, CLAUDE_PAGE, GEMINI_PAGE, GROK_PAGE],
+        "the app's place, then the agents' in the order of the Agents page, one request each"
+    );
     let record = cx.update(|cx| workspace.read(cx).update.record.clone());
     assert_eq!(
         record.agents.iter().map(|look| (look.key.as_str(), look.installed.as_str(), look.newest.as_str())).collect::<Vec<_>>(),
-        [("claude", "2.1.2", "2.1.9"), ("gemini", "0.60.0", "0.63.1")],
-        "Grok has no feed: it is not looked at, and its program is not even run"
+        [("claude", "2.1.2", "2.1.9"), ("gemini", "0.60.0", "0.63.1"), ("grok", "0.1.0", "1.0.89")],
+        "Grok is looked at as the others are since its card names a package and the word that asks for its version (mended to that fact, 2026-11-19)"
     );
     assert_ne!(record.agents_answered, 0);
     assert_eq!(kept(&dir), record, "and it is kept for the next start");
-    assert_eq!(agent_runs(&dir), 2, "each program was run once, for its version");
+    assert_eq!(agent_runs(&dir), 3, "each program was run once, for its version");
     // The next start the same day: nothing is asked and no agent is run.
     let second = cx.update_window(handle, |_, window, cx| cx.new(|cx| quiet_workspace(window, cx))).expect("the window is open");
     start(cx, &second, &dir, vec![dir.join("bin")]);
     a_pause(cx);
-    assert_eq!(asked(&dir).len(), 3, "a second start inside 24 hours starts no curl");
-    assert_eq!(agent_runs(&dir), 2, "and runs no agent");
-    assert_eq!(cx.update(|cx| second.read(cx).update.record.agents.len()), 2, "what was found comes back from the file");
+    assert_eq!(asked(&dir).len(), 4, "a second start inside 24 hours starts no curl");
+    assert_eq!(agent_runs(&dir), 3, "and runs no agent");
+    assert_eq!(cx.update(|cx| second.read(cx).update.record.agents.len()), 3, "what was found comes back from the file");
 }
 
 #[cfg(unix)]

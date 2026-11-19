@@ -8,6 +8,7 @@ use super::*;
 #[test]
 fn every_card_says_how_its_program_is_asked_for_its_version_or_says_none() {
     const FLAG: Option<&[&str]> = Some(&["--version"]);
+    const COMMAND: Option<&[&str]> = Some(&["version"]);
     let table: Vec<(&str, Option<&[&str]>)> = VendorId::ALL.iter().map(|vendor| (vendor.spec().key, vendor.spec().version_args)).collect();
     assert_eq!(
         table,
@@ -20,8 +21,8 @@ fn every_card_says_how_its_program_is_asked_for_its_version_or_says_none() {
             ("cursor", FLAG),
             ("opencode", FLAG),
             ("gemini", FLAG),
-            // No help of Grok's was looked at: none is known, so nothing reads its version.
-            ("grok", None),
+            // Mended to a deliberate change (2026-11-19): Grok's CLI reference lists the command `grok version`, and no page shows that its program takes the flag.
+            ("grok", COMMAND),
             ("dsh", FLAG),
         ]
     );
@@ -40,15 +41,17 @@ fn an_agent_that_has_a_feed_or_a_line_has_a_way_to_read_its_version() {
 }
 
 /// The words are flags of the program itself: nothing that a shell or the program would take for more than a flag, and never a subcommand that does
-/// something (a read of a version changes nothing and installs nothing).
+/// something (a read of a version changes nothing and installs nothing). The one bare word is `version` of Grok: its CLI reference lists it as a command of
+/// its own that tells the version, and no page shows that the program takes `--version` (mended to that fact, 2026-11-19).
 #[test]
 fn the_words_are_a_flag_of_the_program_and_nothing_else() {
     for vendor in VendorId::ALL {
         let spec = vendor.spec();
         let Some(words) = spec.version_args else { continue };
         assert!(!words.is_empty() && words.len() <= 2, "{}: {words:?}", spec.key);
+        let the_commands_that_only_tell = spec.key == "grok" && words == ["version"];
         for word in words {
-            assert!(word.starts_with('-') && word.len() >= 2, "{}: {word:?} is a flag", spec.key);
+            assert!(the_commands_that_only_tell || (word.starts_with('-') && word.len() >= 2), "{}: {word:?} is a flag", spec.key);
             assert!(word.chars().all(|sign| sign.is_ascii_alphanumeric() || sign == '-'), "{}: {word:?}", spec.key);
             assert!(!matches!(*word, "update" | "upgrade" | "install" | "login"), "{}: a read of a version does nothing else", spec.key);
         }

@@ -24,7 +24,8 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             ("opencode", Feed::GithubTag("anomalyco/opencode"), Some("opencode upgrade")),
             // A feed and no verified line: its row is told and has no button.
             ("gemini", Feed::Npm("@google/gemini-cli"), None),
-            ("grok", Feed::None, None),
+            // Mended to a deliberate change (2026-11-19): Grok's package is the one the ACP registry runs, and its CLI reference lists `grok update`; nothing was run.
+            ("grok", Feed::Npm("@xai-official/grok"), Some("grok update")),
             ("dsh", Feed::None, None),
         ]
     );

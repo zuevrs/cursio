@@ -191,6 +191,9 @@ mod refusal_tests;
 // How an agent's models are read with no Thread of it (`models_probe`, build322): what the first menu's tab of ANOTHER agent lists. Only the window reads it.
 #[cfg(feature = "gui")]
 pub mod model_list;
+// What the Grok card says of how it is started, updated, signed in to, installed and read: one test for each fact of the pages.
+#[cfg(test)]
+mod grok_tune_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
