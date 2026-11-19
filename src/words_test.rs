@@ -1452,9 +1452,12 @@ mod translations {
     /// of System Settings that it opens (they stand in `screen.rs` with the two that the screen tools open), add nothing.
     /// The row that says which key sends (b2783) took the three bare texts of the tip of a send button (`Send` and `New line` of the rows that say the keys, and the `New line` of the
     /// row that a send button with nothing at work says) into one `tr_const!` and `tr!` calls in `chat_ui/send_ways.rs`: the Thread goes from 1280 to 1277 where the pack met the batches (it was 1293 to 1290 before) (the scanner of this file said so).
+    /// `pack_cards_text_walls_1119` (his A1013d, 2026-11-19) took the bare line out from under the buttons of a browser that was chosen and is not there (`workspace/browser_view.rs`, `NO_BROWSER_CHOSEN`: it said what the
+    /// button `Use the one Cursio finds` says), and no bare one takes its place: Workspace goes from 2623 to 2622 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        // Lowered by 1 where the four agent cards met the Q8 and Q9 batches (settle_batch_1118q9, the scanner of this file said so): 2624 to 2623.
-        ("Workspace", 2623),
+        // Lowered by 1 where the four agent cards met the Q8 and Q9 batches (settle_batch_1118q9, the scanner of this file said so): 2624 to 2623; and by 1 more with the line of a browser that is not there
+        // (`pack_cards_text_walls_1119`, his A1013d): 2622.
+        ("Workspace", 2622),
         ("Settings", 1907),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         ("Thread", 1277),

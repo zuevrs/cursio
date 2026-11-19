@@ -62,6 +62,31 @@ fn a_browser_that_was_chosen_and_is_not_there_says_where_it_was_looked_for_and_i
     assert!(told(cx, &view).contains("no browser found"), "a picker that was cancelled changes nothing");
 }
 
+/// His A1013d (`pack_cards_text_walls_1119`): the card of a browser that the settings chose and that is gone had a quiet line under its two buttons that said what the second one does (take
+/// the choice out, and Cursio finds one by itself). The button says it, so the line is gone; the card of a browser that `CURSIO_BROWSER` names has no such button, and keeps its line.
+#[gpui_kit::test]
+fn a_choice_that_is_gone_has_no_line_that_says_what_its_button_says_and_the_variables_card_keeps_its_line(cx: &mut TestAppContext) {
+    let gone = || browser::Standing::ChosenMissing { path: PathBuf::from("/gone/chrome") };
+    let (_guard, handle, _view) = kit::window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[7600], "page", window, cx);
+        ws.config.browser_path = Some("/gone/chrome".to_string());
+        ws.browser.conn = Conn::NoBrowser(gone());
+        ws.make_browser(7600, window, cx);
+        ws
+    });
+    let names = kit::drawn(cx, handle, "browser-");
+    assert!(names.contains(&"browser-use-found".to_string()) && names.contains(&"browser-choose".to_string()), "the two buttons stay: {names:?}");
+    let lines = kit::drawn(cx, handle, "state-browser-nobrowser-");
+    assert!(lines.contains(&"state-browser-nobrowser-title".to_string()) && lines.contains(&"state-browser-nobrowser-why".to_string()), "{lines:?}");
+    assert!(!lines.contains(&"state-browser-nobrowser-hint".to_string()), "no line under the buttons says again what `Use the one Cursio finds` says: {lines:?}");
+
+    drop(_guard);
+    let (_guard, handle, _view) = without_a_browser(cx, gone());
+    let lines = kit::drawn(cx, handle, "state-browser-nobrowser-");
+    assert!(lines.contains(&"state-browser-nobrowser-hint".to_string()), "a browser that the variable names has no button for that, so the card says where to change it: {lines:?}");
+}
+
 #[gpui_kit::test]
 fn where_the_browser_cannot_run_yet_the_card_is_one_sentence_and_nothing_to_press(cx: &mut TestAppContext) {
     let (_guard, handle, view) = without_a_browser(cx, browser::Standing::NotOnThisSystemYet);
