@@ -202,6 +202,8 @@ mod grok_tune_tests;
 mod gemini_tune_tests;
 // The card of Droid (Factory): what it says of itself, how it is had and signed in to, what its start words let it do, its look and what is said of Windows.
 mod droid_card_tests;
+#[cfg(test)]
+mod droid_home_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
