@@ -38,9 +38,12 @@ impl Place {
 /// letters of its last component go (`…g-project-name`), down to `LEAST` of them. Each end is whole clusters (`graphemes::tail`): a flag or a family of emoji is never torn.
 fn path_forms(folder: &str) -> Vec<String> {
     let mut forms = vec![folder.to_string()];
-    let parts: Vec<&str> = folder.trim_end_matches('/').split('/').collect();
-    // The root of a path (`~`, or the empty piece before a leading slash) says nothing a component does: the first piece that goes is the one after it.
-    let first = if parts.len() > 1 && (parts[0] == "~" || parts[0].is_empty()) { 2 } else { 1 };
+    // The names of a path are parted by a `/`, and on Windows by a `\` as well (a folder that is not under the home folder is told with them, and with a drive).
+    let separators = crate::os_paths::separators();
+    let parts: Vec<&str> = folder.trim_end_matches(separators).split(separators).collect();
+    // The root of a path (`~`, a drive, or the empty piece before a leading slash) says nothing a component does: the first piece that goes is the one after it.
+    let drive = cfg!(windows) && parts[0].len() == 2 && parts[0].ends_with(':');
+    let first = if parts.len() > 1 && (parts[0] == "~" || parts[0].is_empty() || drive) { 2 } else { 1 };
     for skip in first..parts.len() {
         forms.push(format!("{ELLIPSIS}/{}", parts[skip..].join("/")));
     }
