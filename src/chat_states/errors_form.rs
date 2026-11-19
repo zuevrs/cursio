@@ -14,7 +14,9 @@
 //!    and nothing else on the line: half of what was said, or its code, or the id of a request does not stand in a Thread.
 //!
 //! Where the sentence is the engine's own (`Cause::Told`: a turn that ran out of tries, a Thread that stopped before it was up) the line is that
-//! sentence as it was written, for it is a channel and not a shape: it is one row of the table too.
+//! sentence as it was written, for it is a channel and not a shape: it is one row of the table too. So are the other words that are known by where they come from: a start that
+//! the engine gave up on (`DidNotStart`), a refusal of the agent's provider that its own log said (`ProviderRefused`, the only cause with a second way out, `Cause::also`), and the
+//! note of a card about the silence of its agent (`SilentNote`). They are the first rows, and `tell` has no branch of its own in front of the table (b2216).
 
 use super::{Action, LimitKind, MOST_LINE, capitalised, cut_at_word, is_in_use, is_session_gone, words};
 use crate::vendors::VendorId;
@@ -53,6 +55,14 @@ pub(super) enum Cause {
     NoReason,
     /// The engine's own sentence of a turn that gave up: it is the line as it was written.
     Told,
+    /// The agent was given up on for taking too long to start (build240): the one sentence of the Thread for all of the engine's words of it, and what the agent printed is behind `more`.
+    DidNotStart,
+    /// The agent's provider refused the request, and the agent said so only in its own log, which the engine read (`acp::engine::own_log`, `fix182`, b721). The sentence is the agent's own, written
+    /// for a person (OpenCode's says to subscribe, with the link): it is the line as it stands, with the engine's lead-in that says whose it is. It is no limit of an account of ours to switch,
+    /// and the same message would be refused again, so what is offered is another model and, beside it, the agent that a Thread can go on with (`also`).
+    ProviderRefused,
+    /// A card of an agent has a note of its own silence (`silent_start_note`: OpenCode with no provider says nothing, not even an error): it is written for a person, and its first sentence is the line.
+    SilentNote,
     /// The agent refused to answer, and said no more.
     Declined,
     /// The model is not to be had by this account (it is not there, or not on its plan).
@@ -97,6 +107,10 @@ impl Cause {
         let line = match self {
             Cause::NoReason => words::NO_REASON.to_string(),
             Cause::Told => own_line(parts),
+            Cause::DidNotStart => words::DID_NOT_START.to_string(),
+            // The agent's own sentence runs on, and is cut where its own limit says (`MOST_PROVIDER_LINE`), not at the one line of the others.
+            Cause::ProviderRefused => return super::provider_line(&parts.whole),
+            Cause::SilentNote => silent_note_line(&parts.whole).unwrap_or_default(),
             Cause::Declined => words::REFUSED.to_string(),
             Cause::NoModel => words::MODEL_NOT_AVAILABLE.to_string(),
             Cause::Limit => words::limit(limit_kind(parts), None),
@@ -122,11 +136,13 @@ impl Cause {
     /// The one thing that mends this cause, as the button of its line.
     pub(super) fn action(self) -> Action {
         match self {
-            Cause::NoModel | Cause::NoBalance | Cause::NoAccess => Action::SwitchModel,
+            Cause::NoModel | Cause::NoBalance | Cause::NoAccess | Cause::ProviderRefused => Action::SwitchModel,
             Cause::SigningInFailed | Cause::SignedOut => Action::SignIn,
             Cause::TooLong => Action::NewThread,
             Cause::NoReason
             | Cause::Told
+            | Cause::DidNotStart
+            | Cause::SilentNote
             | Cause::Declined
             | Cause::Limit
             | Cause::InUse
@@ -139,6 +155,15 @@ impl Cause {
             | Cause::Busy
             | Cause::Refused
             | Cause::Unknown => Action::TryAgain,
+        }
+    }
+
+    /// The second way out, beside the button, where a cause has one (`fix182`, b721): a refusal of the agent's provider is got round with another model (`action`) and with the agent that a Thread
+    /// can go on with, where one is ready (`next_agent`). Every other cause has the one thing to do that it always had.
+    pub(super) fn also(self, next_agent: Option<VendorId>) -> Option<Action> {
+        match self {
+            Cause::ProviderRefused => next_agent.map(Action::ContinueWith),
+            _ => None,
         }
     }
 }
@@ -486,6 +511,11 @@ const NONE: Row = Row { #[cfg(test)] stands_for: "", cause: Cause::Unknown, stat
 /// The table of causes, in the order they are asked: the first row that a text is in is its cause. A limit of rate or plan comes before the balance of a
 /// provider (a plan that ran out of credits is a limit, which an account or an agent gets round), and a refusal as it was made is the last of the statuses.
 pub(super) const ROWS: &[Row] = &[
+    // What the engine and the cards say in words of their own comes before every row that reads a shape: these sentences are known by where they come from, and a shape would read a
+    // refusal that says `limit` as a limit of an account, or a start that was given up on as a service that did not answer.
+    Row { #[cfg(test)] stands_for: "an agent that was given up on for taking too long to start", cause: Cause::DidNotStart, check: Some(is_given_up_on), ..NONE },
+    Row { #[cfg(test)] stands_for: "a refusal of the agent's provider that its own log said", cause: Cause::ProviderRefused, check: Some(is_provider_refusal), ..NONE },
+    Row { #[cfg(test)] stands_for: "the note of a card about the silence of its agent", cause: Cause::SilentNote, check: Some(is_silent_note), ..NONE },
     Row { #[cfg(test)] stands_for: "words that say nothing a person can use", cause: Cause::NoReason, check: Some(says_nothing), ..NONE },
     Row { #[cfg(test)] stands_for: "a sentence that the engine wrote of a turn that gave up", cause: Cause::Told, check: Some(is_own), ..NONE },
     Row { #[cfg(test)] stands_for: "the one word that an agent says when it will not answer", cause: Cause::Declined, check: Some(is_declined), ..NONE },
@@ -846,6 +876,21 @@ fn silent_note_line(said: &str) -> Option<String> {
     is_a_note.then(|| cut_at_word(said.split_once(". ").map_or(said, |(first, _)| first).trim_end_matches('.'), MOST_LINE))
 }
 
+/// Whether the engine gave up on the agent for taking too long to start (`is_start_timeout`: its three sentences, one for each way that a start is waited for).
+fn is_given_up_on(parts: &Parts) -> bool {
+    super::is_start_timeout(&parts.whole)
+}
+
+/// Whether the engine told the failure with the agent's own words of a refusal of its provider (`own_log::told`).
+fn is_provider_refusal(parts: &Parts) -> bool {
+    crate::vendors::own_log::words_of(&parts.whole).is_some()
+}
+
+/// Whether the words are the note that a card of an agent has of its own silence, whole.
+fn is_silent_note(parts: &Parts) -> bool {
+    silent_note_line(&parts.whole).is_some()
+}
+
 fn is_own(parts: &Parts) -> bool {
     own_sentence(&parts.whole).is_some()
 }
@@ -859,25 +904,10 @@ fn own_line(parts: &Parts) -> String {
 /// (the program's own prefix `it failed:` is gone, `clean_error_words`). `next_profile` and `next_agent` are what a limit is got round with, and `now`
 /// is the time that a limit that lifts at a time is read at.
 pub(super) fn tell(said: &str, next_profile: Option<&str>, next_agent: Option<VendorId>, now: i64) -> (String, Option<Action>, Option<Action>) {
-    // The agent was given up on for taking too long to start (build240): the one sentence of the Thread, the agent's own words behind `Details`.
-    if super::is_start_timeout(said) {
-        return (words::DID_NOT_START.to_string(), Some(Action::TryAgain), None);
-    }
-    // The agent's provider refused the request, and the agent said so only in its own log, which the engine read (`acp::engine::own_log`, `fix182`, b721). The
-    // sentence is the agent's own, written for a person (OpenCode's says to subscribe, with the link), so it is the line as it stands, with the engine's lead-in
-    // that says whose it is: it is no limit of an account of ours to switch, and the same message would be refused again. What is offered is the two ways out
-    // that there are: another model, and the agent that a Thread can go on with (`continue_with`).
-    if crate::vendors::own_log::words_of(said).is_some() {
-        return (super::provider_line(said), Some(Action::SwitchModel), next_agent.map(Action::ContinueWith));
-    }
-    // The note that a card of an agent has of its own silence (OpenCode with no provider): written for a person, so its first sentence is the line.
-    if let Some(line) = silent_note_line(said) {
-        return (line, Some(Action::TryAgain), None);
-    }
     let parts = parts_of(said);
     let cause = cause_of(&parts);
     if cause != Cause::Limit {
-        return (cause.line(&parts), Some(cause.action()), None);
+        return (cause.line(&parts), Some(cause.action()), cause.also(next_agent));
     }
     let reset = crate::accounts::parse_reset_at(said, now);
     let wait = reset.filter(|&at| at > now).map(|at| super::format_reset_wait(at - now));

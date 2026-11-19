@@ -51,9 +51,12 @@ fn shapes() -> Vec<Shape> {
 }
 
 /// The names that the fixtures give the causes, and for the two limits which one it is.
-const CAUSES: [(&str, Cause, Option<LimitKind>); 21] = [
+const CAUSES: [(&str, Cause, Option<LimitKind>); 24] = [
     ("no_reason", Cause::NoReason, None),
     ("told", Cause::Told, None),
+    ("did_not_start", Cause::DidNotStart, None),
+    ("provider_refused", Cause::ProviderRefused, None),
+    ("silent_note", Cause::SilentNote, None),
     ("declined", Cause::Declined, None),
     ("no_model", Cause::NoModel, None),
     ("rate_limit", Cause::Limit, Some(LimitKind::Rate)),
@@ -251,6 +254,21 @@ fn a_text_that_no_row_says_is_one_line_that_says_only_that_the_agent_stopped() {
 
 /// For each row of `ROWS` (by what it stands for): a text that it says, and a neighbour of the same family that it does not.
 const NEIGHBOURS: &[(&str, &str, &str)] = &[
+    (
+        "an agent that was given up on for taking too long to start",
+        "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?",
+        "the agent said nothing for 30s after it was asked for a session",
+    ),
+    (
+        "a refusal of the agent's provider that its own log said",
+        "OpenCode's provider refused it: Free usage limit reached",
+        "OpenCode's provider refused it:",
+    ),
+    (
+        "the note of a card about the silence of its agent",
+        "OpenCode says nothing until a provider is set up. Set one up in its Terminal.",
+        "OpenCode says nothing until a provider is set up. Set one up in its Terminal. Try the other one.",
+    ),
     ("words that say nothing a person can use", "<none>", "None of the files could be read"),
     ("a sentence that the engine wrote of a turn that gave up", "The answer did not come after pi tried again", "The answer did not come after pi tri"),
     ("the one word that an agent says when it will not answer", "it refused", "it refused to run the tool because the file is gone"),
@@ -562,4 +580,30 @@ fn the_note_that_a_card_has_of_the_silence_of_its_agent_is_told_by_its_first_sen
         assert_eq!(other.line, say::STOPPED, "{id:?}");
     }
     assert!(notes >= 1, "a card has a note of the silence of its agent");
+}
+
+/// What the engine says in its own words of a start that it gave up on, what the agent's own log said of its provider's refusal, and the note that a card has of its agent's silence were each
+/// a branch in front of the table (`tell`) and no row of it (b2216): the table called such a text what no row says, so whatever asks it for the line or the button of a cause, and not `tell`,
+/// was told `The agent stopped with an error`. Each is a row of the table, and `tell` only reads out what the table says of the text.
+#[test]
+fn what_the_engine_and_the_cards_say_in_their_own_words_is_a_row_of_the_table_and_not_a_branch_in_front_of_it() {
+    use crate::vendors::{VendorId, own_log};
+    let refusal = own_log::told("OpenCode", "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go");
+    let silence = VendorId::OpenCode.spec().acp_quirks.silent_start_note().expect("OpenCode's card has a note of the silence of its agent").to_string();
+    let said = [
+        ("a start that was given up on, with what the agent printed first", "the agent did not answer when Cursio started it; the first it printed was: npm WARN something".to_string()),
+        ("a start that was given up on, with nothing printed", "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?".to_string()),
+        ("a launcher that was given up on", "`npx` did not start the agent in 2m: a slow or missing network is the usual cause. Try again starts it once more.".to_string()),
+        ("a refusal of the agent's provider", refusal),
+        ("the note of a card of its agent's silence", silence),
+    ];
+    for (what, text) in &said {
+        let parts = parts_of(text);
+        let cause = cause_of(&parts);
+        let plain = plain_error_for(text, None, Some(crate::vendors::VendorId::Codex), NOW);
+        assert_ne!(cause, Cause::Unknown, "{what}: a row of the table says it");
+        assert_eq!(cause.line(&parts), plain.line, "{what}: the line is the cause's");
+        assert_eq!(Some(cause.action()), plain.action, "{what}: and so is the button");
+        assert_eq!(cause.also(Some(VendorId::Codex)), plain.also, "{what}: and the second way out, where it has one");
+    }
 }
