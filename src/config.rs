@@ -9451,4 +9451,5 @@ mod sound_volume_tests;
 #[cfg(test)]
 mod default_profile_tests;
 // The capture of the window in front, `[capture]` (b2604): off until a person switches it on, a key of its own, and the words of the template and of the reference.
+#[cfg(test)]
 mod capture_tests;

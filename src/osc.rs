@@ -1240,6 +1240,7 @@ mod this_mac_tests;
 mod program_status_tests;
 #[cfg(test)]
 mod hostile_fourth_tests;
+#[cfg(test)]
 mod shares_tests;
 #[cfg(test)]
 mod tests {
