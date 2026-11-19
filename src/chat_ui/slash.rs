@@ -232,7 +232,7 @@ impl ChatView {
             Builtin::Model | Builtin::Thinking | Builtin::Mode => self.run_listed(which, words, text, talk, window, cx),
             Builtin::Plan => {
                 let Some(switch) = chat_offer::plan_switch(&talk.footer()) else { return };
-                self.run_switch(&switch, ["Plan mode on.", "Plan mode off."], words, text, window, cx);
+                self.run_switch(&switch, [tr!("Plan mode on."), tr!("Plan mode off.")], words, text, window, cx);
             }
             Builtin::Ask => {
                 let Some(switch) = chat_offer::ask_switch(&talk.footer()) else { return };
@@ -246,20 +246,20 @@ impl ChatView {
                     "on" => true,
                     "off" => false,
                     _ => {
-                        self.quiet("Say /fast on or /fast off.", cx);
+                        self.quiet(tr!("Say /fast on or /fast off."), cx);
                         return;
                     }
                 };
                 let value = if on { switch.on_value.clone() } else { switch.off_value.clone() };
                 if self.tell(&chat::Input::Set { id: switch.id.clone(), value }, cx) {
-                    self.quiet(if on { "Fast mode on." } else { "Fast mode off." }, cx);
+                    self.quiet(if on { tr!("Fast mode on.") } else { tr!("Fast mode off.") }, cx);
                     self.spent(text, window, cx);
                 }
             }
             Builtin::New => {
                 // A new thread lets go of the one that runs: not while the agent is at work, where a typed word would end the turn.
                 if talk.working {
-                    self.quiet("The agent is at work. Stop it first, then start a new Thread.", cx);
+                    self.quiet(tr!("The agent is at work. Stop it first, then start a new Thread."), cx);
                     return;
                 }
                 self.spent(text, window, cx);

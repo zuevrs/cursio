@@ -41,8 +41,8 @@ fn a_command_of_the_screen_says_what_to_type_and_which_row_to_pick_and_names_the
     );
     // omp's row is called what it opens (b298), and the sentence calls the row so.
     assert_eq!(
-        away_words_by("omp", "btw", true, ScreenWay::Button),
-        "/btw is a screen of omp's terminal: type /btw and pick Open omp's Terminal, or use Show Terminal."
+        away_words_by("omp", SAMPLE, true, ScreenWay::Button),
+        format!("/{SAMPLE} is a screen of omp's terminal: type /{SAMPLE} and pick Open omp's Terminal, or use Show Terminal.")
     );
     // The way is the one that the Plan sentence of the same agent names, in each of the three.
     for (way, named) in [
@@ -51,7 +51,7 @@ fn a_command_of_the_screen_says_what_to_type_and_which_row_to_pick_and_names_the
         (ScreenWay::Palette, "Switch omp to Terminal, in the palette"),
     ] {
         assert!(away_words_by("omp", "plan", true, way).contains(named), "the Plan sentence names {named}");
-        assert!(away_words_by("omp", "btw", true, way).ends_with(&format!(", or use {named}.")), "so does the sentence of a command: {named}");
+        assert!(away_words_by("omp", SAMPLE, true, way).ends_with(&format!(", or use {named}.")), "so does the sentence of a command: {named}");
     }
 }
 
@@ -68,9 +68,20 @@ fn a_command_with_no_screen_to_go_to_says_so_whatever_the_way() {
 #[test]
 fn no_sentence_names_the_button_where_it_is_not_there() {
     for way in [ScreenWay::Key("\u{2303}\u{2318}T"), ScreenWay::Palette] {
-        for (who, name, terminal) in [("omp", "plan", true), ("omp", "btw", true), ("Codex", "review", true), ("Codex", "review", false), ("", "review", false)] {
+        for (who, name, terminal) in [("omp", "plan", true), ("omp", SAMPLE, true), ("Codex", "review", true), ("Codex", "review", false), ("", "review", false)] {
             let words = away_words_by(who, name, terminal, way);
             assert!(!words.contains("Show Terminal") && !words.contains("Show Thread"), "{words}");
         }
     }
+}
+
+/// The command of omp's own screen that the sentences above are about (b2590): a name that omp's card lists, so that a sentence is read for a command that is only in omp's screen. It was
+/// `btw`, which became the window's own side question and which omp's card leaves out for that (`vendors::omp`), so a sentence about it said what nothing sends a person to. The guard below
+/// is what stops the next of them from becoming the window's own the same way.
+const SAMPLE: &str = "collab";
+
+#[test]
+fn the_sample_of_these_sentences_is_a_command_of_omps_screen_and_no_command_of_the_windows_own() {
+    assert!(Product::Omp.spec().screen_only.contains(&SAMPLE), "/{SAMPLE} is not on omp's card");
+    assert!(Builtin::named(SAMPLE).is_none(), "/{SAMPLE} is a command of the window's own: the window answers it first and omp's screen is never the way to it");
 }

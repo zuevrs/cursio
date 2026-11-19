@@ -1443,11 +1443,13 @@ mod translations {
     /// `Glyphs` and `Off` of the old track: Settings goes from 1909 to 1907 (the scanner of this file said so).
     /// The heads of the parts of the `/` menu that the agent's screen has (`Agent`, `In terminal`, `Commits`, `Branches`) and the note of a row that has no screen to go to
     /// (`Not available in a Thread`) are asked for through `tr!` (`chat_offer.rs`, b2593): Thread goes from 1294 to 1289 (the scanner of this file said so).
+    /// The words of the commands of the window's own (`/plan`, `/fast`, `/new`: `chat_ui/slash.rs`) and the refusals of the side question (`chat_ui/side/slot.rs`, `workspace/forms.rs`) are
+    /// asked for through `tr!` too (b2590): Workspace goes from 2629 to 2627, Thread from 1289 to 1282 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2626),
+        ("Workspace", 2624),
         ("Settings", 1907),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287.
-        ("Thread", 1287),
+        ("Thread", 1281),
         ("Other window files", 940),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
@@ -1836,6 +1838,44 @@ mod tests { fn t() { let _ = "A text in a test."; } }
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// The texts that the side question (b2426), the ask mode (b2396) and the door of the skills (b2400) put through `tr!` have a row of their own in the table (b2590): they were asked for
+    /// from the day they were written, and a window in Russian said them in English beside its Russian words. So have the two that the side said bare (`The side could not be opened`
+    /// and `not now`, which the key says) and the words of the commands of the window's own beside them in `slash.rs`, which were bare. A row of the table must be asked for by the code
+    /// (`no_row_of_the_table_stands_for_a_text_that_no_code_asks_for`), so the second half of this test is what keeps these from drifting from the code.
+    #[test]
+    fn the_texts_of_the_side_question_and_of_the_ask_mode_have_a_russian_row() {
+        const TEXTS: [&str; 16] = [
+            "Ask on the side",
+            "Ask on the side: {why}.",
+            "Ask on the side: it takes words, not files.",
+            "Switch ask mode on or off",
+            "{who} has no ask mode to switch.",
+            "Ask mode on.",
+            "Ask mode off.",
+            "Open the skills of this agent",
+            "The side could not be opened. Try again in a moment.",
+            "not now",
+            "Plan mode on.",
+            "Plan mode off.",
+            "Fast mode on.",
+            "Fast mode off.",
+            "Say /fast on or /fast off.",
+            "The agent is at work. Stop it first, then start a new Thread.",
+        ];
+        let rows: BTreeSet<String> = i18n::rows(RU)
+            .into_iter()
+            .filter_map(|(_, row)| match row {
+                Row::Words { key, .. } | Row::Counted { key, .. } => Some(i18n::unescape(key).to_string()),
+                Row::Bad => None,
+            })
+            .collect();
+        let missing: Vec<&str> = TEXTS.iter().copied().filter(|text| !rows.contains(*text)).collect();
+        assert!(missing.is_empty(), "these texts of the window have no row in i18n/ru.tsv: {missing:?}");
+        let asked = asked();
+        let not_asked: Vec<&str> = TEXTS.iter().copied().filter(|text| !asked.plain.contains_key(*text)).collect();
+        assert!(not_asked.is_empty(), "these are no texts of a `tr!`, `tr_f!` or `tr_const!` in the code any more: {not_asked:?}");
     }
 
     // ---- the holes of a call against its arguments --------------------------------------------------------------------------
