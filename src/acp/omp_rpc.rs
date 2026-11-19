@@ -3431,8 +3431,8 @@ impl StdioMcpClient {
             "params": params,
         }))
         .map_err(|e| e.to_string())?;
-        writeln!(self.stdin, "{line}").map_err(|e| e.to_string())?;
-        self.stdin.flush().map_err(|e| e.to_string())
+        writeln!(self.stdin, "{line}").map_err(|e| crate::io_words::why(&e))?;
+        self.stdin.flush().map_err(|e| crate::io_words::why(&e))
     }
 
     fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -3446,12 +3446,12 @@ impl StdioMcpClient {
             "params": params,
         }))
         .map_err(|e| e.to_string())?;
-        writeln!(self.stdin, "{line}").map_err(|e| e.to_string())?;
-        self.stdin.flush().map_err(|e| e.to_string())?;
+        writeln!(self.stdin, "{line}").map_err(|e| crate::io_words::why(&e))?;
+        self.stdin.flush().map_err(|e| crate::io_words::why(&e))?;
         let mut buf = String::new();
         for _ in 0..64 {
             buf.clear();
-            let n = self.stdout.read_line(&mut buf).map_err(|e| e.to_string())?;
+            let n = self.stdout.read_line(&mut buf).map_err(|e| crate::io_words::why(&e))?;
             if n == 0 {
                 return Err(format!("MCP server '{}' closed stdout", self.command));
             }

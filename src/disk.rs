@@ -678,7 +678,7 @@ pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let mut child = command.spawn().map_err(|problem| problem.to_string())?;
+    let mut child = command.spawn().map_err(|problem| crate::io_words::why(&problem))?;
     let mut out = child.stdout.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();

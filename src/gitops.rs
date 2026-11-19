@@ -873,7 +873,7 @@ fn run_once(
     let spawn_deadline = Instant::now() + patience.min(Duration::from_secs(30));
     let mut child = crate::catalogue::spawn_until(&mut command, spawn_deadline).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => Trouble::Missing,
-        _ => Trouble::Io(error.to_string()),
+        _ => Trouble::Io(crate::io_words::why(&error)),
     })?;
     let following = follow_group(&child);
     if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {

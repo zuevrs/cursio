@@ -454,7 +454,7 @@ fn ask(dir: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: Optio
 
 /// What the command says, when it has said it or the time to answer is up.
 fn output_of(mut command: Command) -> Result<Vec<u8>, String> {
-    let mut child = command.spawn().map_err(|problem| problem.to_string())?;
+    let mut child = command.spawn().map_err(|problem| crate::io_words::why(&problem))?;
     let mut out = child.stdout.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
