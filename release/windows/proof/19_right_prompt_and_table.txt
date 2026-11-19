@@ -1,7 +1,7 @@
 #@ size 1180 760
 #@ config theme = "dark"
-#@ env ROW4_STANDIN=C:\cp\t\pack_win_tests_and_pane_facts_pc\row4\right_edge.ps1
-# Proof 19: what a pane draws of a right-hand prompt and a table. A stand-in program (a PowerShell script of the PC's own, ROW4_STANDIN, no install) is run in the pane at four widths of
+#@ env ROW4_STANDIN={{PROOFBIN}}\right_edge.ps1
+# Proof 19: what a pane draws of a right-hand prompt and a table. A stand-in program (right_edge.ps1, beside this file: ROW4_STANDIN, no install) is run in the pane at four widths of
 # the window (1180, 900, 1500 and 700 points; the window is resized BEFORE each run, a resize while it prints is proof 17's). It prints a line of 404 letters that the grid wraps by itself,
 # a prompt line whose time is put at the last column by cursor addressing, in three ways (save the cursor, move to the last column less the time's length, print, restore) and the same
 # line by plain padding, a table of box-drawing letters in 24-bit colours (bold and underline in it), and a line of wide letters (Japanese, fullwidth Latin, an emoji; two cells each) with
