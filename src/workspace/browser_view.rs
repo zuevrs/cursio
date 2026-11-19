@@ -49,7 +49,9 @@ mod seat_tests;
 // The head of a Browser pane as the head of a Thread (b2357).
 #[cfg(all(test, feature = "offscreen"))]
 mod head_like_thread_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod native_keyboard_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod web_link_tests;
 use area::Pick;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
