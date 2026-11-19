@@ -11,7 +11,7 @@ use super::*;
 use crate::chat::Item;
 use crate::gitops::{self, ItemKind};
 use gpui_kit::component::text::{MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -93,9 +93,10 @@ pub fn refs_in(markdown: &str) -> Vec<Ref> {
     }
     seen.extend(super::plain_refs::refs_at(markdown));
     seen.sort_by_key(|(at, _)| *at);
+    let mut told: HashSet<String> = HashSet::new();
     let mut found: Vec<Ref> = Vec::new();
     for (_, each) in seen {
-        if !found.iter().any(|before| before.key() == each.key()) {
+        if told.insert(each.key()) {
             found.push(each);
         }
     }
@@ -441,6 +442,17 @@ mod tests {
             let _ = refs_in(words);
         }
         assert!(refs_in("https://github.com/https://github.com/a/b/issues/1x").is_empty());
+    }
+
+    /// An answer that links thousands of issues (a changelog, a list of what a release closed): each link is told apart from the ones before it by a look at what
+    /// was seen, and not by a comparison with every one of them (each of which made two strings to be compared).
+    #[test]
+    fn an_answer_that_links_many_issues_is_read_in_a_time_that_grows_with_their_number() {
+        crate::testkit::scale::grow("issue_chip/refs_in_links", 125, |n| {
+            let words: String = (1..=n).map(|number| format!("https://github.com/acme/widgets/issues/{number} ")).collect();
+            move || refs_in(&words)
+        })
+        .assert_linear();
     }
 
     #[test]
