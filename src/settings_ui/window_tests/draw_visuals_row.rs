@@ -36,8 +36,9 @@ fn the_more_of_the_agents_page_has_one_row_for_the_visuals_that_says_what_it_is_
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Draw visuals in replies").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the task says: {titles:?}");
-            let carry = titles.iter().position(|title| *title == "Carry on agents after a restart").expect("the row of the restart is there");
-            assert_eq!(at[0], carry + 1, "it comes right after the last of the choices that were there, so that the rows above it keep their places: {titles:?}");
+            // Mended to the new fact (b2780 landed first): the row `Ask before an old Thread` came after `Carry on agents after a restart`, so the last of the choices that were there is that one.
+            let last = titles.iter().position(|title| *title == "Ask before an old Thread").expect("the row of the question before an old Thread is there");
+            assert_eq!(at[0], last + 1, "it comes right after the last of the choices that were there, so that the rows above it keep their places: {titles:?}");
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
                 hint.as_ref().map(|(words, _)| words.as_str()),
