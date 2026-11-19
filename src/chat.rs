@@ -134,6 +134,11 @@ pub struct AskPicture {
     pub data_uri: Option<String>,
 }
 
+/// The most offers of one ask that a window is told of, and the most rows that its card holds: an agent may offer as many choices as a message can
+/// hold, and a window drops an event of more than `osc::REPORT_LIMIT` bytes whole. What is past the bound is left out of what is told, and said once
+/// in the Thread (`acp::engine::ask_fit`), so that the card never cuts a list that the program told it whole.
+pub const MOST_OFFERS: usize = 400;
+
 /// How a question is answered, beyond choosing one of what it offers.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Shape {
