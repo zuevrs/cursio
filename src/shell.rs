@@ -814,7 +814,7 @@ impl Shell {
             Err(error) => {
                 // A choice that waited for this computer is not started in another place: the computer is shown as it is.
                 let _ = self.far.take_start(name);
-                self.list[ix].slot = Slot::Failed(error.to_string());
+                self.list[ix].slot = Slot::Failed(crate::remote::told(&error));
                 self.machines
                     .update(cx, |machines, cx| machines.set_status(name, Status::Failed, cx));
             }
@@ -1545,7 +1545,7 @@ impl Shell {
             SettingsEvent::Close => self.close_settings(window, cx),
             SettingsEvent::OpenFile => {
                 if let Err(error) = crate::config::open_settings() {
-                    eprintln!("cursio: cannot open the settings: {error}");
+                    eprintln!("cursio: cannot open the settings: {}", crate::io_words::why(&error));
                 }
             }
             SettingsEvent::Pick(pick) => self.pick(pick, window, cx),
