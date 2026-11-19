@@ -273,6 +273,13 @@ impl ChatView {
         (rows, first_held)
     }
 
+    /// What the message that waits for room waits for, in words: how many Threads work and how many the limit lets (`ChatLog::work_wait`, told by the program of the
+    /// pane while the Thread is held back by the limit on how many work at once). None where nothing waits for room.
+    pub(super) fn room_words(&self, cx: &App) -> Option<String> {
+        let wait = self.terminal.read(cx).chat().and_then(|log| log.work_wait)?;
+        Some(tr_f!("Waiting for a Thread to stop \u{b7} {working} of {limit} are working", working = wait.working, limit = wait.limit))
+    }
+
     /// Follow-up messages that wait for their turn while the agent works: the card of the chip `Queue`, the Thread's one card (`thread_card`) on the field's seat: its
     /// head says how many wait (`2 Queued`) and a row for each message says it in one cut line, with a mark, the number of files it carries, and at its right `Steer` (or
     /// `Send now` where the agent starts it as a new turn) in the quiet words; while the pointer or the keyboard is on the row, the menu of the row and the quiet `×` that takes it
@@ -350,7 +357,12 @@ impl ChatView {
                 || "chat-queue-steer-back".to_string(),
             )
         });
-        let card = ThreadCard::new(Seat::Field, theme).named("chat-queued-strip").head(head).parts(note).parts(entries).frame();
+        // A message that waits for room says what it waits for, in the quiet words over the first line (`room_words`).
+        let room = self.room_words(cx).map(|words| {
+            let line = div().w_full().px(px(thread_card::SIDE)).pb(px(S1)).text_size(px(thread_card::FIGURE)).line_height(px(thread_card::LINE)).text_color(dim(theme));
+            named(line.child(SharedString::from(words)), || "chat-queue-room".to_string())
+        });
+        let card = ThreadCard::new(Seat::Field, theme).named("chat-queued-strip").head(head).parts(note).parts(room).parts(entries).frame();
         // When the last line has left there is nothing for the card to hold: it clears with it.
         Some(widgets::eased(all_gone, card, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |card, done| {
             card.opacity(1.0 - widgets::Tempo::LEAVE.curve.at(done))

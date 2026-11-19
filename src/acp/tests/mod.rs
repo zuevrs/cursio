@@ -114,6 +114,8 @@ mod review_notes;
 mod antigravity;
 // What a Thread begun with `--client-terminal` does with the commands that Devin CLI asks it to run, and how it reads Devin's handshake (the card of Devin).
 mod devin_terminals;
+// How many Threads may work at once: a turn past the limit waits for room, in its Thread's own queue, and begins when a Thread stops.
+mod room;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

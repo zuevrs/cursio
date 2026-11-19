@@ -3918,6 +3918,9 @@ pub struct Config {
     /// message by what it says (`search_threads_mb()` is the answer; the file's own word is kept so that a default is not written out).
     /// `0` is off: no index is built and the one that was is taken away.
     pub search_threads_mb: Option<u32>,
+    /// The most Threads that may work at once on this computer (`max_working_threads()` is the answer; the file's own word is kept so that no limit is not written
+    /// out). A message that comes while that many work waits in its Thread's queue and goes when one stops (`acp/engine/room.rs`). `0`, or no key, is no limit.
+    pub max_working_threads: Option<u32>,
     /// Whether the Mac may go to sleep by itself while an agent works in the window (`keep_awake`: `off` unless the file says
     /// `while_working`). The window's own hold is `workspace/awake.rs`; Settings, General has the choice.
     pub keep_awake: KeepAwake,
@@ -4213,6 +4216,7 @@ impl Default for Config {
             auto_secure_input: true,
             secure_input_indication: true,
             search_threads_mb: None,
+            max_working_threads: None,
             keep_awake: KeepAwake::Off,
             projects: project::Projects::default(),
             keys: KeysConfig::default(),
@@ -4398,6 +4402,11 @@ impl Config {
     /// Whether the one search finds a message by the words said in it.
     pub fn search_threads(&self) -> bool {
         self.search_threads_mb() > 0
+    }
+
+    /// The most Threads that may work at once on this computer, when the person limits it: none where the file says nothing or says `0`.
+    pub fn max_working_threads(&self) -> Option<u32> {
+        self.max_working_threads.filter(|most| *most > 0)
     }
 
     /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way.
@@ -5651,6 +5660,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # megabytes that file may take: the oldest Threads fall out when it is full. 0 builds no index and takes
 # the one that was away; Settings, Agents has the same switch.
 # search_threads_mb = 64
+# The most Threads that may work at once on this computer (a Thread on another computer counts for that one). A message that comes while that many
+# work waits in its Thread's Queue and goes when one stops; Send now sends it at once. 0, or leaving this out, is no limit. Settings, Agents has the
+# same number.
+# max_working_threads = 0
 # Whether the Mac may go to sleep by itself while an agent works. "off" leaves it to macOS; "while_working" stops the Mac's idle sleep
 # for as long as any agent is working in the window and for 20 seconds after the last one stops. The display is not kept awake, and
 # closing the lid still puts the Mac to sleep. Settings, Appearance has the same choice.
@@ -9453,3 +9466,6 @@ mod default_profile_tests;
 // The capture of the window in front, `[capture]` (b2604): off until a person switches it on, a key of its own, and the words of the template and of the reference.
 #[cfg(test)]
 mod capture_tests;
+// The key `max_working_threads`: how many Threads may work at once on this computer; no limit until a person sets one.
+#[cfg(test)]
+mod work_limit_tests;

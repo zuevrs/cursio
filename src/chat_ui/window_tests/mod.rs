@@ -652,3 +652,5 @@ mod find_switches;
 mod antigravity_row;
 // A star pressed in the first menu's tabbed list moves no row while the menu is open, and the next opening has the starred model first (the stars of `model_stars` where the menu has tabs).
 mod model_tabs_stars_stay;
+// A message that waits for room under the limit on how many Threads work at once: a row of the Queue, with a note that says what it waits for.
+mod queue_room;

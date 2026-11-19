@@ -298,6 +298,7 @@ impl ChatView {
         forget_named("queue-take-back-");
         forget_named("chat-queued-row-");
         forget_named("chat-queue-steer-back");
+        forget_named("chat-queue-room");
         forget_named("chat-send-now-");
         forget_named("chat-find-");
         forget_named("chat-retry");

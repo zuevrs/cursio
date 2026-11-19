@@ -4477,6 +4477,7 @@ impl SettingsView {
                     ),
                     ("Levels down", "One is an agent and the agents it started".to_string(), "teach orchestration depth levels nested grandchildren cap limit", more),
                     ("Agents each", "How many an agent may have at work at once; finished ones are not counted".to_string(), "teach orchestration children each at once cap limit", more),
+                    (teach_page::work_limit_title(), teach_page::work_limit_about().to_string(), teach_page::WORK_LIMIT_WORDS, more),
                     (
                         teach_page::HELPERS_OPEN,
                         teach_page::helpers_open_words(orchestration.helpers_open).to_string(),
