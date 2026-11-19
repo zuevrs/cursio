@@ -748,6 +748,25 @@ pub fn drop_text_mark(text: &mut String) {
     let _ = text;
 }
 
+/// What is piped into a verb as text, read to its end. Windows PowerShell 5.1 puts the mark of UTF-8 in front of what it pipes to a program when its output encoding is UTF-8
+/// (`Get-Content notes.txt | cursio send`), and a message, a text to type or a list that begins with it is not the one that was meant; the mark is taken off (`drop_text_mark`). A Unix
+/// leaves the text as it is. What is not text is the failure that `read_to_string` gives.
+pub fn read_piped(input: &mut (impl io::Read + ?Sized)) -> io::Result<String> {
+    let mut text = String::new();
+    input.read_to_string(&mut text)?;
+    drop_text_mark(&mut text);
+    Ok(text)
+}
+
+/// One line of what is piped in, as `read_line` reads it (the line end is kept), with the mark taken off the front of it: the answer of a person who is asked `[y/N]` by a pipe
+/// (`'y' | cursio completions install zsh`) begins with it in Windows PowerShell 5.1, and `\u{feff}y` is no yes.
+pub fn read_piped_line(input: &mut (impl io::BufRead + ?Sized)) -> io::Result<String> {
+    let mut line = String::new();
+    input.read_line(&mut line)?;
+    drop_text_mark(&mut line);
+    Ok(line)
+}
+
 /// Takes the byte-order mark off the front of a line that was read from a file that a Windows program saved. The first line of a file of
 /// JSON lines is the one that has it, and a line that begins with it is not JSON, so what the line said (the folder of a session, its first
 /// words) was lost. A Unix leaves the line as it is.
@@ -1051,6 +1070,9 @@ mod link_tests;
 
 #[cfg(test)]
 mod hostile_tests;
+
+#[cfg(test)]
+mod piped_tests;
 
 #[cfg(test)]
 mod tests {

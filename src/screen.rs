@@ -15,7 +15,6 @@
 //!   (not the words that were typed), for the user to see: `cursio screen log`.
 
 use crate::control::Args;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 mod tree;
@@ -1289,9 +1288,7 @@ fn type_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let only = only_of(&args);
     // What is piped in is typed as it is: its last line break is a Return.
     let text = if args.words.len() == 1 && args.words[0] == "-" {
-        let mut piped = String::new();
-        std::io::stdin().read_to_string(&mut piped).map_err(|error| crate::io_words::why(&error))?;
-        piped
+        crate::os_fs::read_piped(&mut std::io::stdin()).map_err(|error| crate::io_words::why(&error))?
     } else {
         args.words.join(" ")
     };

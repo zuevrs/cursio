@@ -9,7 +9,7 @@ use crate::plugin_install::UpdateOutcome;
 use crate::plugin_proto::{BuildStatus, PluginStatus, PluginSummary};
 use crate::server::Line;
 use crate::wire::{Reply, Request};
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{IsTerminal, Write};
 
 const USAGE: &str = "\
 usage: cursio plugin list [--json]
@@ -356,10 +356,7 @@ fn enable(rest: &[String]) -> Result<i32, String> {
     print!("Type `{id}` to enable: ");
     let _ = std::io::stdout().flush();
 
-    let mut typed = String::new();
-    std::io::stdin()
-        .lock()
-        .read_line(&mut typed)
+    let typed = crate::os_fs::read_piped_line(&mut std::io::stdin().lock())
         .map_err(|e| format!("failed to read confirmation: {}", crate::io_words::why(&e)))?;
     if typed.trim() != id {
         return Err("confirmation did not match: plugin was not enabled".to_string());
@@ -524,10 +521,7 @@ fn remove_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     print!("Type `{id}` to remove: ");
     let _ = std::io::stdout().flush();
 
-    let mut typed = String::new();
-    std::io::stdin()
-        .lock()
-        .read_line(&mut typed)
+    let typed = crate::os_fs::read_piped_line(&mut std::io::stdin().lock())
         .map_err(|e| format!("failed to read confirmation: {}", crate::io_words::why(&e)))?;
     if typed.trim() != id {
         return Err("confirmation did not match: plugin was not removed".to_string());
