@@ -1,6 +1,6 @@
 //! The air under the last row of a Thread, over the strip that is docked on the field (his A984f): the line `Finished 2 background tasks` stood about 4
 //! points over the tab `Agents`, as if it touched it, where the last answer stands well clear. The strip is out of the list's flow on purpose (a chip that comes
-//! or goes moves no row), 28 points high over the field's top edge, and the list keeps 24 points under its last row: a last row that has no room of its own under
+//! or goes moves no row), 27 points high over the field's top edge (28 before A1013c), and the list keeps 24 points under its last row: a last row that has no room of its own under
 //! it (a line of words) is 4 points inside the strip, and an answer is clear of it only by the copy line that stands under it in flow.
 //! The rule: the last row of a Thread, whatever it is, has at least `BLOCK_GAP` of air over the top edge of the strip, or of the field where there is none; and a
 //! last line has what the last answer has, which is the number that these tests read first (`PLAIN_AIR`). When a row comes after the line it gives its room up.
@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 type Placed = (f32, f32, f32, f32);
 
-/// What a last answer has between its words and the top of the strip: its copy line (24, in flow), the list's room under it (24), less the 28 that the strip reaches
+/// What a last answer has between its words and the top of the strip: its copy line (24, in flow), the list's room under it (24), less the 27 that the strip reaches (28 before A1013c)
 /// over the list. Read from the code that draws them, so that the number says where it comes from.
 const PLAIN_AIR: f32 = STRIP_HANG + S5 - foot_chips::STRIP;
 

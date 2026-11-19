@@ -20,6 +20,9 @@ type Seen = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 /// How tall the strip is, from the code that draws it.
 pub(super) const STRIP: f32 = crate::chat_ui::foot_chips::STRIP;
 
+/// How far in from each end of the strip the first and the last of what it holds stand, from the code that draws it (8 since A1013c, it was 12).
+pub(super) const STRIP_SIDE: f32 = crate::chat_ui::foot_chips::STRIP_SIDE;
+
 /// The top of the strip that stands on this field: its height over the field's top edge, where it ends. The tests of the places that were pinned to the line that was
 /// centred on that edge read the new place from here.
 pub(super) fn strip_top(field: (f32, f32, f32, f32)) -> f32 {

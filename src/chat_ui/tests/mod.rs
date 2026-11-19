@@ -29,6 +29,7 @@ mod suggestion_cost;
 mod hostile_fourth;
 mod thread_look;
 mod strip_over;
+mod foot_strip_shape;
 mod tool_pictures;
 mod page_switch;
 mod send_room;

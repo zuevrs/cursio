@@ -12,12 +12,14 @@
 //! A612): nothing stands for it over the field or under it. One card is open at a time, a press away from it or Escape shuts it, and it stands over the strip and over the
 //! Thread without taking any room from either.
 //!
-//! The pill and the chips stand in ONE place whatever the strip holds: it is absolute on the field's top edge, as wide as the field with 12 points kept at each end, and the
+//! The pill and the chips stand in ONE place whatever the strip holds: it is absolute on the field's top edge, as wide as the field with 8 points kept at each end, and the
 //! pill is its first thing, so the pill stands where it stood when a chip comes (it was a lip on the edge while no chip was there, and then jumped into a row of its own
-//! above the card, with air under it and a different left side). The strip is `STRIP` high: a chip with the same air over it and under it, between the strip's own line
-//! and the field's. It has the field's own ground, round corners at the top and square ones at the bottom, and a line of one point on its top and on its two sides, none at
-//! the bottom, for the field's own top edge is the line that parts the two. The field's corners at the top are square while the strip is drawn (`Foot::docked`), so that
-//! they are ONE block with no notch where they meet. A chip keeps its own fill, laid on the strip's ground. The Thread asks something (`ask_dock`): nothing stands on the
+//! above the card, with air under it and a different left side). The strip is `STRIP` high, Cursor's line of one point and row of 26: a chip with the same air over it and under
+//! it, between the strip's own line and the field's. It has the field's own ground, round corners at the top and square ones at the bottom, and a line of one point on its top and
+//! on its two sides, none at the bottom, for the field's own top edge is the line that parts the two. The field's corners at the top are square while the strip is drawn
+//! (`Foot::docked`), so that they are ONE block with no notch where they meet. A count chip has no fill of its own (his A1013c, 2026-11-19, the third word about the strip: a
+//! band as tall as the one-row field that held ONE small filled chip read as a second empty row): it is a word of the quiet ink on the strip's ground, as Cursor's `N Files` is,
+//! and a box shows only under the pointer and while its card is open (`chip_fill`, `chip_wash`, `chip_ink`). The Thread asks something (`ask_dock`): nothing stands on the
 //! edge then, and while a list of what can be named is up (`held_back`) the strip is not drawn but keeps its room, as it did. The strip is drawn after the field and the card
 //! that a chip opens before it (`Foot`), so that the keyboard goes through the card's stops before it reaches the field, as it did when the row stood over the card in the tree.
 //!
@@ -28,7 +30,7 @@
 //!
 //! The strip has no motion of its own and no height in the flow, so the box of the list keeps its height and the room under the end of the Thread is never asked to give
 //! anything up (`rest.rs`, `Room::give_up`): a chip that comes or goes moves no row, in a pane with room and in one without. It lies over the last points of the Thread's
-//! own room under its end (`S5`, 24, and `STRIP` is 28), and the strips that stand over the field in the flow (the tray of what runs, the notice of another branch, the line
+//! own room under its end (`S5`, 24, and `STRIP` is 27), and the strips that stand over the field in the flow (the tray of what runs, the notice of another branch, the line
 //! that goes on after a restart) are given `STRIP` more under them while it is there (`lift`). (When the row was in the flow it took its height from the box of the list in
 //! the frame in which its first chip came and gave it back in the frame in which its last went, and a pane without room rose by that height in a glide.)
 
@@ -71,9 +73,34 @@ pub(super) struct Foot {
     pub docked: bool,
 }
 
-/// How tall the strip is: the box of the working line (`CHIP`) and the point of the strip's own edge. A chip (`PILL`) stands in the middle of what is under that edge, with the
-/// same air over it and under it, between the strip's line and the field's. The Thread keeps `S5` clear under its end, so the strip lies over the last 4 points of that air.
-pub(super) const STRIP: f32 = CHIP + 2.0;
+/// How tall the strip is: the box of the working line (`CHIP`, 26, which is the height of the row of Cursor's bar) and the point of the strip's own edge (its `border: 1px`).
+/// A chip (`PILL`, 24) stands in the middle of what is under that edge, with a point of air over it and under it, between the strip's line and the field's. It was `CHIP + 2`
+/// (28, a point and a half of air), a band 64 per cent of the one-row field's 44 that read as a second row; this is 61 per cent. The Thread keeps `S5` clear under its end, so
+/// the strip lies over the last 3 points of that air.
+pub(super) const STRIP: f32 = CHIP + 1.0;
+
+/// How far in from each end of the strip the first and the last of what it holds stand: 8, the `4px 8px` of the toggle that opens the list in Cursor's bar (it was 12, which kept
+/// the box of a filled chip level with the `+`; a chip with no box at rest stands by its words, and its box under the pointer must still lie inside the strip's round corner of
+/// 14). The planner is given the strip's room less this at both ends.
+pub(super) const STRIP_SIDE: f32 = S2;
+
+/// What a count chip is filled with where it stands, at rest or open. At rest nothing: it is a label, as Cursor's `N Files` is, and a grey box laid on a band that is as tall as
+/// itself reads as a button put there and not as a word on a line (his A1013c); the fill of a picked choice while its card is open (`foot_toggle`).
+pub(super) fn chip_fill(theme: &Theme, open: bool) -> Option<gpui_kit::Hsla> {
+    open.then(|| design::selected(theme, Tone::Raised))
+}
+
+/// What the box of a count chip is filled with while the pointer is on it: the wash of a hover, which is the box that a press takes, and the picked step where the chip is
+/// open (a pointer on it does not take that away).
+pub(super) fn chip_wash(theme: &Theme, open: bool) -> gpui_kit::Hsla {
+    if open { design::selected(theme, Tone::Raised) } else { design::hover(theme, Tone::Raised) }
+}
+
+/// The ink of the words of a count chip: the quiet ink of the Thread (`dim`, the one that the working line beside it is set in; Cursor's `--cursor-icon-secondary`) at rest, and
+/// the text's own while the pointer is on it or its card is open (Cursor: the label's opacity goes from .8 to 1).
+pub(super) fn chip_ink(theme: Theme, lit: bool) -> gpui_kit::Hsla {
+    if lit { theme.text } else { dim(theme) }
+}
 
 /// The place of the strip: ONE box that stands on the field's top edge, as wide as the field and `STRIP` high, so that its bottom edge is the field's top edge. It is
 /// absolute, so it takes no room from the field or from the Thread.
@@ -83,12 +110,12 @@ fn spot() -> Div {
 
 /// The strip over the field: its place, with the field's own fill (`fill`: the field's ground, and the step back that it takes while the agent works, `field::working`, so that the two are
 /// one block of one tone), round at the top and square at the bottom, and its edge, a line of one point on its top and on its two
-/// sides (none at the bottom: the field's own top edge is the line that parts the two), drawn first and so under what the strip holds. What it holds stands 12 points in
+/// sides (none at the bottom: the field's own top edge is the line that parts the two), drawn first and so under what the strip holds. What it holds stands `STRIP_SIDE` in
 /// from each end, a gap apart, in the middle of what is under the edge. A press on it is its own and not one on the row of the Thread that lies under it, as a press on
 /// the way back to the latest is (a wheel goes on to the list). `joined` is the strip while the card of the agents is open on it (`boxed_card`): square at the top, with
 /// no line there, for the card's own top and sides are the line then.
 fn line(fill: gpui_kit::Hsla, edge: gpui_kit::Hsla, joined: bool) -> Div {
-    let strip = spot().pt(px(1.0)).px(px(S3)).flex().items_center().gap(px(foot_row::GAP)).bg(fill).block_mouse_except_scroll();
+    let strip = spot().pt(px(1.0)).px(px(STRIP_SIDE)).flex().items_center().gap(px(foot_row::GAP)).bg(fill).block_mouse_except_scroll();
     let ring = div().absolute().top_0().left_0().size_full().border_l_1().border_r_1().border_color(edge);
     if joined {
         // The card of the agents stands on it and is the open state of this tab: the strip has no top line and no round corners then, for the card's own sides come
@@ -213,10 +240,10 @@ impl ChatView {
             busy: crate::pressure::busy(cx),
             asking,
         };
-        // The room is the strip's: the field's width (the pane without the sides of the composer, and no wider than the column) less the 12 points that the strip
+        // The room is the strip's: the field's width (the pane without the sides of the composer, and no wider than the column) less the `STRIP_SIDE` that the strip
         // keeps at each end.
         let (pane, list) = self.rail.read(cx).room().unwrap_or((column_guess(), 480.0));
-        let room = pane.min(column_cap()) - 2.0 * self.column_margin() - 2.0 * S3;
+        let room = pane.min(column_cap()) - 2.0 * self.column_margin() - 2.0 * STRIP_SIDE;
         let row = foot_row::plan(&facts, room, pill.is_some().then_some(foot_row::PILL_LEAST));
         self.pills.foot.hold.keep(&row);
         // The list of what can be named stands over the field, where the card would: the card is shut, and the line is held back (not drawn, with its room
@@ -266,7 +293,7 @@ impl ChatView {
         if row.is_empty() {
             forget_named("chat-foot-");
             acts.forget_unplaced();
-            // The working line alone is the strip, in the place that it has with chips: the first thing of it, 12 points in from the field's left side.
+            // The working line alone is the strip, in the place that it has with chips: the first thing of it, `STRIP_SIDE` in from the field's left side.
             let line = pill.map(|pill| crate::probe::with_opacity(opacity, (0.0, 0.0), line(fill, edge, false).when(held_back, |line| line.invisible()).child(pill_slot(pill))));
             let docked = line.is_some() && !held_back;
             let card = error_card.map(|card| spot().child(self.card_shell(vec![card], list, cx)).into_any_element());
@@ -328,9 +355,10 @@ impl ChatView {
         }
     }
 
-    /// A chip that opens a card: a rectangle of the ladder 24 high with its words in the ink of the text, a dot before them only where the thing needs the
-    /// person, and the fill of a pressed choice while its card is open. It is no stop of the Tab key: Tab belongs to the field and the terminal. The chip of a
-    /// side opens no card of the row: its press brings the side's own card back, where it was (b2677).
+    /// A chip that opens a card: a label 24 high (`PILL`) with its words at `LABEL` in the quiet ink and 8 points at each side (Cursor's `4px 8px`), a dot before them only
+    /// where the thing needs the person, no box at rest, the wash of a hover under the pointer, and the fill of a picked choice while its card is open (`chip_fill`,
+    /// `chip_wash`, `chip_ink`). It is no stop of the Tab key: Tab belongs to the field and the terminal. The chip of a side opens no card of the row: its press brings
+    /// the side's own card back, where it was (b2677).
     fn count_chip(&self, chip: &Chip, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let kind = chip.kind;
@@ -340,17 +368,17 @@ impl ChatView {
             .relative()
             .flex_none()
             .h(px(PILL))
-            .px(px(S3))
+            .px(px(foot_row::SIDE))
             .flex()
             .items_center()
             .gap(px(S2))
             .rounded(px(design::R_SMALL))
-            .bg(if open { design::selected(&theme, Tone::Raised) } else { design::hover(&theme, Tone::Raised) })
-            .hover(move |style| style.bg(design::selected(&theme, Tone::Raised)))
+            .when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill))
+            .hover(move |style| style.bg(chip_wash(&theme, open)).text_color(chip_ink(theme, true)))
             .pressed_tone(&theme, Tone::Raised)
             .cursor_pointer()
-            .text_size(px(META))
-            .text_color(theme.text)
+            .text_size(px(foot_row::LABEL))
+            .text_color(chip_ink(theme, open))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match kind {
                 Kind::Side => {
                     this.foot_close(cx);
@@ -372,17 +400,17 @@ impl ChatView {
             .relative()
             .flex_none()
             .h(px(PILL))
-            .px(px(S3))
+            .px(px(foot_row::SIDE))
             .flex()
             .items_center()
             .gap(px(S2))
             .rounded(px(design::R_SMALL))
-            .bg(if open { design::selected(&theme, Tone::Raised) } else { design::hover(&theme, Tone::Raised) })
-            .hover(move |style| style.bg(design::selected(&theme, Tone::Raised)))
+            .when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill))
+            .hover(move |style| style.bg(chip_wash(&theme, open)).text_color(chip_ink(theme, true)))
             .pressed_tone(&theme, Tone::Raised)
             .cursor_pointer()
-            .text_size(px(META))
-            .text_color(theme.text)
+            .text_size(px(foot_row::LABEL))
+            .text_color(chip_ink(theme, open))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.foot_toggle(Slot::More, cx)))
             .children(dot)
             .child(SharedString::from(more.text()));

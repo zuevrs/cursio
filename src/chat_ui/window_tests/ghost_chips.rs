@@ -296,8 +296,9 @@ fn the_working_line_stands_at_the_left_end_of_the_row_and_the_chip_of_the_files_
         for (name, at) in [("the working line", edge), ("the chip", chip)] {
             assert!(at.1 >= row.1 - 0.5 && at.1 + at.3 <= row.1 + row.3 + 0.5, "{name} is in the row: {at:?} in {row:?}");
         }
-        // Pinned to the newer fact (fix206): the row is ONE line on the card's top edge that keeps 12 points at each end, and the working line is the first thing of it.
-        assert!((edge.0 - (row.0 + S3)).abs() <= 0.5, "the working line is at the left end of the row, S3 in from it: {edge:?} {row:?}");
+        // Pinned to the newer fact (fix206): the row is ONE line on the card's top edge that keeps 8 points at each end (12 before A1013c, mended to the new fact: `STRIP_SIDE`),
+        // and the working line is the first thing of it.
+        assert!((edge.0 - (row.0 + crate::chat_ui::foot_chips::STRIP_SIDE)).abs() <= 0.5, "the working line is at the left end of the row, STRIP_SIDE in from it: {edge:?} {row:?}");
     })
     .unwrap();
 }

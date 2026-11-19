@@ -163,11 +163,14 @@ impl Chip {
     }
 }
 
-/// What the room round the words of a chip is (12 points at each side), how wide a letter is at the size of a chip's words
-/// (a little over what the face has, so that a chip that the planner kept is never cut by the room it was kept in), and what a dot of 7 points or a glyph
-/// takes with the 8 points after it.
-const SIDE: f32 = 12.0;
-const LETTER: f32 = 6.6;
+/// The size of the words of a chip: Cursor's bar sets its label at 12, and so do the chips under the field.
+pub(super) const LABEL: f32 = super::ROW;
+/// What the room round the words of a chip is (8 points at each side, Cursor's `4px 8px` of the toggle that opens its list; it was 12, round a filled chip), how wide a
+/// letter is at the size of a chip's words (six tenths of it: a little over what the face has, so that a chip that the planner kept is never cut by the room it was kept
+/// in; measured on the chips of the strip, `Queue 2` is 45 at 11 and so 49 at 12, and 7 letters of 7.2 are 50), and what a dot of 7 points or a glyph takes with the 8 points
+/// after it.
+pub(super) const SIDE: f32 = 8.0;
+const LETTER: f32 = 0.6 * LABEL;
 const LEAD: f32 = 15.0;
 /// What is between two chips.
 pub(super) const GAP: f32 = 8.0;
@@ -657,10 +660,10 @@ mod tests {
     #[test]
     fn at_300_410_700_and_1100_points_the_row_is_one_row_that_fits() {
         // The room is the strip's (fix206, as `foot_chips` takes it): the card's width, which is the pane without the 16 points at each of its sides and no more
-        // than the column (780), less the 12 points that the strip keeps at each end. It was the card's whole width while the row stood over the card, flush
-        // with its sides; the row is in the strip on the field's top edge now, which keeps 12 points at each end, so 24 points less.
+        // than the column (780), less the 8 points that the strip keeps at each end. It was the card's whole width while the row stood over the card, flush
+        // with its sides; the row is in the strip on the field's top edge now, which keeps 8 points at each end (12 before A1013c), so 16 points less.
         for (pane, show_all) in [(300.0f32, false), (410.0, false), (700.0, true), (1100.0, true)] {
-            let room = pane.min(780.0) - 32.0 - 24.0;
+            let room = pane.min(780.0) - 32.0 - 2.0 * crate::chat_ui::foot_chips::STRIP_SIDE;
             for pill in [None, Some(PILL_LEAST)] {
                 let row = plan(&all_facts(), room, pill);
                 let used = row.width() + pill.map_or(0.0, |pill| pill + GAP);

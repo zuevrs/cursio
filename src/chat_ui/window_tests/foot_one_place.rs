@@ -10,7 +10,7 @@
 use super::edit_and_revert::Boxes;
 use super::follow_and_line::{hear, thread_at_work};
 use super::follow_idle::{moment, moved};
-use super::files_strip_docked::{strip_middle, STRIP};
+use super::files_strip_docked::{strip_middle, STRIP, STRIP_SIDE};
 use super::foot_height::drawn_in;
 use super::*;
 use crate::chat::{Quiet, QuietKey};
@@ -130,17 +130,18 @@ fn the_pill_and_every_chip_stand_on_the_cards_top_edge_in_one_line_the_pill_firs
         for (what, boxes, has_chips) in [("the pill alone", &alone, false), ("Undo off said, no chip", &with_undo, false), ("a plan, after Undo off", &with_plan, true)] {
             let when = format!("{width} wide, with {what}");
             let (card, pill) = (boxes["chat-field"], boxes["chat-edge"]);
-            // To three quarters of a point and not to a half (build326): what the strip holds stands in 27 points under the strip's own line, and layout puts a box on a whole point,
-            // so a pill of 26 or a chip of 24 is half a point from the middle that the 27 have.
+            // To three quarters of a point and not to a half (build326), kept as it was: layout puts a box on a whole point. The row under the strip's own line is 26 since A1013c (it was 27,
+            // so a pill of 26 or a chip of 24 stood half a point from its middle): the pill fills it and a chip of 24 has a point over and under it, so nothing is half a point out now.
             assert!((middle(pill) - strip_middle(card)).abs() <= 0.75, "{when}: the pill's middle is {} from the middle of the strip: {pill:?} on {card:?}", middle(pill) - strip_middle(card));
-            assert!((pill.0 - (card.0 + S3)).abs() < 0.5, "{when}: the line is S3 in from the card's left side, and the pill is its first thing: {pill:?} on {card:?}");
+            // Mended to the new fact (A1013c): the strip keeps 8 points at each end (`STRIP_SIDE`), it kept S3 (12).
+            assert!((pill.0 - (card.0 + STRIP_SIDE)).abs() < 0.5, "{when}: the line is STRIP_SIDE in from the card's left side, and the pill is its first thing: {pill:?} on {card:?}");
             let chips: Vec<(String, (f32, f32, f32, f32))> =
                 boxes.iter().filter(|(name, _)| name.starts_with("chat-foot-chip-")).map(|(name, at)| (name.clone(), *at)).collect();
             assert_eq!(chips.is_empty(), !has_chips, "{when}: the chips are there where they were told and not before: {chips:?}");
             for (name, at) in &chips {
                 assert!((middle(*at) - strip_middle(card)).abs() <= 0.75, "{when}: {name} is centred {} from the middle of the strip: {at:?} on {card:?}", middle(*at) - strip_middle(card));
                 assert!(pill.0 + pill.2 + 8.0 <= at.0 + 0.5, "{when}: {name} comes after the pill, a gap apart: {pill:?} {at:?}");
-                assert!(at.0 + at.2 <= card.0 + card.2 - S3 + 0.5, "{when}: {name} ends S3 before the card's right side: {at:?} on {card:?}");
+                assert!(at.0 + at.2 <= card.0 + card.2 - STRIP_SIDE + 0.5, "{when}: {name} ends STRIP_SIDE before the card's right side: {at:?} on {card:?}");
             }
             if let Some(row) = boxes.get("chat-foot-row") {
                 assert!((row.1 + row.3 - card.1).abs() < 0.5 && (row.3 - STRIP).abs() < 0.5, "{when}: the strip stands on the card's top edge, its bottom is the card's top and it is {STRIP} high: {row:?} on {card:?}");
@@ -148,7 +149,7 @@ fn the_pill_and_every_chip_stand_on_the_cards_top_edge_in_one_line_the_pill_firs
             }
         }
         assert!(!with_plan.contains_key("chat-foot-chip-undo") && !with_undo.contains_key("chat-foot-chip-undo"), "{width}: `Undo off` has no chip, with a plan or without one");
-        // The line is as wide as the card less 12 points at each end, and the pill keeps 116 of it. Mended to the new fact (fix227): with `Undo off` no longer a chip after it the plan
+        // The line is as wide as the card less 8 points at each end (12 before A1013c), and the pill keeps 116 of it. Mended to the new fact (fix227): with `Undo off` no longer a chip after it the plan
         // alone fits beside the pill from 300 points and nothing is folded (it was behind `+2` there while the word stood after it: the two chips and the count did not fit); at 200
         // the line is too short for the plan beside the pill, so it is behind `+1`, in the one line.
         if width >= 300.0 {

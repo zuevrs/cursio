@@ -1302,13 +1302,13 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 // fact (build326, his A948e of 2026-11-17): the line is ONE strip that stands ON the card's top edge, so its bottom is the card's top.
                 let when = format!("at {width}px, {appearance:?}");
                 as_wide_as_the_card(&boxes, "chat-foot-row", &when);
-                // The line keeps 12 points at each end and 116 of its width for the working line, so at 360 points the plan stands in the row and what
-                // follows it (the queue, and the chip after it) is behind `+N`: the row of the old place had 24 points more and kept the queue there.
+                // The line keeps 8 points at each end (12 before A1013c) and 116 of its width for the working line. Mended to the new fact (A1013c): a chip is 8 points and its words at 7.2 a
+                // letter and 8 (it was 12 and 6.6 and 12) and the strip has 16 points more for them, so at 360 points the plan AND the queue stand in the row and what follows them
+                // is behind `+N` (the queue was behind it there, with the chip after it, and came into the row at 520).
                 assert!(boxes.contains_key("chat-foot-chip-plan"), "the plan is in the row {when}: {boxes:?}");
-                if width >= 520.0 {
-                    assert!(boxes.contains_key("chat-foot-chip-queue"), "the queue is in the row {when}: {boxes:?}");
-                } else {
-                    assert!(boxes.contains_key("chat-foot-chip-more") && !boxes.contains_key("chat-foot-chip-queue"), "what does not fit is behind `+N` {when}: {boxes:?}");
+                assert!(boxes.contains_key("chat-foot-chip-queue"), "the queue is in the row {when}: {boxes:?}");
+                if width < 520.0 {
+                    assert!(boxes.contains_key("chat-foot-chip-more"), "what does not fit is behind `+N` {when}: {boxes:?}");
                 }
                 for shut in ["plan-strip", "chat-queued-strip", "chat-foot-card"] {
                     assert!(!boxes.contains_key(shut), "{shut} is not drawn while its card is shut {when}");
