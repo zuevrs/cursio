@@ -31,6 +31,32 @@ fn a_windows_home_folder_is_a_tilde_wherever_a_path_begins_with_it_whichever_sla
     assert_eq!(hide_home(r"C:\Windows and C:\", r"C:\"), r"C:\Windows and C:\");
 }
 
+/// The home folder of a Windows person is in the files of a report in the spellings of the files: a config that is TOML writes a backslash twice (`"C:\\Users\\Иван"`), a
+/// log that prints a path with `{:?}` does too, what git and node say has slashes, a person types the case that comes to mind, and the system's own `canonicalize` ends in
+/// `\\?\`. Before the mend only `C:\Users\Иван` as it is written by Windows was taken out, and the name that a person logs in with went on in the others.
+#[test]
+#[cfg(windows)]
+fn a_windows_home_folder_is_a_tilde_in_every_spelling_that_a_file_of_the_person_has_it_in() {
+    let home = r"C:\Users\Иван";
+    let text = [
+        r#"a = "C:\\Users\\Иван\\work""#,
+        r#"b = "C:/Users/Иван/work""#,
+        r"c = 'c:\users\иван\work'",
+        r"d = '\\?\C:\Users\Иван\work'",
+        r#"e: Os { path: "C:\\Users\\Иван" }"#,
+        r#"f: Os { path: "\\\\?\\C:\\Users\\Иван\\work" }"#,
+    ]
+    .join("\r\n");
+    let want = [r#"a = "~\\work""#, r#"b = "~/work""#, r"c = '~\work'", r"d = '~\work'", r#"e: Os { path: "~" }"#, r#"f: Os { path: "~\\work" }"#].join("\r\n");
+    assert_eq!(hide_home(&text, home), want);
+    // Another folder whose name begins with the same letters is another person's, in every spelling.
+    for kept in [r"C:\\Users\\Иванов\\x", "C:/Users/Иван.bak/x", r"c:\users\иван-2", r"aC:\\Users\\Иван\\x", r"\\?\C:\Users\Иванов"] {
+        assert_eq!(hide_home(kept, home), kept);
+    }
+    // A path is the same path in capitals, and what follows the folder is left as it was written.
+    assert_eq!(hide_home(r"C:\USERS\ИВАН\Work", home), r"~\Work");
+}
+
 #[test]
 fn a_report_that_is_written_holds_no_home_folder_of_the_person_who_wrote_it() {
     // The home that the report hides is the one the program reads (`HOME` on a Unix, `USERPROFILE` on Windows), and the text is written with that one.

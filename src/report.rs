@@ -330,11 +330,27 @@ pub fn redact(text: &str) -> String {
 /// The text with the folder of the person's home taken out of every path that begins with it: `~` stands in its place. The name that a
 /// person logs in with is in the name of that folder, and a report is sent to somebody else. A folder whose name only begins with the same
 /// letters (`/Users/zedd` beside `/Users/zed`) is another's and stays. No home, or a home that is the root, changes nothing.
+///
+/// On Windows the folder is taken out as the files of a person spell it, and not only as the system does (`C:\Users\Иван`): a TOML file and a log that prints a path with
+/// `{:?}` write each backslash twice, what git and node say has slashes, a path is the same path in capitals, and `canonicalize` puts `\\?\` in front of it.
 pub(crate) fn hide_home(text: &str, home: &str) -> String {
     let home = home.trim_end_matches(crate::os_paths::separators());
     if home.len() < 2 || !crate::os_paths::is_rooted(home) {
         return text.to_string();
     }
+    // Each spelling with the form of `\\?\` that goes with it.
+    let verbatim = r"\\?\";
+    let mut spellings = vec![(home.to_string(), verbatim.to_string())];
+    if cfg!(windows) && home.contains('\\') {
+        for backslash in ["\\\\", "/"] {
+            spellings.push((home.replace('\\', backslash), verbatim.replace('\\', backslash)));
+        }
+    }
+    spellings.iter().fold(text.to_string(), |text, (home, verbatim)| hide_spelled(&text, home, verbatim))
+}
+
+/// `hide_home` for the folder as it is spelled by `home`, and `verbatim` in front of it where the system has put it.
+fn hide_spelled(text: &str, home: &str, verbatim: &str) -> String {
     let begins = |before: Option<char>| {
         before.is_none_or(|ch| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.') || crate::os_paths::separators().contains(&ch)))
     };
@@ -351,11 +367,11 @@ pub(crate) fn hide_home(text: &str, home: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
     let mut from = 0;
-    while let Some(found) = text[from..].find(home) {
-        let at = from + found;
-        let after = at + home.len();
-        if begins(text[..at].chars().next_back()) && ends(&text[after..]) {
-            out.push_str(&text[done..at]);
+    while let Some((at, after)) = find_home(text, from, home) {
+        // The `\\?\` of a path that the system made whole is no part of any name, and goes with the folder.
+        let start = if cfg!(windows) && text[done..at].ends_with(verbatim) { at - verbatim.len() } else { at };
+        if begins(text[..start].chars().next_back()) && ends(&text[after..]) {
+            out.push_str(&text[done..start]);
             out.push('~');
             done = after;
         }
@@ -363,6 +379,25 @@ pub(crate) fn hide_home(text: &str, home: &str) -> String {
     }
     out.push_str(&text[done..]);
     out
+}
+
+/// Where the folder is in `text` from `from` on, as the byte where it begins and the byte where it ends: letter for letter, and on Windows, where a path is the same path in capitals,
+/// with no regard to the case of a letter.
+fn find_home(text: &str, from: usize, home: &str) -> Option<(usize, usize)> {
+    if !cfg!(windows) {
+        return text[from..].find(home).map(|found| (from + found, from + found + home.len()));
+    }
+    text[from..].char_indices().find_map(|(at, _)| {
+        let rest = &text[from + at..];
+        let mut seen = rest.char_indices();
+        for wanted in home.chars() {
+            let (_, ch) = seen.next()?;
+            if ch != wanted && !ch.to_lowercase().eq(wanted.to_lowercase()) {
+                return None;
+            }
+        }
+        Some((from + at, from + at + seen.next().map_or(rest.len(), |(end, _)| end)))
+    })
 }
 
 // ---- what goes in ----------------------------------------------------------------------------
