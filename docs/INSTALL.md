@@ -45,7 +45,7 @@ xattr -dr com.apple.quarantine /Applications/Cursio.app
 When you click **Continue**, Cursio changes only the settings folders of the agents that are ready (for Claude Code that is `~/.claude`, for Codex `~/.codex`). An agent that is not installed, or that has to sign in first, gets nothing: Cursio never writes to it. Each ready agent gets what its own program can take:
 
 - Hooks, which tell Cursio when the agent works, waits or asks you. Every agent has them except omp, which tells Cursio by itself.
-- A short skill, which tells the agent how to use Cursio. Every agent has it except Gemini CLI and Grok, which Cursio watches and does not teach.
+- A short skill, which tells the agent how to use Cursio. Every agent has it except Antigravity, Devin, Droid, Gemini CLI, Grok and Hermes Agent, which Cursio watches and does not teach.
 - A short note at the start of each session, which tells an agent that runs in a Cursio pane where it is and what it can do. Claude Code, Codex, Cursor Agent and dsh get it. Continue turns the note on; in Settings, on the Agents page, More has a switch for each of its lines.
 
 **What exactly?** lists each file. Turn the switch off to leave your agents alone. Esc and the cross close the screen and set nothing up. Continue also starts putting the adapters of Claude Code, Codex and pi on your Mac, in the background (section 6).
