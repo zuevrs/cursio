@@ -2,11 +2,15 @@
 //! they are read: the plan of a read as data (`plan`, from the card's slice `model_list`), the readers of what a command prints (`parse`), and the read itself, on a
 //! thread of its own, with a limit, and ended whatever comes of it.
 //!
-//! What is read leaves nothing behind. A command starts no session. A one-shot connection is made only for an agent whose card says that it makes none that stays, and it
-//! lets go of the one it made. Both run in a folder of Cursio's own that is taken away, in a group of processes that is ended, and the one file that is written is the
-//! list itself (`small_jobs::read`, through `atomic_file`). A read is asked once for an agent in a run, only for an agent whose tab is lit, and only where there is no list or
-//! the list is older than a week; a list that is older is shown at once and asked again behind it. A read that cannot be read is no list: the tab keeps its one row that goes on
-//! with the agent (`Continue with`).
+//! What is read leaves nothing behind, but for the one thing that a person chose to leave (`ModelList::OneShotOnce`, below). A command starts no session. A one-shot connection is made
+//! only for an agent whose card says that it makes none that stays, and it lets go of the one it made. Both run in a folder of Cursio's own that is taken away, in a group of processes that
+//! is ended, and the one file that is written is the list itself (`small_jobs::read`, through `atomic_file`). A read is asked once for an agent in a run, only for an agent whose tab is
+//! lit, and only where there is no list or the list is older than a week; a list that is older is shown at once and asked again behind it. A read that cannot be read is no list: the tab
+//! keeps its one row that goes on with the agent (`Continue with`).
+//!
+//! The exception is an agent that can close a session and not delete one (dsh): its read leaves ONE empty session in the agent's own history, and nothing else. It is asked once for a home,
+//! only where no list is known at all (never to refresh one: a Thread of the agent keeps the list fresh), and a note beside the lists (`small_jobs::probe_noted`) says that it was made, so that
+//! a later run does not make a second session where the first gave no list. A read that ended before the agent had answered `session/new` made no session and does not use the ask up.
 //!
 //! The window is what asks, so the whole module is of the window's build (the session server of a computer far away never reads a list).
 #![cfg(feature = "gui")]
@@ -42,6 +46,8 @@ pub(crate) enum Plan {
     Command { program: &'static str, argv: &'static [&'static str], parse: Parse, within: Duration },
     /// The agent is started as a Thread starts it (`command` is its start line, split) and asked over a connection of its own.
     OneShot { command: Vec<String>, within: Duration },
+    /// The same connection for an agent that cannot delete the session it makes: it is asked once for a home (`ask`), and the note that it was asked is kept (`Job::run`).
+    OneShotOnce { command: Vec<String>, within: Duration },
     /// No way is known that leaves nothing behind: the card says why.
     Nothing { why: &'static str },
 }
@@ -50,8 +56,9 @@ pub(crate) enum Plan {
 pub(crate) fn plan(card: &VendorSpec, start: &[String]) -> Plan {
     match card.model_list {
         ModelList::Command { argv, parse } => Plan::Command { program: card.tui_binary, argv, parse, within: COMMAND_WITHIN },
-        ModelList::OneShot if start.is_empty() => Plan::Nothing { why: "no line is known that starts the agent" },
+        ModelList::OneShot | ModelList::OneShotOnce { .. } if start.is_empty() => Plan::Nothing { why: "no line is known that starts the agent" },
         ModelList::OneShot => Plan::OneShot { command: start.to_vec(), within: ONE_SHOT_WITHIN },
+        ModelList::OneShotOnce { .. } => Plan::OneShotOnce { command: start.to_vec(), within: ONE_SHOT_WITHIN },
         ModelList::None { why } => Plan::Nothing { why },
     }
 }
@@ -184,11 +191,19 @@ fn id_dash_name(said: &str) -> Vec<(String, String)> {
 /// writes there for a session is hidden from every list Cursio makes (`sessions::one_off`).
 struct Folder(PathBuf);
 
+/// What a read says where it could not make its folder: it was not started, so it made no session (`may_have_left_a_session`).
+const NO_FOLDER: &str = "cannot make a folder to read in";
+
+/// What a read says of an agent that is not on this computer yet (an adapter that `npx` would fetch): it was not started either.
+fn not_here_yet(who: &str) -> String {
+    format!("{who} is not on this computer yet: its first Thread puts it there")
+}
+
 impl Folder {
     fn new() -> Result<Folder, String> {
         crate::atomic_file::fresh_private_folder(&std::env::temp_dir(), crate::sessions::one_off::FOLDER)
             .map(Folder)
-            .map_err(|error| format!("cannot make a folder to read in: {}", crate::io_words::why(&error)))
+            .map_err(|error| format!("{NO_FOLDER}: {}", crate::io_words::why(&error)))
     }
 }
 
@@ -361,11 +376,11 @@ pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf], shell: Option<&P
             let said = run_command(&path, &words, &folder.0, *within)?;
             parse(*kind, &said)
         }
-        Plan::OneShot { command, within } => {
+        Plan::OneShot { command, within } | Plan::OneShotOnce { command, within } => {
             // An adapter that is not on this computer yet is fetched by `npx` at its first start: that is a download, and a list of models is no reason for one. Its first Thread puts it
             // there, and the tab keeps its one row until then.
             if crate::adapters::adapter_for(command).is_some() && !matches!(crate::adapters::start_of(command), crate::adapters::Start::Direct { .. }) {
-                return Err(format!("{who} is not on this computer yet: its first Thread puts it there"));
+                return Err(not_here_yet(who));
             }
             let folder = Folder::new()?;
             let command = match command.split_first().and_then(|(first, rest)| by_login_shell(first, rest, dirs, shell)) {
@@ -470,7 +485,8 @@ pub(crate) struct Job {
 
 /// Asks for the read of the agent with this card key, called `who` in the window and started by `start_line`: the job that is to be run, or none where none is to be run. None
 /// where reads are not allowed here, where the agent has no card, where it was asked in this run already, where a list that is no older than a week is known, and where the card
-/// knows no way that leaves nothing behind. Where there is one, the agent is marked as being read now (`reading`), at once.
+/// knows no way that leaves nothing behind. For a card whose read makes a session that stays (`ModelList::OneShotOnce`) it is also none where ANY list is known, however old, and where the
+/// note says that the read was made in this home. Where there is one, the agent is marked as being read now (`reading`), at once.
 pub(crate) fn begin(key: &str, who: &str, start_line: &str, now: SystemTime) -> Option<Job> {
     if !enabled() {
         return None;
@@ -487,7 +503,13 @@ pub(crate) fn ask(spec: &'static VendorSpec, who: &str, start_line: &str, age: O
     if matches!(plan, Plan::Nothing { .. }) {
         return None;
     }
-    if age.is_some_and(|age| age < STALE_AFTER) {
+    // A read that makes a session in the agent's own history is asked only where NO list is known, never to refresh an old one (a Thread of the agent keeps it fresh), and at most once for a
+    // home: each ask costs the person a session in the agent's own history, so the note that one was made (`small_jobs::probe_made`, in the file beside the lists) holds whatever the first gave.
+    let once = matches!(plan, Plan::OneShotOnce { .. });
+    if age.is_some_and(|age| once || age < STALE_AFTER) {
+        return None;
+    }
+    if once && crate::small_jobs::probe_made(spec.key) {
         return None;
     }
     let mut asked = held(&READS);
@@ -496,6 +518,28 @@ pub(crate) fn ask(spec: &'static VendorSpec, who: &str, start_line: &str, age: O
     }
     asked.insert(spec.key, Read::Reading);
     Some(Job { key: spec.key, who: who.to_string(), plan, dirs })
+}
+
+/// Whether a read of the kind that makes a session (`Plan::OneShotOnce`) that came to `read` may have left one in the agent's own history, so that the note of it is written. It did not where it
+/// ended before the agent had answered `session/new`: the program was not started (no folder to run in, not on this computer yet, not found, missing), it would not start (`initialize` was refused or
+/// spoke another version of the protocol), it ended, or it did not answer in time. A list is a session that was made, and so is any other end that follows the answer (no model in it, a refusal of
+/// it). The words are those of `read_in` and of `acp::read_models_within`, and a test runs each through a program that stands in; a reason that is not named here counts as a session that may be
+/// there: a wrong guess that way is a list that is not asked for again, and a wrong guess the other way is one more session in the person's own history at each run.
+fn may_have_left_a_session(read: &Result<Vec<(String, String)>, String>, who: &str) -> bool {
+    const BEFORE_THE_ANSWER: [&str; 8] = [
+        NO_FOLDER,
+        "cannot run ",
+        "missing agent command",
+        "it would not start",
+        "the agent speaks version",
+        "the agent did not say which version",
+        "the agent ended",
+        "the agent did not answer in",
+    ];
+    match read {
+        Ok(_) => true,
+        Err(why) => *why != not_here_yet(who) && !BEFORE_THE_ANSWER.iter().any(|words| why.starts_with(words)),
+    }
 }
 
 impl Job {
@@ -509,7 +553,12 @@ impl Job {
             }
         }
         let mut settle = Settle(self.key, None);
-        match read_in(&self.plan, &self.who, &self.dirs, login_shell().as_deref()) {
+        let read = read_in(&self.plan, &self.who, &self.dirs, login_shell().as_deref());
+        // The note comes before the list: a list that cannot be kept must not let a second session be made.
+        if matches!(self.plan, Plan::OneShotOnce { .. }) && may_have_left_a_session(&read, &self.who) {
+            crate::small_jobs::probe_noted(self.key);
+        }
+        match read {
             Ok(models) => {
                 crate::small_jobs::read(self.key, models);
                 settle.1 = Some(Read::Done);
@@ -523,3 +572,5 @@ impl Job {
 mod tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod once_tests;

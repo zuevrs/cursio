@@ -18,6 +18,9 @@
 //! run and on disk in the same file as a Thread's list, with the time of the read; `listed` gives a Thread's list first, a read's second and the disk's last, and `age_of` says how
 //! old the list that the tab would show is, so that a list that is a week old is shown at once and asked again. A read says that a model IS listed (`is_listed` is `Some(true)`, which
 //! is what lets the model go along with a switch of the agent) and never that one is not: a command's list and a Thread's list are not always one list.
+//!
+//! A read that makes a session in the agent's own history (`ModelList::OneShotOnce`, dsh) leaves one more thing: a NOTE, in a file beside the lists (`PROBED_FILE`, `probe_noted`), that it was made
+//! for this agent in this home. It is why the read is not made a second time where the first gave no list: each one costs the person a session in the agent's own history.
 
 use crate::acp::ModelUsed;
 use serde::{Deserialize, Serialize};
@@ -44,6 +47,11 @@ static LEFT_OUT: Mutex<BTreeMap<&'static str, String>> = Mutex::new(BTreeMap::ne
 /// cannot be read is replaced without a copy of it (`atomic_file::set_aside` is for what a person could not get again).
 const KEPT_FILE: &str = "agent_models_seen.json";
 
+/// The file beside `KEPT_FILE` that says for which agents the read that makes a session was made in this home (`models_probe`, `ModelList::OneShotOnce`): the key of each card and the time of
+/// the read, in seconds since 1970. It is a note and not a list, and it is kept apart from the lists because a list is made again by the next Thread of the agent and this is not: it is the one
+/// thing that stops a second read, which would leave a second session in the person's own history with the agent, where the first read gave no list or the list was lost.
+const PROBED_FILE: &str = "agent_models_probed.json";
+
 /// The list of one agent on disk, and when it was seen (seconds since 1970).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 struct OnDisk {
@@ -61,16 +69,21 @@ thread_local! {
     static KEEP_IN: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Where the lists are kept: Cursio's folder. A test build keeps none unless the test named a folder (`keep_in`).
-fn kept_file() -> Option<PathBuf> {
+/// Where the file `name` of the lists is kept: Cursio's folder. A test build keeps none unless the test named a folder (`keep_in`).
+fn kept_beside(name: &str) -> Option<PathBuf> {
     #[cfg(test)]
     {
-        KEEP_IN.with(|dir| dir.borrow().as_ref().map(|dir| dir.join(KEPT_FILE)))
+        KEEP_IN.with(|dir| dir.borrow().as_ref().map(|dir| dir.join(name)))
     }
     #[cfg(not(test))]
     {
-        Some(crate::config::data_dir().join(KEPT_FILE))
+        Some(crate::config::data_dir().join(name))
     }
+}
+
+/// Where the lists are kept.
+fn kept_file() -> Option<PathBuf> {
+    kept_beside(KEPT_FILE)
 }
 
 /// What the file at `path` holds, as it was read last or read now; nothing where there is no file or it says nothing that can be read.
@@ -275,6 +288,28 @@ pub(crate) fn age_of(agent: &str, now: SystemTime) -> Option<Duration> {
     }
     let kept = on_disk(&kept_file()?).remove(agent)?;
     Some(now.duration_since(crate::asked::time_of(kept.at)).unwrap_or_default())
+}
+
+/// The agents whose read that makes a session was made, as the note at `path` holds them (the key of each card, and when); none where there is no note or it says nothing that can be read.
+fn probes(path: &Path) -> BTreeMap<String, u64> {
+    std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+/// Whether the read that makes a session (`ModelList::OneShotOnce`) was made for the agent with this key in this home, in this run or in an earlier one. The note is read from the disk at each
+/// question, which is put once for a tab that is lit; a test that names a folder (`keep_in`) finds it there as an earlier run left it.
+pub(crate) fn probe_made(agent: &str) -> bool {
+    kept_beside(PROBED_FILE).is_some_and(|path| probes(&path).contains_key(agent))
+}
+
+/// Notes that the read that makes a session was made for the agent with this key, now, so that no later run makes another: each one leaves a session in the person's own history with the
+/// agent, and the person took that cost once (`models_probe::ask`). It is written whole and on the disk (`atomic_file::write`: a power cut must not take the note away and let the next run make
+/// a second session) from the read's own thread, so the wait is nobody's frame. A note that cannot be written (a full or read-only disk) is lost, and the next run asks again.
+pub(crate) fn probe_noted(agent: &str) {
+    let Some(path) = kept_beside(PROBED_FILE) else { return };
+    let mut made = probes(&path);
+    made.insert(agent.to_string(), now_secs());
+    let Ok(bytes) = serde_json::to_vec(&made) else { return };
+    let _ = crate::atomic_file::write(&path, &bytes, crate::atomic_file::PRIVATE);
 }
 
 /// A test keeps the lists in `dir` until the returned guard is dropped, and finds them there as an earlier run would have left them.

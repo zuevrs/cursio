@@ -196,9 +196,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another dsh on it" },
     air: &[],
     // Its `session/new` answers the models, but the session it makes is a folder on disk at once (`src/asked.rs`, `src/sessions/no_turn_tests.rs`) and dsh can close a session and
-    // not delete one: a one-shot read would leave a session in the person's list.
+    // not delete one: a read leaves ONE empty session in dsh's own history. That cost was taken on 19 November 2026 over a tab with no models until a Thread of dsh is open: the read is
+    // made once for a home, where no list is known, and kept (`OneShotOnce`). Cursio's own list of Sessions leaves a session with no turn out (`dsh_session_has_no_turn`).
     #[cfg(feature = "gui")]
-    model_list: super::model_list::ModelList::None { why: "its session/new writes a session folder at once and it has no session/delete to take it away" },
+    model_list: super::model_list::ModelList::OneShotOnce {
+        why: "its session/new writes a session folder at once and it can close a session but not delete one, so the read leaves one empty session in its own history; it is made once and its list kept, as chosen on 19 November 2026 over a tab with no models",
+    },
     // The commands of dsh's own screen, but `/plan`, which the window's own command answers first (`chat_offer::said`). `compact` is here although the window leaves `/compact` to an agent that compacts.
     screen_only: &["compact", "feedback", "goal", "permission", "export"],
 };
