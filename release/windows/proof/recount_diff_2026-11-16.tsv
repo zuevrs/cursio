@@ -16,5 +16,5 @@ G10	PARTLY	PARTLY	same state; shown again by proof 04 in the clean pass of 07:02
 G21	UNSURE	UNSURE	same state; since 3d7ddc3b6 a hook report that a Windows program wrote with the mark of a UTF-8 file in front is read and no longer thrown away; no session server in a scene, so no tab state was seen
 G22	NO	NO	same state; the doctor still says that the parent of a program is not on Windows yet (the pack that would drop that row has not landed)
 G24	NO	NO	same state; cursio app-server on Windows says what is so since adfc919c8 (it joins the shared Codex server and was not tried against it), so the doctor line has new words
-G27	PARTLY	PARTLY	same state; shown again by proof 11 on this tree: the card says Claude Code is not installed and the note under it says cursio: acp: cannot run npx: it is not there; the pack that would name Node.js on the card (pack_win_agents_d) has not landed
+G27	PARTLY	PARTLY	same state; shown again by proof 11 on this tree: the card says Claude Code is not installed and the note under it says cursio: acp: cannot run npx: it is not there; the pack that would name Node.js on the card has not landed
 V10	NO	HAS	cursio completions powershell prints a Register-ArgumentCompleter script since b515949a6 (build299); proof 05 c13 now asserts exit 0 and the completer, where the count of 15.11 saw exit 2 and the usage zsh|bash|fish
