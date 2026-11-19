@@ -9294,17 +9294,22 @@ mod odd_home_tests;
 #[cfg(test)]
 mod cursor_glow_tests;
 // A path with the backslashes of Windows in a string in double quotes, told as what it is and at its backslash (b2462): the words are TOML's on every system, and so is the test.
+#[cfg(test)]
 mod backslash_words_tests;
 
 // The three keys that work from any program at the start: a PC has none until one switch of the Shortcuts page sets them, every other system has them (b1929).
 #[cfg(test)]
 mod pc_keys_tests;
 // The tone of the Sound cells in a Focus of the Mac (`notifications.focus_mute`, b2336).
+#[cfg(test)]
 mod focus_mute_tests;
 // The key `web_links`: where a web link that a click opens in a pane goes (the browser of the system, or a tab of Cursio's Browser).
+#[cfg(test)]
 mod web_links_tests;
 // `text_contrast` (b2025): how far the words of the window stand from what is behind them.
+#[cfg(test)]
 mod text_contrast_tests;
 
 // `notifications.sound_volume` (b2025): how loud the tones of the Sound cells are.
+#[cfg(test)]
 mod sound_volume_tests;
