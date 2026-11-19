@@ -2559,7 +2559,7 @@ mod tests {
         let node = |kind: &str, props: Value| tsp::SurfaceNode {
             kind: kind.into(),
             props: props.as_object().cloned().unwrap_or_default(),
-            children: Vec::new(),
+            children: Default::default(),
             parent: None,
             rev: 0,
         };
@@ -2582,7 +2582,7 @@ mod tests {
         let node = |props: Value| tsp::SurfaceNode {
             kind: "hologram".into(),
             props: props.as_object().cloned().unwrap_or_default(),
-            children: Vec::new(),
+            children: Default::default(),
             parent: None,
             rev: 0,
         };

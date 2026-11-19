@@ -19,7 +19,7 @@ use crate::pty::Size;
 pub use crate::acp::plan::{Phase, Subagent, Todo, TodoStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use unicode_width::UnicodeWidthChar as _;
 
 pub mod blocks;
@@ -507,7 +507,9 @@ impl Mode {
 pub(crate) struct SurfaceNode {
     pub(crate) kind: String,
     pub(crate) props: Map<String, Value>,
-    pub(crate) children: Vec<String>,
+    /// The ids of the nodes under this one, in the order they are shown. A `VecDeque`: a row that is taken out of a long list at its head (a log that keeps its last lines), or put in
+    /// before its last row (what is said before the composer), moves the places on the shorter side of it only, where a `Vec` moved every place that came after it.
+    pub(crate) children: VecDeque<String>,
     pub(crate) parent: Option<String>,
     /// When this node, or anything under it, last changed: the `clock` of its surface then. What a window draws from a node is
     /// made again only when this is not what it was.
@@ -564,7 +566,7 @@ fn weight_of(value: &Value) -> usize {
 /// Where `child` stands in `children`, looked for from both ends at once: a row that is near either end of a long list is found in the time of its distance
 /// from that end, where a look from the head took all that came before it, for each row that was put in before the last one or taken out from the first.
 /// With how many of the places it looked at, which is what the look cost.
-fn place_of(children: &[String], child: &str) -> (Option<usize>, usize) {
+fn place_of(children: &VecDeque<String>, child: &str) -> (Option<usize>, usize) {
     let (mut low, mut high) = (0, children.len());
     while low < high {
         if children[low] == child {
@@ -625,7 +627,7 @@ fn cut_of(held: &str, at: usize, del: usize) -> (Option<(usize, usize)>, usize) 
 
 impl Surface {
     fn new(id: &str, mode: Mode, listen: bool) -> Surface {
-        let root = SurfaceNode { kind: "surface".into(), props: Map::new(), children: Vec::new(), parent: None, rev: 0 };
+        let root = SurfaceNode { kind: "surface".into(), props: Map::new(), children: VecDeque::new(), parent: None, rev: 0 };
         Surface { id: id.to_string(), mode, listen, applies: Vec::new(), nodes: HashMap::from([(id.to_string(), root)]), clock: 0, held: 0, deepest: 0, work: 0 }
     }
 
@@ -881,7 +883,7 @@ impl Surface {
         let kind = node.get("k").and_then(Value::as_str).unwrap_or("").to_string();
         let props = node.get("p").and_then(Value::as_object).cloned().unwrap_or_default();
         let rev = self.clock;
-        let fresh = SurfaceNode { kind, props, children: Vec::new(), parent: Some(parent.to_string()), rev };
+        let fresh = SurfaceNode { kind, props, children: VecDeque::new(), parent: Some(parent.to_string()), rev };
         let weight = weigh(id, &fresh);
         self.charge(weight)?;
         // A node that is put in again gives back what it held; the surface is not changed by a node that does not fit.
@@ -901,7 +903,8 @@ impl Surface {
     }
 
     /// Puts a node in a list of children, and counts what that cost (`work`): the places that were looked at for the one it goes before, and the places that
-    /// came after it, which moved. What it cost is not refused: the operation that went over what a frame may cost is done, and the one after it is not.
+    /// moved, which are those on the shorter side of it (`VecDeque::insert`). What it cost is not refused: the operation that went over what a frame may cost is done,
+    /// and the one after it is not.
     fn link(&mut self, parent: &str, before: Option<&str>, id: &str) {
         let mut cost = 0;
         if let Some(parent) = self.nodes.get_mut(parent) {
@@ -909,10 +912,10 @@ impl Surface {
             cost += found.map_or(0, |found| found.1);
             match found.and_then(|found| found.0) {
                 Some(at) => {
-                    cost += parent.children.len() - at;
+                    cost += at.min(parent.children.len() - at);
                     parent.children.insert(at, id.to_string());
                 }
-                None => parent.children.push(id.to_string()),
+                None => parent.children.push_back(id.to_string()),
             }
         }
         self.work = self.work.saturating_add(cost.saturating_mul(LIST_WORK));
@@ -926,7 +929,7 @@ impl Surface {
             let (found, looked) = place_of(&parent.children, id);
             cost += looked;
             if let Some(at) = found {
-                cost += parent.children.len() - at;
+                cost += at.min(parent.children.len() - at);
                 parent.children.remove(at);
             }
         }

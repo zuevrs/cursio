@@ -284,7 +284,7 @@ fn the_rows_of_a_list_are_taken_out_and_put_in_where_a_program_works_in_the_time
         let surface = tsp.doc.surface_mut("s:1").unwrap();
         let children = &surface.nodes["main"].children;
         need(children.len() == 30_001, || format!("{} rows of 30,001", children.len()))?;
-        need(children.last().map(String::as_str) == Some("r0"), || format!("the last row is {:?}, and it should be the row that the others were put in before", children.last()))?;
+        need(children.back().map(String::as_str) == Some("r0"), || format!("the last row is {:?}, and it should be the row that the others were put in before", children.back()))?;
         need(children[0] == "r1" && children[29_999] == "r30000", || format!("the rows are not in the order that they were put in: {:?} first, {:?} before the last", children[0], children[29_999]))
     });
     // The order that the operations give is what the list is: a move before a row, a row that is put in again, a row that is gone and one that never was.
@@ -439,19 +439,21 @@ fn what_a_frame_costs_the_host_is_told_in_time_and_memory() {
         need(told.is_empty() && sent == 1, || format!("{sent} pieces of news for a frame, and {told:?} told"))
     });
     // The operations of a frame are charged for what they copy and look through, and a frame may cost four gigabytes of that (`FRAME_WORK`: what the host does
-    // while it holds the pane's lock). The first of a hundred thousand rows is moved to the end, which moves the places of all the rest, two and a half
-    // thousand times in one frame: what is left of the frame after the operation that went over is not done, and the program is told.
-    matrix.cell("a frame of 2,500 moves of the first of 100,000 rows to the end is cut short and told", 40_000_000, || {
+    // while it holds the pane's lock). A row from the middle of a hundred thousand rows is moved to the end, which looks through half of the list for it and moves the places of the
+    // shorter side of it, half of the list again, two and a half thousand times in one frame: what is left of the frame after the operation that went over is not done, and the
+    // program is told. MENDED to the new fact (b2832): the cell moved the FIRST rows, which moved the places of all the rest when a list was a `Vec`; a list that is a `VecDeque`
+    // moves the shorter side, and a row at the head moves nothing, so the frame was whole. The rows that still cost what the cell says are the ones that stand in the middle.
+    matrix.cell("a frame of 2,500 moves of the rows from the middle of 100,000 rows to the end is cut short and told", 40_000_000, || {
         let mut tsp = with_rows(100_000);
-        let ops: Vec<Value> = (0..2_500).map(|at| json!(["move", format!("r{at}"), "main", null])).collect();
+        let ops: Vec<Value> = (0..2_500).map(|at| json!(["move", format!("r{}", 50_000 + at), "main", null])).collect();
         let mut told = Vec::new();
         let took = cpu_of(|| {
             told = errors_told(&feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 900_000, "ops": ops })).reply);
         });
-        eprintln!("MEASURE tsp frame | a frame of 2,500 moves of the first of 100,000 rows to the end | {} ms of CPU, told {} lines", took.as_millis(), told.len());
+        eprintln!("MEASURE tsp frame | a frame of 2,500 moves of the rows from the middle of 100,000 rows to the end | {} ms of CPU, told {} lines", took.as_millis(), told.len());
         need(told.iter().any(|line| line.contains("of work")), || format!("the frame was done whole, and the program was told {told:?}"))?;
         let children = &tsp.doc.surface_mut("s:1").unwrap().nodes["main"].children;
-        need(children.last().map(String::as_str) != Some("r2499") && children.len() == 100_000, || "the frame was done whole".to_string())
+        need(children.back().map(String::as_str) != Some("r52499") && children.len() == 100_000, || "the frame was done whole".to_string())
     });
     // A surface of a hundred thousand nodes and frames of one operation each: what the screen is made of is made again for each, and is the pane's lock held for it.
     // This is a cost that is told and not mended here (the paint is the server's, which holds the lock): about 50 ms a frame in this program. What the cell holds is the
