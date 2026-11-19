@@ -22,6 +22,12 @@
 //! THE LOOK. The rule above is reached only when a tree is made. A folder whose files look as they did when a tree was made of it has that tree (`Looks`, `kept_trees`), and none of the numbers of
 //! a file's stat moves with a write that puts the write time back (the `ctime` of `os_fs` is the write time here), so that the kept tree was taken for a folder with such a file in it and the rule was
 //! never asked. The look has the change time of each file too, for a folder of no more files than `MOST_LOOKED_AT` (`restored_looks_tests`).
+//! WHY THE LIMIT IS NOT RAISED. Measured on one PC over 46,854 files of one folder (three passes): the open that `looked_at` makes took 0.25 to 0.40 ms for each file, and the
+//! `symlink_metadata` that the survey makes of each file anyway 0.27 to 0.55 ms. So the look at `MOST_LOOKED_AT` files adds 5 to 8 s to a snapshot of such a project, and a limit at the 50,000
+//! files that a snapshot is made for (`MAX_FILES`) would add 12 to 20 s to every snapshot, most of it for files that nothing wrote. A project of more files than the limit is looked at no
+//! more than it was, and what that leaves unseen is a file that is written again with as many bytes and has its write time put back: the snapshot does not have the new text, and the
+//! undo of that turn does not put the file back. The way to a higher limit is to ask for the change times a folder at a time (`FileIdBothDirectoryInfo` carries it for every entry of a folder in
+//! one call), one call for a folder in place of an open for a file; that is not done here.
 
 use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle as _;
