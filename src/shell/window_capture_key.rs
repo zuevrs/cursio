@@ -10,8 +10,6 @@ use std::sync::Arc;
 pub(super) struct Keeping {
     /// What the system is asked: the Mac, or a screen that is not there (a scripted run and a test).
     pub(super) eyes: Arc<dyn Eyes>,
-    /// How many captures were asked for, to tell their names apart.
-    count: u32,
     /// The capture that is being made: it ends when this is dropped, which is when the next one takes its place.
     _task: Option<Task<()>>,
     /// When the last capture began: the key pressed again in the seconds after is left alone, as the frame's is.
@@ -27,7 +25,6 @@ impl Keeping {
     pub(super) fn new(scripted: bool) -> Keeping {
         Keeping {
             eyes: window_capture::eyes(scripted),
-            count: 0,
             _task: None,
             taking: None,
             #[cfg(test)]
@@ -71,10 +68,8 @@ impl Shell {
             self.capture_says(tr!("There is no pane to put the picture in").to_string(), true, window, cx);
             return;
         }
-        self.capture.count += 1;
         self.capture.taking = Some(Instant::now());
-        let secs = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
-        let into = window_capture::directory().join(window_capture::picture_name(secs, self.capture.count));
+        let into = window_capture::next_path();
         let eyes = self.capture.eyes.clone();
         let with_text = self.config.capture.text;
         self.capture._task = Some(cx.spawn_in(window, async move |this, cx| {

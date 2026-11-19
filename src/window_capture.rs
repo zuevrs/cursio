@@ -11,7 +11,8 @@ use crate::glimpse::Glimpse;
 use crate::screen::{self, Front, Window};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A window that is smaller than this is a bar, a badge or a pop-up, not what a person calls the window of an app.
 const LEAST_WIDTH: f64 = 100.0;
@@ -269,6 +270,29 @@ pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path, with_text: bool) -> R
         (true, true, false) => Text::Nothing,
     };
     Ok(Shot { path: into.to_path_buf(), about, text })
+}
+
+/// The windows that a person may pick from the `+` of a field, front to back, at most `most` of them: the same that the key may take from (an app's own window, big enough, not
+/// Cursio's), and none where the system will not give the list.
+pub fn choices(eyes: &dyn Eyes, most: usize) -> Vec<Window> {
+    eyes.windows().map(|windows| windows.into_iter().filter(takeable).take(most).collect()).unwrap_or_default()
+}
+
+/// A capture of one window that a person picked, kept in the file `into`: the key's capture, of that window and not of the one in front.
+pub fn capture_one(eyes: &dyn Eyes, window: &Window, into: &Path, with_text: bool) -> Result<Shot, Refusal> {
+    if !eyes.may_record() {
+        return Err(Refusal::NeedsRecording);
+    }
+    take(eyes, window, into, with_text)
+}
+
+/// How many captures this run has asked a name for: the counter of the names, so that the key and a press of the `+` in one second are two files.
+static MADE: AtomicU32 = AtomicU32::new(0);
+
+/// Where the next capture is kept: a name that no other capture of this run has, in the folder of the captures.
+pub fn next_path() -> PathBuf {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    directory().join(picture_name(secs, MADE.fetch_add(1, Ordering::SeqCst) + 1))
 }
 
 /// Where the captures are kept: in the folder of Cursio's own data, where nothing takes them away but the cap of `kept_pictures` (half a gigabyte, the one used
