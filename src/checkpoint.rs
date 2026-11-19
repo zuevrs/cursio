@@ -1627,7 +1627,10 @@ fn numbered(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<Str
             noted(repo, scope, &made);
             return Ok(Some(made));
         }
-        if !said.err.contains("exists") && !said.err.contains("lock") {
+        // A number that is taken, or a lock that another maker holds, says `exists` or `lock`. A folder that cannot be made for the scope's name (Windows keeps `con` and the like for devices)
+        // says `lock` as well, and no other try makes it: that is the failure, in git's words.
+        let taken = (said.err.contains("exists") || said.err.contains("lock")) && !said.err.contains("unable to create directory");
+        if !taken {
             return Err(failure(&asked, said.code, said.signal, &said.err));
         }
         if matches!(number, Number::Only(_)) {
@@ -3512,3 +3515,5 @@ mod link_memory_tests;
 mod spawn_tests;
 #[cfg(test)]
 mod force_spelling_tests;
+#[cfg(test)]
+mod device_scope_tests;
