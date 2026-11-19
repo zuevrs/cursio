@@ -1400,7 +1400,8 @@ mod tests {
         assert_eq!(git_in(&repo, &["base", "extra", "--wat"]).0, 2);
     }
 
-    /// The file that a message or a body is read from, as a Windows editor saves it (the second pass of the audit `night_cli_contract`).
+    /// The file that a message or a body is read from, as a Windows editor saves it (the second pass of the audit `night_cli_contract`). A Unix editor saves no mark,
+    /// and `os_fs::read_text` there reads a file that has one as it is.
     #[cfg(windows)]
     #[test]
     fn a_message_that_a_windows_editor_saved_with_its_mark_is_committed_without_the_mark() {

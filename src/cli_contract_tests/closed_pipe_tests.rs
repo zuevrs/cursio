@@ -70,6 +70,8 @@ fn the_panic_that_a_print_on_a_closed_pipe_makes_is_known_by_the_number_that_the
     }
 }
 
+/// Windows only: its faults have numbers that the words end with, and the two of a closed pipe are told from the rest by them. A Unix knows `Broken pipe` alone (the test
+/// above has its number), and the words of its other faults end in no number.
 #[cfg(windows)]
 #[test]
 fn a_print_that_failed_on_windows_for_another_reason_keeps_its_panic() {
