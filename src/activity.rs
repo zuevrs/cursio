@@ -1165,13 +1165,15 @@ pub fn state_word(state: Option<AgentState>) -> &'static str {
     }
 }
 
-/// A path cut in the middle to at most `most` characters, keeping the name of the file whole when it can be: `src/…/lexer.rs`.
+/// A path cut in the middle to at most `most` characters, keeping the name of the file whole when it can be: `src/…/lexer.rs`. A path of Windows is cut
+/// between its folders as well, and the cut puts back the letter that the path has between its names (`C:\code\…\lexer.rs`).
 pub fn cut_path(path: &str, most: usize) -> String {
     if path.chars().count() <= most {
         return path.to_string();
     }
-    let (folder, name) = match path.rfind('/') {
-        Some(at) if at + 1 < path.len() => (&path[..at], &path[at + 1..]),
+    let separators = crate::os_paths::separators();
+    let (folder, name, slash) = match path.rfind(separators) {
+        Some(at) if at + 1 < path.len() => (&path[..at], &path[at + 1..], &path[at..=at]),
         _ => return cut_middle(path, most),
     };
     let name_len = name.chars().count();
@@ -1181,14 +1183,14 @@ pub fn cut_path(path: &str, most: usize) -> String {
     }
     let room = most.saturating_sub(name_len + 3);
     let mut head = String::new();
-    for part in folder.split('/') {
-        let next = if head.is_empty() { part.to_string() } else { format!("{head}/{part}") };
+    for part in folder.split(separators) {
+        let next = if head.is_empty() { part.to_string() } else { format!("{head}{slash}{part}") };
         if next.chars().count() > room {
             break;
         }
         head = next;
     }
-    if head.is_empty() { format!("\u{2026}/{name}") } else { format!("{head}/\u{2026}/{name}") }
+    if head.is_empty() { format!("\u{2026}{slash}{name}") } else { format!("{head}{slash}\u{2026}{slash}{name}") }
 }
 
 /// The last part of a path, which a person calls the file.
@@ -1522,6 +1524,8 @@ mod count_looks_tests;
 mod never_ran_tests;
 #[cfg(test)]
 mod batch_words_tests;
+#[cfg(test)]
+mod windows_paths_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
