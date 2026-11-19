@@ -2,7 +2,8 @@
 //! room than where the Thread's words stand, whose letters change by slow waves that cross the pane and which breathes once in nine seconds, in which a few
 //! soft patches light, swell, travel outwards and fade (design37, the owner's «сделать более премиальной»: the depth, the waves and the breath are its way A).
 //! The study is `design30_thread_glyph_field` (the owner's «хочу как на видео сделать фон для треда»); this is its way A: the room of a Thread that has no
-//! message yet, the first message takes it away in 400 ms, and the key `thread_background` (`glyphs`, the default, or `off`) turns it off.
+//! message yet, the first message takes it away in 400 ms, and the key `thread_background` (`glyphs`, the default, `off`, or one of the three pictures that
+//! `chat_ui::backdrops` draws by the same clock: `aurora`, `dots`, `dusk`) says what stands there instead.
 //!
 //! It is built in five slices: `engine` is the field's life as arithmetic of a seed and a time (a cell and an
 //! instant in, the letter it shows and how lit it is out), `rhythm` decides WHICH moment is shown and what asks the window for a frame (it moves only while the
@@ -12,6 +13,7 @@
 //! to its foot and a thin light along its top edge: the owner's A949h, "the background is simple"; the glow that stood behind the composer for a day is out, his
 //! A998b) which, unlike the letters, is the same in a frame that moves and in one that stands still.
 
+use crate::chat_ui::backdrops;
 use crate::config::ThreadBackground;
 
 /// The field's life as arithmetic.
@@ -30,6 +32,7 @@ mod legibility_tests;
 
 /// What the process draws behind an empty Thread: the setting `thread_background`, which the window sets when it starts and again when the file changes
 /// (as it does the marks' look, `mark::set_shell_icons`), so that a frame never reads the config file. A test has one for each thread, as the marks do.
+/// It is kept as the place of the setting in `backdrops::LIST`, whose first entry (the field of glyphs) is what a slot that was never set holds.
 #[cfg(not(test))]
 static BACKGROUND: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -40,7 +43,7 @@ std::thread_local! {
 
 /// Tells the Threads what the setting says now.
 pub fn set_background(setting: ThreadBackground) {
-    let raw = matches!(setting, ThreadBackground::Off) as u8;
+    let raw = backdrops::LIST.iter().position(|entry| entry.setting == setting).unwrap_or(0) as u8;
     #[cfg(not(test))]
     BACKGROUND.store(raw, std::sync::atomic::Ordering::Relaxed);
     #[cfg(test)]
@@ -53,5 +56,5 @@ pub fn background() -> ThreadBackground {
     let raw = BACKGROUND.load(std::sync::atomic::Ordering::Relaxed);
     #[cfg(test)]
     let raw = BACKGROUND.with(std::cell::Cell::get);
-    if raw == 0 { ThreadBackground::Glyphs } else { ThreadBackground::Off }
+    backdrops::LIST.get(usize::from(raw)).map_or(ThreadBackground::Glyphs, |entry| entry.setting)
 }

@@ -2,6 +2,7 @@
 //! monospace font discovery, fallback font list, live terminal font preview, and shell history file location.
 
 use super::*;
+use crate::chat_ui::backdrops;
 use crate::workspace::sidebar_swipe::{Heard, Verdict, last_heard};
 
 /// What each of the cursor's rows says under its title, and the words a search for it goes by: the page and its search read the same ones.
@@ -269,10 +270,11 @@ pub(super) fn text_contrast_about() -> &'static str {
     tr!("Higher makes the window\u{2019}s words stand out")
 }
 pub(super) const TEXT_CONTRAST_WORDS: &str = "text contrast higher normal words ink brighter darker legible readable faint dim grey gray washed out low vision accessibility";
-/// What the row `Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`): the page's row and the
-/// search's table share them. The line says what the one look is that the row switches off, in the page's one sentence: no full stop, no more than 72 letters.
-pub(super) const THREAD_BACKGROUND_ABOUT: &str = "Glyphs: a quiet field of letters behind an empty Thread";
-pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background glyphs letters characters field texture pattern ripple rings matrix empty new thread room backdrop wallpaper animation motion off plain";
+/// What the row `Empty Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`, b2636): the page's row and the
+/// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters. The words are those of the five choices (the
+/// field of glyphs, Plain, Aurora, Dot grid and Dusk) and those a person looks for a backdrop by, and the old title's own (`thread background`).
+pub(super) const THREAD_BACKGROUND_ABOUT: &str = "What stands behind an empty Thread before its first message";
+pub(super) const THREAD_BACKGROUND_WORDS: &str = "empty thread background thread background glyphs letters characters field texture pattern ripple rings matrix new thread room backdrop wallpaper animation motion off plain none aurora colour color lights soft drift dot dots grid pointer mouse dusk gradient sunset violet warm";
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = "Colour tints the icon of a file by its type and puts one before each name in Changes";
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
@@ -337,10 +339,11 @@ impl SettingsView {
             Pick::FileIcons,
             cx,
         );
-        // What stands behind the room of an empty Thread: a quiet field of letters that moves while the person is there, or the plain ground.
-        let thread_background = self.segments(
+        // What stands behind the room of an empty Thread: the field of letters that moves while the person is there, the plain ground, or a picture of code (`backdrops::LIST` is the one
+        // list the choices are made from, so a background that is added to it is one more word of the chip: five are a chip and a list under it, `controls::select`).
+        let thread_background = self.choices(
             "thread-background",
-            &[("Glyphs", config::ThreadBackground::Glyphs), ("Off", config::ThreadBackground::Off)],
+            backdrops::LIST.iter().map(|entry| (SharedString::from(tr!(entry.name)), entry.setting)).collect(),
             config.thread_background,
             Pick::ThreadBackground,
             cx,
@@ -504,7 +507,7 @@ impl SettingsView {
             self.scheme_editor_item(cx),
             // What an empty Thread has behind its room (`design30_thread_glyph_field`): after every row that a script clicks without scrolling, as the
             // rows of this group are.
-            self.row("Thread background", THREAD_BACKGROUND_ABOUT, THREAD_BACKGROUND_WORDS, thread_background),
+            self.row("Empty Thread background", THREAD_BACKGROUND_ABOUT, THREAD_BACKGROUND_WORDS, thread_background),
             // How far the words of the window stand from what is behind them (b2025): the last row of the look's own, after every row that a script clicks without scrolling (a row
             // above `Light` or `Interface style` would push them down) and before the import.
             self.row(tr!("Text contrast"), text_contrast_about(), TEXT_CONTRAST_WORDS, text_contrast),

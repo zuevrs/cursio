@@ -171,3 +171,5 @@ mod live_line_hold;
 mod live_line_not_writing;
 // A thought with one call after it is a group line, and only a lone call is a row (b2494, his A987a).
 mod one_call_group;
+// The backgrounds of an empty Thread besides the field of glyphs: the list, what each draws in every scheme, the clock and the pictures for the desk (b2636).
+mod thread_backdrops;

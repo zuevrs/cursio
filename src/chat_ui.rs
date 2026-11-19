@@ -223,6 +223,9 @@ mod hit_tests;
 // at the window (`design30_thread_glyph_field`): its life as arithmetic, the layer that paints it and what moves it. The key is `thread_background`.
 mod glyph_field;
 pub use glyph_field::set_background as set_thread_background;
+// The other backgrounds of an empty Thread (Plain, Aurora, Dot grid, Dusk) and the list that holds them all with the field of glyphs: the row `Empty Thread background` of
+// Settings is made from it (b2636). They are drawn by code only and live by the field's clock.
+pub(crate) mod backdrops;
 // The block under the rows of the model's menu, in the same panel: a track of the agent's levels whose top stop plays a show of the agent's own look
 // (`design16_effort_slider`; it stood in a card beside the menu's lit `Effort` row until `build43_effort_in_menu`).
 mod effort_card;

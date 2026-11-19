@@ -1881,15 +1881,21 @@ impl ShellIcons {
 }
 
 /// What stands behind the room of an empty Thread, before its first message (`thread_background`): `glyphs` is a field of letters and digits in the
-/// quietest ink, re-rolled over time, in which soft patches light and travel while the person is at the window (`chat_ui::glyph_field`), and `off` is
-/// the plain ground. A file that says nothing gets `glyphs`; a Thread with messages in it never has either, and a run that does not move (reduced
-/// motion) draws neither.
+/// quietest ink, re-rolled over time, in which soft patches light and travel while the person is at the window (`chat_ui::glyph_field`), `off` is
+/// the plain ground, and `aurora` (slow soft colour), `dots` (a grid of dots that come up near the pointer) and `dusk` (a violet top down to a warm foot)
+/// are the three that `chat_ui::backdrops` draws (b2636, a list of entries each with its key, its name and its way of being drawn). A file that says
+/// nothing gets `glyphs`; a word that is none of them is a fault of the file and the key falls back to `glyphs` (`Config::load`). A Thread with
+/// messages in it never has any of them, and a run that does not move (reduced motion) draws the field of letters not at all and each of the three
+/// as the one still picture. New words go at the END, so that no number of a variant moves.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ThreadBackground {
     #[default]
     Glyphs,
     Off,
+    Aurora,
+    Dots,
+    Dusk,
 }
 
 impl ThreadBackground {
@@ -1898,6 +1904,9 @@ impl ThreadBackground {
         match self {
             ThreadBackground::Glyphs => "glyphs",
             ThreadBackground::Off => "off",
+            ThreadBackground::Aurora => "aurora",
+            ThreadBackground::Dots => "dots",
+            ThreadBackground::Dusk => "dusk",
         }
     }
 }
@@ -3959,7 +3968,8 @@ pub struct Config {
     /// How a pane with no agent in it is drawn on its tab and at the head of the pane (`build117`, t5; `mark::head_tile`): `drawn` unless the file
     /// says `plain`, which is one quiet prompt for every pane that has no agent.
     pub shell_icons: ShellIcons,
-    /// What stands behind the room of an empty Thread (`chat_ui::glyph_field`): `glyphs` unless the file says `off`, which is the plain ground.
+    /// What stands behind the room of an empty Thread (`chat_ui::glyph_field`, `chat_ui::backdrops`): `glyphs` unless the file says `off` (the plain ground), `aurora`, `dots` or
+    /// `dusk`.
     pub thread_background: ThreadBackground,
     /// How the icon of a file is drawn in the Files tree and in the Changes list (`build148`; `file_icon_colour.rs`): `calm` unless the file says
     /// `colour`. Nothing about either list moves in `calm`.
@@ -4838,8 +4848,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # What stands behind the room of an empty Thread, before its first message: "glyphs" (a field of letters and digits in the
 # quietest ink, re-rolled over time, in which soft patches light and travel while you are at the window; they take the
-# agent's own colour when agent_icons is "colour" and a brighter grey when it is "plain") or "off" (the plain ground). It
-# rests after twenty seconds without a key, the pointer or a scroll, and a window asked for less motion draws none.
+# agent's own colour when agent_icons is "colour" and a brighter grey when it is "plain"), "off" (the plain ground), "aurora"
+# (three soft colours that drift very slowly), "dots" (a grid of small dots that come up near the pointer) or "dusk" (a violet
+# top that goes down to a warm foot). It rests after twenty seconds without a key, the pointer or a scroll, and a window asked
+# for less motion draws the letters not at all and each of the others as a still picture.
 # thread_background = "glyphs"
 
 # How the icon of a file is drawn in the Files tree and in the Changes list: "calm" (the quiet grey of the row, as it always

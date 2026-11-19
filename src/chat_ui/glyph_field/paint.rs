@@ -22,7 +22,7 @@
 use super::engine::{self, BREATH, CELL_H, CELL_W, CHARS, Cell, Field, SIZES, Static};
 use super::rhythm::{self, Heard, Shown};
 use super::surface;
-use crate::chat_ui::{ChatView, pane};
+use crate::chat_ui::{ChatView, backdrops, pane};
 use crate::config::AgentIcons;
 use crate::probe;
 use crate::scale;
@@ -372,19 +372,33 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
 /// What the Thread's frame gives the room's background: the moment to draw is worked out (and the one task that asks for the next frame is set,
 /// `rhythm::Glyphs::frame`) and the layers are made: the ground (`surface`) and over it the field. `on` is whether this frame is a room that has the field: a plain
 /// empty Thread whose agent is up. Where the room is not one, no layer is made at all (but for the 400 ms in which a field that was on dissolves, and the ground
-/// with it), so no mark is put in the tree.
+/// with it), so no mark is put in the tree. Where the setting is one of the pictures of `backdrops` (b2636) the moment is worked out the same way, by the same clock,
+/// and the one layer is theirs: neither the ground nor the letters are made.
 pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
-    let setting = super::background() == crate::config::ThreadBackground::Glyphs;
-    let moves = crate::widgets::moves();
-    // A run that may not move draws no letters, and the setting `off` draws nothing: the field is simply gone, with no dissolving.
-    let shown = if on && setting && moves {
-        // In front by the window's own word, or by a script's (`active yes`): an offscreen window is never in front.
-        let keyed = crate::notify::window_active(window) && rhythm::keyboard_is_here(view, window, cx);
-        view.glyphs.frame(true, true, keyed, cx)
-    } else {
-        // Every Thread asks this in every frame, so a Thread that has no field spends nothing on it: no focus is looked at and no pane id read.
-        view.glyphs.frame(false, setting && moves, false, cx)
+    // What the setting asks for (`backdrops::LIST`): the letters with the ground under them, one of the pictures that `backdrops` draws, or nothing (`off`, the plain ground). The
+    // letters and the pictures live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment.
+    let (setting, picture) = match backdrops::of(super::background()).draw {
+        backdrops::Draw::Field => (true, None),
+        backdrops::Draw::Nothing => (false, None),
+        backdrops::Draw::Pieces { plan, follows } => (false, Some((plan, follows))),
     };
+    let clocked = setting || picture.is_some();
+    let moves = crate::widgets::moves();
+    // In front by the window's own word, or by a script's (`active yes`): an offscreen window is never in front. Every Thread asks this in every frame, so a Thread that has
+    // nothing behind its room spends nothing on it: no focus is looked at and no pane id read.
+    let keyed = on && clocked && moves && crate::notify::window_active(window) && rhythm::keyboard_is_here(view, window, cx);
+    // A run that may not move draws no letters, and the setting `off` draws nothing: the field is simply gone, with no dissolving.
+    let shown = if on && clocked && moves { view.glyphs.frame(true, true, keyed, cx) } else { view.glyphs.frame(false, clocked && moves, false, cx) };
+    if let Some((plan, follows)) = picture {
+        // A picture of the list stands where the field and its ground stood: neither is in this frame, nor is the name of either.
+        surface::forget();
+        probe::forget_exact(MARK);
+        #[cfg(test)]
+        LAST.with(|last| *last.borrow_mut() = None);
+        return backdrops::layers(view, plan, follows, on, keyed, shown, cx);
+    }
+    // And the letters, or nothing, stand where a picture stood: its name goes.
+    backdrops::forget();
     // The ground is the room's whenever the setting is Glyphs, whether the letters move, rest or may not be drawn at all (design63: a window that asked for
     // less motion and a scripted run show the ground a moving window shows, and nothing in it is of the clock); it comes and goes with the field where there is one.
     let ground = match shown {

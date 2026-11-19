@@ -96,6 +96,21 @@ pub struct Plan {
     pub rim: Rim,
 }
 
+/// The error function (Abramowitz and Stegun 7.1.26, off by under 1.5e-7).
+fn erf(x: f32) -> f32 {
+    let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
+    let tail = ((((1.061_405_4 * t - 1.453_152_1) * t + 1.421_413_7) * t - 0.284_496_72) * t + 0.254_829_6) * t * (-x * x).exp();
+    (1.0 - tail).copysign(x)
+}
+
+/// How much of a rectangle's own alpha a blur of `sigma` leaves at `u` from its middle along one axis, the rectangle being `half` either side of it: the
+/// two axes are one at a time (a blurred rectangle is the product of them), which is how the window's shader does it. The soft lights of `backdrops` are blurred rectangles too, and are
+/// read with this.
+pub fn spread(u: f32, half: f32, sigma: f32) -> f32 {
+    let scale = sigma * std::f32::consts::SQRT_2;
+    0.5 * (erf((u + half) / scale) - erf((u - half) / scale))
+}
+
 /// The ground of a pane of `size` points for `inks`, `fade` of it showing (0 to 1).
 pub fn plan(inks: &Inks, size: (f32, f32), fade: f32) -> Plan {
     Plan {

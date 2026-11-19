@@ -1761,7 +1761,7 @@ impl SettingsView {
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
         out.push_str(&format!("  text contrast: {}\n", self.config.text_contrast.word()));
         out.push_str(&format!("  sound volume: {}\n", self.config.notifications.sound_volume.word()));
-        out.push_str(&format!("  thread background: {}\n", self.config.thread_background.word()));
+        out.push_str(&format!("  thread background: {}\n", crate::chat_ui::backdrops::of(self.config.thread_background).key));
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
             open.sort_unstable();
@@ -2662,7 +2662,7 @@ impl SettingsView {
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
             let name = move || format!("{id}-{slug}");
-            if id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" || id == "settings-file-icons" || id == "thread-background" {
+            if id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" || id == "settings-file-icons" {
                 Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
             } else {
                 named(Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)), name)
@@ -4088,7 +4088,7 @@ impl SettingsView {
                 // After `Buttons`, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
                 ("Scheme editor", scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 // After the scheme editor and before the import (the page's order, `terminal_page.rs`).
-                ("Thread background", terminal_page::THREAD_BACKGROUND_ABOUT.to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
+                ("Empty Thread background", terminal_page::THREAD_BACKGROUND_ABOUT.to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
                 // After `Thread background` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Text contrast"), terminal_page::text_contrast_about().to_string(), terminal_page::TEXT_CONTRAST_WORDS, None),
                 (
