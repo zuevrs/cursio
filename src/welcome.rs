@@ -323,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn only_cursor_has_no_word_for_when_it_asks_and_only_cursor_and_devin_need_their_program_to_be_here() {
+    fn only_cursor_has_no_word_for_when_it_asks_and_needs_its_program_to_be_here() {
         // Mended to the new fact (the card of Droid): the agents that have no word for when they ask are Cursor Agent, which has no event for it, and Droid, whose card has no hooks and
         // tells nothing of itself, so what its screen shows of a question is what Cursio goes by. The name of the test says only Cursor.
         let droid = Agent::of_program("droid").expect("Droid has a card");

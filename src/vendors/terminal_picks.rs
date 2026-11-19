@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn seven_cards_take_the_model_and_four_take_the_level() {
+    fn six_cards_take_the_model_and_four_take_the_level() {
         let with_model: Vec<&str> = VendorId::ALL.iter().map(|id| id.spec()).filter(|card| card.terminal_picks.model).map(|card| card.key).collect();
         // Mended to the new fact (the card of Devin CLI): its page of commands and flags names `--model`, so its card takes the model as the six do, and no level.
         assert_eq!(with_model, ["claude", "codex", "omp", "pi", "cursor", "opencode", "devin"], "the agents whose help or page was read for `--model`");

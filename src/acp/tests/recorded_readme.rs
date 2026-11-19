@@ -106,7 +106,7 @@ fn the_cards() -> Vec<(&'static str, &'static str)> {
 }
 
 #[test]
-fn the_table_of_the_agents_is_the_cards_and_names_the_files_that_are_there() {
+fn the_table_of_the_nine_agents_is_the_nine_cards_and_names_the_files_that_are_there() {
     let found = problems(&readme(), &the_cards(), &wire_names());
     assert!(found.is_empty(), "the README of the wires and the folder do not say the same:\n{}", found.join("\n"));
 }

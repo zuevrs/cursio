@@ -41,7 +41,7 @@ fn own_looks() -> Vec<(VendorId, EffortLook)> {
 }
 
 #[test]
-fn every_agent_has_a_look_and_the_first_nine_each_play_a_show_of_their_own() {
+fn every_one_of_the_nine_agents_has_a_look_and_each_plays_a_show_of_its_own() {
     let looks = looks();
     assert_eq!(looks.len(), all().len(), "a look for each card of the table");
     let own = own_looks();

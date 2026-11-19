@@ -43,7 +43,7 @@ const THE_CARDS: [&str; 13] = ["claude", "codex", "omp", "pi", "cursor", "openco
 
 #[cfg(unix)]
 #[test]
-fn an_agent_of_the_persons_own_comes_after_the_cards_in_the_same_row_and_its_program_is_never_run() {
+fn an_agent_of_the_persons_own_comes_after_the_nine_in_the_same_row_and_its_program_is_never_run() {
     let (root, bin, home) = place("own");
     let marker = root.join("ran");
     stand_in(&bin, "zq-helper", &marker);

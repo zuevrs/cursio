@@ -393,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn each_agent_gets_what_its_card_says_and_each_reason_for_less_is_named() {
+    fn each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named() {
         use named::*;
         use Less::*;
         use Watching::*;

@@ -9,7 +9,7 @@
 //! | R3 | two entries that run one program | a row each, in the order of the config; one name written twice is one row, the later words win (as in the window) |
 //! | R4 | the card's program is not on the folders | the card's row says not installed; the entry is listed all the same, installed or not by ITS program (a name that is not found: no; a path that is there: yes) |
 //!
-//! The program of an entry is never run to ask for a version (`an_agent_of_the_persons_own_comes_after_the_cards_in_the_same_row_and_its_program_is_never_run`
+//! The program of an entry is never run to ask for a version (`an_agent_of_the_persons_own_comes_after_the_nine_in_the_same_row_and_its_program_is_never_run`
 //! pins that for an entry of any program; the same is asked here of an entry that runs a card's).
 
 #[cfg(unix)]

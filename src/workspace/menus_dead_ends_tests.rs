@@ -532,7 +532,7 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
 // keys of its `settings.json` that its pages name, so eight agents have a door besides omp's, and Grok, Droid and Hermes Agent are the three of the twelve rows that say none.
 // Mended to the new fact (the card of Devin CLI): thirteen cards, and Devin has no sheet either, for no settings file of its was read, so four of the thirteen rows say none (Grok, Droid, Hermes Agent and Devin).
 #[test]
-fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_grok_and_hermes() {
+fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_grok() {
     use crate::vendors::{VendorId, settings_door};
     // Mended to the new fact (the card of Droid): ten cards, and Droid has no settings file that Cursio knows of, so it has no door, as Grok has none.
     assert_eq!(VendorId::ALL.len(), 13);
