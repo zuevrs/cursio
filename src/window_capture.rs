@@ -203,6 +203,12 @@ pub fn eyes(stand_in: bool) -> Arc<dyn Eyes> {
     if stand_in || cfg!(test) { Arc::new(StandIn::sample()) } else { Arc::new(Mac) }
 }
 
+/// The eyes for a part of the window that is not told whether a script drives the run (the `+` of a field): a screen that is not there when one does (`CURSIO_SCRIPT`, as the shell's
+/// key is told), the Mac's own when a person does.
+pub fn eyes_of_the_run() -> Arc<dyn Eyes> {
+    eyes(std::env::var_os("CURSIO_SCRIPT").is_some())
+}
+
 /// Whether a capture may be of this window: a window of an app, big enough to be one, and not Cursio's.
 fn takeable(window: &Window) -> bool {
     window.is_app_window() && !window.is_cursios() && window.width >= LEAST_WIDTH && window.height >= LEAST_HEIGHT

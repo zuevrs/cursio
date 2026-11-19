@@ -5,17 +5,19 @@
 //!
 //! Every part is bounded here, once, whoever made it: an app may call a window by a paragraph, and a window may show a book.
 //!
-//! A Mac's key makes a `Glimpse` (`window_capture`); a PC has no such key yet, and what the chip draws from a file is read the same on both, so the makers are idle there.
-// dead-allow: a PC has no key that makes the picture of a window, so the makers of this file are idle there
-#![cfg_attr(windows, allow(dead_code))]
+//! A Mac's key makes a `Glimpse` (`window_capture`); a PC has no such key yet, and what the chip draws from a file is read the same on both, so the makers are left out of a PC's
+//! build (`any(not(windows), test)`, as the screen's own makers are) and the reading stays.
 
 use crate::graphemes;
 
 /// The most characters of an app's name and of a window's title that are kept: a tab of a browser is named by its page, and a page may name itself with a paragraph.
+#[cfg(any(not(windows), test))]
 const MOST_APP: usize = 60;
+#[cfg(any(not(windows), test))]
 const MOST_TITLE: usize = 160;
 
 /// The most characters of the window's own words that go along: a window may show a whole document, and the message goes to a model with a limit of its own.
+#[cfg(any(not(windows), test))]
 pub const MOST_TEXT: usize = 8_000;
 
 /// The line that opens the file under the chip: what tells it from any other text of the folder of the chips. Both lines of the file that follow end with the newline that they have
@@ -37,6 +39,7 @@ pub struct Glimpse {
 }
 
 /// One line of at most `most` characters: whitespace of any kind is one space, and what is no character that a person reads is gone. A cut says so.
+#[cfg(any(not(windows), test))]
 fn short_line(text: &str, most: usize) -> String {
     let flat: String = text.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
     let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -50,6 +53,7 @@ fn cut(text: &str, most: usize) -> String {
 }
 
 /// The words of a window: lines stay lines (a tab too), no other control character stays, and a blank text is none.
+#[cfg(any(not(windows), test))]
 fn bounded_text(text: &str) -> Option<String> {
     let clean: String = text.chars().filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t')).collect();
     let clean = clean.trim();
@@ -58,6 +62,7 @@ fn bounded_text(text: &str) -> Option<String> {
 
 impl Glimpse {
     /// A window of `app` called `title`, and what it shows when that was read. The names are one line each, the words are bounded.
+    #[cfg(any(not(windows), test))]
     pub fn new(app: &str, title: &str, text: Option<&str>) -> Glimpse {
         Glimpse { app: short_line(app, MOST_APP), title: short_line(title, MOST_TITLE), text: text.and_then(bounded_text) }
     }
