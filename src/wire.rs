@@ -166,10 +166,19 @@ pub fn note_subagent(list: &mut Vec<Subagent>, note: &SubagentNote) {
     }
     list.push(Subagent { id, name: name.unwrap_or_else(|| "subagent".to_string()), task, activity, done: false });
     while list.len() > MAX_SUBAGENTS {
-        // What has finished goes first, and then what has run longest.
-        let at = list.iter().position(|sub| sub.done).unwrap_or(0);
+        // What has finished goes first, and then what has run longest of what an agent says of its own subagents. A helper of Cursio (`pane-N`: the
+        // server's note of a pane that its Manager started) stays while it is at work, so that the `N subagents` of the tile says how many are: they are
+        // as many as `max_children` lets the Manager start, and with the cap on them a Manager with twenty at work was told to have twelve.
+        let Some(at) = list.iter().position(|sub| sub.done).or_else(|| list.iter().position(|sub| !is_helper_pane(&sub.id))) else {
+            break;
+        };
         list.remove(at);
     }
+}
+
+/// Whether a note is the server's own, of a helper pane (`pane-N`), and not an agent's word of one of its subagents.
+fn is_helper_pane(id: &str) -> bool {
+    id.strip_prefix("pane-").is_some_and(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// The longest message kept: it is shown in a banner and a header.
@@ -1801,6 +1810,29 @@ mod tests {
         note_subagent(&mut list, &note("newer", Some("Plan"), None, None, false));
         assert_eq!(list.len(), MAX_SUBAGENTS);
         assert!(list.iter().all(|sub| sub.id != "a0"));
+    }
+
+    #[test]
+    fn the_helpers_a_manager_started_are_all_counted_past_the_cap_and_what_is_done_still_goes_first() {
+        let mut list = Vec::new();
+        // An agent's own subagents are held to the cap, and a Manager that has twenty helpers at work is not told to have twelve.
+        for n in 0..20 {
+            note_subagent(&mut list, &note(&format!("pane-{}", 1048576 + n), Some("helper"), None, None, false));
+        }
+        assert_eq!(list.iter().filter(|sub| !sub.done).count(), 20, "every helper at work is counted: {list:?}");
+        note_subagent(&mut list, &note("Explore", Some("Explore"), None, None, false));
+        assert!(list.iter().all(|sub| sub.id != "Explore"), "an agent's own subagent made no room against twenty helpers: {list:?}");
+        // What ended goes first when the list is over the cap: ten more helpers come, ten ended before them, and the ended are the ones that go.
+        for n in 0..10 {
+            note_subagent(&mut list, &note(&format!("pane-{}", 1048576 + n), None, None, None, true));
+        }
+        for n in 0..10 {
+            note_subagent(&mut list, &note(&format!("pane-{}", 1048700 + n), Some("later"), None, None, false));
+        }
+        assert_eq!(list.iter().filter(|sub| !sub.done).count(), 20, "ten ended and ten began: {list:?}");
+        assert!(list.iter().all(|sub| !sub.done), "what ended was made room of: {list:?}");
+        // The id that is not the server's (`pane-x`, `pane-`) is an agent's own word and is held to the cap.
+        assert!(!is_helper_pane("pane-x") && !is_helper_pane("pane-") && !is_helper_pane("a-1") && is_helper_pane("pane-7"));
     }
 
     #[test]
