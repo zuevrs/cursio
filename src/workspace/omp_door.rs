@@ -40,6 +40,17 @@ impl Workspace {
         }
     }
 
+    /// What the door of an agent's page in Settings does (`Open omp's settings`): the sheet of that agent's own settings opens over the Thread of it that is in front, and where none is the
+    /// Thread starts with `line`, whose `/settings` is the same sheet.
+    pub(crate) fn open_agent_sheet(&mut self, vendor: VendorId, line: String, window: &mut Window, cx: &mut Context<Self>) {
+        let front = self.tabs.get(self.active).map(|tab| tab.focused);
+        let there = front.filter(|id| self.settings_thread_in(*id, cx).is_some_and(|chat| chat.read(cx).settings_agent(cx) == Some(vendor)));
+        match there {
+            Some(id) => self.toggle_settings_in(id, window, cx),
+            None => self.open_tab_with(line, true, window, cx),
+        }
+    }
+
     /// Opens the sheet over the agent's screen in the pane `id`, or puts it away when it is open (the line of the menu once more).
     pub(super) fn toggle_omp_door(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         if self.panes.get(&id).is_some_and(|pane| pane.omp_sheet.is_some() || pane.agent_sheet.is_some()) {

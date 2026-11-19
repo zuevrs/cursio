@@ -155,7 +155,9 @@ fn no_file_of_the_program_but_the_page_names_the_writer() {
     let mut found = String::new();
     for file in files {
         let path = file.to_string_lossy().replace('\\', "/");
-        let own = ["src/agent_sheet.rs", "src/agent_sheet/write.rs", "src/chat_ui/agent_sheet.rs"].iter().any(|own| path.ends_with(own));
+        // Mended to the new fact (`agent_page_starts`, his answer `d69_writes`): the page of one agent in Settings is the second door of the writer, for the four keys of Codex's file that
+        // Cursio ever writes, by a press and an Undo (`settings_ui/agent_page/starts.rs`); `settings_ui/tests/agent_page_writes.rs` pins that file to those two calls and to Codex's keys.
+        let own = ["src/agent_sheet.rs", "src/agent_sheet/write.rs", "src/chat_ui/agent_sheet.rs", "src/settings_ui/agent_page/starts.rs"].iter().any(|own| path.ends_with(own));
         if !path.ends_with(".rs") || is_test_file(&path) || own || path.contains("src/agent_sheet/write/") {
             continue;
         }

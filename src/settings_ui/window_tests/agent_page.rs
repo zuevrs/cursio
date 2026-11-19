@@ -27,14 +27,31 @@ fn nine(states: &[(&str, State)]) -> Vec<(Entry, State)> {
 /// The page of one agent, with the key on: the nine agents in these states, what the look at the computer finds of each fine, and their files in a home and a project
 /// of the test's own. The page is of the first agent of the list until a test presses another.
 pub(super) fn the_page(cx: &mut TestAppContext, name: &str, states: &[(&str, State)]) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>, PathBuf) {
+    the_page_with(cx, name, states, Config::default())
+}
+
+/// The same with a config that the test says (the key of the page is on whatever it says): what a person's own table holds for the agents, say.
+pub(super) fn the_page_with(cx: &mut TestAppContext, name: &str, states: &[(&str, State)], config: Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>, PathBuf) {
     let home = home_of(name);
     let project = home.join("project");
     std::fs::create_dir_all(&project).unwrap();
-    let config = Config { agent_page: true, ..Config::default() };
+    let config = Config { agent_page: true, ..config };
     let (guard, handle, view) = the_list(cx, &config, nine(states), &home);
     told(cx, &view, Agent::all().iter().map(|agent| (agent.id(), fine("/stand-in"))).collect());
     cx.update(|cx| view.update(cx, |view, cx| view.agent_page_in(Source::under(&home, &project), cx)));
     (guard, handle, view, home)
+}
+
+/// The page in this window with another config, and the agents as the test gave them: `open_again` reads the agents from the computer in place of them, which these rows must not
+/// depend on. What the rows say of the table, the tools and the helper is read from the config at each draw.
+pub(super) fn set_config(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, config: Config) {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.config = Config { agent_page: true, ..config };
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
 }
 
 /// A press on the row of an agent in the list, and the page drawn again.

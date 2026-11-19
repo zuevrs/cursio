@@ -57,3 +57,5 @@ mod web_links;
 mod diagnostics;
 // The page `macOS permissions` without a window: the standings, the buttons and the panes (b2608).
 mod permissions;
+// What the page of one agent may write of an agent's files: Codex's four keys by a press, and nothing else (his answer `d69_writes`).
+mod agent_page_writes;
