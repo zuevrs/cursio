@@ -48,7 +48,13 @@ fn says(program: &Path, flag: &str) -> Result<String, String> {
 /// The number of the language that the program at `program` speaks (`--wire`).
 pub fn wire_of(program: &Path) -> Result<u32, String> {
     let said = says(program, "--wire")?;
-    said.parse().map_err(|_| format!("the new build said {:?} for its language, which is no number", said.chars().take(40).collect::<String>()))
+    said.parse().map_err(|_| not_a_number(&said))
+}
+
+/// The sentence for a program that said something that is no number when it was asked its language.
+pub(super) fn not_a_number(said: &str) -> String {
+    // Cut between the clusters of its letters (`graphemes::head`), as every line of a program's own words is.
+    format!("the new build said {:?} for its language, which is no number", crate::graphemes::head(said, 40))
 }
 
 /// The version that the program at `program` says it is (`--version`: `cursio 0.1.0-alpha.4`), without the name.

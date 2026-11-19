@@ -411,7 +411,7 @@ pub const THIS_MAC_NAME_MOST: usize = 40;
 /// keep. Only the start of the text is read (four times what is shown), because the list asks each time it is drawn: a name of 20 MB costs a frame
 /// what a short one does.
 pub fn this_mac_label(named: &str) -> String {
-    let line: String = named.chars().take(4 * THIS_MAC_NAME_MOST).filter(|letter| !letter.is_control()).collect();
+    let line: String = crate::graphemes::head(named, 4 * THIS_MAC_NAME_MOST).chars().filter(|letter| !letter.is_control()).collect();
     let cut = crate::graphemes::head(line.trim(), THIS_MAC_NAME_MOST).trim_end();
     if cut.is_empty() { this_mac().to_string() } else { cut.to_string() }
 }

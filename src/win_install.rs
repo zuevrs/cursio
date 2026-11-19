@@ -40,6 +40,8 @@ mod stage_sweep_tests;
 mod update_run_tests;
 #[cfg(test)]
 mod zip_tests;
+#[cfg(test)]
+mod hostile_cuts_tests;
 
 /// Where the folders of the builds are, below `%LOCALAPPDATA%`: the place that Windows names for a program that one person installs.
 #[cfg(test)]
