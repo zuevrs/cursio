@@ -1,0 +1,51 @@
+# Proof 24: the pages of Settings that came after the 16.11 count: General (the Startup rows: New tab opens, Tray icon, Open Cursio at login, Keep this PC awake), Agents (Customize agents, Profiles, Find an agent), Usage and limits (Show what is left and the chart of what was used) and Diagnostics (what Cursio finds on this computer, Show folder, Check again, Copy report). The window is the offscreen build with no agent on the PATH, so the pages say what a PC with none says (Diagnostics: 0 of the 13 agents, session server not running; Usage: no agent has told its plan). What is checked is that each page stands with its controls; the pictures are read by eye.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+key ctrl-,
+wait 1500
+ctl page-general
+wait 800
+frame
+frame
+controls {{OUT}}\controls_general.txt
+render {{OUT}}\general.png 202020
+ctl page-agents
+wait 800
+frame
+frame
+controls {{OUT}}\controls_agents.txt
+render {{OUT}}\agents.png 202020
+ctl page-subscriptions
+wait 800
+frame
+frame
+controls {{OUT}}\controls_usage.txt
+render {{OUT}}\usage.png 202020
+ctl page-diagnostics
+wait 800
+frame
+frame
+controls {{OUT}}\controls_diag.txt
+render {{OUT}}\diagnostics.png 202020
+scale {{OUT}}\scale.txt
+quit
+#? exists general@*x.png
+#? exists agents@*x.png
+#? exists usage@*x.png
+#? exists diagnostics@*x.png
+#? match controls_general.txt ^settings-row-tray-icon:
+#? match controls_general.txt ^settings-row-open-cursio-at-login:
+#? match controls_general.txt ^keep-awake-while-agents-work:
+#? match controls_agents.txt ^agents-customize:
+#? match controls_agents.txt ^agents-profiles:
+#? match controls_agents.txt ^agents-find:
+#? match controls_agents.txt ^agent-list:
+#? match controls_usage.txt ^card-usage-7d:
+#? match controls_usage.txt ^card-usage-30d:
+#? match controls_usage.txt ^card-usage-chart:
+#? match controls_diag.txt ^diagnostics-show-logs:
+#? match controls_diag.txt ^diagnostics-check-again:
+#? match controls_diag.txt ^diagnostics-copy-report:
+#? match controls_diag.txt ^diagnostics-server:
