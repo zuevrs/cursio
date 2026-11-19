@@ -389,7 +389,7 @@ Nothing is read until you name the terminal. A WezTerm file is read as text and 
 
 ### What an agent and Cursio said to each other
 
-Give Cursio the environment variable `CURSIO_ACP_LOG=/path/to/file` and start a new Thread. Each line that went either way is added to that file as one JSON object, with keys, tokens and your home folder taken out, cut at 16 KiB a line and 16 MiB for the file. Only you can read the file, nothing sends it, and `cursio report` neither reads nor attaches it.
+Give Cursio the environment variable `CURSIO_ACP_LOG=/path/to/file` and start a new Thread. Each line that went either way is added to that file as one JSON object, with keys, tokens and your home folder taken out, cut at 16 KiB a line and 16 MiB for the file. On a Mac or a Linux computer only your account can read the file; on Windows Cursio sets no access list on it, so who can read it is what the folder you named passes on (in your own folders other accounts are kept out, and administrators and the system can enter). Nothing sends the file, and `cursio report` neither reads nor attaches it.
 
 ## Shortcuts
 

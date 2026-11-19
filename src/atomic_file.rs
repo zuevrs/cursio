@@ -59,7 +59,7 @@ pub enum Mode {
     Exact(u32),
 }
 
-/// The person alone, from the first byte.
+/// The person alone, from the first byte (0600 on a Mac and a Linux computer; Windows has no mode of this kind, no access list is set, and the file has the one that its folder passes on).
 pub const PRIVATE: Mode = Mode::Exact(0o600);
 
 /// The most links followed by hand, which is what the system itself allows in a path (a ring of them is an error, not a wait).
@@ -94,7 +94,8 @@ fn found(unix_code: i32, kind: ErrorKind) -> Error {
 
 /// Writes `bytes` as the whole of the file at `path`, or leaves the file as it was: the new file is made beside the one that `path`
 /// stands for (`resolved`), is on the disk when it takes its place, and takes it by a rename. A folder that is missing is made for the
-/// person alone (0700). A folder where the file should be is an error and nothing is made.
+/// person alone (0700) on a Mac and a Linux computer; on Windows no access list is set on it, and it has the one that the folder above it passes on (the account's own
+/// folders, where Cursio keeps its data, keep other accounts out, and administrators and the system can enter). A folder where the file should be is an error and nothing is made.
 pub fn write(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
     put(path, mode, true, |file| file.write_all(bytes))
 }

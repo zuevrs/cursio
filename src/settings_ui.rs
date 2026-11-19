@@ -120,6 +120,9 @@ mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "settings_ui/window_tests/perf.rs"]
 mod perf_window_tests;
+// What the Projects page tells of a folder that was said from nowhere, with the example of the system it is read on.
+#[cfg(test)]
+mod root_words_tests;
 
 /// What the bar's popover of the automations asks `SettingsView::show_schedules` for when it wants the empty form and not the form of a
 /// template (whose place in `schedule_form::TEMPLATES` is what it is asked for otherwise).
@@ -3705,7 +3708,7 @@ impl SettingsView {
         let home = roots::home();
         let note = match projects::expand_root(&root, home.as_deref()) {
             _ if root == "~" => Some("That is the whole home folder: name a folder in it, like ~/code".to_string()),
-            None => Some("Say it from the home folder (~/code) or from the root of the disk (/srv/git)".to_string()),
+            None => Some(say_it_from_words()),
             Some(folder) if !folder.is_dir() => Some(format!("{root} is not a folder here")),
             Some(_) if self.config.project_roots.iter().any(|one| one == &root) => Some(format!("{root} is looked in already")),
             Some(_) => None,
@@ -5397,6 +5400,13 @@ impl Render for SettingsView {
                 "settings-card",
             ))
     }
+}
+
+/// What a person is told who typed a folder that is said from nowhere (`projects`, not `~/projects` and not a whole path): how to say it, with a folder at the root of the disk as the
+/// system the window runs on writes one (a disk of Windows has a letter, and a folder in it a backslash: `C:\Work\git`).
+fn say_it_from_words() -> String {
+    let at_the_root = if crate::keymap::windows::windows_keys() { "C:\\Work\\git" } else { "/srv/git" };
+    format!("Say it from the home folder (~/code) or from the root of the disk ({at_the_root})")
 }
 
 /// Which of the folders are not folders. It asks the disk of each, so it is for a thread that is not the window's.

@@ -589,7 +589,7 @@ pub fn program_for(host: &str, theirs: &Platform, ours: &Platform, exe: &Path, d
         Some(kind) => {
             let name = format!("cursio-{kind}");
             dirs.iter().map(|dir| dir.join(&name)).find(|path| path.is_file()).ok_or_else(|| {
-                // A copy of Cursio for Windows carries no build for Linux: the same sentence as when the computer is set up, and nothing was sent either way.
+                // No build for Linux was found beside a Windows program: the same sentence as when the computer is set up, and nothing was sent either way.
                 if ours.os.eq_ignore_ascii_case("windows") {
                     return format!("{} Nothing was sent.", crate::remote::linux_from_windows(host, &theirs.says(), &ours.says()));
                 }
