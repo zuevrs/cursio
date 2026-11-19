@@ -1765,15 +1765,17 @@ impl ChatView {
     /// What the line of the run `ix..ix + count` says (the parts of the batch line, `activity::Phrase`), how many of its calls went badly, whether the run is of the turn
     /// that the agent is still at, and whether the batch it is of is still open: the line that `fold_row` draws and the one that `runs_describe` tells, so that the dump is
     /// the line. A Thread that groups its calls tells how long the calls of a run took once the run is over (`fold_phrase_of_run`, `tell_took`, b2111): while the agent is
-    /// still adding to it the words count up, and a time that ran with them would be a second number rolling beside the first.
-    pub(super) fn run_line(&self, log: &chat::ChatLog, ix: usize, count: usize, worked: Option<u64>) -> (activity::Phrase, u32, bool, bool) {
+    /// still adding to it the words count up, and a time that ran with them would be a second number rolling beside the first. `settled` asks for the words with the past
+    /// verb whether the batch is open or not (`Explored 40 files`): that is how the dump has always told a run, so that a test or a script that reads it finds what was done
+    /// in the same words while the agent is at work and after; the present verb (b2489) is a thing of the picture alone.
+    pub(super) fn run_line(&self, log: &chat::ChatLog, ix: usize, count: usize, worked: Option<u64>, settled: bool) -> (activity::Phrase, u32, bool, bool) {
         let child = |at: usize| self.tree.parent(at).is_some();
         let took: Duration = (ix..ix + count).filter_map(|at| self.took.get(&at).map(Took::how_long)).sum();
         let working = log.working.is_some();
         let at_work = run_at_work(&log.items, ix + count, working);
         let batch = batch_open(&log.items, ix + count, working, child);
         let tell_took = self.calls == Calls::Grouped && !at_work;
-        let (phrase, failed) = fold_phrase_of_run(&log.items, ix, count, tell_took, batch, worked, Some(took.as_secs()), child);
+        let (phrase, failed) = fold_phrase_of_run(&log.items, ix, count, tell_took, batch && !settled, worked, Some(took.as_secs()), child);
         (phrase, failed, at_work, batch)
     }
 }
@@ -1856,7 +1858,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
                 .chat()
                 .map(|log| {
                     let child = |at: usize| this.tree.parent(at).is_some();
-                    let (phrase, _, at_work, batch) = this.run_line(log, ix, count, worked);
+                    let (phrase, _, at_work, batch) = this.run_line(log, ix, count, worked, false);
                     (phrase, turn::last_command_failed(&log.items, ix, ix + count, child), at_work, batch)
                 })
                 .unwrap_or_default()
