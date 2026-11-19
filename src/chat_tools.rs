@@ -336,10 +336,10 @@ pub fn clean_shell(text: &str) -> &str {
     if rest.is_empty() { text } else { rest }
 }
 
-/// A path as the folder it is in, with its last slash, and the name of the file: the folder is said quietly and the name is not.
+/// A path as the folder it is in, with its last slash (or, where the system reads one so, its last backslash), and the name of the file: the folder is said quietly and the name is not.
 pub fn split_path(path: &str) -> (&str, &str) {
     let path = path.trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
-    match path.rfind('/') {
+    match path.rfind(crate::os_paths::separators()) {
         Some(at) if at + 1 < path.len() => (&path[..=at], &path[at + 1..]),
         _ => ("", path),
     }
@@ -1289,6 +1289,8 @@ mod line_ends_tests;
 mod made_file_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(test)]
+mod windows_places_tests;
 #[cfg(test)]
 mod command_follow_tests;
 #[cfg(test)]
