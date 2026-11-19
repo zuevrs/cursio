@@ -439,6 +439,25 @@ mod tests {
     }
 
     #[test]
+    fn devin_is_ready_where_it_is_and_has_not_said_it_is_signed_out_and_continue_writes_nothing_for_it() {
+        let devin = Agent::from(crate::vendors::VendorId::Devin);
+        // Nothing that a page says tells Cursio whether Devin is signed in (the exit code of `devin auth status` is on no page), so one that is here and has not said it is
+        // signed out is ready, as most programs are; one that says so is asked to sign in first, and one that is not here is grey.
+        assert_eq!(Dot::of_row(&row(devin, true, None)), Dot::Ready);
+        assert_eq!(Dot::of_row(&row(devin, true, Some(true))), Dot::Ready);
+        assert_eq!(Dot::of_row(&row(devin, true, Some(false))), Dot::NeedsSignIn);
+        assert_eq!(Dot::of_row(&row(devin, false, None)), Dot::NotInstalled);
+        let rows = [row(devin, true, Some(false)), row(Agent::Claude, true, Some(true))];
+        let who = readiness(&rows);
+        assert_eq!((who.ready, who.needs_sign_in), (vec![Agent::Claude], vec![devin]));
+        assert_eq!(sign_in_line(devin), "Devin needs sign-in");
+        // It is told by its Thread alone: Continue writes nothing for it, and says so in one line.
+        let plan = plan(&[row(devin, true, None)], true);
+        assert_eq!(plan.agents(), [devin]);
+        assert_eq!(plan.exceptions(), ["Devin tells Cursio by itself: nothing is written for it."]);
+    }
+
+    #[test]
     fn a_switch_that_is_off_applies_nothing_to_any_agent() {
         let rows = all_ready();
         assert!(plan(&rows, false).agents().is_empty() && !plan(&rows, false).note());

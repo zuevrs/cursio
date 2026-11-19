@@ -25,7 +25,8 @@ const LINES: [(VendorId, &[(&str, &str)]); 13] = [
     // Antigravity, the twelfth card. Mended to the new fact (the Antigravity pack, item 4): the card holds the installer line that the real program was put on a Mac with
     // (a real probe of 2026-11-18). On Windows that line is not shown, and a sentence names the homepage in its place (`install_words`).
     (VendorId::Antigravity, &[("curl", "curl -fsSL https://antigravity.google/cli/install.sh | bash")]),
-    (VendorId::Devin, &[]),
+    // Its page of commands and its registry entry: the installer script that ends by asking for a login, and the Homebrew cask.
+    (VendorId::Devin, &[("curl", "curl -fsSL https://cli.devin.ai/install.sh | bash"), ("brew", "brew install --cask devin-cli")]),
 ];
 
 fn held(vendor: VendorId) -> Vec<(&'static str, &'static str)> {

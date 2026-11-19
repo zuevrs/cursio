@@ -323,13 +323,15 @@ mod tests {
     }
 
     #[test]
-    fn only_cursor_has_no_word_for_when_it_asks_and_needs_its_program_to_be_here() {
+    fn only_cursor_has_no_word_for_when_it_asks_and_only_cursor_and_devin_need_their_program_to_be_here() {
         // Mended to the new fact (the card of Droid): the agents that have no word for when they ask are Cursor Agent, which has no event for it, and Droid, whose card has no hooks and
         // tells nothing of itself, so what its screen shows of a question is what Cursio goes by. The name of the test says only Cursor.
         let droid = Agent::of_program("droid").expect("Droid has a card");
         for &agent in Agent::all() {
             assert_eq!(agent.tells_when_it_asks(), agent != Agent::Cursor && agent != droid, "{agent:?}");
-            assert_eq!(agent.needs_its_program(), agent == Agent::Cursor, "{agent:?}");
+            // Mended to the new fact (the card of Devin CLI): the one folder of Devin's that a page names is a project folder, and the name of its folder at home is a guess, so its
+            // program has to be here, as Cursor's has (the editor's folder is not the agent's).
+            assert_eq!(agent.needs_its_program(), agent == Agent::Cursor || agent == Agent::from(crate::vendors::VendorId::Devin), "{agent:?}");
         }
     }
 

@@ -242,6 +242,8 @@ mod antigravity_windows_tests;
 mod devin_card_tests;
 #[cfg(test)]
 mod devin_files_tests;
+#[cfg(test)]
+mod devin_first_hour_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

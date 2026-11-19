@@ -24,6 +24,8 @@ fn control(agent: Agent) -> &'static str {
         other if other.word() == "droid" => "agent-install-terminal-droid",
         // The twelfth card has no constant of its own among the names of `Agent` (the nine that have were there first): it is known by its card.
         _ if agent.id() == crate::vendors::VendorId::Antigravity => "agent-install-terminal-antigravity",
+        // Devin CLI (its card): the agents that were named first are constants of `Agent`, and the ones that came with a card are told by their card.
+        other if other == Agent::from(crate::vendors::VendorId::Devin) => "agent-install-terminal-devin",
         _ => panic!("{agent:?} has no install line"),
     }
 }
@@ -41,7 +43,9 @@ fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_
     // Mended to the new fact (the card of Droid): its card has a line for a Unix shell and, on Windows, words and no line (as Cursor Agent's has), so nine have a line and, on Windows, still seven.
     // Mended to the new fact (the Antigravity pack, item 4): the twelfth card holds the installer line of a Unix shell too, so ten agents have a line on a Mac and Linux; on Windows it is not shown and the card
     // names its page, as Cursor Agent's does, so there it stays seven.
-    assert_eq!(lines.len(), if cfg!(windows) { 7 } else { 10 }, "the agents that have a line that is known: {lines:?}");
+    // Mended again (the card of Devin CLI): both lines of Devin are for a Unix shell and its card says where to look on Windows, as Cursor Agent's does, so it is the eleventh agent with a line off Windows and
+    // none on it.
+    assert_eq!(lines.len(), if cfg!(windows) { 7 } else { 11 }, "the agents that have a line that is known: {lines:?}");
 
     // The controls wait for the press-down that shows the lines, as the lines do.
     for (agent, _) in &lines {

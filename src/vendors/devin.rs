@@ -99,9 +99,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // Not read yet: the words of a start line that raise it are the card's next cell.
     power: super::power::NO_POWER,
-    // No feed: nobody has looked at where Devin tells its newest version (the registry lists 3000.14.30821, which is not a feed).
+    // No feed: no page says where Devin tells its newest version (the registry lists 3000.14.30821, which is not a feed), so none is asked.
     update_feed: super::update_feed::Feed::None,
-    update_line: None,
+    // Its page: `devin update` checks for updates and installs them.
+    update_line: Some("devin update"),
     // No mode id of its session start was read, so no mode is named.
     side: super::side::NO_SIDE,
     // Not with certainty: its answer to `initialize` says `loadSession`, and no session of it has been gone back to and read.
@@ -109,13 +110,25 @@ pub const SPEC: VendorSpec = VendorSpec {
     tools_door: super::ToolsDoor::Stdio,
     // `ask_user_question` is one of the tools of its profiles.
     lacks_question_tool: false,
-    install: &[],
-    sign_in: "devin",
+    // The installer script of its page (it ends by asking for a login) and the Homebrew cask of its entry in the registry; both are for a Unix shell, so a PC is shown
+    // where to look (`windows.install_words`) and no line.
+    install: &[
+        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://cli.devin.ai/install.sh | bash" },
+        super::first_hour::InstallWay { label: "brew", line: "brew install --cask devin-cli" },
+    ],
+    // What a person types into a terminal to sign in (a browser opens). Over ssh, where none can, its page gives `devin auth login --force-manual-token-flow`: a card has one line,
+    // so that one is said in the words of the row on the Agents page.
+    sign_in: "devin auth login",
     known_bad: &[],
     // Cursio sets nothing up for it and is told how it is by its Thread; the first screen says so, as it does of omp.
+    // The folder `.devin` is a guess of a name (`default_home_rel`), so it is not proof that Devin is here: its program has to be (the first screen reads that for a card that sets hooks
+    // up; for one that tells by itself, as this one does, it also counts a folder that has been used). `devin acp` reads `WINDSURF_API_KEY` when it is
+    // set, which says it is signed in; nothing says it is signed out (the exit code of `devin auth status` is on no page), so a Devin that is here and has not said so is ready.
     first_screen: super::first_hour::FirstScreen {
         gives: "Nothing to set up: Cursio is told how it is by its Thread",
+        needs_its_program: true,
         tells_by_itself: true,
+        signed_in: super::first_hour::SignedIn { vars: &["WINDSURF_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
@@ -136,7 +149,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     customize: CUSTOMIZE,
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
-    windows: super::windows::OnWindows::UNKNOWN,
+    // Both of its lines are for a Unix shell and no page that was read says how it is put on a PC, so a PC is told where its page is and shown no line.
+    windows: super::windows::OnWindows {
+        install_words: Some("Look at https://docs.devin.ai/cli for how to install it on Windows."),
+        ..super::windows::OnWindows::UNKNOWN
+    },
     session_picks: super::session_picks::NO_PICKS,
     #[cfg(feature = "gui")]
     running: None,

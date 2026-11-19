@@ -166,10 +166,12 @@ fn no_row_of_the_agents_page_says_it_needs_wsl_and_a_card_that_has_no_native_way
         // Mended to the new fact (the Antigravity pack, item 4): the twelfth card says where to look on Windows too, its one line being the installer of a Unix shell and no page that was read
         // having one for a PC. A Mac reads `wanted` as none for every card, so this line is the one that a Windows build of the tests holds the cards to. Mended to the new fact (the card of
         // Droid, which says where to look on Windows since its own pack but was left out of this line, for a Mac never reads it): Droid is the third.
+        // Mended to the new fact (the card of Devin CLI): its two lines are for a Unix shell too (`curl ... | bash`, `brew`), and no page that was read says how it is put on a PC, so its card says
+        // where to look as Cursor Agent's does.
         assert_eq!(
             wanted.is_some(),
-            (id == VendorId::Cursor || id == VendorId::Droid || id == VendorId::Antigravity) && cfg!(windows),
-            "{}: only Cursor Agent, Droid and Antigravity say where to look",
+            (id == VendorId::Cursor || id == VendorId::Droid || id == VendorId::Antigravity || id == VendorId::Devin) && cfg!(windows),
+            "{}: only Cursor Agent, Droid, Antigravity and Devin say where to look",
             spec.display_name
         );
         if let Some(words) = wanted {

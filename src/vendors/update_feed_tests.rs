@@ -34,7 +34,8 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             // Antigravity, the twelfth card: the pages that are kept name no place where its newest version is told and no line that updates it (one of them points to a page
             // on updating that is not kept), so no feed and no line, as for Grok and dsh.
             ("antigravity", Feed::None, None),
-            ("devin", Feed::None, None),
+            // A line and no feed: its page says `devin update` checks for updates and installs them, and no page says where its newest version is told, so none is ever told and the line has no row to stand under yet.
+            ("devin", Feed::None, Some("devin update")),
         ]
     );
 }
