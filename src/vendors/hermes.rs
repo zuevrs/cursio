@@ -140,6 +140,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: None,
     // `initialize` took 5 to 12 s (62 plugins load first) and `session/new` 5 to 13 s, and the first one on a new home took over 120 s.
     typical_start_secs: 45,
+    // That first `session/new` of a new home (above) is given 5 minutes before the Thread says that the agent said nothing (b2793), where every other session is given 2. The probe said
+    // `over 120 s` and no more: 300 s is a bound that this card chose with room, and not a time that was measured; it only lengthens the wait, and a Thread whose agent answers does not wait for it.
+    first_session_within_secs: Some(300),
     customize: CUSTOMIZE,
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,

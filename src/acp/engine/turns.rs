@@ -1215,8 +1215,8 @@ impl Engine {
             // Nobody is waited for, and the agent is silent: not a person who is choosing a way to sign in, and not an agent that
             // goes on saying things (loading a session tells all of it). The agent's own sign-in (`Phase::Auth`) is waited for
             // by a rule of its own: it may be one that is gone through in a browser.
-            Phase::Session(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > SESSION_WITHIN => {
-                let words = format!("the agent said nothing for {} after it was asked for a session", crate::elapsed::span(SESSION_WITHIN.as_secs()));
+            Phase::Session(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > self.session_within() => {
+                let words = format!("the agent said nothing for {} after it was asked for a session", crate::elapsed::span(self.session_within().as_secs()));
                 // A session that is opened in a Thread that is up is let go of, and the Thread is as it was.
                 if self.swap.is_some() {
                     self.swap_failed(Failure { code: INTERNAL_ERROR, message: words, data: None }, out);
@@ -1281,6 +1281,21 @@ impl Engine {
     /// How long the agent has to answer `initialize`: a launcher is given longer, for it asks the registry and downloads before it runs it.
     fn start_within(&self) -> Duration {
         if self.launcher().is_some() { FETCHING_START_WITHIN } else { START_WITHIN }
+    }
+
+    /// How long the agent may say nothing after it is asked for a session: `SESSION_WITHIN`, and for the first session of a run that is made from nothing (the Thread has no session and
+    /// is not opening one in another: a swap, and a session that is gone back to, are of a home that has been used) as long as the card says its first start takes, where that is more
+    /// (`VendorSpec::first_session_within_secs`, b2793). The engine names no agent: a card that says nothing keeps `SESSION_WITHIN`.
+    fn session_within(&self) -> Duration {
+        Self::session_wait(self.vendor().and_then(|card| card.first_session_within_secs), self.session.is_none() && self.swap.is_none())
+    }
+
+    /// `session_within` from its two facts: what the card says (seconds) and whether this is the first session of a run, made from nothing. A card lengthens that wait and shortens none.
+    fn session_wait(says: Option<u64>, first: bool) -> Duration {
+        match says {
+            Some(secs) if first => Duration::from_secs(secs).max(SESSION_WITHIN),
+            _ => SESSION_WITHIN,
+        }
     }
 
     /// A launcher that fetches an agent is silent while it does: an agent with no card of ours (`npx -y @alpha/agent@1.2.3`, as one from the
@@ -1536,6 +1551,16 @@ impl Hurry {
 mod tests {
     use super::*;
     use crate::sessions::Product;
+
+    /// b2793: what a card says lengthens the wait for the first session of a run and nothing else; no number of a card shortens the wait that every agent has.
+    #[test]
+    fn a_card_lengthens_the_wait_for_the_first_session_of_a_run_and_shortens_no_wait() {
+        assert_eq!(Engine::session_wait(None, true), SESSION_WITHIN, "a card that says nothing");
+        assert_eq!(Engine::session_wait(None, false), SESSION_WITHIN);
+        assert_eq!(Engine::session_wait(Some(300), true), Duration::from_secs(300), "the first session of a run, as the card says");
+        assert_eq!(Engine::session_wait(Some(300), false), SESSION_WITHIN, "a session that is not the first one from nothing");
+        assert_eq!(Engine::session_wait(Some(30), true), SESSION_WITHIN, "a number below the usual wait is no shorter wait");
+    }
 
     #[test]
     fn turn_rate_limit_error_emits_actionable_note_and_rotates_when_enabled() {

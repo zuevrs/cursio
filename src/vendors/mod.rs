@@ -558,6 +558,12 @@ pub struct VendorSpec {
     /// after the request on a quiet Mac and 14 to 17 s after it on a loaded one (the owner's helper Threads and the throwaway server of fix209), so its
     /// card says 45; `DEFAULT_TYPICAL_START_SECS` is for the rest.
     pub typical_start_secs: u64,
+    /// How long the FIRST session that a run of this agent is asked for from nothing (`session/new`, and the fork that a first start makes) may go unanswered, in seconds, where the
+    /// agent's first start is known to take longer than the 120 s that every session is given (`acp::engine::SESSION_WITHIN`): a Thread waits that long for it before it says that the agent
+    /// said nothing (b2793: the very first `session/new` of a Hermes Agent with a fresh home took over 120 s). A session that goes back to one of an earlier time, one that is opened in
+    /// a Thread that is up, and every session of a card that says `None` are given the 120 s. It is a bound that the card chose and not a time that was measured, and it only lengthens
+    /// a wait: a number below 120 changes nothing. The engine names no agent: this is how the card says it.
+    pub first_session_within_secs: Option<u64>,
     /// What this agent keeps of the seven kinds that the Customize view lists (skills, MCP servers, rules, commands, hooks, subagents, plugins),
     /// and where Cursio reads each from (`customize.rs`; build172, C1). The Thread's `/` menu reads its folders from here too
     /// (`customize::slash_places`). A kind that nobody has looked up is `Cell::Unknown`: drawn as a quiet line, never as a zero.

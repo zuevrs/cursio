@@ -144,6 +144,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // reference gives, and what it prints is not on a page either: a line with no version in it is no version and no guess (`update_check::agents::look`).
     version_args: Some(&["version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its CLI reference names `-m/--model` (so `terminal_model_flag` above), but no saved `--help` of Grok was read, and whether the id of the model that a Thread shows is what `-m` takes
     // has not been seen: a wrong id would start its own screen on a model it does not have, so nothing is put on its line until one real switch says so (Seen, not mended).

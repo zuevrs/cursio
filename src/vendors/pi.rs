@@ -172,6 +172,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by pi's own `--help` (`--version, -v`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help`: `--model <pattern>` (line 17) and `--thinking <level>`, "off, minimal, low, medium, high, xhigh" (line 35).
     terminal_picks: super::terminal_picks::TerminalPicks {
