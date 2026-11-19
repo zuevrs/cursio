@@ -1420,6 +1420,8 @@ pub struct ChatView {
     calls: Calls,
     /// Where a web link of the Thread goes (the setting `Open web links in`): the Thread reads it when it is made, and the window gives it when the setting moves (`view_links`).
     web_links: crate::config::WebLinks,
+    /// Which key sends and what it does while the agent works (the rows `Send a message with` and `While the agent works` of the settings: `send_ways`).
+    send_choice: send_ways::Choice,
     /// How many of the first items were told again from a session's history (`ChatLog::history`) when `slots` were set: the turns in them are
     /// over with no footer, and a Thread that is told that later (`Event::Resumed` comes after the items) sets all its slots again.
     history: usize,
@@ -1791,8 +1793,9 @@ impl ChatView {
             cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| match event {
                 // Return sends; Shift and Return begin another line.
                 // Command and Return is the other way while the agent works (`send_ways`): it steers where the agent takes a message into a turn.
+                // Where the settings say that Command and Return sends, Return begins a line instead (`entered`).
                 InputEvent::PressEnter { shift: false, secondary } => {
-                    this.send_with(if *secondary { send_ways::SendKey::Command } else { send_ways::SendKey::Plain }, window, cx)
+                    this.entered(if *secondary { send_ways::SendKey::Command } else { send_ways::SendKey::Plain }, window, cx)
                 }
                 InputEvent::Change => {
                     let empty = this.composer.read(cx).value().trim().is_empty();
@@ -2011,6 +2014,7 @@ impl ChatView {
             thought_rows,
             calls,
             web_links: config_of_the_thread().terminal.web_links,
+            send_choice: send_ways::Choice::of(&config_of_the_thread()),
             history,
             new_page: config_of_the_thread().new_page(),
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),

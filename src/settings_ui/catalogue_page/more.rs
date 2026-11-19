@@ -7,8 +7,9 @@
 
 use super::*;
 use crate::checkpoint::Limits;
-use crate::config::{SwitchCarries, ThreadCalls, ThreadSleep};
+use crate::config::{SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep};
 use crate::config::project::{Key, View};
+use crate::keymap::live::chord_or;
 
 /// What the line of the fold says is in it, under its title.
 pub(in crate::settings_ui) const MORE_ABOUT: &str = "What agents are told, Undo, thinking, restarts, agents of your own";
@@ -28,6 +29,26 @@ pub(in crate::settings_ui) const SWITCH_CARRIES_WORDS: &str = "switch carry carr
 pub(in crate::settings_ui) const NEW_PAGE: &str = "New message at the top";
 pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = "A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.";
 pub(in crate::settings_ui) const NEW_PAGE_WORDS: &str = "page new message top rises send sent list end bottom follow scroll room thread chat answer";
+/// The two rows about the keys of a Thread's field: which key sends (the other begins a new line), and what the key that sends does while the agent works.
+pub(in crate::settings_ui) const SEND_WITH: &str = tr_const!("Send a message with");
+pub(in crate::settings_ui) const SEND_WITH_WORDS: &str = "send key return enter command ctrl control shift new line newline message field submit paragraph write thread chat";
+/// What the row says under its title, in the words of the system that the window runs on: Return and Command on a Mac, Enter and Ctrl on a PC.
+pub(in crate::settings_ui) fn send_with_about() -> &'static str {
+    send_with_about_as(crate::settings_ui::mac_only::windows_here())
+}
+
+/// `send_with_about` for a system that is Windows (`windows`) or is not: the system is a parameter so that one test says both.
+pub(in crate::settings_ui) fn send_with_about_as(windows: bool) -> &'static str {
+    if windows {
+        tr!("Enter sends and Shift-Enter begins a new line; or Ctrl-Enter sends and Enter begins one.")
+    } else {
+        tr!("Return sends and Shift-Return begins a new line; or Command-Return sends and Return begins one.")
+    }
+}
+pub(in crate::settings_ui) const SEND_WHILE_WORKING: &str = tr_const!("While the agent works");
+pub(in crate::settings_ui) const SEND_WHILE_WORKING_ABOUT: &str =
+    tr_const!("What the key that sends does with a message. Queue: it waits for the turn to end. Steer: it goes into the turn at once, where the agent takes a message in.");
+pub(in crate::settings_ui) const SEND_WHILE_WORKING_WORDS: &str = "queue steer send message while agent works working busy turn follow up interrupt return enter thread chat";
 /// The row of the search of what was said in the Threads (find anything): the one search finds a message by its words, out of an index that is
 /// one file in Cursio's data folder. It says where the index is, who can read it and that it stays here, and what off does.
 pub(in crate::settings_ui) const SEARCH_THREADS: &str = "Search the words of Threads";
@@ -91,6 +112,8 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.thread_calls() != start.thread_calls()
         || config.switch_carries() != start.switch_carries()
         || config.new_page() != start.new_page()
+        || config.send_with() != start.send_with()
+        || config.send_while_working() != start.send_while_working()
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
@@ -156,6 +179,23 @@ impl SettingsView {
             cx,
         );
         inside.push(self.row(SWITCH_CARRIES, SWITCH_CARRIES_ABOUT, SWITCH_CARRIES_WORDS, switch_carries));
+        // The keys of the field of a Thread: which key sends, and what it does while the agent works. They follow the Thread's own choices above, whose places are pinned one after the other.
+        let send_with = self.segments(
+            "settings-send-with",
+            &[(chord_or(tr!("Return"), "enter"), SendWith::Return), (chord_or(tr!("Command-Return"), "ctrl-enter"), SendWith::CommandReturn)],
+            config.send_with(),
+            Pick::SendWith,
+            cx,
+        );
+        inside.push(self.row(tr!(SEND_WITH), send_with_about(), SEND_WITH_WORDS, send_with));
+        let send_while_working = self.segments(
+            "settings-send-while-working",
+            &[(tr!("Queue"), SendWhileWorking::Queue), (tr!("Steer"), SendWhileWorking::Steer)],
+            config.send_while_working(),
+            Pick::SendWhileWorking,
+            cx,
+        );
+        inside.push(self.row(tr!(SEND_WHILE_WORKING), tr!(SEND_WHILE_WORKING_ABOUT), SEND_WHILE_WORKING_WORDS, send_while_working));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         let ask_cold = self.switch("ask-cold-resume", config.ask_before_cold_resume, Pick::AskBeforeColdResume, cx);

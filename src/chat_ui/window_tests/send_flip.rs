@@ -5,7 +5,7 @@
 use super::*;
 
 /// What an agent that is ready has said: its name, whether it said that it takes a message into a turn, a turn at work and `waiting` messages behind it.
-fn at_work(who: &str, takes_in_turn: bool, waiting: &[&str]) -> Vec<Event> {
+pub(super) fn at_work(who: &str, takes_in_turn: bool, waiting: &[&str]) -> Vec<Event> {
     let mut said = vec![Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }];
     if takes_in_turn {
         said.push(Event::TakesInTurn { can: true });
@@ -17,7 +17,7 @@ fn at_work(who: &str, takes_in_turn: bool, waiting: &[&str]) -> Vec<Event> {
 }
 
 /// `typed` written in the field with `files` attached, the keyboard in the field and `keys` pressed there: what the window told the agent.
-fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, typed: &str, files: &[PathBuf], keys: &str) -> Vec<chat::Input> {
+pub(super) fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, typed: &str, files: &[PathBuf], keys: &str) -> Vec<chat::Input> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             if !files.is_empty() {
@@ -38,11 +38,11 @@ fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatV
     said_so()
 }
 
-fn say(text: &str) -> chat::Input {
+pub(super) fn say(text: &str) -> chat::Input {
     chat::Input::Say { text: text.into(), files: Vec::new() }
 }
 
-fn say_now(at: usize, text: &str) -> chat::Input {
+pub(super) fn say_now(at: usize, text: &str) -> chat::Input {
     chat::Input::SendNow { at, text: text.into() }
 }
 

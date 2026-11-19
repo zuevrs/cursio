@@ -659,3 +659,5 @@ mod queue_room;
 mod tray_own;
 // A program of the Thread that is one of the servers omp said it mounted is the agent's own and not what a command left, whichever the window hears first (b2652).
 mod tray_servers;
+// Which key sends from the field of a Thread and what the key that sends does while the agent works, read from the keys themselves (`send_with`, `send_while_working`).
+mod send_keys;

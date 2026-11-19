@@ -2682,6 +2682,49 @@ impl ThreadCalls {
     }
 }
 
+/// Which key sends a message from the field of a Thread (`send_with`): `return`, as it has always been (Shift and Return begin another line), or `command-return`,
+/// where Command and Return sends and Return begins another line as Shift and Return does, for a person who writes messages of several paragraphs. On a PC the
+/// two are Enter and Ctrl and Enter.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum SendWith {
+    #[default]
+    #[serde(rename = "return")]
+    Return,
+    #[serde(rename = "command-return")]
+    CommandReturn,
+}
+
+impl SendWith {
+    /// The word that the file has for it (`send_with = "command-return"`), as the settings row writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            SendWith::Return => "return",
+            SendWith::CommandReturn => "command-return",
+        }
+    }
+}
+
+/// What the key that sends does while the agent works (`send_while_working`): `queue`, as it has always been (the message waits in the strip over the field until
+/// the turn ends), or `steer` (the message goes into the turn at once, where the agent takes a message into a turn). An agent that cannot take one queues it
+/// whichever is chosen. Where Return is the key that sends, Command and Return does the other of the two.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SendWhileWorking {
+    #[default]
+    Queue,
+    Steer,
+}
+
+impl SendWhileWorking {
+    /// The word that the file has for it (`send_while_working = "steer"`), as the settings row writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            SendWhileWorking::Queue => "queue",
+            SendWhileWorking::Steer => "steer",
+        }
+    }
+}
+
 /// What goes along when a Thread is switched to another agent and nothing was chosen on the switch of its hand-off door (`switch_carries`): `everything`
 /// (what a hand-off always carried: the goal, what was asked, the files, the plan and where it stopped), `summary` (the goal, the plan and where it stopped,
 /// with the uncommitted changes as a git diff) or `plan` (the goal, the plan and the to-dos, and nothing of what was said). The switch of the door says the
@@ -3768,6 +3811,12 @@ pub struct Config {
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page, with the answer growing under it, which
     /// it does unless this says `false` (`new_page()` is the answer; the file's own word is kept so that a default is not written out).
     pub new_page: Option<bool>,
+    /// Which key sends a message from the field of a Thread: `return` (not said: Return sends, Shift and Return begin another line) or `command-return` (Command and
+    /// Return sends, Return begins another line). Read it through `send_with()`; the file's own word is kept so that a default is not written out.
+    pub send_with: Option<SendWith>,
+    /// What the key that sends does while the agent works: `queue` (not said: the message waits for the turn to end) or `steer` (it goes into the turn at once, where
+    /// the agent takes it). Read it through `send_while_working()`; the file's own word is kept so that a default is not written out.
+    pub send_while_working: Option<SendWhileWorking>,
     /// The models that were starred in a Thread's list of models, for each agent (`[model_stars]`, by the agent's key: `claude`, `codex` ...), as the
     /// values that the agent gave the models, in the order they were starred. A starred model stands first in its group of the list. An agent that
     /// has none has no key (the last star taken off takes it out), and a value that the agent no longer lists marks nothing (`stars_of`).
@@ -4171,6 +4220,8 @@ impl Default for Config {
             thread_ci_lines: None,
             thread_calls: None,
             new_page: None,
+            send_with: None,
+            send_while_working: None,
             model_stars: std::collections::BTreeMap::new(),
             small_job_model: std::collections::BTreeMap::new(),
             retry_failed_turns: None,
@@ -4428,6 +4479,16 @@ impl Config {
     /// Whether a message that is sent from the end of a Thread may get a page: it does unless the file says it does not (see `chat_ui::page`).
     pub fn new_page(&self) -> bool {
         self.new_page.unwrap_or(true)
+    }
+
+    /// Which key sends a message from the field of a Thread: Return unless the file says Command and Return.
+    pub fn send_with(&self) -> SendWith {
+        self.send_with.unwrap_or_default()
+    }
+
+    /// What the key that sends does while the agent works: queue the message unless the file says steer.
+    pub fn send_while_working(&self) -> SendWhileWorking {
+        self.send_while_working.unwrap_or_default()
     }
 
     /// The models starred for the agent whose key is `agent` (`claude`), in the order they were starred: none where the file has none.
@@ -5477,6 +5538,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # thread at its end, as a plain list does; a thread that is open takes it up at its next message.
 # (The settings, Agents, More, switch it on or off.)
 # new_page = true
+# Which key sends a message from the field of a thread. "return": Return sends and Shift and Return
+# begin another line. "command-return": Command and Return sends (Ctrl and Enter on a PC) and Return
+# begins another line, for messages of several paragraphs. (The settings, Agents, More, choose it.)
+# send_with = "return"
+# What the key that sends does while the agent works. "queue": the message waits in the strip over
+# the field until the turn ends. "steer": it goes into the turn at once, where the agent takes a
+# message into a turn (the others queue it). With Return as the key that sends, Command and Return
+# does the other of the two. (The settings, Agents, More, choose it.)
+# send_while_working = "queue"
 # Whether a thread sends a turn again by itself when the service failed it before the agent said or did
 # anything (it was overloaded, or the connection dropped): after 8, 16 and 32 seconds, with a line at the
 # end of the thread that says so and a Stop, and the card that it has now once the third try fails. A login,
@@ -9469,3 +9539,6 @@ mod capture_tests;
 // The key `max_working_threads`: how many Threads may work at once on this computer; no limit until a person sets one.
 #[cfg(test)]
 mod work_limit_tests;
+// `send_with` and `send_while_working`: which key sends a message from a Thread's field, and what it does while the agent works.
+#[cfg(test)]
+mod send_keys_tests;

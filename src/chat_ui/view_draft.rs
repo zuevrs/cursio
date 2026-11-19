@@ -71,7 +71,11 @@ impl ChatView {
             // A plan that waits to be approved is answered in the field: the empty field says what Return does (`plan_waits_in_field`). It comes first:
             // a plan that waits is an ask, and no prediction stands in the field while one is asked (`suggestion_now`), so the two never meet.
             if self.plan_waits_in_field(cx) {
-                tr!("Tell it what to change, or press Enter to implement").to_string()
+                match self.send_choice.with {
+                    crate::config::SendWith::Return => tr!("Tell it what to change, or press Enter to implement").to_string(),
+                    // Return writes a line here, so it is the key that sends that implements.
+                    crate::config::SendWith::CommandReturn => tr_f!("Tell it what to change, or press {} to implement", send_ways::command_return_words()),
+                }
             } else {
                 // What the agent says that the person writes next stands in the empty field in the grey of its words (`suggest.rs`), where it has any to say.
                 match self.suggestion_now(cx) {
@@ -80,7 +84,8 @@ impl ChatView {
                         // After the first message the empty field says how the next one goes (`field_words`): a follow-up, or a steer into the turn at work.
                         let history = self.terminal.read(cx).chat().is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { .. })));
                         let facts = self.send_facts(cx);
-                        let (working, steers) = (facts.working, send_ways::ways(facts).command == send_ways::SendAs::Steer);
+                        let ways = send_ways::ways(facts);
+                        let (working, steers) = (facts.working, ways.plain == send_ways::SendAs::Steer || ways.command == send_ways::SendAs::Steer);
                         let local = self.local;
                         let words = |class| field_words(history, working, steers, has_commands, local, class);
                         words(self.hint_class(window, words))
