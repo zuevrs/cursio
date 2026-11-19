@@ -59,7 +59,7 @@ $Exe = (Resolve-Path -LiteralPath $Exe).Path
 
 $bin = Join-Path $OutRoot 'proof_bin'
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
-foreach ($name in 'gh.cmd', 'gh_stand_in.ps1', 'claude-agent-acp.cmd', 'stand_in_proof_acp.ps1', 'wt_settings.json', 'mouse.vim') {
+foreach ($name in 'gh.cmd', 'gh_stand_in.ps1', 'claude-agent-acp.cmd', 'stand_in_proof_acp.ps1', 'wt_settings.json', 'mouse.vim', 'right_edge.ps1') {
     Copy-Item -LiteralPath (Join-Path $here $name) -Destination (Join-Path $bin $name) -Force
 }
 # The stand-in of npm's npx has a folder of its own: it is on the PATH only of a proof that says {{PATHNPX}}, because a proof of what happens where no npx is there (11) must not find it.
