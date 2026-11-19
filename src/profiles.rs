@@ -13,7 +13,7 @@
 
 use crate::agents::{self, StartLine};
 use crate::catalogue::RosterEntry;
-use crate::config::{Config, ProfileConfig};
+use crate::config::{AgentStart, Config, ProfileConfig};
 use crate::vendors::{self, VendorId};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -99,6 +99,24 @@ pub fn line_with(start: StartLine, card: VendorId, model: Option<&str>, effort: 
     let mode = mode.map(|mode| card_mode(card, mode));
     let command = with_effort_and_mode(command, effort, mode.as_deref())?;
     Ok((command, is_thread))
+}
+
+/// The line of a start that no profile asked for (`Start Thread`, the `+` menu, the default agent): `start` as it is, and where it is a Thread's and the person said what
+/// the agent starts with (`[agent_start.KEY]`, `config::AgentStart`), the model, the effort and the mode of that table on it, by the road a profile's start takes
+/// (`line_with`): the agent is asked for them once its session is up, a word that it does not offer ends the start with the list of what it does, and the mode is
+/// read from the line by `vendors::power` as any mode is, so a helper never starts with more power than its Manager whatever the table says. A line that is no
+/// Thread's, and a table with no word for a start, give `start` as it was.
+pub fn line_with_starts(start: StartLine, card: VendorId, starts: Option<&AgentStart>) -> String {
+    let own = match &start {
+        StartLine::Thread(line) | StartLine::AsGiven(line) => line.clone(),
+    };
+    let Some(starts) = starts.filter(|starts| starts.has_words()) else {
+        return own;
+    };
+    match line_with(start, card, starts.model.as_deref(), starts.effort.as_deref(), starts.mode.as_deref()) {
+        Ok((line, true)) => line,
+        _ => own,
+    }
 }
 
 /// The id of a mode as the card of the agent writes it, for a word that a person typed as the id or as the name in another case (`Plan`, `Accept Edits`).

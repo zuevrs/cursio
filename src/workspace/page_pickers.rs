@@ -405,7 +405,7 @@ impl Workspace {
         let who = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
         let chosen = if page { self.entry_for_new_thread_in(Some(&dir), cx) } else { None };
         let (line, named) = match (chosen, command) {
-            (Some(entry), _) => (entry.start_line(), entry.name),
+            (Some(entry), _) => (entry.start_line_with_starts(&self.config), entry.name),
             (None, Some(command)) => (command, who),
             (None, None) => {
                 self.say_why(pane, tr!("There is no agent to start in that folder").to_string(), true, cx);

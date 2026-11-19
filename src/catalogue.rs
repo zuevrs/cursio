@@ -132,6 +132,20 @@ impl Entry {
         }
     }
 
+    /// `start_line` with what the person said a new Thread of this agent starts with (`[agent_start.KEY]`: the model, the effort and the mode), by the road a profile's start
+    /// takes (`profiles::line_with_starts`). It is the line of the doors that start a plain Thread: `Start Thread`, the `+` menu and the default agent. An agent that is none of
+    /// the cards, one that is written as an `[[acp_agent]]`, a screen-only one and a table with no word for a start give `start_line` as it is.
+    pub fn start_line_with_starts(&self, config: &Config) -> String {
+        let line = self.start_line();
+        if self.own || self.kind != Kind::Acp {
+            return line;
+        }
+        let Some(card) = crate::vendors::by_name(&self.name) else {
+            return line;
+        };
+        crate::profiles::line_with_starts(agents::StartLine::Thread(line), card, config.agent_start_of(card))
+    }
+
     /// Where its program is, if anywhere: a path as it is, a name in the places programs are looked for.
     pub fn program_in(&self, dirs: &[PathBuf]) -> Option<PathBuf> {
         let word = self.needs.as_str();

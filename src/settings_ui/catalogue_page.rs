@@ -363,7 +363,7 @@ impl SettingsView {
     /// Start chat: a tab, in the folder of the one that is open, which runs the chat with the agent.
     fn catalogue_start(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(entry) = self.catalogue.entry(id) {
-            cx.emit(SettingsEvent::StartChat(entry.start_line()));
+            cx.emit(SettingsEvent::StartChat(entry.start_line_with_starts(&self.config)));
         }
     }
 

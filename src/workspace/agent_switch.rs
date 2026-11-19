@@ -407,7 +407,7 @@ impl Workspace {
             }
             return Some(self.open_agentless_thread(cwd, window, cx));
         };
-        let line = entry.start_line();
+        let line = entry.start_line_with_starts(&self.config);
         let pane = self.start_thread_tab(cwd, &entry, line, window, cx);
         if let Some(why) = unstartable {
             self.say_here(why, true, cx);

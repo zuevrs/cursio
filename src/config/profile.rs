@@ -81,7 +81,7 @@ impl ProfileConfig {
 
 /// A word of a profile as it is kept: without the characters that turn a line round (`wire::without_turning`), trimmed, one line, none where nothing
 /// is left, cut at a whole letter where it is too long.
-fn word(said: Option<String>, most: usize) -> Option<String> {
+pub(super) fn word(said: Option<String>, most: usize) -> Option<String> {
     let said = said?;
     let one_line = crate::wire::without_turning(&said).split_whitespace().collect::<Vec<_>>().join(" ");
     let cut = crate::graphemes::head(&one_line, most).to_string();

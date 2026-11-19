@@ -113,7 +113,7 @@ impl Workspace {
             agent_for_new_thread(&merged.entries, named.as_deref(), last, self.projects.agents.latest(), &state_of).cloned()
         });
         let Some(entry) = entry else { return false };
-        let line = entry.start_line();
+        let line = entry.start_line_with_starts(&self.config);
         let Some(pane) = self.start_thread_split(axis, cwd, &entry, line, window, cx) else { return false };
         self.show_page(pane, window, cx);
         true
@@ -217,7 +217,7 @@ impl Workspace {
         if !can_start {
             return None;
         }
-        let line = entry.start_line();
+        let line = entry.start_line_with_starts(&self.config);
         self.start_thread_tab(cwd, &entry, line, window, cx)
     }
 
