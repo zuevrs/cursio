@@ -40,7 +40,7 @@ quit
 #? has describe_sessions.txt sessions listed: 1 (0 pinned, 0 more archived)
 #? has describe_sessions.txt session 0:  "remember the word blueberry" (Claude Code, project)
 #? has describe_sessions.txt sessions earlier: 1: [Claude Code] remember the word blueberry
-#? has chat_resumed.txt state: ended: Claude Code is not installed
+#? has chat_resumed.txt state: ended: Node.js was not found, and the Thread of Claude Code needs it: get it at https://nodejs.org
 #? has chat_resumed.txt cursio: acp: cannot run npx: it is not there
 # The dump wraps its rows at 80 columns and the prompt is part of the first row, so where the command breaks follows the length of the folder of the world:
 # the command is matched with a line break allowed between any two of its characters.

@@ -48,10 +48,10 @@ quit
 #? match c04_doctor.txt ^\s*ok\s+data folder
 #? has c05_doctor_agents.txt exit 0
 #? has c06_agent_list.txt exit 0
-#? count c06_agent_list.txt 9 "installed": false
-#? count c06_agent_list.txt 9 "opens": "Thread"
+#? count c06_agent_list.txt 13 "installed": false
+#? count c06_agent_list.txt 13 "opens": "Thread"
 #? has c07_hooks_look.txt exit 0
-#? count c07_hooks_look.txt 9 ^[a-z-]+\tabsent
+#? count c07_hooks_look.txt 13 ^[a-z-]+\tabsent
 #? has c08_library_list.txt exit 0
 #? has c09_sessions.txt exit 0
 #? has c10_completions_bash.txt exit 0
