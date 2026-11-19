@@ -23,7 +23,8 @@ impl Workspace {
     /// (a tab on another computer makes no task: the line says so).
     pub fn open_task_thread(&mut self, words: Option<&str>, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if self.machine.is_some() {
-            return Err("A task is made on this Mac, from a tab of this Mac: this tab is on another computer.".to_string());
+            let this = crate::this_computer::in_a_sentence();
+            return Err(format!("A task is made on {this}, from a tab of {this}: this tab is on another computer."));
         }
         let Some(pane) = self.open_thread_tab(false, window, cx) else {
             // `open_thread_tab` has said why in a line of the window; the caller that keeps what a person typed (the quick entry) is told the same words.

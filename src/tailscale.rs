@@ -283,7 +283,7 @@ pub fn classify_status(json: &str, name: &str, host: &str) -> Option<String> {
     let doc: StatusDoc = serde_json::from_str(trimmed).ok()?;
     let backend = doc.backend_state.as_deref().map(str::trim).unwrap_or("");
     if !backend.is_empty() && backend != "Running" {
-        return Some("Tailscale is off on this Mac".to_string());
+        return Some(format!("Tailscale is off on {}", crate::os_words::system_words("this Mac")));
     }
     let peers = doc.peer?;
     let target = extract_ssh_target(host);

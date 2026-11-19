@@ -82,7 +82,7 @@ impl Workspace {
     pub(super) fn run_key_script(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(script) = live::scripts().get(at).cloned() else { return };
         if let Some(computer) = self.machine.clone() {
-            self.notice(format!("{} is a program of this Mac, and this window is of {computer}", script.name), true, cx);
+            self.notice(format!("{} is a program of {}, and this window is of {computer}", script.name, crate::this_computer::in_a_sentence()), true, cx);
             return;
         }
         let folder = script.cwd.as_deref().map(PathBuf::from).or_else(|| self.current_directory(cx));

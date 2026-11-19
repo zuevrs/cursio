@@ -95,7 +95,7 @@ fn empty_changes(in_repository: bool, branch: Option<&str>, theme: Theme) -> Sta
 /// What the Changes view says when git is not there to ask: the sentence names the computer that lacks it (this Mac, or the name that
 /// was given to the other one), and the line under it says what to do.
 fn no_git_words(machine: Option<&str>) -> (String, &'static str) {
-    (format!("Git is not installed on {}", machine.unwrap_or("this Mac")), "Install Git, then try again")
+    (format!("Git is not installed on {}", machine.unwrap_or(crate::this_computer::in_a_sentence())), "Install Git, then try again")
 }
 
 /// What the line over the list of changes says they come to. A list that git's answer was cut to (`cut` is how many there were past
