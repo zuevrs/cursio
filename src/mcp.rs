@@ -1169,7 +1169,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_spawn",
             "Start a pane",
-            "Start a new pane for a shell or a program that is not an agent, in `cwd` if named, running `run` if given; to start a coding agent (claude, codex, opencode, pi, omp, cursor), use `agent_start` instead. A `run` that starts a helper with more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it by hand. A `run` that starts a helper that may write gets a Worktree of its own, as `agent_start` gives one (`same_folder: true` keeps it in this Folder).",
+            "Start a new pane for a shell or a program that is not an agent, in `cwd` if named, running `run` if given; to start a coding agent, one of those that `agent_list` names, use `agent_start` instead. A `run` that starts a helper with more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it by hand. A `run` that starts a helper that may write gets a Worktree of its own, as `agent_start` gives one (`same_folder: true` keeps it in this Folder).",
             Group::Panes,
             // A `run` is any command line, so it is code that runs: `Does`, as `pane_send` and `agent_start` are (fix102 s2).
             Effect::Does,
@@ -1447,7 +1447,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_list",
             "List known coding agents",
-            "The coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`, `hermes`, `agy`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`), then the person's profiles (`profile: true`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where known. Call `agent_list` before picking a helper agent or model when the user named none, and ask first before a stronger model than yours, or a paid one when a free one will do.",
+            "The coding agents Cursio knows, then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`), then the person's profiles (`profile: true`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where known. Call `agent_list` before picking a helper agent or model when the user named none, and ask first before a stronger model than yours, or a paid one when a free one will do.",
             Group::Panes,
             Effect::Reads,
             vec![],
@@ -1941,7 +1941,7 @@ pub fn project_tools() -> Vec<Tool> {
             vec![
                 text("name", "What the task is called: a few words; the branch and the folder are made from it.").must(),
                 text("base", "The branch to begin at; where the project is now when left out."),
-                text("agent", "An agent to start in it as a Thread helper of this pane, by name (claude, codex, omp, pi, opencode, cursor-agent, gemini); only the worktree when left out."),
+                text("agent", "An agent to start in it as a Thread helper of this pane, by name (one of those that `agent_list` names); only the worktree when left out."),
                 text("prompt", "The first work for the agent, when an agent is started."),
                 yes("wait", "With an agent and a prompt: wait until the agent is done with it, or needs the user."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
