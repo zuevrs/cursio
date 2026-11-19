@@ -272,7 +272,7 @@ Cursio downloads the new dmg in the background, checks it against the release's 
 
 ## When something is wrong
 
-`cursio doctor` says what is set up for Cursio and what is not, and what to run for the rest. `cursio hooks look` says how each agent stands. `cursio report` writes a file for you to read, with the secrets taken out, and sends nothing. [REFERENCE.md](REFERENCE.md#what-an-agent-and-cursio-said-to-each-other) shows how to keep a log of what an agent and Cursio said to each other. The README says where to report a fault.
+`cursio doctor` says what is set up for Cursio and what is not, and what to run for the rest. `cursio hooks look` says how each agent stands. Settings, Diagnostics says the same in the window (the agents and their hooks and versions, the session server, the logs and the plugins) and has one button, **Copy report**, that puts it on the clipboard for an issue. `cursio report` writes a file for you to read, with the secrets taken out, and sends nothing. [REFERENCE.md](REFERENCE.md#what-an-agent-and-cursio-said-to-each-other) shows how to keep a log of what an agent and Cursio said to each other. The README says where to report a fault.
 
 ## Where Cursio keeps things
 

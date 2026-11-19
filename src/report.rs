@@ -528,7 +528,7 @@ pub fn subsystems_in(
 
 /// What this computer says it is, for the line `system` of the about file: the Mac's version and its kernel; on Windows the version that `ver` prints and the kind of CPU. It is the line
 /// that a report is first read for, and it was left empty on Windows (neither `/usr/bin/sw_vers` nor `uname` is there).
-fn system_line() -> String {
+pub(crate) fn system_line() -> String {
     #[cfg(windows)]
     {
         windows_system(&say(&crate::os_shell::cmd_program().to_string_lossy(), &["/d", "/c", "ver"]), std::env::consts::ARCH)

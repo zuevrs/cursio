@@ -37,12 +37,14 @@ fn the_about_page_is_the_last_of_the_list_so_that_the_place_a_person_kept_is_whe
     // (Plugins is the thirteenth, from zero, and was the twelfth). The place that a person kept is a value of the running program only, so no one's place is lost.
     // Mended again to the new fact (`build280_subscriptions_place`): the Subscriptions page stands between the Rail and Customize, so the list has sixteen slots and the pages
     // after it stand one place further (Plugins is the fourteenth, from zero).
-    assert_eq!(Page::ALL.len(), 16);
+    // Mended again to the new fact (b2609): the Diagnostics page stands just before About, so the list has seventeen slots and About is the seventeenth; the pages before Diagnostics
+    // keep their places (Plugins is still the fourteenth), and the group of About has two pages.
+    assert_eq!(Page::ALL.len(), 17);
     // The pages that were there before it keep their places among themselves (a place is kept by its number).
     assert_eq!(Page::ALL.iter().position(|page| *page == Page::Plugins), Some(14));
     assert_eq!((Page::About.title(), Page::About.name().as_str()), ("About", "about"));
-    // It is a group of its own, and the group has no word over it.
-    assert!(Page::ALL.iter().filter(|page| page.group() == Page::About.group()).count() == 1);
+    // It is a group of its own, and the group has no word over it: About and the Diagnostics page that stands over it (b2609: the group had About alone, and the count was 1).
+    assert!(Page::ALL.iter().filter(|page| page.group() == Page::About.group()).count() == 2);
 }
 
 #[gpui_kit::test]

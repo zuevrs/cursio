@@ -105,6 +105,8 @@ mod scheme_editor_row;
 mod mac_only;
 // The lines of Settings, Computers taken by hand and let go on another, which puts the computers in the order a person likes (`machine_order`).
 mod computer_order;
+// The page of what `cursio doctor` and `cursio plugin doctor` say, in the window, with the button that copies it for an issue (b2609).
+mod diagnostics_page;
 #[cfg(test)]
 mod pc_words_tests;
 #[cfg(test)]
@@ -342,15 +344,18 @@ pub enum Page {
     /// What each agent says of its plan, and what the agents used (`subscriptions_page.rs`): the card of the line under the field of a Thread, as a page. It stands after the
     /// Rail in the list; the pages after it moved one slot, and the place that a person kept (`last_page_idx`) is a value of the running program only.
     Subscriptions,
-    /// Which version runs, whether a newer one is out, and the switch of the daily look for one (`about_page.rs`). It is the last page, so
-    /// that a page put after the others moves none of them (General, put first, moved every slot by one: a place that a person kept, `last_page_idx`,
-    /// is a value of the running program only, so nobody's place was lost by it).
+    /// Which version runs, whether a newer one is out, and the switch of the daily look for one (`about_page.rs`). It is the last page of the list, and a page that comes later is put
+    /// before it (Diagnostics was: the slot of About moved by one, and a place that a person kept, `last_page_idx`, is a value of the running program only, so nobody's place was lost).
     About,
+    /// What `cursio doctor` and `cursio plugin doctor` say, in the window (`diagnostics_page.rs`, b2609): how each agent stands, the session server, the logs and the plugins, and
+    /// one button that copies it all for an issue. It is the last variant of the enum, so that no page moved among the others when it came, and the list puts it just before About, which
+    /// stays the last row of the list (`Page::ALL`).
+    Diagnostics,
 }
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 16] = [
+    const ALL: [Page; 17] = [
         Page::General,
         Page::Appearance,
         Page::Notifications,
@@ -366,6 +371,7 @@ impl Page {
         Page::Computers,
         Page::Schedules,
         Page::Plugins,
+        Page::Diagnostics,
         Page::About,
     ];
 
@@ -391,14 +397,15 @@ impl Page {
             Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions => "Agents",
             Page::Tools | Page::Computers => "Integrations",
             Page::Schedules | Page::Plugins => "Automation",
-            Page::About => "About",
+            // Diagnostics is listed with About (b2609): the two are the pages that say what this Cursio is and how it stands, and they are the group at the foot of the list.
+            Page::About | Page::Diagnostics => "About",
         }
     }
 
-    /// The word drawn over the first page of this page's group, where the group has one. About stands alone and its group is named as its page is, so
-    /// a word over it would say `About` twice: it keeps the room of a group and no name.
+    /// The word drawn over the first page of this page's group, where the group has one. About's group is named as its page is, so a word over it would say `About` twice:
+    /// it keeps the room of a group and no name (and Diagnostics, which stands above About in the same group, has none either).
     fn group_name(self) -> Option<&'static str> {
-        (self != Page::About).then(|| self.group())
+        (!matches!(self, Page::About | Page::Diagnostics)).then(|| self.group())
     }
 
     /// The picture of the page in the list: one line icon of the set (`assets`), drawn at `controls::ICON` in the ink of its row's words, so
@@ -424,6 +431,8 @@ impl Page {
             // The sparkle of a plan's own features (the bolt is Customize's, which a test says no listed page wears): a picture that no other page and no line of the bar's menu has.
             Page::Subscriptions => assets::SPARKLES,
             Page::About => assets::INFORMATION_CIRCLE,
+            // The eye: the page looks at this computer and tells what it sees (no other page wears it).
+            Page::Diagnostics => assets::EYE,
         }
     }
 
@@ -447,6 +456,7 @@ impl Page {
             // What the page says, in the words of a person who has never met a plan's limit (fix417, his A852: he did not know what `Subscriptions` was for). Its name for scripts is still `subscriptions`.
             Page::Subscriptions => "Usage and limits",
             Page::About => "About",
+            Page::Diagnostics => tr_const!("Diagnostics"),
         }
     }
 
@@ -978,6 +988,8 @@ pub struct SettingsView {
     stops: keys::Stops,
     /// The About page: the version that runs and the newer one that the check found, read when the window opens and when the page is.
     about: about_page::About,
+    /// The Diagnostics page: what the last look at this computer found, and the plugins as the plugin doctor tells them (`diagnostics_page.rs`).
+    diagnostics: diagnostics_page::Diagnostics,
     /// The project of the front tab, for the pages with a setting that a project may say for itself (`project_scope`), and which of the
     /// two the person chose: all projects, or this one.
     front: Option<project_scope::Front>,
@@ -1135,6 +1147,7 @@ impl SettingsView {
             plugins: Default::default(),
             stops: Default::default(),
             about: about_page::About::read(config),
+            diagnostics: Default::default(),
             front: None,
             scope: project_scope::Scope::All,
             selection,
@@ -1156,6 +1169,10 @@ impl SettingsView {
         }
         if view.page == Page::Computers {
             view.sync_meters_polling(cx);
+        }
+        // The page of the diagnostics may be the one that opens first: the computer is looked at at once.
+        if view.page == Page::Diagnostics {
+            view.diagnostics_look(cx);
         }
         if view.page == Page::Customize {
             view.library_refresh(cx);
@@ -1323,6 +1340,9 @@ impl SettingsView {
         }
         if page == Page::Subscriptions {
             self.subs_read(cx);
+        }
+        if page == Page::Diagnostics {
+            self.diagnostics_look(cx);
         }
         if page == Page::Tools && self.tools_busy.is_none() {
             // What an agent has of the tools may have been changed from outside.
@@ -1664,6 +1684,7 @@ impl SettingsView {
             + &self.describe_model_rows()
             + &self.describe_links()
             + &self.subscriptions_describe()
+            + &self.diagnostics_describe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3594,6 +3615,7 @@ impl SettingsView {
             Page::Rail => self.rail_items(cx),
             Page::Subscriptions => self.subscription_items(cx),
             Page::About => self.about_items(cx),
+            Page::Diagnostics => self.diagnostics_items(cx),
         };
         mac_only::left_out(mac_only::hides_rows(), page, items)
     }
@@ -4536,6 +4558,7 @@ impl SettingsView {
             }
             Page::Subscriptions => self.subscriptions_searchable(),
             Page::About => self.about_searchable(),
+            Page::Diagnostics => self.diagnostics_searchable(),
         }
     }
 
@@ -4991,8 +5014,10 @@ fn over_each(listed: &[Page]) -> Vec<Option<Over>> {
 }
 
 /// How tall a row of the list of pages is and how far one is from the next. They are tighter than the lists of the window (`controls::ROW`, 32) so
-/// that the whole list, with the names of its groups, stands in the biggest card (`WIDTH` by 680) with no scroll; in a lower window it scrolls.
-const PAGE_ROW: f32 = 30.0;
+/// that the whole list, with the names of its groups, stands in the biggest card (`WIDTH` by 680) with no scroll; in a lower window it scrolls. A row was 30 high until the
+/// Diagnostics page (b2609) made the list one row longer (32 points with its gap): sixteen rows of 28 and their gaps are as long as the fifteen of 30 were, so that the list
+/// still stands in the card (`group_names.rs` pins it).
+const PAGE_ROW: f32 = 28.0;
 const PAGE_GAP: f32 = 2.0;
 /// How tall the name over a group is, how big its words are (in the faint ink), and the room over a group that has no name. The name was 20 high until
 /// the Subscriptions page (`build280_subscriptions_place`) made the list a row longer (32 points): each of the five names gave 4 back, so that the whole

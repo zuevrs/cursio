@@ -35,6 +35,7 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Schedules => "Automations start an agent for you at set times, and keep a record of what each run did.",
         Page::Plugins => first_sentence(plugins_page::LEAD),
         Page::About => "The version of Cursio you run, how it looks for and gets updates, and where its settings file is.",
+        Page::Diagnostics => tr!("What Cursio finds on this computer: agents, session server, logs and plugins, and a report to copy."),
         Page::Customize => "",
     }
 }

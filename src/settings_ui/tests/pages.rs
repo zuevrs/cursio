@@ -116,7 +116,7 @@ fn the_pages_are_listed_in_groups_that_stay_together_and_each_page_is_in_the_lis
             groups.push(page.group());
         }
     }
-    // Mended to the new fact (build33_update_notices, u4): the About page stands last and alone, in a group of its own.
+    // Mended to the new fact (build33_update_notices, u4): the About page stands last, in a group of its own (since b2609 the Diagnostics page stands over it in that group).
     assert_eq!(groups, ["Personal", "Work", "Agents", "Integrations", "Automation", "About"]);
     // Mended to the new fact (build242, item 3): the settings open on General, which stands first, and a search lists the pages in this order.
     assert_eq!(Page::ALL[0], Page::General);

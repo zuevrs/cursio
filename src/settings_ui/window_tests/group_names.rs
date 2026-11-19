@@ -1,8 +1,11 @@
 //! The names over the groups of the list of pages (`build242_settings_names_icons_general`, item 2): the word of a group stands over its first page, it is
-//! a line and no row (a press on it does nothing), the rows are 30 high and 2 apart, and the whole list of fifteen pages stands in the biggest card, which
+//! a line and no row (a press on it does nothing), the rows are 28 high and 2 apart, and the whole list of sixteen pages stands in the biggest card, which
 //! is 680 high, with nothing to scroll. A lower window scrolls it, and brings the first page of a group in with its name.
 //! MENDED to the new fact (`build280_subscriptions_place`): the Subscriptions page is a row more, and with the names 20 high the list ended 10 points past the
 //! file link under it (the About row was cut by the fold in the default window), so the name is 16 high (`GROUP_NAME_HEIGHT`, 20 points back in all).
+//! MENDED again to the new fact (b2609): the Diagnostics page is one row more (32 points with its gap), and the list is as long as it was when the rows are 28
+//! high and not 30 (`PAGE_ROW`: sixteen rows of 28 and the gaps are the fifteen of 30 and theirs), so that it still stands in the biggest card with nothing to scroll.
+//! The pin is not loosened: the number in it is the row's new height.
 
 use super::welcome_settings::narrow;
 use super::*;
@@ -32,7 +35,7 @@ fn each_group_but_about_has_its_name_over_its_first_page_as_wide_as_the_rows_and
     let mut names = Vec::new();
     for (at, page) in listed.iter().enumerate() {
         let first_of_its_group = at == 0 || listed[at - 1].group() != page.group();
-        // A group's name is one box, over the first page of the group; About stands alone and is named as its page is.
+        // A group's name is one box, over the first page of the group; the group of About (Diagnostics and About, b2609) has none, and is named as its last page is.
         if first_of_its_group && page.group_name().is_some() {
             let (word, line) = (boxes.at(&name_of(page.group())), row(&boxes, *page));
             assert!(near(word.h, GROUP_NAME_HEIGHT), "the name of {} is {GROUP_NAME_HEIGHT} high: {word:?}", page.group());
@@ -50,7 +53,7 @@ fn each_group_but_about_has_its_name_over_its_first_page_as_wide_as_the_rows_and
 }
 
 #[gpui_kit::test]
-fn the_rows_are_30_high_and_2_apart_and_a_name_takes_the_place_of_the_room_between_two_groups(cx: &mut TestAppContext) {
+fn the_rows_are_28_high_and_2_apart_and_a_name_takes_the_place_of_the_room_between_two_groups(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
     let boxes = drawn(cx, handle);
     let listed = Page::listed_pages();
@@ -65,7 +68,7 @@ fn the_rows_are_30_high_and_2_apart_and_a_name_takes_the_place_of_the_room_betwe
             // The last row of a group, the gap, the name, the gap, the first row of the next.
             PAGE_GAP + GROUP_NAME_HEIGHT + PAGE_GAP
         } else {
-            // About has no name, and the room of the old list is all that stands over it.
+            // The group of About has no name (its first page is Diagnostics, b2609), and the room of the old list is all that stands over it.
             PAGE_GAP + GROUP_ROOM + PAGE_GAP
         };
         assert!(near(between, wanted), "{:?} to {:?}: {between} apart, wanted {wanted}", pair[0], pair[1]);
@@ -142,13 +145,13 @@ fn the_group_names_and_the_places_of_the_children_of_the_list_are_what_the_list_
     let listed = Page::listed_pages();
     let overs = over_each(&listed);
     assert_eq!(overs.len(), listed.len());
-    // One over the first page of each group, a name for every group but About, which has the room and no word.
+    // One over the first page of each group, a name for every group but About's, which has the room and no word (the room is over Diagnostics, its first page, b2609).
     let names: Vec<&str> = overs.iter().flatten().filter_map(|over| if let Over::Name(name) = over { Some(*name) } else { None }).collect();
     assert_eq!(names, ["Personal", "Work", "Agents", "Integrations", "Automation"]);
     let rooms = overs.iter().flatten().filter(|over| **over == Over::Room).count();
-    assert_eq!(rooms, 1, "the room is the one over About");
-    assert_eq!(Page::About.group_name(), None);
-    assert!(listed.iter().filter(|page| **page != Page::About).all(|page| page.group_name() == Some(page.group())));
+    assert_eq!(rooms, 1, "the room is the one over the group of About");
+    assert_eq!((Page::About.group_name(), Page::Diagnostics.group_name()), (None, None));
+    assert!(listed.iter().filter(|page| !matches!(page, Page::About | Page::Diagnostics)).all(|page| page.group_name() == Some(page.group())));
     // The children of the list, as the renderer lays them out: what is over a page, then the page.
     let mut children: Vec<Result<Over, Page>> = Vec::new();
     for (at, page) in listed.iter().enumerate() {

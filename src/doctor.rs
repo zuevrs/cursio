@@ -161,10 +161,9 @@ fn plural(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-/// The facts, in words.
-pub fn lines(facts: &Facts) -> Vec<Line> {
-    let mut lines = Vec::new();
-    lines.push(match &facts.server {
+/// The session server, in the one line that `cursio doctor` opens with and that the Diagnostics page of the settings says in the same words.
+pub fn server_line(probe: &Probe) -> Line {
+    match probe {
         Probe::Running(panes) => {
             line(Mark::Ok, "session server", format!("running, with {}", plural(*panes, "pane", "panes")), None)
         }
@@ -180,7 +179,13 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             format!("there is one, and {problem}; ending it ends what it runs, and a new one starts by itself"),
             Some("cursio --kill-server"),
         ),
-    });
+    }
+}
+
+/// The facts, in words.
+pub fn lines(facts: &Facts) -> Vec<Line> {
+    let mut lines = Vec::new();
+    lines.push(server_line(&facts.server));
     lines.push(warm_line(&facts.warm));
     lines.push(match &facts.config {
         ConfigFacts::Missing => line(
@@ -447,8 +452,14 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
     lines
 }
 
+/// Where the window's own log is and how much it holds now: what `gather` puts in `Facts::window_log`, and what the Diagnostics page of the settings reads for its row of logs.
+pub fn window_log_now() -> WindowLogFacts {
+    let at = crate::window_log::path();
+    WindowLogFacts { bytes: std::fs::metadata(&at).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()), path: tilde(&at) }
+}
+
 /// Where the window's own log is, in one line: the place, and what it holds, or that the window has not written one yet.
-fn window_log_line(log: &WindowLogFacts) -> Line {
+pub fn window_log_line(log: &WindowLogFacts) -> Line {
     match log.bytes {
         Some(bytes) => line(
             Mark::Ok,
@@ -737,10 +748,7 @@ pub fn gather(try_machines: bool) -> Facts {
         schedules: schedule_facts(&config),
         prompts: config.prompts.problems.clone(),
         shell: ShellFacts { on: config.terminal.shell_integration, name: crate::pty::shell_name() },
-        window_log: {
-            let at = crate::window_log::path();
-            WindowLogFacts { bytes: std::fs::metadata(&at).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()), path: tilde(&at) }
-        },
+        window_log: window_log_now(),
         warm: crate::acp::warm::held_now(),
         command: {
             // The PATH this shell has is the person's own, as `doctor` runs in it: no second shell is started to ask.
@@ -850,9 +858,15 @@ pub fn command(args: &[String]) -> i32 {
 mod cards;
 #[cfg(test)]
 mod cards_tests;
-mod health;
+// `pub(crate)`: the Diagnostics page of the settings reads how each agent stands from here (`health::standing`), the same facts that `cursio doctor --agents` prints.
+pub(crate) mod health;
 #[cfg(test)]
 mod health_tests;
+// How each agent stands, said for the rows of the Diagnostics page of the settings (b2609): only the window asks.
+#[cfg(feature = "gui")]
+pub(crate) mod standing;
+#[cfg(all(test, feature = "gui"))]
+mod standing_tests;
 pub(crate) mod windows;
 #[cfg(test)]
 mod windows_tests;
