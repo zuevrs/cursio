@@ -2,6 +2,7 @@
 //! tool that wrote milliseconds, or by hand, has dates that no clock holds. The row of such a commit is a row like any other.
 
 use super::*;
+use std::time::{Duration, UNIX_EPOCH};
 
 /// What `git log` said for one commit, in the format that `gitops::log` asks for, with `date` as the digits of its date.
 fn one_commit_dated(date: &str) -> Vec<gitops::Commit> {
