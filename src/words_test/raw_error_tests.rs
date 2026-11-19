@@ -1,0 +1,1190 @@
+//! One rule of the words, and the scanner that holds it: an `io::Error` is never put bare into a line that a person reads.
+//!
+//! What the system says of a failed file, folder, program or socket is `No such file or directory (os error 2)`: a number that says nothing to a
+//! person, in the language of the PC and not of the program. `io_words` has the words of a person for it, so a line that tells of such a failure
+//! says what was being done and then `io_words::why(&error)` (or `why_at(path, &error)` where the failing call had a path), never `{error}`.
+//!
+//! The scanner has no types. It reads the code of the program (not a test, not a comment, not a string) for the macros that make a line (`format!`,
+//! `tr_f!`, `write!`, `println!` and the like), and for each hole of theirs that is a variable by itself (`{error}`, `{error:?}`, or `{}` with `error`
+//! after it) it asks where the variable came from. It is an `io::Error` where the text says so, and only there: the variable is bound by `Err(error)`
+//! of a `match` or an `if let` over a call that returns one, or by the closure of a `map_err` (or `unwrap_or_else`, ...) over such a call, or it is
+//! given as `error: &io::Error`. A call returns one when it is a function of `std::fs`, of a `File` or a socket, a program that is run (`spawn`,
+//! `output`, `status`), a method of `Read` or `Write`, or a function of this program that is declared to return an `io::Result`.
+//!
+//! What it does not see is not found, and is not said to be fine: an error that went through a variable of its own (`let outcome = ..; if let
+//! Err(error) = outcome`), through a function that is not declared to return an `io::Result`, through `?` into another kind of error, or as
+//! `error.to_string()`. The places it finds are in `NOT_YET_MENDED`, by file: a table that only shrinks (a place mended takes its number down, a
+//! new place cannot be added).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{Walk, is_test_file, without_test_items};
+
+/// The macros that make a line, and how many arguments stand before its text (`write!(out, "..")` has the writer first).
+const LINE_MACROS: &[(&str, usize)] = &[("format", 0), ("tr_f", 0), ("print", 0), ("println", 0), ("eprint", 0), ("eprintln", 0), ("write", 1), ("writeln", 1)];
+
+/// The methods that return an `io::Result` on whatever they are called: those of `Read`, `Write` and `Seek`, of a file, a socket and a child program.
+const IO_METHODS: &[&str] = &[
+    "write_all",
+    "write_vectored",
+    "flush",
+    "read_line",
+    "read_to_string",
+    "read_to_end",
+    "read_exact",
+    "sync_all",
+    "sync_data",
+    "set_len",
+    "set_nonblocking",
+    "set_read_timeout",
+    "set_write_timeout",
+    "set_modified",
+    "local_addr",
+    "peer_addr",
+    "accept",
+    "shutdown",
+    "try_clone",
+    "try_wait",
+    "wait_with_output",
+    "seek",
+    "metadata",
+    "modified",
+    "created",
+    "accessed",
+    "read_dir",
+    "read_link",
+    "canonicalize",
+    "set_permissions",
+];
+
+/// The types whose `open`, `create`, `bind` and `connect` return an `io::Result`.
+const IO_TYPES: &[&str] = &["File", "OpenOptions", "TcpListener", "TcpStream", "UdpSocket", "UnixListener", "UnixStream"];
+
+/// What a method does to a `Result` without changing its error.
+const KEEPS_THE_ERROR: &[&str] = &["map", "and_then", "inspect", "as_ref", "as_mut"];
+
+/// The methods whose closure is given the error of the `Result` they are called on.
+const GIVES_THE_ERROR: &[&str] = &["map_err", "or_else", "unwrap_or_else", "inspect_err", "is_err_and"];
+
+/// The files that still put an `io::Error` into a line bare, and in how many places each: what the scanner found when the rule was made, less
+/// what has been mended since. The table only goes down: a place that is mended takes its number down (a file with none leaves the table), and
+/// a place that is new is a fault whatever the table says.
+const NOT_YET_MENDED: &[(&str, usize)] = &[
+    ("src/acp/tools.rs", 1),
+    ("src/browser.rs", 6),
+    ("src/chat_ui/omp_settings.rs", 1),
+    ("src/chat_ui/paste_chip.rs", 2),
+    ("src/codex_bridge.rs", 7),
+    ("src/forward.rs", 3),
+    ("src/harness.rs", 11),
+    ("src/mcp.rs", 3),
+    ("src/mcp_setup.rs", 1),
+    ("src/omp_config.rs", 2),
+    ("src/peer.rs", 1),
+    ("src/project.rs", 1),
+    ("src/remote.rs", 5),
+    ("src/screen.rs", 3),
+    ("src/server.rs", 1),
+    ("src/sessions/cli.rs", 1),
+    ("src/vendors/omp.rs", 2),
+    ("src/wake.rs", 1),
+];
+
+/// A place that puts an `io::Error` into a line bare.
+#[derive(Debug, PartialEq)]
+pub(super) struct Site {
+    pub(super) line: usize,
+    /// The variable that is put into the line.
+    pub(super) name: String,
+    /// The line of the code, with the blanks cut off at both ends.
+    pub(super) text: String,
+}
+
+/// What the program declares to return an `io::Result`: the names by file, the names that every declaration of the name in the program has so,
+/// and by file the variants of an enum that hold an `io::Error` (a name of a variant is the same in other enums).
+pub(super) struct Declared {
+    in_file: BTreeMap<String, BTreeSet<String>>,
+    everywhere: BTreeSet<String>,
+    variants: BTreeMap<String, BTreeSet<String>>,
+}
+
+/// The code of a source with each comment, string and character blanked to spaces (the newlines stay, so a place has the line it had), and
+/// the strings as they read, by the place of their first byte.
+struct Masked {
+    code: String,
+    strings: BTreeMap<usize, String>,
+}
+
+fn blank(code: &mut [u8], from: usize, to: usize) {
+    let to = to.min(code.len());
+    for byte in &mut code[from.min(to)..to] {
+        if *byte != b'\n' {
+            *byte = b' ';
+        }
+    }
+}
+
+fn mask(source: &str) -> Masked {
+    let s = source.as_bytes();
+    let n = s.len();
+    let mut code = s.to_vec();
+    let mut strings = BTreeMap::new();
+    let mut i = 0;
+    while i < n {
+        let c = s[i];
+        if c == b'/' && s.get(i + 1) == Some(&b'/') {
+            let end = s[i..].iter().position(|b| *b == b'\n').map_or(n, |p| i + p);
+            blank(&mut code, i, end);
+            i = end;
+            continue;
+        }
+        if c == b'/' && s.get(i + 1) == Some(&b'*') {
+            let mut depth = 1;
+            let mut j = i + 2;
+            while j < n && depth > 0 {
+                if s[j] == b'/' && s.get(j + 1) == Some(&b'*') {
+                    depth += 1;
+                    j += 2;
+                } else if s[j] == b'*' && s.get(j + 1) == Some(&b'/') {
+                    depth -= 1;
+                    j += 2;
+                } else {
+                    j += 1;
+                }
+            }
+            blank(&mut code, i, j);
+            i = j.min(n);
+            continue;
+        }
+        // r"..", r#".."#, br"..", cr".." (not the end of a name such as `bar"`)
+        if matches!(c, b'r' | b'b' | b'c') && (i == 0 || !Walk::is_word_byte(s[i - 1])) {
+            let mut j = i;
+            if c != b'r' && s.get(j + 1) == Some(&b'r') {
+                j += 1;
+            }
+            if s[j] == b'r' {
+                let mut k = j + 1;
+                while s.get(k) == Some(&b'#') {
+                    k += 1;
+                }
+                if s.get(k) == Some(&b'"') {
+                    let hashes = k - j - 1;
+                    let body = k + 1;
+                    let mut close = vec![b'"'];
+                    close.extend(std::iter::repeat_n(b'#', hashes));
+                    let end = s[body..].windows(close.len()).position(|w| w == close.as_slice()).map_or(n, |p| body + p);
+                    let stop = (end + close.len()).min(n);
+                    strings.insert(i, String::from_utf8_lossy(&s[body..end.min(n)]).into_owned());
+                    blank(&mut code, i, stop);
+                    code[i] = b'"';
+                    code[stop - 1] = b'"';
+                    i = stop;
+                    continue;
+                }
+            }
+            if c != b'r' && s.get(i + 1) == Some(&b'"') {
+                i += 1;
+                continue;
+            }
+        }
+        if c == b'"' {
+            let mut j = i + 1;
+            while j < n && s[j] != b'"' {
+                j += if s[j] == b'\\' { 2 } else { 1 };
+            }
+            let end = j.min(n);
+            strings.insert(i, Walk::decode(&s[i + 1..end]));
+            blank(&mut code, i + 1, end);
+            i = (j + 1).min(n);
+            continue;
+        }
+        if c == b'\'' {
+            // A char literal, or a lifetime or a label.
+            if s.get(i + 1) == Some(&b'\\') {
+                let end = s[i + 2..].iter().position(|b| *b == b'\'').map_or(n, |p| i + 2 + p + 1);
+                blank(&mut code, i + 1, end.saturating_sub(1));
+                i = end;
+                continue;
+            }
+            let width = match s.get(i + 1) {
+                Some(b) if *b >= 0xF0 => 4,
+                Some(b) if *b >= 0xE0 => 3,
+                Some(b) if *b >= 0xC0 => 2,
+                Some(_) => 1,
+                None => 0,
+            };
+            if width > 0 && s.get(i + 1 + width) == Some(&b'\'') {
+                blank(&mut code, i + 1, i + 1 + width);
+                i += 2 + width;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    Masked { code: String::from_utf8(code).unwrap_or_else(|_| source.to_string()), strings }
+}
+
+fn skip_blank_forward(code: &[u8], mut at: usize) -> usize {
+    while code.get(at).is_some_and(|b| b.is_ascii_whitespace()) {
+        at += 1;
+    }
+    at
+}
+
+/// The place just after the last byte before `at` that is not blank.
+fn skip_blank_back(code: &[u8], mut at: usize) -> usize {
+    while at > 0 && code[at - 1].is_ascii_whitespace() {
+        at -= 1;
+    }
+    at
+}
+
+/// The name that ends at `end`.
+fn word_ending_at(code: &[u8], end: usize) -> &[u8] {
+    let mut start = end;
+    while start > 0 && Walk::is_word_byte(code[start - 1]) {
+        start -= 1;
+    }
+    &code[start..end]
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// The place of the last whole word `word` in `window`.
+fn last_word(window: &[u8], word: &[u8]) -> Option<usize> {
+    let mut end = window.len();
+    while end >= word.len() {
+        let start = end - word.len();
+        if &window[start..end] == word && (start == 0 || !Walk::is_word_byte(window[start - 1])) && window.get(end).is_none_or(|b| !Walk::is_word_byte(*b)) {
+            return Some(start);
+        }
+        end -= 1;
+    }
+    None
+}
+
+/// The bracket that closes the one at `open`.
+fn matching(code: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in code.iter().enumerate().skip(open) {
+        match b {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The bracket that opens the one that closes at `close`, not before `floor`.
+fn matching_open(code: &[u8], close: usize, floor: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for i in (floor..=close).rev() {
+        match code[i] {
+            b')' | b']' | b'}' => depth += 1,
+            b'(' | b'[' | b'{' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Where the function that holds `at` begins (its `fn`), or the start of the source.
+fn function_start(code: &[u8], at: usize) -> usize {
+    let mut i = at.min(code.len());
+    while i >= 2 {
+        i -= 1;
+        if code[i] == b'f' && code[i..].starts_with(b"fn") && code.get(i + 2).is_some_and(|b| b.is_ascii_whitespace()) && (i == 0 || !Walk::is_word_byte(code[i - 1])) {
+            return i;
+        }
+    }
+    0
+}
+
+/// The names the program declares with an `io::Result` (or an `io::Error`) as their return, and the other names it declares, from one file's code.
+fn signatures(code: &str) -> Vec<(String, bool)> {
+    let bytes = code.as_bytes();
+    let mut out = Vec::new();
+    for (p, _) in code.match_indices("fn ") {
+        if p > 0 && Walk::is_word_byte(bytes[p - 1]) {
+            continue;
+        }
+        let name_start = skip_blank_forward(bytes, p + 2);
+        let mut name_end = name_start;
+        while name_end < bytes.len() && Walk::is_word_byte(bytes[name_end]) {
+            name_end += 1;
+        }
+        if name_end == name_start {
+            continue;
+        }
+        let mut angle = 0usize;
+        let mut open = None;
+        for (i, b) in bytes.iter().enumerate().skip(name_end) {
+            match b {
+                b'<' => angle += 1,
+                b'>' if bytes[i - 1] != b'-' => angle = angle.saturating_sub(1),
+                b'(' if angle == 0 => {
+                    open = Some(i);
+                    break;
+                }
+                b'{' | b';' => break,
+                _ => {}
+            }
+        }
+        let Some(close) = open.and_then(|open| matching(bytes, open)) else { continue };
+        let after = skip_blank_forward(bytes, close + 1);
+        let io = bytes[after.min(bytes.len())..].starts_with(b"->") && {
+            let end = (after..bytes.len()).find(|i| matches!(bytes[*i], b'{' | b';')).unwrap_or(bytes.len());
+            contains(&bytes[after..end], b"io::Result") || contains(&bytes[after..end], b"io::Error")
+        };
+        out.push((text(&bytes[name_start..name_end]), io));
+    }
+    out
+}
+
+/// The variants that hold an `io::Error`: `Io(io::Error)`, `Io(std::io::Error)`.
+fn io_variants(code: &str) -> BTreeSet<String> {
+    let bytes = code.as_bytes();
+    let mut out = BTreeSet::new();
+    for (p, _) in code.match_indices("io::Error") {
+        let mut b = skip_blank_back(bytes, p);
+        while b >= 2 && &bytes[b - 2..b] == b"::" {
+            b = skip_blank_back(bytes, b - 2 - word_ending_at(bytes, b - 2).len());
+        }
+        if b > 0 && bytes[b - 1] == b'&' {
+            b = skip_blank_back(bytes, b - 1);
+        }
+        let after = skip_blank_forward(bytes, p + "io::Error".len());
+        if b > 0 && bytes[b - 1] == b'(' && bytes.get(after) == Some(&b')') {
+            let name = word_ending_at(bytes, skip_blank_back(bytes, b - 1));
+            if name.first().is_some_and(|c| c.is_ascii_uppercase()) {
+                out.insert(text(name));
+            }
+        }
+    }
+    out
+}
+
+pub(super) fn declared(sources: &[(&str, String)]) -> Declared {
+    let mut in_file: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut with_io: BTreeSet<String> = BTreeSet::new();
+    let mut without_io: BTreeSet<String> = BTreeSet::new();
+    let mut variants = BTreeMap::new();
+    for (path, source) in sources {
+        let masked = mask(source);
+        let mut here = BTreeSet::new();
+        let mut elsewhere = BTreeSet::new();
+        for (name, io) in signatures(&masked.code) {
+            if io {
+                here.insert(name.clone());
+                with_io.insert(name);
+            } else {
+                elsewhere.insert(name.clone());
+                without_io.insert(name);
+            }
+        }
+        // In a file, a name that is declared both ways is not said to be an io function.
+        here.retain(|name| !elsewhere.contains(name));
+        in_file.insert(path.to_string(), here);
+        variants.insert(path.to_string(), io_variants(&masked.code));
+    }
+    let everywhere = with_io.difference(&without_io).cloned().collect();
+    Declared { in_file, everywhere, variants }
+}
+
+/// One link of a chain of calls: `File::open(p)` is `open` with the path `File::`, `.map(f)` is a method.
+struct Elem {
+    name: String,
+    path: String,
+    method: bool,
+    /// The parentheses hold something (`read(&mut buffer)`, not `read()`).
+    args: bool,
+    /// A name with no call: a variable (or a field), where the chain begins.
+    variable: bool,
+    at: usize,
+}
+
+enum Bound {
+    /// The name is an `io::Error`.
+    Io,
+    /// The name is bound here to something that is not known to be one.
+    Other,
+    /// The name is the error of a `Result` that the text does not tell the kind of: it is one only if the code asks it its `io::ErrorKind`.
+    Unknown,
+    /// The place is no binding of the name: the search goes on.
+    Use,
+}
+
+struct Scan<'a> {
+    code: &'a [u8],
+    declared: &'a Declared,
+    /// The functions this file declares with an `io::Result`, and the variants it declares that hold an `io::Error`.
+    file: Option<&'a BTreeSet<String>>,
+    variants: Option<&'a BTreeSet<String>>,
+}
+
+impl Scan<'_> {
+    fn is_declared(&self, name: &str) -> bool {
+        self.file.is_some_and(|names| names.contains(name)) || self.declared.everywhere.contains(name)
+    }
+
+    /// Whether the variable `name`, as it stands at `at`, is an `io::Error`, by the nearest place before it that binds it.
+    fn is_io_error(&self, name: &str, at: usize) -> bool {
+        let floor = function_start(self.code, at);
+        let mut end = at;
+        while let Some(p) = last_word(&self.code[floor..end], name.as_bytes()) {
+            let p = floor + p;
+            match self.binding(p, name, floor) {
+                Bound::Io => return true,
+                Bound::Other => return false,
+                Bound::Unknown => return self.asked_its_kind(name, floor, at),
+                Bound::Use => end = p,
+            }
+        }
+        false
+    }
+
+    /// Whether the code, between `floor` and `at`, compares what `name.kind()` says with an `io::ErrorKind`: then it is an `io::Error`.
+    fn asked_its_kind(&self, name: &str, floor: usize, at: usize) -> bool {
+        let asked = format!("{name}.kind()");
+        let window = &self.code[floor..at];
+        window.windows(asked.len()).enumerate().any(|(i, w)| {
+            let from = i + asked.len();
+            w == asked.as_bytes() && contains(&window[from..(from + 60).min(window.len())], b"ErrorKind")
+        })
+    }
+
+    /// Whether the variable `name`, as it stands at `at`, is given as an `io::Result` (or an `io::Error`) where the function takes it.
+    fn is_typed_io(&self, name: &str, at: usize) -> bool {
+        let code = self.code;
+        let floor = function_start(code, at);
+        let mut end = at;
+        while let Some(p) = last_word(&code[floor..end], name.as_bytes()) {
+            let p = floor + p;
+            let after = skip_blank_forward(code, p + name.len());
+            if code.get(after) == Some(&b':') && code.get(after + 1) != Some(&b':') {
+                let stop = (after + 1..code.len()).find(|i| matches!(code[*i], b',' | b')' | b'|' | b'{' | b'=' | b';')).unwrap_or(code.len());
+                return contains(&code[after + 1..stop], b"io::Result") || contains(&code[after + 1..stop], b"io::Error");
+            }
+            end = p;
+        }
+        false
+    }
+
+    fn binding(&self, p: usize, name: &str, floor: usize) -> Bound {
+        let code = self.code;
+        let after = skip_blank_forward(code, p + name.len());
+        let before = skip_blank_back(code, p);
+        let prev = if before > 0 { code[before - 1] } else { 0 };
+        let next = code.get(after).copied().unwrap_or(0);
+        if prev == b'.' {
+            return Bound::Use;
+        }
+        if prev == b'(' && next == b')' {
+            let word = word_ending_at(code, before - 1);
+            if word == b"Err" {
+                return self.err_pattern(before - 1 - word.len(), after + 1, floor);
+            }
+            // A variant in a pattern binds what it holds; a variant that is made, or a call, only uses the name.
+            if word.first().is_some_and(|c| c.is_ascii_uppercase()) && pattern_ends_at(code, after + 1) {
+                return if self.variants.is_some_and(|names| names.contains(&text(word))) { Bound::Io } else { Bound::Other };
+            }
+            return Bound::Use;
+        }
+        // A parameter of a closure: `|error|`, `|&error|`, `move |error|`, `|error: io::Error|`.
+        let mut b = before;
+        loop {
+            if b > 0 && code[b - 1] == b'&' {
+                b = skip_blank_back(code, b - 1);
+                continue;
+            }
+            let w = word_ending_at(code, b);
+            if w == b"mut" || w == b"ref" {
+                b = skip_blank_back(code, b - w.len());
+                continue;
+            }
+            break;
+        }
+        if b > 0 && code[b - 1] == b'|' && (next == b'|' || next == b':') {
+            if next == b':' {
+                return typed(code, after);
+            }
+            return self.closure_parameter(b - 1, floor);
+        }
+        // A parameter of the function: `error: &io::Error`.
+        if next == b':' && code.get(after + 1) != Some(&b':') && matches!(prev, b'(' | b',') {
+            let close = (floor..code.len()).find(|i| code[*i] == b'(').and_then(|open| matching(code, open));
+            if close.is_some_and(|close| p < close) {
+                return typed(code, after);
+            }
+        }
+        let w = word_ending_at(code, before);
+        if w == b"let" || w == b"for" {
+            return Bound::Other;
+        }
+        if w == b"mut" && word_ending_at(code, skip_blank_back(code, before - w.len())) == b"let" {
+            return Bound::Other;
+        }
+        Bound::Use
+    }
+
+    /// The closure whose first bar is at `open_bar`: it gives the error to its parameter when it is the argument of `map_err` and the like, and
+    /// then the parameter is what the call it is called on returns as its error.
+    fn closure_parameter(&self, open_bar: usize, floor: usize) -> Bound {
+        let code = self.code;
+        let mut b = skip_blank_back(code, open_bar);
+        if word_ending_at(code, b) == b"move" {
+            b = skip_blank_back(code, b - 4);
+        }
+        if b == 0 || code[b - 1] != b'(' {
+            return Bound::Other;
+        }
+        let callee_end = skip_blank_back(code, b - 1);
+        let callee = word_ending_at(code, callee_end);
+        let dot = skip_blank_back(code, callee_end - callee.len());
+        if dot == 0 || code[dot - 1] != b'.' || !GIVES_THE_ERROR.contains(&text(callee).as_str()) {
+            return Bound::Other;
+        }
+        if self.io_result(floor, dot - 1) { Bound::Io } else { Bound::Other }
+    }
+
+    /// `Err(error)` at `err_at` (the pattern ends before `after`): the error of what a `match` or an `if let` is over.
+    fn err_pattern(&self, err_at: usize, after: usize, floor: usize) -> Bound {
+        let code = self.code;
+        let before = skip_blank_back(code, err_at);
+        let next = skip_blank_forward(code, after);
+        let rest = &code[next.min(code.len())..];
+        // `Some(Err(error))`: the error of an inner Result, which is not followed.
+        if before > 0 && code[before - 1] == b'(' {
+            return if pattern_ends_at(code, after) { Bound::Other } else { Bound::Use };
+        }
+        if word_ending_at(code, before) == b"let" {
+            if rest.starts_with(b"=") && !rest.starts_with(b"==") && !rest.starts_with(b"=>") {
+                let from = next + 1;
+                let to = scrutinee_end(code, from);
+                return if self.io_result(from, to) { Bound::Io } else { Bound::Unknown };
+            }
+            return Bound::Other;
+        }
+        if rest.starts_with(b"=>") || rest.starts_with(b"if ") {
+            return match self.scrutinee_of_arm(err_at, floor) {
+                Some((from, to)) if self.io_result(from, to) => Bound::Io,
+                _ => Bound::Unknown,
+            };
+        }
+        Bound::Use
+    }
+
+    /// What the `match` is over, whose arm begins at `arm_at`.
+    fn scrutinee_of_arm(&self, arm_at: usize, floor: usize) -> Option<(usize, usize)> {
+        let code = self.code;
+        let mut depth = 0usize;
+        let mut open = None;
+        for i in (floor..arm_at).rev() {
+            match code[i] {
+                b'}' => depth += 1,
+                b'{' => {
+                    if depth == 0 {
+                        open = Some(i);
+                        break;
+                    }
+                    depth -= 1;
+                }
+                _ => {}
+            }
+        }
+        let head = skip_blank_back(code, open?);
+        let low = head.saturating_sub(600).max(floor);
+        let window = &code[low..head];
+        let m = last_word(window, b"match")?;
+        if window[m + 5..].iter().any(|b| matches!(b, b';' | b'{' | b'}')) {
+            return None;
+        }
+        Some((low + m + 5, head))
+    }
+
+    /// The links of the chain of calls that `code[from..to]` is, the last first, as far back as they are known.
+    fn chain(&self, from: usize, to: usize) -> Vec<Elem> {
+        let code = self.code;
+        let mut out = Vec::new();
+        let mut end = skip_blank_back(code, to).max(from);
+        while end > from {
+            end = skip_blank_back(code, end).max(from);
+            if end <= from {
+                break;
+            }
+            match code[end - 1] {
+                b')' => {
+                    let Some(open) = matching_open(code, end - 1, from) else { break };
+                    let args = code[open + 1..end - 1].iter().any(|b| !b.is_ascii_whitespace());
+                    let mut name_end = skip_blank_back(code, open);
+                    // A turbofish: `parse::<u32>(`.
+                    if name_end > from && code[name_end - 1] == b'>' {
+                        let mut depth = 0usize;
+                        let mut i = name_end;
+                        while i > from {
+                            i -= 1;
+                            match code[i] {
+                                b'>' => depth += 1,
+                                b'<' => {
+                                    depth = depth.saturating_sub(1);
+                                    if depth == 0 {
+                                        break;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        name_end = skip_blank_back(code, i);
+                        if name_end >= 2 && &code[name_end - 2..name_end] == b"::" {
+                            name_end -= 2;
+                        }
+                    }
+                    let name = word_ending_at(code, name_end);
+                    if name.is_empty() || name_end - name.len() < from {
+                        break;
+                    }
+                    let name_start = name_end - name.len();
+                    let mut path_start = name_start;
+                    while path_start >= from + 2 && &code[path_start - 2..path_start] == b"::" {
+                        let segment = word_ending_at(code, path_start - 2);
+                        if segment.is_empty() {
+                            break;
+                        }
+                        path_start = path_start - 2 - segment.len();
+                    }
+                    let before = skip_blank_back(code, path_start).max(from);
+                    let method = before > from && code[before - 1] == b'.';
+                    out.push(Elem { name: text(name), path: text(&code[path_start..name_start]), method, args, variable: false, at: name_start });
+                    if !method {
+                        break;
+                    }
+                    end = before - 1;
+                }
+                // A variable, or a field: what it was given as tells it; a `?` or anything else tells nothing.
+                c if Walk::is_word_byte(c) => {
+                    let name = word_ending_at(code, end);
+                    out.push(Elem { name: text(name), path: String::new(), method: false, args: false, variable: true, at: end - name.len() });
+                    break;
+                }
+                _ => break,
+            }
+        }
+        out
+    }
+
+    /// Whether `code[from..to]` is a `Result` whose error is an `io::Error`, by the last call of its chain that makes it.
+    fn io_result(&self, from: usize, to: usize) -> bool {
+        let chain = self.chain(from, to);
+        for elem in &chain {
+            if elem.method && KEEPS_THE_ERROR.contains(&elem.name.as_str()) {
+                continue;
+            }
+            if elem.variable {
+                return self.is_typed_io(&elem.name, elem.at);
+            }
+            return self.returns_io(elem, &chain);
+        }
+        false
+    }
+
+    fn returns_io(&self, elem: &Elem, chain: &[Elem]) -> bool {
+        let name = elem.name.as_str();
+        if elem.method {
+            return match name {
+                "spawn" | "output" | "status" => chain.iter().any(|e| {
+                    e.path.contains("Command") || matches!(e.name.as_str(), "arg" | "args" | "current_dir" | "env" | "envs" | "env_remove" | "env_clear" | "stdin" | "stdout" | "stderr")
+                }),
+                "open" => chain.iter().any(|e| e.path.contains("OpenOptions") || matches!(e.name.as_str(), "read" | "write" | "append" | "create" | "create_new" | "truncate")),
+                "read" | "write" => elem.args || self.is_declared(name),
+                _ => IO_METHODS.contains(&name) || self.is_declared(name),
+            };
+        }
+        let path = elem.path.as_str();
+        if path == "fs::" || path.ends_with("::fs::") {
+            return true;
+        }
+        if IO_TYPES.iter().any(|t| path == format!("{t}::") || path.ends_with(&format!("::{t}::"))) && matches!(name, "open" | "create" | "create_new" | "bind" | "connect" | "connect_timeout" | "pair") {
+            return true;
+        }
+        if (path == "env::" || path.ends_with("::env::")) && matches!(name, "current_dir" | "current_exe" | "set_current_dir") {
+            return true;
+        }
+        if path == "io::" || path.ends_with("::io::") {
+            return matches!(name, "copy" | "read_to_string");
+        }
+        self.is_declared(name)
+    }
+}
+
+/// Whether a pattern, and not an expression, ends at `at`: what follows it, past the brackets that close the tuple it is in, is `=>`, `|`, a
+/// guard or the `=` of a `let`.
+fn pattern_ends_at(code: &[u8], at: usize) -> bool {
+    let mut i = at;
+    while code.get(i).is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b')' | b']' | b',')) {
+        i += 1;
+    }
+    let rest = &code[i.min(code.len())..];
+    rest.starts_with(b"=>") || rest.starts_with(b"if ") || (rest.starts_with(b"|") && !rest.starts_with(b"||")) || (rest.starts_with(b"=") && !rest.starts_with(b"=="))
+}
+
+/// A binding with a type: `io::Error` (also `&io::Error`, `std::io::Error`) is what is wanted, any other type is not.
+fn typed(code: &[u8], colon: usize) -> Bound {
+    let stop = (colon + 1..code.len()).find(|i| matches!(code[*i], b',' | b')' | b'|' | b'{' | b'=' | b';')).unwrap_or(code.len());
+    if contains(&code[colon + 1..stop], b"io::Error") { Bound::Io } else { Bound::Other }
+}
+
+/// Where what an `if let` or `while let` is over ends: at its block.
+fn scrutinee_end(code: &[u8], from: usize) -> usize {
+    let mut depth = 0usize;
+    for (i, b) in code.iter().enumerate().skip(from) {
+        match b {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth = depth.saturating_sub(1),
+            b'{' | b';' if depth == 0 => return skip_blank_back(code, i),
+            // `if let Err(error) = call() && other`
+            b'&' if depth == 0 && code.get(i + 1) == Some(&b'&') => return skip_blank_back(code, i),
+            _ => {}
+        }
+    }
+    code.len()
+}
+
+/// The holes of a format string: what each names, or nothing for `{}`.
+#[derive(Debug, PartialEq)]
+enum Hole {
+    Next,
+    At(usize),
+    Name(String),
+}
+
+fn holes(format: &str) -> Vec<Hole> {
+    let chars: Vec<char> = format.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '{' if chars.get(i + 1) == Some(&'{') => i += 2,
+            '}' if chars.get(i + 1) == Some(&'}') => i += 2,
+            '{' => {
+                let end = chars[i..].iter().position(|c| *c == '}').map_or(chars.len(), |p| i + p);
+                let inner: String = chars[i + 1..end].iter().collect();
+                let name = inner.split(':').next().unwrap_or("").trim();
+                out.push(if name.is_empty() {
+                    Hole::Next
+                } else if let Ok(at) = name.parse() {
+                    Hole::At(at)
+                } else {
+                    Hole::Name(name.to_string())
+                });
+                i = end + 1;
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
+/// The arguments of the call whose brackets are at `open` and `close`, each as the range of its code with the blanks cut off.
+fn arguments(code: &[u8], open: usize, close: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut start = open + 1;
+    for i in open + 1..close {
+        match code[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                out.push((start, i));
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push((start, close));
+    out.into_iter()
+        .map(|(a, b)| {
+            let a = skip_blank_forward(code, a).min(b);
+            (a, skip_blank_back(code, b).max(a))
+        })
+        .filter(|(a, b)| a < b)
+        .collect()
+}
+
+/// An argument written `name = value`: the name and the value.
+fn named(argument: &str) -> Option<(&str, &str)> {
+    let (name, value) = argument.split_once('=')?;
+    let name = name.trim();
+    let is_name = !name.is_empty() && name.bytes().all(Walk::is_word_byte) && !name.as_bytes()[0].is_ascii_digit();
+    (is_name && !value.starts_with('=') && !value.starts_with('>')).then_some((name, value.trim()))
+}
+
+/// What an argument is when it is a name and nothing else (`error`, `&error`, `*error`).
+fn bare_name(expression: &str) -> Option<&str> {
+    let t = expression.trim().trim_start_matches(['&', '*']).trim_start();
+    let t = t.strip_prefix("mut ").unwrap_or(t).trim();
+    let is_name = !t.is_empty() && t.bytes().all(Walk::is_word_byte) && !t.as_bytes()[0].is_ascii_digit();
+    (is_name && !matches!(t, "self" | "true" | "false" | "None")).then_some(t)
+}
+
+/// The places of one source (its code, with the test items taken out) that put an `io::Error` into a line bare.
+pub(super) fn sites_in(path: &str, source: &str, declared: &Declared) -> Vec<Site> {
+    if !source.contains('!') {
+        return Vec::new();
+    }
+    let masked = mask(source);
+    let code = masked.code.as_bytes();
+    let mut starts = vec![0usize];
+    starts.extend(source.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i + 1));
+    let scan = Scan { code, declared, file: declared.in_file.get(path), variants: declared.variants.get(path) };
+    let mut out: Vec<Site> = Vec::new();
+    for (bang, _) in masked.code.match_indices('!') {
+        let open = skip_blank_forward(code, bang + 1);
+        if !matches!(code.get(open), Some(b'(' | b'[' | b'{')) {
+            continue;
+        }
+        let name = word_ending_at(code, bang);
+        let Some(&(_, skip)) = LINE_MACROS.iter().find(|(macro_name, _)| macro_name.as_bytes() == name) else { continue };
+        let Some(close) = matching(code, open) else { continue };
+        let args = arguments(code, open, close);
+        let Some(&(first, _)) = args.get(skip) else { continue };
+        let Some(format) = masked.strings.get(&first) else { continue };
+        let mut positional = Vec::new();
+        let mut by_name = BTreeMap::new();
+        for (a, b) in &args[skip + 1..] {
+            let argument = String::from_utf8_lossy(&code[*a..*b]).into_owned();
+            match named(&argument) {
+                Some((key, value)) => {
+                    by_name.insert(key.to_string(), value.to_string());
+                }
+                None => positional.push(argument),
+            }
+        }
+        let at = bang - name.len();
+        let mut next = 0;
+        for hole in holes(format) {
+            let expression = match hole {
+                Hole::Next => {
+                    next += 1;
+                    positional.get(next - 1).cloned()
+                }
+                Hole::At(k) => positional.get(k).cloned(),
+                Hole::Name(key) => Some(by_name.get(&key).cloned().unwrap_or(key)),
+            };
+            let Some(expression) = expression else { continue };
+            let Some(variable) = bare_name(&expression) else { continue };
+            let line = starts.partition_point(|s| *s <= at);
+            if out.iter().any(|site| site.line == line && site.name == variable) {
+                continue;
+            }
+            if scan.is_io_error(variable, at) {
+                let row = &source[starts[line - 1]..starts.get(line).copied().unwrap_or(source.len())];
+                out.push(Site { line, name: variable.to_string(), text: row.trim().to_string() });
+            }
+        }
+    }
+    out
+}
+
+/// The sources the rule reads: the code of the program, with the test items blanked.
+fn program() -> Vec<(&'static str, String)> {
+    crate::testkit::sources::by_path()
+        .iter()
+        .filter(|(path, _)| !is_test_file(path) && !path.starts_with("src/testkit/"))
+        .map(|(path, source)| (*path, without_test_items(source)))
+        .collect()
+}
+
+/// Every place of the program that puts an `io::Error` into a line bare, by file.
+pub(super) fn found() -> BTreeMap<String, Vec<Site>> {
+    let sources = program();
+    let declared = declared(&sources);
+    let mut out = BTreeMap::new();
+    for (path, source) in &sources {
+        let sites = sites_in(path, source, &declared);
+        if !sites.is_empty() {
+            out.insert(path.to_string(), sites);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names_in(source: &str) -> Vec<String> {
+        let sources = [("src/x.rs", source.to_string())];
+        let declared = declared(&sources);
+        sites_in("src/x.rs", source, &declared).into_iter().map(|site| site.name).collect()
+    }
+
+    #[test]
+    fn the_table_of_places_that_put_an_io_error_into_a_line_bare_is_what_the_scanner_finds_and_only_goes_down() {
+        let found = found();
+        let kept: BTreeMap<&str, usize> = NOT_YET_MENDED.iter().copied().collect();
+        let mut faults = Vec::new();
+        for (path, sites) in &found {
+            let allowed = kept.get(path.as_str()).copied().unwrap_or(0);
+            if sites.len() > allowed {
+                let shown: Vec<String> = sites.iter().map(|site| format!("    {}:{}: {}", path, site.line, site.text)).collect();
+                faults.push(format!(
+                    "{path}: {} place(s) put an `io::Error` into a line bare, {allowed} in the table: say it with `io_words::why(&error)` (or `why_at(path, &error)`):\n{}",
+                    sites.len(),
+                    shown.join("\n")
+                ));
+            } else if sites.len() < allowed {
+                faults.push(format!("{path}: {} place(s) found and {allowed} in the table of `NOT_YET_MENDED`: lower the number (the table only goes down)", sites.len()));
+            }
+        }
+        for (path, allowed) in &kept {
+            if !found.contains_key(*path) {
+                faults.push(format!("{path}: none found and {allowed} in the table of `NOT_YET_MENDED`: take the file out"));
+            }
+        }
+        assert!(faults.is_empty(), "\n{}", faults.join("\n"));
+    }
+
+    #[test]
+    fn the_table_has_no_file_twice_and_each_file_is_a_source() {
+        let mut seen = BTreeSet::new();
+        for (path, count) in NOT_YET_MENDED {
+            assert!(seen.insert(*path), "{path} is in the table twice");
+            assert!(*count > 0, "{path} has no place left: take it out");
+            assert!(crate::testkit::sources::rust_files().contains_key(*path), "{path} is not a source of the program");
+        }
+    }
+
+    #[test]
+    fn an_error_of_a_call_of_the_file_system_is_found_in_a_match_an_if_let_and_a_map_err() {
+        let source = r#"
+fn a(path: &Path) -> Result<String, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) => Err(format!("cannot read it: {error}")),
+    }
+}
+fn b(path: &Path) {
+    if let Err(error) = fs::remove_file(path) {
+        println!("not removed: {}", error);
+    }
+}
+fn c(path: &Path) -> Result<(), String> {
+    File::open(path).map_err(|error| format!("cannot open it: {error:?}"))?;
+    Ok(())
+}
+"#;
+        assert_eq!(names_in(source), ["error", "error", "error"]);
+    }
+
+    #[test]
+    fn an_error_of_a_program_that_is_run_or_of_a_write_is_found_and_the_same_names_of_other_things_are_not() {
+        let source = r#"
+fn a() -> String {
+    match Command::new("git").arg("status").output() {
+        Ok(_) => String::new(),
+        Err(error) => format!("git did not run: {error}"),
+    }
+}
+fn b(out: &mut Out, bytes: &[u8]) -> String {
+    if let Err(error) = lock(&out).write_all(bytes) {
+        return format!("not written: {error}");
+    }
+    String::new()
+}
+fn c(lines: &Lines) -> String {
+    match lines.output() {
+        Ok(_) => String::new(),
+        Err(error) => format!("the lines: {error}"),
+    }
+}
+fn d(guard: &RwLock<u8>) -> String {
+    match guard.read() {
+        Ok(_) => String::new(),
+        Err(error) => format!("poisoned: {error}"),
+    }
+}
+"#;
+        assert_eq!(names_in(source), ["error", "error"], "the `output` of lines and the `read` with no argument are not those of a program and a file");
+    }
+
+    #[test]
+    fn a_function_of_the_program_that_returns_an_io_result_is_known_by_its_name_in_its_file() {
+        let source = r#"
+fn load(path: &Path) -> io::Result<String> { std::fs::read_to_string(path) }
+fn parse(text: &str) -> Result<u8, String> { Ok(1) }
+fn a(path: &Path) -> String {
+    match load(path) {
+        Ok(text) => text,
+        Err(error) => format!("no: {error}"),
+    }
+}
+fn b(text: &str) -> String {
+    match parse(text) {
+        Ok(_) => String::new(),
+        Err(error) => format!("no: {error}"),
+    }
+}
+"#;
+        assert_eq!(names_in(source), ["error"]);
+    }
+
+    #[test]
+    fn an_error_that_is_asked_its_io_kind_or_given_as_an_io_result_is_found_where_the_call_is_not_in_sight() {
+        let source = r#"
+fn a(copied: Wrote) -> String {
+    match copied {
+        Ok(()) => String::new(),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => String::new(),
+        Err(error) => format!("broke: {error}"),
+    }
+}
+fn b(printed: io::Result<Printed>) -> Result<Done, String> {
+    let printed = printed.map_err(|error| format!("cannot wait: {error}"))?;
+    Ok(printed)
+}
+fn c(printed: Result<Printed, String>) -> Result<Done, String> {
+    let printed = printed.map_err(|error| format!("cannot wait: {error}"))?;
+    Ok(printed)
+}
+fn d(path: &Path, other: bool) {
+    if let Err(error) = std::fs::remove_file(path)
+        && other
+    {
+        println!("not removed: {error}");
+    }
+}
+"#;
+        assert_eq!(names_in(source), ["error", "error", "error"], "the kind that is asked, the `io::Result` that is given, and a `let` chain; not a `Result` of a text");
+    }
+
+    #[test]
+    fn a_name_given_as_an_io_error_or_a_variant_that_holds_one_is_found_and_another_type_is_not() {
+        let source = r#"
+fn a(error: &io::Error) -> String { format!("failed: {error}") }
+fn b(error: &serde_json::Error) -> String { format!("failed: {error}") }
+enum Failure { Io(std::io::Error), Text(String) }
+fn c(failure: &Failure) -> String {
+    match failure {
+        Failure::Io(error) => format!("io: {error}"),
+        Failure::Text(error) => format!("text: {error}"),
+    }
+}
+"#;
+        assert_eq!(names_in(source), ["error", "error"]);
+    }
+
+    #[test]
+    fn a_variant_of_the_same_name_that_holds_something_else_is_not_an_io_error_and_the_arm_before_it_is_not_looked_into() {
+        let declaring = r#"
+enum Said { Refused(std::io::Error) }
+fn a(said: &Said) -> String {
+    match said {
+        Said::Refused(why) => format!("refused: {why}"),
+    }
+}
+"#;
+        let using = r#"
+fn b(other: &Other) -> String {
+    match other {
+        Other::Refused(text) => format!("refused: {text}"),
+        Other::Made(text) => format!("made: {text}"),
+    }
+}
+"#;
+        let sources = [("src/a.rs", declaring.to_string()), ("src/b.rs", using.to_string())];
+        let declared = declared(&sources);
+        assert_eq!(sites_in("src/a.rs", declaring, &declared).len(), 1, "the file that declares the variant");
+        assert!(sites_in("src/b.rs", using, &declared).is_empty(), "the same name in another file, and the pattern of `Made` that binds `text` to what it holds");
+    }
+
+    #[test]
+    fn the_words_of_a_person_a_text_and_a_comment_are_not_found() {
+        let source = r#"
+fn a(path: &Path) -> String {
+    // format!("{error}") in a comment
+    let text = "format!(\"{error}\")";
+    match std::fs::read(path) {
+        Ok(_) => text.to_string(),
+        Err(error) => format!("cannot read it: {}", crate::io_words::why(&error)),
+    }
+}
+fn b(path: &Path) -> String {
+    match std::fs::read(path) {
+        Ok(_) => String::new(),
+        Err(error) => format!("{}", error.kind() as u8),
+    }
+}
+fn c(path: &Path) -> String {
+    let error = String::from("a text");
+    match std::fs::read(path) {
+        Ok(_) => String::new(),
+        Err(_) => format!("a text: {error}"),
+    }
+}
+"#;
+        assert_eq!(names_in(source), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_name_that_is_bound_again_is_what_it_is_bound_to_last() {
+        let source = r#"
+fn a(path: &Path) -> String {
+    match std::fs::read(path) {
+        Ok(_) => String::new(),
+        Err(error) => {
+            let error = String::from("a text");
+            format!("not an io error any more: {error}")
+        }
+    }
+}
+fn b(path: &Path) -> String {
+    match std::fs::read(path) {
+        Ok(_) => String::new(),
+        Err(error) => {
+            let shown = format!("{error}");
+            shown
+        }
+    }
+}
+"#;
+        assert_eq!(names_in(source), ["error"]);
+    }
+
+    #[test]
+    fn a_hole_is_a_name_by_position_by_number_and_by_the_name_that_a_call_gives() {
+        assert_eq!(holes("a {} b {0} c {error:?} d {{x}} e {n:>3}"), [Hole::Next, Hole::At(0), Hole::Name("error".into()), Hole::Name("n".into())]);
+        let source = r#"
+fn a(path: &Path) -> String {
+    match std::fs::read(path) {
+        Ok(_) => String::new(),
+        Err(why) => tr_f!("Could not read it: {reason}", reason = why),
+    }
+}
+fn b(path: &Path, out: &mut dyn Write) {
+    if let Err(error) = std::fs::remove_file(path) {
+        let _ = writeln!(out, "{path:?}: {}", error);
+    }
+}
+"#;
+        assert_eq!(names_in(source), ["why", "error"]);
+    }
+}
