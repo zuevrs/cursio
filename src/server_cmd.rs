@@ -308,9 +308,15 @@ fn put(bytes: &[u8]) {
         return;
     }
     let mut out = std::io::stdout().lock();
-    // A closed pipe ends the program as it does for every verb that writes (`closed_pipe`); any other failure of the write has nowhere to be said.
-    let _ = out.write_all(String::from_utf8_lossy(bytes).as_bytes());
-    let _ = out.flush();
+    let written = out.write_all(String::from_utf8_lossy(bytes).as_bytes()).and_then(|()| out.flush());
+    // A closed pipe ends the program as it does for every verb that writes (`closed_pipe`, which a `println!` leaves to the panic that it makes and a write by hand
+    // must do itself: `--follow` looks at the log for as long as it runs, and a reader that has gone would never end it); any other failure of the write has
+    // nowhere to be said.
+    if let Err(error) = written
+        && error.kind() == std::io::ErrorKind::BrokenPipe
+    {
+        crate::closed_pipe::die_of_the_signal();
+    }
 }
 
 /// The last `lines` lines of the file at `path`, and where the reading of the rest of it goes on from.
