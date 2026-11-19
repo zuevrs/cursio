@@ -36,11 +36,16 @@ pub(super) fn typed_letter(keystroke: &gpui_kit::Keystroke) -> Option<char> {
 }
 
 /// THE rule of a typed letter in a list that has no field of its own: the first row after `at` whose name begins with `letter`, coming round to the first row and ending at `at` itself (the one row that begins with it keeps
-/// the pick). Capital and small are one letter, in any alphabet. `name_of` is the name of a row as it is shown, none for a row that has no name (a stop of the list that is a press and not a file). None when no row begins
+/// the pick). Capital and small are one letter, in any alphabet, and a letter is the same whether the name keeps it whole or as the letter and its mark (a disk may give `й` as `и` and a breve): the first letter of a name
+/// is its first cluster, folded as the searches fold (`fold::lower`), and the key is the letter of the folded cluster's first character (a letter whose marks make no one character with it, `क` and a vowel sign, is the key of `क`).
+/// `name_of` is the name of a row as it is shown, none for a row that has no name (a stop of the list that is a press and not a file). None when no row begins
 /// with it: the pick stays, and the key is left to whoever else may use it.
 pub(super) fn jump_to_letter(letter: char, at: usize, count: usize, name_of: impl Fn(usize) -> Option<String>) -> Option<usize> {
     let at = at.min(count.checked_sub(1)?);
-    (1..=count).map(|step| (at + step) % count).find(|&row| name_of(row).is_some_and(|name| name.chars().next().is_some_and(|first| first.to_lowercase().eq(letter.to_lowercase()))))
+    let wanted = crate::fold::lower(letter.encode_utf8(&mut [0; 4])).chars().next()?;
+    (1..=count)
+        .map(|step| (at + step) % count)
+        .find(|&row| name_of(row).is_some_and(|name| crate::graphemes::clusters(&name).next().is_some_and(|(_, first)| crate::fold::lower(first).starts_with(wanted))))
 }
 
 /// The row that a key picks in a list that has no field of its own, when the key typed a letter that some row begins with: what the Files tree and the Changes list ask for, whatever the
@@ -988,3 +993,6 @@ mod tests {
         assert!((mid_x + mid_w - 1192.0).abs() < 1e-3);
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;
