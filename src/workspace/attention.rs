@@ -130,6 +130,11 @@ impl Workspace {
             return self.browser_name();
         }
         let terminal = pane.terminal.read(cx);
+        // A Thread is called by its agent, as the rail and the banner of an ask call it: the program that carries it is Cursio's own, and the name of
+        // its file is no word that a person knows the agent by.
+        if let Some(who) = terminal.chat().and_then(|chat| crate::tabs::non_empty(Some(chat.who.as_str()))) {
+            return who.to_string();
+        }
         match terminal.process.as_deref() {
             Some(process) if !is_shell(process) => self.program_name(process),
             _ => terminal.heading(),
@@ -956,3 +961,6 @@ mod tests {
         });
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod names_window_tests;
