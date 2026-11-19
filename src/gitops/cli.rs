@@ -195,15 +195,17 @@ fn read_text(from: &str) -> Result<String, Told> {
 /// `read_text` with the words of standard input given.
 fn read_text_from(from: &str, stdin: impl std::io::Read) -> Result<String, Told> {
     // Read as Cursio reads text: a Windows editor puts a byte-order mark in front of what it saves, and it would be the first letter of the subject.
+    let place = std::path::Path::new(from);
     let read = if from == "-" {
         std::io::read_to_string(stdin).map(|mut text| {
             crate::os_fs::drop_text_mark(&mut text);
             text
         })
     } else {
-        crate::os_fs::read_text(std::path::Path::new(from))
+        crate::os_fs::read_text(place)
     };
-    read.map_err(|error| Told::Usage(format!("cannot read {from}: {}", crate::io_words::why_at(std::path::Path::new(from), &error))))
+    // Why in the words of every other verb: the system's own are in its language, and end with its number (`(os error 2)`).
+    read.map_err(|error| Told::Usage(format!("cannot read {from}: {}", crate::io_words::why_at(place, &error))))
 }
 
 fn plural(count: usize, one: &str) -> String {
@@ -1421,5 +1423,21 @@ mod tests {
         std::fs::write(&file, wide).unwrap();
         let Err(Told::Usage(said)) = read_text_from(&file.display().to_string(), std::io::empty()) else { panic!("a file saved as UTF-16 was read as text") };
         assert!(said.contains("UTF-16"), "{said}");
+    }
+
+    #[test]
+    fn a_message_file_that_cannot_be_read_says_why_in_words_and_not_as_the_system_does() {
+        let Some(place) = Place::new("climissing") else { return };
+        let repo = place.repo("p");
+        let missing = place.dir.join("none.txt").display().to_string();
+        let folder = place.dir.display().to_string();
+        for (from, why) in [(&missing, "it is not there"), (&folder, "it is a folder, not a file")] {
+            let Err(Told::Usage(said)) = read_text_from(from, std::io::empty()) else { panic!("{from} was read as text") };
+            assert_eq!(said, format!("cannot read {from}: {why}"));
+            // As the command says it, with the way to write the line after it.
+            let (code, out, err) = git_in(&repo, &["commit", "-F", from]);
+            assert_eq!((code, out.as_str()), (2, ""), "{err}");
+            assert!(err.starts_with(&format!("cursio git: cannot read {from}: {why}\n")) && !err.contains("os error"), "{err}");
+        }
     }
 }
