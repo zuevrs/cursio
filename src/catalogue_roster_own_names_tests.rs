@@ -1,4 +1,4 @@
-//! An agent of the person's own whose program is one of the cards' (b884, `fix204` t2; the cards were nine then, and are twelve since Antigravity). `rows_after_the_nine` left out every entry of `[[agents]]`
+//! An agent of the person's own whose program is one of the cards' (b884, `fix204` t2; the cards were nine then, and are thirteen since Devin). `rows_after_the_nine` left out every entry of `[[agents]]`
 //! whose program was a card's (a wrapper that the person called `claude`, an entry that runs `codex` with flags of its own), so `cursio agent list`, the MCP
 //! tool `agent_list` and a Manager that read them never saw the name the person had given it, while the window's own list (`agents::available`) had it.
 //! The table of the cases, and what each is now:

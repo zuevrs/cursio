@@ -93,6 +93,8 @@ fn a_mark_that_already_read_on_the_well_is_kept_and_one_that_did_not_is_the_agen
     // (the eleven cards and the default one); the lift is still the agent's own hue with its lightness moved, which the loop above checks for each.
     // MENDED again for the Antigravity card, over its line: Antigravity, the twelfth card, has no show of its own and takes the default look, which is lifted on Cursio Dark, so it is lifted
     // with it, and Cursio Dark lifts ELEVEN of the thirteen looks (the twelve cards and the default one).
+    // Mended to the new fact (the card of Devin CLI): the thirteenth card adds a look that reads on the well and is not lifted (the Devin pack's own tree kept its count of lifted looks),
+    // so the count stays ELEVEN, and it is now of the fourteen looks (the thirteen cards and the default one).
     assert_eq!(lifted_on_dark.len(), 11, "{lifted_on_dark:?}");
     assert!(!lifted_on_dark.iter().any(|who| who == "Dsh" || who == "Claude"), "{lifted_on_dark:?}");
     assert!(lifted_on_light.is_empty(), "{lifted_on_light:?}");
