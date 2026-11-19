@@ -14,6 +14,9 @@ pub mod matrix;
 pub mod mutate;
 pub mod odd;
 pub mod programs_first;
+/// How many files and threads the program holds, for the tests that open and close a thing many times (the consoles of a pane on Windows, a thousand sessions of a window).
+#[cfg(any(windows, feature = "offscreen"))]
+pub mod process_counts;
 pub mod release_server;
 pub mod text_folding_pairs;
 
