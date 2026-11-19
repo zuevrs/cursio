@@ -293,3 +293,62 @@ fn the_pill_says_why_there_are_no_words_and_says_nothing_where_there_are_or_none
     let none = text_note(&shot(Text::Nothing)).expect("a reason");
     assert!(none.contains("no text"), "{none}");
 }
+
+// ---- the windows that the `+` of a field offers (b2604, d) ----------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_plus_offers_the_windows_of_other_apps_front_to_back_and_never_cursios_own_or_what_is_no_window() {
+    let own = std::process::id() as i32;
+    let mut bar = window(5, 4101, "Notes", "toolbar");
+    bar.height = 24.0;
+    let eyes = screen(
+        front("Cursio", own),
+        vec![window(1, own, "Cursio", "Cursio"), window(2, 4101, "Notes", "Shopping list"), bar, window(3, 4102, "Safari", "Docs"), window(4, 4101, "Notes", "Old note")],
+    );
+    let titles: Vec<String> = choices(&eyes, 10).into_iter().map(|window| format!("{} {}", window.app, window.title)).collect();
+    assert_eq!(titles, ["Notes Shopping list", "Safari Docs", "Notes Old note"], "the order of the screen, with Cursio's own window and a bar left out");
+    assert_eq!(choices(&eyes, 2).len(), 2, "not more than were asked for");
+    assert!(choices(&screen(None, Vec::new()), 5).is_empty());
+    struct NoList;
+    impl Eyes for NoList {
+        fn may_record(&self) -> bool {
+            true
+        }
+        fn front(&self) -> Option<Front> {
+            None
+        }
+        fn windows(&self) -> Result<Vec<Window>, String> {
+            Err("the system does not give the list of windows".to_string())
+        }
+        fn picture(&self, _: &Window, _: &Path) -> Result<(), String> {
+            unreachable!("there is no window to take a picture of")
+        }
+    }
+    assert!(choices(&NoList, 5).is_empty(), "a list that the system will not give is no windows");
+}
+
+#[test]
+fn a_window_that_was_picked_is_the_picture_taken_and_without_the_leave_to_record_nothing_is_asked() {
+    let (_scratch, into) = place("window-capture-picked");
+    let eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "Shopping list"), window(2, 4102, "Safari", "Docs")]);
+    // Not the window in front, but the one that was picked.
+    let picked = window(2, 4102, "Safari", "Docs");
+    let shot = capture_one(&eyes, &picked, &into, false).unwrap();
+    assert_eq!((shot.about.app.as_str(), shot.about.title.as_str(), shot.text), ("Safari", "Docs", Text::NotAsked));
+    assert_eq!(eyes.taken.load(Ordering::SeqCst), 1);
+    let (_other, again) = place("window-capture-picked-no-leave");
+    let mut blind = screen(front("Notes", 4101), vec![picked.clone()]);
+    blind.recording = false;
+    assert_eq!(capture_one(&blind, &picked, &again, false), Err(Refusal::NeedsRecording));
+    assert_eq!(blind.taken.load(Ordering::SeqCst), 0, "no picture was asked for");
+    assert!(!again.exists());
+}
+
+#[test]
+fn the_names_of_captures_that_are_asked_for_one_after_the_other_are_all_different_and_go_up() {
+    let (first, second) = (next_path(), next_path());
+    assert_ne!(first, second, "two captures in one second are two files");
+    assert_eq!(first.parent(), Some(directory().as_path()));
+    assert!(first.file_name().is_some_and(|name| name.to_string_lossy().starts_with("window-")), "{first:?}");
+    assert!(first.file_name() < second.file_name(), "names go up with the time, which is how the one used longest ago is told");
+}

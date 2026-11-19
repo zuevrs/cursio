@@ -149,7 +149,7 @@ const PLUS_LIST_LEAST: f32 = 200.0;
 /// The rows of the list that the `+` opens (the owner's A959, P3: Cursor's `+` is a menu): to attach files, to mention a file and to see the commands. The last is a row of the
 /// words at their start only where the field has none (`/` is a command only as the first word, `chat_offer::word_at`), and is dimmed where it has some.
 fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |menu, _, cx| {
+    move |menu, window, cx| {
         let nothing_written = view.read_with(cx, |this, cx| this.composer.read(cx).value().trim().is_empty()).unwrap_or(false);
         let row = |words: &'static str, name: &'static str, run: fn(&mut ChatView, &mut Window, &mut Context<ChatView>)| {
             let view = view.clone();
@@ -157,10 +157,14 @@ fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut
                 view.update(cx, |this, cx| run(this, window, cx)).ok();
             })
         };
-        menu.item(row(tr!("Attach files"), "chat-attach-files", |this, _, cx| this.pick_files(cx)))
+        let menu = menu
+            .item(row(tr!("Attach files"), "chat-attach-files", |this, _, cx| this.pick_files(cx)))
             .item(row(tr!("Mention a file"), "chat-attach-mention", ChatView::mention_a_file))
-            .item(row(tr!("Commands"), "chat-attach-commands", ChatView::show_commands).disabled(!nothing_written))
-            .min_w(px(PLUS_LIST_LEAST))
+            .item(row(tr!("Commands"), "chat-attach-commands", ChatView::show_commands).disabled(!nothing_written));
+        // Where the capture of a window is on, the window behind Cursio and the others are offered under them (b2604, d).
+        #[cfg(not(all(windows, not(test))))]
+        let menu = attach_window::rows(menu, &view, window, cx);
+        menu.min_w(px(PLUS_LIST_LEAST))
     }
 }
 

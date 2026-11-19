@@ -635,3 +635,6 @@ mod cold_ask_card;
 mod thread_backdrops;
 // The chip of a window that a key took the picture of: one chip, called by its app and its title, with the file under it (b2604).
 mod window_chip;
+// The `+` of the field offers the windows of other apps where the capture is on (b2604).
+#[cfg(not(all(windows, not(test))))]
+mod attach_window;
