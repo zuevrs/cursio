@@ -200,6 +200,16 @@ fn an_agent_that_the_system_ended_before_it_lists_says_its_status_in_words_and_n
     assert_eq!(why, format!("the agent ended (exit code {code}) before it listed its models"));
 }
 
+/// b2735: what the agent said last is read from the left as it stands: none of the characters that turn a line round (`wire::is_turning`) is in the reason that is told.
+#[test]
+fn what_the_agent_said_last_has_none_of_the_characters_that_turn_the_text_round() {
+    for ch in ('\u{2000}'..='\u{2fff}').filter(|ch| crate::wire::is_turning(*ch)) {
+        let mut reader = making(json!({}));
+        reader.gone(Some(1), &[format!("boom{ch}: no key")]);
+        assert_eq!(reader.finish(), Err("the agent ended (exit code 1) before it listed its models: boom: no key".to_string()), "{ch:?}");
+    }
+}
+
 #[test]
 fn no_answer_in_the_time_there_is_is_a_failed_read_before_the_models_and_no_failure_after_them() {
     let mut reader = making(json!({}));

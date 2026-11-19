@@ -493,7 +493,7 @@ pub fn link_of(params: &Value) -> Option<Link> {
     }
     let url = text(params, "url")?;
     let domain = domain_of(url)?;
-    let said = text(params, "message").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+    let said = crate::wire::without_turning(text(params, "message").unwrap_or_default()).split_whitespace().collect::<Vec<_>>().join(" ");
     let mut message: String = said.chars().filter(|ch| !ch.is_control()).collect();
     if message.chars().count() > MOST_MESSAGE {
         message = crate::graphemes::head(&message, MOST_MESSAGE - 1).to_string();

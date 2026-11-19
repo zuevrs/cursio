@@ -141,6 +141,22 @@ fn binary_and_one_enormous_line_give_no_model_and_no_panic() {
     }
 }
 
+/// b2735: what a command that ended with an error is told to have said is its last line on the error output, read from the left as it stands (none of the characters that turn a line round,
+/// `wire::is_turning`) and cut between whole clusters; a line of nothing else is no line.
+#[test]
+fn what_a_command_said_last_when_it_ended_with_an_error_is_one_line_cut_between_clusters_without_the_characters_that_turn_the_text_round() {
+    assert_eq!(ended_badly(Some(3), b"not signed in\nsecond line\n\n"), "it ended with code 3: second line");
+    assert_eq!(ended_badly(Some(7), b" \n"), "it ended with code 7");
+    assert_eq!(ended_badly(None, b"x"), "it was ended before it printed the models");
+    for ch in ('\u{2000}'..='\u{2fff}').filter(|ch| crate::wire::is_turning(*ch)) {
+        assert_eq!(ended_badly(Some(1), format!("warming up\nboom{ch}: no key\n").as_bytes()), "it ended with code 1: boom: no key", "{ch:?}");
+    }
+    assert_eq!(ended_badly(Some(1), "real words\n\u{202e}\u{2069}\n".as_bytes()), "it ended with code 1: real words", "a line of nothing else is no line");
+    crate::testkit::hostile::each_cluster_at_the_cut(200, "tail", |what, line, kept| {
+        assert_eq!(ended_badly(Some(1), line.as_bytes()), format!("it ended with code 1: {kept}"), "{what} at the cut");
+    });
+}
+
 // ---- a command, through programs that stand in ------------------------------------------------
 
 #[cfg(unix)]

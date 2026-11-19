@@ -185,8 +185,9 @@ impl Reader {
             Some(code) => format!("the agent ended (exit code {}) before it listed its models", crate::acp::exit_words(code)),
             None => "the agent ended before it listed its models".to_string(),
         };
-        if let Some(last) = log.iter().rev().find(|line| !line.trim().is_empty()) {
-            why.push_str(&format!(": {}", crate::graphemes::head(last.trim(), 200)));
+        // The last line that says something, as it stands and not as the characters that turn a line round (`wire::is_turning`) would have it read.
+        if let Some(last) = log.iter().rev().map(|line| crate::wire::without_turning(line).trim().to_string()).find(|line| !line.is_empty()) {
+            why.push_str(&format!(": {}", crate::graphemes::head(&last, 200)));
         }
         self.stop(why);
     }

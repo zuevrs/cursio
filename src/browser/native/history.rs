@@ -28,9 +28,9 @@ pub struct History {
     visits: Vec<Visit>,
 }
 
-/// A title on one line, within its limit.
+/// A title on one line, within its limit, without the characters that turn a line round (`wire::without_turning`).
 fn tidy(title: &str) -> String {
-    let one_line: String = title.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
+    let one_line: String = crate::wire::without_turning(title).chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
     graphemes::head(one_line.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), MOST_TITLE).to_string()
 }
 
@@ -82,13 +82,14 @@ impl History {
         true
     }
 
-    /// The pages that every word of `query` is in the title or the address of, newest first (all of them for no words), at most `most`.
+    /// The pages that every word of `query` is in the title or the address of, newest first (all of them for no words), at most `most`. The words and the
+    /// pages are held up in the one form (`fold::lower`), as every other search of the window does: a letter and its mark written apart are the letter.
     pub fn list(&self, query: &str, most: usize) -> Vec<&Visit> {
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let words: Vec<String> = query.split_whitespace().map(crate::fold::lower).collect();
         self.visits
             .iter()
             .filter(|visit| {
-                let haystack = format!("{} {}", visit.title, visit.url).to_lowercase();
+                let haystack = crate::fold::lower(&format!("{} {}", visit.title, visit.url));
                 words.iter().all(|word| haystack.contains(word))
             })
             .take(most)

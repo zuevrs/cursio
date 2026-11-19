@@ -14,6 +14,8 @@ pub mod pick;
 mod macos;
 #[cfg(test)]
 mod model_tests;
+#[cfg(test)]
+mod text_folding_tests;
 
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::{Bounds, Pixels, Window};

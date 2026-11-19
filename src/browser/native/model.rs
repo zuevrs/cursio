@@ -73,7 +73,8 @@ impl PageState {
                 }
                 self.url = url;
             }
-            Change::Title(title) => self.title = title,
+            // A page's own words, as the title of a program is: without the characters that turn a line round (`wire::without_turning`).
+            Change::Title(title) => self.title = crate::wire::without_turning(&title).into_owned(),
             Change::Loading(loading) => {
                 if loading {
                     self.failed = None;

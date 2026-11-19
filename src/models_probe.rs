@@ -292,13 +292,7 @@ pub(crate) fn run_command(program: &Path, argv: &[&str], cwd: &Path, within: Dur
     }
     if !status.success() {
         let said = err_rx.recv_timeout(drain).unwrap_or_default();
-        let said = String::from_utf8_lossy(&said);
-        let last = said.lines().rev().map(str::trim).find(|line| !line.is_empty()).map(|line| crate::graphemes::head(line, 200).to_string());
-        return Err(match (status.code(), last) {
-            (Some(code), Some(last)) => format!("it ended with code {code}: {last}"),
-            (Some(code), None) => format!("it ended with code {code}"),
-            (None, _) => "it was ended before it printed the models".to_string(),
-        });
+        return Err(ended_badly(status.code(), &said));
     }
     Ok(String::from_utf8_lossy(&printed).into_owned())
 }
@@ -329,6 +323,23 @@ fn login_shell() -> Option<PathBuf> {
         return None;
     }
     crate::os_paths::login_shell_path()
+}
+
+/// Why a command that ended with an error is told to have: its exit code, and the last line it printed on its error output, cut at a whole cluster and without the
+/// characters that turn a line round (`wire::without_turning`): a line of nothing else is no line.
+fn ended_badly(code: Option<i32>, stderr: &[u8]) -> String {
+    let said = String::from_utf8_lossy(stderr);
+    let last = said
+        .lines()
+        .rev()
+        .map(|line| crate::wire::without_turning(line).trim().to_string())
+        .find(|line| !line.is_empty())
+        .map(|line| crate::graphemes::head(&line, 200).to_string());
+    match (code, last) {
+        (Some(code), Some(last)) => format!("it ended with code {code}: {last}"),
+        (Some(code), None) => format!("it ended with code {code}"),
+        (None, _) => "it was ended before it printed the models".to_string(),
+    }
 }
 
 /// Reads the models by `plan`, where the programs are looked for in `dirs` and, for one that is not in them, in the PATH of `shell` (the person's login shell, `by_login_shell`): a command
