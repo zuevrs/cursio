@@ -471,15 +471,18 @@ fn a_kill_ends_the_program_of_the_pane_and_the_one_that_it_started_within_three_
 #[test]
 fn closing_a_pane_the_way_the_server_does_ends_both_within_three_seconds() {
     let (mut process, handle, grandchild) = start_a_tree();
+    // The three seconds of a quiet machine, made longer on a busy one like every wait of this file. What is left of them after the first wait is taken from this, and not from the
+    // three seconds as they are: that wait is made longer by `slack_for` too, so a bound that was not left no time at all for what the program started once it had used its whole wait.
+    let bound = slack_for(Duration::from_secs(3));
     let began = Instant::now();
     // What the server does for a pane that is closed: hangs it up, gives the programs a moment to go, and ends what is left.
     handle.close();
     if ended_within(&mut process, Duration::from_secs(1)).is_none() {
         handle.kill();
     }
-    assert!(ended_within(&mut process, Duration::from_secs(3).saturating_sub(began.elapsed())).is_some(), "the program of the pane is still there");
-    assert!(gone_within(grandchild, Duration::from_secs(3).saturating_sub(began.elapsed())), "what the program started is still there");
-    assert!(began.elapsed() < slack_for(Duration::from_secs(3)), "it took {:?}", began.elapsed());
+    assert!(ended_within(&mut process, bound.saturating_sub(began.elapsed())).is_some(), "the program of the pane is still there");
+    assert!(gone_within(grandchild, bound.saturating_sub(began.elapsed())), "what the program started is still there");
+    assert!(began.elapsed() < bound, "it took {:?}", began.elapsed());
 }
 
 #[test]

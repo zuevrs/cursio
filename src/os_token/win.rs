@@ -129,6 +129,8 @@ unsafe extern "system" {
         return_size: *mut usize,
     ) -> i32;
     fn DeleteProcThreadAttributeList(list: *mut c_void);
+    #[cfg(test)]
+    fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
 }
 
 #[link(name = "advapi32")]
@@ -479,6 +481,15 @@ pub struct Spawned {
 impl Spawned {
     pub fn id(&self) -> u32 {
         self.id
+    }
+
+    /// The code that the program ended with, and none while it runs (or when the system cannot say).
+    pub fn exit_code(&self) -> Option<u32> {
+        const STILL_ACTIVE: u32 = 259;
+        let mut code = 0_u32;
+        // SAFETY: the handle is the program's own, held by `self`, and `code` is a number that the call writes.
+        let asked = unsafe { GetExitCodeProcess(self._process.as_raw_handle(), &mut code) };
+        (asked != 0 && code != STILL_ACTIVE).then_some(code)
     }
 }
 
