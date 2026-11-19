@@ -667,7 +667,8 @@ impl ChatView {
     /// shut or open (`run 3: Explored 1 file, ran 3 commands | failed: 4`), and where the Thread groups its calls and the run is over, how long its calls took after the words
     /// (`run 3: Explored 1 file, ran 3 commands · 14s | failed: 4`, b2111). The line itself does not tell the calls that failed (Cursor's way, `fix7_thread_look`:
     /// nothing about a failure is drawn red or counted in the words of a run), so the number is here, and only for a run in which a call failed;
-    /// where the last command of a turn that is over failed, the line says it and so does the entry: `run 3: Ran 3 commands · last command failed | failed: 1`.
+    /// where the last command of a turn that is over failed, the line says it and so does the entry: `run 3: Ran 3 commands · last command failed | failed: 1`. The verb is the past one
+    /// while the batch is open too (`ChatView::run_line`, `settled`): the present verb that the picture shows is not in the dump, which is read for what was done.
     pub fn runs_describe(&self, cx: &App) -> Vec<String> {
         let Some(log) = self.terminal.read(cx).chat() else {
             return Vec::new();
@@ -679,7 +680,7 @@ impl ChatView {
                 let Shown::Run(count) = slot.shown else {
                     return None;
                 };
-                let (phrase, failed, _, _) = self.run_line(log, at, count, slot.worked);
+                let (phrase, failed, _, _) = self.run_line(log, at, count, slot.worked, true);
                 let words = phrase.plain();
                 // The words that the closed line draws after its own when the last command of the turn failed (`fix186` t2), before the number.
                 let note = if turn::last_command_failed(&log.items, at, at + count, |ix| self.tree.parent(ix).is_some()) {
