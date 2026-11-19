@@ -439,7 +439,7 @@ impl ChatView {
         let bar = div()
             .id("chat-find-bar")
             .w_full()
-            .max_w(px(COLUMN))
+            .max_w(px(column_cap()))
             .h(px(if beside { FIND_BAR } else { FIND_BAR + SWITCH_ROW }))
             .px(px(if small { S2 } else { S3 }))
             .flex()

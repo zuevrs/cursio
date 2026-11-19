@@ -661,3 +661,5 @@ mod tray_own;
 mod tray_servers;
 // Which key sends from the field of a Thread and what the key that sends does while the agent works, read from the keys themselves (`send_with`, `send_while_working`).
 mod send_keys;
+// How wide the column of a Thread is and whether the long lines of code, of a diff and of what a command printed wrap, as an open Thread takes them up (`thread_width`, `wrap_code`).
+mod column_look;

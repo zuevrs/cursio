@@ -61,7 +61,7 @@ pub(super) const NARROWEST: f32 = 400.0;
 /// same at its right): the column and twice the reach (780 + 2 x 40 = 860). A pane that is narrower has not that free edge, and the words
 /// give way (`gutter`).
 pub(super) fn roomy_from() -> f32 {
-    COLUMN + 2.0 * REACH
+    column_cap() + 2.0 * REACH
 }
 
 /// How much room the words give up at the left of a pane `width` points wide, so that the strip stands in the edge and never over them. The
@@ -909,7 +909,7 @@ impl HistoryRail {
         }
         // The column stands in what the rows leave, the margin at each side and the gutter at the left (none where the pane is wide).
         let (gutter, row) = (self.gutter(), room.0 - 2.0 * S4);
-        let width = (row - gutter).clamp(0.0, COLUMN);
+        let width = (row - gutter).clamp(0.0, column_cap());
         let tone = design::fade(self.told.theme.text, FLASH_LEVEL * widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW));
         let wash = div().absolute().top(px(top)).left(px(S4 + gutter + (row - gutter - width) / 2.0)).w(px(width)).h(px(bottom - top)).rounded(px(design::R_SMALL)).bg(tone);
         Some(named(wash, || "history-rail-flash".to_string()).into_any_element())

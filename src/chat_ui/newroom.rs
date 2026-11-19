@@ -732,7 +732,7 @@ impl ChatView {
     /// laid the block out and measured the pane.
     pub(super) fn starters_room(&self) -> Option<chat_states::starters::Room> {
         let (over, width) = (self.placing.marks.height.get()?, self.thread_width()?);
-        Some(chat_states::starters::Room { under: crate::scale::design(over), line: (width - 2.0 * self.column_margin()).clamp(0.0, COLUMN) })
+        Some(chat_states::starters::Room { under: crate::scale::design(over), line: (width - 2.0 * self.column_margin()).clamp(0.0, column_cap()) })
     }
 
     /// A mark in what the list of offers stands on, for a frame in which the field stands in the middle to say where that begins: where it is

@@ -1588,7 +1588,23 @@ pub(super) fn code_lines(plan: &CodePlan) -> Vec<Div> {
         .collect()
 }
 
-/// What a block of code is under its head: the lines, which do not wrap but scroll along when they are longer than the room, and the
+/// The lines of a plan as elements, for lines that wrap (`wrap_code`): a row is one line of the code high where the line is short and as high as its rows when it is set over more,
+/// with the same pitch as a row that does not wrap.
+fn wrapped_code_lines(plan: &CodePlan) -> Vec<Div> {
+    plan.lines
+        .iter()
+        .map(|line| {
+            div()
+                .w_full()
+                .min_h(px(CODE * 1.55))
+                .line_height(px(CODE * 1.55))
+                .when_some(line.tint, |this, tint| this.bg(tint))
+                .child(StyledText::new(line.text.clone()).with_highlights(line.runs.iter().cloned()))
+        })
+        .collect()
+}
+
+/// What a block of code is under its head: the lines, which do not wrap but scroll along when they are longer than the room (unless the settings say they wrap), and the
 /// strip with the way to more lines (and to fewer again) when there are more than are shown. A card that sets code under a head of its
 /// own (a picture or a table in its source: see `visual`) has it too.
 pub(super) struct CodeInside {
@@ -1662,25 +1678,34 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     let foot = more.is_some() || fewer.is_some();
     // The lines are one box that is as wide as the longest of them (`flex_none`) and at least as wide as the pane (`min_w_full`); `SideScroll` is the scroller
     // that the wheel and the swipe move it in, with the soft edges over it where it goes on.
-    let lines = code_fade::SideScroll::new(
-        id,
+    let lines = if wrap_lines() {
+        // Where the settings say that long lines wrap, the lines are one box as wide as the room and a long line is set over more rows: nothing goes on past the edge, so no scroller.
         named(
-            div()
-                .min_w_full()
-                .flex_none()
-                .px(px(S3))
-                .py(px(S2))
-                .font_family(mono.clone())
-                .text_size(px(CODE))
-                .text_color(text)
-                .whitespace_nowrap()
-                .children(code_lines(&plan)),
+            div().w_full().min_w_0().px(px(S3)).py(px(S2)).font_family(mono.clone()).text_size(px(CODE)).text_color(text).children(wrapped_code_lines(&plan)),
             move || format!("chat-block-lines-{id}"),
         )
-        .into_any_element(),
-        plan.palette.ground,
-    )
-    .into_any_element();
+        .into_any_element()
+    } else {
+        code_fade::SideScroll::new(
+            id,
+            named(
+                div()
+                    .min_w_full()
+                    .flex_none()
+                    .px(px(S3))
+                    .py(px(S2))
+                    .font_family(mono.clone())
+                    .text_size(px(CODE))
+                    .text_color(text)
+                    .whitespace_nowrap()
+                    .children(code_lines(&plan)),
+                move || format!("chat-block-lines-{id}"),
+            )
+            .into_any_element(),
+            plan.palette.ground,
+        )
+        .into_any_element()
+    };
     let foot = foot.then(|| {
         div()
             .w_full()

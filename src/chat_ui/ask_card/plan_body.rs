@@ -39,10 +39,10 @@ pub(in crate::chat_ui) fn fold_height(cap: f32) -> f32 {
 }
 
 /// The most characters of the prose that a line of the plan holds, in a card in a window of this width (in points): the card is the column at
-/// the widest (`COLUMN`), with its padding and the well's on each side, and the narrowest characters of the prose font (an `i`, a `t`, a space)
+/// the widest (`column_cap`), with its padding and the well's on each side, and the narrowest characters of the prose font (an `i`, a `t`, a space)
 /// are 0.4 of the size, so no line holds more, and the pane is never wider than the window it is in. A count that is too large is the safe way.
 fn line_chars(wide: f32) -> usize {
-    let room = wide.min(COLUMN) - 2.0 * anatomy::PAD - 2.0 * design::MD;
+    let room = wide.min(column_cap()) - 2.0 * anatomy::PAD - 2.0 * design::MD;
     ((room / (0.4 * PROSE)).max(1.0)) as usize + 1
 }
 
@@ -183,7 +183,7 @@ pub(super) fn count(id: u64, theme: Theme, steps: usize) -> AnyElement {
 /// The most characters that a line of `size` holds in a card in a window of this width, when `gutter` of its width is taken: the same count as `line_chars`, and as
 /// safe, for words of another size and for rows that have a gutter.
 fn steps_line_chars(wide: f32, size: f32, gutter: f32) -> usize {
-    let room = wide.min(COLUMN) - 2.0 * anatomy::PAD - gutter;
+    let room = wide.min(column_cap()) - 2.0 * anatomy::PAD - gutter;
     ((room / (0.4 * size)).max(1.0)) as usize + 1
 }
 

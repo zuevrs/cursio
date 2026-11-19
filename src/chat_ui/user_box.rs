@@ -7,7 +7,7 @@
 //! takes from the last line of the words. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
-use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S2, S3, STRIP, dim};
+use super::{PROSE, PROSE_LINE_DRAWN, READABLE, S2, S3, STRIP, column_cap, dim};
 use crate::design::{self, Tone};
 use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
 use gpui_kit::Hsla;
@@ -60,17 +60,25 @@ pub(super) const CORNER_ROOM: f32 = TIME_ROOM + BUTTONS_ROOM;
 /// prose font (an `i`, a `t`, a space) are 0.4 of the size (5.2 points at 13, 5.6 at 14, 6 at 15), so no line holds more than 756 / 6 = 126: 127,
 /// a character more than it can hold, so that the count of lines that `user_fold` makes is never more than the lines that are drawn. It was 121 with
 /// the inset, 130 for the 14-point prose and 140 for the 13-point one. See `user_fold`.
-const LINE_CHARS: usize = ((COLUMN - 2.0 * S3) / (0.4 * PROSE)) as usize + 1;
+#[cfg(test)]
+const LINE_CHARS: usize = ((super::COLUMN - 2.0 * S3) / (0.4 * PROSE)) as usize + 1;
+
+/// `LINE_CHARS` for the widest column that is chosen now (`thread_width`): the most letters that a line of the box can hold is as many as the column holds, so the count of
+/// lines that `user_fold` makes is never more than the lines that are drawn at any step.
+fn line_chars() -> usize {
+    ((column_cap() - 2.0 * S3) / (0.4 * PROSE)) as usize + 1
+}
 
 /// What the corner's room is spent in at the end of the words: an em space is as wide as the type is high, in any font that has it, and
 /// the library wraps a line between one such character and the next (it breaks a line before any character that is no letter and no
 /// space), so the run is not held together. See `with_corner_room`.
 pub(super) const EM_SPACE: char = '\u{2003}';
 
-/// How many lines his words take, at the least: each line that he ended by hand is one, and a line of more than `LINE_CHARS` characters
+/// How many lines his words take, at the least: each line that he ended by hand is one, and a line of more than `line_chars()` characters
 /// takes as many as it needs.
 fn lines_at_least(words: &str) -> usize {
-    words.trim_end().lines().map(|line| line.chars().count().div_ceil(LINE_CHARS).max(1)).sum()
+    let room = line_chars();
+    words.trim_end().lines().map(|line| line.chars().count().div_ceil(room).max(1)).sum()
 }
 
 /// Whether his words are too long to be shown whole: more than three and a half lines (`CUT_LINES`), so that the box is cut and a press
@@ -249,6 +257,24 @@ mod tests {
         assert!(!user_fold(&line(LINE_CHARS * 3)), "three full lines are three");
         assert!(user_fold(&line(LINE_CHARS * 3 + 1)), "a character past the third is a fourth");
         assert!(user_fold(&format!("{}\nand then\nthis", line(LINE_CHARS * 2 + 1))), "a hard line break is a line of its own");
+    }
+
+    #[test]
+    fn a_line_of_the_column_that_is_chosen_holds_as_many_letters_as_that_column_does() {
+        use super::super::column;
+        use crate::config::ThreadWidth;
+        let line = |chars: usize| "word ".repeat(chars / 5 + 1).chars().take(chars).collect::<String>();
+        assert_eq!(line_chars(), LINE_CHARS, "the column that nothing chooses is the one that the count was made for");
+        // Three lines and a letter of the narrow column (103 letters to a line) are a fourth line there, and three lines of the usual one.
+        let words = line(103 * 3 + 1);
+        assert!(!user_fold(&words), "at the usual column these words are three lines");
+        column::take(ThreadWidth::Narrow, false);
+        assert!(user_fold(&words), "a narrower column sets them over a fourth");
+        // With no cap a line may hold more than the usual column's, so only the lines that were ended by hand make the box long.
+        column::take(ThreadWidth::Wide, false);
+        assert!(!user_fold(&line(LINE_CHARS * 3 + 1)), "a box is never said to be long of words that the column shows in fewer than four lines");
+        assert!(user_fold(&lines(4)));
+        column::take(ThreadWidth::Normal, false);
     }
 
     #[test]

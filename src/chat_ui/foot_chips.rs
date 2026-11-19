@@ -215,8 +215,8 @@ impl ChatView {
         };
         // The room is the strip's: the field's width (the pane without the sides of the composer, and no wider than the column) less the 12 points that the strip
         // keeps at each end.
-        let (pane, list) = self.rail.read(cx).room().unwrap_or((COLUMN, 480.0));
-        let room = pane.min(COLUMN) - 2.0 * self.column_margin() - 2.0 * S3;
+        let (pane, list) = self.rail.read(cx).room().unwrap_or((column_guess(), 480.0));
+        let room = pane.min(column_cap()) - 2.0 * self.column_margin() - 2.0 * S3;
         let row = foot_row::plan(&facts, room, pill.is_some().then_some(foot_row::PILL_LEAST));
         self.pills.foot.hold.keep(&row);
         // The list of what can be named stands over the field, where the card would: the card is shut, and the line is held back (not drawn, with its room

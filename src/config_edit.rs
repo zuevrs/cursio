@@ -494,6 +494,10 @@ pub enum Pick {
     SendWith(config::SendWith),
     /// What the key that sends does while the agent works (`send_while_working`: `queue` unless the file says `steer`; the row `While the agent works` of the Agents page).
     SendWhileWorking(config::SendWhileWorking),
+    /// How wide the column of a Thread is at most (`thread_width`: `normal` unless the file says otherwise; the row `Thread width` of the Agents page).
+    ThreadWidth(config::ThreadWidth),
+    /// Whether long lines of code, of a diff and of what a command printed wrap (`wrap_code`: off unless the file says so; the row `Wrap long lines` of the Agents page).
+    WrapCode(bool),
     /// What goes along when a Thread is switched to another agent (`switch_carries`: `everything` unless the file says otherwise; the row `When I switch agent, carry`
     /// of the Agents page).
     SwitchCarries(config::SwitchCarries),
@@ -944,6 +948,8 @@ impl Pick {
             Pick::ThreadCalls(calls) => one("", "thread_calls", Setting::Text(calls.word().to_string())),
             Pick::SendWith(with) => one("", "send_with", Setting::Text(with.word().to_string())),
             Pick::SendWhileWorking(way) => one("", "send_while_working", Setting::Text(way.word().to_string())),
+            Pick::ThreadWidth(width) => one("", "thread_width", Setting::Text(width.word().to_string())),
+            Pick::WrapCode(on) => one("", "wrap_code", Setting::Bool(*on)),
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),

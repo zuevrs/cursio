@@ -362,9 +362,9 @@ pub(super) fn waiting_at_end(log: &chat::ChatLog) -> usize {
 }
 
 /// What the menu beside the copy of a message offers: the words, or the Markdown.
-/// Centres `inner` in the conversation column (`max_w(px(COLUMN))`), so that the rows of the list and the composer below them share one width.
+/// Centres `inner` in the conversation column (`max_w(px(column_cap()))`), so that the rows of the list and the composer below them share one width.
 pub(super) fn in_column(inner: Div) -> Div {
-    div().w_full().flex().justify_center().child(inner.w_full().max_w(px(COLUMN)).min_w_0())
+    div().w_full().flex().justify_center().child(inner.w_full().max_w(px(column_cap())).min_w_0())
 }
 
 /// The first row of a long conversation while its earlier rows are not built: how many there are, the way to the next of them and,
@@ -2103,6 +2103,8 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
     let well = well_ground(theme);
     let shown = lines.iter().take(most);
     let mut reading = lang.map(|lang| Reading::new(lang, theme));
+    // A line that is longer than the room is cut at its end, and wraps to the next row where the settings say so (`wrap_code`).
+    let wrap = wrap_lines();
     let (row, coloured): (usize, HashMap<&str, &Inked>) = ink.map_or_else(|| (0, HashMap::new()), |(row, table)| (row, table.iter().map(|line| (line.text.as_str(), line)).collect()));
     // One row of the well. A row that is a line that was printed has no mark of its own: the rule down the left edge of the lines is one box for the whole
     // run of them (`ruled`), where each line used to carry a `│` of the font, which stood in the line's own height and left a gap between two lines.
@@ -2151,7 +2153,7 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 .when_some(fill, |this, fill| this.bg(fill))
                 .text_color(color)
                 .child(div().w(px(S3)).flex_none().text_color(sign).when(!matches!(line, Detail::Output(_)), |this| this.child(mark)))
-                .child(div().flex_1().min_w_0().truncate().child(body))
+                .child(div().flex_1().min_w_0().when(!wrap, |this| this.truncate()).child(body))
     };
     // The rows go into blocks: a run of the lines that were printed is one block with its rule, every other row (a head, a line added or taken away, a
     // gap) stands by itself.

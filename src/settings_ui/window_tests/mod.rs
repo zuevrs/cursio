@@ -491,3 +491,5 @@ mod capture_setup;
 mod work_limit_stepper;
 // The rows `Send a message with` and `While the agent works` of More: two words each, found by the words a person looks for them by, and what a press picks.
 mod send_keys_rows;
+// The rows `Thread width` and `Wrap long lines` of More: three words and a switch, found by the words a person looks for them by, and what a press picks.
+mod column_look_rows;
