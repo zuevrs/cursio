@@ -263,7 +263,7 @@ fn a_program_that_is_started_with_a_copy_whose_level_was_lowered_is_started_with
         Err((log, code)) => {
             // The cause of a child that is not there is in neither of the two calls above, whose work it is to hand the system a token: a child at the ordinary level, started by the same
             // call, runs (the test below), and so does one of the low level that does not use `user32` (`cmd.exe`, `findstr.exe`). It is the desktop: see `a_desktop_that_the_low_level_cannot_use`
-            // (b2826; the laptop that showed it runs its shell on the `sshd-hidden` desktop of an SSH session). It is a skip only for the two facts together, the end in the loader and the
+            // (b2826; the PC that showed it runs its shell on the `sshd-hidden` desktop of an SSH session). It is a skip only for the two facts together, the end in the loader and the
             // desktop; a child that ends so on any other desktop, or in any other way, is red.
             const STATUS_DLL_INIT_FAILED: u32 = 0xC000_0142;
             if let Some(desktop) = a_desktop_that_the_low_level_cannot_use().filter(|_| log.is_empty() && code == Some(STATUS_DLL_INIT_FAILED)) {

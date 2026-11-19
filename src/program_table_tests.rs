@@ -124,6 +124,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // The readers of what a person set on an agent's own screen (`vendors::session_picks`): each runs the `sqlite3` that `agents::on_path` found, read-only, for one query.
     ("src/vendors/session_picks_cursor.rs", 1, "find", "`chat_in` runs `agents::on_path(\"sqlite3\")` to read the mode and the last model from the one row of a chat's store that Cursor Agent keeps"),
     ("src/vendors/session_picks_read.rs", 1, "find", "`sqlite_json` runs `agents::on_path(\"sqlite3\")` to read OpenCode's database, read only: `newest_user_message` of this file asks it for the newest user message of a session, and `sessions::opencode_tail::rows_in` for the tail of one"),
+    // b2799 (a new row, Windows only): a card that needs WSL says so only where no distribution is listed, which is asked of the `wsl.exe` that `agents::on_path` found, once.
+    ("src/vendors/windows.rs", 1, "find", "`ask_wsl` runs `agents::on_path(\"wsl.exe\")` with `-l -q` once, for no more than three seconds, to read the names of the distributions of WSL that are listed: what it prints is read and never run"),
     // build238 item 2 (a new row): the zip of a release is listed and opened by the `tar` of the system, by its own place (`/usr/bin/tar`, `System32\tar.exe` below `SystemRoot`).
     ("src/win_install/unzip.rs", 1, "root", "`run` runs the `tar` that `tar_program` names by its place, to list the names of the zip of a release (`-t`) and to open it into a folder of its own (`-x -k`), once the names have been read"),
     // build238 item 3 (a new row): a build that is staged is asked, before it is made current, which language it speaks (`--wire`) and which version it
