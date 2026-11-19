@@ -4449,6 +4449,7 @@ impl SettingsView {
                     (catalogue_page::more::LET_SLEEP, catalogue_page::more::LET_SLEEP_ABOUT.to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),
                     (catalogue_page::more::SWITCH_CARRIES, catalogue_page::more::SWITCH_CARRIES_ABOUT.to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
+                    (catalogue_page::more::ASK_COLD, catalogue_page::more::ASK_COLD_ABOUT.to_string(), catalogue_page::more::ASK_COLD_WORDS, more),
                     (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),
                     (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),

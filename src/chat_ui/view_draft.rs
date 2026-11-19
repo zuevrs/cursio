@@ -677,6 +677,8 @@ impl ChatView {
         // What was said while the agent was on its way goes in the frame in which it is up, before anything below can return. What a Thread that
         // came before this one left waiting (`Try again`) is taken first, so that it goes the same way.
         self.adopt_pending_words(cx);
+        // The question before a cold resume is decided here, before what waited can go (`cold_ask.rs`).
+        self.cold_look(cx);
         self.flush_held(cx);
         // The offer of `Continue where it stopped` is for the Thread as it came back, and is put down once a turn runs or a message is said in it.
         self.settle_continue_offer(cx);
@@ -1042,6 +1044,10 @@ impl ChatView {
     /// `send`, as the key that asked does it. Command and Return, while a turn is at work and the agent takes a message into it, sends the
     /// message in at once as `Send now` on a message that waits does; in every other state it is what Return is (`send_ways`).
     pub(super) fn send_with(&mut self, key: send_ways::SendKey, window: &mut Window, cx: &mut Context<Self>) {
+        // The question before a cold resume stands over the field: nothing is said until it is answered, and what was written stays in the field (`cold_ask.rs`).
+        if self.cold_ask_stands() {
+            return;
+        }
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
         // The options that the person picked are still to be asked of an agent that is up: what is said waits for them as it waits for an agent that is not up (`Terminal::picks_wait`).
         let ready = ready && !self.terminal.read(cx).picks_wait;
