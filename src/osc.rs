@@ -432,7 +432,9 @@ impl Taps {
         }
         // The same said the way a shell of Windows says it (`cmd` in its `PROMPT`, PowerShell in its `prompt`): `9;9;` and the folder.
         if let Some(folder) = command.strip_prefix(b"9;9;") {
-            if let Some(folder) = crate::marks::windows_folder(folder) {
+            // `windows_folder` says a folder with `\` for `/`, so that a share (`\\server\share\x`) and a device (`\\.\pipe\x`, `\\?\C:\x`) begin with two of them. On Windows they
+            // are no folder of this computer, as they are not in an address (`file_path_for`): what looks to see whether the folder is there would ask the network (b2830).
+            if let Some(folder) = crate::marks::windows_folder(folder).filter(|folder| !(cfg!(windows) && folder.starts_with(r"\\"))) {
                 found.push((end, Tap::Cwd(folder)));
             }
             return;
@@ -609,6 +611,9 @@ fn file_path_for(uri: &[u8], this: &str) -> Option<String> {
     let decoded = String::from_utf8(out).ok()?;
     // On Windows a path that begins with two separators is a share (`file:////host/share/a`, with the host of the address left out, which is then this computer's), a device (`//./pipe/a`) or a long
     // path (`//?/C:/a`): another computer's file, and to ask the disk whether it is there is to go to the network with the name of the person. A Unix has no share and reads `//a` as `/a`.
+    // On Windows a path that begins with two separators of either kind is the name of another computer's share (`//host/share`, which an address with no host
+    // says as `file:////host/share`) or of a device (`//./pipe/x`, `//?/C:/x`): it does not lead where the host that was said to be this computer is, and what
+    // looks to see whether the file is there (a pointer resting on a link) would ask the network. A path of Unix may begin with two slashes and is as it was.
     if cfg!(windows) && matches!(decoded.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..]) {
         return None;
     }
@@ -1226,6 +1231,7 @@ mod this_mac_tests;
 mod program_status_tests;
 #[cfg(test)]
 mod hostile_fourth_tests;
+mod shares_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1732,7 +1738,9 @@ mod tests {
         assert_eq!(taps(b"\x1b]9;9;C:\\Users\\me\x07"), vec![Tap::Cwd(r"C:\Users\me".into())]);
         assert_eq!(taps(b"\x1b]9;9;\"C:\\My Folder\\\"\x1b\\"), vec![Tap::Cwd(r"C:\My Folder\".into())]);
         assert_eq!(taps(b"\x1b]9;9;D:/work/\xd0\xbf\x07"), vec![Tap::Cwd("D:\\work\\\u{43f}".into())]);
-        assert_eq!(taps(b"\x1b]9;9;\\\\server\\share\\x\x07"), vec![Tap::Cwd(r"\\server\share\x".into())]);
+        // Mended by b2834 d (this line said that a share is found whole): on Windows a share is no folder of this computer, and what looks whether it is there asks the network
+        // (b2830, `shares_tests` has each spelling). A Unix has no shares, and a folder of one in the shell's own words is as it was.
+        assert_eq!(taps(b"\x1b]9;9;\\\\server\\share\\x\x07"), if cfg!(windows) { vec![] } else { vec![Tap::Cwd(r"\\server\share\x".into())] });
         // Said in pieces cut anywhere, it is found as when it is whole.
         let mut ears = Taps::default();
         let mut found = Vec::new();
