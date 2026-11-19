@@ -10,6 +10,7 @@
 # It is the Thread's FIRST turn that is the edit: the first snapshot of the files of a folder is waited for ten seconds, the ones after it 2.5 s (`HOOK_WAIT`), and where a
 # git program needs half a second to start, as it does here under a virus scanner, a snapshot of the later turns is not ready in that time. A second edit turn follows, which
 # is the one of such a machine: the Thread says `Undo off` for it, and what Undo all does without a snapshot is read (its files are put back from the diffs of the turn).
+# The stand-in agent asks the window's leave before it edits, as an agent in its default mode does (the card's Allow is the control chat-ask-1-0): since the message of a turn goes to the agent at once, it is the agent's first ask for a tool that the window holds for the snapshot of the turn's start.
 wait 1500
 wait_for dump 20000 project>
 cli {{OUT}}\git_0_before.txt git --root {{PROJECT}} status
@@ -18,6 +19,8 @@ chatstart "$CURSIO_BIN" acp --name "Claude Code" -- claude-agent-acp
 wait_for chat 40000 ready: yes
 type please edit the three files
 key enter
+wait_for chat 40000 ask 1 permission
+ctl chat-ask-1-0
 wait_for chat 40000 The three files are changed (turn 1)
 wait_for chat 40000 checkpoint 1: 3 files
 wait 1000
@@ -26,7 +29,7 @@ controls {{OUT}}\controls_1_edited.txt fresh
 render {{OUT}}\1_edited.png
 cli {{OUT}}\git_1_edited.txt git --root {{PROJECT}} status
 cli {{OUT}}\git_1_diff.txt git --root {{PROJECT}} diff --head
-ctl turn-revert-6
+ctl turn-revert-8
 wait 6000
 chat {{OUT}}\chat_2_undone.txt
 controls {{OUT}}\controls_2_undone.txt fresh
@@ -43,13 +46,15 @@ chat {{OUT}}\chat_3_shown.txt
 render {{OUT}}\3_shown.png
 type please edit them again
 key enter
+wait_for chat 40000 ask 2 permission
+ctl chat-ask-2-0
 wait_for chat 40000 The three files are changed (turn 4)
 wait 15000
 chat {{OUT}}\chat_4_edited_again.txt
 controls {{OUT}}\controls_4_edited_again.txt fresh
 render {{OUT}}\4_edited_again.png
 cli {{OUT}}\git_4_edited_again.txt git --root {{PROJECT}} status
-ctl turn-revert-21
+ctl turn-revert-25
 wait 6000
 chat {{OUT}}\chat_5_undone_again.txt
 controls {{OUT}}\controls_5_undone_again.txt fresh
