@@ -182,6 +182,8 @@ pub(super) struct SidebarState {
     sway: Option<Sway>,
     /// How wide it was laid out in the frame before, which tells that it came or went.
     laid: Option<f32>,
+    /// Where the left edge of the panes was laid in the frame before: what the slide of a list that comes or goes begins from (`Sway::edge_from`).
+    laid_edge: f32,
     /// How many times it came or went, to tell the animations of one from those of the one before.
     swayed: u64,
     /// Asks for the last frame of a sway, which no animation would ask for once it is over.
@@ -259,11 +261,16 @@ impl PlateMemory {
     }
 }
 
-/// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
+/// A sidebar that came or went: the width it had and has now (none is 0), where the panes began and begin, and which time it was.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Sway {
     from: f32,
     to: f32,
+    /// Where the left edge of the panes was DRAWN in the frame before (where it was laid, and as far on as a slide that was still on its way had taken it) and where it is laid now:
+    /// the panes slide by the difference, so the first card is where it was in the first frame of the move. The list's width is not that difference: the panes begin the gutter of 8
+    /// from the window's edge where no list is and at the list's edge where it is, and with the panel of the Sessions open they begin after the panel in one of the two states.
+    edge_from: f32,
+    edge_to: f32,
     serial: u64,
     since: Instant,
 }
@@ -299,6 +306,7 @@ impl SidebarState {
             ages: None,
             sway: None,
             laid: None,
+            laid_edge: 0.0,
             swayed: 0,
             end: None,
             reveal_body: Cell::new(false),
@@ -801,18 +809,26 @@ impl Workspace {
     /// Looked at in each frame, with the width the sidebar has in it: whether it came or went since the frame before. If it
     /// did, the bar, the files and the panes slide for a moment from where they were, and are laid out where they end, so
     /// that each terminal is made its new size once. Only a sidebar that comes or goes moves things: the width of one that
-    /// is dragged, or of a window that is made another size, goes with the pointer.
-    pub(super) fn follow_sidebar(&mut self, width: f32, cx: &mut Context<Self>) {
+    /// is dragged, or of a window that is made another size, goes with the pointer. `panes_left` is where the panes begin in this frame: they slide by the difference between where
+    /// they were drawn and where they begin now, which is what keeps the first card where it was in the first frame of a move (`Sway::edge_from`).
+    pub(super) fn follow_sidebar(&mut self, width: f32, panes_left: f32, cx: &mut Context<Self>) {
         // The plate of the list is told that the window is drawn once more (`PlateMemory::passes`).
         self.sidebar.plate.pass();
+        let edge_before = std::mem::replace(&mut self.sidebar.laid_edge, panes_left);
         let Some(before) = self.sidebar.laid.replace(width) else {
             return;
         };
         if (before > 0.0) == (width > 0.0) || !widgets::moves() {
             return;
         }
+        let now = widgets::now();
+        // A slide of the list that is still on its way has the panes somewhere between its two places: the one that begins here goes on from there, so that no frame draws a card where the
+        // frame before did not.
+        let on_its_way = self.sidebar.sway.map_or(0.0, |sway| {
+            sway_offset(sway.edge_from, sway.edge_to, (now.saturating_duration_since(sway.since).as_secs_f32() / widgets::MOTION.as_secs_f32()).min(1.0))
+        });
         self.sidebar.swayed += 1;
-        self.sidebar.sway = Some(Sway { from: before, to: width, serial: self.sidebar.swayed, since: widgets::now() });
+        self.sidebar.sway = Some(Sway { from: before, to: width, edge_from: edge_before + on_its_way, edge_to: panes_left, serial: self.sidebar.swayed, since: now });
         self.sidebar.end = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(widgets::MOTION + Duration::from_millis(40)).await;
             let _ = this.update(cx, |_, cx| cx.notify());
@@ -836,7 +852,7 @@ impl Workspace {
         // (their left edge stays), so there is no slide: the list comes and goes with its own fade (`render_sidebar`).
         let right = self.list_at_right();
         root.child(widgets::eased(true, whole, ("sidebar-slides", sway.serial), widgets::MOTION, move |whole, done| {
-            whole.left(px(if right { 0.0 } else { sway_offset(sway.from, sway.to, done) }))
+            whole.left(px(if right { 0.0 } else { sway_offset(sway.edge_from, sway.edge_to, done) }))
         }))
     }
 
