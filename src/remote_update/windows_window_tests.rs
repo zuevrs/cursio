@@ -1,4 +1,4 @@
-//! The update of a Linux computer from a window on Windows: the copy of Cursio for Windows carries no build for Linux, so it says what `remote::install` says
+//! The update of a Linux computer from a window on Windows where no build for Linux was found beside the program: it says what `remote::install` says
 //! (one sentence for both doors, `remote::linux_from_windows`) and sends nothing.
 
 use super::*;
@@ -15,6 +15,7 @@ fn a_windows_window_says_that_a_linux_computer_is_updated_from_a_mac_or_a_linux_
         let sentence = crate::remote::linux_from_windows("me@devbox", &platform(said).says(), &ours.says());
         assert_eq!(error, format!("{sentence} Nothing was sent."), "the same sentence as when it is set up");
         assert!(error.contains("from Cursio on a Mac or on a Linux computer"), "{said}: {error}");
+        assert!(error.contains("no build for Linux was found beside this program") && !error.contains("carries no build"), "the same words: {said}: {error}");
         assert!(!error.contains("bundle.sh") && !error.contains("rustup"), "{said}: {error}");
         assert!(crate::remote::needs_of(&error).is_none(), "{said}: {error}");
     }

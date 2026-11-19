@@ -1,5 +1,5 @@
-//! A window on Windows that is asked to put Cursio on a Linux computer: the copy of Cursio for Windows carries no build for Linux (the two are made with the
-//! bundle of a Mac and come in the app there), so what it says is that another kind of window is needed, in words that a person on Windows can act on and not
+//! A window on Windows that is asked to put Cursio on a Linux computer where no build for Linux was found beside the program (the builds for Linux are made with the
+//! bundle of a Mac and come in the app there): what it says is that another kind of window is needed, in words that a person on Windows can act on and not
 //! the steps of a Mac's bundle.
 
 use super::*;
@@ -15,7 +15,9 @@ fn a_windows_window_says_that_a_linux_computer_is_set_up_from_a_mac_or_a_linux_o
     for theirs in ["Linux x86_64", "Linux aarch64", "Linux arm64"] {
         let error = program_for("devbox", theirs, WINDOWS, &exe(), &[]).unwrap_err();
         assert!(error.contains("devbox") && error.contains(theirs) && error.contains("and this is a Windows x86_64 one"), "{theirs}: {error}");
-        assert!(error.contains("carries no build for Linux") && error.contains("from Cursio on a Mac or on a Linux computer"), "{theirs}: {error}");
+        // It says what was found and not what a copy carries: the zip of Windows has the builds for Linux beside the program, and the sentence is shown only where none is there.
+        assert!(error.contains("no build for Linux was found beside this program") && !error.contains("carries no build"), "{theirs}: {error}");
+        assert!(error.contains("from Cursio on a Mac or on a Linux computer"), "{theirs}: {error}");
         assert!(error.contains("cargo build --release --no-default-features") && error.contains("PATH"), "the way that stays: {error}");
         // Not the steps of a Mac's bundle, which a person on Windows cannot take, and not the complaint that Cursio is not there (which offers to install it).
         assert!(!error.contains("bundle.sh") && !error.contains("rustup") && !error.contains("musl"), "{theirs}: {error}");
