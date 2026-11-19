@@ -1931,8 +1931,10 @@ mod tests {
                 "Cursor Agent",
                 "Devin",
                 "Grok",
-                "Droid",
+                // Mended to the new fact (the four cards after the nine): this list is in the order of the ROWS of `agents.rs`, not of the registry. Devin, Droid and Antigravity stand
+                // where their rows stood before they were cards (Devin before Grok, Droid after Amp, Antigravity after Kode); Hermes Agent had no row and stands after Grok.
                 "Hermes Agent",
+                "Droid",
                 "Antigravity",
             ]
         );

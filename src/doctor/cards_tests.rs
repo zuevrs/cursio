@@ -269,7 +269,7 @@ fn nothing_of_the_person_is_in_the_document() {
 fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     let document = cards::document();
     let text = cards::text(&document);
-    // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): two lines for each card, and dsh's two are still lines 16 and 17.
+    // Mended to the new fact (the cards of Droid, Hermes Agent, Antigravity and Devin): two lines for each card, and dsh's two are still lines 16 and 17.
     assert_eq!(text.lines().count(), 2 * VendorId::ALL.len(), "{text}");
     assert!(text.contains("claude") && text.contains("npx -y @agentclientprotocol/claude-agent-acp"), "{text}");
     // The second line of each agent stands under its name, also with the longest key (`antigravity`, eleven signs): the key column is as wide as it, and no key is wider.
@@ -277,25 +277,27 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
         assert!(pair[0].find(' ').is_some_and(|end| end <= 11), "the key fits its column: {pair:?}");
         assert!(pair[1].starts_with("            tools:"), "the second line of an agent stands under its name: {pair:?}");
     }
-    let dsh = text.lines().skip(16).take(2).take(2).take(2).collect::<Vec<_>>().join("\n");
+    let dsh = text.lines().skip(16).take(2).collect::<Vec<_>>().join("\n");
     // dsh's card has five quirks since a Stop was seen to leave a background job that an earlier turn began (`local_history`, `stop_leaves_commands`, `stop_left_jobs`,
     // `jobs_kept` and `stop_ends_commands`; it had four with the Stop that left a job of its own turn, and two since fix192 t4), and six since a model that is only another
     // spelling of a route is told by `is_spelling_of_another` (r259): the pin goes to the new fact, it is not loosened.
     assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 6"), "{dsh}");
+    // Mended to the new fact (the places of the four cards after dsh): they stand in the order of the registry, two lines each, Droid at 18, Hermes Agent at 20, Antigravity at 22 and
+    // Devin at 24. Each of the packs wrote its own card as the one after dsh or as the end of the text, and the merge kept all three, so each card takes ITS two lines now.
     // Droid: the program line of its Thread, no quirks, no hooks, no session files read, and the floor of its power (a plain start only reads).
-    let droid = text.lines().skip(18).collect::<Vec<_>>().join("\n");
+    let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
         droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 0")
             && droid.contains("power floor: safe") && droid.contains("hooks: none"),
         "{droid}"
     );
-    // Antigravity, the twelfth card, the last: its Thread is `agy acp`, it takes tools over stdio, and no quirk of its tool results is known.
-    let agy = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
+    // Antigravity, the twelfth card, after Hermes Agent's: its Thread is `agy acp`, it takes tools over stdio, and no quirk of its tool results is known.
+    let agy = text.lines().skip(22).take(2).collect::<Vec<_>>().join("\n");
     assert!(agy.starts_with("antigravity Antigravity   acp: agy acp\n"), "{agy}");
     assert!(agy.contains("tools: stdio") && agy.contains("quirks: 0"), "{agy}");
-    // Devin's card comes after dsh's: it goes through no adapter, has no quirk of its own, and does not wake a session it has not been seen to load.
-    let devin = text.lines().skip(18).collect::<Vec<_>>().join("\n");
+    // Devin's card comes last, after Antigravity's: it goes through no adapter, has no quirk of its own, and does not wake a session it has not been seen to load.
+    let devin = text.lines().skip(24).take(2).collect::<Vec<_>>().join("\n");
     assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: stdio") && devin.contains("wake: never") && devin.contains("quirks: 0"), "{devin}");
 }
 
