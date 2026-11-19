@@ -12,7 +12,14 @@ use std::panic::PanicHookInfo;
 /// error 32)`). Any other failure of a print (a full disk) is a real fault and keeps its message.
 pub fn is_closed_pipe(message: &str) -> bool {
     (message.starts_with("failed printing to stdout: ") || message.starts_with("failed printing to stderr: "))
-        && message.contains("Broken pipe")
+        && (message.contains("Broken pipe") || ends_with_a_number_of_a_closed_pipe(message))
+}
+
+/// Windows has no `Broken pipe`: it says `The pipe is being closed. (os error 232)` in the language of the person's system, so what a closed pipe is
+/// known by there is the number that ends the words: 232 (`ERROR_NO_DATA`, the reader closed its end first, as `| more` and `q` do) and 109
+/// (`ERROR_BROKEN_PIPE`). On a Unix the words are the same in every language, and 32 is another failure on Windows (a file that a program holds).
+fn ends_with_a_number_of_a_closed_pipe(message: &str) -> bool {
+    cfg!(windows) && ["(os error 232)", "(os error 109)"].iter().any(|number| message.ends_with(number))
 }
 
 /// The text of a panic when it is one the code wrote or `std` formatted.
