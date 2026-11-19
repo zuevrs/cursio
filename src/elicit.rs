@@ -63,6 +63,10 @@ pub struct Form {
     /// The agent does not wait for the answer (`_meta.codex.delivery: "async"`, `acp::engine::air_later`): the window shows a capsule that opens into the card, and the card
     /// says that the agent can keep working. Never read from the agent's form by `form_of`: the engine sets it.
     pub later: bool,
+    /// The fields are secrets that Cursio itself writes to this file of the project's folder (the tool `request_secret`, `mcp::secret`), and the agent is
+    /// not given what is typed: the card says so (`chat::Shape::path`) in the place of the words that say that it goes to the agent. Never read from
+    /// the agent's form by `form_of`: the engine sets it.
+    pub secret_to: Option<String>,
 }
 
 /// How the words that go with an option are made: `label`, and `description` after it when there is one.
@@ -330,7 +334,7 @@ pub fn form_of(params: &Value) -> Option<Form> {
     {
         only.secret = true;
     }
-    Some(Form { message, fields, pictures: Vec::new(), later: false })
+    Some(Form { message, fields, pictures: Vec::new(), later: false, secret_to: None })
 }
 
 impl Field {

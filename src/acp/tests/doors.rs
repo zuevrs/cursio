@@ -280,10 +280,12 @@ fn codex_that_says_it_takes_an_address_is_given_the_tools_at_one_and_no_program(
         assert!(servers.iter().all(|server| server.get(field).is_none()), "{field} in {servers:?}");
     }
     assert!(!talk.sent[1].to_string().contains("/opt/cursio/cursio"), "{}", talk.sent[1]);
-    // The address lists the tools of the level, and the question tool after them.
+    // The address lists the tools of the level, the question tool after them and the tool that asks for a secret last.
+    // MENDED to the new fact (b2752): the question tool was the last; the tool that asks for a secret comes after it.
     let names = tools_of(&url_of(&servers[0]), &key_of(&servers[0]));
     assert!(names.contains(&"pane_list".to_string()), "{names:?}");
-    assert_eq!(names.last().map(String::as_str), Some("ask_user_question"), "{names:?}");
+    let last_two: Vec<&str> = names.iter().rev().take(2).map(String::as_str).collect();
+    assert_eq!(last_two, ["request_secret", "ask_user_question"], "{names:?}");
 }
 
 #[test]

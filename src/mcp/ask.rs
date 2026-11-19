@@ -38,6 +38,9 @@ const SKIPPED: &str = "{\"answers\":[],\"skipped\":true}";
 /// The question stays on the person's screen. The words tell the agent what to do, and what not to: another question would close this one.
 pub const PENDING: &str = "{\"answers\":[],\"pending\":true,\"call_again\":true,\"note\":\"The person has not answered yet. Call ask_user_question again with the same arguments to go on waiting; do not ask anything else meanwhile.\"}";
 
+/// What a call of this tool is told if its asker answered with the values of a request for secrets: a fault of the asker, never of the agent.
+const NOT_A_QUESTION: &str = "the answer was not one of a question";
+
 /// One answer that a question offers: the words to choose it by, and a line of what it means.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Opt {
@@ -74,6 +77,9 @@ pub enum Said {
     Skipped,
     /// The hold ended and the person has not answered: the question is kept as it is, and the agent is asked to call again (`PENDING`).
     Pending,
+    /// The person gave the values of a request for secrets (`secret::NAME`) and they were written to `file`: the NAMES that were stored, and never a value. The
+    /// answer of `ask_user_question` is never this; the answer of `request_secret` is nothing else when it is one.
+    Stored { file: String, names: Vec<String> },
 }
 
 /// A question tool that an agent has of its own in ONE of its modes only, as its card says it (`VendorAcpQuirks::question_tool_in_one_mode`,
@@ -104,6 +110,20 @@ pub trait Asker: Send + Sync + std::fmt::Debug {
     /// `hold` is how long the call may wait before it ends with `Said::Pending`: the door gives one, so that a client that gives up a call
     /// after a minute is never the one to end it. None waits for as long as the turn runs, as a call always did.
     fn ask(&self, questions: &[Question], cancel: &Cancel, hold: Option<Duration>) -> Result<Said, String>;
+
+    /// Whether this asker can put a request for secrets to the person (`secret::NAME`) and write what they give to a file of the project: the Thread's engine
+    /// can, for a Thread whose door is listened to. The tool is listed only where it can.
+    fn takes_secrets(&self) -> bool {
+        false
+    }
+
+    /// Puts the request for secrets to the person and waits, as `ask` does for questions: the answer is `Said::Stored` with the names that were written, or
+    /// `Said::Skipped` when the person said no, or `Said::Pending` at the end of the hold. What the person typed is written to the file by the asker and goes
+    /// nowhere else, so that no value is ever in what comes back.
+    fn secrets(&self, request: &super::secret::Request, cancel: &Cancel, hold: Option<Duration>) -> Result<Said, String> {
+        let _ = (request, cancel, hold);
+        Err("this server cannot ask the person for a secret".to_string())
+    }
 }
 
 /// The tool, as `tools/list` shows it where the agent's card says nothing of a question tool of one mode: the words that were always there. The
@@ -202,6 +222,8 @@ pub(super) fn call(asker: &dyn Asker, arguments: &Value, cancel: &Cancel, hold: 
         Ok(Said::Answers(answers)) => super::said(&answers_text(&answers), false),
         Ok(Said::Skipped) => super::said(SKIPPED, false),
         Ok(Said::Pending) => super::said(PENDING, false),
+        // The answer of a request for secrets is never the answer of a question: said as the fault that it is, and with no word of what it held.
+        Ok(Said::Stored { .. }) => super::said(&format!("{NAME}: {NOT_A_QUESTION}"), true),
         Err(words) => super::said(&format!("{NAME}: {words}"), true),
     }
 }
@@ -301,7 +323,7 @@ fn words(given: Option<&Value>, most: usize) -> Option<String> {
 }
 
 /// Words that may be left out: empty where they are, and none at all (an error) where they are not text or are longer than `most` letters.
-fn optional(given: Option<&Value>, most: usize) -> Option<String> {
+pub(super) fn optional(given: Option<&Value>, most: usize) -> Option<String> {
     match given {
         None | Some(Value::Null) => Some(String::new()),
         Some(Value::String(text)) => Some(clean(text)).filter(|text| text.chars().count() <= most),

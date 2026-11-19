@@ -245,7 +245,8 @@ fn the_tool_is_listed_by_the_door_of_a_card_that_lacks_one_and_by_the_door_of_no
     let (_, body) = knock(&thread.url, Some(&thread.key), &list);
     let said: Value = serde_json::from_str(&body).expect("JSON");
     let names: Vec<&str> = said["result"]["tools"].as_array().unwrap().iter().filter_map(|tool| tool["name"].as_str()).collect();
-    assert_eq!(names.last(), Some(&"ask_user_question"), "{names:?}");
+    // MENDED to the new fact (b2752): the question tool was the last; the tool that asks for a secret (`request_secret`) comes after it.
+    assert_eq!(names[names.len() - 2..], ["ask_user_question", "request_secret"], "{names:?}");
     // An agent with no card that was moved to the door by what it said is asked once more that way, and has no question tool of the card's
     // to lack: the tool is not given to an agent that nobody knows has none.
     let (tx, _events) = mpsc::channel();
@@ -259,5 +260,7 @@ fn the_tool_is_listed_by_the_door_of_a_card_that_lacks_one_and_by_the_door_of_no
     let said: Value = serde_json::from_str(&body).expect("JSON");
     let names: Vec<&str> = said["result"]["tools"].as_array().unwrap().iter().filter_map(|tool| tool["name"].as_str()).collect();
     assert!(!names.contains(&"ask_user_question"), "{names:?}");
+    // The tool that asks for a secret is the same door's, so that agent is not given it either.
+    assert!(!names.contains(&"request_secret"), "{names:?}");
     assert!(names.contains(&"pane_list"), "{names:?}");
 }

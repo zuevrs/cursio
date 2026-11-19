@@ -25,6 +25,7 @@ pub mod ask;
 pub mod cost;
 mod hold;
 mod tool_names;
+pub mod secret;
 
 pub const USAGE: &str = "\
 usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--screen-only APP]]
@@ -3281,7 +3282,7 @@ impl Server {
 
     /// The names of the server's own tools, which no plugin tool's listed name may take.
     fn own_tool_names(&self) -> Vec<&'static str> {
-        self.tools.iter().map(|tool| tool.name).chain([ask::NAME]).collect()
+        self.tools.iter().map(|tool| tool.name).chain([ask::NAME, secret::NAME]).collect()
     }
 
     /// The active plugin tools, each with the name that it is listed under (a long name is listed short: `tool_names.rs`).
@@ -3371,6 +3372,10 @@ impl Server {
                     list.extend(plugin_tools.iter().map(|(t, name)| Self::listed_plugin_tool(t, name)));
                     if let Some(asker) = &self.asker {
                         list.push(ask::listed_for(asker.own_question_tool().as_ref()));
+                        // The tool that asks for a secret is listed where the asker can write what the person gives to the project's file, and nowhere else.
+                        if asker.takes_secrets() {
+                            list.push(secret::listed());
+                        }
                     }
                     reply(id, json!({ "tools": list }))
                 }
@@ -3431,6 +3436,12 @@ impl Server {
             && let Some(asker) = &self.asker
         {
             return Ok(Some(ask::call(asker.as_ref(), params.get("arguments").unwrap_or(&Value::Null), cancel, self.hold)));
+        }
+        if name == secret::NAME
+            && let Some(asker) = &self.asker
+            && asker.takes_secrets()
+        {
+            return Ok(Some(secret::call(asker.as_ref(), params.get("arguments").unwrap_or(&Value::Null), cancel, self.hold)));
         }
         if name.starts_with("plugin_") {
             let given = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -3888,6 +3899,9 @@ mod tool_names_tests;
 /// The list of the built-in tools that `cursio actions` prints, held to the server's own `tools/list` (build105, t7).
 #[cfg(test)]
 mod listing_tests;
+/// The tool that asks the person for a secret and writes it to the project's dotenv file: what it lists, refuses, answers and never says (b2752).
+#[cfg(test)]
+mod secret_tests;
 
 /// What the Model Context Protocol requires of the words of a server, as a table that the tests run over every answer (fix135 s5).
 #[cfg(test)]

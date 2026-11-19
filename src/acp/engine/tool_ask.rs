@@ -14,6 +14,9 @@
 //! (no second card, and another hold to wait) or, if the person answered in between, is given the answer at once (`Kept`). A held question ends when
 //! the person answers or skips (its call is given the answer), when the turn ends or is stopped, when the agent ends, when a call comes that asks
 //! something else (the agent did not come back for this one), and when no call has come for `UNATTENDED`.
+//!
+//! The tool that asks for a secret (`request_secret`, `mcp::secret`, b2752) comes by the same door and is held the same way: its call is an event of its own
+//! (`Ev::ToolSecret`, `secret_ask.rs`), its card is the card of a secret for each name, and what is answered to the call is what was stored, by name (`Said::Stored`).
 
 use super::*;
 use crate::mcp::ask::{self, Answer, Question, Said};
@@ -68,6 +71,9 @@ pub(super) struct Waiting {
     held_before: bool,
     /// Since when no call waits for it (the clock of the engine), to give it up when none comes.
     unattended_since: Option<Duration>,
+    /// The request for secrets that the card is of (`request_secret`): what the person gives is written to its file by `secrets_said` and the call is answered
+    /// with the names. None for a question, whose `questions` are what its answer is read against; a request has none.
+    pub(super) secret: Option<crate::mcp::secret::Request>,
 }
 
 /// An answer of the person that came while no call waited: kept for the call that takes the question up, which is given it at once.
@@ -95,6 +101,24 @@ impl ask::Asker for ThreadAsker {
         let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
         let (reply, answer) = mpsc::channel();
         self.events.send(Ev::ToolAsk(ToolAsk { id, questions: questions.to_vec(), reply })).map_err(|_| OVER.to_string())?;
+        self.wait_for(id, &answer, cancel, hold)
+    }
+
+    fn takes_secrets(&self) -> bool {
+        true
+    }
+
+    fn secrets(&self, request: &crate::mcp::secret::Request, cancel: &crate::mcp::Cancel, hold: Option<Duration>) -> Result<Said, String> {
+        let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+        let (reply, answer) = mpsc::channel();
+        self.events.send(Ev::ToolSecret(super::secret_ask::ToolSecret { id, request: request.clone(), reply })).map_err(|_| OVER.to_string())?;
+        self.wait_for(id, &answer, cancel, hold)
+    }
+}
+
+impl ThreadAsker {
+    /// Waits for what the engine answers to the call `id`, as every call of the door does: it looks whether the call was taken back, and whether its hold is over.
+    fn wait_for(&self, id: u64, answer: &mpsc::Receiver<Result<Said, String>>, cancel: &crate::mcp::Cancel, hold: Option<Duration>) -> Result<Said, String> {
         let (began, mut let_go) = (Instant::now(), false);
         loop {
             match answer.recv_timeout(LOOK_EVERY) {
@@ -182,45 +206,79 @@ impl Engine {
     /// asks what a held question asks (or what the person answered while none waited) is the agent coming back, and takes that up instead.
     pub(super) fn tool_ask(&mut self, ask: ToolAsk, out: &mut Vec<Out>) {
         let ToolAsk { id, questions, reply } = ask;
-        let refuse = |why: &str| {
-            let _ = reply.send(Err(why.to_string()));
-        };
-        // A call that comes while the turn is being stopped is for a turn that is over, as a request for a permission is.
-        if self.cancelling.is_some() {
-            return refuse(CANCELLED);
-        }
         let key = ask::held_key(&questions);
-        // The person answered while no call waited: the call that comes back is given the answer at once.
-        if let Some(at) = self.kept_asks.iter().position(|kept| kept.key == key) {
-            let kept = self.kept_asks.remove(at);
-            let _ = reply.send(Ok(kept.said));
+        let Some(reply) = self.door_call(id, &key, reply, out) else {
             return;
-        }
-        // The question is held, and the card is on the screen: the call waits for it, another hold long.
-        if let Some(waiting) = self.tool_asks.values_mut().find(|waiting| waiting.call.is_none() && waiting.key == key) {
-            waiting.call = Some(Attached { id, reply });
-            waiting.unattended_since = None;
-            return;
-        }
-        // It is another question: what was held for an agent that did not come back is given up, and this one is asked.
-        self.end_held(true, out);
-        if !self.opts.interactive {
-            refuse(NOBODY);
-            let shown = self.look.dim("  \u{b7} not asked: nobody is here to answer");
-            self.line(out, Block::Tool, &shown);
-            return;
-        }
-        if self.asks.len() >= super::asks::MOST_WAITING_ASKS {
-            return refuse(TOO_MANY);
-        }
+        };
         let who = self.who.clone();
         let queries: Vec<Query> = questions.iter().map(|question| query_of(&who, question)).collect();
         let card = format!("{ID_PREFIX}{id}");
         let (chat_id, kept) = (self.next_ask(), vec![None; queries.len()]);
         let pending = self.question_pending(json!(card), ask::NAME, queries, 0, kept, chat_id);
-        self.tool_asks.insert(card, Waiting { key, questions, call: Some(Attached { id, reply }), held_before: false, unattended_since: None });
+        self.tool_asks.insert(card, Waiting { key, questions, call: Some(Attached { id, reply }), held_before: false, unattended_since: None, secret: None });
         self.asks.push_back(pending);
         self.queued(out);
+    }
+
+    /// A call of the tool that asks for a secret came (`Ev::ToolSecret`, b2752): a card for each name, one after the other, or the call is answered with the words of why
+    /// not. The call that is the first asked again takes up the card that is held for it, as a question's does (`door_call`).
+    pub(super) fn tool_secret(&mut self, ask: super::secret_ask::ToolSecret, out: &mut Vec<Out>) {
+        let super::secret_ask::ToolSecret { id, request, reply } = ask;
+        let key = crate::mcp::secret::held_key(&request);
+        let Some(reply) = self.door_call(id, &key, reply, out) else {
+            return;
+        };
+        let card = format!("{ID_PREFIX}{id}");
+        let chat_id = self.next_ask();
+        let pending = self.secret_pending(json!(card), &request, chat_id);
+        self.tool_asks.insert(card, Waiting { key, questions: Vec::new(), call: Some(Attached { id, reply }), held_before: false, unattended_since: None, secret: Some(request) });
+        self.asks.push_back(pending);
+        self.queued(out);
+    }
+
+    /// What a call at the door has in common whether it asks a question or for a secret, up to the card: it is refused while the turn is being stopped, given
+    /// the answer that the person gave while none waited, attached to the card that is held for it, or refused where nobody is there to answer or too much
+    /// waits already. What is given back is the way back to the call, when a card is to be made for it; none when the call was answered or taken up here.
+    pub(super) fn door_call(
+        &mut self,
+        id: u64,
+        key: &str,
+        reply: Sender<Result<Said, String>>,
+        out: &mut Vec<Out>,
+    ) -> Option<Sender<Result<Said, String>>> {
+        let refuse = |reply: &Sender<Result<Said, String>>, why: &str| {
+            let _ = reply.send(Err(why.to_string()));
+        };
+        // A call that comes while the turn is being stopped is for a turn that is over, as a request for a permission is.
+        if self.cancelling.is_some() {
+            refuse(&reply, CANCELLED);
+            return None;
+        }
+        // The person answered while no call waited: the call that comes back is given the answer at once.
+        if let Some(at) = self.kept_asks.iter().position(|kept| kept.key == key) {
+            let kept = self.kept_asks.remove(at);
+            let _ = reply.send(Ok(kept.said));
+            return None;
+        }
+        // The question is held, and the card is on the screen: the call waits for it, another hold long.
+        if let Some(waiting) = self.tool_asks.values_mut().find(|waiting| waiting.call.is_none() && waiting.key == key) {
+            waiting.call = Some(Attached { id, reply });
+            waiting.unattended_since = None;
+            return None;
+        }
+        // It is another question: what was held for an agent that did not come back is given up, and this one is asked.
+        self.end_held(true, out);
+        if !self.opts.interactive {
+            refuse(&reply, NOBODY);
+            let shown = self.look.dim("  \u{b7} not asked: nobody is here to answer");
+            self.line(out, Block::Tool, &shown);
+            return None;
+        }
+        if self.asks.len() >= super::asks::MOST_WAITING_ASKS {
+            refuse(&reply, TOO_MANY);
+            return None;
+        }
+        Some(reply)
     }
 
     /// The call was let go at the hold: the door's HOLD is over and the person has not answered (an answer that came first has ended the call
@@ -335,20 +393,23 @@ impl Engine {
             return;
         }
         let mut kept = Vec::with_capacity(out.len());
+        // What the person is told of a request for secrets that was answered (`secrets_said`): after the rest of what this event made, never before.
+        let mut told = Vec::new();
         for item in std::mem::take(out) {
             if let Out::Agent(line) = &item
-                && self.answers_a_call(line)
+                && self.answers_a_call(line, &mut told)
             {
                 continue;
             }
             kept.push(item);
         }
+        kept.append(&mut told);
         *out = kept;
     }
 
     /// Whether this line is the reply to a question of the tool; if it is, the call that waits for it is answered, and where none waits (the
     /// question is held), the person's answer is kept for the call that comes.
-    fn answers_a_call(&mut self, line: &str) -> bool {
+    fn answers_a_call(&mut self, line: &str, told: &mut Vec<Out>) -> bool {
         if !line.contains(ID_PREFIX) {
             return false;
         }
@@ -365,11 +426,13 @@ impl Engine {
             return false;
         };
         let outcome = message.get("result").and_then(|result| result.get("outcome"));
-        let said = match outcome.and_then(|outcome| outcome.get("outcome")).and_then(Value::as_str) {
-            Some("answered") => answers_of(&waiting.questions, outcome.and_then(|outcome| outcome.get("answers"))),
+        let said = match (&waiting.secret, outcome.and_then(|outcome| outcome.get("outcome")).and_then(Value::as_str)) {
+            // The values that were typed are written to the file here, and only the names that were written come out.
+            (Some(request), _) => self.secrets_said(request, &message, told),
+            (None, Some("answered")) => answers_of(&waiting.questions, outcome.and_then(|outcome| outcome.get("answers"))),
             // The person went by every question: no answer, and not an error.
-            Some("skipped") => Ok(Said::Skipped),
-            _ => Err(CANCELLED.to_string()),
+            (None, Some("skipped")) => Ok(Said::Skipped),
+            (None, _) => Err(CANCELLED.to_string()),
         };
         match waiting.call {
             Some(call) => {
@@ -377,7 +440,7 @@ impl Engine {
             }
             // Nobody waits: what the person gave is kept for the agent that comes back. A card that was taken away is no answer to keep.
             None => {
-                if let Ok(said @ (Said::Answers(_) | Said::Skipped)) = said {
+                if let Ok(said @ (Said::Answers(_) | Said::Skipped | Said::Stored { .. })) = said {
                     self.kept_asks.push(Kept { key: waiting.key, said, since: self.now });
                 }
             }

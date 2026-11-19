@@ -487,7 +487,7 @@ impl Engine {
 
     /// A field of a form as it is asked: the list or the line that the user answers, and what a window is told. Where the fields are paged
     /// through (`pages`) what the form holds of this field is what the card comes with, and the id is the one of the whole form.
-    fn field_pending(
+    pub(super) fn field_pending(
         &self,
         id: Value,
         form: elicit::Form,
@@ -510,6 +510,10 @@ impl Engine {
         }
         if let Some(note) = field.note.as_deref().and_then(|note| note.lines().find(|line| !line.trim().is_empty())) {
             lines.push(self.look.dim(&cut(note.trim(), room.saturating_sub(4))));
+        }
+        // A secret that Cursio writes itself says where it goes, in the pane as the window's card says it: the agent is not shown it.
+        if let Some(file) = form.secret_to.as_deref().filter(|_| field.secret) {
+            lines.push(self.look.dim(&cut(&format!("goes to {file} in this folder, and the agent is not shown it"), room.saturating_sub(4))));
         }
         let question = lines.join("\n");
         let rows = |options: &[(String, String)]| -> Vec<String> {
@@ -544,6 +548,7 @@ impl Engine {
             step: (form.fields.len() > 1).then_some((at, form.fields.len())),
             pictures,
             secret,
+            path: form.secret_to.clone().filter(|_| secret),
             later: form.later,
             paged,
             typed: held_words,

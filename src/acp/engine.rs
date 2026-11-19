@@ -37,6 +37,7 @@ mod air_later;
 mod subagent_update;
 // How many Threads work at once: a turn that finds every place held waits for room, in the Thread's own queue (`places.rs`).
 mod room;
+mod secret_ask;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -116,6 +117,10 @@ pub enum Ev {
     /// The program of the pane ended what a Stop left under the agent (`Out::EndCommands`, `command_end.rs`): how many shells and what they started it
     /// asked to end, none where there was nothing new or it could not look. The Thread says what became of the command under the Stop.
     CommandsEnded { found: usize },
+    /// A call of Cursio's tool that asks the person for a secret (`request_secret`, at the Thread's door) came with the names that it needs (b2752): a card for each, and an answer that is
+    /// the call's and never a line to the agent. What the person types is written to the project's dotenv file by the engine and is in no event, row or answer. `ToolAskGone` and
+    /// `ToolAskHold` name its id as they name that of a question.
+    ToolSecret(secret_ask::ToolSecret),
 }
 
 /// What the engine would have done.
@@ -1230,6 +1235,7 @@ impl Engine {
             Ev::Procs { unix, seen } => self.procs(unix, seen, &mut out),
             Ev::StopFailed { pid, why } => self.stop_failed(pid, why, &mut out),
             Ev::CommandsEnded { found } => self.command_end_ended(found, &mut out),
+            Ev::ToolSecret(secret) => self.tool_secret(secret, &mut out),
         }
         self.route_tool_replies(&mut out);
         out
