@@ -1,5 +1,6 @@
 use super::helper_doors::{Doors, PARENT_BASE, PARENT_LETTERS, TO_TAB_WIDTH};
 use super::panes::Running;
+use super::plugin_places::{PLACE_LETTERS, PlaceView};
 use super::*;
 use crate::design;
 use crate::keymap::live::{keys_or, tip_keys};
@@ -66,6 +67,8 @@ pub(super) struct HeaderChips {
     pub parent_chars: usize,
     /// The pane is a helper that stands beside its Manager, in the Manager's tab: the head has the button `To tab`, which takes it out into a tab of its own.
     pub to_tab: bool,
+    /// A plugin put a chip next to the title (`plugin_places.rs`): how many letters its words have (none: the head has no such chip; an icon alone is 0 letters).
+    pub place_chars: Option<usize>,
     /// The buttons the person hid (`chrome_buttons`): the head counts no room for them.
     pub hidden: PaneHide,
 }
@@ -144,6 +147,8 @@ pub(super) struct HeaderFit {
     pub parent: ChipFit,
     /// The button that takes a helper beside its Manager out into a tab: `Full` or `Hidden` (the pane's menu has `Break pane out to a tab` as it always had).
     pub to_tab: ChipFit,
+    /// The chip that a plugin put next to the title: `Full` or `Hidden` (the pane's menu has a line for its command then, when it has one).
+    pub place: ChipFit,
 }
 
 /// What a line of the pane's menu does: the chips of the pane's header that had no room and went behind the menu, and what the
@@ -556,6 +561,9 @@ enum Piece {
     /// The button that takes a helper out of its Manager's tab: the same place in the order as the chip (a pane never has both), and the pane's menu has
     /// `Break pane out to a tab` for it.
     ToTab,
+    /// The chip that a plugin put next to the title (`plugin_places.rs`): the very first of all to give way, so that a head that lost it is the head that never had it
+    /// and nothing the head showed before it is given up for a plugin's word. The pane's menu has a line for its command.
+    Place,
 }
 
 /// In the order they give way as the head narrows: the buttons of plugins, what the agent said, the branch, what the head offers (a
@@ -565,6 +573,8 @@ enum Piece {
 /// The word of what runs is a piece that the head did not have before, and it is wide (72 points): it goes before the crown, so that it
 /// takes nothing from what the head showed without it (a head of 252 points showed the crown alone, and with the word after the crown
 /// it lost both, the crown first and then the word that was too wide to stay: the crown would have fitted).
+/// The chip that a plugin puts next to the title is before every other piece, the buttons of plugins and the sign of Find included: it is the plugin's word and not
+/// the head's own, and a head that lost it is the head that never had it.
 /// The folder is behind the buttons, not before them: at 360 points the head keeps the folder, the switch, the `...` and the close
 /// button, and the buttons hold 108 points at rest that no one sees (102 while the buttons stood 2 apart: `build133` t4). The close button is
 /// never given up (the buttons that go are the others), so the folder and the switch, which come after the buttons, give way 28 points sooner
@@ -576,7 +586,8 @@ enum Piece {
 /// not there. The sign of Find is before them (design19_find_strip): it came last into the head, from a strip over the Thread that took a
 /// row of its own, and it is one icon of 24 points that the pane's menu and Command-F say as well, so what the head had before it is
 /// never given up for it. The chip of a helper's Manager and the button `To tab` (`design38_helpers_fold`) are before all of them, for the same reason.
-const GIVEN_UP: [Piece; 16] = [
+const GIVEN_UP: [Piece; 17] = [
+    Piece::Place,
     Piece::Parent,
     Piece::ToTab,
     Piece::Find,
@@ -633,6 +644,7 @@ impl Piece {
             Piece::Find => drop_whole(&mut fit.find),
             Piece::Parent => drop_whole(&mut fit.parent),
             Piece::ToTab => drop_whole(&mut fit.to_tab),
+            Piece::Place => drop_whole(&mut fit.place),
         }
     }
 }
@@ -667,6 +679,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         asleep: present(chips.asleep),
         parent: present(chips.parent_chars > 0),
         to_tab: present(chips.to_tab),
+        place: present(chips.place_chars.is_some()),
     };
     // What the name asks for: its words, and after them the caret of a door (`NAME_CARET`), which the words do not count: a head that was full by the count
     // of the words alone cut the name's last letters where the caret stands (`golden_empty_turn_410` had `Claude C…` for `Claude Code`), and the pieces that
@@ -675,7 +688,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
     // What stands round the pieces: the padding, the tile, and the gap that is before every piece but the first. The line that
     // holds the folder, the branch and the sentence is always a piece (it is what is left over), like the name and the buttons.
     let others = |fit: &HeaderFit| -> f32 {
-        let chips_here = [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find, fit.asleep, fit.parent, fit.to_tab]
+        let chips_here = [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find, fit.asleep, fit.parent, fit.to_tab, fit.place]
             .iter()
             .filter(|chip| **chip != ChipFit::Hidden)
             .count();
@@ -739,7 +752,8 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         let asleep_w = if fit.asleep == ChipFit::Hidden { 0.0 } else { ASLEEP_WORD };
         let parent_w = if fit.parent == ChipFit::Hidden { 0.0 } else { PARENT_BASE + chips.parent_chars.min(PARENT_LETTERS) as f32 * LETTER };
         let to_tab_w = if fit.to_tab == ChipFit::Hidden { 0.0 } else { TO_TAB_WIDTH };
-        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w + find_w + asleep_w + parent_w + to_tab_w
+        let place_w = if fit.place == ChipFit::Hidden { 0.0 } else { PLACE_BASE + chips.place_chars.unwrap_or(0).min(PLACE_LETTERS) as f32 * LETTER };
+        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w + find_w + asleep_w + parent_w + to_tab_w + place_w
     };
     // Each plugin button is an icon button of the head's own size, with the gap that the buttons have between them.
     let plugins_w = |fit: &HeaderFit| if fit.plugins == ChipFit::Hidden { 0.0 } else { plugin_buttons as f32 * PLUGIN_BUTTON };
@@ -816,6 +830,8 @@ const ASLEEP_WORD: f32 = 62.0;
 /// What the chip says when it is rested on: what happened, and what wakes it (the pane's menu has the same line, `Wake this Thread`).
 const ASLEEP_TIP: &str = "Its agent was let go to save memory.";
 const ASLEEP_TIP_MORE: &str = "Your next message wakes it.";
+/// What a chip that a plugin put next to the title takes besides its letters: the padding of the pill (7 each side), a picture or an icon (14) and the gap after it (4).
+const PLACE_BASE: f32 = 32.0;
 /// The badge of a manager: the crown and its word, and the crown alone.
 const MANAGER_FULL: f32 = 78.0;
 const MANAGER_ICON: f32 = 26.0;
@@ -908,6 +924,8 @@ impl Workspace {
             self.pane_plugin_buttons(id, cx).into_iter().partition(|button| !pane_hidden.has(&button.pane_probe()));
         // What the head has of the pane that began this one: the chip that goes to it, or the button that takes this one out of its tab.
         let doors = self.head_doors(id, cx);
+        // The chip that a plugin put next to the title, if one did: the same on every head.
+        let place = self.place_chip();
         let fit = header_fit_with(
             width,
             HeaderChips {
@@ -931,6 +949,7 @@ impl Workspace {
                     _ => 0,
                 },
                 to_tab: doors == Some(Doors::ToTab),
+                place_chars: place.as_ref().map(PlaceView::letters),
                 hidden: PaneHide::of(&pane_hidden),
             },
             plugin_buttons.len(),
@@ -1040,6 +1059,10 @@ impl Workspace {
             rows.extend(plugins::plugin_menu_rows(&plugin_buttons));
         }
         rows.extend(plugins::plugin_menu_rows(&plugins_off));
+        // The chip that a plugin put next to the title, when the head had no room for it: the line that runs its command, if it has one.
+        if fit.place == ChipFit::Hidden {
+            rows.extend(place.as_ref().and_then(PlaceView::menu_row));
+        }
         rows.extend(button_rows(fit.buttons));
         rows
     }
@@ -1471,6 +1494,8 @@ impl Workspace {
         let row_taken = in_row.map_or(0.0, |row| row.taken) + under_group;
         // What the head has of the pane that began this one (`helper_doors.rs`): the chip that goes to it, or the button that takes this one out of its tab.
         let doors = self.head_doors(id, cx);
+        // The chip that a plugin put next to the title, if one did: the same on every head, and none in a window that shows another Computer.
+        let place = self.place_chip();
         let fit = header_fit_with(
             (rect.w - corner_taken - door_taken - row_taken).max(0.0),
             HeaderChips {
@@ -1494,6 +1519,7 @@ impl Workspace {
                     _ => 0,
                 },
                 to_tab: doors == Some(Doors::ToTab),
+                place_chars: place.as_ref().map(PlaceView::letters),
                 hidden: hide,
             },
             plugin_buttons.len(),
@@ -1526,6 +1552,10 @@ impl Workspace {
         }
         if fit.to_tab == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-to-tab-{id}"));
+        }
+        // The chip of a plugin: where it is not drawn it is not where it was.
+        if fit.place == ChipFit::Hidden {
+            probe::forget_exact(&PlaceView::probe(id));
         }
         // The chip that offers to track a program: all of it, only its picture (which tracks), or nothing.
         if suggestion.is_none() || fit.suggestion == ChipFit::Hidden {
@@ -1727,6 +1757,8 @@ impl Workspace {
             }
             _ => None,
         };
+        // What a plugin put next to the title: drawn with the head, and at rest where its tone asks for a look (a warning or a fault).
+        let place_view = place.as_ref().filter(|_| fit.place != ChipFit::Hidden).map(|view| self.place_chip_view(id, view, (&head_group, at_rest.rest || view.asks), cx));
         // What the head had no room for is the tile's tooltip, with what the chip used to fold away.
         let shown = |on: ChipFit, words: &Option<String>| words.as_deref().filter(|_| on == ChipFit::Hidden).map(str::to_string);
         // A computer that does not answer is the first thing the tile says, with what the pane was doing when it last said.
@@ -1885,6 +1917,8 @@ impl Workspace {
             .when(fit.manager != ChipFit::Hidden, |this| {
                 this.child(chip_with_head(self.manager_badge(id, fit.manager == ChipFit::Icon), &head_group, at_rest.rest))
             })
+            // What a plugin put next to the title (`ui.place.set`, `plugin_places.rs`).
+            .children(place_view)
             // Said quietly, and a click puts the panes back.
             .when(zoom == Some(true) && fit.zoomed != ChipFit::Hidden, |this| {
                 match fit.zoomed {
@@ -2543,6 +2577,8 @@ mod tests {
             asleep: false,
             parent_chars: 0,
             to_tab: false,
+            // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
+            place_chars: None,
             hidden: PaneHide::default(),
         };
         // The widest at which a piece is no longer whole, or None when it stays whole to the narrowest head.
@@ -2920,6 +2956,8 @@ mod tests {
                 asleep: false,
                 parent_chars: 0,
                 to_tab: false,
+                // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
+                place_chars: None,
                 hidden: PaneHide::default(),
             },
         ];
@@ -2975,6 +3013,8 @@ mod tests {
             asleep: false,
             parent_chars: 0,
             to_tab: false,
+            // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
+            place_chars: None,
             hidden: PaneHide::default(),
         }
     }

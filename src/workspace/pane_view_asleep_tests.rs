@@ -43,6 +43,8 @@ fn heads() -> [(&'static str, HeaderChips); 4] {
                 asleep: true,
                 parent_chars: 0,
                 to_tab: false,
+                // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
+                place_chars: None,
                 hidden: Default::default(),
             },
         ),

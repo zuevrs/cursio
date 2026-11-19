@@ -43,6 +43,14 @@ pub enum Refusal {
     Bad(String),
 }
 
+impl Refusal {
+    pub fn message(&self) -> &str {
+        match self {
+            Refusal::Cap(why) | Refusal::Bad(why) => why,
+        }
+    }
+}
+
 /// A picture that was read, checked and kept: the file that holds it, and its size in pixels. This is what a window is told, and it is the only thing that is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Picture {

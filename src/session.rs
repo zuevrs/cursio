@@ -181,6 +181,9 @@ pub enum News {
     /// A plugin that checks turns holds the end of the turn in a pane, or lets go of it (`Reply::TurnHold`): the Thread says it under its last row. The
     /// server tells a window that joins what stands, so it is not kept for a window that is not listening.
     TurnHold { pane: u32, hold: Option<crate::wire::TurnHold> },
+    /// A plugin filled a place of the window, or took what it put there away (`Reply::PluginPlace`): the window shows it, and ignores it when it shows another Computer.
+    /// Kept for a window that is not listening yet, as the panels are, for the server tells a window that joins what each place holds at once.
+    PluginPlace { plugin: String, place: String, chip: Option<crate::plugin_proto::PlaceChip> },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -845,6 +848,9 @@ struct Shared {
     /// one that was closed). A server tells a window that joins what every panel holds at once, before the window has made the place where news is
     /// heard (`news`), and what was said to nobody was lost: the panel then showed `Waiting for ...` until its plugin drew it again (b709).
     plugin_surfaces: Mutex<std::collections::BTreeMap<(String, String), crate::tsp::Native>>,
+    /// What each plugin put in each place of the window when the server last said it, while nothing listened (`Reply::PluginPlace`; the newest of a place, and none for a chip
+    /// that was taken away), for the reason that `plugin_surfaces` is kept.
+    plugin_places: Mutex<std::collections::BTreeMap<(String, String), crate::plugin_proto::PlaceChip>>,
     /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
     /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
     backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
@@ -1100,6 +1106,7 @@ impl Session {
             wake: Mutex::new(open.wake),
             tabs_opened: Mutex::new(Vec::new()),
             plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
+            plugin_places: Mutex::new(std::collections::BTreeMap::new()),
             backs: Mutex::new(std::collections::VecDeque::new()),
             received: AtomicU64::new(0),
         });
@@ -1184,6 +1191,9 @@ impl Session {
             for ((plugin, panel), news) in std::mem::take(&mut *lock(&self.shared.plugin_surfaces)) {
                 let _ = tx.unbounded_send(News::PluginSurface { plugin, panel, news });
             }
+            for ((plugin, place), chip) in std::mem::take(&mut *lock(&self.shared.plugin_places)) {
+                let _ = tx.unbounded_send(News::PluginPlace { plugin, place, chip: Some(chip) });
+            }
             *news_guard = Some(tx);
         }
         rx
@@ -1207,6 +1217,12 @@ impl Session {
     #[cfg(test)]
     pub fn plugin_surfaces_kept(&self) -> Vec<(String, String)> {
         lock(&self.shared.plugin_surfaces).keys().cloned().collect()
+    }
+
+    /// The places of the window whose chips the session holds for a window that has not listened yet, as (plugin, place): what a test looks at.
+    #[cfg(test)]
+    pub fn plugin_places_kept(&self) -> Vec<(String, String)> {
+        lock(&self.shared.plugin_places).keys().cloned().collect()
     }
 
     /// How the conversation stands now.
@@ -1400,6 +1416,7 @@ impl Session {
                 wake: Mutex::new(None),
                 tabs_opened: Mutex::new(Vec::new()),
                 plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
+                plugin_places: Mutex::new(std::collections::BTreeMap::new()),
                 backs: Mutex::new(std::collections::VecDeque::new()),
                 received: AtomicU64::new(0),
             }),
@@ -2635,6 +2652,23 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             }
             Outgoing::Reply(Reply::PluginCompose { plugin, pane, text }) => bring_news(shared, News::PluginCompose { plugin, pane, text }),
             Outgoing::Reply(Reply::TurnHold { pane, hold }) => bring_news(shared, News::TurnHold { pane, hold }),
+            Outgoing::Reply(Reply::PluginPlace { plugin, place, chip }) => {
+                // Kept while nothing listens, as the panels are: the server says what every place holds to a window that joins, at once.
+                let news_guard = lock(&shared.news);
+                if let Some(tx) = &*news_guard {
+                    let _ = tx.unbounded_send(News::PluginPlace { plugin, place, chip });
+                } else {
+                    let mut kept = lock(&shared.plugin_places);
+                    match chip {
+                        Some(chip) => {
+                            kept.insert((plugin, place), chip);
+                        }
+                        None => {
+                            kept.remove(&(plugin, place));
+                        }
+                    }
+                }
+            }
             Outgoing::Reply(Reply::Elsewhere(list)) => {
                 *lock(&shared.elsewhere) = list.clone();
                 bring_news(shared, News::Elsewhere(list));
@@ -3816,6 +3850,47 @@ mod tests {
         let live = news_within(&mut late, 1);
         assert!(matches!(live.as_slice(), [News::PluginSurface { panel, news, .. }] if panel == "main" && *news == doc("three")), "{live:?}");
         assert!(session.plugin_surfaces_kept().is_empty());
+    }
+
+    /// The chip that a plugin put next to the title of a pane's head (b2701) is held for a window that listens late as the panels are, for the same reason: the server says what each
+    /// place holds to a window that joins at once, before the window has made the place where news is heard.
+    #[test]
+    fn what_a_plugin_put_in_a_place_before_the_window_listened_is_told_to_it_when_it_does_and_a_chip_taken_away_is_not() {
+        let server = fake(7);
+        let session = server.session(Duration::from_secs(2));
+        let chip = |text: &str| crate::plugin_proto::PlaceChip { text: text.into(), ..Default::default() };
+        let says = |plugin: &str, chip: Option<crate::plugin_proto::PlaceChip>| server.say(&Reply::PluginPlace { plugin: plugin.into(), place: "pane.chip".into(), chip });
+        says("one", Some(chip("a")));
+        says("one", Some(chip("b")));
+        says("two", Some(chip("c")));
+        says("two", None);
+        says("three", Some(chip("end")));
+        // The session reads them in order, so the last one being held means that all of them were read.
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
+        while !session.plugin_places_kept().iter().any(|(plugin, _)| plugin == "three") && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let held: Vec<String> = session.plugin_places_kept().into_iter().map(|(plugin, _)| plugin).collect();
+        assert_eq!(held, ["one", "three"], "a chip that was taken away is held as nothing, and one that changed as its newest");
+        let mut late = session.news();
+        let told = news_within(&mut late, 2);
+        let chips: Vec<(&str, &str)> = told
+            .iter()
+            .filter_map(|one| match one {
+                News::PluginPlace { plugin, chip: Some(chip), .. } => Some((plugin.as_str(), chip.text.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(chips, [("one", "b"), ("three", "end")], "{told:?}");
+        assert!(session.plugin_places_kept().is_empty(), "told once");
+        // Once somebody listens a chip is told as it comes, and so is its going, and nothing is kept.
+        says("one", Some(chip("live")));
+        let live = news_within(&mut late, 1);
+        assert!(matches!(live.as_slice(), [News::PluginPlace { plugin, place, chip: Some(chip) }] if plugin == "one" && place == "pane.chip" && chip.text == "live"), "{live:?}");
+        says("one", None);
+        let gone = news_within(&mut late, 1);
+        assert!(matches!(gone.as_slice(), [News::PluginPlace { plugin, chip: None, .. }] if plugin == "one"), "{gone:?}");
+        assert!(session.plugin_places_kept().is_empty());
     }
 
     /// A shell script that is run in a pane, in a folder of the test's own.

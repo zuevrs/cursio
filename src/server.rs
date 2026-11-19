@@ -1853,6 +1853,8 @@ struct PluginSurfaces {
     /// Where the answer to each `open` that waits goes: the window that asked, with the plugin, the opener and the path it named
     /// (the answer says them again, so that the window can tell which file it is for).
     opens: HashMap<u64, (Arc<Client>, String, String, String)>,
+    /// What each plugin put in each place of the window (`ui.place.set`), as the windows were last told it, for a window that joins later.
+    places: BTreeMap<(String, String), crate::plugin_proto::PlaceChip>,
 }
 
 impl Drop for Server {
@@ -2013,6 +2015,27 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
     fn turn_checked(&self, token: u64, outcome: crate::turn_check::Outcome) {
         if let Some(server) = self.server.upgrade() {
             server.turn_check_done(token, outcome);
+        }
+    }
+
+    fn place_set(&self, plugin: String, place: String, chip: Option<crate::plugin_proto::PlaceChip>) {
+        if let Some(server) = self.server.upgrade() {
+            // Kept and told under one lock, so that a window that joins at this moment is told this chip once and never an older one after it.
+            let mut surfaces = lock(&server.plugin_surfaces);
+            match &chip {
+                Some(chip) => {
+                    surfaces.places.insert((plugin.clone(), place.clone()), chip.clone());
+                }
+                None => {
+                    surfaces.places.remove(&(plugin.clone(), place.clone()));
+                }
+            }
+            let frame = Arc::new(wire::control(&Reply::PluginPlace { plugin, place, chip }));
+            for client in lock(&server.clients).clone() {
+                if client.outside {
+                    client.send(frame.clone());
+                }
+            }
         }
     }
 }
@@ -5742,6 +5765,10 @@ impl Server {
             // than what that said just before).
             for ((plugin, panel), news) in lock(&self.plugin_surfaces).kept.clone() {
                 client.reply(&Reply::PluginSurface { plugin, panel, news });
+            }
+            // And what each plugin put in the places of the window (the chip next to a pane's title).
+            for ((plugin, place), chip) in lock(&self.plugin_surfaces).places.clone() {
+                client.reply(&Reply::PluginPlace { plugin, place, chip: Some(chip) });
             }
             for opened in self.tabs_opened() {
                 client.reply(&opened);

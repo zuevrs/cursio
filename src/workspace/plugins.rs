@@ -680,6 +680,8 @@ pub(crate) struct State {
     /// The holds that plugins that check turns put on the end of a turn, by pane, as the server last said them (`Reply::TurnHold`): the Thread of the pane
     /// says one under its last row (`chat_ui::turn_hold`).
     pub holds: std::collections::BTreeMap<u32, crate::wire::TurnHold>,
+    /// What plugins put in the places of the window, as the server last said it (`Reply::PluginPlace`, `plugin_places.rs`).
+    pub places: super::plugin_places::Places,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.
@@ -771,6 +773,7 @@ impl Workspace {
             return;
         }
         self.plugins = list;
+        self.plugin_state.places.keep_only(&self.plugins);
         self.plugin_panels_follow(cx);
         self.plugin_composers_follow(cx);
         cx.emit(WorkspaceEvent::PluginsChanged);
@@ -801,6 +804,18 @@ impl Workspace {
                 chip.short,
                 chip.look,
                 chip.command.as_ref().map(|command| format!(" runs {command}")).unwrap_or_default()
+            ));
+        }
+        // The chip that a plugin put next to the title of the heads (`plugin_places.rs`), as the heads draw it.
+        if let Some(view) = self.place_chip() {
+            out.push_str(&format!(
+                "plugin place {}: {} \"{}\" look {:?}{}{}\n",
+                crate::plugin_proto::PLACE_PANE_CHIP,
+                view.plugin,
+                view.label,
+                view.look,
+                if view.picture.is_some() { " picture=kept" } else { "" },
+                view.command.as_ref().map(|command| format!(" command={command}")).unwrap_or_default()
             ));
         }
         for row in self.plugin_rows() {

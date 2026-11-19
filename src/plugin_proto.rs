@@ -1224,6 +1224,12 @@ pub enum HostCall {
         pane: u32,
         text: String,
     },
+    /// `ui.place.set { place, data }`: the plugin fills a place of the window (`PLACES`) with `data`, or takes what it put there away with `data` of null. At most ten a second
+    /// for each place, and the newest is the one that stays.
+    UiPlaceSet {
+        place: String,
+        data: Option<PlaceSpec>,
+    },
 }
 
 impl HostCall {
@@ -1426,6 +1432,15 @@ impl HostCall {
             }
             "ui.panel.close" => Ok(HostCall::UiPanelClose { id: opt_str("panel").map_or_else(|| str_field("id"), Ok)? }),
             "ui.compose.insert" => Ok(HostCall::UiComposeInsert { pane: u32_field("pane")?, text: str_field("text")? }),
+            "ui.place.set" => {
+                let place = str_field("place")?;
+                let data = match params.get("data") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::Object(fields)) => Some(PlaceSpec::read(fields).map_err(|why| bad(&why))?),
+                    Some(_) => return Err(bad("`data` of a place is an object, or null to take what the plugin put there away")),
+                };
+                Ok(HostCall::UiPlaceSet { place, data })
+            }
             "ui.open" => {
                 let path_or_url = opt_str("path_or_url")
                     .or_else(|| opt_str("url"))
@@ -1732,6 +1747,88 @@ pub struct PluginListedTool {
     pub readonly: bool,
     #[serde(default = "default_tool_timeout_ms")]
     pub timeout_ms: u64,
+}
+
+// ---- Places (b2701) --------------------------------------------------------------------------
+
+/// The place next to the title of a pane's head: one chip (an icon or a picture, words, a tone, and a command that a press runs for that pane).
+pub const PLACE_PANE_CHIP: &str = "pane.chip";
+/// The places of the window that a plugin may fill with `ui.place.set`. A place that comes after this one is added at the end of the list.
+pub const PLACES: [&str; 1] = [PLACE_PANE_CHIP];
+/// The longest words of a chip as the host passes them on (the window cuts them to the room of the head and says them whole in the tooltip).
+pub const MAX_PLACE_WORDS: usize = 120;
+/// The longest words of the tooltip of a chip.
+pub const MAX_PLACE_TIP: usize = 200;
+/// The longest name of an icon, and of a command, in a chip.
+pub const MAX_PLACE_NAME: usize = 64;
+
+/// What a plugin says of a chip in `ui.place.set` (its `data`), as `HostCall::from_rpc` read it. The picture is still the plugin's own word: the host reads it when the chip
+/// is sent (`Engine`), as it checks a panel's document then, so that a plugin that sets a chip many times a second is not read that many times a second.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaceSpec {
+    pub text: String,
+    pub icon: String,
+    pub tone: Option<Tone>,
+    pub command: Option<String>,
+    pub tip: String,
+    pub picture: Option<serde_json::Map<String, Value>>,
+}
+
+impl PlaceSpec {
+    /// The chip that `data` says. The words are made fit to be put in front of a person (one line, no control characters: `program_status::shown`) and cut to their caps, and a chip that
+    /// says nothing (no words, no icon, no picture) is no chip: taking one away is `data` of null.
+    pub fn read(fields: &serde_json::Map<String, Value>) -> Result<PlaceSpec, String> {
+        let words = |key: &str, most: usize| -> Result<String, String> {
+            match fields.get(key) {
+                None | Some(Value::Null) => Ok(String::new()),
+                Some(Value::String(text)) => Ok(crate::program_status::shown(text, most)),
+                Some(_) => Err(format!("`{key}` of a chip is text")),
+            }
+        };
+        let tone = match fields.get("tone").filter(|value| !value.is_null()) {
+            Some(value) => Some(serde_json::from_value(value.clone()).map_err(|_| "invalid `tone`".to_string())?),
+            None => None,
+        };
+        let picture = match fields.get("picture") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(spec)) => Some(spec.clone()),
+            Some(_) => return Err("`picture` of a chip is an object with `src` or `data`".to_string()),
+        };
+        let command = Some(words("command", MAX_PLACE_NAME)?).filter(|command| !command.is_empty());
+        let spec = PlaceSpec { text: words("text", MAX_PLACE_WORDS)?, icon: words("icon", MAX_PLACE_NAME)?, tone, command, tip: words("tip", MAX_PLACE_TIP)?, picture };
+        if spec.text.is_empty() && spec.icon.is_empty() && spec.picture.is_none() {
+            return Err("a chip has `text`, an `icon` or a `picture`; to take it away send `data` as null".to_string());
+        }
+        Ok(spec)
+    }
+
+    /// The chip as a window is told it: its picture, when it has one, read from the plugin's `folder` (or decoded from its bytes), checked and kept in `keep_in`
+    /// (`picture::take`), and the rest as it was said.
+    pub fn settle(&self, folder: &std::path::Path, keep_in: &std::path::Path) -> Result<PlaceChip, picture::Refusal> {
+        let picture = match &self.picture {
+            Some(spec) => Some(picture::take(spec, folder, keep_in, &mut picture::Budget::default())?),
+            None => None,
+        };
+        Ok(PlaceChip { text: self.text.clone(), icon: self.icon.clone(), tone: self.tone, command: self.command.clone(), tip: self.tip.clone(), picture })
+    }
+}
+
+/// The chip of the place `pane.chip` as a window is told it (`Reply::PluginPlace`): the words are the plugin's own, and the picture is a file that the host checked and kept
+/// (`picture::Picture`), never what the plugin wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceChip {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tip: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<picture::Picture>,
 }
 
 pub mod picture;
