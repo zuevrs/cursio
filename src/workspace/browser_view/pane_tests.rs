@@ -303,6 +303,39 @@ fn a_browser_tab_closes_as_any_tab_does_and_is_not_kept_to_be_opened_again_as_a_
 }
 
 #[gpui_kit::test]
+fn the_tabs_of_the_browser_that_are_opened_and_closed_one_after_the_other_leave_nothing_of_their_panes_alive(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = with_a_shell(cx);
+    quiet(cx, &ws);
+    // What each pane of the Browser is made of: its screen, and the terminal and the document of the shell that is under it (nobody's, and the pane's own). A weak handle
+    // for each, asked once the window has settled: a handle that is still good is a cycle, or a map of the window that only grows (a closed tab that stays costs its screen).
+    let mut alive: Vec<(String, Box<dyn Fn() -> bool>)> = Vec::new();
+    for round in 0..6 {
+        run(cx, handle, &ws, Command::NewBrowserTab);
+        let browser = front(cx, &ws);
+        assert!(is_browser(cx, &ws, browser), "round {round}: the new tab is the Browser");
+        let first = alive.len();
+        cx.update(|cx| {
+            let ws = ws.read(cx);
+            let pane = &ws.panes[&browser];
+            let (view, terminal, tsp) = (pane.view.downgrade(), pane.terminal.downgrade(), pane.tsp.downgrade());
+            alive.push((format!("screen of the Browser's pane {browser}"), Box::new(move || view.upgrade().is_some())));
+            alive.push((format!("terminal under the Browser's pane {browser}"), Box::new(move || terminal.upgrade().is_some())));
+            alive.push((format!("document under the Browser's pane {browser}"), Box::new(move || tsp.upgrade().is_some())));
+        });
+        frames(cx, handle);
+        // While the tab stands each of its handles is good: what is asked at the end is a question that can be answered yes.
+        assert!(alive[first..].iter().all(|(_, is_alive)| is_alive()), "round {round}: the handles of the pane that stands are good");
+        run(cx, handle, &ws, Command::ClosePane);
+        assert_eq!(tabs(cx, &ws), 1, "round {round}: the tab went with its only pane");
+    }
+    cx.run_until_parked();
+    crate::widgets::advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    let still: Vec<&str> = alive.iter().filter(|(_, is_alive)| is_alive()).map(|(name, _)| name.as_str()).collect();
+    assert!(still.is_empty(), "{} of {} entities of closed Browser tabs are still alive: {still:?}", still.len(), alive.len());
+}
+
+#[gpui_kit::test]
 fn the_address_in_the_head_takes_a_url_and_asks_for_the_page_and_the_keyboard_goes_to_it(cx: &mut TestAppContext) {
     let (_guard, handle, ws) = with_a_shell(cx);
     quiet(cx, &ws);
