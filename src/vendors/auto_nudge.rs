@@ -8,7 +8,10 @@
 //! reaches the model. A person who typed the same keys would have read the question first.
 //!
 //! A flag on the start line takes the question away and nothing else: `--settings '{"permissions":{"defaultMode":"<mode>"}}'`, with the mode that the
-//! person already has (a flag's settings count as something that sets one). Cursio writes nothing into the person's files. The flag is added only where
+//! person already has (a flag's settings count as something that sets one). Cursio writes nothing into the person's files. On Windows the quotes of that
+//! text are read another way by each shell (Windows PowerShell 5.1 takes the double quotes out of what it hands to a program, 7.3 and after do not, and
+//! cmd has no single quotes), so the flag names a settings file of Cursio's own that holds the same text (`settings_file`, in the data folder) as ONE word that
+//! every shell reads as it stands (`shell_safe_word`); a path that would need another quoting gives no flag. The flag is added only where
 //! every one of these holds, and a file that cannot be read, or does not say what it should, gives none:
 //! - the line is plainly one session of Claude Code: one simple command whose program is `claude`, with no command of Claude's own (`mcp`, `update`)
 //!   and no `--print`;
@@ -44,10 +47,6 @@ const LEAVE_ALONE: &[&str] = &[
 /// session of Claude Code that the dialog could come to, else as it is. `folder` is where the pane starts (none: the server's own, which has no
 /// settings that are looked at).
 pub fn guarded(line: String, folder: Option<&str>) -> String {
-    // The flag's quotes are a POSIX shell's; a Windows shell reads them another way.
-    if cfg!(windows) {
-        return line;
-    }
     let body = line.trim_end_matches(['\r', '\n']);
     let tail = &line[body.len()..];
     let Some(after_program) = a_session_of_claude(body) else {
@@ -56,7 +55,49 @@ pub fn guarded(line: String, folder: Option<&str>) -> String {
     let Some(mode) = mode_to_hold(folder) else {
         return line;
     };
-    format!(r#"{} --settings '{{"permissions":{{"defaultMode":"{mode}"}}}}'{}{tail}"#, &body[..after_program], &body[after_program..])
+    let Some(flag) = settings_flag(&mode) else {
+        return line;
+    };
+    format!("{} {flag}{}{tail}", &body[..after_program], &body[after_program..])
+}
+
+/// The `--settings` flag that holds `mode`, as it stands on a line. A POSIX shell takes the text itself in single quotes. A Windows shell does not take those quotes the same way
+/// (see the top of this file), so there it is the path of a settings file of Cursio's own as one word that all of them read alike; none where there is no such file or word.
+fn settings_flag(mode: &str) -> Option<String> {
+    if cfg!(windows) {
+        let word = shell_safe_word(&settings_file(mode)?)?;
+        Some(format!("--settings {word}"))
+    } else {
+        Some(format!(r#"--settings '{{"permissions":{{"defaultMode":"{mode}"}}}}'"#))
+    }
+}
+
+/// The file of Cursio's own that holds `mode` as a settings file (`claude-settings/claude-default-mode-<mode>.json` in the data folder), made when it is wanted and left as it is
+/// while it holds the same text. Nothing of the person's is written. None where it cannot be made.
+pub(super) fn settings_file(mode: &str) -> Option<PathBuf> {
+    let path = crate::config::data_dir().join("claude-settings").join(format!("claude-default-mode-{mode}.json"));
+    let text = format!("{{\"permissions\":{{\"defaultMode\":\"{mode}\"}}}}\n");
+    let holds_it = || std::fs::read(&path).ok().as_deref() == Some(text.as_bytes());
+    if !holds_it() {
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        // Another start that wants the same file may be writing it at this moment: the file is what is wanted when it holds the text, whoever wrote it.
+        if crate::atomic_file::write(&path, text.as_bytes(), crate::atomic_file::PRIVATE).is_err() && !holds_it() {
+            return None;
+        }
+    }
+    Some(path)
+}
+
+/// `path` as ONE word that PowerShell (5.1 and 7), cmd and a POSIX shell (Git Bash) all hand to the program as it stands: with a slash for a backslash (a bare backslash is an escape to
+/// a POSIX shell, and Windows takes both), bare when every sign of it is a letter, a digit or one of `/ : . _ - ~`, and in double quotes when it has spaces as well. A sign that any of
+/// them reads for itself (`$` and the backtick of PowerShell, `%` of cmd, `!` and the single quote of a POSIX shell, `&`, `;`, `(`) leaves no word, and so no flag.
+pub(super) fn shell_safe_word(path: &Path) -> Option<String> {
+    let text = path.to_str()?.replace('\\', "/");
+    let plain = |sign: char| sign.is_alphanumeric() || matches!(sign, '/' | ':' | '.' | '_' | '-' | '~');
+    if text.is_empty() || !text.chars().all(|sign| plain(sign) || sign == ' ') {
+        return None;
+    }
+    Some(if text.contains(' ') { format!("\"{text}\"") } else { text })
 }
 
 /// Where the program ends in `body` (a start line without its end of line) when the line is plainly one session of Claude Code at a prompt that no word
