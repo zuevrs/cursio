@@ -70,10 +70,6 @@ const GIVES_THE_ERROR: &[&str] = &["map_err", "or_else", "unwrap_or_else", "insp
 /// what has been mended since. The table only goes down: a place that is mended takes its number down (a file with none leaves the table), and
 /// a place that is new is a fault whatever the table says.
 const NOT_YET_MENDED: &[(&str, usize)] = &[
-    ("src/remote.rs", 5),
-    ("src/screen.rs", 3),
-    ("src/vendors/omp.rs", 2),
-    ("src/wake.rs", 1),
 ];
 
 /// A place that puts an `io::Error` into a line bare.
