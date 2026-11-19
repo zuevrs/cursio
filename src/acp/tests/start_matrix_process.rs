@@ -86,11 +86,28 @@ fn a_program_that_prints_its_usage_and_ends_is_told_with_the_first_it_printed_an
 #[cfg(windows)]
 #[test]
 fn a_program_that_ends_while_a_child_of_it_holds_its_pipes_is_told_gone_with_its_code_and_does_not_wait_for_the_child() {
-    /// Lets the child go however the test ends, so that it ends and does not keep a folder of the test.
-    struct LetGo(std::path::PathBuf);
+    /// Lets the child go however the test ends, and waits for it to say that it ended (`ended`): the folder of the test is taken away only then. A folder that is taken away at once takes
+    /// `release` with it before the child, which looks for it once a second, has seen it, and a child that did not see it looks for it for two minutes, with the pipes of whoever reads what
+    /// this program says in its hands (b2723: one run in twelve left such a child).
+    struct LetGo {
+        release: std::path::PathBuf,
+        ended: std::path::PathBuf,
+    }
+    impl LetGo {
+        /// A folder that is gone (the test took it away after the child had ended) has nothing of the child left to wait for.
+        fn wait_for_the_child(&self) -> bool {
+            let folder = self.release.parent().expect("the folder of the files");
+            let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+            while !self.ended.exists() && folder.exists() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            self.ended.exists()
+        }
+    }
     impl Drop for LetGo {
         fn drop(&mut self) {
-            let _ = std::fs::write(&self.0, "");
+            let _ = std::fs::write(&self.release, "");
+            self.wait_for_the_child();
         }
     }
     let scratch = crate::testkit::scratch::Scratch::new("start-matrix-child");
@@ -103,7 +120,7 @@ fn a_program_that_ends_while_a_child_of_it_holds_its_pipes_is_told_gone_with_its
     let agent = folder.join("agent.cmd");
     std::fs::write(&agent, "@echo off\r\nstart /b \"\" cmd /c \"%~dp0child.cmd\"\r\nfor /l %%i in (1,1,100) do if not exist \"%~dp0held\" ping -n 2 127.0.0.1 >nul\r\nexit /b 3\r\n")
         .expect("a script");
-    let _let_go = LetGo(release.clone());
+    let let_go = LetGo { release: release.clone(), ended: ended.clone() };
     let program = agent.to_string_lossy().into_owned();
     let heard = heard_and_then(&[program.as_str()], || {
         assert!(held.exists(), "the program ended before its child held the pipes");
@@ -111,7 +128,8 @@ fn a_program_that_ends_while_a_child_of_it_holds_its_pipes_is_told_gone_with_its
         std::fs::write(&release, "").expect("the child is let go");
     });
     assert!(matches!(heard.last(), Some(Ev::Gone(Some(3)))), "{heard:?}");
-    // What the end of the agent leaves of the child is ended with it, or ends within a second of its being let go: the folder is taken away with the test, which takes a moment where a program is still in it.
+    assert!(let_go.wait_for_the_child(), "the child did not end after it was let go");
+    // The folder is taken away with the test, which takes a moment where a program is still in it.
     let free = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
     while std::fs::remove_dir_all(&folder).is_err() && std::time::Instant::now() < free {
         std::thread::sleep(Duration::from_millis(50));
