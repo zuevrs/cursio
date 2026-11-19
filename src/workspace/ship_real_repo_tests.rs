@@ -73,6 +73,8 @@ struct Repo {
 
 impl Repo {
     /// A project with its first commit made, the names of the two folders said: what a person's folders are called is not always plain letters.
+    /// The project with its first commit, the folders of the project and of the remote beside it called `work_name` and `remote_name`: what a person's folders are called is
+    /// not always plain letters.
     fn named(name: &str, autocrlf: &str, work_name: &str, remote_name: &str) -> Repo {
         let repo = Repo::empty(name, autocrlf, work_name, remote_name, Some("main"));
         let work = &repo.work;
