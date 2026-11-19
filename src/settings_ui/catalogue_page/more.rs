@@ -29,7 +29,7 @@ pub(in crate::settings_ui) const HIDE_CALLS_ABOUT: &str =
 pub(in crate::settings_ui) const HIDE_CALLS_WORDS: &str = "hide hidden calls call tools tool worked failed errors all answers only show shown rows thread work quiet clean verbose";
 pub(in crate::settings_ui) const SWITCH_CARRIES: &str = "When I switch agent, carry";
 pub(in crate::settings_ui) const SWITCH_CARRIES_ABOUT: &str =
-    "What goes along when a Thread goes on with another agent: all of it, a summary with the changes, or the plan only. A hand-off from the palette chooses for one Thread.";
+    "Summary includes the changes. The palette's hand-off chooses for one Thread.";
 pub(in crate::settings_ui) const SWITCH_CARRIES_WORDS: &str = "switch carry carries along agent change another hand off handoff everything summary plan thread chat context brief continue";
 pub(in crate::settings_ui) const NEW_PAGE: &str = "New message at the top";
 pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = "A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.";
@@ -216,7 +216,7 @@ impl SettingsView {
             Pick::SwitchCarries,
             cx,
         );
-        inside.push(self.row(SWITCH_CARRIES, SWITCH_CARRIES_ABOUT, SWITCH_CARRIES_WORDS, switch_carries));
+        inside.push(words_named(self.row(SWITCH_CARRIES, SWITCH_CARRIES_ABOUT, SWITCH_CARRIES_WORDS, switch_carries), "settings-words-switch-carries"));
         // The keys of the field of a Thread: which key sends, and what it does while the agent works. They follow the Thread's own choices above, whose places are pinned one after the other.
         let send_with = self.segments(
             "settings-send-with",

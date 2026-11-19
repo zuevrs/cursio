@@ -415,6 +415,17 @@ fn more_is_shut_at_rest_holds_everything_that_is_not_about_one_agent_and_shuts_a
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// His A1013d (`pack_cards_text_walls_1119`): the words under `When I switch agent, carry` were a wall that said again the three choices that stand beside them (Everything, Summary, Plan) and the title:
+/// FIVE lines in this platform's column of 280 points, which holds about 38 characters where the app's holds about 52 (every character is 0.6 of its size wide here, 7.2 points at 12, about 1.4 times the app's
+/// face), so three or four in the app. They are two lines of the app at most, which is three here, and keep the two facts the choices do not say.
+#[gpui_kit::test]
+fn the_words_under_the_carry_row_are_two_lines_at_most(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let boxes = open_more(cx, handle, &view);
+    let words = boxes.at("settings-words-switch-carries");
+    assert!(words.h <= 3.0 * DETAIL_LINE + 1.0, "the words are {} lines of {DETAIL_LINE} points, three at most here (two in the app): {words:?}", (words.h / DETAIL_LINE).round());
+}
+
 /// Each row that moved behind `More`, by what a person types and the title it is listed under.
 const SEARCHED: [(&str, &str, &str); 11] = [
     ("note at the start", "Note at the start of a session", "tell-agents"),

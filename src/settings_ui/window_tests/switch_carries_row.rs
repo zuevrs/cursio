@@ -22,8 +22,10 @@ fn the_choice_is_a_row_of_more_after_the_sleep_and_says_what_goes_along_and_wher
             assert_eq!(carries, vec![sleep + 1], "one row, right after the sleep, which keeps the place the other pins give it: {titles:?}");
             let Some(Item::Row(row)) = more.items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "When I switch agent, carry")) else { unreachable!() };
             let words = row.detail.as_ref().map(|(words, _)| words.to_string()).unwrap_or_default();
-            for word in ["all of it", "summary", "plan", "hand-off"] {
-                assert!(words.contains(word), "the words under the title say {word}: {words}");
+            // MENDED to the new fact (his A1013d, `pack_cards_text_walls_1119`): the words said again what the three choices beside them say (all of it, a summary, a plan only) and were five lines; they say what the
+            // choices do not, what a Summary holds and that the palette's hand-off chooses for one Thread.
+            for part in ["Summary includes the changes", "hand-off chooses for one Thread"] {
+                assert!(words.contains(part), "the words under the title say {part}: {words}");
             }
         })
     })
