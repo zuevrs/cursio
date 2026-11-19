@@ -35,6 +35,8 @@ fn throwaway(name: &str) -> std::path::PathBuf {
 #[test]
 fn each_agent_of_the_first_run_can_have_hooks_and_a_skill_but_omp_has_no_hooks_and_two_have_no_skill() {
     use welcome::Agent as A;
+    // Mended to the new fact (the card of Droid): its card names no hooks and no folder of skills, so there is nothing of Cursio's to put into it, and the table said nine.
+    let droid = A::of_program("droid").expect("Droid has a card");
     let table = [
         (A::Claude, true, true),
         (A::Codex, true, true),
@@ -48,6 +50,7 @@ fn each_agent_of_the_first_run_can_have_hooks_and_a_skill_but_omp_has_no_hooks_a
         // These two have a place for hooks and no folder of skills.
         (A::Gemini, true, false),
         (A::Grok, true, false),
+        (droid, false, false),
     ];
     assert_eq!(table.len(), A::all().len(), "every agent of the first run is in the table");
     for (agent, hooks, skill) in table {

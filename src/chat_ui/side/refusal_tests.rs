@@ -50,7 +50,7 @@ fn names_the_right_reason(vendor: VendorId, has_a_side: bool) {
     }
 }
 
-/// One test for each of the nine cards, and the list that the last test reads to see that none is left out.
+/// One test for each card, and the list that the last test reads to see that none is left out.
 macro_rules! one_test_for_each_agent {
     ($($name:ident: $vendor:ident has a side $side:literal,)*) => {
         $(
@@ -60,7 +60,8 @@ macro_rules! one_test_for_each_agent {
             }
         )*
 
-        const TESTED: [VendorId; 9] = [$(VendorId::$vendor),*];
+        // Mended to the new fact (the card of Droid): ten cards, and the list said nine.
+        const TESTED: [VendorId; 10] = [$(VendorId::$vendor),*];
     };
 }
 
@@ -74,6 +75,7 @@ one_test_for_each_agent! {
     gemini_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Gemini has a side true,
     grok_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Grok has a side false,
     dsh_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Dsh has a side true,
+    droid_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Droid has a side false,
 }
 
 #[test]

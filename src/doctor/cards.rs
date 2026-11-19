@@ -26,7 +26,7 @@ pub const SCHEMA: u32 = 1;
 /// The methods of `VendorAcpQuirks` that each card overrides, which is what "its quirks are on" means: the trait has a default for each
 /// method and no way to ask which ones a card replaced. `cards_tests` reads the source of every card and fails when a card overrides a
 /// method that is not named here, or the other way round, so this table cannot go stale unseen.
-const QUIRKS: [(VendorId, &[&str]); 9] = [
+const QUIRKS: [(VendorId, &[&str]); 10] = [
     // Mended to the new fact (build226): `warm_initialize` is how long the adapter takes to answer `initialize`, written only on the two cards whose
     // adapters are slow enough to be held ahead of a switch to a Thread (Claude Code here, OpenCode below).
     // Mended to the new fact (b2387): `hidden_commands` names the twelve commands that Claude Code's adapter advertises and its own screen hides; the `/` menu leaves them out.
@@ -78,6 +78,8 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
     (VendorId::OpenCode, &["steer_into_turn_request", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
+    // The card of Droid overrides no method: a saved trace of how it words a tool result has not been looked at.
+    (VendorId::Droid, &[]),
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
     // Mended to the new fact (r259): `is_spelling_of_another` says that a model whose description begins `Same route as` is another spelling of a row
     // the list has (the window draws it in the quietest ink; nothing is hidden).

@@ -943,3 +943,5 @@ mod first_prompt_waits;
 // What the holder of a warm adapter makes of a read of what the Thread says: a read that ran out of time is no end, a read that failed is (b2797).
 #[cfg(unix)]
 mod warm_look;
+// What the process of Droid is given besides what it inherits: the two variables that keep it from updating itself in a Thread, and nothing of the person's own overwritten.
+mod droid_env;

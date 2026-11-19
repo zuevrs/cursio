@@ -22,7 +22,7 @@ use crate::config::AgentConfig;
 const STAND_IN_WITHIN: Duration = Duration::from_secs(60);
 
 #[cfg(unix)]
-const THE_NINE: [&str; 9] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh"];
+const THE_NINE: [&str; 10] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid"];
 
 /// A folder of the test's own with a `bin` and a `home` in it.
 #[cfg(unix)]
@@ -73,17 +73,17 @@ fn r1_an_entry_that_runs_a_cards_program_under_a_name_of_its_own_is_listed_once_
     stand_in(&bin, "claude");
     let roster = roster_of(&bin, &home, &[("Fast Codex", "codex --profile fast"), ("My Claude", "claude-agent-acp")]);
     let ids = ids_of(&roster);
-    assert_eq!(&ids[..9], THE_NINE, "the nine stay as they were, in their order: {ids:?}");
-    assert_eq!(ids.len(), 11, "the two entries come after them, once each: {ids:?}");
-    assert_eq!(row_of(&roster[9]), ("fast-codex".to_string(), "Fast Codex".to_string(), "codex --profile fast".to_string()));
-    let fast = &roster[9];
+    assert_eq!(&ids[..10], THE_NINE, "the cards stay as they were, in their order: {ids:?}");
+    assert_eq!(ids.len(), 12, "the two entries come after them, once each: {ids:?}");
+    assert_eq!(row_of(&roster[10]), ("fast-codex".to_string(), "Fast Codex".to_string(), "codex --profile fast".to_string()));
+    let fast = &roster[10];
     assert!(fast.installed, "the card's program is on the folders and the entry's line starts with it");
     assert_eq!((fast.version.clone(), fast.opens, fast.signed_in), (None, "Terminal", "unknown"), "nothing is asked of an entry that is not a card");
     // The card's own row is still the card's: its name, its program, none of the entry's flags.
     assert_eq!(row_of(&roster[1]), ("codex".to_string(), "Codex".to_string(), "codex".to_string()));
     // An entry whose program is not on the folders is listed all the same, as every entry of the person's own is.
-    assert_eq!(row_of(&roster[10]), ("my-claude".to_string(), "My Claude".to_string(), "claude-agent-acp".to_string()));
-    assert!(!roster[10].installed, "its program, `claude-agent-acp`, is not on the folders, whatever the card of `claude` says");
+    assert_eq!(row_of(&roster[11]), ("my-claude".to_string(), "My Claude".to_string(), "claude-agent-acp".to_string()));
+    assert!(!roster[11].installed, "its program, `claude-agent-acp`, is not on the folders, whatever the card of `claude` says");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -94,9 +94,9 @@ fn r1_the_command_of_a_card_exactly_under_another_name_is_a_row_of_its_own_and_t
     stand_in(&bin, "codex");
     let roster = roster_of(&bin, &home, &[("Work Codex", "codex")]);
     let ids = ids_of(&roster);
-    assert_eq!(&ids[..9], THE_NINE, "{ids:?}");
-    assert_eq!(ids.len(), 10, "{ids:?}");
-    assert_eq!(row_of(&roster[9]), ("work-codex".to_string(), "Work Codex".to_string(), "codex".to_string()));
+    assert_eq!(&ids[..10], THE_NINE, "{ids:?}");
+    assert_eq!(ids.len(), 11, "{ids:?}");
+    assert_eq!(row_of(&roster[10]), ("work-codex".to_string(), "Work Codex".to_string(), "codex".to_string()));
     assert_eq!(roster[1].name, "Codex", "the card is the card's still");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -122,18 +122,18 @@ fn r3_two_entries_that_run_one_program_are_a_row_each_and_one_name_twice_is_one_
     let (root, bin, home) = place("r3");
     stand_in(&bin, "codex");
     let both = roster_of(&bin, &home, &[("Fast Codex", "codex --fast"), ("Deep Codex", "codex --deep")]);
-    assert_eq!(ids_of(&both)[9..], ["fast-codex", "deep-codex"], "in the order of the config: {:?}", ids_of(&both));
-    assert_eq!(both.len(), 11);
+    assert_eq!(ids_of(&both)[10..], ["fast-codex", "deep-codex"], "in the order of the config: {:?}", ids_of(&both));
+    assert_eq!(both.len(), 12);
 
     // The same name written twice, in another case: the later one is the person's word (the window's `candidates` keeps it, so does the list).
     let twice = roster_of(&bin, &home, &[("Fast Codex", "codex --fast"), ("fast codex", "codex --slow")]);
-    assert_eq!(twice.len(), 10, "{:?}", ids_of(&twice));
-    assert_eq!(row_of(&twice[9]), ("fast-codex".to_string(), "fast codex".to_string(), "codex --slow".to_string()));
+    assert_eq!(twice.len(), 11, "{:?}", ids_of(&twice));
+    assert_eq!(row_of(&twice[10]), ("fast-codex".to_string(), "fast codex".to_string(), "codex --slow".to_string()));
 
     // Two names that make one id are one row: the first of them.
     let one_id = roster_of(&bin, &home, &[("Fast Codex", "codex --fast"), ("Fast-Codex", "codex --other")]);
-    assert_eq!(one_id.len(), 10, "{:?}", ids_of(&one_id));
-    assert_eq!(one_id[9].command, "codex --fast");
+    assert_eq!(one_id.len(), 11, "{:?}", ids_of(&one_id));
+    assert_eq!(one_id[10].command, "codex --fast");
     let mut sorted = ids_of(&both);
     sorted.sort();
     sorted.dedup();
@@ -153,11 +153,11 @@ fn r4_a_cards_program_that_is_missing_is_not_installed_for_the_card_and_the_entr
     let by_path = format!("{}/codex --pinned", pinned.display());
     let roster = roster_of(&bin, &home, &[("Work Codex", "codex --work"), ("Pinned Codex", by_path.as_str())]);
     let ids = ids_of(&roster);
-    assert_eq!(&ids[..9], THE_NINE, "{ids:?}");
-    assert_eq!(ids[9..], ["work-codex", "pinned-codex"], "{ids:?}");
+    assert_eq!(&ids[..10], THE_NINE, "{ids:?}");
+    assert_eq!(ids[10..], ["work-codex", "pinned-codex"], "{ids:?}");
     assert!(!roster[1].installed, "the card says the program is not there");
-    assert!(!roster[9].installed, "an entry that names the missing program by its name is listed, not installed");
-    assert!(roster[10].installed, "an entry that names the program by a path where it is, is installed: the folders of the PATH are not the only place");
+    assert!(!roster[10].installed, "an entry that names the missing program by its name is listed, not installed");
+    assert!(roster[11].installed, "an entry that names the program by a path where it is, is installed: the folders of the PATH are not the only place");
     assert!(!marker.exists(), "no program of an entry was run to ask for a version");
     let _ = std::fs::remove_dir_all(&root);
 }

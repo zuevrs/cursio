@@ -24,6 +24,7 @@ fn write_exec(dir: &Path, name: &str, body: &str) -> PathBuf {
 #[cfg(unix)]
 #[test]
 fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
+    // Mended to the new fact (the card of Droid): the roster lists every card, ten now; the name of the test says nine.
     let root = temp_roster_dir("full");
     let bin = root.join("bin");
     let home = root.join("home");
@@ -68,11 +69,11 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     };
 
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
-    assert_eq!(roster.len(), 9);
+    assert_eq!(roster.len(), 10);
     let ids: Vec<&str> = roster.iter().map(|entry| entry.id.as_str()).collect();
     assert_eq!(
         ids,
-        ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh"]
+        ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid"]
     );
 
     let by_id = |id: &str| roster.iter().find(|entry| entry.id == id).unwrap();
@@ -114,6 +115,12 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     let grok = by_id("grok");
     assert!(!grok.installed);
     assert_eq!(grok.opens, "Thread");
+
+    // Droid is a card too: listed whether or not its program is there, opened as a Thread where it is (its card has a line for one), and nothing of it is known
+    // that no page says (no model list, and no way to ask whether it is signed in).
+    let droid = by_id("droid");
+    assert!(!droid.installed);
+    assert_eq!((droid.version.clone(), droid.opens, droid.signed_in, droid.models.clone()), (None, "Thread", "unknown", None));
 
     let _ = std::fs::remove_dir_all(&root);
 }

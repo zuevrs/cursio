@@ -338,6 +338,8 @@ const LOGOS: &[(&str, &str)] = &[
     // pi and omp are not in Lobe Icons: each is the project's own mark (see `assets/logos/NOTICE`).
     logo!("pi"),
     logo!("omp"),
+    // droid is drawn here (see `assets/logos/NOTICE`).
+    logo!("droid"),
 ];
 
 /// A ring of 24 points that is `percent` full, clockwise from the top, as a plan is that has come so far: the track is faint, the

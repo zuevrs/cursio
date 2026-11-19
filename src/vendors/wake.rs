@@ -49,7 +49,8 @@ mod tests {
 
     /// One row for each agent: what its card says, and the single line of why it is so (the recorded handshake or the shipped path).
     /// A fact about a new agent is a row here and a line in its card; a row that no longer matches its card is a decision to look at.
-    const TABLE: [(VendorId, Wake); 9] = [
+    /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine.
+    const TABLE: [(VendorId, Wake); 10] = [
         // The Sessions panel resumes Claude Code's Threads through `claude-agent-acp`'s `session/load`; the history is Claude Code's own files.
         (VendorId::Claude, Wake::Load),
         // The registry's `codex-acp` goes back to a thread with `thread/resume`; `codex_bridge` is built for exactly that path.
@@ -65,6 +66,8 @@ mod tests {
         (VendorId::Grok, Wake::Never("")),
         // dsh answers `session/resume` with nothing of what was said (`dsh_history` reads it from its own file where a window needs it).
         (VendorId::Dsh, Wake::Resume),
+        // Droid's handshake says `loadSession` and `resume`, but no session of it was seen to come back with what was said in it, and no trace of it is kept.
+        (VendorId::Droid, Wake::Never("")),
     ];
 
     fn same_kind(card: Wake, wanted: Wake) -> bool {
@@ -100,7 +103,7 @@ mod tests {
 
     #[test]
     fn only_a_recorded_or_shipped_way_back_is_certain() {
-        // Claude, Codex, omp, Cursor Agent and OpenCode come back by `session/load`, dsh by `session/resume`; pi, Gemini and Grok never.
+        // Claude, Codex, omp, Cursor Agent and OpenCode come back by `session/load`, dsh by `session/resume`; pi, Gemini, Grok and Droid never.
         let back: Vec<_> = VendorId::ALL.into_iter().filter(|id| id.spec().wake.comes_back()).collect();
         assert_eq!(back, [VendorId::Claude, VendorId::Codex, VendorId::Omp, VendorId::Cursor, VendorId::OpenCode, VendorId::Dsh]);
     }

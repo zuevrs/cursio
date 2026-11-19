@@ -14,18 +14,19 @@ use crate::vendors::with_tenth;
 /// and falls back to another agent shows that agent's file.
 const TENTH_PLACE: &str = "~/.tenth/hooks.json";
 
+// Mended to the new fact (the card of Droid): every build has ten cards now, so the test card makes eleven; the counts below said nine and ten.
 #[test]
 fn c1_the_registry_has_the_tenth_card_inside_with_tenth_and_only_there() {
-    assert_eq!(VendorId::ALL.len(), 9, "the tenth card is not one of the nine that every build has");
-    assert!(!all().contains(&VendorId::Tenth) && by_key("tenth").is_none(), "outside `with_tenth` a build has nine cards");
+    assert_eq!(VendorId::ALL.len(), 10, "the test card is not one of the ten that every build has");
+    assert!(!all().contains(&VendorId::Tenth) && by_key("tenth").is_none(), "outside `with_tenth` a build has ten cards");
     with_tenth(|| {
-        assert_eq!(all().len(), 10);
+        assert_eq!(all().len(), 11);
         assert_eq!(all().last(), Some(&VendorId::Tenth), "a new card goes last");
         assert_eq!(by_key("tenth"), Some(VendorId::Tenth));
         assert_eq!(by_binary("tenth-agent"), Some(VendorId::Tenth));
         assert_eq!(by_name("Tenth Agent"), Some(VendorId::Tenth));
     });
-    assert_eq!(all().len(), 9, "the switch is put back when the closure ends");
+    assert_eq!(all().len(), 10, "the switch is put back when the closure ends");
 }
 
 #[test]
@@ -36,7 +37,8 @@ fn c2_the_first_screen_shows_the_tenth_card_with_the_place_its_card_names() {
         let tenth = entries.iter().find(|entry| entry.agent.word() == "tenth-agent");
         let tenth = tenth.unwrap_or_else(|| panic!("the first screen has nine agents and not the tenth: {words:?}"));
         assert_eq!(tenth.place, TENTH_PLACE, "the file of the tenth card's hooks is read from its card, not from another agent's");
-        assert_eq!(entries.len(), 10);
+        // Mended to the new fact (the card of Droid): the ten cards of every build and the card of the test; the name of the test says tenth.
+        assert_eq!(entries.len(), 11);
         assert_eq!(tenth.agent.title(), "Tenth Agent");
     });
 }

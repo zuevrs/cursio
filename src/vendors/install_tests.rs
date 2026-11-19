@@ -7,7 +7,8 @@ use super::*;
 
 /// What each card holds, word for word as the three places showed it before the field was made: the move changed no word and no order. The
 /// label is the word that heads a line on the Agents page, which is the tool that runs it.
-const LINES: [(VendorId, &[(&str, &str)]); 9] = [
+/// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. Droid's one line is the installer that its catalogue row already gave.
+const LINES: [(VendorId, &[(&str, &str)]); 10] = [
     (VendorId::Claude, &[("curl", "curl -fsSL https://claude.ai/install.sh | bash"), ("npm", "npm install -g @anthropic-ai/claude-code")]),
     (VendorId::Codex, &[("npm", "npm install -g @openai/codex")]),
     (VendorId::Gemini, &[("npm", "npm install -g @google/gemini-cli"), ("brew", "brew install gemini-cli")]),
@@ -18,6 +19,7 @@ const LINES: [(VendorId, &[(&str, &str)]); 9] = [
     // Mended to a deliberate change (2026-11-19): Grok's card names the npm package of the registry's entry (the program that its install gives is the `grok` that answered `initialize`).
     (VendorId::Grok, &[("npm", "npm install -g @xai-official/grok")]),
     (VendorId::Dsh, &[]),
+    (VendorId::Droid, &[("curl", "curl -fsSL https://app.factory.ai/cli | sh")]),
 ];
 
 fn held(vendor: VendorId) -> Vec<(&'static str, &'static str)> {

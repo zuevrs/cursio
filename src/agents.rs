@@ -61,7 +61,7 @@ const ROWS: &[Row] = &[
     Row::Plain("Kiro", "kiro-cli"),
     Row::Plain("Aider", "aider"),
     Row::Plain("Amp", "amp"),
-    Row::Plain("Droid", "droid"),
+    Row::Card("droid"),
     Row::Plain("Crush", "crush"),
     Row::Plain("Goose", "goose"),
     Row::Plain("Qodo Command", "qodo"),
@@ -108,7 +108,7 @@ const ROWS: &[Row] = &[
     Row::Plain("Junie (ACP)", acp!("Junie", "junie --acp=true")),
     Row::Plain("Devin (ACP)", acp!("Devin", "devin acp")),
     Row::CardChat("grok"),
-    Row::Plain("Droid (ACP)", acp!("Droid", "droid exec --output-format acp-daemon")),
+    Row::CardChat("droid"),
     Row::Plain("Goose (ACP)", acp!("Goose", "goose acp")),
     Row::Plain("Cortex Code (ACP)", acp!("Cortex Code", "cortex acp serve")),
     Row::Plain("DimCode (ACP)", acp!("DimCode", "dimcode acp")),
@@ -1001,6 +1001,8 @@ mod known_tests;
 mod thread_tools_tests;
 #[cfg(test)]
 mod own_names_tests;
+#[cfg(test)]
+mod droid_rows_tests;
 
 #[cfg(test)]
 mod tests {

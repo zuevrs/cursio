@@ -30,7 +30,8 @@ fn the_document_has_one_card_for_each_agent_in_the_order_of_the_settings_page() 
     let found: Vec<String> = agents().iter().map(|agent| agent["key"].as_str().unwrap_or_default().to_string()).collect();
     let wanted: Vec<&str> = VendorId::ALL.iter().map(|id| id.spec().key).collect();
     assert_eq!(found, wanted);
-    assert_eq!(found.len(), 9);
+    // Mended to the new fact (the card of Droid): ten cards, and the document has one for each.
+    assert_eq!(found.len(), 10);
     // The same keys for every agent: a card that had a key of its own would be a fact that the canary reads for one agent and not for the others.
     let first = keys_of(&agents()[0]);
     for agent in agents() {
@@ -72,7 +73,8 @@ fn each_card_of_the_document_says_what_the_card_in_the_code_says() {
 /// What each card says Send now does, written by hand from what the engine does with a waiting message (`Engine::steer_in_agent`): Codex and omp
 /// take it into the turn, Claude Code and OpenCode do when the agent says it can (OpenCode 2's `_session/steering`; 1.19.0 says nothing, so it is asked to
 /// stop), and the other five stop the turn and send the message as a turn of its own.
-const SEND_NOW: [(&str, &str, &str); 9] = [
+// Mended to the new fact (the card of Droid): a tenth row, and Droid has no request for a message into the turn: it stops the turn and sends the message.
+const SEND_NOW: [(&str, &str, &str); 10] = [
     ("claude", "into_turn_when_agent_says", "takes the message into the turn, only when the agent says it can"),
     ("codex", "into_turn", "takes the message into the turn"),
     ("omp", "into_turn", "takes the message into the turn"),
@@ -83,6 +85,7 @@ const SEND_NOW: [(&str, &str, &str); 9] = [
     ("gemini", "stops_and_sends", "stops the turn and sends the message"),
     ("grok", "stops_and_sends", "stops the turn and sends the message"),
     ("dsh", "stops_and_sends", "stops the turn and sends the message"),
+    ("droid", "stops_and_sends", "stops the turn and sends the message"),
 ];
 
 #[test]
@@ -101,7 +104,7 @@ fn each_card_says_in_words_what_send_now_does_with_a_message_that_waits() {
     assert_ne!(by("claude"), by("codex"));
     assert!(by("claude").as_str().unwrap().contains("only when the agent says it can"));
     assert_eq!(by("opencode"), by("claude"));
-    for other in ["pi", "cursor", "gemini", "grok", "dsh"] {
+    for other in ["pi", "cursor", "gemini", "grok", "dsh", "droid"] {
         assert_eq!(by(other), "stops the turn and sends the message", "{other}");
     }
 }
@@ -175,7 +178,7 @@ fn doctor_says_the_version_each_adapter_is_pinned_at_in_the_line_that_starts_its
 }
 
 /// The source of each card, to read the methods it overrides: a file that moves or is split is told here, and the table in `cards.rs` follows it.
-const SOURCES: [(VendorId, &str); 9] = [
+const SOURCES: [(VendorId, &str); 10] = [
     (VendorId::Claude, include_str!("../vendors/claude.rs")),
     (VendorId::Codex, include_str!("../vendors/codex.rs")),
     (VendorId::Omp, include_str!("../vendors/omp.rs")),
@@ -185,6 +188,7 @@ const SOURCES: [(VendorId, &str); 9] = [
     (VendorId::Gemini, include_str!("../vendors/gemini.rs")),
     (VendorId::Grok, include_str!("../vendors/grok.rs")),
     (VendorId::Dsh, include_str!("../vendors/dsh.rs")),
+    (VendorId::Droid, include_str!("../vendors/droid.rs")),
 ];
 
 /// The names of the methods inside the `impl VendorAcpQuirks for ...` block of a card's source: the lines that open with four spaces and `fn`,
@@ -255,13 +259,22 @@ fn nothing_of_the_person_is_in_the_document() {
 fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     let document = cards::document();
     let text = cards::text(&document);
-    assert_eq!(text.lines().count(), 18, "{text}");
+    // Mended to the new fact (the card of Droid): two lines for each of ten cards, and dsh's two are still lines 16 and 17.
+    assert_eq!(text.lines().count(), 20, "{text}");
     assert!(text.contains("claude") && text.contains("npx -y @agentclientprotocol/claude-agent-acp"), "{text}");
-    let dsh = text.lines().skip(16).collect::<Vec<_>>().join("\n");
+    let dsh = text.lines().skip(16).take(2).collect::<Vec<_>>().join("\n");
     // dsh's card has five quirks since a Stop was seen to leave a background job that an earlier turn began (`local_history`, `stop_leaves_commands`, `stop_left_jobs`,
     // `jobs_kept` and `stop_ends_commands`; it had four with the Stop that left a job of its own turn, and two since fix192 t4), and six since a model that is only another
     // spelling of a route is told by `is_spelling_of_another` (r259): the pin goes to the new fact, it is not loosened.
     assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 6"), "{dsh}");
+    // Droid: the program line of its Thread, no quirks, no hooks, no session files read, and the floor of its power (a plain start only reads).
+    let droid = text.lines().skip(18).collect::<Vec<_>>().join("\n");
+    assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
+    assert!(
+        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 0")
+            && droid.contains("power floor: safe") && droid.contains("hooks: none"),
+        "{droid}"
+    );
 }
 
 #[test]

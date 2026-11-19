@@ -406,11 +406,13 @@ fn lines_in(tx: mpsc::Sender<Ev>) {
 
 /// What the environment of an agent is given besides what it inherits, by the program that is run (by its name, not by where it
 /// is). OpenCode is told that a client speaks to it over ACP, and that it has no question tool: ACP cannot answer one, and the
-/// agent would wait for ever. What the owner has set himself is left as he set it: `set` says whether he has.
-fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
+/// agent would wait for ever; Droid is told not to update itself. What the owner has set himself is left as he set it: `set` says whether he has.
+pub(super) fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
     // The name is the program's with the ending of a program taken off (`opencode.cmd` is what npm makes on Windows, and `opencode.exe` its own build).
     let table: &[(&str, &str)] = match Path::new(program).file_name().and_then(|name| name.to_str()).map(crate::vendors::without_program_extension) {
         Some(name) if name.eq_ignore_ascii_case("opencode") => &[("OPENCODE_CLIENT", "acp"), ("OPENCODE_ENABLE_QUESTION_TOOL", "false")],
+        // Droid is not to update itself in the middle of a session: the two variables that its registry entry gives with its line (its card holds them).
+        Some(name) if name.eq_ignore_ascii_case("droid") => crate::vendors::droid::START_ENV,
         _ => &[],
     };
     table.iter().filter(|(name, _)| !set(name)).copied().collect()

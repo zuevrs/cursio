@@ -24,10 +24,19 @@ fn looks() -> Vec<(VendorId, EffortLook)> {
     all().iter().map(|&vendor| (vendor, vendor.spec().effort_look)).collect()
 }
 
+/// The cards that take the look of an agent with no card, because no saved page lists the levels of the agent's effort (Droid's `-r` takes the levels of its model, which
+/// no page names). Mended to the new fact (the card of Droid): a tenth card with no look of its own. The list only gets shorter, as a page names levels.
+const TAKES_THE_DEFAULT: [VendorId; 1] = [VendorId::Droid];
+
+/// The looks of the cards that have one of their own: the show, the colours and the ramp that a person tells one agent by.
+fn own_looks() -> Vec<(VendorId, EffortLook)> {
+    looks().into_iter().filter(|(vendor, _)| !TAKES_THE_DEFAULT.contains(vendor)).collect()
+}
+
 #[test]
 fn every_one_of_the_nine_agents_has_a_look_and_each_plays_a_show_of_its_own() {
-    let looks = looks();
-    assert_eq!(looks.len(), 9, "the nine agents of the table");
+    let looks = own_looks();
+    assert_eq!(looks.len(), 9, "the nine agents of the table that have a look of their own");
     let shows: HashSet<Show> = looks.iter().map(|(_, look)| look.show).collect();
     assert_eq!(shows.len(), 9, "no two agents play the same show: {looks:?}");
     assert_eq!(shows, Show::ALL.iter().copied().collect::<HashSet<_>>(), "and every kind that the engine knows is somebody's");
@@ -35,7 +44,7 @@ fn every_one_of_the_nine_agents_has_a_look_and_each_plays_a_show_of_its_own() {
 
 #[test]
 fn no_two_looks_are_alike_in_their_colours_on_either_ground_and_none_is_the_default_look() {
-    let looks = looks();
+    let looks = own_looks();
     for (ix, (vendor, look)) in looks.iter().enumerate() {
         assert_ne!(*look, DEFAULT_EFFORT_LOOK, "{vendor:?} has a look of its own, not the one that an agent with no card takes");
         for (other, other_look) in &looks[ix + 1..] {
@@ -144,9 +153,22 @@ fn each_agent_has_the_ramp_that_goes_with_its_show() {
         (VendorId::Gemini, Ramp::Dots),
         (VendorId::Grok, Ramp::Blocks),
         (VendorId::Dsh, Ramp::Dots),
+        // Droid takes the calm specks of an agent with no card (mended to the new fact).
+        (VendorId::Droid, Ramp::Dots),
     ];
     for (vendor, ramp) in expected {
         assert!(table.contains(&(vendor, ramp)), "{vendor:?} has the ramp {ramp:?}: {table:?}");
     }
     assert_eq!(table.len(), expected.len());
+}
+
+#[test]
+fn only_a_card_whose_pages_list_no_levels_takes_the_default_look_and_it_takes_all_of_it() {
+    for (vendor, look) in looks() {
+        assert_eq!(look == DEFAULT_EFFORT_LOOK, TAKES_THE_DEFAULT.contains(&vendor), "{vendor:?}: a look of its own, or the default and a place in the list above");
+    }
+    // The agent that takes it has no word for a top stop and nothing that forces a level: the card has nothing that says one.
+    for vendor in TAKES_THE_DEFAULT {
+        assert!(vendor.spec().effort_look.word.is_none() && vendor.spec().forced_effort.is_none(), "{vendor:?}");
+    }
 }

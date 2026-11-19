@@ -43,6 +43,7 @@ Which of the nine agents of Cursio have a wire here, and why the others have non
 | Gemini CLI | `gemini` | none | not installed on the machine that records |
 | Grok | `grok` | none | not installed on the machine that records |
 | dsh | `dsh` | `dsh-0.0.1-handshake`, `dsh-0.0.1-pong`, `dsh-0.0.1-cancel` | |
+| Droid | `droid` | none | its answer to `initialize` was read once, with no sign-in, and typed into a test (`src/acp/tests/droid_dialect.rs`); nothing was recorded with the tap, and no signed-in session of it was seen |
 
 ## Record another
 

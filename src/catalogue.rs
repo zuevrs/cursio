@@ -489,7 +489,8 @@ const META: &[Meta] = &[
     },
     Meta { name: "Goose", homepage: "https://block.github.io/goose", install: &[("brew", "brew install block-goose-cli")], env: &[], notes: "" },
     Meta { name: "Amp", homepage: "https://ampcode.com", install: &[("npm", "npm install -g @sourcegraph/amp")], env: &["AMP_API_KEY"], notes: "" },
-    Meta { name: "Droid", homepage: "https://factory.ai", install: &[("curl", "curl -fsSL https://app.factory.ai/cli | sh")], env: &["FACTORY_API_KEY"], notes: "" },
+    // Mended to the new fact (the card of Droid): its install line is the card's now (`VendorSpec::install`), and this table keeps what the card does not hold.
+    Meta { name: "Droid", homepage: "https://factory.ai", install: &[], env: &["FACTORY_API_KEY"], notes: "" },
     Meta {
         name: "Crush",
         homepage: "https://github.com/charmbracelet/crush",

@@ -142,6 +142,11 @@ fn no_two_looks_are_alike_in_the_colours_they_are_lit_in_on_any_scheme() {
         let all = looks();
         for (ix, (one, a)) in all.iter().enumerate() {
             for (two, b) in &all[ix + 1..] {
+                // Mended to the new fact (the card of Droid): a card that has no look of its own takes the default look and is then that row, not a look to tell from it, so a card
+                // and the row `the default look` are let pass when they are the same look. Two looks that are the same in any other pair are still a fault.
+                if a == b && (one.as_str() == "the default look" || two.as_str() == "the default look") {
+                    continue;
+                }
                 let (a, b) = (colours(&theme, a, 1.0), colours(&theme, b, 1.0));
                 let apart = apart(a.cell_mid, b.cell_mid) + apart(a.cell_on, b.cell_on);
                 if apart < LOOKS_APART {

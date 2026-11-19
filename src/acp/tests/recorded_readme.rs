@@ -113,7 +113,8 @@ fn the_table_of_the_nine_agents_is_the_nine_cards_and_names_the_files_that_are_t
 #[test]
 fn an_agent_that_is_not_recorded_has_its_reason_and_the_two_that_the_owner_has_not_allowed_are_named() {
     let nine = table_under(&readme(), "The nine agents");
-    assert_eq!(nine.len(), 9, "{nine:?}");
+    // Mended to the new fact (the card of Droid): the table has a row for each card, ten now, and its heading keeps the words it had.
+    assert_eq!(nine.len(), 10, "{nine:?}");
     let row = |key: &str| nine.iter().find(|row| row.get(1).is_some_and(|cell| cell == &format!("`{key}`"))).unwrap_or_else(|| panic!("no row for {key}: {nine:?}"));
     for key in ["cursor", "opencode"] {
         let (wires, why) = (&row(key)[2], &row(key)[3]);

@@ -121,7 +121,8 @@ fn an_agent_with_no_such_bridge_is_told_nothing_of_them_and_its_request_is_what_
     let (with, without): (Vec<&'static crate::vendors::VendorSpec>, Vec<&'static crate::vendors::VendorSpec>) =
         cards.into_iter().partition(|card| !card.air.is_empty());
     assert_eq!(with.len(), 2, "two agents have a bridge with these extensions");
-    assert_eq!(without.len(), 7, "the other seven are told nothing");
+    // Mended to the new fact (the card of Droid): the cards are ten, and the card of Droid has no bridge of this kind.
+    assert_eq!(without.len(), 8, "the other eight are told nothing");
     for card in without {
         let talk = started(card.binaries[0]);
         let line = talk.sent[0].to_string();

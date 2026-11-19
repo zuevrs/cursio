@@ -51,7 +51,10 @@ fn the_plan_and_the_readiness_are_of_the_agents_whose_facts_say_ready_and_signed
     for agent in Agent::all().iter().copied() {
         for (here, probe, want) in ways() {
             let rows = [row(agent, here, probe.clone())];
-            assert_eq!(plan::plan(&rows, true).agents(), if want == Dot::Ready { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: the plan");
+            // Mended to the new fact (the card of Droid): the plan is of the agents that are ready AND that Continue has something to write for (hooks, or a link of a skill of an
+            // agent that tells Cursio by itself). A ready agent whose card has neither is left out of it, so that the screen never says of it that something is written.
+            let in_the_plan = want == Dot::Ready && plan::continue_can_write_for(agent.spec());
+            assert_eq!(plan::plan(&rows, true).agents(), if in_the_plan { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: the plan");
             let readiness = plan::readiness(&rows);
             assert_eq!(readiness.ready, if want == Dot::Ready { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: ready");
             assert_eq!(readiness.needs_sign_in, if want == Dot::NeedsSignIn { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: signs in");
@@ -65,7 +68,10 @@ fn the_first_screens_word_of_how_an_agent_is_watched_is_the_cards_and_the_models
         let card = agent.spec();
         // The first screen used to say it from `hooks.is_some()`; the model says it from the card's own word. They are one fact for every card, so
         // that moving to the model changed nothing that was drawn.
-        assert_eq!(card.hooks.is_none(), agents_health::tells_itself(card), "{agent:?}: no hooks and tells itself are one fact of the card");
+        // Mended to the new fact (the card of Droid): they were one fact while the only card with no hooks was omp's. A card that tells Cursio by itself has no hooks (nothing is written to
+        // watch it), and a card with no hooks that does not tell itself (Droid's: its pages show no file that holds a person's own hooks) is one that Continue has nothing to write for.
+        assert!(!agents_health::tells_itself(card) || card.hooks.is_none(), "{agent:?}: a card that tells Cursio by itself has no hooks");
+        assert_eq!(card.hooks.is_none() && !agents_health::tells_itself(card), !plan::continue_can_write_for(card), "{agent:?}: no hooks and no word of itself is nothing for Continue to write");
         assert_eq!(Gets::of(agent).watching == Watching::Itself, agents_health::tells_itself(card), "{agent:?}: the word of the plan");
         // And the model, given what the first run reads of a card that tells itself, says it is fine and not that something is missing.
         let itself = Row { hooks: Standing::Itself, ..row(agent, true, answered(None)) };

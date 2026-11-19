@@ -548,10 +548,11 @@ fn the_cards_of_the_seven_are_whole_and_omp_and_grok_have_no_sheet_of_this_kind(
     for vendor in VendorId::ALL {
         let spec = vendor.spec();
         let Some(sheet) = spec.settings_sheet else {
-            assert!(matches!(vendor, VendorId::Omp | VendorId::Grok), "{vendor:?} has no sheet");
+            // Mended to the new fact (the card of Droid): its card has no sheet (`settings_sheet: None`: its pages name a settings file and three of its keys, and none was made into a sheet), as omp and Grok have none.
+            assert!(matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid), "{vendor:?} has no sheet");
             continue;
         };
-        assert!(!matches!(vendor, VendorId::Omp | VendorId::Grok), "{vendor:?} has one");
+        assert!(!matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid), "{vendor:?} has one");
         assert_eq!(sheet.door, format!("{} settings", spec.display_name), "{vendor:?}");
         match &sheet.file {
             Some(file) => assert!(!file.names.is_empty(), "{vendor:?}"),

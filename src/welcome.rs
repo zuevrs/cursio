@@ -311,7 +311,8 @@ mod tests {
         // The words are what `cursio hooks install` is given.
         assert_eq!(
             Agent::all().iter().copied().map(Agent::word).collect::<Vec<_>>(),
-            ["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh"]
+            // Mended to the new fact (the card of Droid): its word is the last, as its card is.
+            ["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid"]
         );
         for &agent in Agent::all() {
             assert_eq!(Agent::of_program(agent.word()), Some(agent));
@@ -320,8 +321,11 @@ mod tests {
 
     #[test]
     fn only_cursor_has_no_word_for_when_it_asks_and_needs_its_program_to_be_here() {
+        // Mended to the new fact (the card of Droid): the agents that have no word for when they ask are Cursor Agent, which has no event for it, and Droid, whose card has no hooks and
+        // tells nothing of itself, so what its screen shows of a question is what Cursio goes by. The name of the test says only Cursor.
+        let droid = Agent::of_program("droid").expect("Droid has a card");
         for &agent in Agent::all() {
-            assert_eq!(agent.tells_when_it_asks(), agent != Agent::Cursor, "{agent:?}");
+            assert_eq!(agent.tells_when_it_asks(), agent != Agent::Cursor && agent != droid, "{agent:?}");
             assert_eq!(agent.needs_its_program(), agent == Agent::Cursor, "{agent:?}");
         }
     }
