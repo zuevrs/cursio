@@ -509,6 +509,8 @@ struct Pane {
     inner: Mutex<PaneInner>,
     master: pty::Master,
     input: Mutex<mpsc::Sender<Vec<u8>>>,
+    /// What `input` holds and the writer has not written, and the answers thrown away when it held too much (`server_unread.rs`).
+    unread: unread::Unread,
     /// Set once the last of the program's output has been read.
     drained: AtomicBool,
     /// The key of the pane, when it was started to run a chat: made here, put in the environment of its program, and told to
@@ -1468,7 +1470,12 @@ pub(crate) fn guard_answer(seen: &AskSeen, force: bool, target: u32, human_typed
 impl Pane {
     fn write(&self, bytes: Vec<u8>) {
         if !bytes.is_empty() {
-            let _ = lock(&self.input).send(bytes);
+            // Counted before it is sent, so that the writer, which may take it at once, never takes more than was added.
+            let size = bytes.len();
+            self.unread.bytes.fetch_add(size, Ordering::Relaxed);
+            if lock(&self.input).send(bytes).is_err() {
+                unread::written(&self.unread.bytes, size);
+            }
         }
     }
 
@@ -2563,6 +2570,7 @@ impl Server {
             }),
             master: test_master(),
             input: Mutex::new(input_tx),
+            unread: unread::Unread::default(),
             drained: AtomicBool::new(false),
             chat: chat.is_some().then(crate::chat::Token::make).flatten(),
             stop_looks: AtomicU64::new(0),
@@ -2956,6 +2964,7 @@ impl Server {
             }),
             master: spawned.master,
             input: Mutex::new(input_tx),
+            unread: unread::Unread::default(),
             drained: AtomicBool::new(false),
             chat,
             #[cfg(test)]
@@ -3040,13 +3049,14 @@ impl Server {
 
         let server = self.clone();
         let reading = pane.clone();
+        let held = pane.unread.bytes.clone();
         std::thread::Builder::new()
             .name(format!("pane {} reads", spec.pane))
             .spawn(move || read_pane(server, reading, reader_file))
             .map_err(|e| e.to_string())?;
         std::thread::Builder::new()
             .name(format!("pane {} writes", spec.pane))
-            .spawn(move || write_pane(writer_file, input_rx))
+            .spawn(move || write_pane_counted(writer_file, input_rx, held))
             .map_err(|e| e.to_string())?;
         let waiting = pane.clone();
         let feeding = self.clone();
@@ -5808,7 +5818,7 @@ fn hear_surface(pane: &Pane, inner: &mut PaneInner, bytes: &[u8]) -> Vec<u8> {
     let fed = tsp.feed(bytes);
     // Before what the emulator answers (the program's query is followed by the one for the device's attributes, which is
     // how it knows nothing more is coming).
-    pane.write(fed.reply);
+    pane.reply(fed.reply);
     let mut shown = fed.clean;
     shown.extend(tsp.paint());
     let ask = tsp.ask();
@@ -5951,6 +5961,7 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master) {
             pane.broadcast_output(inner, bytes);
         }
         drop(guard);
+        server.tell_dropped_answers(&pane);
         if let Some(at) = later {
             server.schedule_stop_watch(pane.id, at);
         }
@@ -5990,13 +6001,13 @@ fn answer(server: &Server, pane: &Pane, inner: &mut PaneInner) {
         match event {
             PtyEvent::Title(title) => inner.title = wire::tidy(&title, MAX_PANE_TITLE),
             PtyEvent::ResetTitle => inner.title = None,
-            PtyEvent::PtyWrite(text) => pane.write(text.into_bytes()),
+            PtyEvent::PtyWrite(text) => pane.reply(text.into_bytes()),
             PtyEvent::ColorRequest(index, format) => {
                 let color = inner
                     .term
                     .colors()[index]
                     .unwrap_or_else(|| server.palette_color(index));
-                pane.write(format(color).into_bytes());
+                pane.reply(format(color).into_bytes());
             }
             PtyEvent::TextAreaSizeRequest(format) => {
                 let size = WindowSize {
@@ -6005,23 +6016,33 @@ fn answer(server: &Server, pane: &Pane, inner: &mut PaneInner) {
                     cell_width: inner.size.cell_w,
                     cell_height: inner.size.cell_h,
                 };
-                pane.write(format(size).into_bytes());
+                pane.reply(format(size).into_bytes());
             }
             // A program asking for the clipboard gets an empty one.
-            PtyEvent::ClipboardLoad(_, format) => pane.write(format("").into_bytes()),
+            PtyEvent::ClipboardLoad(_, format) => pane.reply(format("").into_bytes()),
             _ => {}
         }
     }
 }
 
+/// The writer of a pane without a count of what the pane holds: the tests of the Windows console start the writer as the server does (`write_pane_counted`).
+#[cfg(all(test, windows))]
+pub(crate) fn write_pane(file: pty::Master, input: Receiver<Vec<u8>>) {
+    write_pane_counted(file, input, Arc::default());
+}
+
 /// The writer of a pane: what a window typed (`Pane::write` hands it to the queue and never waits) is written into the pane's terminal, a piece at a time,
-/// until the queue is closed or the terminal refuses (its program is gone). A program that does not read holds up this thread and no other.
-pub(crate) fn write_pane(mut file: pty::Master, input: Receiver<Vec<u8>>) {
+/// until the queue is closed or the terminal refuses (its program is gone). A program that does not read holds up this thread and no other. Each piece is taken off `unread`
+/// (the pane's count of what it holds, `server_unread.rs`) once it was written, or could not be.
+fn write_pane_counted(mut file: pty::Master, input: Receiver<Vec<u8>>, unread: Arc<std::sync::atomic::AtomicUsize>) {
     while let Ok(bytes) = input.recv() {
+        let size = bytes.len();
         // The input of a pseudo-console throws away a frame of the window as it is, so on Windows it is written as the keys of its letters (`os_conpty::frames`).
         #[cfg(windows)]
         let bytes = crate::os_conpty::frames::console_input(&bytes);
-        if file.write_all(&bytes).is_err() {
+        let sent = file.write_all(&bytes);
+        unread::written(&unread, size);
+        if sent.is_err() {
             break;
         }
     }
@@ -6705,6 +6726,10 @@ mod idle_tests;
 #[path = "server_light.rs"]
 mod light;
 
+/// What a pane holds for its program to read, and the answers that are not made when it holds too much (b2684).
+#[path = "server_unread.rs"]
+mod unread;
+
 /// What `explain` says of a pane's screen: a choice, a spinner, the prompt of a shell or of an agent's box, a turn that was stopped (`fix203` t5).
 #[path = "server_prompt.rs"]
 mod prompt;
@@ -6809,6 +6834,11 @@ mod power_cap_rpc_ui_tests;
 #[cfg(test)]
 #[path = "server_typed_start_tests.rs"]
 mod typed_start_tests;
+
+/// A program that asks the terminal and never reads the answers holds at most what the pane may hold (b2684).
+#[cfg(test)]
+#[path = "server_reply_flood_tests.rs"]
+mod reply_flood_tests;
 
 /// A shell that is started anew in the place of the pane that held it (`build81`, f6, `Request::Restart`): the folder, the name, the parent and the
 /// helpers of the old pane go to the new one, and what the old one showed stays above a quiet mark.
@@ -9072,6 +9102,7 @@ sleep 6
             }),
             master: test_master(),
             input: Mutex::new(input_tx),
+            unread: unread::Unread::default(),
             drained: AtomicBool::new(false),
             chat,
             #[cfg(test)]
