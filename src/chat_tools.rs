@@ -394,9 +394,15 @@ fn hit_of(line: &str) -> Option<Hit> {
         !path.is_empty()
             && path.len() < 300
             && !path.contains(char::is_whitespace)
-            && (path.contains('/') || path.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && (1..=8).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric())))
+            && (path.contains(crate::os_paths::separators()) || path.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && (1..=8).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric())))
     };
-    if let Some((path, rest)) = line.split_once(':') {
+    // The colon after the letter of a drive (`C:\proj\a.rs:12:text`, as a search on Windows prints a place) is no colon of a line.
+    let drive = match line.as_bytes() {
+        [letter, b':', b'/' | b'\\', ..] if cfg!(windows) && letter.is_ascii_alphabetic() => 2,
+        _ => 0,
+    };
+    if let Some(colon) = line[drive..].find(':').map(|at| at + drive) {
+        let (path, rest) = (&line[..colon], &line[colon + 1..]);
         let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
         if pathy(path) && digits > 0 && rest[digits..].chars().next().is_none_or(|next| next == ':') {
             return Some(Hit { path: path.to_string(), line: rest[..digits].parse().ok() });
