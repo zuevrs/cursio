@@ -167,7 +167,7 @@ pub fn run() {
         cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
         cx.on_action(|_: &OpenConfigFile, _| {
             if let Err(error) = crate::config::open_settings() {
-                eprintln!("cursio: cannot open the settings: {error}");
+                eprintln!("cursio: cannot open the settings: {}", crate::io_words::why(&error));
             }
         });
         cx.on_action(|_: &About, _| {
@@ -356,7 +356,7 @@ pub fn run() {
                         }
                     })
                     .detach(),
-                Err(error) => eprintln!("cursio: `cursio rail status` cannot be answered: {error}"),
+                Err(error) => eprintln!("cursio: `cursio rail status` cannot be answered: {}", crate::io_words::why(&error)),
             }
         }
         // The folders that the system handed over, before the window was there to take them and after, are opened one by one.

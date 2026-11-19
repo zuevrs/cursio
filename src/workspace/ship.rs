@@ -337,7 +337,7 @@ pub(super) fn ask(place: &Place, root: &Path, what: &Do) -> Result<Value, gitops
         }
         Place::There(machine) => match crate::remote::exec_gitops(machine, root, &words) {
             Ok(done) => decode(done.code, &done.stdout, &done.stderr),
-            Err(error) => Err(gitops::Error::Failed { code: None, output: error.to_string() }),
+            Err(error) => Err(gitops::Error::Failed { code: None, output: crate::io_words::why(&error) }),
         },
     }
 }

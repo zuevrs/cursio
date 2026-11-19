@@ -2901,7 +2901,7 @@ impl Server {
         // A server inside a window has no socket to be reached by: it is
         // not to be mistaken for the one that has.
         let (chat, extra) = pane_chat_and_env(spec, self.standalone);
-        let spawned = spawn_the_shell(cwd.as_deref(), size, &extra, spec).map_err(|error| error.to_string())?;
+        let spawned = spawn_the_shell(cwd.as_deref(), size, &extra, spec).map_err(|error| crate::io_words::why(&error))?;
         let pid = spawned.child.id();
 
         let events = Events::default();
@@ -2912,8 +2912,8 @@ impl Server {
             events.clone(),
         );
         let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
-        let reader_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
-        let writer_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
+        let reader_file = spawned.master.try_clone().map_err(|e| crate::io_words::why(&e))?;
+        let writer_file = spawned.master.try_clone().map_err(|e| crate::io_words::why(&e))?;
         let called = name.clone().unwrap_or_default();
         let pane = Arc::new(Pane {
             id: spec.pane,
@@ -7323,13 +7323,13 @@ pub fn probe() -> Probe {
         Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {
             return Probe::NotRunning;
         }
-        Err(error) => return Probe::Troubled(error.to_string()),
+        Err(error) => return Probe::Troubled(crate::io_words::why(&error)),
     };
     let timeout = Some(Duration::from_secs(3));
     let _ = stream.set_read_timeout(timeout);
     let _ = stream.set_write_timeout(timeout);
     if let Err(error) = stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false })) {
-        return Probe::Troubled(error.to_string());
+        return Probe::Troubled(crate::io_words::why(&error));
     }
     let Ok(read_half) = stream.try_clone() else {
         return Probe::Troubled("the connection cannot be used".to_string());
@@ -7342,7 +7342,7 @@ pub fn probe() -> Probe {
         Err(error) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
             Probe::Troubled("it did not answer within 3 seconds".to_string())
         }
-        Err(error) => Probe::Troubled(error.to_string()),
+        Err(error) => Probe::Troubled(crate::io_words::why(&error)),
     }
 }
 
