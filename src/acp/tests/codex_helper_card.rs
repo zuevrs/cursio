@@ -111,6 +111,55 @@ fn the_calls_of_the_helper_are_steps_of_its_card_and_its_idle_state_ends_the_car
     assert!(talk.told.iter().filter_map(|told| told.subagent.as_ref()).next_back().is_some_and(|note| note.done), "{:?}", talk.told);
 }
 
+/// b2664: a helper that Codex sets to work again (`running` after `idle`: its parent sent it more to do) is at work in its card again. The roster said so
+/// already, and the card, which the first `idle` had closed, stayed done: a call that has ended is not begun again by being told of (`Event::ToolBegan`
+/// leaves its state alone), and the one thing that sets a card to work again is the roster (`Event::Subagents`), which keyed the Codex form's card by
+/// nothing.
+#[test]
+fn a_helper_that_codex_sets_to_work_again_is_at_work_in_its_card_again() {
+    let (mut talk, mut log) = at_work();
+    news(&mut talk, &mut log);
+    talk.update(announced(CHILD, "hubble", "explorer"));
+    talk.update(standing(CHILD, json!({"state": "idle", "stopReason": "end_turn"})));
+    news(&mut talk, &mut log);
+    assert_eq!(tool(&log, CHILD).state, chat::ToolState::Done, "its first piece of work is over");
+    // The parent sends it more, in the same turn: the adapter says that it works.
+    talk.update(standing(CHILD, json!({"state": "running"})));
+    news(&mut talk, &mut log);
+    assert_eq!(log.subagents.iter().map(|sub| sub.status).collect::<Vec<_>>(), [plan::AgentStatus::Running], "the roster has it at work");
+    assert_eq!(tool(&log, CHILD).state, chat::ToolState::Running, "and so has its card");
+    // It ends again: the card is closed again, once, and no second card was made for it.
+    talk.update(standing(CHILD, json!({"state": "idle", "stopReason": "end_turn"})));
+    let told = news(&mut talk, &mut log);
+    assert_eq!(tool(&log, CHILD).state, chat::ToolState::Done);
+    assert_eq!(told.iter().filter(|event| matches!(event, chat::Event::ToolEnded { id, .. } if id == CHILD)).count(), 1, "{told:?}");
+    assert_eq!(log.items.iter().filter(|item| matches!(item, chat::Item::Tool(tool) if tool.id == CHILD)).count(), 1, "one card for the helper in the turn");
+}
+
+/// b2664: a helper that is set to work in a LATER turn has a card in that turn, with its steps under it. The card of the turn before is no card of this one
+/// (`ChatLog::tool_mut` looks in the turn that goes on), so a card that is not made again leaves the helper's commands among the rows of its parent with no
+/// card, which is what a Thread drew before the announcement of b1518 made one.
+#[test]
+fn a_helper_that_codex_sets_to_work_in_a_later_turn_has_a_card_in_that_turn() {
+    let (mut talk, mut log) = at_work();
+    news(&mut talk, &mut log);
+    talk.update(announced(CHILD, "hubble", "explorer"));
+    talk.update(standing(CHILD, json!({"state": "idle", "stopReason": "end_turn"})));
+    prompt_ends(&mut talk);
+    news(&mut talk, &mut log);
+    // The person asks for more of it, and the adapter says that the helper works and what it runs.
+    talk.says(chat::Input::Say { text: "ask hubble again".into(), files: vec![] });
+    talk.update(standing(CHILD, json!({"state": "running"})));
+    in_session(&mut talk, CHILD, call("c2", "Run ls", "execute", "in_progress"));
+    news(&mut talk, &mut log);
+    let said_at = log.items.iter().rposition(|item| matches!(item, chat::Item::User { .. })).expect("the second message is in the Thread");
+    let card_at = log.items.iter().rposition(|item| matches!(item, chat::Item::Tool(tool) if tool.id == CHILD)).expect("the helper has a card");
+    assert!(card_at > said_at, "the card is in the turn that the helper works in, under the message that asked for it: {:?}", log.items);
+    let Some(chat::Item::Tool(card)) = log.items.get(card_at) else { panic!("a card") };
+    assert_eq!((card.state, card.starts_child()), (chat::ToolState::Running, true));
+    assert_eq!(tool(&log, "c2").parent.as_deref(), Some(CHILD), "its command is a step of that card");
+}
+
 #[test]
 fn a_helper_that_stops_for_a_fault_is_a_card_that_failed() {
     let (mut talk, mut log) = at_work();

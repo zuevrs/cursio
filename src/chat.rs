@@ -2753,6 +2753,22 @@ impl ChatLog {
                         }
                     }
                 }
+                // A helper that its agent sets to work again after its end (Codex: `running` after `idle`, its parent sent it more to do) is at work in its
+                // card, which the end had closed: a told card is never begun again (`Event::ToolBegan` leaves its state alone), so the roster is what opens it.
+                // The card of a helper that no call began is the id of the helper's own session (the cards of the calls that began one are `call:id`, below).
+                let reopened: Vec<String> = items
+                    .iter()
+                    .filter(|sub| matches!(sub.status, crate::acp::plan::AgentStatus::Pending | crate::acp::plan::AgentStatus::Running))
+                    .filter(|sub| self.subagents.iter().any(|was| was.id == sub.id && was.status.is_over()))
+                    .map(|sub| sub.id.clone())
+                    .collect();
+                for id in reopened {
+                    if let Some(tool) = self.tool_mut(&id)
+                        && tool.starts_child()
+                    {
+                        tool.state = ToolState::Running;
+                    }
+                }
                 for sub in &items {
                     if let Some(parent_id) = sub.parent_call.as_deref() {
                         let child_id = format!("{parent_id}:{}", sub.id);
