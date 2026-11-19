@@ -166,6 +166,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The word of its preset in `catalogue::PRESETS` (Gemini CLI, `version_args`), which the check has always asked.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     // No saved `--help` of Gemini CLI to read a flag from, and its program could not be run where the helps were read: nothing is put on its line (Seen, not mended).
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,

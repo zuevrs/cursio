@@ -159,6 +159,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by Cursor Agent's own `--help` (`-v, --version`). It prints the build as `2026.11.05-86047df`, which the check reads for the row.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help`: `--model <model>` (line 34). It names no flag for how much the model thinks (a thinking model is another model id).
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },

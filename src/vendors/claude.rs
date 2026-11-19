@@ -187,6 +187,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by Claude Code's own `--help` (`-v, --version`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help`: `--model <model>` (line 134) and `--effort <level>`, "(low, medium, high, xhigh, max)" (lines 84-85).
     terminal_picks: super::terminal_picks::TerminalPicks {

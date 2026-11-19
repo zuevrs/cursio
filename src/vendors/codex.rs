@@ -168,6 +168,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by Codex's own `--help` (`-V, --version`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help`: `-m, --model <MODEL>` (line 76) for the model. For how much it thinks it names the general `-c, --config <key=value>`
     // (line 46: the value is parsed as TOML and, if that fails, taken as the raw string), and `model_reasoning_effort` is the key of its own config file that the settings sheet below

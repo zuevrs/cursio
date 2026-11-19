@@ -34,6 +34,7 @@ fn it_is_started_as_its_own_screen_and_as_a_thread_by_the_command_its_page_gives
     assert_eq!(spec.initial_prompt_flag, None, "its page names no flag that takes a first prompt");
     assert_eq!(spec.version_args, None, "no saved page says how its program prints a version, and `acp --check` is not a version word");
     assert_eq!(spec.typical_start_secs, 45, "`initialize` took 5 to 12 s and a session 5 to 13 s, so the default wait of 20 s would tell a normal start as silent");
+    assert_eq!(spec.first_session_within_secs, Some(300), "the first `session/new` of a new home took over 120 s, which is what every other session is given (b2793)");
 }
 
 #[test]

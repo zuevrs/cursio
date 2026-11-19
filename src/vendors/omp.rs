@@ -190,6 +190,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own runtime starts slowly when the Mac is busy: its session came 14 to 17 s after the request on a loaded Mac against 4 s on a quiet one (fix209), and
     // a Thread that says `It has not answered yet` at 20 s says it of a start that is only slow.
     typical_start_secs: 45,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help`: `--model=<value>` (line 10; its own example, line 86, is `omp --model opus`) and `--thinking=<value>`, "off, minimal, low, medium,
     // high, xhigh, max, auto" (line 45).

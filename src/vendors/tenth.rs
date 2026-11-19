@@ -154,6 +154,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The stand-in card of the tests reads no version.
     version_args: None,
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,

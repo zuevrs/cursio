@@ -172,6 +172,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by OpenCode's own `--help` (`-v, --version`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help`: `-m, --model` (line 46). It names no flag for how much the model thinks.
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },

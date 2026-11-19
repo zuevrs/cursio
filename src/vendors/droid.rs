@@ -137,6 +137,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: None,
     // The real `initialize` was answered in 3.6 s; a signed-in `session/new` was not timed.
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     // No setting that forces a level of effort is named on a saved page.

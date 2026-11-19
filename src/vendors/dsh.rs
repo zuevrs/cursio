@@ -177,6 +177,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by dsh's own `--help` (`-V, --version`). It has no feed, so no row asks for it yet.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help` names no flag for the model or how much it thinks (its screen is a profile): nothing is put on its line.
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,

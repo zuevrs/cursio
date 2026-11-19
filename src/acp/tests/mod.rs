@@ -116,6 +116,8 @@ mod antigravity;
 mod devin_terminals;
 // How many Threads may work at once: a turn past the limit waits for room, in its Thread's own queue, and begins when a Thread stops.
 mod room;
+// How long a Thread waits for the session that it asks for, and the card that says its first start is longer (Hermes Agent: b2793).
+mod first_session_wait;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
