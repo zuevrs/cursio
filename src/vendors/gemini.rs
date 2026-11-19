@@ -66,6 +66,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     skills_subdir: None,
     no_skills_reason: Some("its skills are behind an experimental flag and have no settled folder"),
     parent_dir_marks_presence: false,
+    // True for its own screen: its `SessionStart` hook can take the hint. Over ACP, which is how a Thread runs it, that hook never runs, and nor does its `Notification` hook
+    // (google-gemini/gemini-cli issue 30129: main `203fbc528` of 2026-11-03, seen in 0.66.0, where ACP mode returns before `fireSessionStartEvent` and asks the client for a
+    // permission itself): a Thread of it waits for neither, and takes its state and its asks from ACP alone (`acp::tests::gemini_dialect` gives the engine nothing else).
+    // Whether 0.68.0, the version of the registry's entry, still has the fault is not known.
     can_take_session_start_hint: true,
     prompt_folders: &[("commands", true)],
     hooks: Some(&HOOKS),
@@ -110,7 +114,16 @@ pub const SPEC: VendorSpec = VendorSpec {
         super::first_hour::InstallWay { label: "brew", line: "brew install gemini-cli" },
     ],
     sign_in: "gemini",
-    known_bad: &[],
+    // The fault of its hooks over ACP (see `can_take_session_start_hint`; the source is `github.com/google-gemini/gemini-cli/issues/30129`), for the ONE version in which it was seen. The
+    // window stops there on purpose: the issue names no version that mends it and nobody has run a later Gemini CLI past `initialize` (the registry's 0.68.0 answered that and nothing
+    // more), so a window up to a version that is guessed would say "known not to work" of versions that nobody saw; a wider one goes into `known_bad.json` (`known_bad_file`) when a real
+    // run says so. No line mends it, so the Agents page says `Needs an update` for this version and has no button. A Thread works in every version: it takes its state and its asks from ACP.
+    known_bad: &[super::first_hour::KnownBad {
+        from: "0.66.0",
+        before: "0.66.1",
+        words: "In this Gemini CLI the SessionStart and Notification hooks never run over ACP (github.com/google-gemini/gemini-cli/issues/30129), so a Thread takes its state from ACP alone and only its own screen reports through hooks; update it when a newer one is out.",
+        fix_line: "",
+    }],
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks, and what it answered",
         signed_in: super::first_hour::SignedIn { files: &[".gemini/oauth_creds.json"], vars: &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"], ..super::first_hour::SignedIn::NOTHING },
@@ -127,6 +140,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     mcp_install: false,
     extension: None,
+    // What its hooks say holds for its own screen: over ACP the two hooks named at `can_take_session_start_hint` never run, so nothing of a Thread is read from them.
     hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["SessionStart"], wants_object: true, ..super::hook_words::HookWords::NONE },
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[],

@@ -930,3 +930,6 @@ mod held_by_dsh;
 // The adapter's group is held by a job on Windows, so a `cursio acp` that is killed outright leaves nothing of its agent (b2484; `adapter_group` is the same on a Unix).
 #[cfg(windows)]
 mod adapter_job;
+// Gemini CLI against the engine, one line at a time (the card's own line and what the two ACP pages and the handshake of 0.68.0 say).
+mod dialect_helpers;
+mod gemini_dialect;

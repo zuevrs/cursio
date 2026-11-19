@@ -587,7 +587,7 @@ impl SettingsView {
         self.catalogue.bad = told.into_iter().collect();
     }
 
-    /// Asks the programs of the agents that are here and whose cards know versions that do not work (`VendorSpec::known_bad`: pi's, today) for
+    /// Asks the programs of the agents that are here and whose cards know versions that do not work (`VendorSpec::known_bad`: pi's, and Gemini CLI's one version, today) for
     /// their `--version`, out of the way of the window, and keeps the card's words for the ones that are in a window. The file that the list of
     /// agents keeps versions in makes it a look at a file when the program is the one it was. A test starts nothing: it tells the page what
     /// it wants it to say (`catalogue_told_bad`).

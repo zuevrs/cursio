@@ -1,7 +1,7 @@
 //! The versions of an agent that are known not to work with Cursio, from one small file, with the rows that every card has built in as the
 //! fallback (`build140_switch_text_and_agent_faults` t6, research31b i06: Zeron keeps a list of bad releases of the agents it runs).
 //!
-//! The built-in rows are `VendorSpec::known_bad` (pi's, today). A card learns a bad release only with a new build of Cursio, which is too
+//! The built-in rows are `VendorSpec::known_bad` (pi's, and Gemini CLI's one version, today). A card learns a bad release only with a new build of Cursio, which is too
 //! slow for a release that was found bad last night: this file is the same rows, in a place that can be changed without a release. It is
 //! DATA: nothing in it is run, installed or opened, and what it can do is show the one dim line that a built-in row shows, in the place
 //! where a built-in row shows it (the Agents page, the line of a silent start).
