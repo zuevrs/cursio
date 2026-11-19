@@ -57,6 +57,10 @@ mod unix {
     const CHUNK: usize = 16 << 10;
     /// How long the Thread's reader of a taken adapter waits for the engine to say its first line before it passes on what the adapter says.
     const GO_WITHIN: Duration = Duration::from_secs(10);
+    /// How long the holder waits for what the Thread says before it looks again: a read that ran out of this is no end. The end of the Thread is a read that gives nothing,
+    /// and a reader that is already asleep when the Thread's end is shut is, now and then, not woken by macOS 15 (b2797: 8 of 3,000 Threads that ended at once, 30 at a time;
+    /// the other end's `recv` with `MSG_PEEK` said end of file the whole time). Without a look the holder, and the agent it held, waited for an end that had long been told.
+    const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(1);
 
     /// Why the holder ended (the code it exits with), so that the window can tell an adapter that went wrong from one that was let go of.
     pub(crate) mod code {
@@ -579,16 +583,14 @@ mod unix {
         let relay_held = held.clone();
         std::thread::spawn(move || {
             let mut stream = stream;
+            // The read waits for a while and then looks again (`LOOK_AGAIN_AFTER`); the stream is made one that waits, whatever the door left it as.
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(LOOK_AGAIN_AFTER));
             let mut buf = vec![0u8; CHUNK];
-            loop {
-                match stream.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        said.lock().unwrap_or_else(|e| e.into_inner()).say(&buf[..n]);
-                        if stdin.write_all(&buf[..n]).and_then(|()| stdin.flush()).is_err() {
-                            break;
-                        }
-                    }
+            while let Some(n) = read_said(&mut stream, &mut buf) {
+                said.lock().unwrap_or_else(|e| e.into_inner()).say(&buf[..n]);
+                if stdin.write_all(&buf[..n]).and_then(|()| stdin.flush()).is_err() {
+                    break;
                 }
             }
             // The adapter's input is shut: an adapter that reads it is told that the Thread is over. The Thread asks the adapter's group to end then, and
@@ -624,6 +626,19 @@ mod unix {
                 return ending(code::TAKER_LEFT);
             }
             std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    /// One read of what the Thread says: the bytes of it, or None where the Thread is over (its end is shut, or the socket failed). A read that ran out of its time
+    /// (`LOOK_AGAIN_AFTER`) or was cut by a signal is no end: it asks again, and a Thread that has ended is found by that read as the first one would have found it.
+    pub(crate) fn read_said(stream: &mut impl Read, buf: &mut [u8]) -> Option<usize> {
+        loop {
+            match stream.read(buf) {
+                Ok(0) => return None,
+                Ok(n) => return Some(n),
+                Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => continue,
+                Err(_) => return None,
+            }
         }
     }
 

@@ -940,3 +940,6 @@ mod grok_dialect;
 mod gemini_grok_standins;
 // The first message of a helper stands in its window at once, as the row of a message that waits, and the turn that says it is that row (b1798).
 mod first_prompt_waits;
+// What the holder of a warm adapter makes of a read of what the Thread says: a read that ran out of time is no end, a read that failed is (b2797).
+#[cfg(unix)]
+mod warm_look;

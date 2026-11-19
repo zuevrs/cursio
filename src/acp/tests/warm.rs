@@ -94,11 +94,22 @@ impl Holder {
     /// The window lets go of it, and what the holder ended with.
     pub(super) fn let_go(self) -> i32 {
         let _ = self.let_go.send(());
-        self.thread.join().expect("the holder ended by itself")
+        self.joined()
     }
 
     /// What the holder ended with, where it ends without being asked to.
     pub(super) fn ended_with(self) -> i32 {
+        self.joined()
+    }
+
+    /// The holder's end, waited for as long as an end may take, with the slack of a loaded machine: a holder that does not end is a failure that says so, and not a test that
+    /// stands for ever (b2797: one stood for nine minutes, joined with no deadline).
+    fn joined(self) -> i32 {
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
+        while !self.thread.is_finished() {
+            assert!(Instant::now() < until, "the holder did not end");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         self.thread.join().expect("the holder ended by itself")
     }
 }
@@ -364,11 +375,12 @@ fn two_threads_that_come_for_one_adapter_at_once_are_not_both_given_it() {
     let tries: Vec<_> = (0..2)
         .map(|_| {
             let (socket, request) = (socket.clone(), request.clone());
-            std::thread::spawn(move || warm::take_from(&socket, &request, recipe).is_ok())
+            // What is taken is let go of at once, as a Thread that ends at once does.
+            std::thread::spawn(move || warm::take_from(&socket, &request, recipe).map(|_| ()))
         })
         .collect();
-    let got: Vec<bool> = tries.into_iter().map(|t| t.join().expect("a try ends")).collect();
-    assert_eq!(got.iter().filter(|got| **got).count(), 1, "who got it: {got:?}");
+    let got: Vec<Result<(), String>> = tries.into_iter().map(|t| t.join().expect("a try ends")).collect();
+    assert_eq!(got.iter().filter(|got| got.is_ok()).count(), 1, "who got it: {got:?}");
     assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_millis(1500)), "the one that was refused waited {:?}", began.elapsed());
     // The one that has it leaves: the holder ends with it.
     assert_eq!(holder.ended_with(), code::TAKER_LEFT);
