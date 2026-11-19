@@ -31,9 +31,11 @@ fn every_vendor_has_a_power_table_even_one_that_says_unknown() {
     // Mended to the NEW fact (the Antigravity card): the twelfth card begins as one that says nothing, like Grok and dsh.
     // Mended to the NEW fact (the Antigravity pack, item 5): the twelfth card has the words of the flags and settings tables of its CLI commands page (read on 2026-11-18) and is
     // known, though no `--help` of the real program was read; Grok, dsh and Hermes Agent still say nothing.
-    assert_eq!(known, ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "droid", "antigravity"]);
+    // Mended to the NEW fact (the card of Devin CLI): the thirteenth card has the words of its page of commands and flags (read on 2026-11-18, not seen on a real help): the five values of
+    // `--permission-mode` and the sandbox.
+    assert_eq!(known, ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "droid", "antigravity", "devin"]);
     // Mended to the NEW fact: Hermes Agent says nothing of its start words (its permission choice is an option of the session, and no saved word of a start line changes it).
-    assert_eq!(unknown, ["grok", "dsh", "hermes", "devin"]);
+    assert_eq!(unknown, ["grok", "dsh", "hermes"]);
     for vendor in VendorId::ALL {
         let table = vendor.spec().power;
         if !table.is_known() {

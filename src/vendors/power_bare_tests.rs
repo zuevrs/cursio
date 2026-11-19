@@ -112,7 +112,7 @@ fn the_other_cards_read_as_they_did_and_only_claude_and_antigravity_say_what_a_p
         ("hermes", Level::Unknown, Level::Unknown),
         // Antigravity, the twelfth card: `agentMode` is `auto` where it is available (v1.5.7+), so a start that names no mode may change files without asking.
         ("antigravity", Level::Edits, Level::Edits),
-        ("devin", Level::Unknown, Level::Unknown),
+        ("devin", Level::Safe, Level::Safe),
     ];
     assert_eq!(table.len(), VendorId::ALL.len(), "a card that is not in this table is read by nobody");
     for vendor in VendorId::ALL {

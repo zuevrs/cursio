@@ -112,6 +112,8 @@ mod npx_first_start;
 mod review_notes;
 // Antigravity's `agy acp` through the engine from the frames that a stand-in of it sends: its sign-in, its four modes, a plan, a command that asks, a Stop and a failed turn (`antigravity.rs`).
 mod antigravity;
+// What a Thread begun with `--client-terminal` does with the commands that Devin CLI asks it to run, and how it reads Devin's handshake (the card of Devin).
+mod devin_terminals;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

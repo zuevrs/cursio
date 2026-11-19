@@ -971,6 +971,10 @@ mod limit_near_window_tests;
 // The picture of the window in front, which a key took, goes into the draft of the Thread that has the focus and is not sent (`window_capture`, b2604).
 #[cfg(all(test, feature = "offscreen"))]
 mod capture_door_tests;
+// A command that the engine of a Thread runs for its agent through the client's terminal is a row of the pane's Processes that Stop ends, and the agent is not one; and the row of Devin
+// in the Thread's list of agents (the card of Devin CLI).
+#[cfg(test)]
+mod proc_rows_client_terminal_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
