@@ -58,7 +58,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_shape: None,
     mcp_entry_has_type: false,
     mcp_remote_url_key: "url",
-    mcp_cli_setup: None,
+    // The two commands of its page that put a tool server on the list that is for every folder (`--scope user`) and take it off again (`devin mcp add [-s SCOPE] NAME -- COMMAND
+    // ARGS`, `devin mcp remove NAME [-s SCOPE]`). They are written down and not used: `mcp_install` stays false, for they were never run against a real Devin.
+    mcp_cli_setup: Some(super::McpCliSetup {
+        add_prefix: &["mcp", "add", "--scope", "user", "cursio", "--"],
+        remove_args: &["mcp", "remove", "cursio", "--scope", "user"],
+        deferred_description: false,
+    }),
     mcp_project_discovery_rels: &[],
     mcp_home_discovery_rels: &[],
     mcp_has_embedded_projects_table: false,
