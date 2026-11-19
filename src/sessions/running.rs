@@ -471,7 +471,7 @@ pub fn roots_of(root: &Path) -> Vec<PathBuf> {
     places.extend(crate::projects::copies_of(root).into_iter().map(|copy| copy.root));
     let mut roots: Vec<PathBuf> = Vec::new();
     for place in places {
-        let real = crate::os_fs::canonical(&place).ok();
+        let real = real_place(&place);
         for path in std::iter::once(place).chain(real) {
             if !roots.contains(&path) {
                 roots.push(path);
