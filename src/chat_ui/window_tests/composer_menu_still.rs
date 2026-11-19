@@ -49,6 +49,13 @@ fn the_model_menu_opens_over_its_chip_and_the_field_of_the_empty_thread_does_not
     }
 }
 
+/// The pane of the report of design57 (b1928): 420 by 500 with a Mode row, where the menu was 287 and the room over the chip 256, and the field glided. The chip is in the card now and the menu is cut to the room.
+#[gpui_kit::test]
+fn the_model_menu_with_a_mode_row_opens_over_its_chip_and_the_field_does_not_move_in_a_pane_of_420_by_500(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = room_of(cx, "Claude Code", footer(3));
+    round_of_the_menu(cx, handle, &view, "the empty Thread, a Mode row", 420.0, 500.0);
+}
+
 #[gpui_kit::test]
 fn the_model_menu_opens_over_its_chip_and_the_field_of_a_thread_with_messages_does_not_move_at_900_and_at_420(cx: &mut TestAppContext) {
     let hello = Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
