@@ -277,7 +277,7 @@ fn enable_lines(
     let mut lines = vec![
         format!("Plugin:  {} ({} {})", manifest.id, manifest.name, manifest.version),
         format!("Folder:  {}", dir.display()),
-        format!("Run:     {}", manifest.run.join(" ")),
+        format!("Run:     {}", if manifest.is_data_only() { "none (data only: the window draws its scenes and no program runs)".to_string() } else { manifest.run.join(" ") }),
     ];
     if let Some(words) = crate::plugin_build::build_words(manifest.build.as_deref(), dir) {
         lines.push(format!("Build:   {words}"));
@@ -291,6 +291,11 @@ fn enable_lines(
     // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508).
     if manifest.checks_turns {
         lines.push(crate::turn_check::CHECKS_TURNS_LINE.to_string());
+    }
+    // The scenes a plugin gives for the ground behind an empty Thread, named as the plugin named them (b2697): what the person is turning on.
+    if !manifest.backgrounds.is_empty() {
+        let names: Vec<&str> = manifest.backgrounds.iter().map(|scene| scene.name.trim()).collect();
+        lines.push(format!("Scenes:  {}", names.join(", ")));
     }
     lines.push(format!("Env:     {env_display}"));
     lines
@@ -1330,4 +1335,9 @@ mod plugin_cmd_declares_tests;
 #[cfg(test)]
 #[path = "plugin_teaching_tests.rs"]
 mod plugin_teaching_tests;
+
+// What `enable` says of a plugin that gives scenes and of one that has no program (b2697).
+#[cfg(test)]
+#[path = "plugin_cmd_scenes_tests.rs"]
+mod plugin_cmd_scenes_tests;
 

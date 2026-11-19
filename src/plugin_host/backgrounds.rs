@@ -1,0 +1,158 @@
+//! What `[[backgrounds]]` of `plugin.toml` may say (b2697): the scenes that a plugin gives for the ground behind an empty Thread.
+//!
+//! A scene is DATA ONLY. Its layers are pictures that lie in the plugin's own folder, from the back to the front, each with how deep it lies; the window moves them a little with the
+//! pointer and draws them itself, and no program of the plugin runs for it. So a plugin may have no `run`: it is then only data, and the manifest may hold nothing else that a program
+//! would have to answer. What the manifest says is checked here in the words of its other tables (`line N: ...`); the pictures themselves are looked at when the window reads them
+//! (`plugin_scenes`), not when the manifest is read.
+//!
+//! A manifest that has the table names, in `engines.cursio`, the Cursio that first reads it (`BACKGROUNDS_SINCE`). A Cursio that does not know the table would ignore the scenes of a plugin
+//! that has a program and fail to read one that has none, so its turn-on refuses the plugin by the lowest build the manifest names (`needs::turn_on_refusal`), in words that say which
+//! Cursio it needs; and this one refuses a manifest that has the table and does not name that build, so that no manifest it accepts can slip past an older one. Both are pinned in
+//! `backgrounds_tests`.
+
+use super::*;
+
+/// Whether `name` is a plain name for a scene: one to `MAX_BACKGROUND_NAME` letters once the blanks at its ends are taken off, and no control character and no mark that shows nothing
+/// among them. The name stands in the list of Settings in the plugin's own words.
+pub fn is_plain_name(name: &str) -> bool {
+    let name = name.trim();
+    (1..=MAX_BACKGROUND_NAME).contains(&name.chars().count()) && !name.chars().any(|ch| ch.is_control() || crate::graphemes::is_unseen(ch))
+}
+
+/// What is wrong with the path of a picture, in words that follow "picture `PATH` ": nothing when it stays below the plugin's folder and names a PNG, JPEG or WebP file. Only the
+/// way it is written is looked at here; whether the file is there, how big it is and what it holds is for the window when it reads it (`plugin_scenes::read_pack`).
+pub fn picture_path_problem(path: &str) -> Option<&'static str> {
+    if path.is_empty() {
+        return Some("is empty");
+    }
+    if path.len() > MAX_PICTURE_PATH {
+        return Some("is too long");
+    }
+    if path.chars().any(|ch| ch.is_control() || crate::graphemes::is_unseen(ch) || matches!(ch, '\\' | ':')) {
+        return Some("has a character that a path in a manifest does not (a control character, `\\` or `:`)");
+    }
+    if path.starts_with('/') {
+        return Some("must lie inside the plugin's folder, not at the root");
+    }
+    for part in path.split('/') {
+        match part {
+            "" => return Some("has an empty part (a doubled `/`, or one at the end)"),
+            "." | ".." => return Some("must not use `.` or `..`: a picture lies below the plugin's folder"),
+            _ => {}
+        }
+    }
+    let extension = Path::new(path).extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
+    if !matches!(extension.as_deref(), Some("png" | "jpg" | "jpeg" | "webp")) {
+        return Some("must be a PNG, JPEG or WebP picture (ending in `.png`, `.jpg`, `.jpeg` or `.webp`)");
+    }
+    None
+}
+
+/// Where the `index`-th scene begins in the text: its `[[backgrounds]]` line, or the key where the scenes are written as one array.
+fn scene_offset(raw: &str, index: usize) -> usize {
+    raw.match_indices("[[backgrounds]]").nth(index).map(|(at, _)| at).or_else(|| raw.find("backgrounds")).unwrap_or(0)
+}
+
+/// The line of the first `needle` at or after `from`, and the line of `from` itself when there is none.
+fn line_after(raw: &str, from: usize, needle: &str) -> usize {
+    let found = raw.get(from..).and_then(|rest| rest.find(needle)).map_or(from, |at| from + at);
+    line_at_offset(raw, found)
+}
+
+/// What the scenes of a manifest may say: no more than `MAX_BACKGROUNDS`, each with an id that is plain and its own, a plain name, one to `MAX_BACKGROUND_LAYERS` layers whose pictures
+/// are paths below the folder and whose depths lie from 0 to `MAX_LAYER_DEPTH`, and a parallax of at most `MAX_PARALLAX` points on each axis; and that the manifest names the Cursio
+/// that reads them. A manifest with no scenes is not looked at.
+pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> {
+    if manifest.backgrounds.is_empty() {
+        return Ok(());
+    }
+    let first = line_at_offset(raw, scene_offset(raw, 0));
+    let named = manifest.engines.cursio.as_deref();
+    if named.is_none_or(|needs| crate::update_version::is_newer(needs, BACKGROUNDS_SINCE)) {
+        let said = named.map(|needs| format!(" (it names {})", shown(needs, 40))).unwrap_or_default();
+        return Err(format!(
+            "line {first}: `[[backgrounds]]` needs `engines.cursio = \"{BACKGROUNDS_SINCE}\"` or newer: a Cursio that does not know scenes would ignore them, or fail to read the plugin{said}"
+        ));
+    }
+    if manifest.backgrounds.len() > MAX_BACKGROUNDS {
+        return Err(format!("line {first}: plugin declares {} backgrounds (at most {MAX_BACKGROUNDS} allowed)", manifest.backgrounds.len()));
+    }
+    let mut seen = HashSet::new();
+    for (index, spec) in manifest.backgrounds.iter().enumerate() {
+        let from = scene_offset(raw, index);
+        let here = line_at_offset(raw, from);
+        if !crate::plugin_scenes::is_valid_scene_id(&spec.id) {
+            return Err(format!(
+                "line {here}: background id `{}` must be lower-case letters and digits with `-` and `_`, from a letter or digit, at most 40 long",
+                shown(&spec.id, 40)
+            ));
+        }
+        if !seen.insert(spec.id.as_str()) {
+            return Err(format!("line {here}: duplicate background id `{}`", spec.id));
+        }
+        if !is_plain_name(&spec.name) {
+            return Err(format!(
+                "line {here}: background `{}` needs a name of 1 to {MAX_BACKGROUND_NAME} letters, with no control or hidden character in it",
+                spec.id
+            ));
+        }
+        if spec.layers.is_empty() {
+            return Err(format!("line {here}: background `{}` has no layers: a scene is at least one picture", spec.id));
+        }
+        if spec.layers.len() > MAX_BACKGROUND_LAYERS {
+            return Err(format!("line {here}: background `{}` has {} layers (at most {MAX_BACKGROUND_LAYERS} allowed)", spec.id, spec.layers.len()));
+        }
+        for layer in &spec.layers {
+            let at = line_after(raw, from, &layer.picture);
+            if let Some(problem) = picture_path_problem(&layer.picture) {
+                return Err(format!("line {at}: background `{}`: picture `{}` {problem}", spec.id, shown(&layer.picture, 60)));
+            }
+            if !layer.depth.is_finite() || !(0.0..=MAX_LAYER_DEPTH).contains(&layer.depth) {
+                return Err(format!("line {at}: background `{}`: depth {} must be from 0 to {MAX_LAYER_DEPTH}", spec.id, layer.depth));
+            }
+        }
+        for (axis, value) in [("x", spec.parallax.x), ("y", spec.parallax.y)] {
+            if !value.is_finite() || value.abs() > MAX_PARALLAX {
+                return Err(format!("line {here}: background `{}`: parallax {axis} {value} must be from -{MAX_PARALLAX} to {MAX_PARALLAX}", spec.id));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The keys of a manifest that a program would have to answer: what the plugin declares for its program to do or to hold.
+fn what_a_program_answers(manifest: &PluginManifest) -> Vec<&'static str> {
+    [
+        ("build", manifest.build.is_some()),
+        ("commands", !manifest.commands.is_empty()),
+        ("rail", !manifest.rail.is_empty()),
+        ("panels", !manifest.panels.is_empty()),
+        ("fences", !manifest.fences.is_empty()),
+        ("settings", !manifest.settings.is_empty()),
+        ("pane_actions", !manifest.pane_actions.is_empty()),
+        ("composer_actions", !manifest.composer_actions.is_empty()),
+        ("openers", !manifest.openers.is_empty()),
+        ("tools", !manifest.tools.is_empty()),
+        ("cli", !manifest.cli.is_empty()),
+        ("checks_turns", manifest.checks_turns),
+    ]
+    .into_iter()
+    .filter_map(|(key, held)| held.then_some(key))
+    .collect()
+}
+
+/// A manifest with no `run`: the words that it always got when it gives no scene either, and for a plugin that gives scenes nothing when it holds nothing a program would answer, else
+/// a refusal that names what it holds.
+pub(super) fn check_without_run(manifest: &PluginManifest, raw: &str) -> Result<(), String> {
+    if manifest.backgrounds.is_empty() {
+        let line = line_of(raw, "run");
+        return Err(format!("line {line}: `run` must be a non-empty argv list with no `..` path traversal"));
+    }
+    let held = what_a_program_answers(manifest);
+    if held.is_empty() {
+        return Ok(());
+    }
+    let first = line_at_offset(raw, scene_offset(raw, 0));
+    let names: Vec<String> = held.iter().map(|key| format!("`{key}`")).collect();
+    Err(format!("line {first}: a plugin with no `run` is data only, and {} would need a program to answer them: add `run`, or take them out", names.join(", ")))
+}

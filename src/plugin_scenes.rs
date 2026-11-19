@@ -7,6 +7,17 @@
 //! The server of a computer with no window has the data types (the manifest's `[[backgrounds]]` is read and checked by every build) and no use for the rest.
 
 use crate::plugin_host::is_valid_plugin_id;
+use serde::{Deserialize, Serialize};
+
+/// What a scene does when the window asks for less motion (the system's setting, and a scripted run): `still` draws the picture with its layers at rest, as the pictures of Cursio's own
+/// backgrounds do, and `off` draws nothing, as the field of letters does. A scene that says nothing is `still`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReducedMotion {
+    #[default]
+    Still,
+    Off,
+}
 
 /// A scene that a plugin gives: everything the window needs to draw it, and nothing that runs. At first it is what the list of backgrounds needs, who gives it and what it is called; the layers of
 /// its pictures, the shift that follows the pointer and what it does for reduced motion come with the reading of the plugin's folder (b2698).
