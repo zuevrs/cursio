@@ -120,7 +120,7 @@ const NEEDLES: [&str; 5] = ["files::open(", "files::open_told(", "\"/usr/bin/ope
 
 /// Every place outside the tests that hands the Mac a path, with how many times and what the path is and how it is opened. A row says
 /// whether the Mac's `open` can RUN what it is given and what stops it.
-const FILE_DOORS: [(&str, &str, usize, &str); 17] = [
+const FILE_DOORS: [(&str, &str, usize, &str); 18] = [
     (
         "files::open(",
         "src/chat_ui/agent_sheet.rs",
@@ -161,6 +161,13 @@ const FILE_DOORS: [(&str, &str, usize, &str); 17] = [
         1,
         "the Health page's fix `OpenFolder` (`agents_health`): an agent's own folder, its home when its settings file cannot be read or its folder of \
          sessions when they cannot be listed, shown in Finder (`Open::Show`, `-R`: the Mac selects it and runs nothing)",
+    ),
+    (
+        "files::open(",
+        "src/settings_ui/diagnostics_page.rs",
+        1,
+        "Settings, Diagnostics: `Show folder` on the folder where Cursio keeps its logs, shown in Finder (`Open::Show`, `-R`: the Mac selects the folder and runs \
+         nothing; the folder is Cursio's own and the button opens no file in it)",
     ),
     ("files::open(", "src/workspace/firstrun.rs", 1, "the report that Report a Problem wrote, shown in Finder (`Open::Show`)"),
     (
