@@ -986,6 +986,9 @@ mod helper_close;
 mod helper_close_window_tests;
 // The Thread of an agent that was typed in a Terminal pane, offered in the same pane as one quiet line with one button (`thread_offer`, b1588).
 mod thread_offer;
+// A new Thread of an agent whose plan is full says so before the first message, with the agent that is ready (`chat_ui::limit_ahead`, b2853).
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_ahead_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

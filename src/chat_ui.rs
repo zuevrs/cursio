@@ -365,6 +365,8 @@ use column::{column_cap, column_guess, wrap_lines};
 // Which calls have no row of their own, as the choice `Hide calls` of the settings says (`hide_calls`).
 mod hidden_calls;
 use hidden_calls::{HideCalls, hides_call, hides_thoughts};
+// The limit that is known before the first message (b2853): a new Thread of an agent whose plan is full says so in one quiet line, with the button of the agent that is ready.
+mod limit_ahead;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in

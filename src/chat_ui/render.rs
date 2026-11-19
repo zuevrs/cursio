@@ -1092,6 +1092,8 @@ impl ChatView {
         let cache = self.cache_strip(asking.is_some(), cx).map(clear);
         // The question before a cold resume (`cold_ask.rs`, b2780): a Claude Thread that was quiet for hours was gone back to, and its first message reads it all again.
         let cold = self.cold_ask_strip(asking.is_some(), cx).map(clear);
+        // The one line that says a NEW Thread's plan is full before the first message, with the button of the agent that is ready (`limit_ahead.rs`, b2853): told, and the press is the person's.
+        let ahead = self.limit_ahead_strip(asking.is_some(), cx).map(clear);
         let composer = in_column(
             div()
                 .flex()
@@ -1104,6 +1106,7 @@ impl ChatView {
                 .children(notice)
                 .children(lost)
                 .children(cache)
+                .children(ahead)
                 // What stands on the card: the strip of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
                 // list of offers, which is as wide as the card and ends 8 points over the top of what is highest over it. The glide of the field
                 // (`newroom::slide`) takes the place of the field from this box. The card that a chip has open is before the field in the tree, so that its stops of
