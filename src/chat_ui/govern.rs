@@ -497,6 +497,8 @@ fn nearest_titled<'a>(items: &'a [Item], ix: usize, title: &str) -> Option<&'a T
 /// Files whose change is no news in any plan: what a tool writes by itself.
 fn incidental(path: &str) -> bool {
     let name = crate::os_paths::last_part(path);
+    // A Windows says the folders of a path with either slash, and a folder that a tool writes in stands between two of them.
+    let path = crate::os_paths::with_slashes(path);
     name.ends_with(".lock")
         || matches!(name, "go.sum" | "package-lock.json" | "pnpm-lock.yaml" | "bun.lockb" | ".DS_Store")
         || name.ends_with(".pyc")
@@ -558,7 +560,9 @@ fn names_folder(text: &str, folder: &str) -> bool {
 
 /// Whether the plan speaks of this file: by its path, by its name, by the words of its name, or by the folder that it is in.
 fn mentioned(text: &str, words: &HashSet<String>, path: &str, cwd: &str) -> bool {
-    let rel = relative(path, cwd).to_lowercase();
+    // `text` and `cwd` are said with `/` (`drift`), and so is the path: the folders of a file that a Windows tells with `\` are the ones the plan names with `/`.
+    let path = crate::os_paths::with_slashes(path);
+    let rel = relative(&path, cwd).to_lowercase();
     let name = crate::os_paths::last_part(&rel);
     if text.contains(&rel) || (name.chars().count() >= 3 && text.contains(name)) {
         return true;
@@ -614,9 +618,11 @@ pub(super) fn drift(plan: &[String], changed: &[&str], cwd: &str) -> Vec<String>
     if plan.iter().all(|line| line.trim().is_empty()) {
         return Vec::new();
     }
-    let text = plan.join("\n").to_lowercase();
+    // A Windows reads `\` and `/` as one: the plan and the folder of the Thread are said with `/` here, as the path of each file is in `mentioned`.
+    let text = crate::os_paths::with_slashes(&plan.join("\n")).to_lowercase();
+    let cwd = crate::os_paths::with_slashes(cwd);
     let words = words_of(&text);
-    changed.iter().filter(|path| !incidental(path) && !mentioned(&text, &words, path, cwd)).map(|path| path.to_string()).collect()
+    changed.iter().filter(|path| !incidental(path) && !mentioned(&text, &words, path, &cwd)).map(|path| path.to_string()).collect()
 }
 
 /// `1 file`, `3 files`.
@@ -1190,6 +1196,23 @@ mod tests {
         // A path that goes deeper names the file below the folder, and not the folder, as `src/chat_ui/` does not name `src` above.
         assert!(!names_folder(r"changed src\ui\a.rs", "src"));
         assert!(!names_folder(r"changed src\uix\ now", r"src\ui"));
+    }
+
+    /// A Unix reads a `\` as a letter of a name, so the paths of this test are other names there and the same files with `/` are the tests of `drift` above.
+    #[test]
+    #[cfg(windows)]
+    fn a_windows_file_is_covered_by_the_folder_that_the_plan_names_with_either_slash_and_what_a_tool_writes_by_itself_is_no_drift_with_either() {
+        let cwd = r"C:\work\app";
+        // The folder is named with `/` and the file is told with `\`, and the other way round: a Windows has one slash for both.
+        let plan = vec!["Add tests in src/chat_ui/ and fix the card".to_string()];
+        assert!(drift(&plan, &[r"C:\work\app\src\chat_ui\a.rs", "C:/work/app/src/chat_ui/b.rs"], cwd).is_empty());
+        let plan = vec![r"Add tests in src\chat_ui\ and fix the card".to_string()];
+        assert!(drift(&plan, &[r"C:\work\app\src\chat_ui\a.rs", "C:/work/app/src/chat_ui/b.rs"], cwd).is_empty());
+        assert_eq!(drift(&plan, &[r"C:\work\app\src\other\a.rs"], cwd), vec![r"C:\work\app\src\other\a.rs".to_string()], "a folder that the plan does not name");
+        // What a tool writes by itself stands in a folder of its own, said with either slash.
+        let plan = vec!["Add a dependency on serde".to_string()];
+        let changed = [r"C:\work\app\target\debug\x", r"C:\work\app\web\node_modules\x\index.js", "C:/work/app/target/debug/y"];
+        assert!(drift(&plan, &changed, cwd).is_empty());
     }
 
     #[test]
