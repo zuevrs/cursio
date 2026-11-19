@@ -23,7 +23,7 @@ const LINES: [(VendorId, &[(&str, &str)]); 12] = [
     // Mended to the new fact: Hermes Agent is the eleventh card, and the saved page of it names no line to install it, so it holds none and a person is sent to its page.
     (VendorId::Hermes, &[]),
     // Antigravity, the twelfth card. Mended to the new fact (the Antigravity pack, item 4): the card holds the installer line that the real program was put on a Mac with
-    // (the orchestrator's probe of 2026-11-18). On Windows that line is not shown, and a sentence names the homepage in its place (`install_words`).
+    // (a real probe of 2026-11-18). On Windows that line is not shown, and a sentence names the homepage in its place (`install_words`).
     (VendorId::Antigravity, &[("curl", "curl -fsSL https://antigravity.google/cli/install.sh | bash")]),
 ];
 
