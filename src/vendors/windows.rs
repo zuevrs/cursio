@@ -130,7 +130,7 @@ fn wsl_listed() -> bool {
 fn ask_wsl() -> bool {
     let (told, heard) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = told.send(crate::os_exec::command("wsl.exe").args(["-l", "-q"]).stdin(std::process::Stdio::null()).output());
+        let _ = told.send(crate::os_exec::command(crate::agents::on_path("wsl.exe")).args(["-l", "-q"]).stdin(std::process::Stdio::null()).output());
     });
     match heard.recv_timeout(std::time::Duration::from_secs(3)) {
         Ok(Ok(out)) => !wsl_distributions(&out.stdout).is_empty(),

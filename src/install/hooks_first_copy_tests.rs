@@ -6,8 +6,12 @@ use super::*;
 use crate::testkit::scratch::Scratch;
 use crate::vendors::claude::claude_command_at_for;
 
-/// A settings file as a Windows editor saves it: the mark of UTF-8, line ends of CRLF, a tab for each step in, and a `hooks` object with nothing in it.
+/// A settings file as a Windows editor saves it: the mark of UTF-8, line ends of CRLF, a tab for each step in, and a `hooks` object with nothing in it. Only a Windows reads past the mark
+/// (`os_fs::drop_text_mark`: a Unix leaves the text as it is, so a file that begins with it is no JSON there and the verb says so), which is why the file of a Unix has no mark in it.
+#[cfg(windows)]
 const AS_SAVED: &[u8] = b"\xEF\xBB\xBF{\r\n\t\"theme\": \"dark\",\r\n\t\"hooks\": {}\r\n}\r\n";
+#[cfg(not(windows))]
+const AS_SAVED: &[u8] = b"{\r\n\t\"theme\": \"dark\",\r\n\t\"hooks\": {}\r\n}\r\n";
 
 #[test]
 fn the_copy_of_the_settings_is_the_file_as_the_person_had_it_after_the_install_the_uninstall_and_the_install_again() {
