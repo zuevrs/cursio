@@ -524,6 +524,8 @@ fn status_line(limits: &Limits) -> String {
 /// what it printed is passed on as it was), or else one short line of the limits. Whatever goes wrong, nothing is
 /// printed and nothing is raised: this is run by Claude Code, whose status line it must not spoil.
 pub fn statusline(input: &[u8], usage: &Path, now: i64) -> Vec<u8> {
+    // What a Windows program pipes in can begin with the mark of a UTF-8 file, which is no JSON: it is taken off, as the hook takes it off (`hooks::read_report`).
+    let input = crate::os_fs::without_mark(input);
     let told = parse_claude_statusline(&String::from_utf8_lossy(input)).map(|limits| Limits { seen_at: now, ..limits });
     if let Some(told) = &told {
         let _ = save_claude(usage, told, now);
@@ -1389,6 +1391,22 @@ mod tests {
         assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
         fs::write(dir.join(ORIGINAL_FILE), "{ not json").unwrap();
         assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// What Windows PowerShell 5.1 pipes to a program (`$report | cursio statusline`, the way a person tries the line by hand) begins with the three bytes of the mark of a
+    /// UTF-8 file when its console is UTF-8 (seen on this pass: `EF BB BF` before the first brace). A report that begins so is no JSON: nothing was printed and nothing kept.
+    /// The hook takes the mark off (`hooks::read_report`, `os_fs::without_mark`); a Unix keeps every byte, as it does there.
+    #[cfg(windows)]
+    #[test]
+    fn a_report_with_the_mark_of_a_utf_8_file_in_front_is_read_as_the_report_it_is() {
+        let dir = folder("marked");
+        let mut piped = b"\xEF\xBB\xBF".to_vec();
+        piped.extend_from_slice(TOLD.as_bytes());
+        let printed = statusline(&piped, &dir, NOW);
+        assert_eq!(String::from_utf8(printed).unwrap(), "5h 23% \u{b7} 7d 41%", "a report with the mark in front says its limits");
+        let kept = read_saved(&dir.join(CLAUDE_FILE)).expect("what it said is kept");
+        assert_eq!((kept.five_hour, kept.week), (Some(Window { used: 23.9, resets_at: 1_790_003_600 }), Some(Window { used: 41.2, resets_at: 1_790_400_000 })));
         let _ = fs::remove_dir_all(&dir);
     }
 
