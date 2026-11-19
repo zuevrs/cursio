@@ -21,6 +21,8 @@ const OF_THE_FRAME: &[&str] = &[
     "new-tab",
     "palette",
     "files",
+    // The Board's door of the bar (b1711): no icon button, it says its picture through `controls::chrome_picture`, as they do.
+    "bar-board",
     "bar-more",
     "session-new",
     "side-eye",
@@ -139,5 +141,15 @@ fn a_picked_button_of_the_bar_is_the_text_colour_as_it_was(cx: &mut TestAppConte
     // again to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is the strip's button again and is lit while its panel is open, as Files is.
     for name in ["files", "sessions"] {
         assert_eq!(told.get(name).copied(), Some((theme.text, None)), "{name}: its panel is open: {:?}", told.get(name));
+    }
+}
+
+/// The Board's door is a button of the frame like the ones beside it (b1711, the backlog lines of build127 and build128): it rests in `Theme::chrome_rest` and wears the quiet ink once the
+/// pointer is on it. It is no `IconButton` (it grows by the width of its number), so it says its picture through `controls::chrome_picture`, which draws it as `IconButton::chrome` does.
+#[gpui_kit::test]
+fn the_boards_door_rests_in_the_ink_of_the_frame_like_the_buttons_beside_it(cx: &mut TestAppContext) {
+    let (told, theme) = pictures(cx, 1100.0, TabsLayout::Horizontal, false);
+    for name in ["bar-board", "files", "palette"] {
+        assert_eq!(told.get(name).copied(), Some(at_rest(&theme)), "{name}: {:?}", told.keys().collect::<Vec<_>>());
     }
 }

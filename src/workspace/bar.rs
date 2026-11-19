@@ -1267,7 +1267,6 @@ impl Workspace {
     fn cockpit_strip(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let open = self.overview.is_some();
-        let ink = controls::ink(if open { controls::State::Active } else { controls::State::Rest }, &theme);
         let count = alerts.badge().map(|text| {
             probe::named(
                 div()
@@ -1282,6 +1281,7 @@ impl Workspace {
         // The same button as the others are, which grows by the width of its number when it has one.
         let board = div()
             .id("bar-board")
+            .group("bar-board-box")
             .h(px(design::rhythm::CONTROL))
             .min_w(px(design::rhythm::CONTROL))
             .px(px(5.0))
@@ -1296,7 +1296,7 @@ impl Workspace {
         let board = controls::lit_on(board, ElementId::from("bar-board"), open, design::R_CONTROL, Tone::Ground, &theme, window, cx);
         let board = probe::named(
             board
-                .child(glyph(BOARD_ICON, controls::ICON, ink))
+                .child(controls::chrome_picture("bar-board", BOARD_ICON, open, "bar-board-box", &theme))
                 .children(count)
                 .tip_beside(door_tip(alerts, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_overview(window, cx)))
