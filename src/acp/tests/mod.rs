@@ -953,3 +953,5 @@ mod droid_env;
 mod droid_dialect;
 // Hermes Agent as its card and a stand-in of its handshake say it is: greeted, a read, a change asked about, a stop, a fork and its terminal sign-in.
 mod hermes_wire;
+// A file that is no program is told in the words of Cursio and not by a window of the system, for a program that began as `main` does (b2823).
+mod start_error_mode;

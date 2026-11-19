@@ -181,6 +181,27 @@ pub fn quiet(command: &mut Command) -> &mut Command {
     }
 }
 
+/// Asks Windows to tell a failure of this program, and of every program that it starts (a child has the mode of its parent), to the program that asked, with an error code, and
+/// not with a window of the system that waits for a click: a file that Windows will not run (`agent.exe` that holds text, a download that stopped) makes `CreateProcessW` itself
+/// raise "Unsupported 16-Bit Application" for as long as nobody presses it, a drive with no disk in it asks for one, and the Thread that started the agent never says its words.
+/// A Cursio that a person starts (Explorer, the Start menu, a login item) has the mode of a program that nobody set up; one that a shell starts has the shell's. The first
+/// thing `main` does. A Unix has no window of the system to shut.
+pub fn fail_with_a_code_and_no_window() {
+    #[cfg(windows)]
+    {
+        /// Not the system's own window for a failure of a drive or a device, which waits for an answer (`SEM_FAILCRITICALERRORS`).
+        const SEM_FAILCRITICALERRORS: u32 = 0x0001;
+        /// Not the window of the system for a file that cannot be opened (`SEM_NOOPENFILEERRORBOX`).
+        const SEM_NOOPENFILEERRORBOX: u32 = 0x8000;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetErrorMode(mode: u32) -> u32;
+        }
+        // SAFETY: `SetErrorMode` takes a set of flags by value and keeps no pointer; it only changes how this process, and the programs that it starts, are told of a failure.
+        unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
