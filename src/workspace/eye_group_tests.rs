@@ -38,7 +38,7 @@ const STATES: [AgentState; 5] = [AgentState::Working, AgentState::Done, AgentSta
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window with the tabs down the side and five tabs whose agents say `STATES`, the eye on (`activity`) and `group` as the file says it.
-fn open(cx: &mut TestAppContext, group: EyeGroup, activity: bool) -> Opened {
+pub(super) fn open(cx: &mut TestAppContext, group: EyeGroup, activity: bool) -> Opened {
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.tabs = TabsLayout::Vertical;
@@ -74,7 +74,7 @@ fn open(cx: &mut TestAppContext, group: EyeGroup, activity: bool) -> Opened {
 }
 
 /// The tabs, by their places, in the order the list DRAWS them from the top: read from where each row stands.
-fn drawn_order(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<usize> {
+pub(super) fn drawn_order(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<usize> {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
     drawn(cx, handle, "side-tab-");
     let mut found: Vec<(f32, usize)> = (0..STATES.len())
@@ -85,11 +85,11 @@ fn drawn_order(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<usize> {
 }
 
 /// The order the keys count the tabs in (`listed_tabs`): down the list as it is drawn.
-fn key_order(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Vec<usize> {
+pub(super) fn key_order(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Vec<usize> {
     cx.update_window(handle, |_, window, cx| workspace.read(cx).listed_tabs(window, cx)).expect("the window is open").expect("the list is shown")
 }
 
-fn say_now(cx: &mut TestAppContext, workspace: &Entity<Workspace>, place: usize, state: AgentState) {
+pub(super) fn say_now(cx: &mut TestAppContext, workspace: &Entity<Workspace>, place: usize, state: AgentState) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&(FIRST + place as PaneId)].terminal.clone();
         terminal.update(cx, |terminal, _| terminal.status = Some(says(state)));

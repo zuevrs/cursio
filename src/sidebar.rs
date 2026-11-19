@@ -485,13 +485,19 @@ pub fn sections_in(scope: Option<&std::path::Path>, rows: &[Row], activity: bool
 /// made, with the rows of each group in the one order of agents (`activity::rank`, which `Look::urgency` says for a look: what asks, what failed,
 /// what finished unseen, what works, the rest) and the tabs of one state in the order they had. A project whose most pressing row is more pressing
 /// than another's stands before it, the pinned group stays first and a machine keeps its place: nothing is added, dropped or renamed.
-pub fn by_need(rows: &[Row], mut sections: Vec<Section>) -> Vec<Section> {
+pub fn by_need(rows: &[Row], sections: Vec<Section>) -> Vec<Section> {
+    by_need_ranked(rows, sections, urgency)
+}
+
+/// The same with the rank of each row given by `rank` where `by_need` reads what the row says now: a list that holds still under the pointer (`workspace::hold_still`, b2855)
+/// ranks its rows by what they said when the pointer came, and the rest of the order is as it always is.
+pub fn by_need_ranked(rows: &[Row], mut sections: Vec<Section>, rank: impl Fn(&Row) -> u8) -> Vec<Section> {
     for section in &mut sections {
         // `sort_by_key` is stable: what stands alike keeps the order the tabs have, and projects that are alike the order of their first tab.
         for group in &mut section.groups {
-            group.rows.sort_by_key(|at| urgency(&rows[*at]));
+            group.rows.sort_by_key(|at| rank(&rows[*at]));
         }
-        section.groups.sort_by_key(|group| (!group.pinned, group.rows.first().map_or(u8::MAX, |at| urgency(&rows[*at]))));
+        section.groups.sort_by_key(|group| (!group.pinned, group.rows.first().map_or(u8::MAX, |at| rank(&rows[*at]))));
     }
     sections
 }
@@ -570,7 +576,7 @@ pub fn quiet_line(reached: bool, activity: bool) -> &'static str {
 /// How pressing a row is, from the one order of agents (`activity::rank`, the one `Look::urgency` reads for a look): what its leading pane says, and a
 /// program that ended in a tab with no agent and has not been looked at is a finish that nobody has looked at (`Idle::Ended`, the quiet dot that an
 /// agent's own end has too).
-fn urgency(row: &Row) -> u8 {
+pub fn urgency(row: &Row) -> u8 {
     stand(row).rank()
 }
 
@@ -630,6 +636,8 @@ mod side_tests;
 // The list that has the strip's scope: the tabs of one project, the pinned ones and the front one kept (`build_vertical_list_project_chip`, his A983a).
 #[cfg(test)]
 mod scope_tests;
+#[cfg(test)]
+mod hold_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

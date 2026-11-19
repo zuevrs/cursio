@@ -989,6 +989,10 @@ mod thread_offer;
 // A new Thread of an agent whose plan is full says so before the first message, with the agent that is ready (`chat_ui::limit_ahead`, b2853).
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_ahead_window_tests;
+// The lists hold still under the pointer and settle when it leaves (`hold_still`, b2855).
+mod hold_still;
+#[cfg(all(test, feature = "offscreen"))]
+mod list_hold_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2790,6 +2794,9 @@ impl Render for Workspace {
         if let Some(rect) = cards.sessions {
             layer.push(self.render_sessions(rect, window, cx).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Left, rect, cx).into_any_element());
+        } else {
+            // A panel that is not drawn has no pointer on it (`hold_still`, b2855).
+            self.files.card.hold.away();
         }
         // The panel of the files and the changes: before the panes, or over them while it glides to the other edge (`render_files_layers`).
         let mut files_over_panes = Vec::new();

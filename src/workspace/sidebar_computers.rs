@@ -198,7 +198,12 @@ impl Workspace {
         let veiled = matches!(chip.status, Status::Reconnecting(_) | Status::Stuck(_));
         let reached = matches!(chip.status, Status::Ready | Status::Reconnecting(_) | Status::Stuck(_));
         let sections = model::sections(&rows, activity, &[]);
-        let sections = if activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou { model::by_need(&rows, sections) } else { sections };
+        let sections = if activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou {
+            // Held under the pointer as the rows of the computer in front are (`hold_still`, b2855).
+            model::by_need_ranked(&rows, sections, |row| self.sidebar.hold.rank(&(ix, row.tab), model::urgency(row)))
+        } else {
+            sections
+        };
         let (sections, away) = if folded { model::put_away(&rows, sections) } else { (sections, 0) };
         let with_model = self.config.list_rows.shows_model() && !activity;
         Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, activity, with_model }

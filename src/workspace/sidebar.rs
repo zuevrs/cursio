@@ -223,6 +223,8 @@ pub(super) struct SidebarState {
     pub(super) chrome: super::chrome_pill::Chrome,
     /// The plate under the row in front, as the frame before left it (`model::plate`, `side_plate`). In memory, never saved.
     plate: PlateMemory,
+    /// What the list keeps of the order of its rows while the pointer is on it, by the computer's place and the number of each tab (`hold_still`, b2855): in memory, never saved.
+    pub(super) hold: super::hold_still::Hold<(usize, u64)>,
 }
 
 /// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells.
@@ -325,6 +327,7 @@ impl SidebarState {
             one_row: Default::default(),
             chrome: super::chrome_pill::Chrome::new(),
             plate: PlateMemory::default(),
+            hold: Default::default(),
         }
     }
 
@@ -767,7 +770,13 @@ impl Workspace {
     pub(super) fn sidebar_sections_counted(&self, rows: &[Row], narrowed: bool, cx: &gpui_kit::App) -> (Vec<model::Section>, usize) {
         // With the strip's scope on, the list that has its chip shows the tabs of that project only (`model::sections_in`): `narrowed` says this list has it.
         let sections = model::sections_in(self.strip_scope.as_deref().filter(|_| narrowed), rows, self.sidebar.activity, &[]);
-        let sections = if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou { model::by_need(rows, sections) } else { sections };
+        let sections = if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou {
+            // The ranks are what the rows said when the pointer came onto the list while it is on it (`hold_still`), and what they say now otherwise.
+            let front = self.machines.read(cx).active;
+            model::by_need_ranked(rows, sections, |row| self.sidebar.hold.rank(&(front, row.tab), model::urgency(row)))
+        } else {
+            sections
+        };
         // A project whose heading was pressed (`Workspace.folded`, the strip's own memory of it) keeps in the list only the tab in front and what waits.
         let sections = if self.folded.is_empty() { sections } else { model::folded(rows, sections, |root| self.folded.contains(root)) };
         // The heading of this computer, pressed: what is quiet goes from under it too, the project headings with it.
@@ -1771,6 +1780,16 @@ impl Workspace {
 
         let list = if draw_rows {
             let rows = self.sidebar_rows(cx);
+            // With the pointer on the list the order it had when the pointer came is kept, and it is let go in the first frame after the pointer left (`hold_still`, b2855): the rows of
+            // the computer in front and of every other one under its heading, each by its computer's place and its tab.
+            self.sidebar.hold.follow(|| {
+                let machines = self.machines.read(cx);
+                let mut ranks: Vec<((usize, u64), u8)> = rows.iter().map(|row| ((machines.active, row.tab), model::urgency(row))).collect();
+                for (ix, chip) in machines.chips.iter().enumerate().filter(|(ix, _)| *ix != machines.active) {
+                    ranks.extend(machines.tabs_of(chip.name.as_ref()).iter().map(|row| ((ix, row.tab), model::urgency(row))));
+                }
+                ranks
+            });
             // Which tabs have a name that another has: those say where they are.
             let afters = Self::sidebar_after_words(&rows);
             let (count, front) = {
@@ -2021,6 +2040,8 @@ impl Workspace {
             }
             list
         } else {
+            // A list that is not drawn has no pointer on it.
+            self.sidebar.hold.away();
             Vec::new()
         };
 
@@ -2180,6 +2201,12 @@ impl Workspace {
                 .track_scroll(&self.sidebar.scroll)
                 .pb(px(LIST_END))
                 .hover(|style| style)
+                // The rows hold their places while the pointer is on the list (`hold_still`): the frame that follows takes or lets go of what is held.
+                .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                    if this.sidebar.hold.pointer(*on) {
+                        cx.notify();
+                    }
+                }))
                 .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                 .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                     cx.stop_propagation();
