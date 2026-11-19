@@ -5,8 +5,8 @@
 //! by agent (a `match` that names the cards, a quoted name, a silent `_ =>`) does not have it, and its test is red; the item of the pack that
 //! made the list read the cards turned its test green, and the name of the test says which item that was (`c2_` ... `c8_`).
 //!
-//! Mended to the new fact (the card of Devin): the test card kept the name of the tenth when Devin became the tenth card that every build has, so it is the
-//! eleventh in a build that has it; the counts below are the real cards plus it, and the test card stays last.
+//! Mended to the new fact (the card of Devin): the test card kept the name of the tenth from the time it was the tenth card; Devin is the thirteenth card that every build has, so the test
+//! card is the fourteenth in a build that has it; the counts below are the real cards plus it, and the test card stays last.
 //!
 //! These tests ask production code and never start a program: the first screen looks at files and at the places programs look for.
 
