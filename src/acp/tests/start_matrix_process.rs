@@ -9,14 +9,14 @@ use std::sync::Arc;
 /// What a start hears of a program that was run, until it is gone: what it said on its output and on its error, and its end.
 #[cfg(windows)]
 fn heard_of(command: &[&str]) -> Vec<Ev> {
-    heard_and_then(command, || {})
+    heard_and_then(command, |_| {})
 }
 
-/// The same, and `at_the_end` is run when the end is told (before what comes after it is waited for): where a test looks at what the program left behind, or lets it go. The wait for each
-/// thing that is heard is the end of a hang and no pace that is pinned: it is stretched by the slack but stays under the 30 s that the end of a program is waited for at the most
-/// (`LAST_WORDS_AT_MOST`), so that an end that came after the whole of that wait is not taken for one that came in time.
+/// The same, and `at_the_end` is run when the end is told (before what comes after it is waited for), with the time from the last thing that was heard before it to the telling: where a test looks
+/// at what the program left behind, or lets it go. The wait for each thing that is heard is the end of a hang and no pace that is pinned: a program of the system can take seconds to start on a busy
+/// machine, and the start of two of them is waited for here.
 #[cfg(windows)]
-fn heard_and_then(command: &[&str], at_the_end: impl FnOnce()) -> Vec<Ev> {
+fn heard_and_then(command: &[&str], at_the_end: impl FnOnce(Duration)) -> Vec<Ev> {
     let command: Vec<String> = command.iter().map(|word| word.to_string()).collect();
     let (tx, rx) = mpsc::channel::<Ev>();
     let backlog = Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
@@ -25,12 +25,14 @@ fn heard_and_then(command: &[&str], at_the_end: impl FnOnce()) -> Vec<Ev> {
     };
     let mut heard = Vec::new();
     let mut at_the_end = Some(at_the_end);
-    while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_below(Duration::from_secs(20), Duration::from_secs(30))) {
-        let gone = matches!(ev, Ev::Gone(_));
+    let mut last_heard = std::time::Instant::now();
+    while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(60))) {
+        let (gone, since_the_last) = (matches!(ev, Ev::Gone(_)), last_heard.elapsed());
+        last_heard = std::time::Instant::now();
         heard.push(ev);
         if gone {
             if let Some(then) = at_the_end.take() {
-                then();
+                then(since_the_last);
             }
             break;
         }
@@ -79,10 +81,10 @@ fn a_program_that_prints_its_usage_and_ends_is_told_with_the_first_it_printed_an
 }
 
 /// A program that ends while a child of it still holds its pipes (a launcher that leaves what it started behind) is told gone with the end it had, and the Thread does
-/// not wait for the child to let go. The child holds the pipes, and says nothing on them, until the test lets it go (it looks for a file once a second), and the program ends only once
-/// the child has said by a file that it holds them: so the end is told while the child holds them, or it is not told at all within the wait for a hang, and no clock tells the one from the
-/// other. A bound on the time from before the program was started to the telling of its end was red once, at 8.9 s, on a machine that was kept at 99% by other runs (b2723); and a child that
-/// printed (`ping`, which says a line a second) is one that the end is waited for while the reader is at work on its lines (`wait_for_last_words`), which a busy machine makes of any pace.
+/// not wait for the child to let go. The child holds the pipes from its start, says nothing on them, and ends only once the test lets it go (it looks for a file once a second); the program
+/// starts it, says `bye` on its error output and ends. What tells an end that is told at once from one that waited for the child (up to the 30 s of `LAST_WORDS_AT_MOST`) is the time from `bye`
+/// to its telling, and not the time from the start of the program, which is the start of two programs and no pace at all on a busy machine (b2723: a bound of 4 s on it was red once, at 8.9 s, on a
+/// machine that was kept at 99% by other runs; and a program that looked for a file once a second with `ping` started a program for each look, which took six seconds each in a slow spell there).
 #[cfg(windows)]
 #[test]
 fn a_program_that_ends_while_a_child_of_it_holds_its_pipes_is_told_gone_with_its_code_and_does_not_wait_for_the_child() {
@@ -97,7 +99,7 @@ fn a_program_that_ends_while_a_child_of_it_holds_its_pipes_is_told_gone_with_its
         /// A folder that is gone (the test took it away after the child had ended) has nothing of the child left to wait for.
         fn wait_for_the_child(&self) -> bool {
             let folder = self.release.parent().expect("the folder of the files");
-            let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+            let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(60));
             while !self.ended.exists() && folder.exists() && std::time::Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(25));
             }
@@ -112,22 +114,23 @@ fn a_program_that_ends_while_a_child_of_it_holds_its_pipes_is_told_gone_with_its
     }
     let scratch = crate::testkit::scratch::Scratch::new("start-matrix-child");
     let folder = scratch.create().to_path_buf();
-    let (held, release, ended) = (folder.join("held"), folder.join("release"), folder.join("let-go"));
-    // The child says that it holds the pipes (`held`), and ends within a second of `release` being there (or of two minutes, which no test waits for); the program starts it, looks once a second for
-    // `held`, and ends with 3. Nothing of them is said on the pipes (`>nul`, and files), and none of them runs in the folder: the one place that they name is the folder of their files.
-    std::fs::write(folder.join("child.cmd"), "@echo off\r\necho.>\"%~dp0held\"\r\nfor /l %%i in (1,1,120) do if not exist \"%~dp0release\" ping -n 2 127.0.0.1 >nul\r\necho.>\"%~dp0let-go\"\r\n")
-        .expect("a script");
+    let (release, ended) = (folder.join("release"), folder.join("let-go"));
+    // The child ends within a second of `release` being there (or of two minutes, which no test waits for) and says nothing on the pipes (`>nul`, and files); the program starts it, says `bye` and ends
+    // with 3. None of them runs in the folder: the one place that they name is the folder of their files.
+    std::fs::write(folder.join("child.cmd"), "@echo off\r\nfor /l %%i in (1,1,120) do if not exist \"%~dp0release\" ping -n 2 127.0.0.1 >nul\r\necho.>\"%~dp0let-go\"\r\n").expect("a script");
     let agent = folder.join("agent.cmd");
-    std::fs::write(&agent, "@echo off\r\nstart /b \"\" cmd /c \"%~dp0child.cmd\"\r\nfor /l %%i in (1,1,100) do if not exist \"%~dp0held\" ping -n 2 127.0.0.1 >nul\r\nexit /b 3\r\n")
-        .expect("a script");
+    std::fs::write(&agent, "@echo off\r\nstart /b \"\" cmd /c \"%~dp0child.cmd\"\r\necho bye 1>&2\r\nexit /b 3\r\n").expect("a script");
     let let_go = LetGo { release: release.clone(), ended: ended.clone() };
     let program = agent.to_string_lossy().into_owned();
-    let heard = heard_and_then(&[program.as_str()], || {
-        assert!(held.exists(), "the program ended before its child held the pipes");
+    let heard = heard_and_then(&[program.as_str()], |since_bye| {
+        println!("the end was told {since_bye:?} after the last words of the program");
         assert!(!ended.exists(), "the child had ended when the end of the program was told: it did not hold the pipes at that time");
+        let most = crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30));
+        assert!(since_bye < most, "the end was told {since_bye:?} after the last words of the program, while the child held the pipes and said nothing: it waited for the child");
         std::fs::write(&release, "").expect("the child is let go");
     });
     assert!(matches!(heard.last(), Some(Ev::Gone(Some(3)))), "{heard:?}");
+    assert!(heard.iter().any(|ev| matches!(ev, Ev::Log(line) if line.trim() == "bye")), "the time of the end is taken from the last words of the program, and they were not heard: {heard:?}");
     assert!(let_go.wait_for_the_child(), "the child did not end after it was let go");
     // The folder is taken away with the test, which takes a moment where a program is still in it.
     let free = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
