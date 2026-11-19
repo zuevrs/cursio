@@ -5,7 +5,8 @@
 //!
 //! The rows are read here the way the owner reads them: as a table, an agent at a time, each row with the agent's own words that it stands on.
 //! No agent is started to learn an id: the ids and the words are the fixtures of `chat_options.rs` (the adapters' own frames, with the source
-//! file named over each) and, for omp, its own `acp-agent.ts`.
+//! file named over each) and, for omp, its own `acp-agent.ts`. The four rows of Antigravity are the one exception: no frame of its Thread has been looked at, so each stands on the
+//! saved page of its CLI commands that its `why` names (read on 2026-11-18), and the ids that a signed-in session lists are an owed comparison.
 
 use super::power::*;
 use super::*;
@@ -50,9 +51,11 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
     ("droid", &[]),
     // Hermes Agent: no frame of it was looked at, so no mode is named (its card's power is `NO_POWER`), and a start word decides nothing for it.
     ("hermes", &[]),
-    // Antigravity names four modes in its pages (`default`, `accept-edits`, `auto`, `plan`), but no frame of its Thread has been looked at, which a row of this table must
-    // stand on (the ids over ACP are not known to be those words), so its card has no row yet.
-    ("antigravity", &[]),
+    // Antigravity names four modes in its pages (`default`, `accept-edits`, `auto`, `plan`: the settings table of its CLI commands page, read on 2026-11-18), and no frame of its
+    // Thread has been looked at. Mended to the NEW fact (the Antigravity pack, item 5): the card has these four rows, standing on that named page and not on a fixture, which the
+    // rule of this file (below, in `a_row_is_a_word_of_the_agent...`) now allows for a page that is named. The ids over ACP are not known to be those words: a mode that the
+    // session lists and the card does not name is read from the start words, as for every agent, and the first session of a signed-in `agy acp` is an owed row to be compared.
+    ("antigravity", &[("default", Level::Safe), ("accept-edits", Level::Edits), ("auto", Level::Edits), ("plan", Level::Safe)]),
 ];
 
 fn rows_of(key: &str) -> Vec<(&'static str, Level)> {
@@ -143,8 +146,12 @@ fn a_row_is_a_word_of_the_agent_with_where_it_is_said_and_no_mode_is_named_twice
                     && !row.name.ends_with("mode"),
                 "{key}: {row:?}"
             );
-            // Where it is said: the fixture of the frame that carries it, or the agent's own source.
-            assert!(row.why.len() > 30 && (row.why.contains("fixture `") || row.why.contains("acp-agent.ts")), "{key}: say where it is said: {row:?}");
+            // Where it is said: the fixture of the frame that carries it, the agent's own source, or (mended to the NEW fact, the Antigravity pack, item 5: no frame of a Thread
+            // of that agent exists yet) a saved page of the agent that is named with the day it was read.
+            assert!(
+                row.why.len() > 30 && (row.why.contains("fixture `") || row.why.contains("acp-agent.ts") || row.why.contains("CLI commands page (read on ")),
+                "{key}: say where it is said: {row:?}"
+            );
             match row.level {
                 Level::Unknown => assert!(row.why.starts_with("no statement: "), "{key}: a mode that says nothing says so, and why: {row:?}"),
                 _ => assert!(!row.why.starts_with("no statement"), "{key}: {row:?}"),

@@ -7,6 +7,7 @@
 use super::{VendorId, VendorSpec};
 
 use super::effort_look::DEFAULT_EFFORT_LOOK;
+use super::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, SettingsSheet, word};
 
 /// What Antigravity keeps of the seven kinds of the Customize view (`customize.rs`). No page names the place of any of them (its `/skills`,
 /// `/mcp`, `/hooks` and `/plugin` are panels of its own screen), so every kind is `Unknown`, which is drawn as a line that says Cursio does
@@ -22,6 +23,126 @@ const CUSTOMIZE: super::customize::Customize = {
         subagents: Cell::Unknown,
         plugins: Cell::Unknown,
     }
+};
+
+/// What kind each of Antigravity's four modes is (`mode_look`), from its CLI commands page (read on 2026-11-18): the standard mode asks, `accept-edits` "auto-approve[s]
+/// workspace file edits", `auto` has the agent check what needs to run outside the sandbox (a judge of its own, as Claude Code's `auto` is) and `plan` does "research and
+/// outline steps before writing code". The ids are the CLI's own words; the ids that a session lists over ACP were not seen (no signed-in session was started), so a row that
+/// they do not match is drawn as a quiet dot, which claims nothing.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook { modes: &[("default", AsksFirst), ("accept-edits", EditsOnly), ("auto", Auto), ("plan", Plan)], others: &[] }
+};
+
+/// What the words of an `agy` start line mean for its power (`power`), and what each of its four modes lets it do, from the two tables of its CLI commands page (the flags and
+/// the settings, read on 2026-11-18). No `--help` of a real `agy` was read, so a row of the words says `not seen on a real help` where it ends, as Gemini CLI's do. `auto` is
+/// here to READ a line that names it: no line that Cursio makes names it (`antigravity_slices_tests.rs` looks), because it needs the terminal sandbox and is not for business
+/// accounts. A start that names no mode is read at the level of `auto` (`bare`): the settings table says `agentMode` is `auto` where it is available, so a plain `agy` may change
+/// files without asking, and the reading errs on the side of what it may do; whether `agy acp` begins there too was not seen, which the words of `bare` say.
+const POWER: super::power::PowerTable = super::power::PowerTable {
+    floor: super::power::Level::Safe,
+    words: &[
+        super::power::PowerWord {
+            flags: &["--dangerously-skip-permissions"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "the flags table of its CLI commands page (read on 2026-11-18) words it \"Auto-approve all tool permission requests without prompting\"; not seen on a real help",
+        },
+        super::power::PowerWord {
+            flags: &["--mode"],
+            value: Some("accept-edits"),
+            level: super::power::Level::Edits,
+            why: "the flags table of its CLI commands page (read on 2026-11-18) lists it among the values of --mode, and the settings table words the mode \"auto-approve workspace file edits\"; not seen on a real help",
+        },
+        super::power::PowerWord {
+            flags: &["--mode"],
+            value: Some("auto"),
+            level: super::power::Level::Edits,
+            why: "the flags table of its CLI commands page (read on 2026-11-18) lists it among the values of --mode (v1.3.5+ on macOS and Linux, v1.4.4+ on Windows, with the terminal sandbox): files change without asking, commands run in the sandbox, and what must run outside it is checked by the agent, so it is the step below Full (the row `auto` of `mode_power`); not seen on a real help",
+        },
+        super::power::PowerWord {
+            flags: &["--mode"],
+            value: Some("plan"),
+            level: super::power::Level::Safe,
+            why: "not raised: the settings table of its CLI commands page (read on 2026-11-18) words the mode \"research and outline steps before writing code\"; not seen on a real help",
+        },
+        super::power::PowerWord {
+            flags: &["--sandbox"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: the flags table of its CLI commands page (read on 2026-11-18) words it \"Run in a terminal sandbox with OS containment restrictions enabled\", which narrows what a command reaches and asks nothing of a cap; not seen on a real help",
+        },
+    ],
+    mode_power: &[
+        super::power::ModePower {
+            id: "default",
+            name: "default",
+            level: super::power::Level::Safe,
+            why: "the settings table of its CLI commands page (read on 2026-11-18) calls it the standard mode, and its `toolPermission` begins at \"request-review\", which \"prompts for write, bash, web, and MCP tools\"",
+        },
+        super::power::ModePower {
+            id: "accept-edits",
+            name: "accept edits",
+            level: super::power::Level::Edits,
+            why: "the settings table of its CLI commands page (read on 2026-11-18) words it \"auto-approve workspace file edits\": files change without asking, commands still ask",
+        },
+        super::power::ModePower {
+            id: "auto",
+            name: "auto",
+            level: super::power::Level::Edits,
+            why: "the settings table of its CLI commands page (read on 2026-11-18) words it \"auto-approves edits, runs commands in the terminal sandbox by default, and automatically checks any command that needs to run outside the sandbox\", and \"irreversible actions still prompt\"; it needs v1.3.5+ on macOS and Linux and v1.4.4+ on Windows: the ladder has no step between Edits and Full, and the sandbox is on, so it is the step below Full, as Claude Code's `auto` is",
+        },
+        super::power::ModePower {
+            id: "plan",
+            name: "plan",
+            level: super::power::Level::Safe,
+            why: "the settings table of its CLI commands page (read on 2026-11-18) words it \"research and outline steps before writing code\"",
+        },
+    ],
+    bare: Some(super::power::Bare {
+        mode: "auto",
+        level: super::power::Level::Edits,
+        mode_flags: &["--mode", "--dangerously-skip-permissions"],
+        way_out: "a start that names no mode may begin in auto, which changes files without asking: name the mode (`--mode plan`)",
+        why: "the settings table of its CLI commands page (read on 2026-11-18) says `agentMode` is \"auto\" where it is available (v1.5.7+), and the row `auto` of `mode_power` is Edits; whether `agy acp` begins there too is not known",
+    }),
+};
+
+/// What the settings sheet says of Antigravity (`agent_sheet`): the keys of its settings table that say how a session begins, read from the `settings.json` in its folder and
+/// never written (the table was read on its CLI commands page on 2026-11-18, and no real file of it was looked at, so a word that a file holds and the card does not name is
+/// shown as the file spells it). Where it reads its rules from is on no page, so the sheet says so.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: "Antigravity settings",
+    file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
+    keys: &[
+        SettingKey {
+            id: "agentMode",
+            label: "Mode",
+            about: "The mode a session begins in",
+            paths: &[&["agentMode"]],
+            kind: KeyKind::Choice(&[word("", "Default"), word("accept-edits", "Accept edits"), word("auto", "Auto"), word("plan", "Plan")]),
+        },
+        SettingKey {
+            id: "toolPermission",
+            label: "Tool permission",
+            about: "How far its tools may go without asking",
+            paths: &[&["toolPermission"]],
+            kind: KeyKind::Choice(&[
+                word("request-review", "Request review"),
+                word("proceed-in-sandbox", "Proceed in the sandbox"),
+                word("always-proceed", "Always proceed"),
+                word("strict", "Strict"),
+            ]),
+        },
+        SettingKey { id: "enableTerminalSandbox", label: "Terminal sandbox", about: "Whether its commands run in the sandbox", paths: &[&["enableTerminalSandbox"]], kind: KeyKind::Switch },
+        SettingKey { id: "model", label: "Model", about: "The model chosen with /model", paths: &[&["model"]], kind: KeyKind::Text },
+        SettingKey { id: "permissions", label: "Permissions", about: "Rules that allow, ask about and deny its tools", paths: &[&["permissions"]], kind: KeyKind::PermissionRules },
+    ],
+    counted: &[],
+    rules: &[],
+    rules_hint: "Cursio does not know which files Antigravity reads for rules.",
+    project_servers: &[],
+    note: None,
 };
 
 pub const SPEC: VendorSpec = VendorSpec {
@@ -78,9 +199,11 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "no colour of Google's was sampled: the mark is Cursio's own drawing in one colour (assets/logos/NOTICE), and none is invented",
     },
-    settings_sheet: None,
+    // The page of settings that reads `settings.json` in its folder (`SHEET` above); read only.
+    settings_sheet: Some(&SHEET),
+    // No page lists the efforts of its models (`--effort` is `low` to `max`, and which model takes which is not said), so the look is the default one.
     effort_look: DEFAULT_EFFORT_LOOK,
-    power: super::power::NO_POWER,
+    power: POWER,
     // No feed: no saved page says where it tells its newest version.
     update_feed: super::update_feed::Feed::None,
     update_line: None,
@@ -130,7 +253,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No reader: where it keeps what runs is not known.
     #[cfg(feature = "gui")]
     running: None,
-    mode_look: super::mode_look::NO_MODE_LOOK,
+    mode_look: MODE_LOOK,
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Antigravity on it" },
     air: &[],

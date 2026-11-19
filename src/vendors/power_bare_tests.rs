@@ -1,8 +1,8 @@
 //! A start of Claude Code that names NO mode (build224, A2). Since the adapter 0.101.0 and Claude Code 2.1.283 a session that nothing asked to begin in
 //! a mode begins in `auto`, which changes files without asking, so a plain `claude` is no longer a start at the floor: it asks for what `auto` lets
 //! it do (`PowerTable::bare`), and a word that names a mode (`--permission-mode`, `--dangerously-skip-permissions`, `--settings` with the key of the
-//! mode, and `cursio acp --mode` or `--side mode=...` for a Thread) takes its place. The other eight cards read as they did. Pure: no pane, no
-//! process (the server's door is `server_power_bare_tests.rs`).
+//! mode, and `cursio acp --mode` or `--side mode=...` for a Thread) takes its place. The other cards read as they did, but Antigravity's, which says the same of its
+//! `auto` (the settings table of its CLI commands page, read on 2026-11-18). Pure: no pane, no process (the server's door is `server_power_bare_tests.rs`).
 
 use super::power::*;
 use super::*;
@@ -91,8 +91,9 @@ fn a_thread_names_its_mode_by_cursio_acp_and_a_side_by_its_setting() {
 }
 
 #[test]
-fn the_other_cards_read_as_they_did_and_only_claude_says_what_a_plain_start_begins_in() {
-    // (key, what a plain start of it asks for, what it is at least): a plain start of the others asks for nothing, and pi has no approval step.
+fn the_other_cards_read_as_they_did_and_only_claude_and_antigravity_say_what_a_plain_start_begins_in() {
+    // (key, what a plain start of it asks for, what it is at least): a plain start of the others asks for nothing, and pi has no approval step. Mended to the NEW fact (the
+    // Antigravity pack, item 5): a plain start of Antigravity asks for what its `auto` lets it do, as Claude Code's does.
     let table = [
         ("claude", Level::Edits, Level::Edits),
         ("codex", Level::Safe, Level::Safe),
@@ -109,14 +110,19 @@ fn the_other_cards_read_as_they_did_and_only_claude_says_what_a_plain_start_begi
         // Mended to the new fact: Hermes Agent is the eleventh card and has no table of power (what a word of its start line allows is not known: its permission
         // choice is an option of the session), so, like Grok and dsh, a plain start of it is read as Unknown.
         ("hermes", Level::Unknown, Level::Unknown),
-        // Antigravity, the twelfth card: its card says no word of power yet.
-        ("antigravity", Level::Unknown, Level::Unknown),
+        // Antigravity, the twelfth card: `agentMode` is `auto` where it is available (v1.5.7+), so a start that names no mode may change files without asking.
+        ("antigravity", Level::Edits, Level::Edits),
     ];
     assert_eq!(table.len(), VendorId::ALL.len(), "a card that is not in this table is read by nobody");
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let (_, asked, level) = *table.iter().find(|(key, ..)| *key == card.key).unwrap_or_else(|| panic!("{}: not in the table", card.key));
-        assert_eq!(card.power.bare.is_some(), card.key == "claude", "{}: only Claude Code's plain start is not a start at the floor", card.key);
+        assert_eq!(
+            card.power.bare.is_some(),
+            card.key == "claude" || card.key == "antigravity",
+            "{}: only the plain start of Claude Code and of Antigravity is not a start at the floor",
+            card.key
+        );
         let program = card.binaries[0];
         assert_eq!(asked_by(program), asked, "{}: what a plain start asks for", card.key);
         assert_eq!(level_by(program), level, "{}: what a plain start may do", card.key);
