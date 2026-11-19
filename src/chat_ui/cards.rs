@@ -336,7 +336,7 @@ fn busy_clause(local: bool) -> Option<String> {
 }
 
 /// What the line under `Starting` says when the agent has said nothing for `silent_after`: the row of the agent's card that covers the version of
-/// its program (`bad`, from `VendorSpec::known_bad`: an old pi), else the words of the card where it knows why it would be silent whatever the
+/// its program (`bad`, from `VendorSpec::known_bad`: an old pi, or the one Gemini CLI that was seen to run no hooks over ACP), else the words of the card where it knows why it would be silent whatever the
 /// version (`silent_start_note`: OpenCode with no provider), and else what is true of every agent, with the way to its Terminal where it has one
 /// (`Product::has_screen`: where it has none the line names no door that is not there). An agent that a
 /// launcher starts (`npx`, `bunx` ...) may only be fetching what it runs, which its own screen says from 30 s (`Engine::tick`), so the line

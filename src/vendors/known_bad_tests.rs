@@ -1,5 +1,5 @@
 //! The card's list of versions that are known not to work (`fix164`, A3: `VendorSpec::known_bad`): what a row says, which window of versions it
-//! covers, and that only pi has one. The reading of a program's own `--version` against these rows is `catalogue_known_bad_tests.rs`'s.
+//! covers, and which cards have one (pi's, and Gemini CLI's for the one version in which a fault of its own was seen). The reading of a program's own `--version` against these rows is `catalogue_known_bad_tests.rs`'s.
 
 use super::first_hour::KnownBad;
 use super::*;
@@ -11,11 +11,12 @@ const PI_WORDS: &str = "This pi may be too old to start. Replace it: npm uninsta
 const PI_FIX: &str = "npm uninstall -g @mariozechner/pi-coding-agent && npm install -g @earendil-works/pi-coding-agent";
 
 #[test]
-fn pi_has_the_row_that_its_quirk_was_and_no_other_card_has_one() {
+fn pi_has_the_row_that_its_quirk_was_and_only_gemini_has_another() {
     // Mended to the new fact (fix292): the row also has the line that mends it, which the card's Update types; its words are as they were.
     assert_eq!(VendorId::Pi.spec().known_bad, &[KnownBad { from: "0.0.0", before: "1.0.0", words: PI_WORDS, fix_line: PI_FIX }]);
     for vendor in VendorId::ALL {
-        if vendor != VendorId::Pi {
+        // Mended to a deliberate change (2026-11-19): Gemini CLI has the one row of the version in which its hooks were seen not to run over ACP (`gemini_tune_tests`); no other card has one.
+        if !matches!(vendor, VendorId::Pi | VendorId::Gemini) {
             assert!(vendor.spec().known_bad.is_empty(), "{}: it is not known that a version of it does not work", vendor.spec().display_name);
         }
     }

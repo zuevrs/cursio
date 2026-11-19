@@ -477,3 +477,5 @@ mod limits_left_row;
 mod limit_near_row;
 // The row `Ask before an old Thread` under More on the Agents page: the question before a cold resume of a Claude Code Thread.
 mod ask_cold_row;
+// Gemini CLI at the one version where its hooks were seen not to run over ACP: `Needs an update`, the card's words under the row and no button.
+mod agents_outdated_gemini;

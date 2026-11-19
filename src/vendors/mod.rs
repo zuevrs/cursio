@@ -194,6 +194,9 @@ pub mod model_list;
 // What the Grok card says of how it is started, updated, signed in to, installed and read: one test for each fact of the pages.
 #[cfg(test)]
 mod grok_tune_tests;
+// What the Gemini CLI card says of the one fault of its own that a page names (its hooks over ACP) and where it stops saying it.
+#[cfg(test)]
+mod gemini_tune_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
