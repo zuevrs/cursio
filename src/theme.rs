@@ -689,13 +689,8 @@ impl Theme {
             if on.iter().all(|surface| contrast(over(held, *surface), *surface) >= least) { held } else { firm(text, on, old.a, least) }
         };
         // The quiet words of a sidebar's row also stand on the middle of the picked tab's pill, which is thin on the glass: over each of the two
-        // worst desktops, the pill's fill half way down over the bar as the pill's own shadow has darkened it.
-        let look = crate::design::picked_look(&theme);
-        let pill = [white(), black()].map(|desktop| {
-            let bar = over(theme.bar, theme.held_desktop(desktop));
-            let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
-            over(mix(look.top, look.bottom, 0.5), shaded)
-        });
+        // worst desktops (`picked_pill_over`).
+        let pill = [white(), black()].map(|desktop| theme.picked_pill_over(desktop));
         let held: Vec<Hsla> = surfaces.iter().copied().chain(pill).collect();
         theme.text_faint = fit(self.text_faint, &held, FAINT_LEAST);
         theme.text_dim = apart(fit(self.text_dim, &held, DIM_LEAST), theme.text_faint, &held);
@@ -714,6 +709,15 @@ impl Theme {
         theme.glass_fills.rim = firm(text, &surfaces, if dark { 0.30 } else { 0.40 }, RIM_LEAST);
         theme.glass_fills.top = if dark { Hsla { a: crate::glass_style::TOP_DARK, ..text } } else { Hsla { a: crate::glass_style::TOP_LIGHT, ..white() } };
         theme
+    }
+
+    /// The middle of the picked tab's pill as the screen has it over `desktop` (a bare one: `held_desktop` is asked here): the pill's fill half way down, over the bar as the pill's own shadow has darkened it.
+    /// It is thin on the glass, and the quiet words of a sidebar's row stand on it, so it is one of the surfaces they are held to.
+    fn picked_pill_over(&self, desktop: Hsla) -> Hsla {
+        let look = crate::design::picked_look(self);
+        let bar = over(self.bar, self.held_desktop(desktop));
+        let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
+        over(mix(look.top, look.bottom, 0.5), shaded)
     }
 
     /// A desktop as the hold reads it, behind the window: itself, or, for a dark look on the glass that the system tints itself (`tint_counted`, macOS 26), the desktop UNDER the window's tint, which is what that
@@ -1119,19 +1123,7 @@ impl Theme {
     fn chrome_grounds(&self) -> Vec<Hsla> {
         use crate::design::{self, Tone};
         if self.glass {
-            return [white(), black()]
-                .into_iter()
-                .flat_map(|desktop| {
-                    let desktop = self.held_desktop(desktop);
-                    [
-                        over(self.bar, desktop),
-                        over(self.ground, desktop),
-                        over(self.card, desktop),
-                        over(self.glass_fills.side, desktop),
-                        over(self.glass_fills.panel, desktop),
-                    ]
-                })
-                .collect();
+            return self.glass_grounds_over(&[white(), black()]);
         }
         let ground = Hsla { a: 1.0, ..design::fill(self, Tone::Ground) };
         let mut grounds = vec![ground, Hsla { a: 1.0, ..design::fill(self, Tone::Raised) }, over(self.card, ground), over(self.card, to_hsla(self.term.bg)), self.sidebar];
@@ -1139,6 +1131,17 @@ impl Theme {
             grounds.extend(self.mica_surfaces());
         }
         grounds
+    }
+
+    /// The grounds of `chrome_grounds` on the Glass, over these desktops (bare ones, each read through `held_desktop`): the strip at the top, the window, the card, the sidebar and a panel.
+    fn glass_grounds_over(&self, desktops: &[Hsla]) -> Vec<Hsla> {
+        desktops
+            .iter()
+            .flat_map(|desktop| {
+                let desktop = self.held_desktop(*desktop);
+                [over(self.bar, desktop), over(self.ground, desktop), over(self.card, desktop), over(self.glass_fills.side, desktop), over(self.glass_fills.panel, desktop)]
+            })
+            .collect()
     }
 
     /// The quiet words and the faintest, which are not chosen but worked out, once for every theme, from what they lie on: the faintest
@@ -1567,6 +1570,10 @@ mod light_grounds_tests;
 // `text_contrast`, the `higher` step: the words of a finished theme in every scheme, as it is, as the Glass and on Mica (b2025).
 #[cfg(test)]
 mod text_contrast_tests;
+
+// The three greys of the words, in numbers, over the pane as the screen has it (b2898).
+#[cfg(test)]
+mod ink_ladder_tests;
 
 #[cfg(test)]
 mod tests {
