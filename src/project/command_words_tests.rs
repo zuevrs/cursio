@@ -88,7 +88,8 @@ fn the_holder_that_cursio_keeps_in_an_agents_group_is_a_helper_and_a_shell_that_
     // The group of an agent's adapter has one `/bin/sh` of Cursio's own in it (`os_process::guard_group_gently`), told from a program of the agent's by the
     // word `cursio-holder` in the place of the script's name and the group's number after it (`os_process::is_holder`). It runs beside the agent and a person never
     // started it: the card of a Thread's programs listed it as a row, the one program of a Thread that ran nothing else.
-    assert!(is_cursio_helper(&args(&["/bin/sh", "-c", "read line; kill -TERM -- \"-$1\"", "cursio-holder", "4242"])));
+    // A Windows holds the group by a job and keeps no such shell in it, so there the words of the one of a Unix are the words of a program that a person ran.
+    assert_eq!(is_cursio_helper(&args(&["/bin/sh", "-c", "read line; kill -TERM -- \"-$1\"", "cursio-holder", "4242"])), cfg!(unix));
     // The same shell with another name in that place is the person's own script.
     assert!(!is_cursio_helper(&args(&["/bin/sh", "-c", "sleep 100", "my-script", "4242"])));
 }
