@@ -43,8 +43,8 @@ A command that starts an agent with more power than the agent that runs this com
 
 // ---- the words of the path -----------------------------------------------------------------------------------------------------------
 
-/// Whether a word that is no verb is a path to open: it says so (`.`, `..`, a leading `/`, `~`, `./` or `../`) or it is a file or a folder
-/// that is there. A word that starts with `-` is an option, and so is none.
+/// Whether a word that is no verb is a path to open: it says so (`.`, `..`, a leading `/`, `~`, `./` or `../`, and on Windows `.\`, `..\`, a leading `\`
+/// or a drive and a separator: `C:\`) or it is a file or a folder that is there. A word that starts with `-` is an option, and so is none.
 pub fn is_path_word(word: &str) -> bool {
     is_path_word_with(word, |word| Path::new(word).exists())
 }
@@ -53,7 +53,21 @@ fn is_path_word_with(word: &str, exists: impl Fn(&str) -> bool) -> bool {
     if word.is_empty() || word.starts_with('-') {
         return false;
     }
-    word == "." || word == ".." || word.starts_with(['/', '~']) || word.starts_with("./") || word.starts_with("../") || exists(word)
+    word == "."
+        || word == ".."
+        || word.starts_with(['/', '~'])
+        || word.starts_with("./")
+        || word.starts_with("../")
+        || (cfg!(windows) && begins_as_a_windows_path(word))
+        || exists(word)
+}
+
+/// The way Windows begins a path that a person types for a folder that may not be there: `.\` or `..\`, a root (`\src`, `\\host\share`), or a letter, a colon and a
+/// separator (`C:\work`, `d:/work`). A Mac has no such words: there `\` is a letter of a name, and `C:` is a name too.
+fn begins_as_a_windows_path(word: &str) -> bool {
+    let mut chars = word.chars();
+    let on_a_drive = matches!((chars.next(), chars.next(), chars.next()), (Some(letter), Some(':'), Some('\\' | '/')) if letter.is_ascii_alphabetic());
+    word.starts_with(".\\") || word.starts_with("..\\") || word.starts_with('\\') || on_a_drive
 }
 
 /// Whether `cursio` with nothing after it was typed in a shell to say "open this folder": a terminal is on its input and on its output,

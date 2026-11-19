@@ -75,3 +75,53 @@ fn no_file_of_the_source_has_a_line_that_ends_in_cr_and_lf() {
         faults.join("\n")
     );
 }
+
+/// What git says of each attribute in `names`, as (path, attribute, value) in the order it was asked: `None`, after a line that says why, where git cannot say.
+fn attributes_of(names: &[&str], attributes: &[&str]) -> Option<Vec<(String, String, String)>> {
+    let Some(binary) = crate::disk::git() else {
+        println!("SKIPPED: git is not here");
+        return None;
+    };
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut command = std::process::Command::new(binary);
+    crate::testkit::git::hermetic(&mut command);
+    let Ok(ran) = command.arg("-C").arg(&root).arg("check-attr").args(attributes).arg("--").args(names).env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE").output() else {
+        println!("SKIPPED: git could not be started in {}", root.display());
+        return None;
+    };
+    if !ran.status.success() {
+        println!("SKIPPED: git could not read the attributes of {}", root.display());
+        return None;
+    }
+    let said = String::from_utf8_lossy(&ran.stdout).lines().filter_map(|line| {
+        let (rest, value) = line.rsplit_once(": ")?;
+        let (path, attribute) = rest.rsplit_once(": ")?;
+        Some((path.to_string(), attribute.to_string(), value.to_string()))
+    }).collect();
+    Some(said)
+}
+
+/// b2733: the pages, the workflows, the templates and the recorded wires that tests read are given back with LF on a PC as on a Mac. A checkout on Windows with `core.autocrlf=true` (what
+/// Git for Windows asks for first) made every text file that had no `eol` of its own CR LF, and 33 tests that read a page, a workflow, a plist, a wire or a skill's text failed on it, as they
+/// do not on a Mac; `*.rs` alone had the rule. The launchers (`.cmd`) are batch files that `cmd.exe` reads line by line, so they keep what the system gives a text file, and the recorded
+/// screens (`.raw`) are bytes that git never converts.
+#[test]
+fn the_pages_and_the_scripts_are_given_back_with_lf_as_the_source_is_and_the_recorded_screens_and_launchers_are_not() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let written = std::fs::read_to_string(root.join(".gitattributes")).expect(".gitattributes");
+    let rules: Vec<&str> = written.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
+    let place = |rule: &str| rules.iter().position(|line| *line == rule).unwrap_or_else(|| panic!(".gitattributes has no line `{rule}`: {rules:?}"));
+    let general = place("* text=auto eol=lf");
+    for exception in ["*.rs text eol=lf", "*.raw binary", "*.cmd !eol"] {
+        assert!(general < place(exception), "`{exception}` comes before `* text=auto eol=lf` in .gitattributes, and a later line is the one that holds");
+    }
+    let names = ["README.md", "docs/GUIDE.md", ".github/workflows/windows.yml", "src/main.rs", "release/windows/cursio.cmd", "src/vendors/real_screens/codex-0.166.0_70x30.raw"];
+    let Some(said) = attributes_of(&names, &["text", "eol"]) else { return };
+    let value = |path: &str, attribute: &str| said.iter().find(|(name, asked, _)| name == path && asked == attribute).map(|(_, _, value)| value.as_str()).unwrap_or("(not said)");
+    for page in ["README.md", "docs/GUIDE.md", ".github/workflows/windows.yml"] {
+        assert_eq!((value(page, "text"), value(page, "eol")), ("auto", "lf"), "{page} is not given back with LF on a PC");
+    }
+    assert_eq!((value("src/main.rs", "text"), value("src/main.rs", "eol")), ("set", "lf"));
+    assert_eq!(value("release/windows/cursio.cmd", "eol"), "unspecified", "a launcher of Windows keeps the line ends that the system gives a text file");
+    assert_eq!(value("src/vendors/real_screens/codex-0.166.0_70x30.raw", "text"), "unset", "a recorded screen is bytes, and git never converts it");
+}

@@ -1,6 +1,13 @@
 # Source files end their lines with LF wherever they are written and checked out: a clone on Windows, where git may turn LF into CRLF on checkout,
 # builds, lints and diffs the same text as one on a Mac (`line_end_tests` fails on a CR LF in `src/`).
+# The pages, the workflows, the templates, the scripts and the recorded wires that tests and shells read are given back with LF as well, and not with the
+# CR LF that `core.autocrlf=true` (what Git for Windows asks for first) writes in every text file that has no `eol` of its own: 33 tests that read them
+# failed on such a checkout. A line that comes later wins over one that comes before it, so what is an exception comes after the rule.
+* text=auto eol=lf
 *.rs text eol=lf
 
 # The recorded screens of real agents are the bytes that a terminal was given, with the line ends the program wrote: git never converts them.
 *.raw binary
+
+# The launchers of Windows are batch files that `cmd.exe` reads line by line: they keep what the system gives a text file (CR LF on a PC that asks for it).
+*.cmd !eol
