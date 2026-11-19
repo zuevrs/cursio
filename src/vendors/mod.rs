@@ -254,6 +254,9 @@ mod devin_windows_tests;
 // What a start line that a bound of the power reader cuts asks for when it names an agent, one case for each bound and at each bound, and what the scan for the agent costs.
 #[cfg(test)]
 mod power_cut_tests;
+// What the scan of a cut line finds in a name that the line continues, and that it names every agent that the reader reads.
+#[cfg(test)]
+mod power_scan_tests;
 // What a card that has no native way on Windows says of WSL, and how the list that `wsl.exe -l -q` prints is read.
 #[cfg(test)]
 mod windows_wsl_tests;
