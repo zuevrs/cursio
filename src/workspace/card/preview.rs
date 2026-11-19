@@ -62,6 +62,8 @@ mod at_line_tests;
 mod add_key_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod found_line_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod found_line_computer_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
