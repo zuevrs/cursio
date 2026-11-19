@@ -18,6 +18,7 @@ pub(super) use crate::probe::{WindowGuard, lock_window};
 mod agent_list;
 mod agent_page;
 mod agent_page_cursio;
+mod agent_page_has;
 mod agent_page_starts;
 mod agent_page_states;
 mod agents;

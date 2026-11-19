@@ -1626,6 +1626,7 @@ impl Shell {
                 }
             }
             SettingsEvent::OpenCustomize => self.open_customize(None, None, window, cx),
+            SettingsEvent::OpenCustomizeFor(kind, vendor) => self.open_customize(Some(*kind), Some(*vendor), window, cx),
             SettingsEvent::OpenPath(path) => {
                 // What a row of Customize points at is shown in this Mac's window, as `cursio PATH` shows it, so the settings are put away.
                 self.close_settings(window, cx);

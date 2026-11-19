@@ -1,0 +1,173 @@
+//! The frames `What it has` and `Sessions` of the page of one agent (`agent_page`): a line for each kind that the agent HAS, with the names of what there is and how many, a line with
+//! nothing in it that says what to do, a press on a line that asks the window for Customize on that kind and that agent, and under the lines what the project has of the agent's sessions
+//! and where they are kept. The window has the files of the agents in a home of the test's own: nothing of this computer's agents is read, written or run.
+
+use super::agent_page::{pick, the_page};
+use super::welcome_settings::narrow;
+use super::*;
+use crate::agent_page::Source;
+use crate::vendors::customize::Kind as Thing;
+use crate::vendors::VendorId;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+fn names(boxes: &Drawn) -> Vec<&String> {
+    boxes.0.keys().collect()
+}
+
+/// A file in the home of the test, with the folders above it.
+fn write(home: &Path, relative: &str, text: &str) {
+    let path = home.join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The page of the picked agent, read again from the files that the home has now.
+fn read_again(cx: &mut TestAppContext, view: &Entity<SettingsView>, home: &Path) {
+    let project = home.join("project");
+    cx.update(|cx| view.update(cx, |view, cx| view.agent_page_in(Source::under(home, &project), cx)));
+}
+
+/// The lines of the dump that are about what the agent has.
+fn has_lines(seen: &str) -> Vec<&str> {
+    seen.lines().filter(|line| line.starts_with("    has ")).collect()
+}
+
+/// How many lines of what it has are drawn: the boxes that are the line of a kind and not a part of one.
+fn drawn_lines(boxes: &Drawn) -> usize {
+    Thing::ALL.iter().filter(|kind| boxes.has(&format!("agent-page-has-{}", kind.slug()))).count()
+}
+
+#[gpui_kit::test]
+fn a_line_of_what_it_has_says_the_names_and_how_many_and_what_cursio_put_in_is_one_of_them(cx: &mut TestAppContext) {
+    let (_guard, handle, view, home) = the_page(cx, "agent-page-has-names", &[]);
+    write(&home, ".claude/skills/review/SKILL.md", "---\nname: review\ndescription: Look at a change\n---\nRead the diff.\n");
+    write(&home, ".claude/skills/browser/SKILL.md", "---\nname: browser\ndescription: Open a page\n---\nOpen it.\n");
+    write(&home, ".claude/commands/ship.md", "Ship it.\n");
+    write(&home, ".claude.json", r#"{"mcpServers": {"files": {"command": "npx"}, "cursio": {"command": "/opt/cursio", "args": ["mcp"]}}}"#);
+    read_again(cx, &view, &home);
+    let boxes = drawn(cx, handle);
+    let seen = said(cx, &view);
+    // The names of what there is, by name, and how many; what Cursio put in is something the agent has and stands among the names.
+    assert!(seen.contains("    has skills: 2 | browser, review\n"), "{seen}");
+    assert!(seen.contains("    has servers: 2 | cursio, files\n"), "{seen}");
+    assert!(seen.contains("    has commands: 1 | ship\n"), "{seen}");
+    for line in has_lines(&seen) {
+        assert!(!line.contains("None"), "no line says None: {line}");
+    }
+    // Each line is drawn: the kind, the names under it and the count at its right.
+    for kind in ["skills", "servers", "commands"] {
+        assert!(boxes.has(&format!("agent-page-has-{kind}-says")) && boxes.has(&format!("agent-page-has-{kind}-value")), "{kind}: {:?}", names(&boxes));
+    }
+    let line = boxes.at("agent-page-has-skills");
+    let (count, says) = (boxes.at("agent-page-has-skills-value"), boxes.at("agent-page-has-skills-says"));
+    assert!(count.right() <= line.right() + 0.5 && says.x < count.x, "the count is at the right of the names: {count:?} {says:?} in {line:?}");
+    // The column of the page holds the frame, under the frame of Cursio in the agent.
+    let (has, cursio) = (boxes.at("agent-page-frame-has"), boxes.at("agent-page-frame-cursio"));
+    assert!(same(has.w, 360.0) && has.y >= cursio.bottom() - 0.5, "{cursio:?} {has:?}");
+}
+
+#[gpui_kit::test]
+fn the_page_has_a_line_for_each_kind_that_the_agent_has_and_none_for_another(cx: &mut TestAppContext) {
+    let (_guard, handle, _view, _home) = the_page(cx, "agent-page-has-kinds", &[]);
+    for (key, kinds) in [("claude", 7), ("opencode", 6), ("codex", 5)] {
+        let boxes = pick(cx, handle, key);
+        assert_eq!(drawn_lines(&boxes), kinds, "{key}: {:?}", names(&boxes));
+    }
+    // A kind that the card says the agent has none of, or that Cursio does not read of it yet, is no line: a list that is not read must not look like one that is empty.
+    let boxes = pick(cx, handle, "codex");
+    assert!(!boxes.has("agent-page-has-subagents") && !boxes.has("agent-page-has-plugins"), "Cursio does not read these of Codex: {:?}", names(&boxes));
+    let boxes = pick(cx, handle, "gemini");
+    assert!(!boxes.has("agent-page-has-skills"), "its skills are behind an experimental flag, and it has none to name: {:?}", names(&boxes));
+}
+
+#[gpui_kit::test]
+fn a_line_with_nothing_in_it_says_what_to_do_never_none_and_a_press_opens_customize_on_that_kind_for_that_agent(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-has-empty", &[]);
+    let heard = Rc::new(RefCell::new(Vec::<(Thing, VendorId)>::new()));
+    let log = heard.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &SettingsEvent, _| {
+            if let SettingsEvent::OpenCustomizeFor(kind, vendor) = event {
+                log.borrow_mut().push((*kind, *vendor));
+            }
+        })
+    });
+    let boxes = pick(cx, handle, "codex");
+    let seen = said(cx, &view);
+    // The window is tall enough for the whole page, so that a press at the middle of a line lands on the line and not on what is under the fold.
+    narrow(cx, handle, 1000.0, 2600.0);
+    // Where the agent has a place for it the line says where to put one (the lines of Codex's page are the five kinds that it has), and nothing is a number that is 0 or the word None.
+    assert!(seen.contains("    has skills: - | Add one in ~/.codex/skills\n"), "{seen}");
+    assert!(boxes.has("agent-page-has-skills-says") && !boxes.has("agent-page-has-skills-value"), "{:?}", names(&boxes));
+    let lines = has_lines(&seen);
+    assert_eq!(lines.len(), 5, "{seen}");
+    assert!(lines.iter().all(|line| !line.contains("None") && !line.contains(": 0 ")), "{lines:?}");
+    // A press on a line asks for Customize on that kind and that agent, empty or not.
+    click(cx, handle, "agent-page-has-skills");
+    click(cx, handle, "agent-page-has-hooks");
+    assert_eq!(*heard.borrow(), [(Thing::Skills, VendorId::Codex), (Thing::Hooks, VendorId::Codex)]);
+    // Another agent's page asks for that agent.
+    pick(cx, handle, "claude");
+    click(cx, handle, "agent-page-has-rules");
+    assert_eq!(heard.borrow().last(), Some(&(Thing::Rules, VendorId::Claude)));
+}
+
+#[gpui_kit::test]
+fn where_the_card_names_no_place_the_empty_line_says_the_door_that_has_it_and_a_plugin_is_the_agents_own(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-has-doors", &[]);
+    pick(cx, handle, "claude");
+    let seen = said(cx, &view);
+    // Claude Code's plugins are installed by the agent itself and its servers are in its own file.
+    assert!(seen.contains("    has plugins: - | Install one with Claude Code\n"), "{seen}");
+    assert!(seen.contains("    has servers: - | Add one in ~/.claude.json\n"), "{seen}");
+}
+
+/// A session of Claude Code in the project of the page, last written to `ago` seconds before now. The folder it was put in is given back.
+fn claude_session(home: &Path, id: &str, said: &str, ago: u64) -> std::path::PathBuf {
+    let project = home.join("project");
+    let text = project.to_string_lossy().into_owned();
+    let slug: String = text.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' }).collect();
+    let line = serde_json::json!({"type": "user", "cwd": text, "message": {"role": "user", "content": said}});
+    let folder = home.join(".claude").join("projects").join(slug);
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("{id}.jsonl"));
+    std::fs::write(&path, format!("{line}\n")).unwrap();
+    let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_modified(SystemTime::now() - Duration::from_secs(ago)).unwrap();
+    folder
+}
+
+#[gpui_kit::test]
+fn the_sessions_block_says_how_many_the_project_has_the_newest_and_where_they_are_kept_and_changes_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, view, home) = the_page(cx, "agent-page-has-sessions", &[]);
+    claude_session(&home, "s1", "Fix the loader", 7200);
+    let folder = claude_session(&home, "s2", "Write the tests", 90_000);
+    read_again(cx, &view, &home);
+    let boxes = drawn(cx, handle);
+    let seen = said(cx, &view);
+    assert!(seen.contains("    sessions: 2 (newest Some(7"), "{seen}");
+    assert!(seen.contains(") s ago) | ~/.claude/projects\n"), "{seen}");
+    for name in ["agent-page-frame-sessions", "agent-page-sessions", "agent-page-sessions-says", "agent-page-sessions-value", "agent-page-sessions-in"] {
+        assert!(boxes.has(name), "{name}: {:?}", names(&boxes));
+    }
+    // It stands under the lines of what it has, in the same column, and the earlier sessions are no longer a line of how it starts.
+    let (has, sessions, starts) = (boxes.at("agent-page-frame-has"), boxes.at("agent-page-frame-sessions"), boxes.at("agent-page-frame-starts"));
+    assert!(sessions.y >= has.bottom() - 0.5 && same(sessions.w, 360.0) && same(sessions.x, has.x), "{has:?} {sessions:?}");
+    assert!(!boxes.has("agent-page-earlier") && starts.bottom() <= has.y + 0.5, "{starts:?} {has:?}");
+    // The block only reads: both files are where they were.
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "both sessions are still there");
+}
+
+#[gpui_kit::test]
+fn a_project_with_no_session_says_none_yet_and_an_agent_that_keeps_none_in_files_has_no_block(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-has-sessions-none", &[]);
+    let boxes = pick(cx, handle, "claude");
+    let seen = said(cx, &view);
+    assert!(seen.contains("    sessions: 0 (newest None s ago) | ~/.claude/projects\n"), "{seen}");
+    assert!(boxes.has("agent-page-sessions-says") && !boxes.has("agent-page-sessions-value"), "no number is drawn for none: {:?}", names(&boxes));
+    // OpenCode's sessions are what it says it has, asked of it: there is no folder to name and no count that is read.
+    let boxes = pick(cx, handle, "opencode");
+    let seen = said(cx, &view);
+    assert!(seen.contains("    sessions: none kept in files\n") && !boxes.has("agent-page-frame-sessions"), "{seen} {:?}", names(&boxes));
+}
