@@ -17,7 +17,9 @@ pub static HOOKS: GeminiHooks = GeminiHooks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Gemini CLI keeps of the seven kinds of the Customize view and where (`customize.rs`): rules as the agent sheet names them, commands as TOML
-/// files. Its skills are behind an experimental flag and have no settled folder (the card's own reason); the rest was not looked up.
+/// files. Its skills are behind an experimental flag and have no settled folder (the card's own reason). Its settings are `~/.gemini/settings.json` and `<project>/.gemini/settings.json`,
+/// the project's winning (its settings page), which is where the servers and the hooks are; its hooks page names `/etc/gemini-cli/settings.json` and extensions as further layers.
+/// Subagents and plugins stay `Unknown`: no page that was read names a folder for either (an extension is a layer of its hooks, and where one lives is not said).
 const CUSTOMIZE: super::customize::Customize = {
     use super::customize::{Base, Cell, Customize, HOOKS_NESTED, Place, Shape, Spot, TOML};
     Customize {
@@ -81,8 +83,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "the blue of the Gemini sparkle, #3186FF: the fill of the first path of gemini.svg in the set of agent marks of a third-party desktop app (Apache-2.0); the green, red and yellow washes that lie over its left side there are not drawn, this logo is one colour",
     },
     settings_sheet: Some(&SHEET),
-    // Gemini: cyan, a choice of this table and not the blue of its mark (see `mark`); stars, for the sparkle of its mark. Gemini has no effort levels today:
-    // the row waits for the day it has.
+    // Gemini: cyan, a choice of this table and not the blue of its mark (see `mark`); stars, for the sparkle of its mark. Gemini has no effort levels today (its `session/new` lists
+    // modes and models only, `acp::tests::gemini_dialect`): the row waits for the day it has.
     effort_look: EffortLook {
         word: None,
         rainbow: false,
@@ -158,6 +160,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     customize: CUSTOMIZE,
     // No saved `--help` of Gemini CLI to read a flag from, and its program could not be run where the helps were read: nothing is put on its line (Seen, not mended).
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
+    // Gemini lists no level of thinking in `session/new` (its source builds modes and models only: the fixture of `chat_options.rs`), and no page says that a setting forces one.
     forced_effort: None,
     // The plan's table (section 4) did not check Gemini CLI on Windows: nothing is written.
     // No page was read that says how Gemini CLI is had on Windows (`Way::Unknown`), but the card's second line is for Homebrew, which Windows has not: its npm line is the one for it.

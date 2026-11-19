@@ -14,8 +14,11 @@ pub struct GrokHooks;
 pub static HOOKS: GrokHooks = GrokHooks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
-/// What Grok keeps of the seven kinds of the Customize view (`customize.rs`): only its hooks are read. Nobody has looked up the rest: it stays
-/// `Unknown`, which is drawn as a line that says Cursio does not read it, never as none.
+/// What Grok keeps of the seven kinds of the Customize view (`customize.rs`): only its hooks are read. Its `grok inspect [--json]` lists "the configuration Grok discovers for this
+/// directory: rules, skills, plugins, hooks and MCP servers" (the CLI reference), so those five exist for it, and `grok mcp list|add|remove|doctor` and `grok plugin` are its
+/// commands for two of them; but no page that was read says which FILES or folders hold any of them (only the layers of its config are named: `~/.grok/config.toml` and the
+/// managed files), and a place that no page names is not guessed. They stay `Unknown`, which is drawn as a line that says Cursio does not read it, never as none, until
+/// `grok inspect --json` has been read once on a machine that has Grok (owed). Commands and subagents are named by no page; only a switch, `--no-subagents`, is.
 const CUSTOMIZE: super::customize::Customize = {
     use super::customize::{Cell, Customize, Place};
     Customize {
@@ -77,8 +80,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "no xAI icon is on this Mac (Grok Bot.app is another product): not sampled, and no colour is invented",
     },
     settings_sheet: None,
-    // Grok: lime, a choice of this table (no xAI icon was sampled, see `mark`); columns that rise and fall. Grok has no effort levels today: the row
-    // waits for the day it has.
+    // Grok: lime, a choice of this table (no xAI icon was sampled, see `mark`); columns that rise and fall. Nothing of Grok 1.0.89 past `initialize` was seen, so no word is named for
+    // the top of its row; the one recorded `session/new` of it (1.0.41, a third party's capture) lists a level of thinking, `reasoning_effort`, with four stops, and the Thread's
+    // slider is drawn from what an agent lists (`acp::tests::grok_dialect` pins that for this shape).
     effort_look: EffortLook {
         word: None,
         rainbow: false,
@@ -139,8 +143,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: Some(&["version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // No saved `--help` of Grok to read a flag from: nothing is put on its line (Seen, not mended).
+    // Its CLI reference names `-m/--model` (so `terminal_model_flag` above), but no saved `--help` of Grok was read, and whether the id of the model that a Thread shows is what `-m` takes
+    // has not been seen: a wrong id would start its own screen on a model it does not have, so nothing is put on its line until one real switch says so (Seen, not mended).
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
+    // No page says that a setting of Grok forces a level of thinking on every session; the pages that were read name only `model.api_key` and `model.env_key` under `[model]`.
     forced_effort: None,
     // The plan's table (section 4) did not check Grok on Windows: nothing is written.
     windows: super::windows::OnWindows::UNKNOWN,
