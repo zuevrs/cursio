@@ -61,6 +61,8 @@ impl Workspace {
             let held = workspace.clone();
             // What the limit line of this Thread may offer, `Resume at 18:40` (`chat_ui::resume_at`): the window knows the holds that would stop it going on alone.
             let resume = workspace.clone();
+            // Whether the question before a cold resume is asked (`ask_before_cold_resume`, `chat_ui/cold_ask.rs`).
+            let cold = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_hold_source(std::rc::Rc::new(move |cx: &gpui_kit::App| held.upgrade()?.read(cx).turn_hold_of(id)));
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
@@ -78,6 +80,7 @@ impl Workspace {
                     cx,
                 );
                 chat.set_age_source(std::rc::Rc::new(move |cx: &gpui_kit::App, session: &str| quiet_for.upgrade()?.read(cx).session_age_of(session)), cx);
+                chat.set_cold_source(std::rc::Rc::new(move |cx: &gpui_kit::App| cold.upgrade().is_some_and(|workspace| workspace.read(cx).config.ask_before_cold_resume)));
                 chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_head_door(id, cx))));
                 chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));
                 chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));
@@ -237,6 +240,8 @@ impl Workspace {
                 ChatEvent::CancelResume { thread } => this.cancel_resume(thread, cx),
                 // The right button on the Thread where no row, card or field took it: the short menu that a Terminal's screen has, with the Thread's lines (Paste, the pane's group, Close).
                 ChatEvent::PaneMenu(at) => this.open_pane_menu(id, *at, window, cx),
+                // `Not now` on the question before a cold resume: the Thread is closed as a press on its x closes it (a pinned tab asks twice, and the card says which press it is).
+                ChatEvent::NotNow { repeated } => this.request_close_pane(id, *repeated, window, cx),
                 // `Switch anyway` on the card that says what a switch ends: the switch that was asked for is made by the same door, which lets this one by. Whatever came of it, the Thread
                 // that is still in the pane is told it was answered, so that a leave that came to nothing does not stay for a later switch.
                 ChatEvent::SwitchAnyway { id: agent, model, from_tabs } => {

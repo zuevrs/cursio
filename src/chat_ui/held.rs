@@ -162,7 +162,7 @@ impl ChatView {
     /// Whether the agent is up and what waited here can go: told to the engine in order, each one once. One that cannot be told (the link to the
     /// session server is down or being mended) stays, and so do the ones after it, and the next change of the Thread tells them again.
     pub(super) fn flush_held(&mut self, cx: &mut Context<Self>) {
-        if self.held.is_empty() {
+        if self.held.is_empty() || self.cold_ask_stands() {
             return;
         }
         if !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {

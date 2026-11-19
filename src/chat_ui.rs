@@ -335,6 +335,8 @@ mod context_switch;
 mod model_change;
 // The card that says what a switch of agent ends, where the old agent left programs running (b2080): asked by the window before the switch, answered by two buttons.
 mod leaving;
+// The question before a cold resume of a Claude Code Thread (b2780): one card over the field, `Resume` and `Not now`, asked once.
+mod cold_ask;
 // `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
 mod resume_at;
 pub use resume_at::{ResumeState, Said};
@@ -1048,6 +1050,9 @@ pub enum ChatEvent {
     /// the window opens the menu that a Terminal's right button opens, at the place given (`Workspace::open_pane_menu`). A message, a block of code, a picture, a link and a row keep
     /// their own menus, and the field keeps the system's.
     PaneMenu(gpui_kit::Point<gpui_kit::Pixels>),
+    /// `Not now` on the question before a cold resume (`cold_ask.rs`): the window closes this Thread's pane as a press on its own x does; `repeated` is the second press on the card, which
+    /// the window needs for a tab that it asks twice about.
+    NotNow { repeated: bool },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1160,6 +1165,10 @@ pub struct ChatView {
     model_watch: model_change::Watch,
     /// The switch of agent that waits for the person's word while the card of `leaving.rs` stands (none the rest of the time).
     leaving: Option<leaving::Leaving>,
+    /// The question before a cold resume (`cold_ask.rs`): whether this Thread has looked at it (once, whatever came of it), the question while it stands, and where the window says whether it asks.
+    cold_looked: bool,
+    cold_ask: Option<cold_ask::ColdAsk>,
+    cold_source: Option<cold_ask::ColdSource>,
     /// What the window says of the go-on by hand of the stop at a row, asked while the limit line draws (`resume_at.rs`): none where nothing gave it, which offers nothing.
     resume_source: Option<resume_at::Source>,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
@@ -1862,6 +1871,9 @@ impl ChatView {
             stamps: HashMap::new(),
             model_watch: model_change::Watch::default(),
             leaving: None,
+            cold_looked: false,
+            cold_ask: None,
+            cold_source: None,
             resume_source: None,
             arrived: HashMap::new(),
             empty: true,

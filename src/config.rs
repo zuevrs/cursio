@@ -3753,6 +3753,10 @@ pub struct Config {
     /// Notifications). One plain line for each window of the limit: the next five hours are a window of their own. On unless the file says off: it is a line in a Thread that the person
     /// is looking at, and it makes no sound and no banner.
     pub limit_near: bool,
+    /// Whether a Claude Code Thread that is gone back to after its prompt cache went cold (its session was last written to an hour ago or more) asks before its first message, which would read
+    /// the whole conversation again: one card over the field with `Resume` and `Not now`, asked once for a Thread (b2780; the row `Ask before an old conversation` of Settings, Agents, under More).
+    /// On unless the file says off.
+    pub ask_before_cold_resume: bool,
     /// Limits on subagent orchestration (`[orchestration]`).
     pub orchestration: OrchestrationConfig,
     /// What a plain click on the icon in the menu bar opens: `bar` (the default: the quick-entry bar, and the menu on the right
@@ -4105,6 +4109,7 @@ impl Default for Config {
             default_profile: None,
             limits_left: false,
             limit_near: true,
+            ask_before_cold_resume: true,
             orchestration: OrchestrationConfig::default(),
             menubar_click: MenubarClick::default(),
             quick_entry: QuickEntryConfig::default(),
@@ -4883,6 +4888,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # percent used, before the limit is hit. Once for each window: the next five hours are told again. Off: nothing is said until the
 # limit is hit (Settings, Notifications, "Warn when a limit is near").
 # limit_near = true
+
+# Whether a Claude Code Thread that you go back to after an hour or more asks first (Resume, or Not now, which closes it): its
+# first message reads the whole conversation again, which costs more of your plan than a message does. Asked once for a Thread.
+# Off: it resumes without asking (Settings, Agents, More, "Ask before an old conversation").
+# ask_before_cold_resume = true
 
 # The master switch of remote control: whether a program in a pane may reach into the window at all. On leaves each of the
 # settings it covers as you set it. Off shuts all of them together, whatever they say: no agent may bring a tab to the front

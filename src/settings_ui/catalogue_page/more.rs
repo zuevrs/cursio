@@ -57,6 +57,10 @@ pub(in crate::settings_ui) const LET_SLEEP_WORDS: &str = "sleep asleep idle quie
 pub(in crate::settings_ui) const RESUME_AGENTS: &str = "Carry on agents after a restart";
 pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = "Starts each agent back in its session when Cursio reopens";
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
+/// The row that asks before a cold resume (`ask_before_cold_resume`, b2780): its title, the line under it and the words that find it.
+pub(in crate::settings_ui) const ASK_COLD: &str = tr_const!("Ask before an old conversation");
+pub(in crate::settings_ui) const ASK_COLD_ABOUT: &str = tr_const!("Claude Code asks first when you go back to a Thread that was quiet for an hour or more, as its next message costs more");
+pub(in crate::settings_ui) const ASK_COLD_WORDS: &str = "ask question cold resume old idle quiet hour cache expired claude thread conversation cost expensive confirm";
 
 /// The three blocks at the end of the fold, by what a search lists them as.
 pub(in crate::settings_ui) const ADD_AGENT: &str = "Add a Thread agent";
@@ -90,6 +94,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
+        || config.ask_before_cold_resume != start.ask_before_cold_resume
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
         || config.orchestration.max_children != start.orchestration.max_children
@@ -152,6 +157,8 @@ impl SettingsView {
         inside.push(self.row(SWITCH_CARRIES, SWITCH_CARRIES_ABOUT, SWITCH_CARRIES_WORDS, switch_carries));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
+        let ask_cold = self.switch("ask-cold-resume", config.ask_before_cold_resume, Pick::AskBeforeColdResume, cx);
+        inside.push(self.row(ASK_COLD, ASK_COLD_ABOUT, ASK_COLD_WORDS, ask_cold));
         // The form of an agent of your own, which programs are followed, and which the palette starts.
         inside.push(Item::Block { label: ADD_AGENT, words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
         inside.push(Item::Block { label: PROGRAMS, words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });
