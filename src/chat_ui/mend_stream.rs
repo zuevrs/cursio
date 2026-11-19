@@ -64,6 +64,14 @@ fn may_open_after(previous: Option<char>) -> bool {
     previous.is_none_or(|ch| ch.is_whitespace() || "([{\"'\u{201c}\u{2018}\u{2014}\u{2013}-:;,".contains(ch))
 }
 
+/// Whether the word that begins `rest` (what follows an underscore that begins a word) is the name of a file or of an item and no words under a mark: it has a dot, a slash or another underscore
+/// in it (`_config.yml`, `_private/mod.rs`, `__init__.py`). What ends the word is not read: the closing underscores of a mark and the signs after them.
+fn names_a_file(rest: &str) -> bool {
+    let word = rest.split_whitespace().next().unwrap_or("");
+    let word = word.trim_end_matches(|ch: char| !ch.is_alphanumeric());
+    word.contains(['.', '/', '\\', '_'])
+}
+
 /// What is open at the end of a paragraph.
 #[derive(Default)]
 struct Open<'a> {
@@ -121,7 +129,7 @@ fn scan(tail: &str) -> Open<'_> {
                 ']' => {
                     brackets.pop();
                 }
-                '*' | '~' => {
+                '*' | '~' | '_' => {
                     let width = line[place..].bytes().take_while(|b| *b == ch as u8).count();
                     skip = place + width;
                     let previous = tail[..here].chars().next_back();
@@ -129,13 +137,17 @@ fn scan(tail: &str) -> Open<'_> {
                     let lone = line[..place].trim().is_empty();
                     let rule = width >= 3 && lone && line[place..].chars().all(|c| c == ch || c.is_whitespace());
                     let bullet = lone && width == 1 && ch == '*' && next.is_none_or(char::is_whitespace);
-                    if rule || bullet || width > 3 || (ch == '~' && width != 2) {
+                    // An underscore is a mark only at the edge of a word (`_a_`, `__a__`): inside one it is a letter of a name (`snake_case`), and it is the same of the ones that follow it.
+                    let letter = ch == '_' && previous.is_some_and(char::is_alphanumeric) && next.is_some_and(char::is_alphanumeric);
+                    if rule || bullet || letter || width > 3 || (ch == '~' && width != 2) || (ch == '_' && width > 2) {
                         continue;
                     }
                     let mark = &line[place..place + width];
-                    if previous.is_some_and(|c| !c.is_whitespace()) && open.marks.last() == Some(&mark) {
+                    // A word that ends with an underscore that goes on into letters is not closed there (`_a_b`), as CommonMark reads it.
+                    let closes = previous.is_some_and(|c| !c.is_whitespace()) && open.marks.last() == Some(&mark) && !(ch == '_' && next.is_some_and(char::is_alphanumeric));
+                    if closes {
                         open.marks.pop();
-                    } else if next.is_some_and(|c| !c.is_whitespace()) && may_open_after(previous) {
+                    } else if next.is_some_and(|c| !c.is_whitespace()) && may_open_after(previous) && !(ch == '_' && names_a_file(&line[place + width..])) {
                         open.marks.push(mark);
                     } else if next.is_none() && last_line && previous.is_none_or(char::is_whitespace) {
                         open.dangling = Some(here);
