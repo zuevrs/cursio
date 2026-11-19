@@ -61,3 +61,29 @@ fn the_two_pieces_are_the_words_the_head_has_always_said() {
         }
     }
 }
+
+/// A folder of Windows, told with backslashes as the system spells it: the folders of a file end where the last of them does (with the `\` that the agent wrote), and the name is what stands
+/// after it, so that a narrow pane cuts the folders first as it does for a path with slashes. A Unix reads a `\` as a letter of a name, and the test above is what it asks.
+#[cfg(windows)]
+#[test]
+fn a_file_of_a_folder_of_windows_has_its_folders_before_its_name_as_one_with_slashes_has() {
+    let forms = Forms::build("", &[Path::new(r"C:\Users\someone\projects\alpha")], |_| None);
+    let path = r"C:\Users\someone\projects\alpha\src\parser\main.rs";
+    assert_eq!(head_parts(&forms, Some(path), None, 0), pair("src\\parser\\", "main.rs \u{b7} Hunk 1"));
+    assert_eq!(head_parts(&forms, Some(r"src\main.rs"), Some(1234), 1), pair("src\\", "main.rs \u{b7} +1,234 lines"));
+    assert_eq!(head_parts(&forms, Some("src/main.rs"), None, 0), pair("src/", "main.rs \u{b7} Hunk 1"), "a path with slashes is cut at its slash there too");
+    // A file of the folder itself has no folders before it.
+    assert_eq!(head_parts(&forms, Some(r"C:\Users\someone\projects\alpha\main.rs"), None, 2), pair("", "main.rs \u{b7} Hunk 3"));
+    // A path that is cut at its front keeps the name of the file in the piece that stays.
+    let name = "binary_operators.rs";
+    let long = format!(r"C:\Users\someone\projects\alpha\crates\engine\src\parser\statements\expressions\{name}");
+    let (front, stays) = head_parts(&forms, Some(long.as_str()), None, 0);
+    assert!(front.starts_with('\u{2026}') && front.ends_with('\\') && !front.contains(name), "the front is what is left of the folders: {front}");
+    assert_eq!(stays, format!("{name} \u{b7} Hunk 1"), "the name and the words after it are whole");
+    // The pieces put together are the words, whatever the folders are spelled with.
+    for path in [path, long.as_str(), r"D:\elsewhere\deep\file.rs"] {
+        let (front, name) = head_parts(&forms, Some(path), None, 0);
+        assert_eq!(format!("{front}{name}"), head_words(&forms, Some(path), None, 0), "{path:?}");
+        assert!(!name.contains(['/', '\\']), "{path:?}: the name has no folders in it: {name:?}");
+    }
+}
