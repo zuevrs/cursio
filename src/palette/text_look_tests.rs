@@ -77,10 +77,33 @@ fn a_file_with_no_line_is_not_a_row_and_the_rows_are_kept_to_what_a_list_holds()
     let empty = look("needle", vec![hits("a.txt", &[], 0), hits("b.txt", &[(1, "needle")], 0)], false);
     let titles: Vec<String> = rows(Some(&empty), Some(&place), "needle").iter().map(|row| row.entry.title.clone()).collect();
     assert_eq!(titles, ["b.txt", "needle"]);
-    // Whole files only: a file that would take the list past what a narrowed list holds is left out with the rest.
+    // Whole files only: a file that would take the list past what a narrowed list holds is left out with the rest, and the list ends with the row that says so
+    // (b2656), whether or not the look itself was cut: the files that were left out are files that say the words.
     let many: Vec<Hits> = (0..goto::NARROWED_MOST).map(|n| hits(&format!("f{n:03}.txt"), &[(1, "needle"), (2, "needle")], 0)).collect();
-    let rows = rows(Some(&look("needle", many, true)), Some(&place), "needle");
-    assert!(rows.len() <= goto::NARROWED_MOST && rows.len().is_multiple_of(3), "{} rows", rows.len());
+    let rows = rows(Some(&look("needle", many, false)), Some(&place), "needle");
+    assert!(rows.len() <= goto::NARROWED_MOST, "{} rows", rows.len());
+    let (last, files) = rows.split_last().expect("rows");
+    assert!(matches!(last.entry.choice, Choice::More { narrow: Narrow::Text, .. }), "the files left out are said: {:?}", last.entry.choice);
+    assert!(files.len().is_multiple_of(3), "{} rows before it, whole files of three rows each", files.len());
+}
+
+/// A list that was cut (thirty files, or four seconds) said nothing of it (b2656): the person read a list that looked whole. It ends with a row that says there may be
+/// more, and which of the words to add to narrow it; a list that was not cut has no such row.
+#[test]
+fn a_look_that_was_cut_ends_its_rows_with_a_row_that_says_there_may_be_more_and_a_look_that_was_not_has_none() {
+    let place = here("/work/api");
+    let files = || vec![hits("a.txt", &[(1, "needle")], 0), hits("b.txt", &[(2, "needle"), (5, "a needle")], 0)];
+    let cut = rows(Some(&look("needle", files(), true)), Some(&place), "needle");
+    assert_eq!(cut.len(), 6, "the rows of the two files, and one row more");
+    assert!(cut[..5].iter().all(|row| matches!(row.entry.choice, Choice::Text { .. })), "the rows of the files are what they were");
+    let more = &cut[5];
+    assert!(matches!(more.entry.choice, Choice::More { narrow: Narrow::Text, .. }), "{:?}", more.entry.choice);
+    assert!(more.entry.title.contains('2') && more.entry.title.contains("more"), "it says how many files there are so far, and that there may be more: {}", more.entry.title);
+    assert!(more.entry.detail.as_deref().is_some_and(|detail| detail.contains("narrow")), "and what to do: {:?}", more.entry.detail);
+    assert!(more.group.is_empty() && more.entry.copy.is_none(), "a plain row, with nothing to copy");
+    let whole = rows(Some(&look("needle", files(), false)), Some(&place), "needle");
+    assert_eq!(whole.len(), 5);
+    assert!(whole.iter().all(|row| matches!(row.entry.choice, Choice::Text { .. })), "a look that read every file says nothing of more");
 }
 
 #[test]

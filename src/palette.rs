@@ -2223,6 +2223,23 @@ impl Entry {
         }
     }
 
+    /// The end of a list of files that say the words, when the look stopped before it had read every file (thirty files, or four seconds) or the list has
+    /// no room for the files that are left: how many files it has, that there may be more, and what to do about it (b2656). It is a row that says so and picks
+    /// nothing: the list is already narrowed to the text of the files, and the words are what narrows it more.
+    pub fn text_more(files: usize) -> Entry {
+        Entry {
+            choice: Choice::More { narrow: Narrow::Text, count: files },
+            title: tr_n!(files, "{n} file so far, and there may be more", "{n} files so far, and there may be more"),
+            detail: Some(tr!("Type more of the words to narrow it").to_string()),
+            keywords: String::new(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
     /// The rest of a group that was cut: choosing it narrows the list to that kind of thing.
     pub fn more(kind: Kind, count: usize) -> Entry {
         let narrow = kind.narrow();
@@ -3183,6 +3200,8 @@ impl Palette {
             return;
         };
         match choice {
+            // The row that ends a list of the text of the files says that the look was cut: the list is narrowed to the text already, and there is nothing to run.
+            Choice::More { narrow: Narrow::Text, .. } => {}
             // What stands for the rest of a group, and a prefix in the help, are not run: they narrow the search, for what is typed.
             Choice::More { narrow, .. } => {
                 let kept = words_of(self.narrow, &self.query(cx)).to_string();
@@ -4413,6 +4432,8 @@ impl Palette {
             Choice::History(_) => vec![(ENTER, tr_const!("on the line")), (with_command, tr_const!("run"))],
             Choice::Agent(agent) => Forms::of(agent).keys(),
             Choice::Project(_) => vec![(ENTER, tr_const!("go there")), (with_command, tr_const!("new tab"))],
+            // The row that says that a list of the text of the files was cut has no key: the words are what narrow it.
+            Choice::More { narrow: Narrow::Text, .. } => Vec::new(),
             Choice::More { .. } => vec![(ENTER, tr_const!("show all"))],
             Choice::Prefix(_) => vec![(ENTER, tr_const!("use it"))],
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
