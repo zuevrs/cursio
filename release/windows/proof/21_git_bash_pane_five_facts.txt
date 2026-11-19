@@ -2,7 +2,7 @@
 #@ config theme = "dark"
 #@ config terminal_command = '"C:\Users\RZuev\scoop\apps\git\current\bin\bash.exe" --login -i'
 #@ env CHERE_INVOKING=1
-#@ env ROW5_DIR=C:\cp\t\pack_win_tests_and_pane_facts_pc\row5
+#@ env ROW5_DIR={{WORLD}}\row5
 # Proof 21: Git Bash (bash.exe of Git for Windows, started as a login shell by `terminal_command`; a shell that sends no marks, so a plain pane), the five facts of T04.
 # CHERE_INVOKING keeps the login shell in the folder it was started in. 1 it starts and shows its prompt; 2 a typed line comes back; 3 Ctrl-C stops `sleep 30` and the prompt
 # returns (a Control-C typed as the byte 3, and the key `ctrl-c` of the window's own key path, a second step of its own); 4 a `cd` into a folder with a space and a Cyrillic
@@ -49,6 +49,8 @@ render {{OUT}}\g5_wide.png
 ctl files
 wait 1500
 describe {{OUT}}\g4_before.txt
+type mkdir -p "$(cygpath -u "$ROW5_DIR")/Тест папка" && git init -q -b main "$(cygpath -u "$ROW5_DIR")/Тест папка"\n
+wait 4000
 type cd "$(cygpath -u "$ROW5_DIR")/Тест папка"\n
 wait_for dump 10000 папка
 wait 6000
