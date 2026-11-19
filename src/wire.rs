@@ -169,12 +169,22 @@ pub fn note_subagent(list: &mut Vec<Subagent>, note: &SubagentNote) {
         // What has finished goes first, and then what has run longest of what an agent says of its own subagents. A helper of Cursio (`pane-N`: the
         // server's note of a pane that its Manager started) stays while it is at work, so that the `N subagents` of the tile says how many are: they are
         // as many as `max_children` lets the Manager start, and with the cap on them a Manager with twenty at work was told to have twelve.
-        let Some(at) = list.iter().position(|sub| sub.done).or_else(|| list.iter().position(|sub| !is_helper_pane(&sub.id))) else {
+        let Some(at) = list
+            .iter()
+            .position(|sub| sub.done)
+            .or_else(|| list.iter().position(|sub| !is_helper_pane(&sub.id)))
+            .or_else(|| (list.len() > MAX_HELPER_NOTES).then_some(0))
+        else {
             break;
         };
         list.remove(at);
     }
 }
+
+/// The most notes of helper panes that a list keeps when none has ended and no word of an agent's own subagents is left to make room. It is far above
+/// any `max_children` a person sets, and it is there because any process in a pane may say a status: words made to look like helpers (`pane-1`, `pane-2` ...)
+/// must not make the list, which is sent to every window with each status, grow without end.
+const MAX_HELPER_NOTES: usize = 256;
 
 /// Whether a note is the server's own, of a helper pane (`pane-N`), and not an agent's word of one of its subagents.
 fn is_helper_pane(id: &str) -> bool {
@@ -1833,6 +1843,13 @@ mod tests {
         assert!(list.iter().all(|sub| !sub.done), "what ended was made room of: {list:?}");
         // The id that is not the server's (`pane-x`, `pane-`) is an agent's own word and is held to the cap.
         assert!(!is_helper_pane("pane-x") && !is_helper_pane("pane-") && !is_helper_pane("a-1") && is_helper_pane("pane-7"));
+        // Words made to look like helpers, none ever done, do not make the list grow without end: past the bound the oldest goes, the newest stay.
+        let mut forged = Vec::new();
+        for n in 0..MAX_HELPER_NOTES + 50 {
+            note_subagent(&mut forged, &note(&format!("pane-{n}"), Some("forged"), None, None, false));
+        }
+        assert_eq!(forged.len(), MAX_HELPER_NOTES, "the list is bounded");
+        assert!(forged.iter().all(|sub| sub.id != "pane-0") && forged.iter().any(|sub| sub.id == format!("pane-{}", MAX_HELPER_NOTES + 49)));
     }
 
     #[test]
