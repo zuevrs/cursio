@@ -330,7 +330,7 @@ mod hostile_tests;
 #[cfg(test)]
 mod windows_tests;
 #[cfg(test)]
-mod hostile_fourth;
+mod hostile_fourth_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
