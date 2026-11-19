@@ -1,5 +1,5 @@
 //! What "Always allow" covers when a name is one that Windows reads otherwise than the text says it (b2833): a part that ends in a dot or a space, a part that names a stream, a short name
-//! of the disk (`GIT~1`), and a project that holds a program of the name of a command that is on the list of those that only look. `hostile_fourth` has the backslash.
+//! of the disk (`GIT~1`), and a project that holds a program of the name of a command that is on the list of those that only look. `hostile_fourth_windows_tests` has the backslash.
 
 use super::*;
 use crate::testkit::scratch::Scratch;

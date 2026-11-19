@@ -889,7 +889,8 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
 
 #[cfg(test)]
 mod hostile_fourth_tests;
-mod hostile_fourth;
+#[cfg(test)]
+mod hostile_fourth_windows_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1205,4 +1206,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod windows_names;
+mod windows_names_tests;
