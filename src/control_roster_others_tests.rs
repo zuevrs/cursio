@@ -41,7 +41,7 @@ fn the_agent_list_says_the_same_rows_in_words_and_in_json_and_a_row_of_the_perso
     assert_eq!(keys(&rows[0]), keys(&rows[13]), "the row of an agent that is no card has the keys of the cards");
     let last = &rows[13];
     assert_eq!((last["name"].as_str(), last["command"].as_str(), last["installed"].as_bool()), (Some("Zq Helper"), Some("zq-helper --fast"), Some(true)));
-    assert_eq!(last["version"], "unknown", "an installed program whose version was not asked is `unknown`, as for the twelve that did not answer");
+    assert_eq!(last["version"], "unknown", "an installed program whose version was not asked is `unknown`, as for the thirteen that did not answer");
     assert_eq!((last["opens"].as_str(), last["signed_in"].as_str(), last["models"].as_str()), (Some("Terminal"), Some("unknown"), Some("unknown")));
     let _ = std::fs::remove_dir_all(&root);
 }

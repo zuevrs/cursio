@@ -1,4 +1,4 @@
-//! The agents that are no card, after the cards in `agent list` (b860; the cards were nine then, and are twelve since Antigravity). The window offers more agents than
+//! The agents that are no card, after the cards in `agent list` (b860; the cards were nine then, and are thirteen since Devin). The window offers more agents than
 //! the cards (the person's own `[[agents]]`, and a row of the table when its program is found), and a Manager that read `agent_list` saw only the cards, so it could
 //! not know that an agent the person added was there to be started. The rows come after the cards, which stay in the order they had, in the same shape; a program
 //! that Cursio does not know is never run to ask it for a version (it may be anything the person wrote, and `--version` is a promise only a known program keeps).

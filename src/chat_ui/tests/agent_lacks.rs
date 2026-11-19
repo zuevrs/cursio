@@ -6,7 +6,7 @@
 use crate::chat_ui::agent_list::{AgentRow, lacks_in, lacks_line, lacks_of};
 use crate::vendors::{self, VendorId};
 
-/// What each of the twelve cards says today, written out. A card that gains a way (a side question, a steer into the turn) loses its word and the line here
+/// What each of the thirteen cards says today, written out. A card that gains a way (a side question, a steer into the turn) loses its word and the line here
 /// follows it; a card that is new has to be put here (`every_card_is_in_the_table`).
 // Mended to the new fact (the card of Droid): a tenth row. Droid's card has no side (no mode of it is recorded) and no request for a message into the turn, and it says nothing of a plan's usage.
 const TABLE: [(VendorId, &str); 13] = [

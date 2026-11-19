@@ -59,7 +59,7 @@ fn c3_sessions_knows_the_tenth_card_as_a_product_to_go_back_to() {
         let product = crate::sessions::Product::try_from(VendorId::Tenth);
         assert!(product.is_ok(), "a card that keeps sessions (here: asked of the agent) is a Product");
         let listed = crate::sessions::Product::all().iter().any(|product| VendorId::from(*product) == VendorId::Tenth);
-        assert!(listed, "and it is in the list of the products, after the eleven");
+        assert!(listed, "and it is in the list of the products, after the thirteen");
     });
 }
 
@@ -68,7 +68,7 @@ fn c4_the_library_has_the_tenth_card_for_its_skills_and_its_servers() {
     with_tenth(|| {
         assert!(crate::library::Agent::try_from(VendorId::Tenth).is_ok(), "a card with a skills folder is an agent of the library");
         let listed = crate::library::Agent::all().iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
-        assert!(listed, "and it is in the list of the library, after the eleven");
+        assert!(listed, "and it is in the list of the library, after the thirteen");
     });
 }
 
@@ -88,7 +88,7 @@ fn c4_mcp_setup_has_the_tenth_card_when_its_card_says_how_a_server_is_put_in() {
     with_tenth(|| {
         assert!(crate::mcp_setup::Agent::try_from(VendorId::Tenth).is_ok(), "a card that names its server file is an agent of mcp setup");
         let listed = crate::mcp_setup::Agent::all().iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
-        assert!(listed, "and it is in the list of mcp setup, after the eleven");
+        assert!(listed, "and it is in the list of mcp setup, after the thirteen");
     });
 }
 
