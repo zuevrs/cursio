@@ -134,3 +134,12 @@ fn the_scan_finds_every_agent_that_the_reader_reads() {
     missed.truncate(5);
     assert!(missed.is_empty(), "the reader reads an agent in lines that the scan names none in: {missed:?}");
 }
+
+#[test]
+fn the_words_of_all_the_scans_of_a_line_are_counted_together() {
+    // Thirty thousand words that name no agent, fewer than the scan looks at (`power::SCAN_WORDS`, 32768, with the decoys' words): a line that joins nothing is scanned once, to its end, and names none.
+    is_unknown(&behind_decoys(&"abcdefghijk lmnopqrstuv wxyzabcdefg\n".repeat(10_000)), "thirty thousand words that join nothing");
+    // The same words with a mark at the end of each line are scanned again as each shell joins them, and what the scans look at is counted in all, so that a line that joins costs no more than one that does not:
+    // the words past the bound are read as the name of an agent (a line that has more words than are looked at is read as if it named one).
+    is_full(&behind_decoys(&"abcdefghijk\\\nlmnopqrstuv^\nwxyzabcdefg`\n".repeat(10_000)), "thirty thousand words that join, in three scans");
+}

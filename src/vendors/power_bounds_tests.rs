@@ -134,6 +134,9 @@ fn the_worst_line_of_each_bound_is_read_in_a_short_time() {
         ("a script eight times over", fan),
         ("wrapped ten deep", wrapped(10)),
         ("the scan of a mebibyte", "ab ".repeat((1 << 20) / 3)),
+        // The most that the scan reads of a line that is cut: fewer words than it looks at in one scan, and a mark in each that a shell may join the next line with, so that the line is scanned as it is and then
+        // as a shell joins it, and the words of the two scans together are what the one bound counts (`names_an_agent`).
+        ("the scan of a line that joins", "abcdefghijk\\\nlmnopqrstuv^\nwxyzabcdefg`\n".repeat(10_000)),
     ];
     let mut worst = Duration::ZERO;
     for (what, line) in &lines {
