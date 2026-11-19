@@ -2687,7 +2687,7 @@ pub trait Runner: Send + Sync {
         arguments: Value,
     ) -> Result<crate::plugin_proto::ToolCallResult, String> {
         let mut line = crate::server::Line::open(false)
-            .map_err(|err| format!("cannot connect to Cursio session server: {err}"))?;
+            .map_err(|err| format!("cannot connect to Cursio session server: {}", crate::io_words::why(&err)))?;
         match line.call(&crate::wire::Request::PluginTool {
             id: String::new(),
             tool: full_name.to_string(),
@@ -2698,7 +2698,7 @@ pub trait Runner: Send + Sync {
             }
             Ok(crate::wire::Reply::Error { message, .. }) => Err(message),
             Ok(other) => Err(format!("unexpected server reply: {other:?}")),
-            Err(err) => Err(format!("session server error: {err}")),
+            Err(err) => Err(format!("session server error: {}", crate::io_words::why(&err))),
         }
     }
 }
