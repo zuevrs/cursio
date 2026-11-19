@@ -1,10 +1,10 @@
-//! The backgrounds of an empty Thread besides the field of letters (b2636, his tick of the row `Empty Thread background`): Plain, Aurora, Dot grid and Dusk, and the LIST that holds all
+//! The backgrounds of an empty Thread besides the field of letters (b2636, the row `Empty Thread background`): Plain, Aurora, Dot grid and Dusk, and the LIST that holds all
 //! five (`LIST`: for each its word in the file, its name in the row of Settings and how it is drawn), so that the row is made from the list and a background that a plugin adds later is
 //! one line more in it. That side is NOT built: the setting is still a closed list of words (`config::ThreadBackground`), and a plugin's word would need it opened.
 //!
 //! The three that draw are made of the same few PIECES (`Piece`: a ramp of one ink down the card, a soft light, a dot) that a PLAN gives out of a SCENE (the look, the size of the room, the
 //! field's clock, how awake the person is and where the pointer is), and ONE painter gives them to the window (`paint`). The plan is arithmetic, so the tests read it (`Plan::over`) as the
-//! field's ground is read (`surface`), in every scheme, and the pictures for the desk are drawn from it. Nothing here is an image: a piece is a ramp, a blurred rectangle or a rounded one.
+//! field's ground is read (`surface`), in every scheme, and the pictures that show the backgrounds are drawn from it. Nothing here is an image: a piece is a ramp, a blurred rectangle or a rounded one.
 //!
 //! THE INKS are the look's own: the colours of Projects (`Theme::project`, which are fitted to read on every surface) for the three that have a hue, and the text's own ink for the dots; no
 //! colour is typed in this file. All of it is ink UNDER the words, so it is held to what the words need (`bearable`): the strongest a picture may be is the one under which the text, the dim
