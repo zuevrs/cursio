@@ -8,14 +8,15 @@
 //! `tr_f!`, `write!`, `println!` and the like), and for each hole of theirs that is a variable by itself (`{error}`, `{error:?}`, or `{}` with `error`
 //! after it) it asks where the variable came from. It is an `io::Error` where the text says so, and only there: the variable is bound by `Err(error)`
 //! of a `match` or an `if let` over a call that returns one, or by the closure of a `map_err` (or `unwrap_or_else`, ...) over such a call, or it is
-//! given as `error: &io::Error`. A call returns one when it is a function of `std::fs`, of a `File` or a socket, a program that is run (`spawn`,
-//! `output`, `status`), a method of `Read` or `Write`, or a function of this program that is declared to return an `io::Result`.
+//! given as `error: &io::Error`. A call that is made into a variable first (`let read = if .. { io::read_to_string(..) } else { fs::read_to_string(..) };`)
+//! is followed that one step. A call returns an `io::Error` when it is a function of `std::fs` or `std::io`, of a `File` or a socket, a program that is
+//! started (`spawn()`, `output`, `status`), a method of `Read` or `Write`, a function of a type of this program that is declared to return an `io::Result`
+//! (`Line::open`), a function of this program that is, or a chain that makes an `io::Error` itself (`Err(io::Error::other(..))`).
 //!
-//! What it does not see is not found, and is not said to be fine: an error that went through a variable of its own (`let outcome = ..; if let
-//! Err(error) = outcome`), through a function that is not declared to return an `io::Result`, through `?` into another kind of error, or as
-//! `error.to_string()`. The places it finds are in `NOT_YET_MENDED`, by file: a table that only shrinks (a place mended takes its number down, a
-//! new place cannot be added).
-
+//! What it does not see is not found, and is not said to be fine: an error that went through a method of a type of the program (`line.call(..)`), a function
+//! that a variable holds, an `Option` or a tuple of results, what a thread gave back, a function that is not declared to return an `io::Result`, `?` into
+//! another kind of error, or `error.to_string()`. The places it finds are in `NOT_YET_MENDED`, by file: a table that only shrinks (a place mended takes
+//! its number down, a new place cannot be added).
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Walk, blank_items_marked, is_test_file, without_test_items};
@@ -66,10 +67,15 @@ const KEEPS_THE_ERROR: &[&str] = &["map", "and_then", "inspect", "as_ref", "as_m
 /// The methods whose closure is given the error of the `Result` they are called on.
 const GIVES_THE_ERROR: &[&str] = &["map_err", "or_else", "unwrap_or_else", "inspect_err", "is_err_and"];
 
-/// The files that still put an `io::Error` into a line bare, and in how many places each: what the scanner found when the rule was made, less
-/// what has been mended since. The table only goes down: a place that is mended takes its number down (a file with none leaves the table), and
-/// a place that is new is a fault whatever the table says.
+/// The files that still put an `io::Error` into a line bare, and in how many places each: what the scanner found when the rule was made, and what it
+/// found when it learned to see more, less what has been mended since. The table only goes down: a place that is mended takes its number down (a
+/// file with none leaves the table), and a place that is new is a fault whatever the table says.
 const NOT_YET_MENDED: &[(&str, usize)] = &[
+    ("src/acp/omp_rpc.rs", 1),
+    ("src/gitops/cli.rs", 1),
+    ("src/mcp.rs", 1),
+    ("src/remote.rs", 1),
+    ("src/scheduler.rs", 2),
 ];
 
 /// A place that puts an `io::Error` into a line bare.
@@ -88,6 +94,8 @@ pub(super) struct Declared {
     in_file: BTreeMap<String, BTreeSet<String>>,
     everywhere: BTreeSet<String>,
     variants: BTreeMap<String, BTreeSet<String>>,
+    /// The functions of a type (`Line::open`) that every declaration of them in the program gives an `io::Result`.
+    assoc: BTreeSet<String>,
 }
 
 /// The code of a source with each comment, string and character blanked to spaces (the newlines stay, so a place has the line it had), and
@@ -301,8 +309,65 @@ fn function_start(code: &[u8], at: usize) -> usize {
     0
 }
 
-/// The names the program declares with an `io::Result` (or an `io::Error`) as their return, and the other names it declares, from one file's code.
-fn signatures(code: &str) -> Vec<(String, bool)> {
+/// The type of the `impl` block that the item at `at` is in: `Line` for a function of `impl Line {` and of `impl Drop for Line {`.
+fn impl_type_of(code: &[u8], at: usize) -> Option<String> {
+    // The brace that opens the block `at` is in.
+    let mut depth = 0usize;
+    let mut open = None;
+    for i in (0..at).rev() {
+        match code[i] {
+            b'}' => depth += 1,
+            b'{' => {
+                if depth == 0 {
+                    open = Some(i);
+                    break;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    let open = open?;
+    // Its header runs from the end of the item before it.
+    let start = (0..open).rev().find(|i| matches!(code[*i], b';' | b'}' | b'{')).map_or(0, |i| i + 1);
+    let header = text(&code[start..open]);
+    let mut at_impl = None;
+    for (i, _) in header.match_indices("impl") {
+        let before_ok = i == 0 || !Walk::is_word_byte(header.as_bytes()[i - 1]);
+        let after_ok = header.as_bytes().get(i + 4).is_some_and(|b| b.is_ascii_whitespace() || *b == b'<');
+        if before_ok && after_ok {
+            at_impl = Some(i + 4);
+            break;
+        }
+    }
+    let mut rest = header[at_impl?..].trim_start();
+    // The generics of the block: `impl<T: Foo> Line<T>`.
+    if rest.starts_with('<') {
+        let mut depth = 0usize;
+        let end = rest.char_indices().find(|(_, c)| {
+            match c {
+                '<' => depth += 1,
+                '>' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            depth == 0
+        })?;
+        rest = rest[end.0 + 1..].trim_start();
+    }
+    // `impl Trait for Type`: the type is after the `for`.
+    if let Some(at) = rest.find(" for ") {
+        rest = rest[at + 5..].trim_start();
+    }
+    let rest = rest.trim_start_matches('&').trim_start();
+    let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).unwrap_or(rest.len());
+    let path = &rest[..end];
+    let name = path.rsplit("::").next().unwrap_or("");
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// What the program declares, from one file's code: each function by name, whether it gives an `io::Result` (or an `io::Error`), and the type of the `impl`
+/// block that it is in, if it is in one.
+fn signatures(code: &str) -> Vec<(String, bool, Option<String>)> {
     let bytes = code.as_bytes();
     let mut out = Vec::new();
     for (p, _) in code.match_indices("fn ") {
@@ -337,7 +402,7 @@ fn signatures(code: &str) -> Vec<(String, bool)> {
             let end = (after..bytes.len()).find(|i| matches!(bytes[*i], b'{' | b';')).unwrap_or(bytes.len());
             contains(&bytes[after..end], b"io::Result") || contains(&bytes[after..end], b"io::Error")
         };
-        out.push((text(&bytes[name_start..name_end]), io));
+        out.push((text(&bytes[name_start..name_end]), io, impl_type_of(bytes, p)));
     }
     out
 }
@@ -369,12 +434,22 @@ pub(super) fn declared(sources: &[(&str, String)]) -> Declared {
     let mut in_file: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut with_io: BTreeSet<String> = BTreeSet::new();
     let mut without_io: BTreeSet<String> = BTreeSet::new();
+    let mut assoc_with_io: BTreeSet<String> = BTreeSet::new();
+    let mut assoc_without_io: BTreeSet<String> = BTreeSet::new();
     let mut variants = BTreeMap::new();
     for (path, source) in sources {
         let masked = mask(source);
         let mut here = BTreeSet::new();
         let mut elsewhere = BTreeSet::new();
-        for (name, io) in signatures(&masked.code) {
+        for (name, io, owner) in signatures(&masked.code) {
+            if let Some(owner) = owner {
+                let key = format!("{owner}::{name}");
+                if io {
+                    assoc_with_io.insert(key);
+                } else {
+                    assoc_without_io.insert(key);
+                }
+            }
             if io {
                 here.insert(name.clone());
                 with_io.insert(name);
@@ -389,7 +464,8 @@ pub(super) fn declared(sources: &[(&str, String)]) -> Declared {
         variants.insert(path.to_string(), io_variants(&masked.code));
     }
     let everywhere = with_io.difference(&without_io).cloned().collect();
-    Declared { in_file, everywhere, variants }
+    let assoc = assoc_with_io.difference(&assoc_without_io).cloned().collect();
+    Declared { in_file, everywhere, variants, assoc }
 }
 
 /// One link of a chain of calls: `File::open(p)` is `open` with the path `File::`, `.map(f)` is a method.
@@ -770,25 +846,110 @@ impl Scan<'_> {
     /// Whether `code[from..to]` is a `Result` whose error is an `io::Error`, by the last call of its chain that makes it.
     fn io_result(&self, from: usize, to: usize) -> bool {
         let chain = self.chain(from, to);
+        // An `io::Error` that the chain makes itself (`.unwrap_or_else(|_| Err(io::Error::other("..")))`, `.ok_or_else(|| io::Error::new(..))`) is what its error is.
+        let begins = chain.last().map_or(to, |elem| elem.at);
+        if contains(&self.code[begins.min(to)..to], b"io::Error::") {
+            return true;
+        }
         for elem in &chain {
             if elem.method && KEEPS_THE_ERROR.contains(&elem.name.as_str()) {
                 continue;
             }
             if elem.variable {
-                return self.is_typed_io(&elem.name, elem.at);
+                return self.is_typed_io(&elem.name, elem.at) || self.is_made_io(&elem.name, elem.at);
             }
             return self.returns_io(elem, &chain);
         }
         false
     }
 
+    /// Whether the variable `name`, as it stands at `at`, was made by a `let` of this function from a `Result` whose error is an `io::Error` (or from an `if`
+    /// whose every block ends so): the last `let` of the name before `at` tells it.
+    fn is_made_io(&self, name: &str, at: usize) -> bool {
+        let code = self.code;
+        let floor = function_start(code, at);
+        let mut end = at;
+        while let Some(p) = last_word(&code[floor..end], name.as_bytes()) {
+            let p = floor + p;
+            end = p;
+            let before = skip_blank_back(code, p);
+            let w = word_ending_at(code, before);
+            let by_let = w == b"let" || (w == b"mut" && word_ending_at(code, skip_blank_back(code, before - w.len())) == b"let");
+            if !by_let {
+                continue;
+            }
+            let after = skip_blank_forward(code, p + name.len());
+            if code.get(after) == Some(&b':') && code.get(after + 1) != Some(&b':') {
+                let stop = (after + 1..code.len()).find(|i| matches!(code[*i], b'=' | b';')).unwrap_or(code.len());
+                return contains(&code[after + 1..stop], b"io::Result") || contains(&code[after + 1..stop], b"io::Error");
+            }
+            if code.get(after) != Some(&b'=') || code.get(after + 1) == Some(&b'=') {
+                return false;
+            }
+            let from = skip_blank_forward(code, after + 1);
+            let to = self.statement_end(from);
+            return self.is_io_value(from, to);
+        }
+        false
+    }
+
+    /// The end of the expression that begins at `from` and ends at the `;` of its statement.
+    fn statement_end(&self, from: usize) -> usize {
+        let code = self.code;
+        let mut depth = 0usize;
+        for i in from..code.len() {
+            match code[i] {
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' if depth == 0 => return skip_blank_back(code, i),
+                b')' | b']' | b'}' => depth -= 1,
+                b';' if depth == 0 => return skip_blank_back(code, i),
+                _ => {}
+            }
+        }
+        code.len()
+    }
+
+    /// Whether the expression `code[from..to]` is an `io::Result`: a chain of calls, or an `if` of which every block ends in one.
+    fn is_io_value(&self, from: usize, to: usize) -> bool {
+        let code = self.code;
+        if !code[from..to].starts_with(b"if ") {
+            return self.io_result(from, to);
+        }
+        let mut at = from;
+        loop {
+            let Some(open) = (at..to).find(|i| code[*i] == b'{') else { return false };
+            let Some(close) = matching(code, open) else { return false };
+            let tail = (open + 1..close).rev().find(|i| code[*i] == b';').map_or(open + 1, |i| i + 1);
+            let tail = skip_blank_forward(code, tail);
+            if !self.io_result(tail, skip_blank_back(code, close)) {
+                return false;
+            }
+            let rest = skip_blank_forward(code, close + 1);
+            if rest >= to || !code[rest..].starts_with(b"else") {
+                return false;
+            }
+            let next = skip_blank_forward(code, rest + 4);
+            if code.get(next) == Some(&b'{') {
+                let Some(last) = matching(code, next) else { return false };
+                let tail = (next + 1..last).rev().find(|i| code[*i] == b';').map_or(next + 1, |i| i + 1);
+                return self.io_result(skip_blank_forward(code, tail), skip_blank_back(code, last));
+            }
+            at = next;
+        }
+    }
+
     fn returns_io(&self, elem: &Elem, chain: &[Elem]) -> bool {
         let name = elem.name.as_str();
         if elem.method {
             return match name {
-                "spawn" | "output" | "status" => chain.iter().any(|e| {
-                    e.path.contains("Command") || matches!(e.name.as_str(), "arg" | "args" | "current_dir" | "env" | "envs" | "env_remove" | "env_clear" | "stdin" | "stdout" | "stderr")
-                }),
+                // `spawn` with nothing in its parentheses is the start of a program (a thread is started with the function it runs).
+                "spawn" | "output" | "status" => {
+                    (name == "spawn" && !elem.args)
+                        || chain.iter().any(|e| {
+                            e.path.contains("Command")
+                                || matches!(e.name.as_str(), "arg" | "args" | "current_dir" | "env" | "envs" | "env_remove" | "env_clear" | "stdin" | "stdout" | "stderr")
+                        })
+                }
                 "open" => chain.iter().any(|e| e.path.contains("OpenOptions") || matches!(e.name.as_str(), "read" | "write" | "append" | "create" | "create_new" | "truncate")),
                 "read" | "write" => elem.args || self.is_declared(name),
                 _ => IO_METHODS.contains(&name) || self.is_declared(name),
@@ -806,6 +967,13 @@ impl Scan<'_> {
         }
         if path == "io::" || path.ends_with("::io::") {
             return matches!(name, "copy" | "read_to_string");
+        }
+        // A function of a type that the program declares (`Line::open`), by the type that stands before it.
+        if let Some(owner) = path.strip_suffix("::").and_then(|path| path.rsplit("::").next())
+            && !owner.is_empty()
+            && self.declared.assoc.contains(&format!("{owner}::{name}"))
+        {
+            return true;
         }
         self.is_declared(name)
     }
@@ -1281,6 +1449,55 @@ fn b(path: &Path, out: &mut dyn Write) {
 }
 "#;
         assert_eq!(names_in(source), ["why", "error"]);
+    }
+
+    #[test]
+    fn a_function_of_a_type_a_program_that_starts_a_made_variable_and_an_error_made_in_the_chain_are_found() {
+        let source = r#"
+struct Line;
+impl Line {
+    pub fn open(start: bool) -> io::Result<Line> { Ok(Line) }
+    pub fn name(&self) -> Result<String, String> { Ok(String::new()) }
+}
+fn a() -> Result<(), String> {
+    let line = crate::server::Line::open(false).map_err(|error| format!("cannot connect: {error}"))?;
+    Ok(())
+}
+fn b(command: &mut Command) -> Result<(), String> {
+    let child = command.spawn().map_err(|error| format!("cannot start: {error}"))?;
+    Ok(())
+}
+fn c(from: &str) -> Result<String, String> {
+    let read = if from == "-" { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(from) };
+    read.map_err(|error| format!("cannot read {from}: {error}"))
+}
+fn d(waited: Result<io::Result<Out>, Box<dyn Any>>) -> Result<Out, String> {
+    let printed = waited.unwrap_or_else(|_| Err(io::Error::other("the wait failed")));
+    printed.map_err(|error| format!("cannot wait: {error}"))
+}
+fn e(other: &Other) -> Result<(), String> {
+    other.name().map_err(|error| format!("not io: {error}"))?;
+    Thing::name().map_err(|error| format!("not io either: {error}"))?;
+    Thread::spawn(|| 1).map_err(|error| format!("a thread: {error}"))?;
+    Ok(())
+}
+fn f(parsed: Result<u8, String>) -> String {
+    let wrapped = parsed.map_err(|error| io::Error::other(format!("a garbled answer: {error}")));
+    let shown = wrapped.map_err(|error| format!("not read: {error}"));
+    format!("{shown:?}")
+}
+"#;
+        assert_eq!(names_in(source), ["error", "error", "error", "error", "error"], "the four of the file are the first four, and the last is what `io::Error::other` made of a text");
+    }
+
+    #[test]
+    fn the_type_of_the_block_that_a_function_is_in_is_found_for_an_impl_and_a_trait_impl_and_not_for_a_trait_or_a_free_function() {
+        let code = "impl Line {\n fn a() {}\n}\nimpl<T: Clone> Drop for Wrapper<T> where T: Send {\n fn b() {}\n}\ntrait Run {\n fn c();\n}\nfn d() {}\n";
+        let at = |name: &str| code.find(&format!("fn {name}")).unwrap();
+        assert_eq!(impl_type_of(code.as_bytes(), at("a")).as_deref(), Some("Line"));
+        assert_eq!(impl_type_of(code.as_bytes(), at("b")).as_deref(), Some("Wrapper"));
+        assert_eq!(impl_type_of(code.as_bytes(), at("c")), None);
+        assert_eq!(impl_type_of(code.as_bytes(), at("d")), None);
     }
 
     #[test]
