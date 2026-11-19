@@ -31,7 +31,7 @@ impl TerminalView {
     /// the setting and the trusted kinds (opens, asks in the sheet, or nothing).
     pub(super) fn open_link(&mut self, uri: &str, cx: &mut Context<Self>) {
         match apps::door(self.app_links, &apps::trusted(), uri) {
-            Door::Open if self.web_links == crate::config::WebLinks::Cursio && apps::is_web(uri) => {
+            Door::Open if links::goes_to_cursio(self.web_links, uri) => {
                 cx.emit(TerminalViewEvent::OpenWebLink(uri.trim().to_string()));
             }
             Door::Open => links::open(uri, cx),

@@ -30,6 +30,11 @@ impl ChatView {
         self.side.beside = Some(Beside { program, thread });
     }
 
+    /// The Thread that this view's rows are beside, where the view draws a side's rows: what its links and its window-wide asks go through.
+    pub(in crate::chat_ui) fn thread_beside(&self) -> Option<WeakEntity<ChatView>> {
+        self.side.beside.as_ref().map(|beside| beside.thread.clone())
+    }
+
     /// Whether the answer `item` of this view has the button of `Add to the Thread` under it: only in the view of a side's rows, and where `offered` says.
     pub(in crate::chat_ui) fn add_to_thread_offered(&self, item: &Item, in_flight: bool, cx: &App) -> bool {
         let Some(beside) = &self.side.beside else { return false };

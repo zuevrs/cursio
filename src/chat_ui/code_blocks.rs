@@ -1342,7 +1342,7 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
             .markdown_extensions(math_draw::with_math(issue_chip::extensions(theme, &door)))
             // The right button on a link is the menu of the link (`link_menu`); every other press is what it was.
             .on_link_click(move |url, event, window, cx| {
-                if !link_menu::asked(&door, url, event, window, cx) { crate::links::clicked(url, cx) }
+                if !link_menu::asked(&door, url, event, window, cx) { view_links::follow(&door, url, cx) }
             })
             .code_block_actions(move |block, _, _| {
                 let code = block.code();
