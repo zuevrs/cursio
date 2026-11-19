@@ -564,6 +564,9 @@ pub enum Pick {
     SoundVolume(config::SoundVolume),
     /// How far the words of the window stand from what is behind them (`text_contrast`, b2025): both words are written, `normal` too, for the same reason.
     TextContrast(config::TextContrast),
+    /// The profile that a new Thread starts with (`default_profile`), by its name as it is written in the file; an empty name is none, and the key is taken out so
+    /// that a file that never named one reads as before.
+    DefaultProfile(String),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -947,6 +950,8 @@ impl Pick {
             Pick::MachineOrder(names) => one("", "machine_order", Setting::List(names.clone())),
             Pick::SoundVolume(volume) => one("notifications", "sound_volume", Setting::Text(volume.word().to_string())),
             Pick::TextContrast(contrast) => one("", "text_contrast", Setting::Text(contrast.word().to_string())),
+            Pick::DefaultProfile(name) if name.trim().is_empty() => vec![Change::Unset { table: "", key: "default_profile" }],
+            Pick::DefaultProfile(name) => one("", "default_profile", Setting::Text(name.trim().to_string())),
         }
     }
 

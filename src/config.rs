@@ -3741,6 +3741,11 @@ pub struct Config {
     /// The agent that New Chat starts: its name, or its id in the catalogue. Left out, it is the first that is ready. A new Thread takes the agent used last in its
     /// project (or folder) first, then the one used last anywhere, and only then this one (`workspace::agent_switch::agent_for_new_thread`).
     pub default_chat_agent: Option<String>,
+    /// The name of a `[[profile]]` that a new Thread starts with: its agent and its model, effort and mode, in place of the agent that the last Thread used (the
+    /// row `New Thread starts with` of Settings, Agents under Profiles writes it). Left out, a new Thread is as it was; a name that no profile has is left out too,
+    /// and a profile that cannot be started from here (its agent is not installed) is told, and the agent that a new Thread would take starts
+    /// (`workspace::agent_switch::default_profile_start`).
+    pub default_profile: Option<String>,
     /// Limits on subagent orchestration (`[orchestration]`).
     pub orchestration: OrchestrationConfig,
     /// What a plain click on the icon in the menu bar opens: `bar` (the default: the quick-entry bar, and the menu on the right
@@ -4090,6 +4095,7 @@ impl Default for Config {
             own_acp: Vec::new(),
             profiles: Vec::new(),
             default_chat_agent: None,
+            default_profile: None,
             orchestration: OrchestrationConfig::default(),
             menubar_click: MenubarClick::default(),
             quick_entry: QuickEntryConfig::default(),
@@ -5645,6 +5651,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # that agent words them, and one line that says when to use it. The `+` menu of the tab strip lists them, and a Manager reads them
 # through `cursio agent list` and starts a helper by one (`cursio agent start --profile Review`). A helper never starts with more
 # power than its Manager, and that includes the power of the profile's mode. Leave a key out for the agent's own.
+# A name at the top of this file in default_profile is the profile that New Thread starts (Settings, Agents, "New Thread
+# starts with"): its agent, with its model, effort and mode. Left out, a new Thread is the agent that was used last.
 #
 # [[profile]]
 # name = "Review"
@@ -9313,3 +9321,7 @@ mod text_contrast_tests;
 // `notifications.sound_volume` (b2025): how loud the tones of the Sound cells are.
 #[cfg(test)]
 mod sound_volume_tests;
+
+// `default_profile`: the profile that a New Thread starts with, and the key that the row of Settings, Agents writes and takes out.
+#[cfg(test)]
+mod default_profile_tests;

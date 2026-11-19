@@ -368,10 +368,15 @@ impl Workspace {
         self.open_thread_tab_in(cwd, agentless_ok, window, cx)
     }
 
-    /// The agent that a New Thread started in `cwd` takes (`agent_for_new_thread`): the one used last in its project, else the one used last anywhere, else the one the
-    /// settings name, else the first that is ready. It is the one place for the choice, asked by the press (`open_thread_tab_in`) and by the adapter that is held before the
-    /// press (`warm_watch::first_new_thread`), so that the adapter that waits is the agent that the press starts. None where no agent can be started.
+    /// The agent that a New Thread started in `cwd` takes: that of the profile the settings name for a new Thread (`default_profile_start`), else (`agent_for_new_thread`) the one
+    /// used last in its project, else the one used last anywhere, else the one the settings name, else the first that is ready. It is the one place for the choice, asked by the
+    /// press (`open_thread_tab_in`) and by the adapter that is held before the press (`warm_watch::first_new_thread`), so that the adapter that waits is the agent that the press
+    /// starts. None where no agent can be started.
     pub(super) fn agent_for_a_new_thread_in(&self, cwd: Option<&Path>, cx: &gpui_kit::App) -> Option<catalogue::Entry> {
+        // The profile that the settings name for a new Thread comes first, with the very agent that a press on it starts, so the adapter that waits is that one too.
+        if let Ok(Some((entry, _))) = self.default_profile_start() {
+            return Some(entry);
+        }
         let root = self.memory_key_of(cwd);
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
@@ -386,6 +391,13 @@ impl Workspace {
 
     /// The same in the folder that is given (the menu bar's New Tab has the start folder, as its shell has).
     pub(super) fn open_thread_tab_in(&mut self, cwd: Option<PathBuf>, agentless_ok: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        // The profile that the settings name for a new Thread starts with its model, effort and mode on the line. One that cannot be started from here is told in the pane
+        // of the Thread that opens, and the agent that a new Thread would take starts as it did.
+        let unstartable = match self.default_profile_start() {
+            Ok(Some((entry, line))) => return self.start_thread_tab(cwd, &entry, line, window, cx),
+            Ok(None) => None,
+            Err(why) => Some(why),
+        };
         let chosen = self.agent_for_a_new_thread_in(cwd.as_deref(), cx);
         let Some(entry) = chosen else {
             if !agentless_ok {
@@ -396,7 +408,28 @@ impl Workspace {
             return Some(self.open_agentless_thread(cwd, window, cx));
         };
         let line = entry.start_line();
-        self.start_thread_tab(cwd, &entry, line, window, cx)
+        let pane = self.start_thread_tab(cwd, &entry, line, window, cx);
+        if let Some(why) = unstartable {
+            self.say_here(why, true, cx);
+        }
+        pane
+    }
+
+    /// What the profile that the settings name as the one New Thread starts (`default_profile`) would start: the agent and the whole line, the very ones that a press on that
+    /// profile in the menu of the plus starts (`profile_start`). None where the settings name none, where no profile has the name (the row says it is the agent used last
+    /// then), and in the window of another computer, where what a Thread is made of is not known from here: the choice of the agent stands as it was. An error, in the words
+    /// of a line of the window, where the profile is there and cannot be started from here (its agent is not installed, or it names none of the nine).
+    pub(super) fn default_profile_start(&self) -> Result<Option<(catalogue::Entry, String)>, String> {
+        let Some(named) = self.config.default_profile.as_deref().map(str::trim).filter(|named| !named.is_empty()) else {
+            return Ok(None);
+        };
+        if self.machine.is_some() {
+            return Ok(None);
+        }
+        let Some(profile) = crate::config::ProfileConfig::find(&self.config.profiles, named) else {
+            return Ok(None);
+        };
+        self.profile_start(&profile.name).map(Some).map_err(|why| format!("{}: {why}", profile.name))
     }
 
     /// A tab that is a Thread of `entry`, started by `line` (the entry's own start line, or that line with a profile's model, effort and mode on it).
