@@ -528,7 +528,8 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
 // Mended by build11_agent_settings_sheet: this table said that omp had the only door and the other eight none. Seven of those eight now
 // have a sheet that reads their own files (`VendorSpec::settings_sheet` on each card, the door named for the agent), and Grok, which has no
 // settings file that Cursio knows of, is the one that has none. Mended to the new fact: Hermes Agent is the eleventh card and has none either (no
-// file of its settings is known), so the table has eleven rows and three of them say none. Mended by the Antigravity card: it is the twelfth, and has no sheet yet, so the table has twelve rows and four of them say none.
+// file of its settings is known), so the table has eleven rows and three of them say none. Mended by the Antigravity card, item 5: it is the twelfth, and has a sheet that reads the
+// keys of its `settings.json` that its pages name, so eight agents have a door besides omp's, and Grok, Droid and Hermes Agent are the three of the twelve rows that say none.
 #[test]
 fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_grok_and_hermes() {
     use crate::vendors::{VendorId, settings_door};
@@ -544,7 +545,8 @@ fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_gr
             VendorId::OpenCode => Some("OpenCode settings"),
             VendorId::Gemini => Some("Gemini CLI settings"),
             VendorId::Dsh => Some("dsh settings"),
-            VendorId::Grok | VendorId::Droid | VendorId::Antigravity => None,
+            VendorId::Antigravity => Some("Antigravity settings"),
+            VendorId::Grok | VendorId::Droid => None,
             VendorId::Hermes => None,
             VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
         };
