@@ -7,8 +7,10 @@
 //! read back. Nothing here knows of GPUI, of the plugin host or of the server: plain functions, tested as such.
 
 use super::{Doc, Input, Mode, Native, Opened, Surface, SurfaceNode};
+use crate::plugin_proto::picture;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::path::Path;
 use std::time::Duration;
 
 /// What one panel may hold: nodes, and bytes of text in all of them.
@@ -66,6 +68,49 @@ pub fn news(doc: &Value) -> Result<Native, Refused> {
     Ok(Native::Snapshot { structured: true, surfaces: vec![opened] })
 }
 
+/// The news that makes a window hold `doc`, for a document that a plugin PROCESS sent (b2696): what `news` makes of it, with each `image` node settled. A picture of a document is read
+/// where the plugin runs, from the plugin's `folder` or from the bytes the node holds, checked and kept as a file in `keep_in` (`plugin_proto::picture`), and the node that a window is told
+/// has that file (`file`) and its size in pixels (`pw`, `ph`) in place of what the plugin wrote (`src`, `data`, and any `file` of its own: a window is told no path that the host did not
+/// write). A document with a picture that is refused is refused whole: over a cap it is a budget refusal, and otherwise a bad document.
+pub fn news_with_pictures(doc: &Value, folder: &Path, keep_in: &Path) -> Result<Native, Refused> {
+    let mut news = news(doc)?;
+    settle_pictures(&mut news, folder, keep_in)?;
+    Ok(news)
+}
+
+/// The `image` nodes of `news`, each given the file that the host kept for it. The ops of a snapshot are flat (`["add", id, parent, before, node]`, `Surface::rebuild`), whatever shape
+/// the plugin wrote, so that this is the one place where a node of that kind is found.
+fn settle_pictures(news: &mut Native, folder: &Path, keep_in: &Path) -> Result<(), Refused> {
+    let Native::Snapshot { surfaces, .. } = news else { return Ok(()) };
+    let mut budget = picture::Budget::default();
+    for opened in surfaces {
+        for op in &mut opened.ops {
+            let Some(parts) = op.as_array_mut() else { continue };
+            if parts.first().and_then(Value::as_str) != Some("add") {
+                continue;
+            }
+            let id = parts.get(1).and_then(Value::as_str).unwrap_or_default().to_string();
+            let Some(node) = parts.get_mut(4).and_then(Value::as_object_mut) else { continue };
+            if node.get("k").and_then(Value::as_str) != Some("image") {
+                continue;
+            }
+            let mut props = node.get("p").and_then(Value::as_object).cloned().unwrap_or_default();
+            let kept = picture::take(&props, folder, keep_in, &mut budget).map_err(|refusal| match refusal {
+                picture::Refusal::Cap(why) => Refused::Budget(why),
+                picture::Refusal::Bad(why) => Refused::Bad(format!("image `{id}`: {why}")),
+            })?;
+            for key in ["src", "data", "file", "pw", "ph"] {
+                props.remove(key);
+            }
+            props.insert("file".into(), json!(kept.file));
+            props.insert("pw".into(), json!(kept.width));
+            props.insert("ph".into(), json!(kept.height));
+            node.insert("p".into(), Value::Object(props));
+        }
+    }
+    Ok(())
+}
+
 /// The news that makes a window hold nothing of a panel: it is closed.
 pub fn closing() -> Native {
     Native::Snapshot { structured: false, surfaces: Vec::new() }
@@ -117,7 +162,7 @@ pub const FENCE_CODE: usize = 64 * 1024;
 pub fn describe(doc: &Doc) -> String {
     const LINES: usize = 400;
     fn words(node: &SurfaceNode) -> String {
-        for key in ["text", "label", "title", "head", "value", "spans"] {
+        for key in ["text", "label", "title", "head", "value", "spans", "alt"] {
             let found = match node.props.get(key) {
                 Some(Value::String(text)) => text.clone(),
                 Some(Value::Array(runs)) => runs.iter().filter_map(|run| run.get("t").and_then(Value::as_str)).collect(),
