@@ -132,6 +132,11 @@ fn the_level_of_integrity_of_a_copy_is_lowered_to_the_level_that_is_asked_and_re
 /// Starts this test program again as the child that says what its token is, by the start that `spawn` makes (given the command and the log), waits for it to end, and gives the line that
 /// it said on the log that it was given.
 fn what_a_child_says(spawn: impl FnOnce(&Command, &std::fs::File) -> std::io::Result<Spawned>) -> String {
+    what_a_child_says_or_how_it_ended(spawn).unwrap_or_else(|(log, code)| panic!("the program said what its token is, on the log that it was given: {log:?} (it ended with {code:x?})"))
+}
+
+/// What `what_a_child_says` gives, or, for a child that said nothing of it, what is on its log and the code that it ended with.
+fn what_a_child_says_or_how_it_ended(spawn: impl FnOnce(&Command, &std::fs::File) -> std::io::Result<Spawned>) -> Result<String, (String, Option<u32>)> {
     let scratch = Scratch::new("token-child");
     let home = scratch.create();
     // A folder that has a space and a name that is not ASCII, as the folder of a person may.
@@ -157,19 +162,117 @@ fn what_a_child_says(spawn: impl FnOnce(&Command, &std::fs::File) -> std::io::Re
     }
 
     let said = std::fs::read_to_string(&log_path).unwrap();
-    said.lines().find(|line| line.starts_with("TOKEN ")).unwrap_or_else(|| panic!("the program said what its token is, on the log that it was given: {said}")).to_string()
+    match said.lines().find(|line| line.starts_with("TOKEN ")) {
+        Some(line) => Ok(line.to_string()),
+        None => Err((said, started.exit_code())),
+    }
+}
+
+/// The name of the desktop that this program is on, when it is one that a program of the low level cannot use: a desktop that has no label of integrity, which is a desktop that is at the
+/// ordinary level and that a lower level may not write to (what it needs to connect to it), as the `sshd-hidden` desktop of every session over SSH is made. The desktop of a person who is
+/// signed in at the machine has the label of the low level (`S:(ML;;NW;;;LW)`, as has its window station), and so has every desktop that a program makes for the low level. A program that
+/// uses `user32` and is started at the low level on a desktop without it ends in the loader, with `STATUS_DLL_INIT_FAILED`, before it has run a line of its own: `where.exe` and
+/// `whoami.exe` do, as does this test program, and `findstr.exe` and `sort.exe`, which do not use it unless a program of a security product is put in, do not.
+fn a_desktop_that_the_low_level_cannot_use() -> Option<String> {
+    use std::ffi::c_void;
+    const UOI_NAME: i32 = 2;
+    const SE_WINDOW_OBJECT: u32 = 7;
+    const LABEL_SECURITY_INFORMATION: u32 = 0x10;
+    const SDDL_REVISION_1: u32 = 1;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThreadId() -> u32;
+        fn LocalFree(memory: *mut c_void) -> *mut c_void;
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetThreadDesktop(thread: u32) -> *mut c_void;
+        fn GetUserObjectInformationW(object: *mut c_void, index: i32, information: *mut u16, length: u32, needed: *mut u32) -> i32;
+    }
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        #[allow(clippy::too_many_arguments)]
+        fn GetSecurityInfo(
+            handle: *mut c_void,
+            kind: u32,
+            information: u32,
+            owner: *mut *mut c_void,
+            group: *mut *mut c_void,
+            dacl: *mut *mut c_void,
+            sacl: *mut *mut c_void,
+            descriptor: *mut *mut c_void,
+        ) -> u32;
+        fn ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor: *mut c_void, revision: u32, information: u32, text: *mut *mut u16, length: *mut u32) -> i32;
+    }
+    let wide_text = |text: *const u16| {
+        let mut length = 0_usize;
+        // SAFETY: the text ends with a zero unit, and it is read only up to it.
+        while unsafe { *text.add(length) } != 0 {
+            length += 1;
+        }
+        // SAFETY: the `length` units before the end are the text.
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) })
+    };
+
+    // SAFETY: the desktop of the thread is the system's to keep open for the thread; it is only asked about.
+    let desktop = unsafe { GetThreadDesktop(GetCurrentThreadId()) };
+    if desktop.is_null() {
+        return None;
+    }
+    let mut name = [0_u16; 256];
+    let mut needed = 0_u32;
+    // SAFETY: `name` holds the 512 bytes that the call is told it may write, and `needed` is a number that it writes.
+    let named = unsafe { GetUserObjectInformationW(desktop, UOI_NAME, name.as_mut_ptr(), 512, &mut needed) };
+    let name = if named != 0 { wide_text(name.as_ptr()) } else { "a desktop whose name cannot be read".to_string() };
+
+    let mut descriptor = std::ptr::null_mut::<c_void>();
+    let none = std::ptr::null_mut();
+    // SAFETY: only the label is asked for, and the call makes the descriptor that `descriptor` is given, which is freed below.
+    let read = unsafe { GetSecurityInfo(desktop, SE_WINDOW_OBJECT, LABEL_SECURITY_INFORMATION, none, none, none, none, &mut descriptor) };
+    if read != 0 {
+        return None;
+    }
+    let mut text = std::ptr::null_mut::<u16>();
+    // SAFETY: the descriptor is the one that was just made; the text that is made is freed below.
+    let converted = unsafe { ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1, LABEL_SECURITY_INFORMATION, &mut text, std::ptr::null_mut()) };
+    let label = if converted != 0 && !text.is_null() { wide_text(text) } else { String::new() };
+    // SAFETY: both are memory that the calls above made for this one, and they are not used after it.
+    unsafe {
+        if !text.is_null() {
+            LocalFree(text.cast());
+        }
+        LocalFree(descriptor);
+    }
+    // The levels that are no higher than the low one: low (`LW`, `S-1-16-4096`) and untrusted (`S-1-16-0`).
+    let lets_the_low_level_in = ["LW)", "S-1-16-4096)", "S-1-16-0)"].iter().any(|level| label.contains(level));
+    (!lets_the_low_level_in).then_some(name)
 }
 
 #[test]
 fn a_program_that_is_started_with_a_copy_whose_level_was_lowered_is_started_without_a_privilege_to_assign_it_and_has_that_level() {
     // What an elevated program's copy goes through (its level is lowered, and what it makes is the person's) and is then given to a new program, which the system allows for a copy of the
     // token that the program has without `SeAssignPrimaryTokenPrivilege`: tried here on a level that any program can lower its copy to.
-    let line = what_a_child_says(|command, log| {
+    let said = what_a_child_says_or_how_it_ended(|command, log| {
         let copy = reduced_from(&Token::of_this_program(TO_COPY)?, &[])?;
         copy.lower_integrity_to(0x1000)?;
         copy.belong_to_the_person()?;
         spawn_with(&copy, command, log)
     });
+    let line = match said {
+        Ok(line) => line,
+        Err((log, code)) => {
+            // The cause of a child that is not there is in neither of the two calls above, whose work it is to hand the system a token: a child at the ordinary level, started by the same
+            // call, runs (the test below), and so does one of the low level that does not use `user32` (`cmd.exe`, `findstr.exe`). It is the desktop: see `a_desktop_that_the_low_level_cannot_use`
+            // (b2826; the laptop that showed it runs its shell on the `sshd-hidden` desktop of an SSH session). It is a skip only for the two facts together, the end in the loader and the
+            // desktop; a child that ends so on any other desktop, or in any other way, is red.
+            const STATUS_DLL_INIT_FAILED: u32 = 0xC000_0142;
+            if let Some(desktop) = a_desktop_that_the_low_level_cannot_use().filter(|_| log.is_empty() && code == Some(STATUS_DLL_INIT_FAILED)) {
+                println!("SKIPPED: desktop (`{desktop}` has no label of the low level, so a program of that level that uses user32 ends in the loader, as is shown here)");
+                return;
+            }
+            panic!("the program said what its token is, on the log that it was given: {log:?} (it ended with {code:x?})");
+        }
+    };
     let words: Vec<&str> = line.split(' ').collect();
     for part in ["elevated=false", "integrity=low", "owner_is_person=true", "in_its_folder=true"] {
         assert!(words.contains(&part), "`{part}` is not in what the program said: {line}");
