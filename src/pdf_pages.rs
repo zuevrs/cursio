@@ -229,6 +229,14 @@ pub use winrt::Pdf;
 #[cfg(all(feature = "gui", not(any(target_os = "macos", windows))))]
 pub use stand_in::Pdf;
 
+/// Takes the system's drawing out of the process now, if the last page left it there for the next one: on Windows the DLL of `Windows.Data.Pdf` stays in the process for a second after a
+/// page (b2559), and a process that ends with it in ends in the graphics driver. Called when the window quits; nothing on a system whose drawing is not kept.
+#[cfg(feature = "gui")]
+pub fn leave() {
+    #[cfg(windows)]
+    winrt::leave();
+}
+
 /// What stands where there is a window and neither CoreGraphics nor `Windows.Data.Pdf`: a `Pdf` that nothing makes (`CAN_DRAW` is false, so the viewer never
 /// asks), so that the code that holds one is the same on every system. A build with no window has no viewer, so it has no `Pdf` at all (a name that nothing
 /// uses is a warning there).
@@ -523,8 +531,8 @@ mod winrt {
     }
 
     /// The Windows Runtime, entered for the length of one call on the thread that makes this (`RoInitialize` with `RO_INIT_MULTITHREADED`) and left when it is let go of
-    /// (`RoUninitialize`, then `CoFreeUnusedLibrariesEx`, which unloads the DLLs that nothing holds any more), so that the system's drawing is not in the process while no page
-    /// is being drawn. It matters at the end of the process: the drawing makes a Direct3D device that lives as long as its DLL is loaded, and a process that ends with the DLL
+    /// (`RoUninitialize`). The DLLs that nothing holds any more are unloaded (`CoFreeUnusedLibrariesEx`) when no call has come for `QUIET`, and at the end of the process (`leave`),
+    /// so that the system's drawing is not in the process while no page is being drawn for long. It matters at the end of the process: the drawing makes a Direct3D device that lives as long as its DLL is loaded, and a process that ends with the DLL
     /// still loaded ends in the graphics driver, which waits for threads of its own that `ExitProcess` has already stopped. Measured with an Intel driver, on a window that
     /// had drawn one page: the window was gone and the process stood at one core's worth of CPU for good (`Stop-Process` did not end it); letting go of every object and
     /// leaving the Runtime did not change that, and unloading the DLL did: the window then ended in a tenth of a second, with code 0.
@@ -532,18 +540,60 @@ mod winrt {
     /// Only one call at a time is in the drawing (`ENGINE` is held until the end of it), because calls that overlap leave the DLL in: in 4 of 40 runs of a test in which eight
     /// threads drew twenty pages each, a sweep that came while another call still held an object found the DLL in use, and no later one came before the process ended, which
     /// then ended in the driver (`no_call_leaves_the_systems_drawing_in_the_process…`). Called one at a time, the DLL was gone after the first sweep every time (25 of 25),
-    /// at a price of some 75 ms a call, for loading it again. On a thread that is of the other kind already (a window's) `RoInitialize` fails, nothing is entered or left, and the
-    /// call goes on in the apartment that the thread has. Made first in a function, so that it is let go of last.
+    /// at a price of some 75 ms a call, for loading it again: which is why it is not paid at the end of each call but once for the pages of a burst, as the rest of this says (b2559). On a
+    /// thread that is of the other kind already (a window's) `RoInitialize` fails, nothing is entered or left, and the call goes on in the apartment that the thread has. Made first in a
+    /// function, so that it is let go of last.
     struct Apartment {
         entered: bool,
         _gate: std::sync::MutexGuard<'static, ()>,
     }
 
-    /// Held by the one call that is in the system's drawing (see `Apartment`).
+    /// Held by the one call that is in the system's drawing (see `Apartment`). The lock of `KEPT` is taken after this one, never before it.
     static ENGINE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    /// How many times a call asks the system to unload the DLL at its end, with 5 ms between, when the first does not (it did every time that was measured).
+    /// How many times the system is asked to unload the DLL at one sweep, with 5 ms between, when the first does not (it did every time that was measured).
     const UNLOAD_TRIES: u32 = 10;
+
+    /// How long the DLL stays in the process after the last call that used it (b2559). A turn of a page brings in two, and a scroll through a document brings in one after another, each
+    /// within a second of the one before: the DLL, and the Direct3D device that it makes, are loaded once for them all, and not again for each page (that was 35 ms of 75 for a page).
+    /// After a second with no call the DLL is taken out of the process, so that the PC does not carry it while the viewer is only being read.
+    ///
+    /// Measured on the PC of the Intel driver with `CURSIO_PDF_TURNS=30` (`a_page_turn_is_timed_step_by_step…`, a Letter page in a viewer 700 points wide, medians in milliseconds): a page (`draw` and its
+    /// BMP) took 123 at 150 per cent and 201 at 200 with the DLL taken out at the end of each call (19.7 and 25.4 to leave, 7.6 and 9.8 to load it again), and 54 and 91 with it kept for the
+    /// burst; three pages one after another (`draw` only) took 342 and 455, and 88 and 135.
+    const QUIET: Duration = Duration::from_secs(1);
+
+    /// The longest that `leave` waits for a call that is in the drawing (a page takes a tenth of a second; a window that is closing waits no longer than this for one).
+    const LEAVE_WAITS: Duration = Duration::from_secs(3);
+
+    /// What the tests say the quiet time is, in milliseconds: none, so that a test that asks what a call leaves in the process finds what a call always left (the DLL gone at its end),
+    /// unless it takes `Stays` for its length.
+    #[cfg(test)]
+    static TEST_QUIET_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    #[cfg(not(test))]
+    fn quiet() -> Duration {
+        QUIET
+    }
+
+    #[cfg(test)]
+    fn quiet() -> Duration {
+        Duration::from_millis(TEST_QUIET_MS.load(Ordering::Relaxed))
+    }
+
+    /// What is known of the DLL between calls: whether a call has ended that left it in the process (`loaded`), when the last one ended, and whether a thread is waiting to take it out.
+    struct Kept {
+        loaded: bool,
+        ended: Option<Instant>,
+        keeper: bool,
+    }
+
+    static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(Kept { loaded: false, ended: None, keeper: false });
+
+    fn kept() -> std::sync::MutexGuard<'static, Kept> {
+        // What it guards is three facts that are each written whole.
+        KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 
     impl Apartment {
         fn enter() -> Apartment {
@@ -561,15 +611,105 @@ mod winrt {
             }
             // SAFETY: leaves the entry that `enter` made, on the same thread.
             unsafe { RoUninitialize() };
-            for _ in 0..UNLOAD_TRIES {
-                // SAFETY: asks the system to unload what nothing holds any more (it asks each DLL first).
-                let _ = unsafe { CoFreeUnusedLibrariesEx(0, 0) };
-                if !engine_loaded() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            call_ended();
         }
+    }
+
+    /// Asks the system to unload the DLL, and again up to `UNLOAD_TRIES` times when it does not. The caller holds `ENGINE`: nothing is in the drawing while this goes on.
+    fn unload() {
+        for _ in 0..UNLOAD_TRIES {
+            // SAFETY: asks the system to unload what nothing holds any more (it asks each DLL first).
+            let _ = unsafe { CoFreeUnusedLibrariesEx(0, 0) };
+            if !engine_loaded() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The end of a call, with `ENGINE` still held: the DLL goes now where there is no quiet time, and else it is left for the next call, and a keeper thread takes it out when no call has
+    /// come for the quiet time.
+    fn call_ended() {
+        if quiet().is_zero() {
+            unload();
+            return;
+        }
+        let mut now = kept();
+        now.loaded = true;
+        now.ended = Some(Instant::now());
+        if now.keeper {
+            return;
+        }
+        now.keeper = true;
+        drop(now);
+        leave_when_the_process_ends();
+        if std::thread::Builder::new().name("pdf-keeper".to_string()).spawn(keep).is_err() {
+            // No thread to wait with: this call is the one that lets it go, as every call did before the DLL stayed.
+            let mut now = kept();
+            now.keeper = false;
+            now.loaded = false;
+            unload();
+        }
+    }
+
+    /// The thread that takes the DLL out of the process when no call has come for the quiet time. It ends when it has (the next call that leaves the DLL in starts another).
+    fn keep() {
+        loop {
+            let wait = {
+                let mut now = kept();
+                match now.ended.filter(|_| now.loaded) {
+                    Some(ended) => quiet().saturating_sub(ended.elapsed()),
+                    None => {
+                        now.keeper = false;
+                        return;
+                    }
+                }
+            };
+            if !wait.is_zero() {
+                std::thread::sleep(wait);
+                continue;
+            }
+            // Quiet: the turn of the engine is waited for (a call that is in the drawing holds it), and the time is looked at again, for a call that ended meanwhile has begun it anew.
+            let _turn = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut now = kept();
+            if now.ended.is_some_and(|ended| ended.elapsed() < quiet()) {
+                continue;
+            }
+            unload();
+            now.loaded = false;
+        }
+    }
+
+    /// Takes the DLL out of the process now, if a call left it in: when the window quits (`pdf_pages::leave`), when the process ends by `exit` (`leave_when_the_process_ends`), and at the end
+    /// of a test that made it stay. A call that is in the drawing is waited for, for `LEAVE_WAITS` at the most.
+    pub fn leave() {
+        let began = Instant::now();
+        let _turn = loop {
+            match ENGINE.try_lock() {
+                Ok(turn) => break turn,
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) if began.elapsed() < LEAVE_WAITS => std::thread::sleep(Duration::from_millis(5)),
+                Err(std::sync::TryLockError::WouldBlock) => return,
+            }
+        };
+        let mut now = kept();
+        if now.loaded {
+            now.loaded = false;
+            unload();
+        }
+    }
+
+    /// Makes `leave` run when the process ends by `exit` (and when `main` returns), once: a process that ends with the DLL in it ends in the graphics driver for good (`Apartment`), and now
+    /// that the DLL stays for a second after a page, a process can end within that second.
+    fn leave_when_the_process_ends() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        extern "C" fn at_exit() {
+            leave();
+        }
+        // SAFETY: `at_exit` takes nothing and returns nothing; the locks that `leave` takes are got back from a poison, and what else it does is a call to the system.
+        ONCE.call_once(|| unsafe {
+            libc::atexit(at_exit);
+        });
     }
 
     /// The factory of the runtime class `name` for the interface `iid` or, given none, a new object of the class (in an `Apartment`).
@@ -747,8 +887,8 @@ mod winrt {
         Ok(Loaded { document, _memory: memory, _runtime: runtime })
     }
 
-    /// An open PDF: how many pages it has, how big the first `MOST_PAGES` of them are, and the file, which each `draw` loads for itself: nothing of the system is held in
-    /// between (see `Apartment`). `open` and `draw` wait for the system on the thread that calls them, which is one of the background and never a window's: the system's
+    /// An open PDF: how many pages it has, how big the first `MOST_PAGES` of them are, and the file, which each `draw` loads for itself: no object of the system is held in
+    /// between, and its DLL is in the process for a second after a call and no longer (see `Apartment`). `open` and `draw` wait for the system on the thread that calls them, which is one of the background and never a window's: the system's
     /// streams need the messages of that one, which are not read meanwhile.
     pub struct Pdf {
         bytes: Arc<Vec<u8>>,
@@ -881,10 +1021,62 @@ mod winrt {
             assert!(thread.join().unwrap(), "the page is drawn when its turn comes");
         }
 
+        /// The tests that say what a call leaves in the process, or make the drawing stay between calls, take this first and hold it: what one does to the quiet time is what the calls
+        /// of another meet.
+        fn alone() -> std::sync::MutexGuard<'static, ()> {
+            static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
+
+        /// For the length of a test: calls leave the drawing in the process for `quiet` (a test has none unless it asks, see `TEST_QUIET_MS`), and when this is let go of the drawing goes out.
+        struct Stays;
+
+        impl Stays {
+            fn for_a_while(quiet: Duration) -> Stays {
+                TEST_QUIET_MS.store(quiet.as_millis() as u64, Ordering::Relaxed);
+                Stays
+            }
+        }
+
+        impl Drop for Stays {
+            fn drop(&mut self) {
+                TEST_QUIET_MS.store(0, Ordering::Relaxed);
+                leave();
+            }
+        }
+
+        #[test]
+        fn the_systems_drawing_stays_in_the_process_for_the_pages_of_a_burst_and_goes_when_the_burst_is_over() {
+            // b2559: every call took the DLL out at its end, and the next page loaded it again (35 ms of the 75 that a page took). The pages of a burst each come within the quiet time of the
+            // one before; the DLL goes when none has come for it, and `leave` takes it out at once (the end of the window, the end of the process).
+            let _alone = alone();
+            let pdf = Pdf::open(Arc::new(crate::pdf_pages::samples::red_left())).expect("a file of one page opens");
+            let _stays = Stays::for_a_while(Duration::from_millis(600));
+            for page in 0..3 {
+                assert!(pdf.draw(0, 200, 100).is_some(), "page {page} is drawn");
+                assert!(engine_loaded(), "page {page}: the DLL went out of the process at the end of the call, and the next page of the burst loads it again");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            // No page comes: the keeper takes the DLL out some 600 ms after the last call (it is given five seconds).
+            let began = Instant::now();
+            while engine_loaded() && began.elapsed() < crate::testkit::slack_for(Duration::from_secs(5)) {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            assert!(!engine_loaded(), "the DLL is still in the process 5 s after the last page");
+            assert!(began.elapsed() >= Duration::from_millis(300), "the DLL went {:?} after the last call: that is no quiet time", began.elapsed());
+            // `leave` is for a process that ends within the quiet time.
+            assert!(pdf.draw(0, 200, 100).is_some() && engine_loaded());
+            leave();
+            assert!(!engine_loaded(), "`leave` left the DLL in the process");
+            // And a call that comes while it is out loads it again, and is drawn.
+            assert!(pdf.draw(0, 200, 100).is_some());
+        }
+
         #[test]
         fn no_call_leaves_the_systems_drawing_in_the_process_for_the_process_to_end_in() {
             // After pages that eight threads drew at once the DLL is gone (before calls took turns it was left in 4 times in 40 runs of this with twenty pages to a thread: a net, and the
             // test above is the proof).
+            let _alone = alone();
             let pdf = Arc::new(Pdf::open(Arc::new(crate::pdf_pages::samples::red_left())).expect("a file of one page opens"));
             let threads: Vec<_> = (0..8)
                 .map(|_| {
@@ -981,6 +1173,7 @@ mod winrt {
         /// the crate's own code, so they are slower in a build that has the crate at opt-level 0, which is how the tests are built here.
         #[test]
         fn a_page_turn_is_timed_step_by_step_and_the_drawing_is_out_of_the_process_after_every_way_of_asking() {
+            let _alone = alone();
             let turns = std::env::var("CURSIO_PDF_TURNS").ok().and_then(|text| text.parse::<usize>().ok()).filter(|turns| *turns > 0);
             let (runs, say) = (turns.unwrap_or(3), turns.is_some());
             let contents: Vec<String> = (0..12).map(busy_page).collect();
@@ -993,15 +1186,16 @@ mod winrt {
                 let (px_w, px_h) = (fitted.px_w, fitted.px_h);
                 let mut took: Vec<[f64; 8]> = (0..runs).map(|turn| one_turn(&bytes, turn % 12, px_w, px_h)).collect();
                 // What the viewer asks for: `draw` and the BMP, in one piece, and three calls that follow each other (a turn that brings in two pages and a page that was left over).
-                let asked: Vec<f64> = (0..runs)
-                    .map(|turn| {
-                        let mark = Instant::now();
-                        assert!(pdf.draw(turn % 12, px_w, px_h).and_then(|bitmap| bitmap.to_bmp()).is_some());
-                        ms(mark)
-                    })
-                    .collect();
+                let asked: Vec<f64> = (0..runs).map(|turn| ms_of_page(&pdf, turn % 12, px_w, px_h)).collect();
                 let apart: Vec<f64> = (0..runs.min(10)).map(|_| (0..3).map(|turn| ms_of_draw(&pdf, turn, px_w, px_h)).sum::<f64>()).collect();
                 let together: Vec<f64> = (0..runs.min(10)).map(|_| one_stay(&bytes, 3, px_w, px_h)).collect();
+                // The same asks with the drawing kept in the process for the burst, as it is outside the tests (b2559): the pages follow one another, so the DLL is loaded once for them.
+                let (kept, apart_kept) = {
+                    let _stays = Stays::for_a_while(QUIET);
+                    let kept: Vec<f64> = (0..runs).map(|turn| ms_of_page(&pdf, turn % 12, px_w, px_h)).collect();
+                    let apart_kept: Vec<f64> = (0..runs.min(10)).map(|_| (0..3).map(|turn| ms_of_draw(&pdf, turn, px_w, px_h)).sum::<f64>()).collect();
+                    (kept, apart_kept)
+                };
                 assert!(took.iter().flatten().all(|step| step.is_finite() && *step >= 0.0), "every step has a time");
                 if say {
                     let first = took.remove(0);
@@ -1020,10 +1214,22 @@ mod winrt {
                     println!("  {:<8} {middle:>8.1} {ninety:>8.1} {most:>8.1}  (three pages, three calls that leave the Runtime each time)", "3 apart");
                     let (middle, ninety, most) = spread(together);
                     println!("  {:<8} {middle:>8.1} {ninety:>8.1} {most:>8.1}  (three pages in one stay, no BMP)", "3 stayed");
+                    let (middle, ninety, most) = spread(kept.clone());
+                    println!("  {:<8} {middle:>8.1} {ninety:>8.1} {most:>8.1}  (`draw` and the BMP, the drawing kept in the process for the burst: what a page costs the viewer now)", "kept");
+                    let (middle, ninety, most) = spread(apart_kept.clone());
+                    println!("  {:<8} {middle:>8.1} {ninety:>8.1} {most:>8.1}  (three pages, three calls, the drawing kept for the burst)", "3 kept");
                 }
+                assert!(kept.iter().chain(&apart_kept).all(|took| took.is_finite() && *took >= 0.0), "every ask has a time");
             }
             let _turn = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             assert!(!engine_loaded(), "Windows.Data.Pdf.dll is still in the process after the last call, however the calls were made");
+        }
+
+        /// The time of a page as the viewer asks for it, `Pdf::draw` and the BMP of it, in milliseconds.
+        fn ms_of_page(pdf: &Pdf, index: usize, px_w: u32, px_h: u32) -> f64 {
+            let mark = Instant::now();
+            assert!(pdf.draw(index, px_w, px_h).and_then(|bitmap| bitmap.to_bmp()).is_some());
+            ms(mark)
         }
 
         /// The time of one `Pdf::draw`, in milliseconds.
