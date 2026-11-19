@@ -5,12 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// A new empty folder for the test `name`, in the system's folder for temporary files and named by this process.
+/// A new empty folder for the test `name`, in the system's folder for temporary files and named by this process, and taken away when the thread of the test ends (`testkit::scratch::fresh`: no
+/// system cleans that folder for a test, b2560).
 pub(crate) fn place(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-session-picks-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("a folder for the test");
-    dir
+    crate::testkit::scratch::fresh(&format!("session-picks-{name}"))
 }
 
 pub(crate) fn seconds_ago(seconds: u64) -> SystemTime {
