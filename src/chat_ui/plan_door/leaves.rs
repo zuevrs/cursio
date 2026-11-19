@@ -32,6 +32,8 @@ pub(crate) enum Refused {
     NoFolder,
     /// A file of that name is there already: it is never written over.
     There(String),
+    /// The name cannot be used on this computer (`files::names`: a colon, the name of a device, a dot at the end on Windows): why, as the words that follow a colon.
+    Unfit(String),
     /// The disk said no: why, as `io_words::why` has it.
     Failed(String),
 }
@@ -44,7 +46,7 @@ impl Refused {
             Refused::Away => tr!("The file stays in this folder: write a name inside it").to_string(),
             Refused::NoFolder => tr!("This Thread has no folder here to save in").to_string(),
             Refused::There(path) => tr_f!("{path} is there already. Write another name", path = path),
-            Refused::Failed(why) => tr_f!("The plan was not saved: {why}", why = why),
+            Refused::Unfit(why) | Refused::Failed(why) => tr_f!("The plan was not saved: {why}", why = why),
         }
     }
 }
@@ -81,7 +83,8 @@ pub(crate) fn default_path(plan: &str) -> String {
 }
 
 /// Where the name that was typed is, inside `folder`: the file and the words that name it. A name with no extension takes `.md`; an absolute name, or one that goes up
-/// (`..`), is refused (the file is for the project's own folder), and so is a name that is nothing.
+/// (`..`), is refused (the file is for the project's own folder), and so is a name that is nothing, and on Windows one that the system would keep as another name or as no file
+/// (a colon, a name of a device, a dot at the end: `files::names::why_not`, which the Files panel's new file asks too), before the `.md` is added.
 pub(crate) fn target_in(folder: &Path, typed: &str) -> Result<(PathBuf, String), Refused> {
     let typed = typed.trim();
     if typed.is_empty() {
@@ -90,7 +93,12 @@ pub(crate) fn target_in(folder: &Path, typed: &str) -> Result<(PathBuf, String),
     let mut relative = PathBuf::new();
     for part in Path::new(typed).components() {
         match part {
-            Component::Normal(name) => relative.push(name),
+            Component::Normal(name) => {
+                if let Some(why) = crate::files::names::why_not(&name.to_string_lossy()) {
+                    return Err(Refused::Unfit(why));
+                }
+                relative.push(name)
+            }
             Component::CurDir => {}
             _ => return Err(Refused::Away),
         }
@@ -430,7 +438,7 @@ mod tests {
 
     #[test]
     fn every_refusal_has_words_that_say_what_to_do() {
-        for refused in [Refused::Empty, Refused::Away, Refused::NoFolder, Refused::There("plans/a.md".into()), Refused::Failed("permission denied".into())] {
+        for refused in [Refused::Empty, Refused::Away, Refused::NoFolder, Refused::There("plans/a.md".into()), Refused::Unfit("a name cannot hold a colon here".into()), Refused::Failed("permission denied".into())] {
             let words = refused.words();
             assert!(!words.is_empty() && !words.ends_with('.'), "{refused:?}: {words}");
         }
@@ -438,3 +446,6 @@ mod tests {
         assert!(Refused::Failed("permission denied".into()).words().contains("permission denied"), "and the disk's own reason");
     }
 }
+
+#[cfg(test)]
+mod windows_names_tests;

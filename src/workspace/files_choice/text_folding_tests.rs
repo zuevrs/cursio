@@ -18,7 +18,7 @@ fn a_name_that_windows_would_keep_as_another_name_is_refused_there_and_is_a_name
     for typed in ["notes: v2.md", "docs/a:b", "report.", "docs./a.md", "docs /a.md", "..."] {
         if cfg!(windows) {
             let said = file(typed).expect_err(typed);
-            assert!(said.starts_with("A name has no ") || said.starts_with("A name does not end"), "{typed:?}: {said}");
+            assert!(said.starts_with("The file was not made: a name cannot "), "{typed:?}: {said}");
         } else {
             assert!(file(typed).is_ok(), "{typed:?} is a name of a file here");
         }
