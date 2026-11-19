@@ -416,7 +416,7 @@ pub(crate) fn answer_banners(window: gpui_kit::AnyWindowHandle, shell: &gpui_kit
 fn connect_or_inside(persistent: bool, connect: impl Fn(bool) -> std::io::Result<Session>) -> (Session, Option<String>) {
     match connect(persistent) {
         Ok(session) => (session, None),
-        Err(error) => (connect(false).expect("a server inside the window"), Some(error.to_string())),
+        Err(error) => (connect(false).expect("a server inside the window"), Some(crate::io_words::why(&error))),
     }
 }
 
