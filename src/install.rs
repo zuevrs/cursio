@@ -396,10 +396,65 @@ fn open_turn(folder: &Path) -> Option<std::fs::File> {
     #[cfg(windows)]
     {
         let (hash, length) = turn_id(folder)?;
-        let turns = crate::config::data_dir().join("turns");
-        std::fs::create_dir_all(&turns).ok()?;
-        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(turns.join(format!("{hash:016x}-{length:x}.lock"))).ok()
+        open_turn_file(&crate::config::data_dir().join("turns"), hash, length)
     }
+}
+
+/// The file in `turns` that stands for the folder that `turn_id` gave `hash` and `length` for, made if it is not there. The files of folders that nobody has changed for a long time
+/// are taken away first (`sweep_idle_turn_files`), once in a run of the program for each folder of `turns`, and the time of this one is set to now, which is what the sweep goes by:
+/// a folder that is changed is never one that nobody has.
+#[cfg(any(windows, test))]
+fn open_turn_file(turns: &Path, hash: u64, length: u64) -> Option<std::fs::File> {
+    static SWEPT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    std::fs::create_dir_all(turns).ok()?;
+    let first = {
+        let mut swept = SWEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let first = !swept.iter().any(|done| done == turns);
+        if first {
+            swept.push(turns.to_path_buf());
+        }
+        first
+    };
+    if first {
+        sweep_idle_turn_files(turns, std::time::SystemTime::now());
+    }
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(turns.join(format!("{hash:016x}-{length:x}.lock"))).ok()?;
+    let _ = file.set_modified(std::time::SystemTime::now());
+    Some(file)
+}
+
+/// How long the file of a turn is left alone when nobody uses it: a folder that has had no change for this long has its file taken away, so that `turns` does not keep a file
+/// for every folder that was ever changed in (a project that had hooks put in it once, a folder of a test).
+#[cfg(any(windows, test))]
+const TURN_FILE_IDLE: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 60 * 60);
+
+/// Whether `name` is one that `open_turn` makes: sixteen hex digits, a dash, the length in hex and `.lock`.
+#[cfg(any(windows, test))]
+fn is_turn_file_name(name: &str) -> bool {
+    let Some((hash, length)) = name.strip_suffix(".lock").and_then(|stem| stem.split_once('-')) else { return false };
+    hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()) && !length.is_empty() && length.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Takes away the files of turns in `turns` that nobody has used for `TURN_FILE_IDLE` by `now` (`open_turn` sets the time of a file each time it is used), and says how many went.
+/// Only a name that `is_turn_file_name` says is looked at. A file is taken away only when its lock is got, which holds it while it goes: one that a program holds is a turn in use, and
+/// one that cannot be locked is left. The time is looked at again once the lock is held, so that a file that was opened for a turn in the moment between is not taken from under it.
+#[cfg(any(windows, test))]
+fn sweep_idle_turn_files(turns: &Path, now: std::time::SystemTime) -> usize {
+    use crate::os_socket::{Lock, try_lock};
+    let idle = |file: &std::fs::File| file.metadata().and_then(|metadata| metadata.modified()).is_ok_and(|used| now.duration_since(used).is_ok_and(|ago| ago > TURN_FILE_IDLE));
+    let Ok(entries) = std::fs::read_dir(turns) else { return 0 };
+    let mut gone = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !name.to_str().is_some_and(is_turn_file_name) || !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            continue;
+        }
+        let Ok(file) = std::fs::OpenOptions::new().write(true).open(entry.path()) else { continue };
+        if idle(&file) && matches!(try_lock(&file), Lock::Taken) && idle(&file) && std::fs::remove_file(entry.path()).is_ok() {
+            gone += 1;
+        }
+    }
+    gone
 }
 
 /// The turn is a lock on the open folder, asked for with no waiting every 2 ms (`os_socket::try_lock`: `flock` on a Unix; see `open_turn` for
@@ -1252,6 +1307,9 @@ mod disk_failure_line_ends_tests;
 mod hooks_first_copy_tests;
 #[cfg(test)]
 mod pane_note_tests;
+/// The files that stand for the folders whose turn is asked for on Windows, and the sweep that takes away the ones nobody uses (b2825).
+#[cfg(test)]
+mod turn_files_tests;
 
 #[cfg(test)]
 mod tests {
