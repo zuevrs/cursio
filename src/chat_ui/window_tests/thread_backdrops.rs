@@ -19,7 +19,7 @@ use std::time::Duration;
 struct Chosen;
 
 impl Chosen {
-    fn new(setting: ThreadBackground) -> Chosen {
+    fn new(setting: impl std::borrow::Borrow<ThreadBackground>) -> Chosen {
         crate::chat_ui::set_thread_background(setting);
         Chosen
     }
@@ -33,7 +33,7 @@ impl Drop for Chosen {
 
 /// The settings of the list that are drawn here.
 fn drawn_here() -> Vec<ThreadBackground> {
-    LIST.iter().filter(|entry| matches!(entry.draw, Draw::Pieces { .. })).map(|entry| entry.setting).collect()
+    LIST.iter().filter(|entry| matches!(entry.draw, Draw::Pieces { .. })).map(|entry| entry.setting()).collect()
 }
 
 /// What the last frame of the layer painted: none where it painted nothing.
@@ -114,7 +114,7 @@ fn a_background_of_the_list_is_under_the_room_takes_no_room_and_is_known_by_its_
     };
     assert!(plain.iter().any(|(_, found)| found.is_some()), "the room was drawn: {plain:?}");
     for setting in drawn_here() {
-        let _chosen = Chosen::new(setting);
+        let _chosen = Chosen::new(&setting);
         let with = cx
             .update_window(handle, |_, window, cx| {
                 let painted = picture(&view, window, cx, 1440.0, 900.0).unwrap_or_else(|| panic!("{setting:?}: a wide pane has it"));
@@ -136,7 +136,7 @@ fn a_pane_under_three_hundred_points_has_none_and_asks_for_no_frames(cx: &mut Te
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     for setting in drawn_here() {
-        let _chosen = Chosen::new(setting);
+        let _chosen = Chosen::new(&setting);
         cx.update_window(handle, |_, window, cx| {
             assert!(picture(&view, window, cx, MIN_WIDTH, 700.0).is_some(), "{setting:?}: 300 points is the narrowest pane that has it");
             assert!(box_of(MARK).is_some());
@@ -160,7 +160,7 @@ fn where_no_motion_is_wanted_each_background_is_the_still_picture_and_no_timer_i
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     for setting in drawn_here() {
-        let _chosen = Chosen::new(setting);
+        let _chosen = Chosen::new(&setting);
         without_motion(cx, |cx| {
             key_to_the_field(cx, handle, &view);
             let drawn = cx.update_window(handle, |_, window, cx| picture(&view, window, cx, 1440.0, 900.0)).unwrap().unwrap_or_else(|| panic!("{setting:?}: no motion draws the still picture"));
@@ -187,7 +187,7 @@ fn the_first_message_dissolves_a_background_in_four_hundred_milliseconds_and_it_
     let _clock = widgets::step_clock_in_test();
     for setting in drawn_here() {
         let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
-        let _chosen = Chosen::new(setting);
+        let _chosen = Chosen::new(&setting);
         key_to_the_field(cx, handle, &view);
         cx.update_window(handle, |_, window, cx| assert!(picture(&view, window, cx, 1440.0, 900.0).is_some(), "{setting:?}: it is there before the message")).unwrap();
         // A second on the screen: it has arrived, so there is something to dissolve.
@@ -232,7 +232,7 @@ fn a_thread_that_has_messages_paints_no_frame_of_any_background(cx: &mut TestApp
     let _clock = widgets::step_clock_in_test();
     for setting in drawn_here() {
         let (_guard, handle, _terminal, view) = slash_window(cx, first_message());
-        let _chosen = Chosen::new(setting);
+        let _chosen = Chosen::new(&setting);
         key_to_the_field(cx, handle, &view);
         let before = (FRAMES.with(Cell::get), FIELD_FRAMES.with(Cell::get));
         cx.update_window(handle, |_, window, cx| {
@@ -366,7 +366,7 @@ fn a_change_of_the_setting_takes_the_one_away_and_brings_the_other_in_at_the_nex
     cx.update_window(handle, |_, window, cx| assert!(picture(&view, window, cx, 1440.0, 900.0).is_none())).unwrap();
     assert_eq!(state(cx), (true, true, false, false), "glyphs: the field and none of the others");
     for setting in drawn_here() {
-        let _chosen = Chosen::new(setting);
+        let _chosen = Chosen::new(&setting);
         assert_eq!(state(cx), (false, false, true, true), "{setting:?}: the picture and not the field, each with its own name");
         assert!(asleep(cx, &view), "{setting:?}: it moves by the same clock");
         crate::chat_ui::set_thread_background(ThreadBackground::Glyphs);

@@ -450,7 +450,7 @@ pub enum Pick {
     TerminalCommand(String),
     /// How tall the head of a pane is and how much room it keeps (`pane_style`).
     PaneStyle(config::PaneStyle),
-    /// What stands behind the room of an empty Thread (`thread_background`): the field of glyphs, or the plain ground.
+    /// What stands behind the room of an empty Thread (`thread_background`): one of the five (the field of glyphs, the plain ground, Aurora, the dot grid, Dusk) or the key of a plugin's scene.
     ThreadBackground(config::ThreadBackground),
     /// Which buttons of the bar over the panes are hidden (`bar_buttons_hidden`): the ids as `chrome_buttons::Hidden::written` says them; `None`
     /// takes the key out, so that the calm set answers again.

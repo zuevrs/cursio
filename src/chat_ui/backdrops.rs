@@ -1,6 +1,10 @@
 //! The backgrounds of an empty Thread besides the field of letters (b2636, the row `Empty Thread background`): Plain, Aurora, Dot grid and Dusk, and the LIST that holds all
-//! five (`LIST`: for each its word in the file, its name in the row of Settings and how it is drawn), so that the row is made from the list and a background that a plugin adds later is
-//! one line more in it. That side is NOT built: the setting is still a closed list of words (`config::ThreadBackground`), and a plugin's word would need it opened.
+//! five (`LIST`: for each its key in the file, its name in the row of Settings and how it is drawn), so that the row is made from the list.
+//!
+//! A scene that a plugin gives is one entry more (b2695, data only, `plugin_scenes`): its key is `plugin-id/scene-id`, an owned string, and it is drawn from DATA (`Draw::Scene`), not by a
+//! function of ours. The scenes of the plugins that are on are a runtime registry that the window fills from its own plugin folder (`set_scenes`); `all` is the five and then the registry, and
+//! `of` finds a key LATE, when the Thread is drawn: a key that finds nothing (its plugin is off or gone) draws the first entry, the field of letters, and the setting keeps the key as it
+//! was written (`config::ThreadBackground`), so that the choice is there again when the plugin is. The pictures of a scene are not painted yet: until they are, a scene draws the plain ground.
 //!
 //! The three that draw are made of the same few PIECES (`Piece`: a ramp of one ink down the card, a soft light, a dot) that a PLAN gives out of a SCENE (the look, the size of the room, the
 //! field's clock, how awake the person is and where the pointer is), and ONE painter gives them to the window (`paint`). The plan is arithmetic, so the tests read it (`Plan::over`) as the
@@ -24,19 +28,22 @@ use super::glyph_field::surface::{Reach, reach, spread};
 use super::{ChatView, pane};
 use crate::config::ThreadBackground;
 use crate::layout::Rect;
+use crate::plugin_scenes::SceneData;
 use crate::probe;
 use crate::scale;
 use crate::theme::{FAINT_LEAST, PROJECT_NAMES, Theme, contrast, over};
 use crate::workspace::CARD_RADIUS;
-use gpui_kit::{AnyElement, Bounds, BoxShadow, Context, Corners, Hsla, IntoElement, Pixels, Styled, WeakEntity, Window, canvas, fill, linear_color_stop, linear_gradient, point, px, size};
+use gpui_kit::{AnyElement, Bounds, BoxShadow, Context, Corners, Hsla, IntoElement, Pixels, SharedString, Styled, WeakEntity, Window, canvas, fill, linear_color_stop, linear_gradient, point, px, size};
+use std::borrow::{Borrow, Cow};
 use std::f32::consts::TAU;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The name that a scripted run knows the picture's box by (`probe`): it is there while a background of the list that draws is on the screen, and gone in the very frame that it is not.
 pub const MARK: &str = "chat-backdrop";
 
-/// How a background is drawn.
-#[derive(Clone, Copy)]
+/// How a background is drawn. New ways go at the END.
+#[derive(Clone)]
 pub enum Draw {
     /// The field of letters: its own ground, letters and rings (`glyph_field`).
     Field,
@@ -45,32 +52,125 @@ pub enum Draw {
     /// Pieces out of a plan, which the painter of this file gives to the window. `follows` is whether the picture changes with the pointer, so that the pointer's going about over the
     /// room asks for frames (`Heard::pointed`).
     Pieces { plan: fn(&Scene) -> Plan, follows: bool },
+    /// A scene that a plugin gives (b2695): layers of pictures as DATA that the window draws itself, never a function of the plugin's. The pictures are not painted yet (the next step is theirs),
+    /// so until they are this draws the plain ground. What was read of the scene is told by the dump that scripts read (`SettingsView::describe`).
+    Scene(Arc<SceneData>),
 }
 
-/// One background of the list: what the row of Settings is made of, and what a plugin's later one is made of too.
+/// What an entry of the list is called in the row of Settings.
+#[derive(Clone)]
+pub enum Name {
+    /// One of the window's own words: it is asked for through `tr!`, so a window in another language says it in that language.
+    Own(&'static str),
+    /// A plugin's own words, shown as they are: it wrote them, and the window has no row of a table for them.
+    Plugin(String),
+}
+
+/// One background of the list: what the row of Settings is made of, and what a plugin's scene is made of too.
+#[derive(Clone)]
 pub struct Backdrop {
-    /// The setting that picks it.
-    pub setting: ThreadBackground,
-    /// The word of the file for it (`thread_background = "aurora"`): the key of the entry.
-    pub key: &'static str,
+    /// The word of the file for it (`thread_background = "aurora"`) or, for a plugin's scene, its key (`plugin-id/scene-id`): the key of the entry, and the one thing that tells two entries apart.
+    pub key: Cow<'static, str>,
     /// What the row of Settings calls it.
-    pub name: &'static str,
+    pub name: Name,
     /// How it is drawn.
     pub draw: Draw,
 }
 
-/// The backgrounds, in the order the row has them: the field of glyphs (the one a file that says nothing gets), the plain ground, and the three that are drawn here.
+impl Backdrop {
+    /// The entry of a scene that a plugin gives.
+    fn of_scene(scene: &Arc<SceneData>) -> Backdrop {
+        Backdrop { key: Cow::Owned(scene.key()), name: Name::Plugin(scene.name.clone()), draw: Draw::Scene(scene.clone()) }
+    }
+
+    /// The setting that picks it: the key as the file says it.
+    pub fn setting(&self) -> ThreadBackground {
+        ThreadBackground::from_word(&self.key).unwrap_or_default()
+    }
+
+    /// The words the row of Settings shows for it, in the language of the window where they are the window's own.
+    pub fn label(&self) -> SharedString {
+        match &self.name {
+            Name::Own(words) => SharedString::from(tr!(*words)),
+            Name::Plugin(words) => SharedString::from(words.clone()),
+        }
+    }
+}
+
+/// The backgrounds that are Cursio's own, in the order the row has them: the field of glyphs (the one a file that says nothing gets), the plain ground, and the three that are drawn here.
 pub static LIST: [Backdrop; 5] = [
-    Backdrop { setting: ThreadBackground::Glyphs, key: "glyphs", name: tr_const!("Glyphs"), draw: Draw::Field },
-    Backdrop { setting: ThreadBackground::Off, key: "off", name: tr_const!("Plain"), draw: Draw::Nothing },
-    Backdrop { setting: ThreadBackground::Aurora, key: "aurora", name: tr_const!("Aurora"), draw: Draw::Pieces { plan: aurora, follows: false } },
-    Backdrop { setting: ThreadBackground::Dots, key: "dots", name: tr_const!("Dot grid"), draw: Draw::Pieces { plan: dots, follows: true } },
-    Backdrop { setting: ThreadBackground::Dusk, key: "dusk", name: tr_const!("Dusk"), draw: Draw::Pieces { plan: dusk, follows: false } },
+    Backdrop { key: Cow::Borrowed("glyphs"), name: Name::Own(tr_const!("Glyphs")), draw: Draw::Field },
+    Backdrop { key: Cow::Borrowed("off"), name: Name::Own(tr_const!("Plain")), draw: Draw::Nothing },
+    Backdrop { key: Cow::Borrowed("aurora"), name: Name::Own(tr_const!("Aurora")), draw: Draw::Pieces { plan: aurora, follows: false } },
+    Backdrop { key: Cow::Borrowed("dots"), name: Name::Own(tr_const!("Dot grid")), draw: Draw::Pieces { plan: dots, follows: true } },
+    Backdrop { key: Cow::Borrowed("dusk"), name: Name::Own(tr_const!("Dusk")), draw: Draw::Pieces { plan: dusk, follows: false } },
 ];
 
-/// The entry of a setting: the list has one for each word the setting can be (a test holds it to that), the first where it does not.
-pub fn of(setting: ThreadBackground) -> &'static Backdrop {
-    LIST.iter().find(|entry| entry.setting == setting).unwrap_or(&LIST[0])
+/// The scenes of the plugins that are on, as the window last read them from its own plugin folder (`set_scenes`): the one registry the list is made longer by. A test has one for each thread, as
+/// the setting has (`glyph_field::set_background`). It holds data and no handle of a window.
+#[cfg(not(test))]
+static SCENES: std::sync::RwLock<Vec<Arc<SceneData>>> = std::sync::RwLock::new(Vec::new());
+
+#[cfg(test)]
+std::thread_local! {
+    static SCENES: std::cell::RefCell<Vec<Arc<SceneData>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Tells the list which scenes the plugins that are on give now, in the order the row lists them. The window does it when it starts and whenever the plugins or the file change.
+pub fn set_scenes(scenes: Vec<Arc<SceneData>>) {
+    #[cfg(not(test))]
+    if let Ok(mut held) = SCENES.write() {
+        *held = scenes;
+    }
+    #[cfg(test)]
+    SCENES.with(|held| *held.borrow_mut() = scenes);
+}
+
+/// The scenes the list holds now.
+fn scenes() -> Vec<Arc<SceneData>> {
+    #[cfg(not(test))]
+    let held = SCENES.read().map(|held| held.clone()).unwrap_or_default();
+    #[cfg(test)]
+    let held = SCENES.with(|held| held.borrow().clone());
+    held
+}
+
+/// The scene that has this key, if a plugin that is on gives it.
+fn scene(key: &str) -> Option<Arc<SceneData>> {
+    let (plugin, id) = crate::plugin_scenes::parse_key(key)?;
+    scenes().into_iter().find(|scene| scene.plugin == plugin && scene.id == id)
+}
+
+/// Every background of the list, in the order the row has them: the five of ours and then the scenes of the plugins that are on.
+pub fn all() -> Vec<Backdrop> {
+    let mut list = LIST.to_vec();
+    list.extend(scenes().iter().map(Backdrop::of_scene));
+    list
+}
+
+/// The entry that has this key: one of ours, or a scene of a plugin that is on. None where the key names nothing the list holds now.
+pub fn find(key: &str) -> Option<Backdrop> {
+    LIST.iter().find(|entry| entry.key == key).cloned().or_else(|| scene(key).as_ref().map(Backdrop::of_scene))
+}
+
+/// The entry of a setting, found now: the entry of its key, and the first one (the field of letters) where the list has none (the plugin that gave the scene is off).
+pub fn of(setting: impl Borrow<ThreadBackground>) -> Backdrop {
+    find(setting.borrow().word()).unwrap_or_else(|| LIST[0].clone())
+}
+
+/// How the setting is drawn now: `of(setting).draw`, without making the entry's names for a frame.
+pub fn drawing(setting: impl Borrow<ThreadBackground>) -> Draw {
+    let key = setting.borrow().word();
+    match LIST.iter().find(|entry| entry.key == key) {
+        Some(entry) => entry.draw.clone(),
+        None => scene(key).map_or_else(|| LIST[0].draw.clone(), Draw::Scene),
+    }
+}
+
+/// The setting that the row of Settings shows chosen: the one that is DRAWN, which is the first entry where a scene's plugin is off. The setting itself is not changed by it: the file keeps
+/// the key it has until the person picks another.
+pub fn shown(setting: impl Borrow<ThreadBackground>) -> ThreadBackground {
+    of(setting).setting()
 }
 
 /// What a plan is made from.

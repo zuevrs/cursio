@@ -377,10 +377,12 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
 pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     // What the setting asks for (`backdrops::LIST`): the letters with the ground under them, one of the pictures that `backdrops` draws, or nothing (`off`, the plain ground). The
     // letters and the pictures live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment.
-    let (setting, picture) = match backdrops::of(super::background()).draw {
+    let (setting, picture) = match backdrops::drawing(super::background()) {
         backdrops::Draw::Field => (true, None),
         backdrops::Draw::Nothing => (false, None),
         backdrops::Draw::Pieces { plan, follows } => (false, Some((plan, follows))),
+        // A plugin's scene is data, and its pictures are not painted yet: it stands where `off` does, the plain ground, with no clock.
+        backdrops::Draw::Scene(_) => (false, None),
     };
     let clocked = setting || picture.is_some();
     let moves = crate::widgets::moves();
