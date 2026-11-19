@@ -15,6 +15,8 @@ fn control(agent: Agent) -> &'static str {
         Agent::Codex => "agent-install-terminal-codex",
         Agent::Gemini => "agent-install-terminal-gemini-cli",
         Agent::Cursor => "agent-install-terminal-cursor-agent",
+        // Added with the line that Grok's card has since 2026-11-19 (`vendors::grok_tune_tests`); the name is the one the Agents page and the Thread's band give it.
+        Agent::Grok => "agent-install-terminal-grok",
         Agent::OpenCode => "agent-install-terminal-opencode",
         Agent::Pi => "agent-install-terminal-pi",
         Agent::Omp => "agent-install-terminal-omp",
@@ -28,10 +30,11 @@ fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_
     let (_guard, handle, view) = welcome_window(cx, none_found(), Some(places), WIDE);
     let (heard, _listening) = listen(cx, &view);
     let lines = firstrun::install_lines();
-    // Seven agents have a line that is known: Codex and OpenCode have a native build on Windows and their cards give the npm line (`vendors::windows`, `build228` t1b). Mended to the
-    // new fact (build264, item 1): on Windows Cursor Agent has none (its card has a line for a Unix shell only, and says where to look), so there six have a line, and the
-    // row of Cursor Agent has its words in the box and no control.
-    assert_eq!(lines.len(), if cfg!(windows) { 6 } else { 7 }, "the agents that have a line that is known: {lines:?}");
+    // Eight agents have a line that is known: Codex and OpenCode have a native build on Windows and their cards give the npm line (`vendors::windows`, `build228` t1b). Mended to the
+    // new fact (build264, item 1): on Windows Cursor Agent has none (its card has a line for a Unix shell only, and says where to look), so there seven have a line, and the
+    // row of Cursor Agent has its words in the box and no control. Mended again to a deliberate change (2026-11-19): Grok's card has the npm line of its registry entry, which was
+    // seven and six before; its card says nothing of Windows, so its line is shown there as it stands.
+    assert_eq!(lines.len(), if cfg!(windows) { 7 } else { 8 }, "the agents that have a line that is known: {lines:?}");
 
     // The controls wait for the press-down that shows the lines, as the lines do.
     for (agent, _) in &lines {

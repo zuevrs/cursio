@@ -275,9 +275,11 @@ fn take_cursio_out_of_it_is_in_the_panel_of_a_row_that_cursio_is_in_and_only_the
 }
 
 #[gpui_kit::test]
-fn grok_and_dsh_that_are_not_installed_have_a_word_and_no_button(cx: &mut TestAppContext) {
+fn dsh_that_is_not_installed_has_a_word_and_no_button(cx: &mut TestAppContext) {
+    // Mended to a deliberate change (2026-11-19): Grok stood here beside dsh because its card knew no line and no homepage; it has the npm line of its registry entry and the page
+    // `docs.x.ai/build` now (`vendors::grok_tune_tests`), so dsh is the one agent that cannot be got from here.
     let home = home_of("nobutton");
-    let agents = entries_named(&["Grok", "dsh"]);
+    let agents = entries_named(&["dsh"]);
     for entry in &agents {
         assert!(entry.how_to_install.is_empty() && entry.homepage.is_empty(), "{} has no install line and no homepage in the catalogue", entry.name);
     }
@@ -291,8 +293,8 @@ fn grok_and_dsh_that_are_not_installed_have_a_word_and_no_button(cx: &mut TestAp
     .unwrap();
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
-    assert_eq!(stands(&seen), ["stand grok: Not installed [no button]", "stand dsh: Not installed [no button]"], "{seen}");
-    for id in ["grok", "dsh"] {
+    assert_eq!(stands(&seen), ["stand dsh: Not installed [no button]"], "{seen}");
+    for id in ["dsh"] {
         assert!(boxes.has(&format!("catalogue-row-{id}")) && boxes.has(&format!("catalogue-state-{id}")), "{id}");
         for stem in ["setup", "catalogue-signin", "catalogue-install", "catalogue-check", "catalogue-start"] {
             assert!(!boxes.has(&format!("{stem}-{id}")), "{stem}-{id}: no button for an agent that cannot be got from here");

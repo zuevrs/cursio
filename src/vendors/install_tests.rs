@@ -15,7 +15,8 @@ const LINES: [(VendorId, &[(&str, &str)]); 9] = [
     (VendorId::OpenCode, &[("curl", "curl -fsSL https://opencode.ai/install | bash"), ("npm", "npm install -g opencode-ai")]),
     (VendorId::Pi, &[("npm", "npm install -g @earendil-works/pi-coding-agent")]),
     (VendorId::Omp, &[("bun", "bun install -g @oh-my-pi/pi-coding-agent")]),
-    (VendorId::Grok, &[]),
+    // Mended to a deliberate change (2026-11-19): Grok's card names the npm package of the registry's entry (the program that its install gives is the `grok` that answered `initialize`).
+    (VendorId::Grok, &[("npm", "npm install -g @xai-official/grok")]),
     (VendorId::Dsh, &[]),
 ];
 

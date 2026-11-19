@@ -185,7 +185,9 @@ fn version_bound(program: &Path, windows: bool) -> Duration {
 /// What an agent's program says of itself: its version, and whether it is signed in. A program that does not answer in time is
 /// `Silent`, and is not asked anything else.
 pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
-    let version = match run_within(program, &["--version"], limit(version_bound(program, cfg!(windows)))) {
+    // The word that asks for the version is the card's (`version_args`: Grok's reference lists `grok version`); a card that says none is asked with `--version`, as every agent was.
+    let words = agent.spec().version_args.unwrap_or(&["--version"]);
+    let version = match run_within(program, words, limit(version_bound(program, cfg!(windows)))) {
         Ran::Ended { code, first_line } => (code == Some(0) && !first_line.is_empty()).then_some(first_line),
         Ran::TimedOut | Ran::Failed => return Probe::Silent,
     };
@@ -309,7 +311,7 @@ pub fn install_line(agent: Agent) -> Option<&'static str> {
 /// What is typed into a terminal pane to sign in: the agent's own program, and the way it has to be told. The person goes through
 /// it there; Cursio sees nothing of it.
 pub fn sign_in_line(agent: Agent) -> String {
-    // The card holds it (`VendorSpec::sign_in`): Claude Code, Codex, Cursor Agent and OpenCode have a command for it, and the others ask on their
+    // The card holds it (`VendorSpec::sign_in`): Claude Code, Codex, Cursor Agent, OpenCode and Grok have a command for it, and the others ask on their
     // first screen or have a command inside (`/login`), so what is typed for them is the program.
     agent.spec().sign_in.to_string()
 }
@@ -320,7 +322,7 @@ pub fn sign_in_line(agent: Agent) -> String {
 pub fn sign_in_note(agent: Agent) -> &'static str {
     match agent {
         Agent::Pi | Agent::Omp => "Type /login in it. This card comes back when it ends.",
-        Agent::Gemini | Agent::Grok | Agent::Dsh => "It asks how to sign in on its first screen. This card comes back when it ends.",
+        Agent::Gemini | Agent::Dsh => "It asks how to sign in on its first screen. This card comes back when it ends.",
         _ => "Go through it there: this card comes back when it is done.",
     }
 }
@@ -457,15 +459,16 @@ mod tests {
         // Where there is a command for the state of the sign-in it is only a question.
         assert_eq!(check_of(Agent::Claude).command, Some(&["auth", "status"][..]));
         assert_eq!(check_of(Agent::Codex).command, Some(&["login", "status"][..]));
-        // Two agents have no line on any system (Grok and dsh); on Windows an agent whose card says it has no native way has none either (`vendors::windows`,
+        // One agent has no line on any system (dsh: Grok had none until its card named the npm package of the registry's entry, mended to that deliberate change on 2026-11-19);
+        // on Windows an agent whose card says it has no native way has none either (`vendors::windows`,
         // `build180` t1; no card says it since `build228` t1b: Codex and OpenCode are native there), nor has one whose card says where to look in the place of a line
-        // (mended to the new fact, `build264` item 1: Cursor Agent, for which `get_it` has those words), so there the count is those, if any, and the two.
+        // (mended to the new fact, `build264` item 1: Cursor Agent, for which `get_it` has those words), so there the count is those, if any, and the one.
         let no_line_there = if cfg!(windows) {
             Agent::all().iter().filter(|agent| agent.spec().windows.way == crate::vendors::windows::Way::NeedsWsl || agent.spec().windows.install_words.is_some()).count()
         } else {
             0
         };
-        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_line_there);
+        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 1 + no_line_there);
     }
 
     #[test]
@@ -734,8 +737,8 @@ mod tests {
         // Mended to the new fact (`build263b`): on Windows Claude's card names its npm line, for the first line is `curl ... | bash`, which a PowerShell cannot run.
         let claude_line = if cfg!(windows) { "@anthropic-ai/claude-code" } else { "claude.ai/install.sh" };
         assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains(claude_line)), "{lines:?}");
-        // An agent that has no known way is not given a line made up for it.
-        assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Grok | Agent::Dsh)), "{lines:?}");
+        // An agent that has no known way is not given a line made up for it (Grok left this list when its card named the package of the registry's entry, 2026-11-19).
+        assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Dsh)), "{lines:?}");
         // What the first screen draws is `get_its`: those lines, and, beside them in the order of the rows, the words of an agent whose card says where to look in the place of a line
         // (Cursor Agent on Windows, with no control to type anything); never a line for it.
         let its = get_its();
@@ -743,7 +746,7 @@ mod tests {
         assert_eq!(with_a_line, known);
         let with_words: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Words(_))).map(|(agent, _)| *agent).collect();
         assert_eq!(with_words, if cfg!(windows) { vec![Agent::Cursor] } else { Vec::new() });
-        assert!(its.iter().all(|(agent, _)| !matches!(*agent, Agent::Grok | Agent::Dsh)), "{its:?}");
+        assert!(its.iter().all(|(agent, _)| !matches!(*agent, Agent::Dsh)), "{its:?}");
     }
 
     #[cfg(unix)]
