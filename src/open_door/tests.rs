@@ -271,10 +271,10 @@ fn the_claim_goes_with_the_first_start_and_the_next_start_is_a_window_at_once() 
     assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(2), Duration::from_secs(10)), "the next start waited {:?} for a window that is gone", began.elapsed());
 }
 
+// Mended to the new fact (b2809): a window that says it is leaving was a row of this test, one that is no reason to wait. It is waited for now, as one on its way up is, and the two tests below say how.
 #[test]
-fn a_window_that_is_leaving_or_is_of_an_older_build_or_hangs_up_is_no_reason_to_wait_and_the_start_opens() {
+fn a_window_that_is_of_an_older_build_or_hangs_up_is_no_reason_to_wait_and_the_start_opens() {
     for (name, answer) in [
-        ("leaving", Some(said_to_a_second(true).line())),
         ("older", Some("cursio: the window has no answer to that\n".to_string())),
         ("hangs-up", None),
     ] {
@@ -290,4 +290,64 @@ fn a_window_that_is_leaving_or_is_of_an_older_build_or_hangs_up_is_no_reason_to_
         window.join().unwrap();
         drop(first);
     }
+}
+
+// ---- a window that is opened beside one that is leaving (Windows, b2809) -----------------------------------------------------------------
+
+/// A window that answers `show` once, as `window_that_answers_show` does, and has no door after that: the file of a window whose process has ended is as good as none (`os_socket` asks
+/// after the process that wrote it, and a start finds nobody), and a test has no process to end. The thread ends when the door is gone.
+fn window_that_answers_once_and_has_no_door_after(path: &Path, leaving: bool) -> std::thread::JoinHandle<()> {
+    let window = window_that_answers_show(path, leaving);
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = window.join();
+        let _ = std::fs::remove_file(&path);
+    })
+}
+
+#[test]
+fn a_start_that_comes_while_the_window_that_was_leaving_has_ended_and_the_new_window_has_no_door_yet_waits_for_that_door() {
+    // b2809: the start of the new build of an update finds the window that runs saying that it is leaving for it. The window that it opens beside that one took no claim, for the leaving
+    // window held it, and the leaving window ends a moment later and its claim goes with it. Until the new window has its door (a second or two) a start that comes finds no door and a
+    // free claim, and opens a window too: two windows and two icons in the notification area, as before b2596 for two starts a moment apart.
+    let (folder, door) = start_place("leaving-then-third");
+    let leaving = start_at(&folder, &door, Duration::from_secs(1));
+    assert!(matches!(leaving, Start::Window(Some(_))), "the window that runs holds the claim");
+    // It answers that it is leaving to the first question and has no door after it; its process ends 300 ms later, and the claim with it.
+    let answered = window_that_answers_once_and_has_no_door_after(&door, true);
+    let ends = std::thread::spawn(move || {
+        assert!(was_asked(&answered, Duration::from_secs(10)), "the leaving window was not asked");
+        std::thread::sleep(Duration::from_millis(300));
+        drop(leaving);
+    });
+    // The start of the new build comes while the leaving window is still there.
+    let new_build = start_at(&folder, &door, Duration::from_secs(10));
+    assert!(matches!(new_build, Start::Window(_)), "the new build opens its window");
+    ends.join().unwrap();
+    // A third start comes before the new window has its door.
+    let third = std::thread::spawn({
+        let (folder, door) = (folder.clone(), door.clone());
+        move || start_at(&folder, &door, Duration::from_secs(10))
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!third.is_finished(), "the third start opened a window of its own while the new one came up: two windows");
+    // The new window has its door: the third start asks it to come forward and has nothing to open.
+    let window = window_that_answers_show(&door, false);
+    assert!(matches!(third.join().unwrap(), Start::Forward), "the new window came forward at the asking of the third start");
+    window.join().unwrap();
+    drop(new_build);
+}
+
+#[test]
+fn a_window_that_says_it_is_leaving_and_stays_is_waited_for_while_the_start_has_patience_and_then_the_start_opens_with_no_claim() {
+    let (folder, door) = start_place("leaving-stays");
+    let first = start_at(&folder, &door, Duration::from_secs(1));
+    assert!(matches!(first, Start::Window(Some(_))), "the first start has the claim");
+    let answered = window_that_answers_once_and_has_no_door_after(&door, true);
+    let began = Instant::now();
+    let second = start_at(&folder, &door, Duration::from_millis(600));
+    assert!(matches!(second, Start::Window(None)), "a window that is leaving and does not end holds the claim: the start opens, with none, when its patience is spent");
+    assert!(began.elapsed() >= Duration::from_millis(600) && began.elapsed() < crate::testkit::slack_for(Duration::from_secs(5)), "the start waited {:?}", began.elapsed());
+    assert!(was_asked(&answered, Duration::from_secs(3)), "the window was not asked");
+    drop(first);
 }

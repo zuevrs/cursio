@@ -87,15 +87,16 @@ pub fn ask_at(path: &Path, question: &str) -> Door {
 }
 
 /// What a start of Cursio for one home comes to (Windows: one window and one icon in the notification area, not two). A start asks the window that runs to come forward, and only the
-/// window's own word that it did (`Said::Forward`) ends the start (`Forward`): no window here, one that cannot be asked, one of a build that does not know the question and one that is
-/// leaving for a new build (`leaving`) all leave the start to open a window, as it always did.
+/// window's own word that it did (`Said::Forward`) ends the start (`Forward`): no window here, one that cannot be asked and one of a build that does not know the question leave the start to
+/// open a window, as it always did. A window that is leaving for a new build (`leaving`) does not come forward either, and the start is that new build: it waits for that window to end, as
+/// for one on its way up, so that the claim that the leaving window holds goes to the window that takes its place and not to a start that comes in between (b2809).
 ///
 /// A window is not asked for until it has opened its door, a second or two after its start begins, so a second start that came within that time found no door and opened a window of its
 /// own (b2596). The window that opens holds a claim on the home while it runs (`StartClaim`), and a start that meets none at the door but finds the claim held waits for the door.
 #[cfg(any(all(windows, feature = "gui"), test))]
 pub enum Start {
     /// This start opens the window. It holds the claim until it ends, where it could be had: `None` where another start holds it and its window cannot be asked to come forward (or it
-    /// does not come up in time), and where the folder of the claim cannot be written.
+    /// does not come up in time, or it is leaving and does not end in time), and where the folder of the claim cannot be written.
     Window(Option<StartClaim>),
     /// The window that runs for this home came forward at the asking of this start: there is nothing to open.
     Forward,
@@ -157,7 +158,9 @@ pub fn start_at(folder: &Path, door: &Path, patience: Duration) -> Start {
                     Claim::Held | Claim::Unclaimable => None,
                 });
             }
-            Reply::Nobody => {}
+            // A window that is leaving holds the claim of the home until it ends (b2809). A window opened beside it would hold none, and the claim would be free for a third start the moment
+            // the leaving window is gone, which opens a window of its own before this one has its door: it is waited for, and what is taken after it is the claim, as for a window on its way up.
+            Reply::Nobody | Reply::Leaving => {}
         }
         match claim_at(folder) {
             Claim::Got(claim) => return Start::Window(Some(claim)),
@@ -176,7 +179,9 @@ enum Reply {
     Forward,
     /// No window listens there.
     Nobody,
-    /// A window is there and did not say that it came forward: one of a build that does not know the question, one that is leaving (`said_to_a_second`), one that hangs up, one that cannot be asked.
+    /// A window is there that says that it is leaving for a new build (`said_to_a_second`): it is going, and its door and its claim go with it.
+    Leaving,
+    /// A window is there and did not say that it came forward: one of a build that does not know the question, one that hangs up, one that cannot be asked.
     Declined,
 }
 
@@ -184,9 +189,13 @@ enum Reply {
 #[cfg(any(all(windows, feature = "gui"), test))]
 fn asked_to_come_forward(door: &Path) -> Reply {
     match ask_at(door, &question(&Asked::Show)) {
-        Door::Answered(text) if Said::read(&text) == Said::Forward => Reply::Forward,
+        Door::Answered(text) => match Said::read(&text) {
+            Said::Forward => Reply::Forward,
+            said if said == said_to_a_second(true) => Reply::Leaving,
+            _ => Reply::Declined,
+        },
         Door::Nobody => Reply::Nobody,
-        Door::Answered(_) | Door::Failed(_) => Reply::Declined,
+        Door::Failed(_) => Reply::Declined,
     }
 }
 
