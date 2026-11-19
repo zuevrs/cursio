@@ -1445,12 +1445,16 @@ mod translations {
     /// (`Not available in a Thread`) are asked for through `tr!` (`chat_offer.rs`, b2593): Thread goes from 1294 to 1289 (the scanner of this file said so).
     /// The words of the commands of the window's own (`/plan`, `/fast`, `/new`: `chat_ui/slash.rs`) and the refusals of the side question (`chat_ui/side/slot.rs`, `workspace/forms.rs`) are
     /// asked for through `tr!` too (b2590): Workspace goes from 2629 to 2627, Thread from 1289 to 1282 (the scanner of this file said so).
+    /// b2608 (the page of macOS permissions) raised Other window files by one, from 941 to 942: `macos.rs` asks the runtime for the class `UNUserNotificationCenter`, whose answer
+    /// is how macOS stands towards banners. It is the name of an Apple class and no text of the window, so no `tr!` can hold it; the scanner counts the C string of a class
+    /// lookup, as it counts the seven that stand in the same file already (`NSGlassEffectView`, `NSData`, `NSSound`, `SMAppService`). The page's own words, and the three addresses
+    /// of System Settings that it opens (they stand in `screen.rs` with the two that the screen tools open), add nothing.
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2624),
         ("Settings", 1907),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287.
         ("Thread", 1281),
-        ("Other window files", 940),
+        ("Other window files", 941),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

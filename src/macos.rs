@@ -867,6 +867,56 @@ pub fn focus_is_on() -> bool {
     false
 }
 
+/// What the system said last of banners for Cursio (`UNAuthorizationStatus`: 0 not asked, 1 refused, 2 allowed, 3 provisional, 4 ephemeral), or -1 before it has answered.
+#[cfg(not(feature = "offscreen"))]
+static BANNER_STATUS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(-1);
+
+/// Asks the system what it lets Cursio do about banners and keeps the answer for `banner_status`: the notification center answers on a queue of its own within a few
+/// milliseconds, so a reader that asks now gets the answer of the time before. A program that is not in an app bundle is left alone: the center raises an exception there
+/// and the process ends (`gpui-pre-macos` guards its own use the same way), so a run from `cargo run` reads nothing. Offscreen builds never ask.
+#[cfg(not(feature = "offscreen"))]
+pub fn ask_banner_status() {
+    // The main bundle has an identifier only inside an app: outside one nothing is asked.
+    if objc2_foundation::NSBundle::mainBundle().bundleIdentifier().is_none() {
+        return;
+    }
+    let Some(centers) = AnyClass::get(c"UNUserNotificationCenter") else {
+        return;
+    };
+    // SAFETY: `+[UNUserNotificationCenter currentNotificationCenter]` is the shared center, which answers `-getNotificationSettingsWithCompletionHandler:` with the settings
+    // object on an arbitrary queue; `-authorizationStatus` returns an `NSInteger`, and the block only stores it in an atomic.
+    unsafe {
+        let center: *mut AnyObject = msg_send![centers, currentNotificationCenter];
+        if center.is_null() {
+            return;
+        }
+        let answer = block2::RcBlock::new(|settings: *mut AnyObject| {
+            if settings.is_null() {
+                return;
+            }
+            // The block is made inside the `unsafe` block above, which covers it: the settings object is the system's, live for the call.
+            let status: isize = msg_send![settings, authorizationStatus];
+            BANNER_STATUS.store(status, Ordering::Relaxed);
+        });
+        let _: () = msg_send![center, getNotificationSettingsWithCompletionHandler: &*answer];
+    }
+}
+
+/// The last answer of the system about banners (see `ask_banner_status`), or none before it has answered.
+#[cfg(not(feature = "offscreen"))]
+pub fn banner_status() -> Option<isize> {
+    let status = BANNER_STATUS.load(Ordering::Relaxed);
+    (status >= 0).then_some(status)
+}
+
+#[cfg(feature = "offscreen")]
+pub fn ask_banner_status() {}
+
+#[cfg(feature = "offscreen")]
+pub fn banner_status() -> Option<isize> {
+    None
+}
+
 /// A soft tap on the trackpad (`NSHapticFeedbackManager`, the "alignment" pattern: the one a thing that snaps to a place gives), at once. A Mac with no Force Touch
 /// trackpad does nothing, as does a call from any thread but the main one. Offscreen builds, which scripts run, have no hand on a trackpad and never tap: a script reads the
 /// record of the taps instead (`Shell::rail_taps`).

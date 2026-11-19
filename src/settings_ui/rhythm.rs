@@ -90,9 +90,10 @@ pub(crate) const BODY_TOP: f32 = controls::MD;
 pub(crate) const BODY_FOOT: f32 = controls::XL;
 
 /// How high the strip of pages over the page is at its tallest in a window under 760 points wide that is not compact: the search row and the chips
-/// in four lines at 560 points wide, and the way to the file under them (read from the picture of the narrow General page, 144 at 700 points, and
-/// from the window at 560: `window_tests/page_leads.rs` says it is no more than this).
-pub(crate) const NARROW_STRIP: f32 = 180.0;
+/// in five lines at 560 points wide, and the way to the file under them (read from the picture of the narrow General page, 144 at 700 points, and
+/// from the window at 560: `window_tests/page_leads.rs` says it is no more than this). It was 180, the chips in four lines, until the page of macOS permissions (b2608)
+/// made sixteen chips of fifteen: the window at 560 measures 204.4 now, and three rows still stand under the head in the lowest window that has a strip (`LOWEST`).
+pub(crate) const NARROW_STRIP: f32 = 205.0;
 
 /// A row that has words under its title: 9 + 22 + 2 + 17 + 9 (`scale::PADS`, `row_line`).
 pub(crate) const TOLD_ROW: f32 = 59.0;

@@ -1356,6 +1356,14 @@ impl Need {
     }
 }
 
+/// The panes of System Settings, besides the two of `Need`, that the page of macOS permissions opens (the microphone, Speech Recognition and the banners of every app).
+/// They are addresses that the system gives its own panes, names and no words of the window, so they stand here beside the two that the screen tools open.
+pub const MICROPHONE_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
+/// The pane where Speech Recognition is switched on: Dictation needs it as well as the microphone.
+pub const SPEECH_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition";
+/// The pane of the notifications of every app.
+pub const NOTIFICATIONS_PANE: &str = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+
 impl Access {
     /// Nothing is missing.
     pub const ALL: Access = Access { recording: true, accessibility: true };
@@ -1457,6 +1465,17 @@ pub fn ask_access(missing: Access) -> Option<Need> {
         platform::ask();
     }
     Some(pane)
+}
+
+/// What a button of the page of the permissions does about ONE of the two things: has macOS ask for it (its own question, shown the first time) and says the pane of
+/// System Settings to open. Nothing is asked in a test or in an offscreen run: the test reads what was asked from `asked`.
+pub fn ask_for(need: Need) -> Need {
+    #[cfg(test)]
+    ASKED.with(|asked| asked.borrow_mut().push(need));
+    if !cfg!(test) && !cfg!(feature = "offscreen") {
+        platform::ask_one(need);
+    }
+    need
 }
 
 #[cfg(test)]
@@ -1598,6 +1617,7 @@ mod other {
         false
     }
     pub fn ask() {}
+    pub fn ask_one(_: Need) {}
     pub fn capture(_: u32, _: &Path) -> Result<(), String> {
         Err(MACOS_ONLY.into())
     }
@@ -1722,14 +1742,23 @@ mod mac {
 
     /// Has macOS ask the user, for what is not yet allowed.
     pub fn ask() {
-        if !can_record() {
-            ScreenCaptureAccess.request();
-        }
-        if !can_control() {
-            use core_foundation::boolean::CFBoolean;
-            let key = unsafe { CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt) };
-            let options = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), CFBoolean::true_value().as_CFType())]);
-            unsafe { AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) };
+        ask_one(Need::Recording);
+        ask_one(Need::Accessibility);
+    }
+
+    /// Has macOS ask the user for one thing, when it is not yet allowed: the page of the permissions has a button for each.
+    pub fn ask_one(need: Need) {
+        match need {
+            Need::Recording if !can_record() => {
+                ScreenCaptureAccess.request();
+            }
+            Need::Accessibility if !can_control() => {
+                use core_foundation::boolean::CFBoolean;
+                let key = unsafe { CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt) };
+                let options = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), CFBoolean::true_value().as_CFType())]);
+                unsafe { AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) };
+            }
+            _ => {}
         }
     }
 

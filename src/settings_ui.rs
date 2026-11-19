@@ -107,6 +107,8 @@ mod mac_only;
 mod computer_order;
 // The page of what `cursio doctor` and `cursio plugin doctor` say, in the window, with the button that copies it for an issue (b2609).
 mod diagnostics_page;
+// The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).
+mod permissions_page;
 #[cfg(test)]
 mod pc_words_tests;
 #[cfg(test)]
@@ -348,9 +350,13 @@ pub enum Page {
     /// before it (Diagnostics was: the slot of About moved by one, and a place that a person kept, `last_page_idx`, is a value of the running program only, so nobody's place was lost).
     About,
     /// What `cursio doctor` and `cursio plugin doctor` say, in the window (`diagnostics_page.rs`, b2609): how each agent stands, the session server, the logs and the plugins, and
-    /// one button that copies it all for an issue. It is the last variant of the enum, so that no page moved among the others when it came, and the list puts it just before About, which
-    /// stays the last row of the list (`Page::ALL`).
+    /// one button that copies it all for an issue. It was the last variant of the enum when it came, so that no page moved among the others (the page of macOS permissions came after it), and the list puts it just before About,
+    /// which stays the last row of the list (`Page::ALL`).
     Diagnostics,
+    /// What Cursio asks macOS for, whether it has it and what works because of it, with a button for each that opens the pane of System Settings (`permissions_page.rs`).
+    /// It is a Mac's page: a Windows window does not list it (`listed`). It stands after Computers in the list, in the group of the integrations; it is the last of the
+    /// enum, after Diagnostics, so that no page moved its place in it.
+    Permissions,
 }
 
 impl Page {
@@ -369,6 +375,7 @@ impl Page {
         Page::Customize,
         Page::Tools,
         Page::Computers,
+        Page::Permissions,
         Page::Schedules,
         Page::Plugins,
         Page::Diagnostics,
@@ -377,8 +384,13 @@ impl Page {
 
     /// Whether the list of pages has a row for it. Customize has none: it is a sheet of its own (`Shell::open_customize`). The page stays in its
     /// slot of `ALL`, so that the slots of the other pages are not moved by it, and `page-library` is what an old script presses to get to it.
+    /// The page `macOS permissions` has none on Windows, which asks a program for none of the four things it lists (`permissions_page.rs`).
     fn listed(self) -> bool {
-        self != Page::Customize
+        match self {
+            Page::Customize => false,
+            Page::Permissions => !mac_only::windows_here(),
+            _ => true,
+        }
     }
 
     /// The pages that have a row in the list, in its order: what the arrows walk.
@@ -395,7 +407,7 @@ impl Page {
             Page::General | Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
             Page::Projects | Page::Terminal => "Work",
             Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions => "Agents",
-            Page::Tools | Page::Computers => "Integrations",
+            Page::Tools | Page::Computers | Page::Permissions => "Integrations",
             Page::Schedules | Page::Plugins => "Automation",
             // Diagnostics is listed with About (b2609): the two are the pages that say what this Cursio is and how it stands, and they are the group at the foot of the list.
             Page::About | Page::Diagnostics => "About",
@@ -433,6 +445,8 @@ impl Page {
             Page::About => assets::INFORMATION_CIRCLE,
             // The eye: the page looks at this computer and tells what it sees (no other page wears it).
             Page::Diagnostics => assets::EYE,
+            // The padlock: what macOS lets a program do is a leave that it gives (the glyph of a locked project is the same one, in another list).
+            Page::Permissions => assets::LOCK,
         }
     }
 
@@ -457,6 +471,7 @@ impl Page {
             Page::Subscriptions => "Usage and limits",
             Page::About => "About",
             Page::Diagnostics => tr_const!("Diagnostics"),
+            Page::Permissions => tr!("macOS permissions"),
         }
     }
 
@@ -471,6 +486,8 @@ impl Page {
             Page::Plugins => "plugins".to_string(),
             // The Usage and limits page keeps the name it had as the Subscriptions page: `page-subscriptions`, `page: subscriptions`.
             Page::Subscriptions => "subscriptions".to_string(),
+            // `page-permissions`, `page: permissions`: the name does not carry the `macOS` of the title, and does not change with the language.
+            Page::Permissions => "permissions".to_string(),
             _ => self.title().to_lowercase(),
         }
     }
@@ -922,6 +939,11 @@ pub struct SettingsView {
     /// What macOS has let Cursio do of the screen (Screen Recording, Accessibility): read when the Tools page opens or its level changes
     /// and when the window comes back to the front, and told under the row `Also the screen` while something is missing.
     screen_access: crate::screen::Access,
+    /// What macOS has let Cursio do of all four things that the page `macOS permissions` tells, as the page last read it: when it opened, when the window came back to
+    /// the front, after a press of a button (`permissions_page.rs`).
+    permissions: permissions_page::Standings,
+    /// What that page asks the Mac and has done: the Mac itself, or a stand-in in a test.
+    permissions_system: Box<dyn permissions_page::System>,
     _screen_back: Subscription,
     /// What each agent has of Cursio's tools.
     tools: Vec<ToolEntry>,
@@ -1058,6 +1080,7 @@ impl SettingsView {
         let screen_back = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.read_screen_access(cx);
+                this.read_permissions(cx);
                 this.catalogue_back(cx);
             }
         });
@@ -1114,6 +1137,8 @@ impl SettingsView {
             } else {
                 crate::screen::Access::ALL
             },
+            permissions: if initial_page == Page::Permissions { permissions_page::Standings::read(&mut permissions_page::Mac) } else { permissions_page::Standings::unread() },
+            permissions_system: Box::new(permissions_page::Mac),
             _screen_back: screen_back,
             tools: if initial_page == Page::Tools { read_tools() } else { Vec::new() },
             tools_busy: None,
@@ -1355,6 +1380,7 @@ impl SettingsView {
             self.limits_said = None;
         }
         self.read_screen_access(cx);
+        self.read_permissions(cx);
         if page == Page::Customize {
             self.customize_open(cx);
         }
@@ -1448,6 +1474,8 @@ impl SettingsView {
             self.access = access;
             cx.notify();
         }
+        // The page `macOS permissions` tells the microphone too: the system's answer to its question is news to it.
+        self.read_permissions(cx);
     }
 
     /// A change could not be made; this says why.
@@ -1660,6 +1688,7 @@ impl SettingsView {
             + &self.agents_describe()
             + &self.editor_describe()
             + &self.tools_describe()
+            + &self.permissions_describe()
             + &self.login_item_describe()
             + &self.command_line_describe()
             + &self.describe_keyboard()
@@ -3616,6 +3645,7 @@ impl SettingsView {
             Page::Subscriptions => self.subscription_items(cx),
             Page::About => self.about_items(cx),
             Page::Diagnostics => self.diagnostics_items(cx),
+            Page::Permissions => self.permissions_items(cx),
         };
         mac_only::left_out(mac_only::hides_rows(), page, items)
     }
@@ -4559,6 +4589,7 @@ impl SettingsView {
             Page::Subscriptions => self.subscriptions_searchable(),
             Page::About => self.about_searchable(),
             Page::Diagnostics => self.diagnostics_searchable(),
+            Page::Permissions => self.permissions_searchable(),
         }
     }
 
@@ -5015,9 +5046,10 @@ fn over_each(listed: &[Page]) -> Vec<Option<Over>> {
 
 /// How tall a row of the list of pages is and how far one is from the next. They are tighter than the lists of the window (`controls::ROW`, 32) so
 /// that the whole list, with the names of its groups, stands in the biggest card (`WIDTH` by 680) with no scroll; in a lower window it scrolls. A row was 30 high until the
-/// Diagnostics page (b2609) made the list one row longer (32 points with its gap): sixteen rows of 28 and their gaps are as long as the fifteen of 30 were, so that the list
-/// still stands in the card (`group_names.rs` pins it).
-const PAGE_ROW: f32 = 28.0;
+/// Diagnostics page (b2609) and the page of macOS permissions (b2608) each made the list one row longer (32 points with its gap): each alone was met by 28 (sixteen rows of 28 and
+/// their gaps are as long as the fifteen of 30 were), and with both on a Mac the seventeen rows are 26 high (seventeen rows of 26 and their gaps are 474, under the 478 that the
+/// fifteen of 30 took, and a row is still a hand tall: `controls::HIT` is 24). The list still stands in the card (`group_names.rs` pins it).
+const PAGE_ROW: f32 = 26.0;
 const PAGE_GAP: f32 = 2.0;
 /// How tall the name over a group is, how big its words are (in the faint ink), and the room over a group that has no name. The name was 20 high until
 /// the Subscriptions page (`build280_subscriptions_place`) made the list a row longer (32 points): each of the five names gave 4 back, so that the whole

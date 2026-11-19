@@ -55,3 +55,5 @@ mod earlier_links;
 mod web_links;
 // The Diagnostics page: its place before About, its name, its picture and its lead, and how it inks what it says (b2609).
 mod diagnostics;
+// The page `macOS permissions` without a window: the standings, the buttons and the panes (b2608).
+mod permissions;

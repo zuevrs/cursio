@@ -19,6 +19,8 @@ const PICTURES: [(Page, &str); 16] = [
     (Page::Subscriptions, assets::SPARKLES),
     (Page::Tools, assets::WRENCH),
     (Page::Computers, assets::LAPTOP),
+    // Mended to the new fact (b2608): the page of macOS permissions stands after Computers, in the same group, and wears the lock (no Windows list has its row).
+    (Page::Permissions, assets::LOCK),
     (Page::Schedules, assets::CALENDAR_CLOCK),
     (Page::Plugins, assets::PLUG),
     // Mended to the new fact (b2609): the Diagnostics page stands between the Plugins and About, and wears the eye (no other row has it).
@@ -45,7 +47,9 @@ fn every_page_has_a_group_and_a_picture_that_the_app_has_and_each_listed_page_ha
 
 #[test]
 fn each_listed_page_wears_the_picture_that_was_chosen_for_it_and_the_table_is_the_list() {
-    assert_eq!(PICTURES.map(|(page, _)| page).to_vec(), Page::listed_pages(), "the table is the list, in its order");
+    // The table says every page that a Mac lists; a system that has none of the four things (Windows) leaves the page of them out of its list (b2608).
+    let table: Vec<Page> = PICTURES.iter().map(|(page, _)| *page).filter(|page| page.listed()).collect();
+    assert_eq!(table, Page::listed_pages(), "the table is the list, in its order");
     for (page, icon) in PICTURES {
         assert_eq!(page.icon(), icon, "{page:?}");
     }
@@ -57,8 +61,9 @@ fn each_listed_page_wears_the_picture_that_was_chosen_for_it_and_the_table_is_th
 #[test]
 fn the_list_begins_with_general_which_is_the_first_page_of_the_first_group() {
     assert_eq!(Page::ALL[0], Page::General, "the settings open on the first page of the list");
-    assert_eq!(Page::ALL.len(), 17, "mended to the new fact (b2609, after `build280_subscriptions_place`): the Diagnostics page is the sixteenth slot and About the seventeenth");
-    assert_eq!(Page::listed_pages().len(), 16, "Customize is a sheet and has no row");
+    assert_eq!(Page::ALL.len(), 18, "mended to the new fact (b2609 and b2608 together): the page of macOS permissions is the seventeenth slot of the enum and Diagnostics the sixteenth (About stays the last of the list)");
+    // Customize is a sheet and has no row, and the page of macOS permissions has none in a Windows list.
+    assert_eq!(Page::listed_pages().len(), 16 + usize::from(Page::Permissions.listed()), "Customize is a sheet and has no row");
     assert_eq!(Page::listed_pages()[0], Page::General);
     assert_eq!((Page::General.title(), Page::General.name(), Page::General.group()), ("General", "general".to_string(), "Personal"));
     // The group of a page is a word of the five that the list draws, or the page's own word for About, which has no name over it.
