@@ -242,7 +242,7 @@ mod tests {
         assert!(peak <= (PEAK * f32::from(i16::MAX)).round() as i32 + 1 && peak >= 1_000, "it peaks at {peak}");
         assert!(i32::from(wave[0]).abs() <= 50 && i32::from(*wave.last().unwrap()).abs() <= 120, "it starts at {} and ends at {}", wave[0], wave.last().unwrap());
         for state in STATES {
-            assert_ne!(wave, samples(state), "it sounds as {state:?} does");
+            assert_ne!(wave, samples(state, SoundVolume::Normal), "it sounds as {state:?} does");
         }
         let bytes = capture_wav(SoundVolume::Normal);
         assert_eq!((&bytes[0..4], &bytes[8..16], &bytes[36..40]), (&b"RIFF"[..], &b"WAVEfmt "[..], &b"data"[..]));
