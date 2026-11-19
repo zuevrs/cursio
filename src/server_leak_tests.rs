@@ -32,14 +32,20 @@ fn listed(line: &mut Line) -> Vec<wire::PaneInfo> {
 /// A pane that no window asked for, whose shell has a program of its own running (`ping`, which waits ten minutes) once the server says so: the number of the pane and
 /// of its shell.
 fn pane_that_runs_a_program(line: &mut Line, home: &Path) -> (u32, u32) {
+    pane_under(line, home, None)
+}
+
+/// The same for a pane that a Manager started (`parent`: the pane of the Manager), a helper.
+fn pane_under(line: &mut Line, home: &Path, parent: Option<u32>) -> (u32, u32) {
     let launch = Request::Launch(Launch {
         cwd: Some(home.to_string_lossy().into_owned()),
         name: None,
         input: Some("ping -n 600 127.0.0.1 > nul\r".to_string()),
-        parent_pane: None,
+        parent_pane: parent,
         idem: None,
     });
-    let Ok(Reply::Launched { pane }) = line.call(&launch) else { panic!("the server did not launch a pane") };
+    let reply = line.call(&launch);
+    let Ok(Reply::Launched { pane }) = reply else { panic!("the server did not launch a pane: {reply:?}") };
     let shell = within(Duration::from_secs(60), &format!("pane {pane} to run ping"), || {
         listed(line).iter().find(|info| info.id == pane && info.process == "ping").map(|info| info.pid)
     });
@@ -93,6 +99,59 @@ fn panes_that_are_opened_and_closed_with_a_program_running_leave_no_handle_and_n
     }
     assert!(files_after <= files_before + ROOM, "handles of the server: {files_before} before {ROUNDS} panes were opened and closed, {files_after} after");
     assert!(threads_after <= threads_before + ROOM, "threads of the server: {threads_before} before {ROUNDS} panes were opened and closed, {threads_after} after");
+}
+
+/// How many helpers a Manager has in the work of the test below.
+const HELPERS: usize = 3;
+
+/// How many Managers the work of that test opens and closes: each has its helpers, so it is the panes that count.
+const MANAGERS: usize = 5;
+
+/// A Manager with the helpers that it started, each with a program of its own running, and the Manager closed (the server closes what it started with it, the helpers
+/// first): every pane is gone from the list and every program of them has ended.
+fn manager_and_helpers_opened_and_closed(line: &mut Line, home: &Path) {
+    let (manager, shell) = pane_that_runs_a_program(line, home);
+    let mut panes = vec![manager];
+    let mut programs = programs_of(shell);
+    for _ in 0..HELPERS {
+        let (helper, shell) = pane_under(line, home, Some(manager));
+        panes.push(helper);
+        programs.extend(programs_of(shell));
+    }
+    assert!(matches!(line.call(&Request::Close { pane: manager }), Ok(Reply::Ok)), "the server did not close the Manager {manager}");
+    within(Duration::from_secs(60), &format!("the panes {panes:?} to be gone from the list"), || {
+        let standing = listed(line);
+        panes.iter().all(|pane| standing.iter().all(|info| info.id != *pane)).then_some(())
+    });
+    wait_for_them_to_end(&programs, &format!("the programs of the closed Manager {manager} and its helpers to end"));
+}
+
+#[test]
+fn a_manager_that_is_closed_with_the_helpers_that_it_started_leaves_no_handle_and_no_thread_in_the_server() {
+    let fixture = Fixture::with_config("leak-manager", |_| "[orchestration]\nenabled = true\nmax_children = 8\n".to_string());
+    let server = server_number(&fixture);
+    let mut line = Line::over(UnixStream::connect(&fixture.key_file).expect("the server")).expect("the greeting");
+    // The first of everything that a server keeps for good is made before the count.
+    for _ in 0..2 {
+        manager_and_helpers_opened_and_closed(&mut line, fixture.home());
+    }
+    let (files_before, threads_before) = counts_of(server);
+    assert!(files_before > 0 && threads_before > 0, "the system did not say what the server holds: {files_before} handles, {threads_before} threads");
+
+    for _ in 0..MANAGERS {
+        manager_and_helpers_opened_and_closed(&mut line, fixture.home());
+    }
+
+    let (mut files_after, mut threads_after) = (0, 0);
+    for _ in 0..100 * crate::testkit::slack() {
+        (files_after, threads_after) = counts_of(server);
+        if files_after <= files_before + ROOM && threads_after <= threads_before + ROOM {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(files_after <= files_before + ROOM, "handles of the server: {files_before} before {MANAGERS} Managers with {HELPERS} helpers each were opened and closed, {files_after} after");
+    assert!(threads_after <= threads_before + ROOM, "threads of the server: {threads_before} before {MANAGERS} Managers with {HELPERS} helpers each were opened and closed, {threads_after} after");
 }
 
 /// A window as the server sees one come and go: it says its greeting, attaches to the pane, is told the screen of the pane, and is gone without a word (no detach, no
