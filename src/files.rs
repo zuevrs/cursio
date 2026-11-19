@@ -765,6 +765,9 @@ pub fn mentions(paths: &[PathBuf], base: &Path, for_agent: bool) -> String {
     names.join(" ")
 }
 
+// Why a name cannot be used for a new file or folder on this computer (the Files panel, and a plan's Save to file).
+pub(crate) mod names;
+
 #[cfg(test)]
 mod hostile_tests;
 
@@ -1333,3 +1336,6 @@ mod text_folding_windows_tests;
 
 #[cfg(test)]
 mod windows_editor_tests;
+
+#[cfg(test)]
+mod names_tests;
