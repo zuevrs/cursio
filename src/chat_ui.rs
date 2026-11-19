@@ -347,6 +347,8 @@ pub use resume_at::{ResumeState, Said};
 mod slash_doors;
 // A long command that is at work is followed: its card shows the line that is being written, with the loops and conditions it stands in pinned over it.
 mod command_follow;
+// The window that a key took the picture of, as the field of a Thread takes it: ONE chip beside the picture, called by the app and the title (b2604).
+mod window_chip;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in

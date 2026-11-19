@@ -112,7 +112,7 @@ fn a_capture_is_a_picture_in_a_folder_of_its_own_that_only_the_person_can_read_a
     let (scratch, into) = place("window-capture-made");
     let eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "Shopping list")]);
     let shot = capture_front(&eyes, &into).unwrap();
-    assert_eq!(shot, Shot { path: into.clone(), app: "Notes".to_string() });
+    assert_eq!(shot, Shot { path: into.clone(), about: Glimpse::new("Notes", "Shopping list", None) }, "the app and the title of the window ride with the picture");
     assert_eq!(eyes.taken.load(Ordering::SeqCst), 1);
     let bytes = std::fs::read(&into).unwrap();
     assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "a PNG");
@@ -228,7 +228,7 @@ fn the_pill_names_the_app_and_where_the_picture_went() {
     assert!(added.contains("Notes") && added.contains("Claude Code") && added.ends_with("prompt"), "{added}");
     assert!(!added.to_lowercase().contains("sent"), "nothing was sent: {added}");
     assert!(to_pick("Notes").contains("Notes"));
-    let shot = Shot { path: PathBuf::from("/data/captures/window-1-001.png"), app: "Notes".to_string() };
+    let shot = Shot { path: PathBuf::from("/data/captures/window-1-001.png"), about: Glimpse::new("Notes", "", None) };
     let kept = kept_at(&shot);
     assert!(kept.contains("Notes") && kept.contains("/data/captures/window-1-001.png"), "{kept}");
 }

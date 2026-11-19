@@ -110,7 +110,7 @@ impl Shell {
         let typed = region::typed(&shot.path);
         let at = self
             .workspace()
-            .map(|workspace| workspace.update(cx, |workspace, cx| workspace.show_agent(&typed, &shot.path, false, window, cx)))
+            .map(|workspace| workspace.update(cx, |workspace, cx| workspace.show_agent_with(&typed, &shot.path, Some(shot.about.clone()), false, window, cx)))
             .unwrap_or(Shown::Nowhere);
         #[cfg(test)]
         {
@@ -118,9 +118,9 @@ impl Shell {
         }
         let (words, trouble) = match &at {
             Shown::Nowhere => (window_capture::kept_at(&shot), true),
-            Shown::Pane => (window_capture::on_the_line(&shot.app), false),
-            Shown::Agent(name) => (window_capture::added_to(name, &shot.app), false),
-            Shown::Asking => (window_capture::to_pick(&shot.app), false),
+            Shown::Pane => (window_capture::on_the_line(&shot.about.app), false),
+            Shown::Agent(name) => (window_capture::added_to(name, &shot.about.app), false),
+            Shown::Asking => (window_capture::to_pick(&shot.about.app), false),
         };
         self.capture_says(words, trouble, window, cx);
     }

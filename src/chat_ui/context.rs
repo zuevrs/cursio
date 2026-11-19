@@ -37,11 +37,13 @@ pub enum Kind {
     /// The comments that were put on lines of a change (`review_chip`): the change over the panes puts them there, as ONE chip, and the agent is told the
     /// very words that it always was, in one block after the person's own.
     Review,
+    /// The window that a key took the picture of (`window_chip`, b2604): its app, its title and, where that was switched on, the words that it shows, as ONE chip beside the picture.
+    Window,
 }
 
 impl Kind {
     /// Every kind: where the kinds are listed, so that a new one is not missed in one of the lists.
-    pub const ALL: [Kind; 11] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread, Kind::Annotation, Kind::Git, Kind::Review];
+    pub const ALL: [Kind; 12] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread, Kind::Annotation, Kind::Git, Kind::Review, Kind::Window];
 
     /// The word after the `@` that names it (and the first word of the name of the file that it is kept in: an element and a paste have
     /// no `@`, the browser and the paste put them there, so their word is only that).
@@ -58,6 +60,7 @@ impl Kind {
             Kind::Annotation => "annotation",
             Kind::Git => "git",
             Kind::Review => "review",
+            Kind::Window => "window",
         }
     }
 
@@ -70,6 +73,7 @@ impl Kind {
             Kind::Thread => "The earlier Thread".to_string(),
             Kind::Annotation => "The annotation".to_string(),
             Kind::Review => tr!("The review").to_string(),
+            Kind::Window => tr!("The window").to_string(),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git => format!("@{}", self.word()),
         }
     }
@@ -88,6 +92,7 @@ impl Kind {
             Kind::Annotation => "Annotation",
             Kind::Git => "Git",
             Kind::Review => tr!("Review"),
+            Kind::Window => tr!("Window"),
         }
     }
 
@@ -109,6 +114,8 @@ impl Kind {
             Kind::Git => assets::GIT_BRANCH,
             // The picture of a conversation, as the earlier Thread's: the words of a review are said to the agent in the Thread.
             Kind::Review => assets::CHAT,
+            // The picture's own glyph: the chip stands beside the picture of the window.
+            Kind::Window => assets::FILE_IMAGE,
         }
     }
 
@@ -116,7 +123,7 @@ impl Kind {
     pub fn extension(self) -> &'static str {
         match self {
             Kind::Diff | Kind::Git => "diff",
-            Kind::Url | Kind::Element | Kind::Thread | Kind::Review => "md",
+            Kind::Url | Kind::Element | Kind::Thread | Kind::Review | Kind::Window => "md",
             Kind::Terminal | Kind::Folder | Kind::Symbol | Kind::Paste => "txt",
             // The element as data: `browser::annotate::Annotation` written as JSON, which the agent is given as one block of words.
             Kind::Annotation => "json",
@@ -132,6 +139,7 @@ impl Kind {
             Kind::Thread => super::thread_refs::tip_in(words),
             Kind::Annotation => super::annotation_chip::tip(words),
             Kind::Review => super::review_chip::tip_of(words),
+            Kind::Window => super::window_chip::tip_of(words),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git => None,
         }
     }

@@ -429,7 +429,7 @@ fn the_send_doors_put_a_piece_a_review_a_name_and_a_picture_on_the_line_and_tell
             assert!(ws.send_to_agent(Send::Hunk("This change in `README.md`:\n```diff\n+one more line\n```".to_string()), window, cx));
             assert!(ws.send_to_agent(Send::Review("1. README.md:3 rename it".to_string()), window, cx));
             assert!(ws.send_to_agent(Send::Mention(dir.join("notes.md")), window, cx));
-            assert!(ws.send_to_agent(Send::Picture("Picture of the screen".to_string(), picture.clone()), window, cx));
+            assert!(ws.send_to_agent(Send::Picture("Picture of the screen".to_string(), picture.clone(), None), window, cx));
         });
     })
     .unwrap();
