@@ -1,6 +1,7 @@
 //! What the page of ONE agent in Settings, Agents has to say, put together in one place so that the window only draws it: how the agent stands (the
 //! six words of `welcome::stand`), its program (version and where it lies), what its own settings file says, how Cursio's status stands in it, what
-//! it has of the seven kinds that Customize lists (and, where it has none, where to put one), and its earlier sessions in the project.
+//! it has of the seven kinds that Customize lists (by name, and where it has none, where to put one), and its earlier sessions in the project and where
+//! they are kept.
 //!
 //! Nothing here knows of a window, and nothing here writes: every fact is read from files that already have a reader (`agent_sheet`,
 //! `agents_health`, `customize`, `sessions`), so the page cannot say a thing that another place of the window denies. The facts that no file says (what
@@ -13,7 +14,7 @@ use std::time::SystemTime;
 use crate::agent_sheet::{self, Facts, FileFact, Places};
 use crate::agents_health::{self, Found, Kind as Of};
 use crate::catalogue::State;
-use crate::customize::{self, Scope, Source as Made};
+use crate::customize::{self, Scope};
 use crate::sessions::{self, Product};
 use crate::vendors::VendorId;
 use crate::vendors::customize::{Base, Cell, Kind, Shape};
@@ -117,9 +118,10 @@ pub struct Status {
 /// How what an agent has of one kind stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hold {
-    /// Cursio reads this kind of this agent: how many things there are, which a count of none is true of. Where there are none, `add_in` is the place to put
-    /// one, as a person writes it (`~/.codex/skills`), when the card has one.
-    Reads { count: usize, add_in: Option<String> },
+    /// Cursio reads this kind of this agent: the names of what there is, one for each thing and in the order that Customize lists them, and how many there are
+    /// (`count` is `names.len()`), which a count of none is true of. Where there are none, `add_in` is the place to put one, as a person writes it
+    /// (`~/.codex/skills`), when the card has one.
+    Reads { count: usize, names: Vec<String>, add_in: Option<String> },
     /// The agent has none of this kind, and the card's words say why.
     HasNone(&'static str),
     /// Cursio does not read this kind of this agent yet: no count is drawn, for a list that is not read and a list that is empty look the same as numbers.
@@ -140,6 +142,9 @@ pub struct Earlier {
     pub count: usize,
     /// How long ago the newest was written to, in seconds.
     pub newest: Option<u64>,
+    /// The folder where the agent keeps its sessions, as a person writes it (`~/.claude/projects`). None for an agent whose sessions Cursio can only ask it for,
+    /// which keeps none in files to read.
+    pub lives_in: Option<String>,
 }
 
 /// Everything the page of one agent says.
@@ -183,10 +188,13 @@ impl Data {
             .map(|kind| {
                 let hold = match card.customize.cell(kind) {
                     Cell::Has(_) => {
-                        // What Cursio put in is told in its own part of the page, and what an installer put in is not the person's: only what is theirs is counted.
-                        let theirs = |entry: &customize::Entry| entry.readers.contains(&vendor) && entry.source != Made::Cursio && entry.scope != Scope::BuiltIn;
-                        let count = list.rows_where(kind, theirs).len();
-                        Hold::Reads { count, add_in: if count == 0 { add_in(vendor, kind, &places) } else { None } }
+                        // What the agent reads, as the pill of this kind in Customize lists it narrowed to this agent with its first ticks: so that the names and the count here are
+                        // the rows that a press on the line opens. What Cursio put in is something the agent has too; what an installer put in (`Scope::BuiltIn`) is shown by Customize
+                        // only when asked for.
+                        let theirs = |entry: &customize::Entry| entry.readers.contains(&vendor) && entry.scope != Scope::BuiltIn;
+                        let names: Vec<String> = list.rows_where(kind, theirs).into_iter().map(|row| row.name).collect();
+                        let count = names.len();
+                        Hold::Reads { count, add_in: if count == 0 { add_in(vendor, kind, &places) } else { None }, names }
                     }
                     Cell::Not(why) => Hold::HasNone(why),
                     Cell::Unknown => Hold::NotRead,
@@ -241,7 +249,7 @@ fn models_listed(_key: &str) -> Vec<(String, String)> {
 
 /// The sessions of the project that this agent keeps in files, as the list of the project reads them: none for an agent whose sessions Cursio can only ask it for.
 fn earlier(vendor: VendorId, source: &Source) -> Earlier {
-    let none = Earlier { count: 0, newest: None };
+    let none = Earlier { count: 0, newest: None, lives_in: None };
     let (Ok(product), Some(homes)) = (Product::try_from(vendor), source.homes()) else { return none };
     let now: SystemTime = sessions::wall_now();
     let told: Vec<_> = sessions::earlier_listed(&source.project, &homes, MOST_SESSIONS, now)
@@ -249,7 +257,10 @@ fn earlier(vendor: VendorId, source: &Source) -> Earlier {
         .filter(|past| past.product == product)
         .map(|past| past.told(now))
         .collect();
-    Earlier { count: told.len(), newest: told.iter().map(|session| session.secs_ago).min() }
+    // The folder that the card says its files are kept in, below the folder it is read from, as a person writes it.
+    let home = source.places(vendor).home;
+    let lives_in = vendor.spec().sessions.map(|store| agent_sheet::tilde_in(&home, &store.profile_sessions_dir(store.home_in(&homes))));
+    Earlier { count: told.len(), newest: told.iter().map(|session| session.secs_ago).min(), lives_in }
 }
 
 pub mod cursio;

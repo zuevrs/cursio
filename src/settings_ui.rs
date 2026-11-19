@@ -201,6 +201,9 @@ pub enum SettingsEvent {
     /// The page of an agent asks for that agent's own settings sheet (`Open omp's settings`): the sheet opens over the Thread of it that is in front, and where none is the Thread
     /// starts with this line, whose `/settings` is the same sheet. The settings are put away to let it be seen.
     OpenAgentSheet(crate::vendors::VendorId, String),
+    /// A line of what an agent has was pressed on its page: the settings are put away and Customize opens on that kind, narrowed to that agent (`Shell::open_customize`
+    /// with both named), so that the rows it shows are the ones that the line counted.
+    OpenCustomizeFor(crate::vendors::customize::Kind, crate::vendors::VendorId),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).

@@ -104,3 +104,22 @@ fn a_door_of_the_sheet_that_leads_to_a_page_of_the_settings_opens_them_there_and
     tell(cx, &o, SettingsEvent::Show(Place::Teach));
     assert!(settings_open(cx, &o) && !is_the_sheet(cx, &o) && says(cx, &o).contains("page: agents"), "Set up agents: {}", says(cx, &o));
 }
+
+#[gpui_kit::test]
+fn a_line_of_what_an_agent_has_opens_the_sheet_on_that_kind_narrowed_to_that_agent(cx: &mut TestAppContext) {
+    use crate::vendors::customize::Kind;
+    use crate::vendors::VendorId;
+    let _stand = CustomizeStand::new("doors-has");
+    let o = opened(cx);
+    press(cx, &o, "cmd-,");
+    assert!(settings_open(cx, &o) && !is_the_sheet(cx, &o), "the settings with their pages are open");
+    // The line of hooks on the page of Codex: the settings are put away and the sheet is what is open, on the pill of hooks and for Codex alone.
+    tell(cx, &o, SettingsEvent::OpenCustomizeFor(Kind::Hooks, VendorId::Codex));
+    assert!(is_the_sheet(cx, &o), "the sheet is open in the place of the settings");
+    let seen = says(cx, &o);
+    assert!(seen.contains("customize pill: hooks") && seen.contains("customize agent: codex"), "{seen}");
+    // With the sheet open, another line moves it to that kind and that agent and does not shut it.
+    tell(cx, &o, SettingsEvent::OpenCustomizeFor(Kind::Skills, VendorId::Claude));
+    let seen = says(cx, &o);
+    assert!(is_the_sheet(cx, &o) && seen.contains("customize pill: skills") && seen.contains("customize agent: claude"), "{seen}");
+}

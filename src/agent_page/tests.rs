@@ -38,6 +38,18 @@ fn place_of(data: &Data, kind: Thing) -> Option<String> {
     })
 }
 
+/// The names of what an agent has of one kind, as the page says them (the kind is one that Cursio reads of that agent).
+fn names_of(data: &Data, kind: Thing) -> Vec<String> {
+    data.has
+        .iter()
+        .find(|has| has.kind == kind)
+        .and_then(|has| match &has.hold {
+            Hold::Reads { names, .. } => Some(names.clone()),
+            _ => None,
+        })
+        .expect("a kind that Cursio reads of the agent")
+}
+
 /// A session of Claude Code in `project`, last written to `ago` seconds before now.
 fn claude_session(home: &Path, project: &Path, id: &str, said: &str, ago: u64) {
     let text = project.to_string_lossy().into_owned();
@@ -72,9 +84,41 @@ fn a_rich_home_gives_the_page_its_program_its_file_and_a_count_of_each_kind() {
         [(Thing::Skills, Some(1)), (Thing::Servers, Some(1)), (Thing::Rules, Some(1)), (Thing::Commands, Some(1)), (Thing::Hooks, Some(0)), (Thing::Subagents, Some(0)), (Thing::Plugins, Some(0))],
         "its skill, its server, the rules of the project and its command are counted by name, and what is not there is a count of none"
     );
+    assert_eq!(names_of(&data, Thing::Skills), ["review"]);
+    assert_eq!(names_of(&data, Thing::Servers), ["files"]);
+    assert_eq!(names_of(&data, Thing::Commands), ["ship"]);
+    assert!(names_of(&data, Thing::Hooks).is_empty(), "a kind with nothing in it has no names");
     assert!(!data.status.fault, "its status is in place: {:?}", data.status);
     assert_eq!(data.earlier.count, 1);
     assert!(data.earlier.newest.is_some_and(|secs| (7200..7260).contains(&secs)), "{:?}", data.earlier);
+    assert_eq!(data.earlier.lives_in.as_deref(), Some("~/.claude/projects"), "where Claude Code keeps its sessions, as a person writes it");
+}
+
+#[test]
+fn what_an_agent_has_is_named_with_what_cursio_put_in_and_in_the_order_that_customize_lists_it() {
+    let home = TestHome::new("agent-page-names");
+    // Two servers, one of them Cursio's own; two skills written in the order that is not the alphabet's.
+    home.write(".claude.json", r#"{"mcpServers": {"files": {"command": "npx"}, "cursio": {"command": "/opt/cursio", "args": ["mcp"]}}}"#);
+    home.write(".claude/skills/review/SKILL.md", "---\nname: review\ndescription: Look at a change\n---\nRead the diff.\n");
+    home.write(".claude/skills/Browser/SKILL.md", "---\nname: Browser\ndescription: Open a page\n---\nOpen it.\n");
+    let source = Source::under(home.home(), &home.project());
+
+    let data = Data::read(VendorId::Claude, &known(State::Ready), &installed(home.home()), &source);
+
+    assert_eq!(names_of(&data, Thing::Servers), ["cursio", "files"], "what Cursio put in is something that the agent has, and is one of the names");
+    assert_eq!(names_of(&data, Thing::Skills), ["browser", "review"], "by name, as Customize lists them: a skill is called as an agent would type it, in small letters");
+    assert_eq!(counts(&data)[..2], [(Thing::Skills, Some(2)), (Thing::Servers, Some(2))], "the count is the number of names");
+    assert_eq!(place_of(&data, Thing::Skills), None, "a line that has something in it says no place to put one");
+}
+
+#[test]
+fn an_agent_that_keeps_its_sessions_in_no_file_has_no_place_for_them() {
+    let home = TestHome::new("agent-page-asked");
+    let source = Source::under(home.home(), &home.project());
+
+    let data = Data::read(VendorId::OpenCode, &known(State::Ready), &installed(home.home()), &source);
+
+    assert_eq!(data.earlier, Earlier { count: 0, newest: None, lives_in: None }, "its list is what it says it has: there is no folder to name and no count that is read");
 }
 
 #[test]
@@ -96,7 +140,7 @@ fn nothing_in_the_file_leaves_every_empty_row_saying_where_to_put_one() {
             Hold::HasNone(_) => panic!("Codex has every kind that it is read for: {:?}", has.kind),
         }
     }
-    assert_eq!(data.earlier, Earlier { count: 0, newest: None });
+    assert_eq!(data.earlier, Earlier { count: 0, newest: None, lives_in: Some("~/.codex/sessions".into()) }, "none yet, and where Codex would keep them");
 }
 
 #[test]

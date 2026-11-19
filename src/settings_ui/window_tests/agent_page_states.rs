@@ -67,7 +67,7 @@ fn an_agent_that_is_not_signed_in_says_where_sign_in_goes_and_the_rest_of_its_pa
     assert!(!boxes.has("agent-page-frame-get") && !boxes.has("agent-page-action-install"), "{:?}", names(&boxes));
     // The file is read without a sign-in, and so is what the home has of it.
     assert!(seen.contains("    file: ") && seen.contains("(found)"), "{seen}");
-    assert!(seen.contains("    has skills: 1 | -\n"), "{seen}");
+    assert!(seen.contains("    has skills: 1 | one\n"), "{seen}");
     assert!(boxes.has("agent-page-has-skills-value") && boxes.has("agent-page-file"), "{:?}", names(&boxes));
 }
 
@@ -83,11 +83,11 @@ fn a_line_of_what_it_has_with_nothing_in_it_says_what_to_do_and_never_none(cx: &
         assert!(boxes.has(&format!("agent-page-has-{kind}-says")) && !boxes.has(&format!("agent-page-has-{kind}-value")), "{kind}: {:?}", names(&boxes));
     }
     let has: Vec<&str> = seen.lines().filter(|line| line.starts_with("    has ")).collect();
-    assert_eq!(has.len(), 7, "a line for each of the seven kinds: {seen}");
+    // MENDED to the new fact (the lines of what it has are the kinds that it HAS): the five that Codex has, and not the two that Cursio does not read of it.
+    assert_eq!(has.len(), 5, "a line for each of the five kinds that Codex has: {seen}");
     assert!(has.iter().all(|line| !line.contains("None") && !line.contains(": 0 ")), "{has:?}");
-    // Where an agent has no such thing at all, why: the card words that to follow the agent's name, and on the page it stands alone, so it begins with a capital.
+    // MENDED to the new fact: an agent that has no such thing at all has no line for it, where it said why (the card's words are Customize's to say).
     let boxes = pick(cx, handle, "gemini");
     let seen = said(cx, &view);
-    assert!(seen.contains("    has skills: - | Its skills are behind an experimental flag"), "{seen}");
-    assert!(boxes.has("agent-page-has-skills-says") && !boxes.has("agent-page-has-skills-value"), "{:?}", names(&boxes));
+    assert!(!seen.contains("    has skills:") && !boxes.has("agent-page-has-skills"), "{seen} {:?}", names(&boxes));
 }

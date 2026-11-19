@@ -10,11 +10,11 @@
 //! start gives the agent. How an agent stands is said in the six words of `welcome::stand` alone, and each button does what the old list's
 //! did (`catalogue_sign_in`, `catalogue_run`, `catalogue_check`, the card's own line typed into a new tab), so that the two pages cannot disagree.
 //!
-//! The frames are one function each (`frame_starts`, `frame_cursio`, `frame_has`): what one of them shows can change without touching the others.
+//! The frames are one function each (`frame_starts`, `frame_cursio`, `frame_has`, `frame_sessions`): what one of them shows can change without touching the others.
 
 use super::rows::Step;
 use super::*;
-use crate::agent_page::{Data, Hold, Known, MOST_SESSIONS, Source};
+use crate::agent_page::{Data, Known, Source};
 use crate::agent_sheet::FileState;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
@@ -27,6 +27,11 @@ mod starts;
 // the accounts, with the menu of the account for the head.
 #[path = "agent_page/cursio.rs"]
 mod cursio;
+
+// The frames `What it has` (a line for each kind that the agent has, with the names and the count, and a press to Customize on that kind) and `Sessions` (what the project has of the
+// agent's sessions, and where it keeps them).
+#[path = "agent_page/has.rs"]
+mod has;
 
 /// How wide the list of agents is, in points.
 pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
@@ -423,7 +428,8 @@ impl SettingsView {
                 if let Some(data) = data {
                     items.push(self.frame_starts(row, data, cx));
                     items.push(self.frame_cursio(row, data, window, cx));
-                    items.push(self.frame_has(data));
+                    items.extend(self.frame_has(data, cx));
+                    items.extend(self.frame_sessions(data));
                 }
             }
         }
@@ -458,38 +464,39 @@ impl SettingsView {
 
     /// One line of a frame: what it is, its value at the right where it has one, and under it a quiet line of what to do or of what is wrong.
     fn agent_page_line(&self, name: String, title: &'static str, value: Option<String>, says: Option<(String, Hsla)>) -> AnyElement {
-        let theme = self.theme;
-        let (value_name, says_name) = (format!("{name}-value"), format!("{name}-says"));
-        named(
-            div()
-                .flex_none()
-                .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
-                .px(px(controls::MD))
-                .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
-                .flex()
-                .items_center()
-                .gap(px(controls::MD))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(div().text_size(px(13.0)).text_color(theme.text).child(title))
-                        .when_some(says, |words, (text, ink)| {
-                            words.child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(ink).child(SharedString::from(text)), move || says_name))
-                        }),
-                )
-                .when_some(value, |line, value| {
-                    line.child(named(div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(value)), move || value_name))
-                }),
-            move || name,
-        )
-        .into_any_element()
+        named(self.agent_page_line_div(&name, title, value, says), move || name).into_any_element()
     }
 
-    /// The frame of how it starts: its own settings file, the rows of what a Thread of it is started with, and the earlier sessions that the project has with it.
+    /// The same, as the box that it is made of and not yet named, so that a line that takes a press can be given its id and its press (`has`).
+    fn agent_page_line_div(&self, name: &str, title: &'static str, value: Option<String>, says: Option<(String, Hsla)>) -> Div {
+        let theme = self.theme;
+        let (value_name, says_name) = (format!("{name}-value"), format!("{name}-says"));
+        div()
+            .flex_none()
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
+            .px(px(controls::MD))
+            .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(div().text_size(px(13.0)).text_color(theme.text).child(title))
+                    .when_some(says, |words, (text, ink)| {
+                        words.child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(ink).child(SharedString::from(text)), move || says_name))
+                    }),
+            )
+            .when_some(value, |line, value| {
+                line.child(named(div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(value)), move || value_name))
+            })
+    }
+
+    /// The frame of how it starts: its own settings file, and the rows of what a Thread of it is started with.
     fn frame_starts(&self, row: &Listed<'_>, data: &Data, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let mut lines: Vec<AnyElement> = Vec::new();
@@ -502,38 +509,7 @@ impl SettingsView {
             lines.push(self.agent_page_line("agent-page-file".to_string(), tr!("Settings file"), Some(value.to_string()), Some((says, ink))));
         }
         lines.extend(self.agent_page_start_lines(row, data, cx));
-        if data.earlier.count > 0 {
-            let value = if data.earlier.count >= MOST_SESSIONS { format!("{MOST_SESSIONS}+") } else { data.earlier.count.to_string() };
-            let says = data.earlier.newest.map(|secs| (tr_f!("The newest was {when}", when = crate::elapsed::ago(secs)), theme.text_dim));
-            lines.push(self.agent_page_line("agent-page-earlier".to_string(), tr!("Earlier sessions"), Some(value), says));
-        }
-        self.agent_page_frame(tr!("How it starts"), "starts settings file earlier sessions project", "starts", lines)
-    }
-
-    /// The frame of what it has: the seven kinds that Customize lists, how many of each, and where one is put where there is none.
-    fn frame_has(&self, data: &Data) -> Item {
-        let lines: Vec<AnyElement> = data
-            .has
-            .iter()
-            .map(|has| {
-                let (value, says) = self.agent_page_has_words(&has.hold);
-                self.agent_page_line(format!("agent-page-has-{}", has.kind.slug()), has.kind.title(), value, says)
-            })
-            .collect();
-        self.agent_page_frame(tr!("What it has"), "has skills servers rules commands subagents plugins add", "has", lines)
-    }
-
-    /// What a line of what it has says: the count where there is one, and where there is none the thing to do (a place to put one), or why there can be none.
-    /// A list that Cursio does not read says so, for a list that is not read and one that is empty look the same as numbers.
-    fn agent_page_has_words(&self, hold: &Hold) -> (Option<String>, Option<(String, Hsla)>) {
-        let theme = self.theme;
-        match hold {
-            Hold::Reads { count, .. } if *count > 0 => (Some(count.to_string()), None),
-            Hold::Reads { add_in: Some(place), .. } => (None, Some((tr_f!("Add one in {place}", place = place), theme.text_dim))),
-            Hold::Reads { .. } => (None, Some((tr!("Nothing here yet").to_string(), theme.text_faint))),
-            Hold::HasNone(why) => (None, Some((with_a_capital(why), theme.text_dim))),
-            Hold::NotRead => (None, Some((tr!("Not shown here yet").to_string(), theme.text_faint))),
-        }
+        self.agent_page_frame(tr!("How it starts"), "starts settings file model effort mode", "starts", lines)
     }
 
     // ---- the states -----------------------------------------------------------------------------
@@ -682,11 +658,7 @@ impl SettingsView {
         let fault = if data.status.fault { "fault" } else { "fine" };
         out.push_str(&format!("    status: {fault} | {}\n", data.status.words));
         out.push_str(&self.agent_page_cursio_describe(row));
-        out.push_str(&format!("    earlier: {} (newest {:?} s ago)\n", data.earlier.count, data.earlier.newest));
-        for has in &data.has {
-            let (value, says) = self.agent_page_has_words(&has.hold);
-            out.push_str(&format!("    has {}: {} | {}\n", has.kind.slug(), value.as_deref().unwrap_or("-"), says.map_or("-".to_string(), |(words, _)| words)));
-        }
+        out.push_str(&self.agent_page_has_describe(data));
         out
     }
 }
