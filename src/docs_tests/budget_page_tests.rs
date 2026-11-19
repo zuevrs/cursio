@@ -9,14 +9,8 @@ fn budget(name: &str) -> String {
     let begins = format!("const {name}: usize = ");
     let at = BUDGETS.find(&begins).unwrap_or_else(|| panic!("src/mcp/tests/list_budget.rs has no line `{begins}N;`"));
     let digits: String = BUDGETS[at + begins.len()..].chars().take_while(|ch| *ch != ';').filter(char::is_ascii_digit).collect();
-    let mut grouped = String::new();
-    for (place, digit) in digits.chars().enumerate() {
-        if place > 0 && (digits.len() - place).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    grouped
+    // The one way to write a count (`diff::thousands`, `chat_ui::tests::one_count` lints a second loop of the kind).
+    crate::diff::thousands(digits.parse::<usize>().unwrap_or_else(|_| panic!("src/mcp/tests/list_budget.rs: `{name}` is no number: `{digits}`")))
 }
 
 #[test]
