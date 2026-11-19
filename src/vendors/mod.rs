@@ -206,6 +206,8 @@ mod droid_card_tests;
 mod droid_home_tests;
 #[cfg(test)]
 mod droid_first_hour_tests;
+#[cfg(test)]
+mod droid_slices_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

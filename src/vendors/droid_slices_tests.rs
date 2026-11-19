@@ -1,0 +1,111 @@
+//! The slices of the card of Droid (`droid.rs`): what the words of a start line let it do (`power`), what is said of its effort, the quirks of its wording, what it keeps of the seven
+//! kinds of the Customize view, which flag no start of it carries, and that it has no sessions and no hooks of its own to read or write. A cell that no saved page settles stays empty
+//! or `Unknown`, and each test says which of the three it pins.
+
+use super::customize::{Cell, Kind, Standing};
+use super::power::{Level, asked_by, power_of, verdict};
+use super::*;
+
+fn droid() -> &'static VendorSpec {
+    by_key("droid").expect("Droid has a card").spec()
+}
+
+fn words(line: &str) -> Vec<String> {
+    line.split_whitespace().map(str::to_string).collect()
+}
+
+#[test]
+fn what_a_start_of_droid_may_do_is_what_its_page_says_of_each_autonomy_word_and_a_plain_start_is_read_only() {
+    let spec = droid();
+    let power = |line: &str| power_of(&words(line), spec);
+    assert!(spec.power.is_known() && spec.power.floor == Level::Safe && spec.power.bare.is_none() && spec.power.mode_power.is_empty());
+    assert_eq!(power("droid"), Level::Safe);
+    assert_eq!(power("droid exec"), Level::Safe, "without a word a run is read only");
+    assert_eq!(power("droid exec --auto low"), Level::Edits);
+    assert_eq!(power("droid exec --auto=low"), Level::Edits, "an option may be given its value after an `=`");
+    // The ladder has no step between files and everything, so `medium` (installs, builds, commits and pushes) is read as the higher of the two.
+    assert_eq!(power("droid exec --auto medium"), Level::Full);
+    assert_eq!(power("droid exec --auto high"), Level::Full);
+    assert_eq!(power("droid exec --skip-permissions-unsafe"), Level::Full);
+    assert_eq!(power("droid exec --auto low --auto high"), Level::Full, "the highest word wins");
+    // Named, and they raise nothing: spec mode only plans first, and the flag that turns off its own skills changes no permission.
+    assert_eq!(power("droid exec --use-spec"), Level::Safe);
+    assert_eq!(power("droid exec --disable-builtin-skills"), Level::Safe);
+    assert_eq!(power("droid exec --use-spec --auto low"), Level::Edits);
+    // A word of another agent, or a value that is no tier, raises nothing here.
+    assert_eq!(power("droid exec --auto sometimes"), Level::Safe);
+    assert_eq!(power("droid exec --full-auto"), Level::Safe);
+}
+
+#[test]
+fn a_helper_of_droid_never_starts_with_more_power_than_its_manager_and_is_refused_in_the_words_of_the_rule() {
+    let edits = asked_by("droid exec --auto low");
+    let full = asked_by("droid exec --auto high");
+    assert_eq!((edits, full), (Level::Edits, Level::Full));
+    let plain = words("droid exec");
+    let low = words("droid exec --auto low");
+    let high = words("droid exec --auto high");
+    assert!(verdict(edits, "the Manager", Some(plain.as_slice())).is_err(), "a Manager at the floor starts no helper that changes files");
+    assert!(verdict(edits, "the Manager", Some(low.as_slice())).is_ok());
+    assert!(verdict(full, "the Manager", Some(low.as_slice())).is_err());
+    assert!(verdict(full, "the Manager", Some(high.as_slice())).is_ok());
+    assert!(verdict(asked_by("droid exec"), "the Manager", Some(plain.as_slice())).is_ok(), "a start that asks for nothing is never refused");
+    let said = verdict(full, "the Manager", Some(low.as_slice())).unwrap_err();
+    assert!(said.starts_with("refused: a helper does not get more power than its Manager"), "{said}");
+}
+
+#[test]
+fn no_line_that_starts_droid_for_a_thread_carries_the_flag_that_skips_every_prompt_or_the_one_that_acp_does_not_support() {
+    let line = droid().default_acp_command.expect("it has a line for a Thread");
+    for flag in ["--skip-permissions-unsafe", "--auto", "--disable-builtin-skills", "--use-spec"] {
+        assert!(!line.split_whitespace().any(|word| word == flag || word.starts_with(&format!("{flag}="))), "{line} carries {flag}");
+    }
+    assert!(!asked_by(line).above(Level::Safe), "the line of a Thread asks for nothing: a permission ask goes to the person");
+    // The same of the line a person's own list gets when the card names the agent as a chat of Cursio's.
+    let chat = format!("\"$CURSIO_BIN\" acp --name \"Droid\" -- {line}");
+    assert!(!asked_by(&chat).above(Level::Safe), "{chat}");
+    // `known_bad` is a window of versions, and none is known: the one unsupported flag is kept out of the line instead, by this test.
+    assert!(droid().known_bad.is_empty());
+}
+
+#[test]
+fn it_takes_the_look_of_an_agent_with_no_card_because_no_saved_page_lists_its_effort_levels() {
+    let spec = droid();
+    // `-r` takes a level, "valid levels depend on the model" and "defaults per model": no page lists a name, so there is no word for a top stop and no
+    // setting that forces a level.
+    assert_eq!(spec.effort_look, super::effort_look::DEFAULT_EFFORT_LOOK);
+    assert!(spec.effort_look.word.is_none());
+    assert!(spec.forced_effort.is_none());
+}
+
+#[test]
+fn its_quirks_are_the_usual_ones_until_a_saved_trace_shows_another_wording() {
+    // The card overrides no method of the quirks (`VendorAcpQuirks`): nothing is said of how it words a tool result, because nothing of it was seen.
+    let source = include_str!("droid.rs");
+    assert!(!source.contains("impl VendorAcpQuirks") && !source.contains("impl super::VendorAcpQuirks"), "the card keeps the default quirks");
+    assert!(source.contains("acp_quirks: &super::NO_QUIRKS"));
+    assert!(droid().asked_sessions.is_none());
+}
+
+#[test]
+fn what_it_keeps_of_the_seven_kinds_of_customize_is_unknown_and_never_none() {
+    let spec = droid();
+    for kind in Kind::ALL {
+        let cell = spec.customize.cell(kind);
+        assert!(matches!(cell, Cell::Unknown), "{}: its pages name no place for it", kind.slug());
+        assert_eq!(cell.standing(), Standing::DoesNotRead, "{}", kind.slug());
+    }
+    // Spec mode (`--use-spec`) is one of the words of its power table, a row that raises nothing, and no kind of this view: nothing here is a screen of it.
+    assert!(spec.power.words.iter().any(|word| word.flags == ["--use-spec"] && word.level == Level::Safe));
+}
+
+#[test]
+fn it_has_no_sessions_and_no_hooks_of_its_own_to_read_or_write_until_a_look_finds_them() {
+    let spec = droid();
+    assert!(spec.sessions.is_none() && spec.asked_sessions.is_none() && !spec.keeps_local_session_files, "where its session files are is unknown");
+    assert!(crate::sessions::Product::try_from(by_key("droid").unwrap()).is_err(), "so it is no product to go back to");
+    assert!(spec.hooks.is_none() && !spec.mcp_install, "its pages name the events of its hooks and no file that holds a person's own");
+    // What it would be given by `cursio hooks` is nothing: the command does not know it, and changes no file.
+    assert_eq!(crate::install::command("install", &["droid".to_string()]), 2);
+    assert_eq!(crate::install::change_for("install", "droid"), (Vec::new(), Some("droid has nothing to install".to_string())));
+}
