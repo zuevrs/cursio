@@ -2698,7 +2698,9 @@ impl SettingsView {
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
             let name = move || format!("{id}-{slug}");
-            if id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" || id == "settings-file-icons" {
+            // The rows that take the press on a box of the whole hit height over the pill (the pill alone is 18 high): the keys of the field and the width of the column are among them.
+            let tall = id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" || id == "settings-file-icons";
+            if tall || id == "settings-send-with" || id == "settings-send-while-working" || id == "settings-thread-width" {
                 Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
             } else {
                 named(Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)), name)

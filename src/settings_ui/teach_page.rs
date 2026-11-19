@@ -87,7 +87,7 @@ pub(super) fn helpers_open_words(open: HelpersOpen) -> &'static str {
 
 /// Title of the choice of how long the tab of a finished helper stays (`helpers_close`), and what a search finds it by.
 pub(super) const HELPERS_CLOSE: &str = tr_const!("Close finished helpers");
-pub(super) const HELPERS_CLOSE_WORDS: &str = "teach orchestration helpers close closes closed finished done tab tabs after minutes hour never pinned helpers_close";
+pub(super) const HELPERS_CLOSE_WORDS: &str = "teach orchestration helpers close closes closed finished done tab tabs after minutes hour never pinned";
 
 /// What the row of `Close finished helpers` says under its title for each choice.
 pub(super) fn helpers_close_words(close: HelpersClose) -> &'static str {
