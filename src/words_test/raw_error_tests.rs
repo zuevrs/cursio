@@ -1,4 +1,4 @@
-//! One rule of the words, and the scanner that holds it: an `io::Error` is never put bare into a line that a person reads.
+//! One rule of the words, and the scanner that holds it: an `io::Error` is never put bare into a line that a person reads, whether it is a hole of a line (`{error}`) or is made a `String` by `error.to_string()`, which is the same words passed on.
 //!
 //! What the system says of a failed file, folder, program or socket is `No such file or directory (os error 2)`: a number that says nothing to a
 //! person, in the language of the PC and not of the program. `io_words` has the words of a person for it, so a line that tells of such a failure
@@ -11,12 +11,15 @@
 //! given as `error: &io::Error`. A call that is made into a variable first (`let read = if .. { io::read_to_string(..) } else { fs::read_to_string(..) };`)
 //! is followed that one step. A call returns an `io::Error` when it is a function of `std::fs` or `std::io`, of a `File` or a socket, a program that is
 //! started (`spawn()`, `output`, `status`), a method of `Read` or `Write`, a function of a type of this program that is declared to return an `io::Result`
-//! (`Line::open`), a function of this program that is, or a chain that makes an `io::Error` itself (`Err(io::Error::other(..))`).
+//! (`Line::open`), a function of this program that is, or a function of another module that the file of that module declares so (`os_fs::canonical`,
+//! `crate::os_fs::canonical`), or a chain that makes an `io::Error` itself (`Err(io::Error::other(..))`). The other way that the words get into a text, `error.to_string()`,
+//! is looked for in the same way, anywhere in the code, and a `String` that is made of the words of `why` has none.
 //!
 //! What it does not see is not found, and is not said to be fine: an error that went through a method of a type of the program (`line.call(..)`), a function
-//! that a variable holds, an `Option` or a tuple of results, what a thread gave back, a function that is not declared to return an `io::Result`, `?` into
-//! another kind of error, or `error.to_string()`. The places it finds are in `NOT_YET_MENDED`, by file: a table that only shrinks (a place mended takes
-//! its number down, a new place cannot be added).
+//! that a variable holds, an `Option` or a tuple of results, what a thread gave back, a function that is not declared to return an `io::Result` (or that
+//! has a name that the program declares another way somewhere else and is called by that name alone), `?` into another kind of error, or a `write!` that is
+//! asked for its error. The places it finds are in `NOT_YET_MENDED`, by file: a table that only shrinks (a place mended takes its number down, a new place
+//! cannot be added).
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Walk, blank_items_marked, is_test_file, without_test_items};
@@ -67,10 +70,27 @@ const KEEPS_THE_ERROR: &[&str] = &["map", "and_then", "inspect", "as_ref", "as_m
 /// The methods whose closure is given the error of the `Result` they are called on.
 const GIVES_THE_ERROR: &[&str] = &["map_err", "or_else", "unwrap_or_else", "inspect_err", "is_err_and"];
 
+/// The functions that read the words of the system to tell what happened and say it in words of their own: the text that one of them is given is read and not shown
+/// (`remote::explain` reads what ssh said).
+const READS_THE_TEXT: &[&str] = &["explain"];
+
 /// The files that still put an `io::Error` into a line bare, and in how many places each: what the scanner found when the rule was made, and what it
 /// found when it learned to see more, less what has been mended since. The table only goes down: a place that is mended takes its number down (a
 /// file with none leaves the table), and a place that is new is a fault whatever the table says.
 const NOT_YET_MENDED: &[(&str, usize)] = &[
+    ("src/acp/omp_rpc.rs", 3),
+    ("src/app.rs", 2),
+    ("src/browser.rs", 5),
+    ("src/browser/stream.rs", 8),
+    ("src/complete.rs", 1),
+    ("src/disk.rs", 1),
+    ("src/gitops.rs", 1),
+    ("src/remote.rs", 1),
+    ("src/screen.rs", 1),
+    ("src/server.rs", 6),
+    ("src/shell.rs", 2),
+    ("src/watch.rs", 3),
+    ("src/workspace/ship.rs", 1),
 ];
 
 /// A place that puts an `io::Error` into a line bare.
@@ -970,8 +990,37 @@ impl Scan<'_> {
         {
             return true;
         }
+        // A function of another module, by the module that stands before it (os_fs::canonical, crate::os_fs::canonical): the file of that module declares it
+        // with an io::Result.
+        if let Some(module) = path.strip_suffix("::").and_then(|path| path.rsplit("::").next())
+            && !matches!(module, "" | "super" | "self" | "crate")
+        {
+            let (flat, nested) = (format!("/{module}.rs"), format!("/{module}/mod.rs"));
+            let files: Vec<&BTreeSet<String>> =
+                self.declared.in_file.iter().filter(|(file, _)| file.ends_with(&flat) || file.ends_with(&nested)).map(|(_, names)| names).collect();
+            if !files.is_empty() && files.iter().all(|names| names.contains(name)) {
+                return true;
+            }
+        }
         self.is_declared(name)
     }
+}
+
+/// Whether the place `at` is in the arguments of a call of one of `READS_THE_TEXT`: the innermost bracket that is open there is the one that follows its name.
+fn is_read_by_a_function(code: &[u8], at: usize) -> bool {
+    let mut depth = 0usize;
+    for i in (0..at.min(code.len())).rev() {
+        match code[i] {
+            b')' | b']' | b'}' => depth += 1,
+            b'(' | b'[' | b'{' if depth == 0 => {
+                return code[i] == b'(' && READS_THE_TEXT.iter().any(|name| word_ending_at(code, skip_blank_back(code, i)) == name.as_bytes());
+            }
+            b'(' | b'[' | b'{' => depth -= 1,
+            b';' if depth == 0 => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether a pattern, and not an expression, ends at `at`: what follows it, past the brackets that close the tuple it is in, is `=>`, `|`, a
@@ -1086,7 +1135,7 @@ fn bare_name(expression: &str) -> Option<&str> {
 
 /// The places of one source (its code, with the test items taken out) that put an `io::Error` into a line bare.
 pub(super) fn sites_in(path: &str, source: &str, declared: &Declared) -> Vec<Site> {
-    if !source.contains('!') {
+    if !source.contains('!') && !source.contains(".to_string()") {
         return Vec::new();
     }
     let masked = mask(source);
@@ -1138,6 +1187,23 @@ pub(super) fn sites_in(path: &str, source: &str, declared: &Declared) -> Vec<Sit
                 let row = &source[starts[line - 1]..starts.get(line).copied().unwrap_or(source.len())];
                 out.push(Site { line, name: variable.to_string(), text: row.trim().to_string() });
             }
+        }
+    }
+    // The words of the system made into a String (error.to_string()), which is passed on and said as it is.
+    for (dot, _) in masked.code.match_indices(".to_string()") {
+        let name = word_ending_at(code, dot);
+        let start = dot - name.len();
+        if name.is_empty() || name[0].is_ascii_digit() || (start > 0 && matches!(code[start - 1], b'.' | b':')) {
+            continue;
+        }
+        let variable = text(name);
+        let line = starts.partition_point(|s| *s <= start);
+        if out.iter().any(|site| site.line == line && site.name == variable) || is_read_by_a_function(code, start) {
+            continue;
+        }
+        if scan.is_io_error(&variable, start) {
+            let row = &source[starts[line - 1]..starts.get(line).copied().unwrap_or(source.len())];
+            out.push(Site { line, name: variable, text: row.trim().to_string() });
         }
     }
     out
@@ -1528,5 +1594,89 @@ fn b(path: &Path, error: String) -> String {
 }
 "#;
         assert_eq!(names_in(source), ["error", "error"], "the block of the `if let` and the arm of the write are an `io::Error`, and what comes after them is not");
+    }
+
+    #[test]
+    fn an_io_error_made_a_string_by_to_string_is_found_and_the_string_of_another_error_or_of_why_is_not() {
+        let source = r#"
+fn a(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|error| error.to_string())
+}
+fn b(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|error| error.to_string())
+}
+fn c(path: &Path) -> String {
+    match std::fs::read(path) {
+        Ok(_) => String::new(),
+        Err(error) => error.to_string(),
+    }
+}
+fn d(error: &Other) -> String {
+    error.to_string()
+}
+fn e(path: &Path) -> Result<(), String> {
+    std::fs::remove_file(path).map_err(|error| crate::io_words::why(&error))
+}
+fn f(path: &Path) -> Result<(), String> {
+    std::fs::remove_file(path).map_err(|error| error.kind().to_string())
+}
+fn g(path: &Path) -> Result<(), String> {
+    std::fs::remove_file(path).map_err(|error| error.path.to_string())
+}
+fn h(host: &str) -> io::Error {
+    match std::fs::File::open(host) {
+        Ok(_) => io::Error::other("up"),
+        Err(error) => io::Error::other(explain(&error.to_string(), host)),
+    }
+}
+fn i(host: &str) -> io::Error {
+    match std::fs::File::open(host) {
+        Ok(_) => io::Error::other("up"),
+        Err(error) => io::Error::other(shown(&error.to_string(), host)),
+    }
+}
+"#;
+        assert_eq!(names_in(source), ["error", "error", "error"], "{:?}", names_in(source));
+    }
+
+    #[test]
+    fn a_function_of_another_module_is_known_by_the_file_of_that_module_and_not_by_a_name_that_two_modules_share() {
+        let sources = [
+            ("src/os_thing.rs", "pub fn canon(path: &Path) -> io::Result<PathBuf> { Ok(path.to_path_buf()) }\npub fn other() -> Result<u8, String> { Ok(1) }\n".to_string()),
+            ("src/plain.rs", "fn canon(text: &str) -> String { text.to_string() }\n".to_string()),
+            (
+                "src/user.rs",
+                r#"
+fn a(path: &Path) -> String {
+    match crate::os_thing::canon(path) {
+        Ok(_) => String::new(),
+        Err(error) => format!("no: {error}"),
+    }
+}
+fn b() -> String {
+    match os_thing::other() {
+        Ok(_) => String::new(),
+        Err(error) => format!("no: {error}"),
+    }
+}
+fn c(path: &Path) -> String {
+    match crate::elsewhere::canon(path) {
+        Ok(_) => String::new(),
+        Err(error) => format!("no: {error}"),
+    }
+}
+fn d(path: &Path) -> String {
+    match os_thing::canon(path) {
+        Ok(_) => String::new(),
+        Err(error) => format!("no: {error}"),
+    }
+}
+"#
+                .to_string(),
+            ),
+        ];
+        let declared = declared(&sources);
+        let found: Vec<usize> = sites_in("src/user.rs", &sources[2].1, &declared).into_iter().map(|site| site.line).collect();
+        assert_eq!(found, [5, 23], "a call by the path of its module is found, and one by a module that has no such function is not: {found:?}");
     }
 }
