@@ -313,16 +313,17 @@ fn keeps_late() -> Option<fn(&Path) -> Option<Limits>> {
     Some(|_| Some(Limits { late: Late::Kept, ..Limits::default() }))
 }
 
-/// A turn whose words are told and whose Stop is there, and whose prompt the agent has not heard: it is held until the snapshot of the folder is made
-/// (`keeping.starting`). Where git is not here the Thread is at work.
-fn a_prompt_is_held_for_the_snapshot() -> Rig {
+/// A turn whose words are told and whose Stop is there, and whose first message the agent has at once while the snapshot of the folder is still being made
+/// (`keeping.starting`): since b2160 the prompt is not held for the snapshot, only the first thing that the agent asks of the window is. Where git is not here the Thread is at work.
+fn a_snapshot_is_being_made_at_the_start_of_a_turn() -> Rig {
     let Some((project, held, mut talk)) = in_a_folder_held_at_the_gate("sweep-held") else {
         println!("SKIPPED: git is not here");
         return working();
     };
     say(&mut talk, "work");
     held.reached(1);
-    assert!(prompts_sent(&talk).is_empty(), "the agent has heard nothing: the prompt waits for the snapshot");
+    // MENDED to the new fact (b2160, 124d218b1): this state was written when the prompt waited for the snapshot and said that the agent had heard nothing; the agent has the first message at once now.
+    assert_eq!(prompts_sent(&talk), ["work"], "the agent has the first message at once, and only what it asks of the window waits for the snapshot");
     let mut rig = Rig::new(talk);
     rig.answered.extend([1, 2]);
     rig.gate = Some((held, project));
@@ -365,7 +366,7 @@ const STATES: &[(&str, Built)] = &[
     ("a question that is not waited for", a_question_that_is_not_waited_for),
     ("a form is paged", a_form_is_paged),
     ("a change of model is on its way", a_change_of_model_is_on_its_way),
-    ("a prompt is held for the snapshot", a_prompt_is_held_for_the_snapshot),
+    ("a snapshot is being made at the start of a turn", a_snapshot_is_being_made_at_the_start_of_a_turn),
     ("a snapshot goes on after the agent did", a_snapshot_goes_on_after_the_agent_did),
 ];
 
