@@ -290,6 +290,9 @@ pub struct TerminalView {
     pub paste_confirm: bool,
     /// Multi-line text waiting for confirmation before being pasted into a shell without bracketed paste.
     pub(crate) pending_paste: Option<String>,
+    /// What the card of that paste says of it, read once when the paste is held: how many lines it has, and the first of them under the question. The card is made again at
+    /// every frame that is drawn while it stands, and a paste of megabytes is not read through for each of them.
+    paste_card: Option<(usize, SharedString)>,
     /// The setting `Links that open apps` (`app_links`): what a press on a link to another program does.
     pub(crate) app_links: crate::config::AppLinks,
     /// The setting `Open web links in` (`web_links`): where a press on a web link goes, the browser of the system or a tab of Cursio's own Browser (`open_link`).
@@ -473,6 +476,7 @@ impl TerminalView {
             cursor: crate::cursor_kit::Cursor::default(),
             paste_confirm: true,
             pending_paste: None,
+            paste_card: None,
             app_links: crate::config::AppLinks::default(),
             web_links: crate::config::WebLinks::default(),
             pending_link: None,
@@ -2445,18 +2449,21 @@ impl TerminalView {
         }
         self.cursor.touch(crate::cursor_kit::clock(cx));
         let bracketed = self.mode(cx).contains(TermMode::BRACKETED_PASTE);
-        if needs_paste_confirm(text, bracketed, self.paste_confirm).is_some() {
+        if let Some(lines) = needs_paste_confirm(text, bracketed, self.paste_confirm) {
             self.pending_paste = Some(text.to_string());
+            self.paste_card = Some((lines, paste_card_words(text, lines)));
             cx.notify();
             return;
         }
         self.pending_paste = None;
+        self.paste_card = None;
         self.note_text(text, cx);
         self.terminal.read(cx).paste(text);
     }
 
     pub fn confirm_paste(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.pending_paste.take() {
+            self.paste_card = None;
             self.note_text(&text, cx);
             self.terminal.read(cx).paste(&text);
             cx.notify();
@@ -2465,28 +2472,17 @@ impl TerminalView {
 
     pub fn cancel_paste(&mut self, cx: &mut Context<Self>) {
         if self.pending_paste.take().is_some() {
+            self.paste_card = None;
             cx.notify();
         }
     }
 
     fn paste_confirm_view(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let Some(text) = self.pending_paste.as_ref() else {
+        let (Some(_), Some((lines, preview))) = (self.pending_paste.as_ref(), self.paste_card.as_ref()) else {
             probe::forget_named("paste-confirm");
             return None;
         };
-        let all_lines = paste_lines(text);
-        let lines = all_lines.len().max(2);
         let theme = self.theme;
-        let preview_lines: Vec<String> = all_lines
-            .into_iter()
-            .take(4)
-            .map(preview_line)
-            .collect();
-        let preview = if lines > 4 {
-            format!("{}\n...", preview_lines.join("\n"))
-        } else {
-            preview_lines.join("\n")
-        };
         let cancel_btn = probe::named(
             div()
                 .id("paste-confirm-cancel")
@@ -2562,7 +2558,7 @@ impl TerminalView {
                     .font_family(self.font_family.clone())
                     .text_size(px(11.5))
                     .text_color(theme.text_dim)
-                    .child(SharedString::from(preview)),
+                    .child(preview.clone()),
             )
             .child(
                 div()
@@ -3902,6 +3898,12 @@ pub(crate) fn paste_lines(text: &str) -> Vec<&str> {
         return Vec::new();
     }
     trimmed.split("\r\n").flat_map(|part| part.split(['\n', '\r'])).collect()
+}
+
+/// The words under the question of the card of a paste that waits: its first four lines as `preview_line` cuts them, and `...` where it has more (`lines` is how many it has).
+fn paste_card_words(text: &str, lines: usize) -> SharedString {
+    let first: Vec<String> = paste_lines(text).into_iter().take(4).map(preview_line).collect();
+    SharedString::from(if lines > 4 { format!("{}\n...", first.join("\n")) } else { first.join("\n") })
 }
 
 /// A line of a paste as the confirmation shows it: at most 72 characters, cut between whole clusters, and `...` where it was cut.
