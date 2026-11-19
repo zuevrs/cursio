@@ -40,6 +40,21 @@ fn a_word_that_says_it_is_a_path_is_one_and_a_name_is_one_where_something_has_it
     assert!(!is_path_word_with("-e", |_| true) && !is_path_word_with("--help", |_| true) && !is_path_word_with("", |_| true));
 }
 
+/// b2733: a word that begins the way Windows writes a path says so there (`.\src` is what a person types for the folder below this one, as `./src` is on a Mac), whether
+/// or not the folder is there; on a Mac `\` is a letter of a name, and a drive's `C:` is one too.
+#[test]
+fn a_word_that_begins_the_way_windows_writes_a_path_says_it_is_one_on_windows_and_is_a_name_on_a_mac() {
+    let nothing = |_: &str| false;
+    for word in [".\\src", "..\\src", ".\\", "..\\", "\\Users\\me", "\\\\host\\share", "C:\\work\\app", "d:/work", "C:\\", "C:/"] {
+        assert_eq!(is_path_word_with(word, nothing), cfg!(windows), "{word}");
+    }
+    for word in ["C:", "C:x", "CC:\\x", "1:\\x", ":\\x", ".src", "..src", "src\\a", "a\\b", "\u{43a}:\\x"] {
+        assert!(!is_path_word_with(word, nothing), "{word}");
+    }
+    // An option is none and a word that is there is one, on Windows as on a Mac.
+    assert!(!is_path_word_with("-.\\x", |_| true) && is_path_word_with("src\\a", |word| word == "src\\a"));
+}
+
 #[test]
 fn a_word_is_made_a_full_path_from_where_the_command_stands() {
     let (here, home) = (Path::new("/work/app"), Path::new("/Users/me"));
