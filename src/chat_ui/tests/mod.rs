@@ -176,3 +176,5 @@ mod one_call_group;
 mod thread_backdrops;
 // The words and the count of the line of the agent's own in the tray (b2648).
 mod tray_own;
+// The choice `Hide calls`: which calls have no row, and how the rows round them are set (`hide_calls`).
+mod calls_hidden;

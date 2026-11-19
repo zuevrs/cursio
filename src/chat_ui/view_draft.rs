@@ -785,7 +785,7 @@ impl ChatView {
             0
         };
         self.tree = chat_tools::Tree::of_from(&log.items, turn_cut, &self.tree);
-        let mut slots = slots_when(self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
+        let mut slots = slots_hiding(self.hide_calls, self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
         self.history = log.history;
         let prev_last_plan = self.render_summary.last_plan;
         let prev_last_footer = self.render_summary.last_footer;

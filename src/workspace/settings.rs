@@ -565,6 +565,15 @@ impl Workspace {
                 }
             }
         }
+        if new.hide_calls() != old.hide_calls() {
+            // Every open Thread has rows for its calls, or has none of some, as the choice says, with no restart.
+            let hide = new.hide_calls();
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_hide_calls(hide, cx));
+                }
+            }
+        }
         if new.new_page() != old.new_page() {
             // The next message that is sent from the end of an open Thread gets a page, or does not, as the switch says.
             let on = new.new_page();

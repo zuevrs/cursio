@@ -54,6 +54,8 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         more::THREAD_WIDTH_ABOUT,
         more::WRAP_CODE,
         more::WRAP_CODE_ABOUT,
+        more::HIDE_CALLS,
+        more::HIDE_CALLS_ABOUT,
         more::LET_SLEEP,
         more::LET_SLEEP_ABOUT,
         more::RESUME_AGENTS,

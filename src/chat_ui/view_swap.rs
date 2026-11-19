@@ -94,7 +94,7 @@ impl ChatView {
         let heads = heads::of(log);
         let tree = chat_tools::Tree::of(&log.items);
         let history = log.history;
-        let slots = slots_when(self.thought_rows, self.calls, history, &log.items, &heads, &tree, 0, &[], None);
+        let slots = slots_hiding(self.hide_calls, self.thought_rows, self.calls, history, &log.items, &heads, &tree, 0, &[], None);
         let sigs = signatures_from_with_tree(log, &slots, from, &tree);
         let summary = RenderSummary::compute(log, &tree);
         self.said_blocks.borrow_mut().clear();

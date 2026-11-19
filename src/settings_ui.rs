@@ -4505,6 +4505,7 @@ impl SettingsView {
                     (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
                     (catalogue_page::more::SHOW_THINKING, catalogue_page::more::SHOW_THINKING_ABOUT.to_string(), catalogue_page::more::SHOW_THINKING_WORDS, more),
                     (catalogue_page::more::CALLS, catalogue_page::more::CALLS_ABOUT.to_string(), catalogue_page::more::CALLS_WORDS, more),
+                    (tr!(catalogue_page::more::HIDE_CALLS), tr!(catalogue_page::more::HIDE_CALLS_ABOUT).to_string(), catalogue_page::more::HIDE_CALLS_WORDS, more),
                     (catalogue_page::more::NEW_PAGE, catalogue_page::more::NEW_PAGE_ABOUT.to_string(), catalogue_page::more::NEW_PAGE_WORDS, more),
                     (catalogue_page::more::RETRY_TURNS, catalogue_page::more::RETRY_TURNS_ABOUT.to_string(), catalogue_page::more::RETRY_TURNS_WORDS, more),
                     (catalogue_page::more::LET_SLEEP, catalogue_page::more::LET_SLEEP_ABOUT.to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),

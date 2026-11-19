@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::checkpoint::Limits;
-use crate::config::{SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep, ThreadWidth};
+use crate::config::{HideCalls, SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep, ThreadWidth};
 use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
@@ -22,6 +22,11 @@ pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts 
 pub(in crate::settings_ui) const CALLS: &str = "Calls in a Thread";
 pub(in crate::settings_ui) const CALLS_ABOUT: &str = "Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each.";
 pub(in crate::settings_ui) const CALLS_WORDS: &str = "calls call grouped group grouping every each run line rows tools thread chat work works working files read fold folded one many";
+/// Which calls leave the rows of a Thread: the ones that worked, all of them, or all of them and the thinking. The one that failed or that asks is never one of them.
+pub(in crate::settings_ui) const HIDE_CALLS: &str = tr_const!("Hide calls");
+pub(in crate::settings_ui) const HIDE_CALLS_ABOUT: &str =
+    tr_const!("The ones that worked: only those leave the Thread. All: every call does. Answers only: the calls and the thinking. A call that failed or that asks always stays.");
+pub(in crate::settings_ui) const HIDE_CALLS_WORDS: &str = "hide hidden calls call tools tool worked failed errors all answers only show shown rows thread chat work quiet clean verbose";
 pub(in crate::settings_ui) const SWITCH_CARRIES: &str = "When I switch agent, carry";
 pub(in crate::settings_ui) const SWITCH_CARRIES_ABOUT: &str =
     "What goes along when a Thread goes on with another agent: all of it, a summary with the changes, or the plan only. A hand-off from the palette chooses for one Thread.";
@@ -118,6 +123,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || Limits::from_config(config) != Limits::from_config(&start)
         || config.show_thoughts() != start.show_thoughts()
         || config.thread_calls() != start.thread_calls()
+        || config.hide_calls() != start.hide_calls()
         || config.switch_carries() != start.switch_carries()
         || config.new_page() != start.new_page()
         || config.send_with() != start.send_with()
@@ -168,6 +174,15 @@ impl SettingsView {
             cx,
         );
         inside.push(self.row(CALLS, CALLS_ABOUT, CALLS_WORDS, calls));
+        // Which of the calls have a row at all: beside the choice of how they are set, which it follows. Four words are a select, as the page's other long choices are.
+        let hide_calls = self.segments(
+            "settings-hide-calls",
+            &[(tr!("Off"), HideCalls::Nothing), (tr!("The ones that worked"), HideCalls::Worked), (tr!("All"), HideCalls::All), (tr!("Answers only"), HideCalls::Answers)],
+            config.hide_calls(),
+            Pick::HideCalls,
+            cx,
+        );
+        inside.push(self.row(tr!(HIDE_CALLS), tr!(HIDE_CALLS_ABOUT), HIDE_CALLS_WORDS, hide_calls));
         let new_page = self.switch("settings-new-page", config.new_page(), Pick::NewPage, cx);
         inside.push(self.row(NEW_PAGE, NEW_PAGE_ABOUT, NEW_PAGE_WORDS, new_page));
         let retry_turns = self.switch("settings-retry-turns", config.retry_failed_turns(), Pick::RetryTurns, cx);
