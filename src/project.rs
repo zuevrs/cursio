@@ -66,7 +66,7 @@ const QUERY_MOST: usize = 200;
 pub fn root_for(pane: Option<&str>) -> Result<PathBuf, String> {
     let folder = match pane {
         Some(wanted) => folder_of(wanted)?,
-        None => std::env::current_dir().map_err(|error| format!("where is this? ({error})"))?,
+        None => std::env::current_dir().map_err(|error| format!("where is this? ({})", crate::io_words::why(&error)))?,
     };
     let root = crate::disk::root_of(&folder);
     not_everything(&root, crate::procinfo::home().as_deref())?;

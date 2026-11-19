@@ -264,7 +264,7 @@ impl Runner for Local {
         let deadline = Instant::now() + self.timeout;
         let mut child = spawn_until(&mut command, deadline).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
-                Error::NoOmp(format!("omp was not found at {}: {error}", program.display()))
+                Error::NoOmp(format!("omp was not found at {}: {}", program.display(), crate::io_words::why_at(&program, &error)))
             } else {
                 Error::Failed(format!("cannot run {}: {}", program.display(), crate::io_words::why_not_run(program.display(), &error)))
             }
@@ -289,7 +289,7 @@ impl Runner for Local {
                 Ok(None) => {}
                 Err(error) => {
                     let _ = (out_handle.join(), err_handle.join());
-                    return Err(Error::Failed(format!("waiting for omp failed: {error}")));
+                    return Err(Error::Failed(format!("waiting for omp failed: {}", crate::io_words::why(&error))));
                 }
             }
             if Instant::now() >= deadline {

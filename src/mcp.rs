@@ -2712,7 +2712,7 @@ pub struct Spawner {
 
 impl Spawner {
     pub fn new() -> Result<Spawner, String> {
-        std::env::current_exe().map(|exe| Spawner { exe }).map_err(|error| format!("where is cursio? {error}"))
+        std::env::current_exe().map(|exe| Spawner { exe }).map_err(|error| format!("where is cursio? {}", crate::io_words::why(&error)))
     }
 
     /// A spawner of a chosen `cursio` binary (or stand-in), for embedded host-tool bridges and tests.
@@ -2792,7 +2792,7 @@ impl Runner for Spawner {
                         code: -1,
                         out: String::new(),
                         err: String::new(),
-                        end: End::Unstarted(format!("{}: {error}", self.exe.display())),
+                        end: End::Unstarted(format!("{}: {}", self.exe.display(), crate::io_words::why_at(&self.exe, &error))),
                     };
                 }
             }
@@ -2925,7 +2925,7 @@ fn answer_of(call: &Call, outcome: Outcome) -> Option<Value> {
                             "content": [{ "type": "image", "data": base64(&bytes), "mimeType": "image/png" }],
                             "isError": false,
                         }),
-                        Err(error) => said(&format!("the picture could not be read: {error}"), true),
+                        Err(error) => said(&format!("the picture could not be read: {}", crate::io_words::why_at(picture, &error)), true),
                     },
                     Err(_) => said(&plain(&format!("{}\n{}", outcome.err, outcome.out)), true),
                 })

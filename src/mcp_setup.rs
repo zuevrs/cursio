@@ -531,7 +531,7 @@ pub fn change(remove: bool, args: &[String]) -> i32 {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(error) => {
-            eprintln!("cursio: mcp: where is cursio? {error}");
+            eprintln!("cursio: mcp: where is cursio? {}", crate::io_words::why(&error));
             return 1;
         }
     };
