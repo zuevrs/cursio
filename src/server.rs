@@ -2138,6 +2138,10 @@ impl Server {
                 Err(msg) => Err((ERR_BAD_PARAMS.into(), msg)),
             },
             HostCall::PanesSend { pane, text, enter } => {
+                // A line that starts an agent, typed where a shell reads it, is a start of the plugin's and is held as `agents.start` is (`check_plugin_typing`).
+                if let Err(message) = self.check_plugin_typing(plugin_id, pane, &text) {
+                    return Err((ERR_REFUSED.into(), message));
+                }
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
@@ -2247,6 +2251,10 @@ impl Server {
                 }
             }
             HostCall::AgentsPrompt { pane, text } => {
+                // A prompt for an agent starts nothing, but the pane may be a plain shell that runs it as a line (`check_plugin_typing`).
+                if let Err(message) = self.check_plugin_typing(plugin_id, pane, &text) {
+                    return Err((ERR_REFUSED.into(), message));
+                }
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
@@ -2328,6 +2336,10 @@ impl Server {
                 let Some(response) = option.into_iter().chain(label).find(|text| !text.trim().is_empty()) else {
                     return Err((ERR_BAD_PARAMS.into(), "agents.answer needs an option or a label".into()));
                 };
+                // A plain shell runs what it is typed as a line (`check_plugin_typing`).
+                if let Err(message) = self.check_plugin_typing(plugin_id, pane, &response) {
+                    return Err((ERR_REFUSED.into(), message));
+                }
                 // What a helper asks to be allowed is the user's to allow, and a plugin can be written by an agent: the answer meets the guard
                 // of an agent's input before the typing guard lets it through a pane that waits (`guard_plugin_answer`).
                 if let Err(message) = self.guard_plugin_answer(pane, &response) {
@@ -6792,6 +6804,11 @@ mod power_cap_flags_tests;
 #[cfg(test)]
 #[path = "server_power_rpc_ui_tests.rs"]
 mod power_cap_rpc_ui_tests;
+
+/// A line that an agent or a plugin types into a person's plain shell is a start, and is held to its Manager's power as a start is (b2680).
+#[cfg(test)]
+#[path = "server_typed_start_tests.rs"]
+mod typed_start_tests;
 
 /// A shell that is started anew in the place of the pane that held it (`build81`, f6, `Request::Restart`): the folder, the name, the parent and the
 /// helpers of the old pane go to the new one, and what the old one showed stays above a quiet mark.

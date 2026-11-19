@@ -8,6 +8,10 @@
 //! plain shell are never capped. A plugin's start is not a request of a client: it comes by `handle_plugin_call`, and `check_plugin_power` is
 //! the same look for it (a plugin can be written by an agent in one turn, so its request is an agent's request).
 //!
+//! A line that an agent types into a person's plain shell is a start too (b2680): the shell runs it. `Request::Say` from an agent (`cursio send`, the MCP
+//! tool `pane_send`) is read as a start when its target is a plain shell, and the typing of a plugin (`panes.send`, `agents.prompt`, `agents.answer`) by
+//! `check_plugin_typing`, so that the cap is not a door that opens by typing the line where the shell reads it. Text for an agent is a prompt and is not read.
+//!
 //! The cap only REFUSES, whole, with words (exit 5 for the command line, `Reply::Refused` for the windows as the caps of `[orchestration]`
 //! do), before anything is made: a tab refused for its last pane has made none. It never changes what a helper is given and never lowers
 //! it. What a start line asks for, and what a Manager is, is read by `vendors::power` from the cards; this file only finds the caller's
@@ -91,6 +95,9 @@ impl Server {
             // The tab belongs to the first parent that one of its panes names (`open_tab_with` does the same for the caps), and every pane of
             // it is read against that Manager before any is started.
             Request::OpenTab(spec) => (spec.panes.iter().find_map(|pane| pane.parent_pane), spec.panes.iter().filter_map(|pane| pane.input.as_deref()).collect()),
+            // What an agent types into a plain shell is run by that shell as a line, so a line that starts an agent is a start, whether or not it is ended with Return
+            // (the next call may end it). `from` is the Manager as it is for a launch: none is a person's, and a plain shell's pane is a person typing in it.
+            Request::Say { text, from, .. } => (*from, vec![text.as_str()]),
             _ => return Ok(()),
         };
         let Some(parent) = parent else {
@@ -98,6 +105,12 @@ impl Server {
         };
         let asked = power::asked_by_all(lines.iter().copied());
         if !asked.above(Level::Safe) {
+            return Ok(());
+        }
+        // Text for an agent is a prompt for it and starts nothing: only what a plain shell is told is read by a shell. A pane that is not there is left to the typing itself, which says so.
+        if let Request::Say { pane, .. } = request
+            && !self.is_plain_shell(*pane)
+        {
             return Ok(());
         }
         let manager = self.pane(parent);
@@ -175,6 +188,22 @@ impl Server {
             return self.check_power(&Request::Launch(launch.clone()));
         }
         Err(power::with_way_out(plugin_refusal(plugin, asked), [line], asked))
+    }
+
+    /// The look of `check_plugin_power` at TEXT that a plugin types (`panes.send`, `agents.prompt`, `agents.answer`): typed into a plain shell, a line that starts
+    /// an agent is a start, and the plugin names no Manager for it, so it may ask for no more than a start that asks first does (the words of `plugin_refusal`).
+    /// Text for an agent is a prompt for it and is let through as before; so is a pane that is not there (the call says so itself).
+    pub(super) fn check_plugin_typing(&self, plugin: &str, target: u32, text: &str) -> Result<(), String> {
+        let asked = power::asked_by(text);
+        if !asked.above(Level::Safe) || !self.is_plain_shell(target) {
+            return Ok(());
+        }
+        Err(power::with_way_out(plugin_refusal(plugin, asked), [text], asked))
+    }
+
+    /// Whether `pane` is there and no agent runs in it: what is typed into it is read by a shell, which runs a line that names a program.
+    fn is_plain_shell(&self, pane: u32) -> bool {
+        self.pane(pane).is_some_and(|target| !target.is_agent(&lock(&target.inner), &config::Config::load().0))
     }
 }
 
