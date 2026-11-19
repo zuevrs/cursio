@@ -103,15 +103,6 @@ pub(in crate::settings_ui) fn has_switch(accounts: usize) -> bool {
     accounts >= 2
 }
 
-/// What a press of the account chip says when there is no account to move to: nothing is set up, or the one account is all there is. `Add account...` is the way on.
-pub(in crate::settings_ui) fn no_switch_words(accounts: usize) -> String {
-    if accounts == 0 {
-        "No account is set up yet; Add account\u{2026} makes the first".to_string()
-    } else {
-        "This is the only account; Add account\u{2026} makes another to switch to".to_string()
-    }
-}
-
 /// A line of what a failed save of the rotation says, begun with a capital as a line of the page is.
 pub(in crate::settings_ui) fn rotation_words(why: &str) -> String {
     let said = accounts::could_not_save(why);
@@ -142,14 +133,6 @@ impl SettingsView {
     /// The accounts of `product`, as the store has them.
     fn account_names(&self, product: Product) -> Vec<accounts::ProfileInfo> {
         accounts::list_in(&self.catalogue.accounts.base, Some(product), crate::limits::now())
-    }
-
-    /// The button that opens the form of a new account, in the row of the panel's buttons.
-    pub(super) fn agent_add_account(&self, entry: &Entry, state: &State, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let product = product_of(entry).filter(|_| *state != State::NotFound)?;
-        let slug = accounts::product_slug(product);
-        let open = self.catalogue.accounts.open == Some(product);
-        Some(self.catalogue_button("agent-account-add", slug, "Add account\u{2026}", Kind::Quiet, cx, move |this, _, window, cx| this.account_open_form(product, !open, window, cx)))
     }
 
     /// What goes under the buttons of a panel: the form of a new account when it is open for this agent, what was said of it, and the switch
@@ -355,20 +338,6 @@ impl SettingsView {
                 Err(why) => Said::Refused(tr_f!("The account was not removed: {why}", why = why)),
             },
         ));
-        cx.notify();
-    }
-
-    /// The account chip: moves to the next account. With none or one there is nothing to move to, and the press says so under the buttons of the panel (it made an
-    /// empty account called `default` for an agent that had none, and moved to the same one otherwise, with the chip's words as they were and not a word said).
-    pub(super) fn account_switch(&mut self, product: Product, cx: &mut Context<Self>) {
-        let have = self.account_names(product).len();
-        if !has_switch(have) {
-            self.catalogue.accounts.said = Some((product, Said::Nothing(no_switch_words(have))));
-            cx.notify();
-            return;
-        }
-        let moved = accounts::cycle_profile_in(&self.catalogue.accounts.base, product, crate::limits::now());
-        self.catalogue.accounts.said = moved.err().map(|why| (product, Said::Refused(format!("The account was not switched: {why}"))));
         cx.notify();
     }
 

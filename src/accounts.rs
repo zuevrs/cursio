@@ -992,15 +992,11 @@ pub fn list(product: Option<Product>) -> Vec<ProfileInfo> {
 }
 
 /// Returns the active profile for `product` in `base`, if one is set.
+#[cfg(test)]
 pub fn active_profile_in(base: &Path, product: Product, now: i64) -> Option<ProfileInfo> {
     let store = load_store(base);
     let active = store.products.get(product_slug(product)).and_then(|ps| ps.active.as_deref())?;
     Some(build_profile_info(base, &store, product, active, now))
-}
-
-/// Returns the active profile for `product` in `accounts_dir()`, if one is set.
-pub fn active_profile(product: Product) -> Option<ProfileInfo> {
-    active_profile_in(&accounts_dir(), product, limits::now())
 }
 
 /// Returns the active profile directory for `product`, if an active profile is configured.

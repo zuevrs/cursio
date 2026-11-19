@@ -4,7 +4,7 @@
 //! test's own, and nothing of this computer's accounts is read.
 
 use super::agent_list::{entries_named, home_of, the_list};
-use super::agents_calm::{click_on, open_panel};
+use super::agents_calm::{open_panel, press_into};
 use super::*;
 use crate::accounts;
 use crate::atomic_file::kit;
@@ -69,7 +69,7 @@ fn an_agent_with_no_account_has_no_lines(cx: &mut TestAppContext) {
     let base = kit::folder("window-account-none");
     let (_guard, handle, _view) = the_page(cx, &base);
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("agent-account-add-claude") && !boxes.0.keys().any(|key| key.starts_with("agent-account-row-")), "only Add account is there");
+    assert!(boxes.has("select-agent-page-account") && !boxes.0.keys().any(|key| key.starts_with("agent-account-row-")), "only the menu of the head, which ends in Add account, is there");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -77,7 +77,7 @@ fn an_agent_with_no_account_has_no_lines(cx: &mut TestAppContext) {
 fn rename_opens_the_form_with_the_name_says_what_it_does_and_moves_the_folder_with_what_is_in_it(cx: &mut TestAppContext) {
     let base = stand("window-account-rename");
     let (_guard, handle, view) = the_page(cx, &base);
-    click_on(cx, handle, "agent-account-rename-claude-home");
+    press_into(cx, handle, &view, "agent-account-rename-claude-home");
     let said_now = said(cx, &view);
     assert!(said_now.contains("  accounts form: claude name \"home\"\n"), "the form opens with the name that it has: {said_now}");
     assert!(said_now.contains("accounts claude nothing: The folder is renamed with what is in it. A login that the agent keeps outside that folder may have to be made again.\n"), "{said_now}");
@@ -85,17 +85,17 @@ fn rename_opens_the_form_with_the_name_says_what_it_does_and_moves_the_folder_wi
 
     // A name that another account has, in any case, is refused, and nothing moves.
     type_name(cx, handle, &view, "WORK");
-    click_on(cx, handle, "agent-account-save");
+    press_into(cx, handle, &view, "agent-account-save");
     assert!(said(cx, &view).contains("accounts claude refused: There is already an account called WORK\n"), "{}", said(cx, &view));
     assert_eq!(names(&base), ["home", "work"]);
     // A name that is no name is refused with the words of Add.
     type_name(cx, handle, &view, "my house");
-    click_on(cx, handle, "agent-account-save");
+    press_into(cx, handle, &view, "agent-account-save");
     assert!(said(cx, &view).contains("accounts claude refused: A name can have letters, digits, - _ and . only, with no space\n"), "{}", said(cx, &view));
     assert_eq!(names(&base), ["home", "work"]);
 
     type_name(cx, handle, &view, "house");
-    click_on(cx, handle, "agent-account-save");
+    press_into(cx, handle, &view, "agent-account-save");
     assert_eq!(names(&base), ["house", "work"], "the account has its new name");
     let kept = accounts::profile_dir_in(&base, Product::Claude, "house").join("kept.txt");
     assert_eq!(std::fs::read_to_string(kept).unwrap(), "what the agent kept", "and its folder, with what is in it");
@@ -111,15 +111,15 @@ fn rename_opens_the_form_with_the_name_says_what_it_does_and_moves_the_folder_wi
 fn renaming_the_account_in_use_keeps_it_in_use_and_the_letters_of_a_name_alone_are_a_rename(cx: &mut TestAppContext) {
     let base = stand("window-account-rename-active");
     let (_guard, handle, view) = the_page(cx, &base);
-    click_on(cx, handle, "agent-account-rename-claude-work");
+    press_into(cx, handle, &view, "agent-account-rename-claude-work");
     type_name(cx, handle, &view, "Work");
-    click_on(cx, handle, "agent-account-save");
+    press_into(cx, handle, &view, "agent-account-save");
     assert_eq!(names(&base), ["Work", "home"]);
     assert_eq!(accounts::active_profile_in(&base, Product::Claude, 2).map(|info| info.profile), Some("Work".to_string()), "the one in use is still it");
     assert!(said(cx, &view).contains("  account claude/Work: in-use\n"), "{}", said(cx, &view));
     // The name that it has is no change: the form closes and says nothing.
-    click_on(cx, handle, "agent-account-rename-claude-work");
-    click_on(cx, handle, "agent-account-save");
+    press_into(cx, handle, &view, "agent-account-rename-claude-work");
+    press_into(cx, handle, &view, "agent-account-save");
     let said_now = said(cx, &view);
     assert!(
         !said_now.contains("accounts form:") && !said_now.contains("accounts claude refused:") && !said_now.contains("accounts claude made:"),
@@ -133,7 +133,7 @@ fn renaming_the_account_in_use_keeps_it_in_use_and_the_letters_of_a_name_alone_a
 fn remove_asks_once_and_the_second_press_deletes_that_folder_and_only_it(cx: &mut TestAppContext) {
     let base = stand("window-account-remove");
     let (_guard, handle, view) = the_page(cx, &base);
-    click_on(cx, handle, "agent-account-remove-claude-home");
+    press_into(cx, handle, &view, "agent-account-remove-claude-home");
     assert!(said(cx, &view).contains("  account claude/home: asked to remove\n"), "{}", said(cx, &view));
     let boxes = drawn(cx, handle);
     assert!(boxes.has("agent-account-sure-claude-home"), "the line under the account says what goes");
@@ -141,13 +141,13 @@ fn remove_asks_once_and_the_second_press_deletes_that_folder_and_only_it(cx: &mu
     assert!(accounts::profile_dir_in(&base, Product::Claude, "home").join("kept.txt").is_file());
 
     // A press on another account's Remove takes the question about the first back, and asks about the second.
-    click_on(cx, handle, "agent-account-remove-claude-work");
+    press_into(cx, handle, &view, "agent-account-remove-claude-work");
     let said_now = said(cx, &view);
     assert!(said_now.contains("  account claude/work: in-use asked to remove\n") && said_now.contains("  account claude/home:\n"), "{said_now}");
     assert_eq!(names(&base), ["home", "work"], "still nothing is deleted");
 
-    click_on(cx, handle, "agent-account-remove-claude-home");
-    click_on(cx, handle, "agent-account-remove-claude-home");
+    press_into(cx, handle, &view, "agent-account-remove-claude-home");
+    press_into(cx, handle, &view, "agent-account-remove-claude-home");
     assert_eq!(names(&base), ["work"], "the second press on the same account deletes it");
     assert!(!accounts::profile_dir_in(&base, Product::Claude, "home").exists(), "its folder, with what the agent kept in it");
     assert!(accounts::profile_dir_in(&base, Product::Claude, "work").is_dir() && accounts::profile_dir_in(&base, Product::Omp, "main").is_dir(), "no other folder is touched");
@@ -161,8 +161,8 @@ fn remove_asks_once_and_the_second_press_deletes_that_folder_and_only_it(cx: &mu
 fn removing_the_account_in_use_says_that_the_agent_is_on_its_own_login_again(cx: &mut TestAppContext) {
     let base = stand("window-account-remove-active");
     let (_guard, handle, view) = the_page(cx, &base);
-    click_on(cx, handle, "agent-account-remove-claude-work");
-    click_on(cx, handle, "agent-account-remove-claude-work");
+    press_into(cx, handle, &view, "agent-account-remove-claude-work");
+    press_into(cx, handle, &view, "agent-account-remove-claude-work");
     assert_eq!(names(&base), ["home"]);
     assert!(accounts::active_profile_in(&base, Product::Claude, 2).is_none(), "no account is in use");
     let said_now = said(cx, &view);

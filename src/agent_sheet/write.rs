@@ -38,6 +38,8 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Put<'a> {
     Word(&'a str),
+    /// A switch of the file. The page's rows are all choices of words, so only a test puts one (`dead_rules`).
+    #[cfg(test)]
     Flag(bool),
 }
 
@@ -162,6 +164,7 @@ fn written_key(vendor: VendorId, path: &[&str]) -> Result<SettingKey, Refusal> {
 fn value_for(key: &SettingKey, put: Put<'_>) -> Result<Value, Refusal> {
     match (key.kind, put) {
         (KeyKind::Pick(pick), Put::Word(word)) => pick.words.iter().find(|own| own.value == word).map(|own| Value::from(own.value)).ok_or(Refusal::NotAChoice),
+        #[cfg(test)]
         (KeyKind::Toggle, Put::Flag(on)) => Ok(Value::from(on)),
         _ => Err(Refusal::NotAChoice),
     }

@@ -1,8 +1,8 @@
-//! Every `Fix` that the line under a row of the Agents page can offer is pressed here, and what it did is read the way the owner reads it (A741: a button
+//! Every `Fix` that the line of facts on the page of an agent can offer is pressed here, and what it did is read the way the owner reads it (A741: a button
 //! that does nothing is the worst of faults, and `Install extension` of OpenCode was one). `OpenFolder` has its test in `agents_health.rs`
 //! (`a_fix_that_opens_a_folder_shows_it_and_nothing_is_run`); the others are here: `SignIn` starts the agent, `ShowUpdateLine` types the card's line and
-//! never runs it, and `InstallHooks` puts the hooks (or, for pi and OpenCode, the extension) into the folder of EACH agent that can have them, and does
-//! nothing else.
+//! never runs it, and the hooks (or, for pi and OpenCode, the extension) of EACH agent that can have them are put into its folder by the `Set up` of its page, where the
+//! line of facts leaves them to it; `InstallHooks` is the line's own fix where `Set up` has nothing left to offer (`agents_health_fix_buttons.rs`).
 
 use super::agent_list::{entries_named, home_of, the_list};
 use super::agents_health_fix_buttons::the_row;
@@ -32,9 +32,9 @@ fn the_sign_in_of_the_line_starts_the_agent_as_the_sign_in_of_the_head_does(cx: 
     let (tabs, _listening) = tabs_asked(cx, &view);
     let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
     assert!(seen.contains(&format!("  stand {id}: Needs an update [no button]\n")), "the head has no step: {seen}");
-    assert!(seen.contains(&format!("  health {id}: signed_in -- Signed out [Sign in] (details shut)\n")), "{seen}");
-    assert!(!boxes.has(&format!("catalogue-signin-{id}")), "the head's Sign in is not drawn");
-    click(cx, handle, &format!("agents-health-fix-{id}"));
+    assert!(seen.contains(&format!("  health {id}: signed_in -- Signed out [Sign in]\n")), "{seen}");
+    assert!(!boxes.has("agent-page-action-sign-in"), "the head's Sign in is not drawn");
+    super::agents_calm::press_into(cx, handle, &view, &format!("agents-health-fix-{id}"));
     assert_eq!(*tabs.borrow(), [(start, true)], "the agent is started in a new tab, where it asks the person to sign in");
 }
 
@@ -58,9 +58,9 @@ fn the_line_leaves_the_update_to_the_head_and_its_own_arm_types_the_cards_line_a
     });
     let (tabs, _listening) = tabs_asked(cx, &view);
     let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
-    // The head has the update (it asks the window to update the agent by its card), so the line has nothing of its own to say about a newer version:
+    // The page has the update (it asks the window to update the agent by its card), so the line has nothing of its own to say about a newer version:
     // `ShowUpdateLine` cannot be drawn on this page, and the one place where it is handled is tried by hand below.
-    assert!(boxes.has(&format!("catalogue-update-{id}")), "the head's Update: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("agent-page-update"), "the page's Update: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(seen.contains(&format!("  health {id}: nothing to say\n")), "{seen}");
     assert!(!boxes.has(&format!("agents-health-fix-{id}")), "the line offers no second Update");
 
@@ -69,8 +69,8 @@ fn the_line_leaves_the_update_to_the_head_and_its_own_arm_types_the_cards_line_a
     assert_eq!(*tabs.borrow(), [(line.to_string(), false)], "the card's line is typed into a new tab and never run: Return is the person's");
 }
 
-/// The line that offers the hooks of `agent` is pressed in a home of the test's own, where the agent is here and signed out (so the head says that and
-/// the line is the one place for the hooks), and the files, the next look and the neighbours of the hooks are read.
+/// The page of `agent` in a home of the test's own, where the agent is here and signed out (so the head says that) and nothing of Cursio's is in it: the line of hooks and skill has
+/// `Set up`, and the line of facts leaves the hooks to it. `Set up` is pressed as a hand does, and the files, the next look and the neighbours of the hooks are read.
 fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
     let (key, name) = (agent.spec().key, agent.title());
     let home = home_of(&format!("fix-each-hooks-{key}"));
@@ -80,21 +80,21 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
     let seen = said(cx, &view);
     let extension = agent == Agent::Pi || agent == Agent::OpenCode;
     let (label, subject) = if extension { ("Install extension", "The extension is not installed") } else { ("Install hooks", "Hooks are not installed") };
-    let wanted = format!("  health {id}: hooks -- {subject} [{label}] (details shut)\n");
-    assert!(seen.contains(&wanted), "{key}: the line offers what it says\n{seen}");
-    assert!(drawn(cx, handle).has(&format!("agents-health-fix-{id}")), "{key}: the button is drawn");
+    // The facts say it in the words and with the button of its own fix, wherever that is offered.
+    let wanted = format!("  health {id}: hooks -- {subject} [{label}]\n");
+    assert!(seen.contains(&wanted), "{key}: the line of facts says what is missing\n{seen}");
+    // The page has the way to put it in, in the line of hooks and skill, and the line of facts does not offer it a second time.
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("agent-page-hooks-set-up") && !boxes.has(&format!("agents-health-fix-{id}")), "{key}: {:?}", boxes.0.keys().collect::<Vec<_>>());
 
-    click(cx, handle, &format!("agents-health-fix-{id}"));
+    super::agents_calm::press_into(cx, handle, &view, "agent-page-hooks-set-up");
     cx.run_until_parked();
     let after = Places::under(&home).look(agent);
     assert_eq!(after.hooks, Some(Hooks::Done), "{key}: the hooks are in the agent's folder");
-    assert_eq!(after.skill, before.skill, "{key}: the button puts the hooks in and does nothing else");
     let seen = said(cx, &view);
-    // MENDED to the new fact (the owner's A741, a press keeps its answer): nothing is left to fix, and the line says what the press came to, with no button.
-    let done = if extension { "The extension is installed" } else { "Hooks are installed" };
-    assert!(seen.contains(&format!("  health {id}: hooks -- {done} [no button] (details shut)\n")), "{key}: the press says what it came to\n{seen}");
     assert!(!seen.contains(&format!("health {id} failed")), "{key}: nothing failed\n{seen}");
-    assert!(!drawn(cx, handle).has(&format!("agents-health-fix-{id}")), "{key}: the button is gone");
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.has("agent-page-hooks-set-up"), "{key}: nothing is left to set up");
 }
 
 /// Every agent that can have hooks (or the extension) is pressed by a test of its own below, and the list here is the one the page keeps.

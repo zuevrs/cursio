@@ -1,6 +1,6 @@
 //! The card of an agent whose version is known not to work says so in its headline (`fix292_pi_card_honest`, his A677: pi 0.73.1 stood `Ready` under
-//! a green dot while the line under it said that it may be too old to start): the word is `Needs an update` in the warn ink, with the amber ring that
-//! `Needs one step` has, and the one button is `Update`, which TYPES the line of the card's row into a new tab and never runs it. The version is the
+//! a green dot while the line under it said that it may be too old to start): the word in the head of its page is `Needs an update` in the warn ink, with the amber ring that
+//! `Needs one step` has, and the one button is `Update`, which TYPES the line of the card into a new tab and never runs it. The version is the
 //! one a stand-in program says, read as the window reads a real pi (`catalogue::known_bad_in`), and the page is told what that came to, as the other
 //! tests of this page tell theirs: nothing real is started, and a tab that is asked for is only heard.
 
@@ -78,6 +78,8 @@ fn a_pi_whose_version_does_not_work_says_needs_an_update_and_its_update_types_th
         })
     });
 
+    // The page is the one of pi: the page of an agent is the first of the list until a press on another.
+    super::agent_page::pick(cx, handle, "pi");
     // A pi at 1.3.0 starts at once: nothing is known against it, so its row stands as it always did and says nothing of an update. It stands `Ready` (the
     // first draft asked for it; r221 mended it to `Needs one step` because a test's own home never had pi's extension written, so Set up was always left for
     // pi there). MENDED to the new fact (fix365): `Places::under` writes the extension of pi as the real folder gets it, so Set up is done for pi here too.
@@ -87,7 +89,7 @@ fn a_pi_whose_version_does_not_work_says_needs_an_update_and_its_update_types_th
     let seen = said(cx, &view);
     assert!(seen.contains("  stand pi: Ready [no button]\n"), "{seen}");
     assert!(!seen.contains("Needs an update"), "{seen}");
-    assert!(!boxes.has("catalogue-bad-pi") && !boxes.has("catalogue-update-pi"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("agent-page-bad") && !boxes.has("agent-page-action-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 
     // The old pi of the old npm name, 0.73.1, is inside the window of its card: the headline no longer promises what the line under it denies.
     pi_that_says(&dir, "0.73.1");
@@ -96,16 +98,18 @@ fn a_pi_whose_version_does_not_work_says_needs_an_update_and_its_update_types_th
     let seen = said(cx, &view);
     assert!(seen.contains("  stand pi: Needs an update [Update]\n"), "{seen}");
     assert!(seen.contains(&format!("  bad pi: {}\n", VendorId::Pi.spec().known_bad[0].words)), "the words under the headline stay: {seen}");
-    assert!(boxes.has("catalogue-bad-pi") && boxes.has("catalogue-update-pi"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    // Every other card is drawn as it was.
-    assert!(seen.contains("  stand codex: Ready [no button]\n") && !boxes.has("catalogue-update-codex"), "{seen}");
+    assert!(boxes.has("agent-page-bad") && boxes.has("agent-page-action-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // Every other card is as it was: the page of Codex has no word of an update and no button.
+    assert!(seen.contains("  stand codex: Ready [no button]\n"), "{seen}");
     // The word is the warn ink that a state's word takes, the same as `Needs one step`.
     let theme = cx.update(|cx| view.read(cx).theme);
     assert_eq!(rows::tone_of(Stand::Update, false, &theme), theme.warn);
     assert_eq!(rows::tone_of(Stand::Update, false, &theme), rows::tone_of(Stand::OneStep, false, &theme));
 
-    // The button types the line of the card's row into a new tab, and the Return is left to the person.
-    click(cx, handle, "catalogue-update-pi");
+    // The button types the line of the card into a new tab, and the Return is left to the person.
+    super::agents_calm::press_into(cx, handle, &view, "agent-page-action-update");
     assert_eq!(*tabs.borrow(), [(FIX.to_string(), false)]);
     assert!(!FIX.contains(['\n', '\r']), "one line, with no Return in it");
+    let boxes = super::agent_page::pick(cx, handle, "codex");
+    assert!(!boxes.has("agent-page-bad") && !boxes.has("agent-page-action-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 }

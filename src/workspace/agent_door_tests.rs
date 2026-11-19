@@ -80,16 +80,6 @@ pub(super) fn press_settings_line(cx: &mut TestAppContext, handle: AnyWindowHand
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
 }
 
-/// What the sheet over a Thread says of itself, or None when it is shut.
-pub(super) fn thread_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> Option<String> {
-    cx.update_window(handle, |_, _, cx| workspace.read(cx).panes[&id].chat.as_ref().and_then(|chat| chat.read(cx).agent_sheet_report(cx))).unwrap()
-}
-
-/// What the sheet over an agent's screen says of itself, or None when it is shut.
-pub(super) fn screen_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> Option<String> {
-    cx.update_window(handle, |_, _, cx| workspace.read(cx).panes[&id].agent_sheet.as_ref().map(|door| door.report(cx))).unwrap()
-}
-
 /// What the window asked of its owner for an agent's settings (`WorkspaceEvent::AgentSettings`), by the key of the agent, in order: the doors of this file end there, and the
 /// window that opens the page is the shell's (`workspace::agent_page_doors_tests`).
 pub(super) fn settings_asked(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Rc<RefCell<Vec<&'static str>>>, gpui_kit::Subscription) {
@@ -174,7 +164,7 @@ fn a_thread_of_each_agent_that_has_a_sheet_has_the_line_and_grok_that_has_none_d
 }
 
 #[gpui_kit::test]
-fn the_line_of_a_thread_asks_for_the_agents_page_each_time_it_is_pressed_and_no_sheet_opens_over_the_thread(cx: &mut TestAppContext) {
+fn the_line_of_a_thread_asks_for_the_agents_page_each_time_it_is_pressed_and_the_page_is_in_settings_and_not_over_the_thread(cx: &mut TestAppContext) {
     let home = TestHome::new("door-thread");
     let (_guard, handle, workspace) = window_of(cx, &home, &[(THREAD, "cursio")], false);
     begins_a_thread(&workspace, THREAD, "Claude Code", &home, cx);
@@ -183,9 +173,6 @@ fn the_line_of_a_thread_asks_for_the_agents_page_each_time_it_is_pressed_and_no_
 
     press_settings_line(cx, handle, &workspace, THREAD);
     assert_eq!(*asked.borrow(), ["claude"], "the line asks the window for the page of Claude Code, the agent of this Thread");
-    assert_eq!(thread_sheet(cx, handle, &workspace, THREAD), None, "and no sheet opens over the Thread: the page is in Settings, over the window");
-    let drawn = super::popover_kit::drawn(cx, handle, "agent-");
-    assert!(!drawn.contains(&"agent-sheet".to_string()), "no sheet is drawn: {drawn:?}");
 
     // The page is not a sheet of the Thread's that a second press puts away: the door asked again asks again, and the window (which knows whether Settings are open) answers.
     press_settings_line(cx, handle, &workspace, THREAD);
@@ -193,23 +180,17 @@ fn the_line_of_a_thread_asks_for_the_agents_page_each_time_it_is_pressed_and_no_
 }
 
 #[gpui_kit::test]
-fn the_line_over_an_agents_screen_asks_for_the_agents_page_and_nothing_opens_over_the_screen(cx: &mut TestAppContext) {
+fn the_line_over_an_agents_screen_asks_for_the_agents_page_and_the_keyboard_stays_on_the_screen(cx: &mut TestAppContext) {
     let home = TestHome::new("door-screen");
     let (_guard, handle, workspace) = window_of(cx, &home, &[(CODEX_SCREEN, "codex"), (SHELL, "zsh")], false);
     let (asked, _listening) = settings_asked(cx, &workspace);
-    assert_eq!(screen_sheet(cx, handle, &workspace, CODEX_SCREEN), None, "nothing is over the screen until the line is pressed");
 
     press_settings_line(cx, handle, &workspace, CODEX_SCREEN);
     assert_eq!(*asked.borrow(), ["codex"], "the line asks the window for the page of Codex, whose screen it is");
-    assert_eq!(screen_sheet(cx, handle, &workspace, CODEX_SCREEN), None, "no sheet opens over Codex's screen");
-    assert_eq!(screen_sheet(cx, handle, &workspace, SHELL), None, "and none over any other pane");
-    let said = cx.update_window(handle, |_, _, cx| workspace.read(cx).chat_report(cx)).unwrap();
-    assert!(!said.contains("agent sheet"), "a script sees no sheet in `chat`:\n{said}");
 
     // The pane's own keyboard stays where it was: what is typed is for the screen, as before the line was pressed (the window that opens Settings takes the keyboard itself).
     cx.update_window(handle, |_, window, cx| {
         let pane = &workspace.read(cx).panes[&CODEX_SCREEN];
-        assert!(pane.agent_sheet.is_none(), "the pane holds no sheet");
         assert!(pane.view.read(cx).focus.is_focused(window), "the keyboard is on the agent's screen");
     })
     .unwrap();
@@ -264,7 +245,6 @@ fn the_palette_has_the_settings_row_of_the_thread_in_front_and_choosing_it_asks_
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_settings_in(THREAD, window, cx))).unwrap();
     cx.run_until_parked();
     assert_eq!(*asked.borrow(), ["claude"], "choosing the row asks the window for the page of the agent of the Thread in front");
-    assert!(thread_sheet(cx, handle, &workspace, THREAD).is_none(), "and no sheet opens over the Thread");
 }
 
 // ---- no gear -------------------------------------------------------------------------------------------------------------------------------

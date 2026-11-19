@@ -1,12 +1,10 @@
-//! The one list of the Agents page: the agents Cursio can work with, how each stands on this computer (one of six words, `welcome::stand`),
-//! how it opens (a Thread or the Terminal), whether it is set up (`agents_page`), and what can be done about it: set it up, sign in, see how
-//! to install it, ask the agent (Check), start a thread, make it the one a new thread starts, add one of your own. The rows are `rows`,
-//! the fold at the end of the page is `more`.
+//! What stands behind the Agents page: the agents Cursio can work with, how each stands on this computer (one of six words, `welcome::stand`), how it opens (a Thread or the
+//! Terminal), whether it is set up (`agents_page`), and what can be done about it: set it up, sign in, see how to install it, ask the agent (Check), make it the one a new
+//! thread starts, add one of your own. What the person sees of an agent is its page (`agent_page`); the fold at the end of the Agents page is `more`.
 //!
-//! Nothing here starts an agent by itself. The look at the list is a few `stat` calls (and the login shell, once, as the page of
-//! the agents' ways already does); an agent is run only when Check is pressed, for a handshake that sends no prompt and ends it
-//! (`catalogue::check`), and Sign in and Start thread open a tab, which is the person's own terminal. Cursio never installs
-//! anything: an install line is shown, copied, or typed into a new shell with its Return left to the person.
+//! Nothing here starts an agent by itself. The look at the agents is a few `stat` calls (and the login shell, once, as the page of the agents' ways already does); an agent is
+//! run only when Check is pressed, for a handshake that sends no prompt and ends it (`catalogue::check`), and Sign in opens a tab, which is the person's own terminal. Cursio never
+//! installs anything: an install line is shown, copied, or typed into a new shell with its Return left to the person.
 
 use super::agents_page::{self, Line};
 use super::*;
@@ -16,7 +14,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 pub(super) mod account_row;
-// The page of one agent (hidden behind the key `agent_page`): it reads this module's private parts, so it is one of its modules, and its file stands with the other pages.
+// The page of one agent: it reads this module's private parts, so it is one of its modules, and its file stands with the other pages.
 #[path = "agent_page.rs"]
 pub(super) mod agent_page;
 pub(super) mod card;
@@ -28,11 +26,13 @@ pub(super) mod rows;
 
 const MOST_CONCURRENT_CHECKS: usize = 4;
 
-/// What the list is called: the title of its block for a search, and the block that is lit when the page is opened at it (the palette's
-/// Teach My Agents About Cursio goes here: setting an agent up is what teaching them is now).
+/// What the frame of the page that says how Cursio stands in the agent is called: the block that the palette's Teach My Agents About Cursio goes to.
+pub(super) const CURSIO_IN: &str = tr_const!("Cursio in the agent");
+
+/// What the list of agents is called for a search: the title that finds the page, whose list stands at the left of it.
 pub(super) const AGENT_LIST: &str = "Agents on this computer";
 
-/// What the list is found by in a search, besides its title: the words of an agent's row and of what can be done with it.
+/// What the list is found by in a search, besides its title: the words of an agent's page and of what can be done with it.
 pub(super) const AGENT_LIST_WORDS: &str = "agents list catalogue set up setup your my about hooks hook skill skills teach teaching taught cursio library welcome first run thread threads terminal opens as enter default start new check update updates newer version out sign in sign-in signin login install homepage claude codex gemini cursor opencode omp pi grok goose ready needs one step not installed failed account details command about use heard";
 
 /// The agents that Sign in was pressed for. The sign-in is gone through in a tab, away from the settings, so the next time the
@@ -57,23 +57,17 @@ pub(super) struct CataloguePage {
     /// at their programs that is under way.
     bad: HashMap<String, &'static str>,
     _bad: Option<Task<()>>,
-    /// The row that shows more of itself, and the one that shows how to get it.
-    open: Option<String>,
-    install: Option<String>,
-    /// The line of an install list that was copied last: the row's id and the line's place.
+    /// The line of an install list that was copied last: the agent's id and the line's place.
     copied: Option<(String, usize)>,
-    /// Whether every known agent is listed, and not only the ones that are here.
-    pub(super) all: bool,
     /// The form of an agent of your own, and what the last try said was wrong with it.
     adding: bool,
     name: Entity<Field>,
     line: Entity<Field>,
     env: Entity<Field>,
     note: Option<String>,
-    /// The agent whose Remove was pressed once: a second press removes it.
+    /// The agent of your own whose Remove was pressed once: a second press removes it.
     sure: Option<String>,
-    /// The two quiet blocks of the open card (`card`): `Details` of the account and `Show the command` of the about. Both are shut each time a card is opened.
-    details: bool,
+    /// Whether the quiet block behind `Show the command` at the foot of the page is open: it is shut each time the page is opened or another agent is picked.
     command: bool,
     /// The form of a new account of an agent, and what the accounts of the panels said last.
     accounts: account_row::Accounts,
@@ -85,10 +79,8 @@ pub(super) struct CataloguePage {
     /// again when a step ends, and empty until the first look is back. The line under a row is judged from it (`health`).
     health: HashMap<crate::vendors::VendorId, crate::agents_health::Found>,
     _health: Option<Task<()>>,
-    /// The page of one agent behind the key `agent_page`: which agent is picked and what was read for it.
+    /// The page of one agent: which agent is picked and what was read for it.
     pub(in crate::settings_ui) agent_page: agent_page::AgentPage,
-    /// The row whose six facts are shown: `Details` of its health line.
-    health_open: Option<String>,
     /// A test's own place to look at (a home that it made): the look is then made at once, on the window's thread, at that place, so that what a step does to the files
     /// and the look after it can be tested end to end (`catalogue_look_in`).
     #[cfg(all(test, feature = "offscreen"))]
@@ -100,12 +92,12 @@ fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context
 }
 
 /// The entries to list, in order: the ones of your own first, then what is here in the order of the first screen (which does not change when
-/// a step is taken: a row that moved when Check or Set up changed how it stood was hard to find again), then what is not installed. What
-/// the first screen does not know follows its agents, as the catalogue has them. What is not found is listed only when `all` says so, or
-/// when it is yours (it is yours to put right), or when the config asks for it to open as a thread (`keep`: it was switched on, and the
-/// row says that it is not here).
-fn listed<'a>(entries: &'a [Entry], state_of: &dyn Fn(&Entry) -> State, all: bool, keep: &dyn Fn(&Entry) -> bool) -> Vec<&'a Entry> {
-    let mut shown: Vec<&Entry> = entries.iter().filter(|entry| all || entry.own || keep(entry) || state_of(entry) != State::NotFound).collect();
+/// a step is taken: an agent that moved when Check or Set up changed how it stood was hard to find again), then what is not installed. What
+/// the first screen does not know follows its agents, as the catalogue has them. What is not found is listed only when it is yours (it is
+/// yours to put right), or when the config asks for it to open as a thread (`keep`: it was switched on, and the page says that it is not here).
+/// This is the list that the dump of the agents says (`agents_stands`); the page of an agent has the nine of the first screen, here or not.
+fn listed<'a>(entries: &'a [Entry], state_of: &dyn Fn(&Entry) -> State, keep: &dyn Fn(&Entry) -> bool) -> Vec<&'a Entry> {
+    let mut shown: Vec<&Entry> = entries.iter().filter(|entry| entry.own || keep(entry) || state_of(entry) != State::NotFound).collect();
     let place = |entry: &Entry| welcome::Agent::all().iter().copied().position(|agent| agent.title() == entry.name).unwrap_or(usize::MAX);
     // Stable: what is equally placed stays in the order the catalogue has it.
     shown.sort_by_key(|entry| (!entry.own, state_of(entry) == State::NotFound, place(entry)));
@@ -113,12 +105,6 @@ fn listed<'a>(entries: &'a [Entry], state_of: &dyn Fn(&Entry) -> State, all: boo
 }
 
 impl CataloguePage {
-    /// Both quiet blocks of the open card are shut: a card is opened with its developer's words out of sight.
-    fn shut_blocks(&mut self) {
-        self.details = false;
-        self.command = false;
-    }
-
     pub(super) fn new(config: &Config, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> CataloguePage {
         let mut page = CataloguePage {
             merged: catalogue::Merged::default(),
@@ -132,17 +118,13 @@ impl CataloguePage {
             tasks: HashMap::new(),
             bad: HashMap::new(),
             _bad: None,
-            open: None,
-            install: None,
             copied: None,
-            all: false,
             adding: false,
             name: field("A name, like My agent", theme, window, cx),
             line: field("What runs it, like my-agent --acp", theme, window, cx),
             env: field("Variables it reads, like MY_API_KEY (names only)", theme, window, cx),
             note: None,
             sure: None,
-            details: false,
             command: false,
             accounts: account_row::Accounts::new(theme, window, cx),
             find: find::Find::new(theme, window, cx),
@@ -150,7 +132,6 @@ impl CataloguePage {
             health: HashMap::new(),
             _health: None,
             agent_page: agent_page::AgentPage::default(),
-            health_open: None,
             #[cfg(all(test, feature = "offscreen"))]
             health_place: None,
         };
@@ -169,8 +150,8 @@ impl CataloguePage {
             .iter()
             .filter_map(|entry| catalogue::remembered_for(entry).map(|checked| (entry.id.clone(), checked)))
             .collect();
-        if self.open.as_ref().is_some_and(|id| !self.merged.entries.iter().any(|entry| &entry.id == id)) {
-            self.open = None;
+        if self.sure.as_ref().is_some_and(|id| !self.merged.entries.iter().any(|entry| &entry.id == id)) {
+            self.sure = None;
         }
     }
 
@@ -199,10 +180,8 @@ impl SettingsView {
         self.catalogue.accounts.base = crate::accounts::accounts_dir();
         self.setup_forget();
         self.catalogue.sure = None;
-        self.catalogue.install = None;
         self.catalogue.copied = None;
-        self.catalogue.shut_blocks();
-        self.catalogue.health_open = None;
+        self.catalogue.command = false;
         self.catalogue_ask_shell(cx);
         self.catalogue_ask_bad(cx);
         self.catalogue_ask_health(cx);
@@ -225,13 +204,11 @@ impl SettingsView {
         self.bring_into_sight(Page::Agents, "catalogue-add-name");
     }
 
-    /// The Agents page with every agent that Cursio knows listed (`catalogue.all`), the ones that are not installed too, each with the line that installs it and
-    /// the list lit for a moment: what the last line of the Thread's list of agents, `Add an agent…`, asks for (`build162_agent_list_plain`; the Thread's list has
-    /// only the agents that are here and that Cursio has a card for, and this page is where the rest of the catalogue lives). Nothing is installed or run.
+    /// The Agents page, where every agent that Cursio knows of the first screen is in the list at the left, the ones that are not installed too, each with the line that installs
+    /// it: what the last line of the Thread's list of agents, `Add an agent…`, asks for (`build162_agent_list_plain`; the Thread's list has only the agents that are here and that
+    /// Cursio has a card for, and this page is where the rest of the catalogue lives). Nothing is installed or run.
     pub fn show_agent_catalogue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Agents, window, cx);
-        self.catalogue.all = true;
-        self.flash_agent_list(cx);
     }
 
     /// The file says this now: a new agent is in the list, one that was taken out is not.
@@ -380,37 +357,9 @@ impl SettingsView {
         cx.emit(SettingsEvent::StartChat(line));
     }
 
-    fn catalogue_toggle_open(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.catalogue.sure = None;
-        self.catalogue.shut_blocks();
-        self.catalogue.open = if self.catalogue.open.as_deref() == Some(id) { None } else { Some(id.to_string()) };
-        cx.notify();
-    }
-
-    /// Escape: the panel of the row that is open is put away. Whether there was one.
-    pub(super) fn catalogue_close_panel(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.catalogue.open.take().is_none() {
-            return false;
-        }
-        self.catalogue.sure = None;
-        self.catalogue.shut_blocks();
-        cx.notify();
-        true
-    }
-
-    /// A press on `Details` or on `Show the command`: the quiet block of the open card is shown, or put away.
-    fn catalogue_disclose(&mut self, which: card::Disclosure, cx: &mut Context<Self>) {
-        let flag = match which {
-            card::Disclosure::Details => &mut self.catalogue.details,
-            card::Disclosure::Command => &mut self.catalogue.command,
-        };
-        *flag = !*flag;
-        cx.notify();
-    }
-
-    fn catalogue_toggle_install(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.catalogue.copied = None;
-        self.catalogue.install = if self.catalogue.install.as_deref() == Some(id) { None } else { Some(id.to_string()) };
+    /// A press on `Show the command` at the foot of the page of an agent: the quiet block behind it is shown, or put away.
+    fn catalogue_toggle_command(&mut self, cx: &mut Context<Self>) {
+        self.catalogue.command = !self.catalogue.command;
         cx.notify();
     }
 
@@ -432,10 +381,6 @@ impl SettingsView {
     fn catalogue_default(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
         let Some(name) = self.catalogue.entry(id).map(|entry| entry.name.clone()) else { return };
         self.pick(Pick::DefaultChatAgent(if on { name } else { String::new() }), cx);
-    }
-
-    fn catalogue_switch_account(&mut self, product: crate::sessions::Product, cx: &mut Context<Self>) {
-        self.account_switch(product, cx);
     }
 
     /// Remove takes two presses: the first says what it will do.
@@ -656,9 +601,11 @@ impl SettingsView {
 
     /// A test's page, told what the look at the computer found of these agents (by card).
     #[cfg(all(test, feature = "offscreen"))]
-    pub(super) fn catalogue_told_health(&mut self, found: Vec<(crate::vendors::VendorId, crate::agents_health::Found)>) {
+    pub(super) fn catalogue_told_health(&mut self, found: Vec<(crate::vendors::VendorId, crate::agents_health::Found)>, cx: &mut Context<Self>) {
         self.catalogue.health = found.into_iter().collect();
         self.setup_facts_read();
+        // The page of the picked agent is read when the look is back, as a window does.
+        self.agent_page_ask(cx);
     }
 
     /// Asks the computer what it has of each agent, out of the way of the window: files and folders only, no agent is run and nothing asks the network
@@ -698,13 +645,7 @@ impl SettingsView {
         let page = &self.catalogue;
         let own = page.merged.entries.iter().filter(|entry| entry.own).count();
         let default = page.merged.entries.iter().find(|entry| self.catalogue_is_default(entry)).map(|entry| entry.id.clone());
-        let mut out = format!(
-            "  catalogue: {} agents, {} of your own, default {}, {}\n",
-            page.merged.entries.len(),
-            own,
-            default.unwrap_or_else(|| "none".to_string()),
-            if page.all { "all listed" } else { "only what is here" }
-        );
+        let mut out = format!("  catalogue: {} agents, {} of your own, default {}\n", page.merged.entries.len(), own, default.unwrap_or_else(|| "none".to_string()));
         for entry in &page.merged.entries {
             let busy = page.checking.contains(&entry.id);
             let state = self.catalogue_state(&entry.id);
@@ -732,15 +673,8 @@ impl SettingsView {
         for problem in &page.merged.problems {
             out.push_str(&format!("  catalogue problem: {problem}\n"));
         }
-        if let Some(id) = &page.install {
-            let hints = page.entry(id).map(|entry| entry.how_to_install.iter().map(|hint| hint.command.clone()).collect::<Vec<_>>().join(" | "));
-            out.push_str(&format!("  catalogue install: {id}: {}\n", hints.unwrap_or_default()));
-        }
         if let Some((id, at)) = &page.copied {
             out.push_str(&format!("  catalogue copied: {id} line {}\n", at + 1));
-        }
-        if let Some(id) = &page.open {
-            out.push_str(&format!("  catalogue open: {id}\n"));
         }
         out.push_str(&self.agents_stands());
         out.push_str(&self.health_describe());
@@ -781,7 +715,7 @@ impl SettingsView {
         let page = &self.catalogue;
         let state_of = |entry: &Entry| self.catalogue_state(&entry.id);
         let keep = |entry: &Entry| self.config.acp_agents.iter().any(|asked| asked.eq_ignore_ascii_case(&entry.name));
-        listed(&page.merged.entries, &state_of, page.all, &keep)
+        listed(&page.merged.entries, &state_of, &keep)
     }
 
     /// Whether Check is asking this agent now.
@@ -789,21 +723,10 @@ impl SettingsView {
         self.catalogue.checking.contains(id)
     }
 
-    /// What is on the page above the fold: what went wrong in reading the catalogue, the one sentence, and the list in a card.
+    /// What is on the page above the fold: the page of one agent (`agent_page`), with what went wrong in reading the catalogue over it, and the two cards of named starts and
+    /// of the search for an agent under it.
     pub(super) fn catalogue_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        // Behind the key `agent_page` the page of one agent is what the body has (`agent_page`).
-        if self.agent_page_on() {
-            return self.agent_page_items(window, cx);
-        }
-        let mut items: Vec<Item> = Vec::new();
-        for problem in &self.catalogue.merged.problems {
-            items.push(Item::Trouble(SharedString::from(problem.clone())));
-        }
-        items.push(Item::About(rows::SENTENCE));
-        items.push(Item::Card { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: self.agent_list(window, cx).into_any_element() });
-        items.push(Item::Card { label: profiles_card::PROFILES, words: profiles_card::PROFILES_WORDS, body: self.profiles_card(window, cx).into_any_element() });
-        items.push(Item::Card { label: find::FIND_AGENT, words: find::FIND_AGENT_WORDS, body: self.find_card(window, cx).into_any_element() });
-        items
+        self.agent_page_items(window, cx)
     }
 
     /// A button of a row: its name for a script is `stem-ID`.
@@ -838,95 +761,33 @@ impl SettingsView {
             .child(SharedString::from(catalogue::shown_line(&entry.command)))
     }
 
-    /// How to get an agent: each line that is known, with Copy, and with a button that types it into a new shell for you to run.
-    /// Cursio runs none of it.
-    fn catalogue_install_card(&self, entry: &Entry, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let id = entry.id.clone();
-        let mono = SharedString::from(self.config.font.family.clone());
-        let lines: Vec<Div> = entry
-            .how_to_install
-            .iter()
-            .enumerate()
-            .map(|(at, hint)| {
-                let copied = self.catalogue.copied.as_ref().is_some_and(|(copied, place)| copied == &id && *place == at);
-                // The button that types the line has the one name of the three places (`agent-install-terminal-ID`), and a number after it for the
-                // second line of a card and on; the first line's is named after the agent alone.
-                let (copy_id, run_id) =
-                    (format!("catalogue-copy-{id}-{}", at + 1), if at == 0 { format!("agent-install-terminal-{id}") } else { format!("agent-install-terminal-{id}-{}", at + 1) });
-                let (copy_own, run_own) = (id.clone(), id.clone());
-                // The line is read whole (it wraps) before it is copied or run; the buttons are under it.
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(hint.label.clone())))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .px(px(controls::MD))
-                            .py(px(controls::SM))
-                            .rounded(px(controls::RADIUS_CARD))
-                            .tone(&theme, Tone::Sunken)
-                            .font_family(mono.clone())
-                            .text_size(px(12.0))
-                            .line_height(px(17.0))
-                            .text_color(theme.text)
-                            .child(SharedString::from(hint.command.clone())),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(named(
-                                widgets::button(SharedString::from(copy_id.clone()), if copied { "Copied" } else { "Copy" }, Kind::Secondary, theme)
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_copy(&copy_own, at, cx))),
-                                move || copy_id,
-                            ))
-                            .child(named(
-                                widgets::button(SharedString::from(run_id.clone()), crate::firstrun::INSTALL_IN_A_TERMINAL, Kind::Quiet, theme)
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_run(&run_own, at, cx))),
-                                move || run_id,
-                            )),
-                    )
-            })
-            .collect();
-        let close = id.clone();
+    /// One agent of your own, in the list under the form: its name and the line that runs it, and the one button that takes it out again, which says what it does on the first press.
+    /// An agent of your own has no page of its own (the page is of the nine agents of the first screen), so this is where it is removed.
+    fn catalogue_own_line(&self, entry: &Entry, cx: &mut Context<Self>) -> Div {
+        let (theme, id) = (self.theme, entry.id.clone());
+        let sure = self.catalogue.sure.as_deref() == Some(id.as_str());
+        let (button, own) = (format!("catalogue-remove-{id}"), id.clone());
+        let name = named(div().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(entry.name.clone())), {
+            let id = id.clone();
+            move || format!("catalogue-own-{id}")
+        });
         div()
             .flex_none()
             .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .mt(px(controls::SM))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    // The head of the page's own kit, as wide as its words so that Close keeps its place at the right.
-                    .child(controls::settings_section_header(format!("How to get {}", entry.name), "", &theme).w_auto())
-                    .child(named(
-                        widgets::button(SharedString::from(format!("catalogue-install-close-{id}")), "Close", Kind::Quiet, theme)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_toggle_install(&close, cx))),
-                        {
-                            let id = id.clone();
-                            move || format!("catalogue-install-close-{id}")
-                        },
-                    )),
-            )
-            .children(lines)
-            .child(self.card_line(
-                format!("agent-help-{id}-install"),
-                "Nothing runs until you press Return",
-                theme.text_dim,
-                card::Fit::OneWith("Copy puts the line on the clipboard; the other button types it into a new terminal and leaves Return to you."),
+            .items_center()
+            .gap(px(controls::MD))
+            .child(div().flex_1().min_w_0().flex().flex_col().child(name).child(self.catalogue_command(entry)))
+            .child(named(
+                controls::destructive_button(SharedString::from(button.clone()), if sure { tr!("Sure? It leaves the list") } else { tr!("Remove") }, sure, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_remove(&own, cx))),
+                move || button,
             ))
     }
 
     fn catalogue_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let page = &self.catalogue;
+        let own: Vec<Div> = page.merged.entries.iter().filter(|entry| entry.own).map(|entry| self.catalogue_own_line(entry, cx)).collect();
         let shown = self.catalogue_shown_problem(cx);
         let mono = SharedString::from(self.config.font.family.clone());
         let name = self.text_box("catalogue-add-name", &page.name, false, window, cx).flex_none().w(px(FORM_NAME));
@@ -980,6 +841,7 @@ impl SettingsView {
                             )),
                     )
             })
+            .children(own)
     }
 }
 
@@ -1004,7 +866,7 @@ mod tests {
     }
 
     /// The order of the first screen, which does not change when a step is taken, with your own agents before it and what is not installed
-    /// at the end of each; the rest is listed only when asked for.
+    /// at the end of each; what is not installed is listed only when it is yours or the config asks for it.
     #[test]
     fn what_is_here_is_listed_in_the_order_of_the_first_screen_with_your_own_before_it_and_the_rest_only_when_asked() {
         let entries = vec![
@@ -1022,15 +884,14 @@ mod tests {
             "Claude Code" => State::Found,
             _ => State::NotFound,
         };
-        let ids = |all: bool, keep: &dyn Fn(&Entry) -> bool| listed(&entries, &state_of, all, keep).iter().map(|entry| entry.id.clone()).collect::<Vec<_>>();
+        let ids = |keep: &dyn Fn(&Entry) -> bool| listed(&entries, &state_of, keep).iter().map(|entry| entry.id.clone()).collect::<Vec<_>>();
         // Yours first (and yours that is not here after yours that is); then the first screen's agents in its order, whatever they say of
-        // themselves; then what the first screen does not know.
-        assert_eq!(ids(false, &|_| false), ["mine", "mine-missing", "Claude Code", "Codex", "omp", "Aider"]);
-        assert_eq!(ids(true, &|_| false), ["mine", "mine-missing", "Claude Code", "Codex", "omp", "Aider", "Gemini CLI"]);
+        // themselves; what is not installed and is not yours is not listed.
+        assert_eq!(ids(&|_| false), ["mine", "mine-missing", "Claude Code", "Codex", "omp", "Aider"]);
         // One that the config asks to open as a thread stays in the list when it is not here, after what is, so that its row can say so.
-        assert_eq!(ids(false, &|entry| entry.id == "Gemini CLI"), ["mine", "mine-missing", "Claude Code", "Codex", "omp", "Aider", "Gemini CLI"]);
+        assert_eq!(ids(&|entry| entry.id == "Gemini CLI"), ["mine", "mine-missing", "Claude Code", "Codex", "omp", "Aider", "Gemini CLI"]);
         // A step that is taken changes how a row stands and not where it stands.
         let signed_in = |entry: &Entry| if entry.id == "Codex" { State::Ready } else { state_of(entry) };
-        assert_eq!(listed(&entries, &signed_in, false, &|_| false).iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ids(false, &|_| false));
+        assert_eq!(listed(&entries, &signed_in, &|_| false).iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ids(&|_| false));
     }
 }

@@ -1,8 +1,8 @@
-//! The line of the Agents page that says an agent's adapter is not the one this Cursio uses (`The adapter is 2.3.0, this Cursio uses 2.6.0`) has ONE button,
+//! The line of facts on the page of an agent that says its adapter is not the one this Cursio uses (`The adapter is 2.3.0, this Cursio uses 2.6.0`) has ONE button,
 //! `Move now` (the owner's A741: the row said that the versions differ and nothing could be pressed; the `Update adapter` of the first answer typed a line into a
 //! tab for the person to send, and it is gone). A press puts the pinned adapter in place at once, in the background, with no Thread needed: the line says
-//! `Moving to 2.6.0` while npm works and `Version 2.6.0` when it is done, or what stopped it in ONE line under the row. The registry is a stand-in npm in the
-//! home that the test made (`bin/npm`: no network, no real package); nothing else is run. The Details say in one sentence why the versions differ.
+//! `Moving to 2.6.0` while npm works and `Version 2.6.0` when it is done, or what stopped it in ONE line in the line of hooks and skill. The registry is a stand-in npm in the
+//! home that the test made (`bin/npm`: no network, no real package); nothing else is run. (The Details that said in one sentence why the versions differ went with the open card.)
 
 use super::agents_health::{fine, told};
 use super::agents_update::the_page;
@@ -22,21 +22,14 @@ fn pin() -> String {
 }
 
 #[gpui_kit::test]
-fn an_adapter_that_is_not_the_one_this_cursio_uses_has_the_button_move_now_and_the_details_say_why_they_differ(cx: &mut TestAppContext) {
+fn an_adapter_that_is_not_the_one_this_cursio_uses_has_the_button_move_now(cx: &mut TestAppContext) {
     let (_guard, handle, view) = the_page(cx, "agents-health-fix-adapter", &["Codex"], Vec::new());
     let pin = pin();
     told(cx, &view, vec![(VendorId::Codex, Found { adapter: at("2.3.0"), ..fine("/codex") })]);
     let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
-    assert!(seen.contains(&format!("  health codex: adapter -- The adapter is 2.3.0, this Cursio uses {pin} [Move now] (details shut)\n")), "{seen}");
-    assert!(boxes.has("agents-health-codex") && boxes.has("agent-move-now-codex") && boxes.has("agents-health-details-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(seen.contains(&format!("  health codex: adapter -- The adapter is 2.3.0, this Cursio uses {pin} [Move now]\n")), "{seen}");
+    assert!(boxes.has("agent-page-health") && boxes.has("agent-move-now-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("agents-health-fix-codex"), "the one button of the line is named for what it does");
-
-    // Details say why the two versions differ, in one sentence under the line's own words.
-    click(cx, handle, "agents-health-details-codex");
-    let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
-    assert!(boxes.has("agents-health-line-codex-adapter"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    let why = format!("    health codex adapter: attention -- The adapter is 2.3.0, this Cursio uses {pin}: another release of Cursio put it here, and each release uses the adapter it was tried with\n");
-    assert!(seen.contains(&why), "{seen}");
 }
 
 #[gpui_kit::test]
@@ -46,13 +39,13 @@ fn an_adapter_that_did_not_start_has_no_button_for_no_line_mends_it_and_one_that
     let found = |adapter: AdapterFound| vec![(VendorId::Codex, Found { adapter: Some(adapter), ..fine("/codex") })];
     told(cx, &view, found(AdapterFound { disk: OnDisk::DidNotStart, cached: None }));
     let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
-    assert!(seen.contains("  health codex: adapter -- The adapter that was installed did not start [no button] (details shut)\n"), "{seen}");
-    assert!(boxes.has("agents-health-codex") && !boxes.has("agent-move-now-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(seen.contains("  health codex: adapter -- The adapter that was installed did not start [no button]\n"), "{seen}");
+    assert!(boxes.has("agent-page-health") && !boxes.has("agent-move-now-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 
     told(cx, &view, found(at(&pin).unwrap()));
     let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
     assert!(seen.contains("  health codex: nothing to say\n"), "{seen}");
-    assert!(!boxes.has("agents-health-codex") && !boxes.has("agent-move-now-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("agent-page-health") && !boxes.has("agent-move-now-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 }
 
 /// The press of `Move now` in a home that the test made: an older adapter of Codex is there, as an earlier Cursio left it, and a stand-in npm, node and npx.
@@ -119,7 +112,7 @@ exit 3
         std::fs::read_to_string(home.join(format!("adapters/codex.{kind}"))).ok().map(|text| text.trim().to_string())
     }
 
-    /// What the last failed try said under the row, as the dump for the scripts has it.
+    /// What the last failed try said on the page, as the dump for the scripts has it.
     fn failed_under(seen: &str, id: &str) -> Option<String> {
         let stem = format!("health {id} failed: ");
         seen.lines().find_map(|line| line.trim_start().strip_prefix(&stem)).map(str::to_string)
@@ -132,20 +125,20 @@ exit 3
         let (_guard, handle, view, id) = the_row(cx, &home, "Codex", State::Ready);
         let (tabs, _listening) = tabs_asked(cx, &view);
         let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
-        assert!(seen.contains(&format!("  health {id}: adapter -- The adapter is 2.3.0, this Cursio uses {pin} [Move now] (details shut)\n")), "{seen}");
+        assert!(seen.contains(&format!("  health {id}: adapter -- The adapter is 2.3.0, this Cursio uses {pin} [Move now]\n")), "{seen}");
         assert!(boxes.has(&format!("agent-move-now-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 
         // npm is at work: the line says where it goes, and has no button to press twice.
-        click(cx, handle, &format!("agent-move-now-{id}"));
+        crate::settings_ui::window_tests::agents_calm::press_into(cx, handle, &view, &format!("agent-move-now-{id}"));
         let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
-        assert!(seen.contains(&format!("  health {id}: adapter -- Moving to {pin} [no button] (details shut)\n")), "{seen}");
-        assert!(boxes.has(&format!("agents-health-{id}")) && !boxes.has(&format!("agent-move-now-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(seen.contains(&format!("  health {id}: adapter -- Moving to {pin} [no button]\n")), "{seen}");
+        assert!(boxes.has("agent-page-health") && !boxes.has(&format!("agent-move-now-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 
         // It is done: the pinned adapter is beside the old one, which starts until the pinned one has answered, and the line says the version.
         cx.run_until_parked();
         let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
-        assert!(seen.contains(&format!("  health {id}: adapter -- Version {pin} [no button] (details shut)\n")), "{seen}");
-        assert!(boxes.has(&format!("agents-health-{id}")) && !boxes.has(&format!("agent-move-now-{id}")) && !boxes.has(&format!("agents-health-failed-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(seen.contains(&format!("  health {id}: adapter -- Version {pin} [no button]\n")), "{seen}");
+        assert!(boxes.has("agent-page-health") && !boxes.has(&format!("agent-move-now-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
         assert_eq!((pointer(&home, "next"), pointer(&home, "current")), (Some(format!("codex-{pin}")), Some("codex-2.3.0".to_string())));
         let log = std::fs::read_to_string(home.join("bin/log")).unwrap();
         assert_eq!(log.lines().count(), 1, "one install, and nothing asked of the registry about the newest: {log}");
@@ -164,7 +157,7 @@ exit 3
         };
         open_again(cx);
         let seen = said(cx, &view);
-        assert!(seen.contains(&format!("  health {id}: adapter -- Version {pin} [no button] (details shut)\n")), "{seen}");
+        assert!(seen.contains(&format!("  health {id}: adapter -- Version {pin} [no button]\n")), "{seen}");
         cx.update(|cx| view.update(cx, |view, _| view.setup_age(std::time::Duration::from_secs(11 * 60))));
         open_again(cx);
         let seen = said(cx, &view);
@@ -192,9 +185,9 @@ exit 3
         let (home, codex) = a_computer_with_an_older_adapter("move-now-keeps", "2.3.0");
         let pin = codex.pin.clone().expect("the card of Codex pins its adapter");
         let (_guard, handle, view, id) = the_row(cx, &home, "Codex", State::Ready);
-        let (going, done) = (format!("  health {id}: adapter -- Moving to {pin} [no button] (details shut)\n"), format!("  health {id}: adapter -- Version {pin} [no button] (details shut)\n"));
+        let (going, done) = (format!("  health {id}: adapter -- Moving to {pin} [no button]\n"), format!("  health {id}: adapter -- Version {pin} [no button]\n"));
         let started = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).setup_started());
-        click(cx, handle, &format!("agent-move-now-{id}"));
+        crate::settings_ui::window_tests::agents_calm::press_into(cx, handle, &view, &format!("agent-move-now-{id}"));
         // The same control pressed again while npm works joins the press that is at work: one job.
         cx.update(|cx| view.update(cx, |view, cx| view.health_fix(&id, &Fix::MoveAdapter, cx)));
         assert_eq!(started(cx), 1);
@@ -217,31 +210,30 @@ exit 3
     }
 
     #[gpui_kit::test]
-    fn a_move_that_fails_says_why_in_one_line_under_the_row_and_a_press_that_works_takes_the_line_away(cx: &mut TestAppContext) {
+    fn a_move_that_fails_says_why_in_one_line_and_a_press_that_works_takes_the_line_away(cx: &mut TestAppContext) {
         let (home, codex) = a_computer_with_an_older_adapter("move-now-fails", "2.3.0");
         let pin = codex.pin.clone().expect("the card of Codex pins its adapter");
         std::fs::write(home.join("bin/fail"), "npm ERR! 503 Service Unavailable\n").unwrap();
         let (_guard, handle, view, id) = the_row(cx, &home, "Codex", State::Ready);
-        click(cx, handle, &format!("agent-move-now-{id}"));
+        crate::settings_ui::window_tests::agents_calm::press_into(cx, handle, &view, &format!("agent-move-now-{id}"));
         cx.run_until_parked();
         let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
         // The old adapter is where it was, the line is the same and has its button again, and what stopped npm is said under it in npm's own words.
         assert_eq!((pointer(&home, "current"), pointer(&home, "next")), (Some("codex-2.3.0".to_string()), None));
-        assert!(seen.contains(&format!("  health {id}: adapter -- The adapter is 2.3.0, this Cursio uses {pin} [Move now] (details shut)\n")), "{seen}");
+        assert!(seen.contains(&format!("  health {id}: adapter -- The adapter is 2.3.0, this Cursio uses {pin} [Move now]\n")), "{seen}");
         let failed = failed_under(&seen, &id).unwrap_or_else(|| panic!("the page says what failed: {seen}"));
         assert_eq!(failed, "Codex: npm could not install @agentclientprotocol/codex-acp: npm ERR! 503 Service Unavailable");
-        let (words, line) = (format!("agents-health-failed-{id}"), format!("agents-health-{id}"));
-        assert!(boxes.has(&words) && boxes.has(&line) && boxes.has(&format!("agent-move-now-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-        assert!(boxes.at(&words).y >= boxes.at(&line).bottom() - 0.5, "what failed stands under the line");
+        assert!(boxes.has("agent-page-health") && boxes.has(&format!("agent-move-now-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(boxes.0.keys().any(|name| name.starts_with("agent-page-hooks-says")), "what failed is in the line of hooks and skill: {:?}", boxes.0.keys().collect::<Vec<_>>());
 
         // The registry is back: the same button, pressed again at once (a press never waits for the half hour that a start does), moves it, and the fault is gone.
         std::fs::remove_file(home.join("bin/fail")).unwrap();
-        click(cx, handle, &format!("agent-move-now-{id}"));
+        crate::settings_ui::window_tests::agents_calm::press_into(cx, handle, &view, &format!("agent-move-now-{id}"));
         cx.run_until_parked();
         let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
-        assert!(seen.contains(&format!("  health {id}: adapter -- Version {pin} [no button] (details shut)\n")), "{seen}");
+        assert!(seen.contains(&format!("  health {id}: adapter -- Version {pin} [no button]\n")), "{seen}");
         assert_eq!(failed_under(&seen, &id), None, "the try that works leaves nothing to say: {seen}");
-        assert!(!boxes.has(&format!("agents-health-failed-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(!boxes.has(&format!("agent-move-now-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     }
 
     #[gpui_kit::test]
@@ -250,7 +242,7 @@ exit 3
         let pin = codex.pin.clone().expect("the card of Codex pins its adapter");
         std::fs::write(home.join("adapters/codex.skip"), format!("codex-{pin}\n")).unwrap();
         let (_guard, handle, view, id) = the_row(cx, &home, "Codex", State::Ready);
-        click(cx, handle, &format!("agent-move-now-{id}"));
+        crate::settings_ui::window_tests::agents_calm::press_into(cx, handle, &view, &format!("agent-move-now-{id}"));
         cx.run_until_parked();
         let seen = said(cx, &view);
         let failed = failed_under(&seen, &id).unwrap_or_else(|| panic!("the page says why nothing moved: {seen}"));

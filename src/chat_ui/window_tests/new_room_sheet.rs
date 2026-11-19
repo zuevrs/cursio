@@ -1,5 +1,5 @@
 //! A settings sheet over the empty Thread's room (`newroom`): nothing of the room stands out at the sheet's sides. The room's field is as
-//! wide as the conversation's column (780 points) and a sheet is narrower (omp's 760, the other agents' 600), so with the room painted behind
+//! wide as the conversation's column (780 points) and a sheet is narrower (omp's 760), so with the room painted behind
 //! a sheet the field's side edges, the row's first glyph and the first starter showed at both sides of the card, a faint `(` and `)`
 //! (`fix20_sheet_over_room`, found in the golden pictures of r54). A sheet is modal, so the room is laid out where it was and not painted
 //! while one is up, and it is there again, in the same place, when the sheet is put away.
@@ -7,11 +7,10 @@
 //! What is read is what the window painted (`Window::painted_quads`), laid over one another the way the screen does it: a test of boxes
 //! would pass with the room drawn behind the sheet, which is the fault.
 
-use super::agent_sheet::{open as open_agent_sheet, resize, thread_of};
+use super::agent_settings_doors::resize;
 use super::menus_and_slash::slash_window;
 use super::omp_sheet_kit::{as_omp, close_sheet, open_sheet, StandInOmp};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
 use std::time::Duration;
 
 /// The window of these tests: 120 points wider than the room's column, so that the column is wider than both sheets.
@@ -213,27 +212,5 @@ fn an_omp_sheet_over_the_empty_thread_leaves_nothing_of_the_room_at_its_sides(cx
         "omp-foot",
         &|cx| open_sheet(cx, handle, &view, omp.runner()),
         &|cx| close_sheet(cx, handle, &view),
-    );
-}
-
-#[gpui_kit::test]
-fn the_sheet_of_another_agent_over_the_empty_thread_leaves_nothing_of_the_room_at_its_sides(cx: &mut TestAppContext) {
-    let _clock = crate::widgets::step_clock_in_test();
-    let home = TestHome::new("room-under-the-sheet");
-    let (_guard, handle, _terminal, view) = thread_of(cx, "Codex", &home);
-    nothing_of_the_room_stands_out_at_the_sides_of(
-        cx,
-        handle,
-        &view,
-        "the sheet of Codex",
-        "agent-foot",
-        &|cx| open_agent_sheet(cx, handle, &view),
-        &|cx| {
-            cx.update_window(handle, |_, window, cx| {
-                view.update(cx, |view, cx| view.close_settings(window, cx));
-                window.render_frame(cx);
-            })
-            .unwrap();
-        },
     );
 }

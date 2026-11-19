@@ -131,20 +131,17 @@ fn a_row_says_how_far_the_agent_is_set_up_and_why_it_has_one_of_the_two_only() {
 }
 
 #[test]
-fn the_one_sentence_over_the_list_has_no_jargon_and_what_set_up_and_check_do_is_said_in_their_tooltips() {
+fn the_one_sentence_over_the_page_has_no_jargon_and_what_set_up_does_is_said_in_its_tooltip() {
     // the calm Agents page (build6_settings_agents): the paragraph of two sentences that headed the list is gone. The page has one plain
-    // sentence over the list, and its two halves are the tooltips of the two buttons, each said where it is wanted.
+    // sentence over it, and what Set up does is the tooltip of its button on the page of an agent, said where it is wanted.
     let sentence = rows::SENTENCE;
     assert!(sentence.ends_with('.') && !sentence.contains(". "), "one sentence: {sentence}");
     let lower = sentence.to_lowercase();
     for jargon in ["hook", "skill", "mcp", "acp", "set up", "check"] {
         assert!(!lower.contains(jargon), "{jargon} is not said over the list: {sentence}");
     }
-    for tip in [rows::SET_UP_TIP, rows::CHECK_TIP] {
-        assert!(!tip.is_empty() && !tip.ends_with('.'), "a tooltip is a line, not a paragraph: {tip}");
-    }
+    assert!(!rows::SET_UP_TIP.is_empty() && !rows::SET_UP_TIP.ends_with('.'), "a tooltip is a line, not a paragraph: {}", rows::SET_UP_TIP);
     assert!(rows::SET_UP_TIP.contains("works or waits") && rows::SET_UP_TIP.contains("teaches"), "{}", rows::SET_UP_TIP);
-    assert!(rows::CHECK_TIP.contains("Runs the agent once"), "{}", rows::CHECK_TIP);
     // And no row says it again, in any state of any of the three kinds of agent.
     for can in [Can { hooks: true, skill: true }, Can { hooks: true, skill: false }, Can { hooks: false, skill: true }] {
         for setup in [Setup::On, Setup::Off, Setup::Part(vec!["skill"])] {

@@ -1,14 +1,13 @@
-//! The page of ONE agent in Settings, Agents (`agent_page`): behind a config key of that name, which is off, which no row of the window sets and which the
-//! template does not show, so that `main` is never a half page. With the key on, the page is a list of the nine agents at the left that stays where it is while
-//! the page scrolls (in a window narrower than 760 points, a strip of their nine marks over the page), the head of the agent that is picked (its mark, its name, its
-//! version and where it was found, how it stands in one word and, only where the agent cannot be used as it is, the ONE button that mends that) and the frames of
-//! its sections.
+//! The page of ONE agent in Settings, Agents (`agent_page`): a list of the nine agents at the left that stays where it is while the page scrolls (in a window narrower than 760 points,
+//! a strip of their nine marks over the page), the head of the agent that is picked (its mark, its name, its version and where it was found, how it stands in one word and, only
+//! where the agent cannot be used as it is, the ONE button that mends that) and the frames of its sections. It is the one place of an agent: the card that opened under a row of the
+//! old list, and the sheet that the Thread opened over itself, are gone, and the doors of the Thread open this page (`show_agent`).
 //!
 //! Nothing here reads a file on the window's thread but the one that a press has just written (`starts`): what the frames say is `agent_page::Data`, put together out of the way of
 //! the window when the page is opened and when an agent is picked. The page writes nothing of an agent's own files but the four keys of Codex's settings file that Cursio ever
 //! writes, by the press of a person and through the one writer of the settings sheet (`starts`); every other value of the rows of how it starts is a word of Cursio's own table that a
-//! start gives the agent. How an agent stands is said in the six words of `welcome::stand` alone, and each button does what the old list's
-//! did (`catalogue_sign_in`, `catalogue_run`, `catalogue_check`, the card's own line typed into a new tab), so that the two pages cannot disagree.
+//! start gives the agent. How an agent stands is said in the six words of `welcome::stand` alone, and each button does what it always did (`catalogue_sign_in`, `catalogue_run`,
+//! `catalogue_check`, the card's own line typed into a new tab).
 //!
 //! The frames are one function each (`frame_starts`, `frame_cursio`, `frame_has`, `frame_sessions`): what one of them shows can change without touching the others.
 
@@ -39,6 +38,14 @@ pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
 pub(in crate::settings_ui) const HEAD_HEIGHT: f32 = 56.0;
 /// How wide the column of the page is where there is room for it: the head and the frames stand in it, and under it where the window has less.
 pub(in crate::settings_ui) const COLUMN_WIDTH: f32 = 360.0;
+// What a search lists of the page of an agent, each by its label and its words. The table of the search (`searchable_plan`) and the page read them from here, and the page draws a
+// frame with nothing in it until it has read the agent's files (`agent_page_unread`), so a search finds a frame at once and takes the person to it where the page has it.
+pub(in crate::settings_ui) const FRAME_STARTS: (&str, &str) = (tr_const!("How it starts"), "starts settings file model effort mode");
+pub(in crate::settings_ui) const FRAME_CURSIO: (&str, &str) = (CURSIO_IN, "cursio status hooks skill tools helper opens default small jobs account");
+pub(in crate::settings_ui) const FRAME_HAS: (&str, &str) = (tr_const!("What it has"), "has skills servers rules commands hooks subagents plugins add");
+pub(in crate::settings_ui) const FRAME_SESSIONS: (&str, &str) = (tr_const!("Sessions"), "sessions earlier history project resume");
+pub(in crate::settings_ui) const FOOT: (&str, &str) = (tr_const!("Homepage and command"), "homepage command run runs show hide about computers another computer");
+
 /// The mark of an agent in the list, in the strip and in the head.
 const LIST_MARK: f32 = 24.0;
 const STRIP_MARK: f32 = 28.0;
@@ -71,14 +78,9 @@ struct Listed<'a> {
 }
 
 impl SettingsView {
-    /// Whether the page of one agent stands in place of the one list (the hidden key `agent_page`).
-    pub(in crate::settings_ui) fn agent_page_on(&self) -> bool {
-        self.config.agent_page
-    }
-
     /// Whether the page is what the body of the window shows now: not in a search, and not on the sheet of Customize.
     fn agent_page_shown(&self, searching: bool) -> bool {
-        self.agent_page_on() && self.page == Page::Agents && !self.sheet && !searching
+        self.page == Page::Agents && !self.sheet && !searching
     }
 
     /// The nine agents of the first screen, in its order, each with the entry of the catalogue that stands for it: the ones that are not installed are listed too,
@@ -112,7 +114,7 @@ impl SettingsView {
         }
     }
 
-    /// What the look at the computer found of this agent, with what the page knows laid over it, as the line under its old row has it: none until the first look is back.
+    /// What the look at the computer found of this agent, with what the page knows laid over it: none until the first look is back.
     fn agent_page_found(&self, row: &Listed<'_>, stand: Stand) -> Option<crate::agents_health::Found> {
         let read = self.catalogue.health.get(&row.agent.id())?;
         let said = self.catalogue.checked.get(&row.entry.id).and_then(|checked| checked.reply.as_ref());
@@ -141,9 +143,6 @@ impl SettingsView {
     /// the look at the computer comes back: each asks again, and what was asked before is let go. A test starts nothing out of the way: its read is made at once
     /// where it says (`agent_page_in`).
     pub(in crate::settings_ui) fn agent_page_ask(&mut self, cx: &mut Context<Self>) {
-        if !self.agent_page_on() {
-            return;
-        }
         let Some((vendor, known, found)) = self.agent_page_inputs() else { return };
         let source = self.agent_page_source();
         #[cfg(all(test, feature = "offscreen"))]
@@ -206,11 +205,12 @@ impl SettingsView {
 
     // ---- what stands round the body ------------------------------------------------------------
 
-    /// The list, or the strip, and the head, around the body that scrolls: they do not scroll with it. Where the page is not what the window shows the body is
-    /// given back as it is.
+    /// The list and the head around the body that scrolls: they do not scroll with it. Where the window is narrow nothing stands round the body: the strip of the marks and the head are
+    /// its first things (`agent_page_items`) and go up with it, for a window of 560 points with a pinned head over the page is left with a body of 144 and with a pinned strip over
+    /// it too with 84. Where the page is not what the window shows the body is given back as it is.
     pub(in crate::settings_ui) fn agent_page_around(&self, scroller: impl IntoElement, narrow: bool, searching: bool, cx: &mut Context<Self>) -> AnyElement {
         let scroller = scroller.into_any_element();
-        if !self.agent_page_shown(searching) {
+        if narrow || !self.agent_page_shown(searching) {
             return scroller;
         }
         let lines = self.agent_page_lines();
@@ -219,19 +219,14 @@ impl SettingsView {
         let row = &lines[at];
         let known = self.agent_page_known(row);
         let stand = known.stand();
-        let data = self.agent_page_data(row.agent);
         let working = self.row_working(row.entry, &row.line);
         let step = self.row_step(row.entry, &row.line, stand, working.is_some());
-        let head = self.agent_page_head(row, stand, working, step, data, cx);
+        let head = self.agent_page_head(row, stand, working, step, true, cx);
         let rule = div().flex_none().h(px(1.0)).mx(px(controls::XL)).tone(&theme, Tone::Sunken);
         let column = div().flex_1().min_w_0().min_h_0().flex().flex_col().child(head).child(rule).child(scroller);
-        if narrow {
-            div().flex_1().min_h_0().flex().flex_col().child(self.agent_page_strip(&lines, at, cx)).child(column).into_any_element()
-        } else {
-            // A hairline between the list and the page: the list is a place of its own, and the page that scrolls is the other.
-            let side = div().flex_none().w(px(1.0)).my(px(controls::MD)).tone(&theme, Tone::Sunken);
-            div().flex_1().min_h_0().flex().flex_row().child(self.agent_page_list(&lines, at, cx)).child(side).child(column).into_any_element()
-        }
+        // A hairline between the list and the page: the list is a place of its own, and the page that scrolls is the other.
+        let side = div().flex_none().w(px(1.0)).my(px(controls::MD)).tone(&theme, Tone::Sunken);
+        div().flex_1().min_h_0().flex().flex_row().child(self.agent_page_list(&lines, at, cx)).child(side).child(column).into_any_element()
     }
 
     /// What was read for the page of this agent: none until the read is back, and none of another agent's.
@@ -289,7 +284,7 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The strip of the nine marks over the page, where the window is too narrow for the list: each mark has the dot of how its agent stands.
+    /// The strip of the nine marks at the top of the body, where the window is too narrow for the list: each mark has the dot of how its agent stands. The body has the side room.
     fn agent_page_strip(&self, lines: &[Listed<'_>], at: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let marks: Vec<AnyElement> = lines
@@ -318,7 +313,7 @@ impl SettingsView {
             })
             .collect();
         named(
-            div().w_full().flex_none().flex().flex_wrap().gap(px(controls::XS)).px(px(controls::XL)).py(px(controls::SM)).children(marks),
+            div().w_full().flex_none().flex().flex_wrap().gap(px(controls::XS)).py(px(controls::SM)).children(marks),
             || "agent-page-strip".to_string(),
         )
         .into_any_element()
@@ -337,11 +332,12 @@ impl SettingsView {
     // ---- the head -------------------------------------------------------------------------------
 
     /// The head of the agent: 56 points, over the page, with its mark, its name and how it stands in one word, under them where it is and what version, and at the
-    /// right the ONE button, only where the agent cannot be used as it is.
-    fn agent_page_head(&self, row: &Listed<'_>, stand: Stand, working: Option<&'static str>, step: Option<Step>, data: Option<&Data>, cx: &mut Context<Self>) -> AnyElement {
+    /// right the ONE button, only where the agent cannot be used as it is. Pinned over the body it has the side room of the page (`padded`); as the first thing of a narrow body it has
+    /// the body's own.
+    fn agent_page_head(&self, row: &Listed<'_>, stand: Stand, working: Option<&'static str>, step: Option<Step>, padded: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let agent = row.agent;
-        let program = data.and_then(|data| data.program.as_ref());
+        let program = self.agent_page_data(agent).and_then(|data| data.program.as_ref());
         let found = program.and_then(|program| match (&program.version, &program.place) {
             (Some(version), Some(place)) => Some(format!("{version} \u{b7} {place}")),
             (Some(only), None) | (None, Some(only)) => Some(only.clone()),
@@ -378,7 +374,7 @@ impl SettingsView {
                 .w_full()
                 .h(px(HEAD_HEIGHT))
                 .flex_none()
-                .px(px(controls::XL))
+                .when(padded, |head| head.px(px(controls::XL)))
                 .flex()
                 .child(named(
                     div()
@@ -424,8 +420,8 @@ impl SettingsView {
 
     // ---- the body -------------------------------------------------------------------------------
 
-    /// What the body of the page holds for the agent that is picked: what is said first of how it stands, the frames of its sections, and under them what the old page
-    /// still has that no frame has taken over (`Profiles`, `Find an agent`).
+    /// What the body of the page holds for the agent that is picked: what is said first of how it stands, the frames of its sections, the foot (its homepage and the command that
+    /// runs it), and under them what belongs to the page and to no one agent (`Profiles`, `Find an agent`).
     pub(in crate::settings_ui) fn agent_page_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         for problem in &self.catalogue.merged.problems {
@@ -433,26 +429,41 @@ impl SettingsView {
         }
         let lines = self.agent_page_lines();
         let Some(at) = self.agent_page_at(&lines) else {
-            // No agent is listed at all: the old list says so, and how to get one.
-            items.push(Item::Card { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: self.agent_list(window, cx).into_any_element() });
+            // No agent of the first screen is in the catalogue at all (a catalogue that could not be read): the page says so, and the rest stands as it does with agents.
+            items.push(Item::Block { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: self.agent_page_none() });
+            items.push(Item::Card { label: profiles_card::PROFILES, words: profiles_card::PROFILES_WORDS, body: self.profiles_card(window, cx).into_any_element() });
+            items.push(Item::Card { label: find::FIND_AGENT, words: find::FIND_AGENT_WORDS, body: self.find_card(window, cx).into_any_element() });
             return items;
         };
         let row = &lines[at];
         let stand = self.agent_page_known(row).stand();
         let data = self.agent_page_data(row.agent);
+        // Where the window is narrow the strip of the marks and the head are the first things of the body (nothing is pinned: `agent_page_around`). They have no label: a search does not list them.
+        if self.rows_wrap.get() && !self.sheet {
+            let working = self.row_working(row.entry, &row.line);
+            let step = self.row_step(row.entry, &row.line, stand, working.is_some());
+            items.push(Item::Block { label: "", words: "", body: self.agent_page_strip(&lines, at, cx) });
+            items.push(Item::Block { label: "", words: "", body: self.agent_page_head(row, stand, working, step, false, cx) });
+        }
+        // The list and the head are not in the body, so what a search for an agent, for how it stands or for what can be done with it finds is a block of no height at the top of the page.
+        items.push(Item::Block { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: div().into_any_element() });
         match stand {
             // Nothing of an agent that is not here is shown but how to get it.
             Stand::NotInstalled => items.push(self.agent_page_get(row, cx)),
             _ => {
                 items.extend((stand == Stand::SignIn).then(|| self.agent_page_sign_in_says(row.agent)));
+                items.extend(self.agent_page_update_says(row, stand, cx));
                 if let Some(data) = data {
                     items.push(self.frame_starts(row, data, cx));
                     items.push(self.frame_cursio(row, data, window, cx));
                     items.extend(self.frame_has(data, cx));
                     items.extend(self.frame_sessions(data));
+                } else {
+                    items.extend(Self::agent_page_unread());
                 }
             }
         }
+        items.push(self.agent_page_foot(row, cx));
         items.push(Item::Card { label: profiles_card::PROFILES, words: profiles_card::PROFILES_WORDS, body: self.profiles_card(window, cx).into_any_element() });
         items.push(Item::Card { label: find::FIND_AGENT, words: find::FIND_AGENT_WORDS, body: self.find_card(window, cx).into_any_element() });
         // Where there is a strip and no list, the door to Customize is at the foot.
@@ -460,6 +471,12 @@ impl SettingsView {
             items.push(Item::Block { label: tr!("Customize agents"), words: "customize skills servers rules commands subagents plugins", body: self.agent_page_customize(cx) });
         }
         items
+    }
+
+    /// The four frames of an agent that is here with nothing in them, while the page has not read its files: each is a block with no height, listed by its label and its words as the
+    /// frame is, so that a search finds it at once and the table of the search says the same before the read and after it.
+    fn agent_page_unread() -> Vec<Item> {
+        [FRAME_STARTS, FRAME_CURSIO, FRAME_HAS, FRAME_SESSIONS].into_iter().map(|(label, words)| Item::Block { label: tr!(label), words, body: div().into_any_element() }).collect()
     }
 
     /// A frame of a section: its name over a card of lines. The card is known to a script as `agent-page-frame-NAME`.
@@ -526,10 +543,20 @@ impl SettingsView {
                 FileState::Missing => (tr!("Not there yet"), file.label.clone(), theme.text_faint),
                 FileState::Unreadable(why) => (tr!("Unreadable"), format!("{} \u{b7} {why}", file.label), theme.warn),
             };
-            lines.push(self.agent_page_line("agent-page-file".to_string(), tr!("Settings file"), Some(value.to_string()), Some((says, ink))));
+            // The file is opened as text, in the editor the Mac has for it, where it is there to be opened: for the keys that no row writes, and to mend one that cannot be read.
+            let open = data.facts.as_ref().is_some_and(|facts| facts.can_open_file()).then(|| {
+                let path = file.path.clone();
+                named(
+                    widgets::button("agent-page-open-file", tr!("Open file"), Kind::Quiet, theme)
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, _| crate::files::open(&path, crate::files::Open::Text))),
+                    || "agent-page-open-file".to_string(),
+                )
+            });
+            let line = self.agent_page_line_div("agent-page-file", tr!("Settings file"), Some(value.to_string()), Some((says, ink))).children(open.map(|button| div().flex_none().child(button)));
+            lines.push(named(line, || "agent-page-file".to_string()).into_any_element());
         }
         lines.extend(self.agent_page_start_lines(row, data, cx));
-        self.agent_page_frame(tr!("How it starts"), "starts settings file model effort mode", "starts", lines)
+        self.agent_page_frame(tr!(FRAME_STARTS.0), FRAME_STARTS.1, "starts", lines)
     }
 
     // ---- the states -----------------------------------------------------------------------------
@@ -543,6 +570,49 @@ impl SettingsView {
             || "agent-page-says-sign-in".to_string(),
         ));
         Item::Block { label: tr!("Sign in"), words: "sign in login account", body: body.into_any_element() }
+    }
+
+    /// What the old row said under the agent's name of its version, kept first on the page: the version that the card knows not to work, a newer version that the check found (`2.1.9 is
+    /// out, you have 2.1.2`) or, in place of it, what the window says of the update it follows (what the list of notices says at this stage). One block with its lines in the quiet ink and the
+    /// `Update` of the notice beside them, where the head has no button of its own and no step is at work and the card has a line that was verified; an agent whose card has none is
+    /// told and has no button. None where there is nothing to say.
+    fn agent_page_update_says(&self, row: &Listed<'_>, stand: Stand, cx: &mut Context<Self>) -> Option<Item> {
+        let theme = self.theme;
+        let entry = row.entry;
+        let working = self.row_working(entry, &row.line);
+        let step = self.row_step(entry, &row.line, stand, working.is_some());
+        let (bad, newer, said) = (self.catalogue.bad.get(&entry.id).copied(), self.agent_newer(entry, stand).cloned(), self.agent_said(entry).cloned());
+        let told = said.as_ref().map(|said| said.words.clone()).or_else(|| newer.as_ref().map(|newer| newer.drawn()));
+        if bad.is_none() && told.is_none() {
+            return None;
+        }
+        let update = newer
+            .as_ref()
+            .filter(|_| step.is_none() && working.is_none() && said.as_ref().is_none_or(|said| said.button))
+            .and_then(|newer| newer.line.map(|_| newer.vendor.spec().key))
+            .map(|key| {
+                named(
+                    widgets::button("agent-page-update", tr!("Update"), Kind::Secondary, theme)
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::UpdateAgent(key)))),
+                    || "agent-page-update".to_string(),
+                )
+            });
+        let lines: Vec<AnyElement> = bad
+            .map(|words| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), || "agent-page-bad".to_string()).into_any_element())
+            .into_iter()
+            .chain(told.map(|words| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), || "agent-page-newer".to_string()).into_any_element()))
+            .collect();
+        let body = div()
+            .w(px(COLUMN_WIDTH))
+            .max_w_full()
+            .flex_none()
+            .px(px(controls::MD))
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).children(lines))
+            .children(update.map(|button| div().flex_none().child(button)));
+        Some(Item::Block { label: tr!("Version"), words: "version update updates newer out known bad broken", body: body.into_any_element() })
     }
 
     /// What the sentence says: the window that Sign in opens is the agent's own, and the line is the one its card signs in with.
@@ -560,7 +630,7 @@ impl SettingsView {
         tr_f!("Cursio sets itself up for {name} once it is here.", name = agent.title())
     }
 
-    /// How to get an agent that is not here: each line that is known with Copy, what Cursio does once it is here, and its homepage. Cursio runs none of it.
+    /// How to get an agent that is not here: each line that is known with Copy, and what Cursio does once it is here. Cursio runs none of it.
     fn agent_page_get(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let (agent, entry) = (row.agent, row.entry);
@@ -599,16 +669,6 @@ impl SettingsView {
                     .into_any_element()
             })
             .collect();
-        let homepage = (!entry.homepage.is_empty()).then(|| {
-            let url = entry.homepage.clone();
-            let mut button = widgets::button("agent-page-homepage", tr!("Open homepage"), Kind::Quiet, theme).on_click({
-                let url = url.clone();
-                cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))
-            });
-            // The address is where the button goes, said where it is pressed and not in a line of the page.
-            button.interactivity().tooltip(widgets::tip_of(url, None, theme));
-            named(button, || "agent-page-homepage".to_string())
-        });
         let says = Self::agent_page_set_up_text(agent);
         let body = div()
             .w(px(COLUMN_WIDTH))
@@ -627,21 +687,99 @@ impl SettingsView {
                         .gap(px(controls::MD))
                         .p(px(controls::MD))
                         .children(lines)
-                        .child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)), || "agent-page-says-set-up".to_string()))
-                        .children(homepage.map(|button| div().flex().child(button))),
+                        .child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)), || "agent-page-says-set-up".to_string())),
                 ),
                 || "agent-page-frame-get".to_string(),
             ));
-        Item::Block { label: tr!("Get the agent"), words: "get install npm curl homepage download", body: body.into_any_element() }
+        Item::Block { label: tr!("Get the agent"), words: "get install npm curl download", body: body.into_any_element() }
+    }
+
+    // ---- the foot -------------------------------------------------------------------------------
+
+    /// What the page says where there is no agent to show: the catalogue has none of the first screen's.
+    fn agent_page_none(&self) -> AnyElement {
+        let theme = self.theme;
+        div()
+            .w(px(COLUMN_WIDTH))
+            .max_w_full()
+            .flex_none()
+            .child(
+                controls::state_block(controls::Phase::Empty, controls::Room::Panel, controls::no_agent_found(controls::AgentKind::Thread, controls::Host::ThisMac), &theme)
+                    .icon(assets::BOT)
+                    .hint(tr!("Install an agent and open this page again, or add one of your own below"))
+                    .named("state-catalogue-none"),
+            )
+            .into_any_element()
+    }
+
+    /// The foot of the page of an agent, the same for each: what the card under its old row had at its end. Its homepage (the address is the tip of the button), `Show the command`
+    /// with what runs the agent in a quiet block behind it, and, where the config names a computer, where the agents on it are set up.
+    fn agent_page_foot(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Item {
+        let (theme, entry) = (self.theme, row.entry);
+        let mut buttons: Vec<AnyElement> = Vec::new();
+        if !entry.homepage.is_empty() {
+            let url = entry.homepage.clone();
+            let mut button = widgets::button("agent-page-homepage", tr!("Open homepage"), Kind::Quiet, theme).on_click({
+                let url = url.clone();
+                cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))
+            });
+            // The address is where the button goes, said where it is pressed and not in a line of the page.
+            button.interactivity().tooltip(widgets::tip_of(url, None, theme));
+            buttons.push(named(button, || "agent-page-homepage".to_string()).into_any_element());
+        }
+        let open = self.catalogue.command;
+        buttons.push(named(
+            widgets::button("agent-page-command", if open { tr!("Hide the command") } else { tr!("Show the command") }, Kind::Quiet, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.catalogue_toggle_command(cx))),
+            || "agent-page-command".to_string(),
+        )
+        .into_any_element());
+        let who = self.catalogue.checked.get(&entry.id).and_then(|checked| checked.who.clone());
+        let block = open.then(|| {
+            let mut lines: Vec<AnyElement> = vec![self.catalogue_command(entry).into_any_element()];
+            if !entry.notes.is_empty() {
+                lines.push(self.card_line("agent-page-command-notes".to_string(), entry.notes.clone(), theme.text_dim, card::Fit::Wraps));
+            }
+            if entry.needs != entry.command.first().cloned().unwrap_or_default() {
+                lines.push(self.card_line("agent-page-command-needs".to_string(), tr_f!("It needs {what} to be installed", what = entry.needs), theme.text_dim, card::Fit::Wraps));
+            }
+            if let Some(who) = who {
+                lines.push(self.card_line("agent-page-command-who".to_string(), tr_f!("It calls itself {who}", who = who), theme.text_dim, card::Fit::Wraps));
+            }
+            self.card_block("agent-page-command-body".to_string(), lines)
+        });
+        let computers = (!self.config.machines.is_empty()).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(controls::MD))
+                .child(named(
+                    div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(rows::COMPUTERS_SAY)),
+                    || "agents-other-computers".to_string(),
+                ))
+                .child(named(
+                    widgets::button("agents-open-computers", tr!("Computers"), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.go(Page::Computers, window, cx))),
+                    || "agents-open-computers".to_string(),
+                ))
+        });
+        let body = div()
+            .w(px(COLUMN_WIDTH))
+            .max_w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::SM))
+            .child(div().flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::SM)).children(buttons))
+            .children(block)
+            .children(computers);
+        Item::Block { label: tr!(FOOT.0), words: FOOT.1, body: body.into_any_element() }
     }
 
     // ---- what a script and a test read ------------------------------------------------------------
 
     /// The lines of the dump of the page: the list as the rows say it, the head, and what was read for the picked agent.
     pub(in crate::settings_ui) fn agent_page_describe(&self) -> String {
-        if !self.agent_page_on() {
-            return String::new();
-        }
         let lines = self.agent_page_lines();
         let listed: Vec<String> = lines.iter().map(|row| format!("{} {}", row.agent.spec().key, self.row_stand(row.entry, &row.state, &row.line).word())).collect();
         let mut out = format!("  agent page: {}\n", listed.join(", "));
@@ -653,6 +791,9 @@ impl SettingsView {
         out.push_str(&format!("    picked: {} | {} | {}\n", row.agent.spec().key, rows::word_of(stand, working), step));
         if stand == Stand::SignIn {
             out.push_str(&format!("    says: {}\n", Self::agent_page_sign_in_text(row.agent)));
+        }
+        if let Some(words) = self.catalogue.bad.get(&row.entry.id) {
+            out.push_str(&format!("    version bad: {words}\n"));
         }
         if stand == Stand::NotInstalled {
             out.push_str(&format!("    get: {} | {} | {}\n", row.agent.title(), row.entry.how_to_install.len(), Self::agent_page_set_up_text(row.agent)));

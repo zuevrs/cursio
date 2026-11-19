@@ -1339,7 +1339,7 @@ impl ChatView {
 
     /// Opens the settings of this Thread's agent over it: omp's sheet, which `/settings` once more puts away, or the page of another agent in Settings (`open_settings`).
     pub fn toggle_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.omp_sheet.is_some() || self.agent_sheet.is_some() {
+        if self.omp_sheet.is_some() {
             self.close_settings(window, cx);
         } else {
             self.open_settings(window, cx);
@@ -1362,7 +1362,6 @@ impl ChatView {
     }
 
     pub(in crate::chat_ui) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_agent_sheet(window, cx);
         self.close_omp_settings(window, cx);
     }
 

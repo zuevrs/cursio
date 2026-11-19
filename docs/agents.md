@@ -11,7 +11,7 @@ cursio hooks look
 
 ## Hooks: Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi, OpenCode, dsh
 
-You get the exact state of these agents on their tabs and on the rail, set up with one click. Press **Continue** on the setup screen (the palette's `Set up agents` shows it again), or `Set up` on the agent's row in Settings, Agents. `What exactly?` lists each file first, and `Take Cursio out of it` puts everything back.
+You get the exact state of these agents on their tabs and on the rail, set up with one click. Press **Continue** on the setup screen (the palette's `Set up agents` shows it again), or `Set up` on the agent's page in Settings, Agents. `What exactly?` lists each file first, and `Take Cursio out of it` puts everything back.
 
 These agents can run a command at the start and end of a turn and when they ask for permission. `cursio hooks install` puts such commands in the agent's own settings; each one runs Cursio's own hook command, which turns the agent's report into one word on the pane (`cursio status` says the same word by hand).
 

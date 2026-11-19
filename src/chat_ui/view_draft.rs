@@ -122,9 +122,6 @@ impl ChatView {
         if let Some(open) = &self.omp_sheet {
             open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
         }
-        if let Some(open) = &self.agent_sheet {
-            open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
-        }
         if let Some(open) = &self.picker_sheet {
             open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
         }
@@ -222,10 +219,6 @@ impl ChatView {
         }
         // The Thread is the new tab's page: the words start the conversation with the agent that has the ring, and are in the field of the Thread that results.
         if self.page_typed(text, cx) {
-            return;
-        }
-        // The settings sheet of another agent is over the Thread and has no field: what is typed is not for the field behind it.
-        if self.agent_sheet.is_some() {
             return;
         }
         // The picker (omp's sessions, its models) is over the Thread: what is typed is for its search.

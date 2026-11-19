@@ -4242,12 +4242,8 @@ pub struct Config {
     /// person's logins kept between runs; `mirror` is the pictures of the agent's browser. Not written, the window's own default (`browser::native::model::DEFAULT_VIEW`), and
     /// `mirror` wherever the system cannot show the native page. Read it through `browser::native::model::resolve`.
     pub browser_view: Option<BrowserView>,
-    /// Hidden: whether Settings, Agents draws the page of one agent (a list of the nine at the left and the head and the frames of the one that is picked) in place of the
-    /// one list. Off unless the file says `agent_page = true`; no row of the window sets it and the template does not show it, so that a page that is not whole is never
-    /// what a person meets (`settings_ui/agent_page.rs`).
-    pub agent_page: bool,
     /// What a new Thread of each agent starts with, by the agent's key (`[agent_start.claude]`: `model`, `effort`, `mode`, and `tools`, the level of Cursio's tools that the agent is
-    /// given in place of the general one). A word that is left out is the agent's own choice. Hidden as the page that writes it is (`agent_page`): the template does not show it
+    /// given in place of the general one). A word that is left out is the agent's own choice. The page of one agent writes it (`settings_ui/agent_page.rs`); the template does not show it
     /// (`config/agent_start.rs`).
     pub agent_start: std::collections::BTreeMap<String, AgentStart>,
 }
@@ -4468,7 +4464,6 @@ impl Default for Config {
             pane_buttons_hidden: None,
             chrome_when_list_away: None,
             browser_view: None,
-            agent_page: false,
             agent_start: std::collections::BTreeMap::new(),
         }
     }
@@ -9545,7 +9540,7 @@ pub use profile::ProfileConfig;
 pub use profile::{MOST_PROFILES, MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILE_WORD};
 #[cfg(test)]
 mod profile_tests;
-// What a new Thread of each agent starts with, `[agent_start.NAME]` (the page of one agent, behind the key `agent_page`).
+// What a new Thread of each agent starts with, `[agent_start.NAME]` (the page of one agent).
 mod agent_start;
 pub use agent_start::{AgentStart, StartWord};
 #[cfg(any(test, feature = "gui"))]

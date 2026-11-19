@@ -1,7 +1,7 @@
 //! The window's answer to a door of a Thread or of an agent's own screen (`Shell::open_agent_settings`): Settings open on Agents with the page of THAT agent picked, over the window, so that
 //! the person never leaves the Thread; the Thread in front is told to the page (it says `This Thread uses X` beside the file's value); Settings that were open stay open and are taken to
 //! the agent, and the sheet of Customize, which stands in their place, gives way to them. The doors themselves (`/settings`, the row of the list under the field, the line of the head's menu,
-//! the palette's row) end in the event that this answers: `chat_ui::window_tests::agent_sheet_doors` and `workspace::agent_door_tests`. The shell is GPUI's test platform over a session
+//! the palette's row) end in the event that this answers: `chat_ui::window_tests::agent_settings_doors` and `workspace::agent_door_tests`. The shell is GPUI's test platform over a session
 //! that is closed (as in `settings_toggle_tests`), the panes are stand-ins whose session is closed, and the files are a throwaway home's: no agent runs.
 
 use super::agent_door_tests::begins_a_thread;
@@ -17,9 +17,9 @@ use gpui_kit::TestAppContext;
 const THREAD: PaneId = 71;
 const SCREEN: PaneId = 72;
 
-/// The shell, with the page of one agent on, over a tab that has a Thread of Codex (in front) beside the screen of Claude Code.
+/// The shell over a tab that has a Thread of Codex (in front) beside the screen of Claude Code.
 fn shell_with_thread(cx: &mut TestAppContext, home: &TestHome) -> (Opened, Entity<Workspace>) {
-    let o = opened_with(cx, Config { agent_page: true, ..Config::default() });
+    let o = opened_with(cx, Config::default());
     let local = o.shell.read_with(cx, |shell, _| shell.local());
     let project = home.project();
     o.handle
@@ -88,11 +88,8 @@ fn a_door_of_the_thread_in_front_opens_settings_on_its_agents_page_over_the_wind
         .update(cx, |_, window, cx| o.shell.read(cx).settings_view().is_some_and(|view| view.read(cx).has_keyboard(window, cx)))
         .expect("the window is open");
     assert!(keyboard, "the keyboard is in the settings");
-    // The person did not leave the Thread: it is still the pane in front, and it has no sheet of its own over it.
-    local.read_with(cx, |ws, cx| {
-        assert_eq!(ws.tabs[ws.active].focused, THREAD);
-        assert!(ws.panes[&THREAD].chat.as_ref().is_some_and(|chat| chat.read(cx).agent_sheet_report(cx).is_none()), "no sheet over the Thread");
-    });
+    // The person did not leave the Thread: it is still the pane in front.
+    local.read_with(cx, |ws, _| assert_eq!(ws.tabs[ws.active].focused, THREAD));
 
     // The door asked again asks again: Settings stay open, on the same page, and are not put away as a sheet is by the line that opened it.
     door(cx, &o, &local, |ws, window, cx| ws.toggle_settings_in(THREAD, window, cx));
@@ -112,7 +109,6 @@ fn the_line_of_the_head_over_an_agents_own_screen_takes_open_settings_to_that_ag
     door(cx, &o, &local, |ws, window, cx| ws.open_omp_settings_from_head(SCREEN, window, cx));
     assert!(settings_open(cx, &o) && says(cx, &o).contains("page: agents"), "Settings that were open stay open: {}", says(cx, &o));
     assert_eq!(picked(cx, &o), (Some(VendorId::Claude), None), "the page of Claude Code, and the Thread of Codex is forgotten");
-    local.read_with(cx, |ws, _| assert!(ws.panes[&SCREEN].agent_sheet.is_none(), "no sheet over the screen"));
 
     // The key of the settings puts them away (the page has the keyboard), and with them closed the same line opens them.
     press(cx, &o, "cmd-,");

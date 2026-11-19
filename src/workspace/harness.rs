@@ -106,10 +106,6 @@ impl Workspace {
             door.type_text(text, window, cx);
             return;
         }
-        // The sheet of another agent's settings over its screen has no field: what is typed is not for the screen behind it.
-        if pane.agent_sheet.is_some() && !pane.shows_chat() {
-            return;
-        }
         // The conversation, when that is what is shown, has the field to write to the agent in.
         if let Some(chat) = pane.chat.clone().filter(|_| pane.shows_chat()) {
             chat.update(cx, |chat, cx| chat.type_text(text, window, cx));
@@ -172,10 +168,6 @@ impl Workspace {
             let mut out = "no conversation\n".to_string();
             if let Some(door) = &pane.omp_sheet {
                 out.push_str(&door.report(cx));
-            }
-            if let Some(door) = &pane.agent_sheet {
-                out.push_str(&door.report(cx));
-                out.push('\n');
             }
             return out;
         };
@@ -256,10 +248,6 @@ impl Workspace {
             // The sheet of omp's settings, when it is open over the thread.
             if let Some(sheet) = chat.read(cx).omp_settings_report(cx) {
                 out.push_str(&sheet);
-            }
-            if let Some(sheet) = chat.read(cx).agent_sheet_report(cx) {
-                out.push_str(&sheet);
-                out.push('\n');
             }
         }
         if !log.commands.is_empty() {

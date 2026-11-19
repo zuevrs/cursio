@@ -8,8 +8,9 @@ use catalogue_page::{more, rows};
 
 /// Sentence case: a capital to begin each sentence, and after that only the names that keep one (Thread and Terminal are two of them).
 fn sentence_case(text: &str) -> Result<(), String> {
-    // `I` is the person's own word in `When I switch agent, carry` (build126): the pronoun is a capital wherever it stands.
-    const NAMES: [&str; 8] = ["Cursio", "Thread", "Threads", "Terminal", "Undo", "Computers", "Mac", "I"];
+    // `I` is the person's own word in `When I switch agent, carry` (build126): the pronoun is a capital wherever it stands. Customize is the name of the sheet that
+    // the page's own agents and the skills of an agent open in (`Opens in Customize`).
+    const NAMES: [&str; 9] = ["Cursio", "Thread", "Threads", "Terminal", "Undo", "Computers", "Mac", "I", "Customize"];
     let mut begins = true;
     for word in text.split_whitespace() {
         let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
@@ -32,11 +33,8 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
     let mut said: Vec<String> = vec![
         rows::SENTENCE,
         rows::SET_UP_TIP,
-        rows::CHECK_TIP,
         rows::TAKE_OUT,
         rows::TAKE_OUT_SAYS,
-        rows::HIDDEN_SAYS,
-        rows::SHOWN_SAYS,
         rows::COMPUTERS_SAY,
         more::MORE_ABOUT,
         more::SHOW_THINKING,
@@ -66,26 +64,49 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         more::PROGRAMS,
         more::PALETTE_AGENTS,
         catalogue_page::AGENT_LIST,
-        "Start Thread",
+        // The page of one agent (`agent_page`): the head, the frames and their rows, the buttons, and the help lines that are fixed words.
+        "Customize agents\u{2026}",
+        "Found",
+        "Not there yet",
+        "Unreadable",
+        "Open file",
+        "Settings file",
+        "How it starts",
+        "Sign in",
+        "Update",
+        "Version",
+        "Get the agent",
+        "Install an agent and open this page again, or add one of your own below",
         "Open homepage",
-        "Make default",
-        "Not the default",
-        "Opens as a Thread, but it is not found on this Mac",
-        "No Thread: it runs in a tab",
-        // The open card in four groups: the labels, the two buttons that open a quiet block, and the help lines that are fixed words.
-        "Use",
-        "Account",
-        "Setup",
-        "About",
-        "Details",
-        "Hide details",
         "Show the command",
         "Hide the command",
-        // The line `Sign in at a terminal: codex login` takes the small letter that `Install in a terminal` has: it is the place where a command is typed,
-        // not the Terminal pane of the window, and its words are pinned by `card::tests` where the line is made.
-        "Signs in with a key",
+        "Homepage and command",
+        "A Thread that runs keeps what it began with.",
+        "Applies to the next Thread",
+        "Put back. Applies to the next Thread",
+        "What it has",
+        "Opens in Customize",
+        "Add one in Customize",
+        "None yet",
+        "In this project",
+        "Kept in",
+        "Sessions",
+        "Status",
+        "Set up",
+        "Not set up",
+        "Partly set up",
+        "Left alone",
+        "No skill to teach",
+        "It tells Cursio its status by itself",
+        "Take out",
+        "Hooks and skill",
+        "Its tools from Cursio",
+        "A helper it starts may",
+        "Default agent",
+        "Make default",
+        "Not the default",
+        "New Threads start with it. Without one, the first that is ready starts.",
         "Star a model in a Thread to choose it here",
-        rows::HEARD_SAYS,
         "Checking\u{2026}",
         "Setting up\u{2026}",
         "Taking out\u{2026}",
@@ -111,20 +132,14 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
 }
 
 #[test]
-fn the_sentence_over_the_list_is_the_first_screens_without_its_promise_of_a_way_back() {
+fn the_sentence_over_the_page_is_the_first_screens_without_its_promise_of_a_way_back() {
     // The first screen says "Cursio watches your agents to tell you when one needs you, and teaches them to use it." and then that
-    // a way back is kept: the page keeps the first half, and the panel of a row has the way back (Take Cursio out of it).
+    // a way back is kept: the page keeps the first half, and the page of an agent has the way back (Take Cursio out of it).
     assert_eq!(rows::SENTENCE, "Cursio watches your agents to tell you when one needs you, and teaches them to use it.");
     assert!(rows::TAKE_OUT_SAYS.starts_with("Take-out removes only what Cursio added"), "{}", rows::TAKE_OUT_SAYS);
     assert_eq!(rows::TAKE_OUT, "Take Cursio out of it");
-}
-
-#[test]
-fn the_two_quiet_lines_say_what_is_hidden_or_shown_and_where_the_agents_of_other_computers_are_set_up() {
-    assert_eq!(rows::HIDDEN_SAYS, "Agents that are not installed here are hidden.");
+    // The old list's line about another computer is the page's foot, in the same words: the way to set up an agent over there is Computers.
     assert_eq!(rows::COMPUTERS_SAY, "Agents on another computer are set up from Computers.");
-    // Each sentence has one button: Show or Hide, and Computers. Nothing else of the page is counted in a word.
-    assert!(!rows::HIDDEN_SAYS.contains(char::is_numeric) && !rows::SHOWN_SAYS.contains(char::is_numeric), "no count of what is hidden");
 }
 
 #[test]

@@ -1,9 +1,8 @@
-//! The Agents page and the Tools page put a name and what follows it on ONE size (fix104 g5, b42 way A). A name at 13.5 and the words after it at
+//! The head of the page of an agent and the Tools page put a name and what follows it on ONE size (fix104 g5, b42 way A). A name at 13.5 and the words after it at
 //! 12 and 11.5 on `items_baseline()` stood half a point off each other, because a text has no baseline for a flex row to align (`look_rules`
 //! `baseline_tests`). Now every piece of a line is of one size, so the boxes of one line have ONE top and ONE height, which is what is read
-//! here, at the width of a window and at a narrow one; and the quiet words, larger than they were, give a row no more height than it had.
+//! here, at the width of a window and at a narrow one; and the quiet words give a row no more height than it had.
 
-use super::agents_heard_row::row_is_one_line_or_holds_the_heard_word_under;
 use super::agents_update::{newer, the_page};
 use super::tools_calm::tools_window;
 use super::welcome_settings::narrow;
@@ -26,41 +25,21 @@ fn one_top_and_height(context: &str, pieces: &[(&str, Spot)]) {
 }
 
 #[gpui_kit::test]
-fn the_name_how_it_stands_and_the_newer_version_of_an_agent_are_one_size_on_one_line(cx: &mut TestAppContext) {
+fn the_name_and_how_it_stands_in_the_head_of_the_page_of_an_agent_are_one_size_on_one_line(cx: &mut TestAppContext) {
     if !crate::testkit::links::allowed() { return; }
     let (_guard, handle, _view) = the_page(cx, "agents-one-size", &["Claude Code", "Codex"], vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     let wide = drawn(cx, handle);
-    for id in ["claude-code", "codex"] {
-        let (name, word) = (format!("catalogue-name-{id}"), format!("catalogue-state-{id}"));
-        one_top_and_height(id, &[(&name, wide.at(&name)), (&word, wide.at(&word))]);
-        assert!(wide.at(&word).x >= wide.at(&name).right() - 0.5, "{id}: how it stands comes after the name along the line");
-        // MENDED to the new fact (build195, h4): the name's line now ends with the heard word (`Not heard yet`), which gives a row no more height where
-        // it is on the line (Codex), and goes under the name where the notice of a newer version has the room beside it (Claude Code): two lines.
-        row_is_one_line_or_holds_the_heard_word_under("in the window", &wide, id, ROW, 0.5);
-    }
-    // The agent that has a newer version has it in the same size. MENDED to the new fact (the closed row of the open card in four groups): the heard word
-    // has the right of the row, so in this test's window and font the notice has no room beside the name and stands on a line of its own under it, at the
-    // name's left edge. (A real window of 872 points and more has the room: the notice stays beside the name there, as `golden_update_agents_page` draws it.)
-    let (name, word, line) = (wide.at("catalogue-name-claude-code"), wide.at("catalogue-state-claude-code"), wide.at("catalogue-newer-claude-code"));
-    one_top_and_height("with room, the name and how it stands", &[("the name", name), ("how it stands", word)]);
-    assert!((line.h - name.h).abs() < 0.05, "the newer version is of the size of the name: {name:?} {line:?}");
-    assert!(line.y >= name.bottom() - 0.5 && same(line.x, name.x), "the newer version is under the name, at its left edge: {name:?} {line:?}");
-
-    // Narrow, the name never gives way, so what does not fit beside it goes to a line of its own: the sentence is under both. In the test's
-    // font how it stands may go down too, now that it is 3 points wider than it was at 12; in a real window at 384 points it stays beside
-    // the name. Every piece is still ONE size, and the row has room for the lines it holds.
+    let (name, word) = (wide.at("agent-page-name"), wide.at("agent-page-word"));
+    one_top_and_height("in the window", &[("the name", name), ("how it stands", word)]);
+    assert!(word.x >= name.right() - 0.5, "how it stands comes after the name along the line: {name:?} {word:?}");
+    // The head is one height whoever is picked, and the newer version is told in the page under it and not in the head.
+    let (head, line) = (wide.at("agent-page-head"), wide.at("agent-page-newer"));
+    assert!(same(head.h, 56.0) && line.y >= head.bottom() - 0.5, "{head:?} {line:?}");
+    // Narrow, the head keeps its height and the name and the word stay on one line.
     let boxes = narrow(cx, handle, 360.0, 800.0);
-    let (name, word, line) = (boxes.at("catalogue-name-claude-code"), boxes.at("catalogue-state-claude-code"), boxes.at("catalogue-newer-claude-code"));
-    let row = boxes.at("catalogue-row-claude-code");
-    assert!(same(name.w, wide.at("catalogue-name-claude-code").w), "at 360 points the name keeps its width: {name:?}");
-    // The sentence may wrap in its room: its box is then whole lines, each as high as the name's.
-    let lines = line.h / name.h;
-    assert!((word.h - name.h).abs() < 0.05 && lines >= 1.0 && (lines - lines.round()).abs() < 0.01, "at 360 points every piece is of the size of the name: {name:?} {word:?} {line:?}");
-    assert!(line.y >= name.bottom() - 0.5 && line.y >= word.bottom() - 0.5, "at 360 points the sentence is on a line under both: {name:?} {word:?} {line:?}");
-    assert!(row.bottom() >= line.bottom() - 0.5, "and the row has room for it: {row:?} {line:?}");
-    // MENDED to the new fact (build195, h4): a row with nothing newer is as high at 360 points as it is wide, unless the heard word has no room beside the
-    // name there: then it is under it, and the row holds that line too.
-    row_is_one_line_or_holds_the_heard_word_under("at 360 points", &boxes, "codex", ROW, 2.0);
+    let (name, word) = (boxes.at("agent-page-name"), boxes.at("agent-page-word"));
+    one_top_and_height("at 360 points", &[("the name", name), ("how it stands", word)]);
+    assert!(same(boxes.at("agent-page-head").h, 56.0), "{:?}", boxes.at("agent-page-head"));
 }
 
 #[gpui_kit::test]

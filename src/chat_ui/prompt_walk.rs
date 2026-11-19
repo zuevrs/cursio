@@ -185,7 +185,7 @@ impl ChatView {
 
     /// Where the key goes and the list on its way there; what it was.
     fn take_the_step(&mut self, way: Toward, cx: &mut Context<Self>) -> Step {
-        if self.omp_sheet.is_some() || self.agent_sheet.is_some() || self.picker_sheet.is_some() {
+        if self.omp_sheet.is_some() || self.picker_sheet.is_some() {
             return Step::Stay;
         }
         let next = self.next_step(way, cx);

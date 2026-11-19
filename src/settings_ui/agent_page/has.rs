@@ -35,7 +35,7 @@ impl SettingsView {
                 Hold::HasNone(_) | Hold::NotRead => None,
             })
             .collect();
-        (!lines.is_empty()).then(|| self.agent_page_frame(tr!("What it has"), "has skills servers rules commands hooks subagents plugins add", "has", lines))
+        (!lines.is_empty()).then(|| self.agent_page_frame(tr!(FRAME_HAS.0), FRAME_HAS.1, "has", lines))
     }
 
     /// What a line with nothing in it says to do: the place where one is put, and where the card names none, the door that does have it. A plugin is installed by the agent itself.
@@ -84,7 +84,7 @@ impl SettingsView {
             self.agent_page_line("agent-page-sessions".to_string(), tr!("In this project"), value, Some(says)),
             self.agent_page_line("agent-page-sessions-in".to_string(), tr!("Kept in"), None, Some((place.to_string(), theme.text_dim))),
         ];
-        Some(self.agent_page_frame(tr!("Sessions"), "sessions earlier history project resume", "sessions", lines))
+        Some(self.agent_page_frame(tr!(FRAME_SESSIONS.0), FRAME_SESSIONS.1, "sessions", lines))
     }
 
     /// The lines of both frames for a script and a test: for each kind that is drawn its count, and its names or what it says to do; and the sessions: how many, how long ago the newest

@@ -119,7 +119,7 @@ pub const KEY_RUN_ASK: &str = "KeyRunAsk";
 
 /// The key contexts of the sheets and the named fields of the window that are typed in or answered with keys: a mode's keys are never heard in them.
 pub const TEXT_PLACES: &[&str] = &[
-    "Palette", "Field", "Find", "QuickEntry", "Ask", "Permit", "Settings", "Welcome", "Import", "PickerSheet", "OmpSettings", "AgentSheet", "PictureViewer", "EffortCard",
+    "Palette", "Field", "Find", "QuickEntry", "Ask", "Permit", "Settings", "Welcome", "Import", "PickerSheet", "OmpSettings", "PictureViewer", "EffortCard",
     "PopupMenu", "Region", "SideCard", KEY_RUN_ASK,
 ];
 

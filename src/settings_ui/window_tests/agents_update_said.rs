@@ -1,5 +1,5 @@
-//! What the Agents page says of an update that the window follows (b918, b916): while there is a follow, the row says its words in place of the versions,
-//! the words of the notice's list (`Stage::sentence`), and has its `Update` only where the list has one (`Stage::has_button`); the row of an agent that has
+//! What the page of an agent says of an update that the window follows (b918, b916): while there is a follow, its block `Version` says the words in place of the versions,
+//! the words of the notice's list (`Stage::sentence`), and has its `Update` only where the list has one (`Stage::has_button`); the page of an agent that has
 //! no follow says what it always did. What the window tells is set on the page as the About tests set theirs: nothing is run and nothing is read.
 
 use super::agents_update::{newer, the_page};
@@ -34,14 +34,14 @@ fn the_row_says_the_words_of_each_stage_of_an_update_and_has_its_button_only_whe
         let button = if stage.has_button() { "Update" } else { "no button" };
         assert!(seen.contains(&format!("  said claude-code: {words} [{button}]\n")), "{stage:?}: {seen}");
         assert!(!seen.contains("  newer claude-code:"), "{stage:?}: the words are in place of the versions: {seen}");
-        assert!(boxes.has("catalogue-newer-claude-code"), "{stage:?}: the words stand where the versions stood: {:?}", boxes.0.keys().collect::<Vec<_>>());
-        assert_eq!(boxes.has("catalogue-update-claude-code"), stage.has_button(), "{stage:?}: the button");
+        assert!(boxes.has("agent-page-newer"), "{stage:?}: the words stand where the versions stood: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert_eq!(boxes.has("agent-page-update"), stage.has_button(), "{stage:?}: the button");
     }
     // No follow any more (the list let it go): the row says what it always did, with its button.
     told(cx, &view, Vec::new());
     let boxes = drawn(cx, handle);
     assert!(said(cx, &view).contains("  newer claude-code: 2.1.9 is out, you have 2.1.2 [Update]\n"), "{}", said(cx, &view));
-    assert!(boxes.has("catalogue-newer-claude-code") && boxes.has("catalogue-update-claude-code"));
+    assert!(boxes.has("agent-page-newer") && boxes.has("agent-page-update"));
 }
 
 #[gpui_kit::test]
@@ -54,6 +54,6 @@ fn the_words_stand_when_the_check_names_nothing_newer_any_more_and_the_row_of_an
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
     assert!(seen.contains("  said claude-code: Now on 2.1.9 [no button]\n"), "{seen}");
-    assert!(boxes.has("catalogue-newer-claude-code") && !boxes.has("catalogue-update-claude-code"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(!seen.contains("  said codex:") && !boxes.has("catalogue-newer-codex"), "the other row says nothing: {seen}");
+    assert!(boxes.has("agent-page-newer") && !boxes.has("agent-page-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!seen.contains("  said codex:") && !super::agent_page::pick(cx, handle, "codex").has("agent-page-newer"), "the page of the other agent says nothing: {seen}");
 }

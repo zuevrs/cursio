@@ -1,8 +1,8 @@
-//! What the in-window settings sheet of an agent other than omp says (`agent_sheet`, the facts it reads; `chat_ui::agent_sheet`, the page),
+//! What the page of an agent other than omp says of its settings (`agent_sheet`, the facts it reads; `settings_ui::agent_page`, the page in Settings, Agents),
 //! kept on each agent's card as `VendorSpec::settings_sheet`: where its settings file is, which keys of it the page names, what is only
 //! counted, which files it reads for rules and where a project lists its servers.
 //!
-//! These are NAMES of keys and of files, never a value: the sheet reads the files, says what they say of the next Thread and opens them.
+//! These are NAMES of keys and of files, never a value: the page reads the files, says what they say of the next Thread and opens them.
 //! It writes only the keys that a card marks `Pick` or `Toggle` (Codex's four, `agent_sheet::write`), one at a time and by the person's press;
 //! every other key of every card is read and never written. A fact that was seen on a real file or in the agent's own words says so beside it;
 //! a fact that is from memory says that.

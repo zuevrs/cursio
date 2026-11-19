@@ -1,6 +1,7 @@
 //! What the settings sheet of the agents other than omp says, read from each agent's OWN files (`~/.claude/settings.json`,
-//! `~/.codex/config.toml` ...) and from nothing else. The window side is `chat_ui::agent_sheet`; this file has no window in it, so what it
-//! reads is tested with throwaway folders. What is known of each agent (which file, which keys, which rule files, which of them it skips)
+//! `~/.codex/config.toml` ...) and from nothing else. The window side is the page of the agent in Settings (`settings_ui::agent_page`, which reads the file and the keys of the
+//! card and writes the ones the card marks); this file has no window in it, so what it reads is tested with throwaway folders. What the sheet over the Thread once drew of an agent's
+//! servers, rules and folder is still read here and said by the tests, and is compiled for them alone, as `dead_rules` asks of an item that only tests call. What is known of each agent (which file, which keys, which rule files, which of them it skips)
 //! is on its card (`vendors::settings_sheet`); this is the one reader of all of them.
 //!
 //! Three rules, because the sheet must never break them:
@@ -12,7 +13,9 @@
 //!   by an option, an environment value, a header or the rest of a URL; a parse error is told by its line and never by the text.
 //! - What it cannot say, it does not say: a file it cannot read is told in words that carry nothing of the file or of the system.
 
-use crate::vendors::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, SettingsSheet, Skip, Word};
+use crate::vendors::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, SettingsSheet, Word};
+#[cfg(test)]
+use crate::vendors::settings_sheet::{Rule, RuleBase, Skip};
 use crate::vendors::{McpConfigShape, VendorId};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -23,6 +26,7 @@ const MAX_BYTES: u64 = 16 * 1024 * 1024;
 /// The longest value shown, in letters: a model's name is never longer, and a page must not break on one that is.
 const MAX_SHOWN: usize = 80;
 /// The most rule files of one folder that are listed.
+#[cfg(test)]
 const MAX_RULE_FILES: usize = 40;
 /// What is said of a key that is there and is not one value (a list, a table): that it is set, and nothing of what is in it.
 const SET_NOT_SHOWN: &str = "Set, not shown";
@@ -74,8 +78,12 @@ pub struct FileFact {
     pub path: PathBuf,
     /// The path as a person writes it, with `~` for the home folder.
     pub label: String,
+    #[cfg(test)]
     pub format: FileFormat,
     pub state: FileState,
+    /// Whether the path was a file when it was read: the page offers `Open file` on what its line says and not on what the disk holds this moment, so a step that writes the file does not
+    /// give its line a button (and a second line of words) under the person's pointer before the facts are read again.
+    pub is_file: bool,
 }
 
 /// What the file holds at a key that the page writes, as far as the page can tell it back. Nothing of the file but one of the card's own
@@ -108,12 +116,14 @@ pub struct ServerFact {
     /// The program and the package a launcher starts, or the host of an address; see `how_it_runs`.
     pub how: String,
     /// What the entry says of being on; none when it does not say.
+    #[cfg(test)]
     pub on: Option<bool>,
     /// The entry that `cursio mcp install` made.
     pub ours: bool,
     pub scope: &'static str,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RuleState {
     Read,
@@ -121,6 +131,7 @@ pub enum RuleState {
     Skipped(&'static str),
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug)]
 pub struct RuleFact {
     /// Where it is, as a person writes it: `CLAUDE.md`, `~/.claude/CLAUDE.md`.
@@ -129,13 +140,14 @@ pub struct RuleFact {
     pub state: RuleState,
 }
 
-/// Everything the sheet says of one agent. It is read when the sheet opens, and read again only by a page that writes, after each write (`read_again`):
-/// what the sheet shows is then the file as it is, and never what the page last asked for.
+/// Everything the page says of one agent. It is read when the page opens, and read again by a page that writes, after each write: what the page
+/// shows is then the file as it is, and never what the page last asked for.
 #[derive(Clone, Debug)]
 pub struct Facts {
     pub vendor: VendorId,
+    #[cfg(test)]
     pub title: &'static str,
-    pub folder: PathBuf,
+    #[cfg(test)]
     pub folder_label: String,
     pub folder_exists: bool,
     /// The settings file; none for an agent that has none (dsh).
@@ -144,16 +156,20 @@ pub struct Facts {
     /// What is to be said of the file itself, under its size (how many environment variables it sets).
     pub file_notes: Vec<String>,
     /// Whether the agent has servers at all: dsh has not, and its page has no such part.
+    #[cfg(test)]
     pub has_servers: bool,
     pub servers: Vec<ServerFact>,
     /// The files that the servers were read from, as people write them.
     pub servers_from: Vec<String>,
     /// A line for each list of servers that could not be read.
     pub servers_notes: Vec<String>,
+    #[cfg(test)]
     pub rules: Vec<RuleFact>,
     /// What the agent reads for rules when nothing is there.
+    #[cfg(test)]
     pub rules_hint: &'static str,
     /// What the card says of the agent that the rest does not (pi has no approval step).
+    #[cfg(test)]
     pub notes: Vec<String>,
 }
 
@@ -216,6 +232,7 @@ fn read_text(path: &Path) -> Result<String, Why> {
     std::fs::read_to_string(path).map_err(|error| Why::of(error.kind()))
 }
 
+#[cfg(test)]
 fn count_lines(path: &Path) -> Option<usize> {
     read_text(path).ok().map(|text| text.lines().count())
 }
@@ -388,6 +405,7 @@ fn servers_of(root: &Value, shape: McpConfigShape, scope: &'static str, out: &mu
         out.push(ServerFact {
             name: cut(name),
             how: how_it_runs(entry),
+            #[cfg(test)]
             on: entry.get("enabled").and_then(Value::as_bool),
             ours: name == crate::mcp_setup::NAME,
             scope,
@@ -402,6 +420,7 @@ fn file_path(file: &SettingsFile, folder: &Path) -> PathBuf {
 
 /// Whether a file that the agent reads before this one is in a folder above the project, up to the home folder (or to the root, for a
 /// project that is not under it).
+#[cfg(test)]
 fn above_has(project: &Path, home: &Path, names: &[&str]) -> bool {
     let to_home = !home.as_os_str().is_empty() && project.starts_with(home);
     for dir in project.ancestors().skip(1) {
@@ -416,6 +435,7 @@ fn above_has(project: &Path, home: &Path, names: &[&str]) -> bool {
 }
 
 /// Why the agent does not read a rule file that is there, when it does not.
+#[cfg(test)]
 fn skipped(skip: &Skip, dir: &Path, base: RuleBase, project: &Path, home: &Path) -> Option<&'static str> {
     if skip.unless.iter().any(|name| crate::os_paths::below(dir, name).is_file()) {
         return Some(skip.why);
@@ -427,6 +447,7 @@ fn skipped(skip: &Skip, dir: &Path, base: RuleBase, project: &Path, home: &Path)
 }
 
 /// The rule files that are there, in the order the card lists them, and for each whether the agent reads it.
+#[cfg(test)]
 fn rules_of(sheet: &SettingsSheet, places: &Places, project: &Path) -> Vec<RuleFact> {
     let mut out = Vec::new();
     for rule in sheet.rules {
@@ -468,30 +489,30 @@ fn rules_of(sheet: &SettingsSheet, places: &Places, project: &Path) -> Vec<RuleF
 }
 
 impl Facts {
-    /// Everything the sheet says of `vendor` on this computer, for a Thread or a pane in `project`; none for an agent with no sheet.
-    pub fn read(vendor: VendorId, project: &Path) -> Option<Facts> {
-        Facts::read_in(vendor, &Places::here(vendor), project)
-    }
-
-    /// The same from the files of `places`. It reads and never writes.
+    /// Everything the page says of `vendor` from the files of `places`, for a project; none for an agent with no card. It reads and never writes.
     pub fn read_in(vendor: VendorId, places: &Places, project: &Path) -> Option<Facts> {
         let spec = vendor.spec();
         let sheet = spec.settings_sheet?;
         let mut facts = Facts {
             vendor,
+            #[cfg(test)]
             title: spec.display_name,
-            folder: places.folder.clone(),
+            #[cfg(test)]
             folder_label: tilde_in(&places.home, &places.folder),
             folder_exists: places.folder.is_dir(),
             file: None,
             settings: Vec::new(),
             file_notes: Vec::new(),
+            #[cfg(test)]
             has_servers: spec.mcp_shape.is_some(),
             servers: Vec::new(),
             servers_from: Vec::new(),
             servers_notes: Vec::new(),
+            #[cfg(test)]
             rules: Vec::new(),
+            #[cfg(test)]
             rules_hint: sheet.rules_hint,
+            #[cfg(test)]
             notes: sheet.note.map(str::to_string).into_iter().collect(),
         };
         let mut settings_path = None;
@@ -513,7 +534,14 @@ impl Facts {
                     Err(words) => FileState::Unreadable(words),
                 },
             };
-            facts.file = Some(FileFact { label: tilde_in(&places.home, &path), path: path.clone(), format: file.format, state });
+            facts.file = Some(FileFact {
+                label: tilde_in(&places.home, &path),
+                path: path.clone(),
+                #[cfg(test)]
+                format: file.format,
+                state,
+                is_file: path.is_file(),
+            });
             settings_path = Some(path);
         }
         // A file that is not there holds no key: each is simply not set. A file that cannot be read says nothing of any.
@@ -533,7 +561,10 @@ impl Facts {
         if let Some(shape) = spec.mcp_shape {
             facts.read_servers(shape, places, project, sheet, settings_path.as_deref());
         }
-        facts.rules = rules_of(sheet, places, project);
+        #[cfg(test)]
+        {
+            facts.rules = rules_of(sheet, places, project);
+        }
         Some(facts)
     }
 
@@ -589,9 +620,9 @@ impl Facts {
         }
     }
 
-    /// Whether Cursio can open the settings file: it is there and is a file. A file that is not valid is opened too, to be mended.
+    /// Whether Cursio can open the settings file: it was there and was a file when the facts were read. A file that is not valid is opened too, to be mended.
     pub fn can_open_file(&self) -> bool {
-        self.file.as_ref().is_some_and(|file| file.path.is_file())
+        self.file.as_ref().is_some_and(|file| file.is_file)
     }
 
     /// Whether this agent's card has keys that the page writes at all (`Pick`, `Toggle`): none of the other six has.
@@ -608,11 +639,6 @@ impl Facts {
                 Some(FileState::Missing) => self.folder_exists,
                 _ => false,
             }
-    }
-
-    /// What the files say now, for a page that has written one: the same read as when the sheet opened.
-    pub fn read_again(&self, project: &Path) -> Option<Facts> {
-        Facts::read(self.vendor, project)
     }
 
     /// What a Thread that is open holds for the keys of this card that its own chips stand against (`Pick::thread`: the Mode chip against approval

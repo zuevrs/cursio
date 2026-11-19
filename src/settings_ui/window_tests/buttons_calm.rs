@@ -1,12 +1,12 @@
 //! The buttons and the line of help that the second pack of the settings form calms (`build170_settings_pages_calm`, item p2): a page has ONE filled
-//! button, its own act (About's `Update` while a newer version is out, and the file's `Show in Finder` once it is whole); the `Set up` buttons of the
-//! Agents page are one kind, and the state's word carries the colour; the help under `Profiles` is one line in the window the app opens. The kinds are
+//! button, its own act (About's `Update` while a newer version is out, and the file's `Show in Finder` once it is whole); the `Set up` button of the
+//! page of an agent is one kind, and the state's word carries the colour; the help under `Profiles` stays in the column of the page. The kinds are
 //! read from what `widgets::button` was asked for (`buttons_drawn`), the line from the box of the help (`agents-profiles-about`).
+//! MENDED to the new fact (`agent_page_retire`): the rows of the old list, each with its own `Set up`, are gone; the button is the one of the hooks line on the page of each agent.
 
-use super::agent_list::{entries_named, home_of, the_list};
+use super::agent_page::{pick, the_page};
 use super::welcome_settings::narrow;
 use super::*;
-use crate::catalogue::State;
 use crate::update_check::download::Standing;
 use crate::widgets::{Kind, buttons_drawn, forget_buttons};
 use std::path::PathBuf;
@@ -48,22 +48,28 @@ fn about_has_one_primary_button_only_while_a_newer_version_is_out_and_it_is_upda
 }
 
 #[gpui_kit::test]
-fn the_set_up_buttons_of_the_agents_share_one_kind(cx: &mut TestAppContext) {
-    let agents = entries_named(&["Claude Code", "Codex", "Gemini CLI", "OpenCode", "Aider"]);
-    let (_guard, handle, _view) = the_list(cx, &Config::default(), agents.into_iter().map(|entry| (entry, State::Ready)).collect(), &home_of("set-up-kinds"));
-    drawn_afresh(cx, handle);
-    let kinds = buttons_drawn();
-    let set_up: Vec<(&String, &Kind)> = kinds.iter().filter(|(id, _)| id.starts_with("setup-") && !id.starts_with("setup-out-")).collect();
-    assert!(set_up.len() >= 3, "the rows that need one step each have a `Set up`: {kinds:?}");
-    assert!(set_up.iter().all(|(_, kind)| **kind == Kind::Secondary), "one look for every `Set up`: {set_up:?}");
-    assert!(primaries().is_empty(), "and the Agents page fills no button at rest: {kinds:?}");
+fn the_set_up_button_of_each_agents_page_is_one_kind_and_the_page_fills_no_button_at_rest(cx: &mut TestAppContext) {
+    let (_guard, handle, _view, _home) = the_page(cx, "set-up-kinds", &[]);
+    let mut seen = Vec::new();
+    for key in ["claude", "codex", "gemini", "opencode"] {
+        pick(cx, handle, key);
+        drawn_afresh(cx, handle);
+        let kinds = buttons_drawn();
+        if let Some(kind) = kinds.get("agent-page-hooks-set-up") {
+            seen.push((key, *kind));
+        }
+        assert!(primaries().is_empty(), "{key}: the page of an agent fills no button at rest: {kinds:?}");
+    }
+    assert!(seen.len() >= 3, "the pages that need one step each have a `Set up`: {seen:?}");
+    assert!(seen.iter().all(|(_, kind)| *kind == Kind::Secondary), "one look for every `Set up`: {seen:?}");
 }
 
 #[gpui_kit::test]
-fn the_help_under_profiles_is_one_line_in_the_window_the_app_opens(cx: &mut TestAppContext) {
-    let agents = entries_named(&["Claude Code", "Codex"]);
-    let (_guard, handle, _view) = the_list(cx, &Config::default(), agents.into_iter().map(|entry| (entry, State::Ready)).collect(), &home_of("profiles-line"));
+fn the_help_under_profiles_stays_in_the_column_of_the_page_in_at_most_two_lines(cx: &mut TestAppContext) {
+    let (_guard, handle, _view, _home) = the_page(cx, "profiles-line", &[]);
     let boxes = narrow(cx, handle, 1000.0, 800.0);
-    let about = boxes.at("agents-profiles-about");
-    assert!(about.h <= 18.0, "the help is one line of 17 points, and it is {about:?}");
+    let (about, column) = (boxes.at("agents-profiles-about"), boxes.at("agent-page-column"));
+    // MENDED to the new fact: the card stands in the column of the page, 360 wide, where the help had a list's width and was one line of 17 points; beside its button it is two lines of 17 at most.
+    assert!(about.h <= 34.5, "the help is two lines of 17 points at most, and it is {about:?}");
+    assert!(about.x >= column.x - 0.5 && about.right() <= column.right() + 0.5, "the help stays in the column of the page: {about:?} {column:?}");
 }

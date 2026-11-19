@@ -1,5 +1,5 @@
 //! The shadow and the ring of what floats (`build166` s3, `halo_and_line`, from the study of surfaces `research39`): what floats casts the tight shadow of a step
-//! (`SHADOW_POP`) and has the ring of 12 per cent, and the five sheets (the palette, the agent sheet, the question of an Archive Task, the settings sheet of omp, the picker sheet of omp)
+//! (`SHADOW_POP`) and has the ring of 12 per cent, and the four sheets (the palette, the question of an Archive Task, the settings sheet of omp, the picker sheet of omp)
 //! keep the far shadow they always had (`SHADOW_SHEET`), so they do not move.
 //!
 //! The halo of a shadow is READ here and not guessed: `fs_shadow` of `gpui-pre-wgpu`'s `shaders.wgsl` is written out below step for step (four samples of the gaussian
@@ -114,14 +114,13 @@ fn what_floats_casts_the_tight_shadow_and_a_sheet_frame_still_carries_the_old_fa
     }
 }
 
-/// The five sheets name the shadow that they keep: what they draw is not read from a window here (each has its own window tests for its looks), so the sources are read for
+/// The four sheets name the shadow that they keep: what they draw is not read from a window here (each has its own window tests for its looks), so the sources are read for
 /// the one call. A sheet that takes `tone(.., Floating)` again would lose the far layer and move. MENDED to the new fact (r205: build168's s9 moved the sheets onto their step,
 /// `elevated(&theme, design::SHEET)`, whose shadow is `SHADOW_SHEET` by name): the call is `sheet_tone`, `card::sheet_frame` or the step `design::SHEET`.
 #[test]
-fn the_five_sheets_ask_for_the_far_shadow_by_name() {
+fn the_four_sheets_ask_for_the_far_shadow_by_name() {
     for (what, source) in [
         ("the palette", include_str!("../palette.rs")),
-        ("the agent sheet", include_str!("../chat_ui/agent_sheet.rs")),
         ("Archive Task", include_str!("../workspace/tasks/sheet.rs")),
         ("the settings sheet of omp", include_str!("../chat_ui/omp_settings/sheet.rs")),
         ("the picker sheet of omp", include_str!("../chat_ui/omp_sheets/view.rs")),

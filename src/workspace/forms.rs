@@ -223,8 +223,7 @@ impl Workspace {
                 // `Install in a terminal` on the card of a Thread whose agent is not installed: a new tab with the line typed, and Return left to the
                 // person (what the first screen's and the Agents page's buttons do).
                 ChatEvent::InstallInTerminal(line) => this.open_tab_with(line.clone(), false, window, cx),
-                // `Manage skills...` under the `/` menu and `Customize ...` in the agent sheet's head: the sheet of Customize opens on that pill,
-                // for that agent.
+                // `Manage skills...` under the `/` menu: the sheet of Customize opens on that pill, for that agent.
                 ChatEvent::Customize(sort, agent) => {
                     this.note_focus(id, cx);
                     cx.emit(WorkspaceEvent::Customize(*sort, *agent));

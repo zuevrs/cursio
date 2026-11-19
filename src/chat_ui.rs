@@ -119,9 +119,6 @@ mod newroom;
 // chooses what runs in it (`design32_new_tab_start_page`; it took the place of the grid that `design29_new_tab_start_screen` drew in the room of an empty Thread).
 pub(crate) mod start_page;
 mod notes;
-mod agent_sheet;
-// The sheet of the settings of the other agents (Claude Code, Codex ...) over the screen that a pane shows (`workspace::omp_door`), held by the pane.
-pub(crate) use agent_sheet::Door as AgentDoor;
 mod omp_settings;
 // The sheet of omp's settings over the screen of omp that a pane shows (`workspace::omp_door`), held by the pane.
 pub(crate) use omp_settings::Door as OmpDoor;
@@ -1244,8 +1241,6 @@ pub struct ChatView {
     offering: Option<Offering>,
     /// The sheet of omp's settings over this thread, while it is open (see `omp_settings`).
     omp_sheet: Option<omp_settings::Open>,
-    /// The settings sheet of another agent (not omp) over this Thread, while it is open (see `agent_sheet`).
-    agent_sheet: Option<agent_sheet::Open>,
     /// The picker over this Thread (omp's sessions, its models), while it is open (see `omp_sheets`).
     picker_sheet: Option<omp_sheets::Open>,
     /// The session that the window of omp's sessions asked this Thread to open last, with how many rows the Thread had then: a note that says it cannot be
@@ -1952,7 +1947,6 @@ impl ChatView {
             this_mac: crate::sidebar::this_mac().to_string(),
             offering: None,
             omp_sheet: None,
-            agent_sheet: None,
             picker_sheet: None,
             refused_open: None,
             last_escape: None,

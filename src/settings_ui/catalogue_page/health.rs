@@ -1,20 +1,17 @@
-//! The health line of a row of the Agents page (`build231_agents_page_health`, the owner's A703): under the head of a row ONE quiet line that says the
-//! worst thing that is wrong with the agent in plain words (`Hooks are not installed`, `The adapter is 0.0.1, this Cursio uses 0.4.2`), ONE button for
-//! its fix, and `Details`, which opens the six facts of the model (`agents_health`) as six lines under the row. An agent that has nothing wrong has
-//! no line at all, and no `Details`.
+//! What the page of one agent says of how the agent stands beyond its head and its hooks line (`build231_agents_page_health`, the owner's A703): the worst thing that is wrong with it in
+//! plain words (`The adapter is 0.0.1, this Cursio uses 0.4.2`) and ONE button for its fix. An agent that has nothing wrong has no such line. The line sat under a row of the old list
+//! and drew a `Details` with the six facts of the model (`agents_health`) under it; both are gone with the list, and the page draws the line in its frame `Cursio in <Agent>`
+//! (`agent_page::cursio`), where the status and the hooks of the agent already are.
 //!
-//! The head of the row already has words and a button of its own for some of what is wrong (`Not installed`, `Needs sign-in`, the notice of a
-//! newer version, and `Needs one step` with its `Set up` for the hooks), and a fault is not told twice, so the line leaves out the facts that the head
-//! says (`Head::says`), and its button is not drawn where the head's own button does the same act (`Head::does`): a row has one button for one act.
+//! The head of the page already has words and a button of its own for some of what is wrong (`Not installed`, `Needs sign-in`, the notice of a newer version, and `Needs one
+//! step` with its `Set up` for the hooks), and a fault is not told twice, so the line leaves out the facts that the head says (`Head::says`), and its button is not drawn where the
+//! head's own button does the same act (`Head::does`): a page has one button for one act. The hooks have a line of their own in the same frame, so the line leaves them out too.
 //!
-//! A button of the row that could not do what it says (a Set up, a Take out, an `Install hooks`, an `Install extension` or a `Move now` that failed) leaves ONE
-//! more line under the row in the colour of a fault, the first cause that the try gave (`health_failed`): the opened panel of the row has all of them, and a
-//! press must never end in silence (the owner's A741: `Install extension` of OpenCode was pressed and nothing was said). It stays until the next try, and for ten
-//! minutes after it came, also after a visit to another page and back (`agents_page/press.rs`).
+//! A button of the page that could not do what it says (a Set up, a Take out or a `Move now` that failed) leaves the first cause that the try gave (`health_failed`) in the hooks
+//! line, and a press must never end in silence (the owner's A741: `Install extension` of OpenCode was pressed and nothing was said). It stays until the next try, and for ten minutes
+//! after it came, also after a visit to another page and back (`agents_page/press.rs`).
 //!
-//! `Install hooks` and `Install extension` are the line's own buttons for the hooks: while the files are written the line says `Installing hooks` (`Installing the
-//! extension`) and has no button to press twice, and when it is done `Hooks are installed` (`The extension is installed`), kept ten minutes. `Move now` is the one
-//! button of the line `The adapter is 2.3.0, this Cursio uses 2.6.0` (the owner's A741): it puts the adapter that this Cursio uses in place at once, in the
+//! `Move now` is the one button of the line `The adapter is 2.3.0, this Cursio uses 2.6.0` (the owner's A741): it puts the adapter that this Cursio uses in place at once, in the
 //! background, with no Thread and no terminal, and while it works the line says `Moving to 2.6.0` and has no button to press twice, and when it is done `Version
 //! 2.6.0` (`told_of`, `said_with_press`; the press's record is `press::Record` in `agents_page/press.rs`). A second press of a button that is at work joins the first.
 //!
@@ -23,16 +20,12 @@
 //! the agent is here, what Check learned of its sign-in, what the check of updates found) is laid over it (`found_for`), so that the head and the
 //! line never disagree.
 
-use super::card::{disclosure_words, Disclosure, Fit};
-use super::rows::{Step, MARK};
+use super::rows::Step;
 use super::*;
 use crate::settings_ui::agents_page::press::{Course, Press};
-use crate::agents_health::{self, Fact, Fix, Found, Grade, Health, Kind as Of, Newest};
+use crate::agents_health::{self, Fix, Found, Grade, Health, Kind as Of, Newest};
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
-
-/// How wide the label of a line of the details is: `Signed in` and `Sessions` at 12.5 points, with room to spare.
-const LABEL_W: f32 = 76.0;
 
 /// What the head of a row says and does already, so that the line under it says no word of it again and has no second button for the same act.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,24 +150,10 @@ pub(in crate::settings_ui) fn found_for(read: &Found, state: &State, said: Optio
     found
 }
 
-/// The colour of the words of a fact: what is missing is the warm word, what needs a look is quiet, what is fine is dim, and what is not known is faint.
-fn tone_of(grade: &Grade, theme: &Theme) -> Hsla {
-    match grade {
-        Grade::Missing(_) => theme.warn,
-        Grade::Attention(_) | Grade::Ok => theme.text_dim,
-        Grade::Unknown => theme.text_faint,
-    }
-}
-
 impl CataloguePage {
     /// What the model finds of an agent on this computer, as the last look left it: None until the first look is back.
     fn health_read(&self, vendor: VendorId) -> Option<&Found> {
         self.health.get(&vendor)
-    }
-
-    /// The details of this row are shown or put away.
-    fn toggle_health(&mut self, id: &str) {
-        self.health_open = if self.health_open.as_deref() == Some(id) { None } else { Some(id.to_string()) };
     }
 }
 
@@ -192,57 +171,29 @@ impl SettingsView {
         Some(agents_health::judge(vendor.spec(), &found, crate::os_words::windows_words()))
     }
 
-    /// The line under a row, and under it the six lines of its details where they are open: None where the row has nothing to say that its head does not
-    /// and nothing failed the last time that a button of the row was pressed (`health_failed`, which stands under the line and above the details).
-    pub(super) fn health_line(&self, entry: &Entry, state: &State, head: Head, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let health = self.row_health(entry, state, head.stand);
-        let said = health.as_ref().and_then(|health| self.row_said(entry, health, &head));
-        let failed = self.health_failed(entry);
-        if said.is_none() && failed.is_none() {
-            return None;
-        }
-        let (theme, id) = (self.theme, entry.id.clone());
-        let (line, details) = match health.zip(said) {
-            Some((health, said)) => {
-                let open = self.catalogue.health_open.as_deref() == Some(id.as_str());
-                let tone = if said.missing { theme.warn } else { theme.text_dim };
-                let fix = said.fix.clone().and_then(|fix| self.health_button(entry, fix, cx));
-                let details = self.catalogue_button("agents-health-details", &id, disclosure_words(Disclosure::Details, open), Kind::Quiet, cx, |this, id, _, cx| {
-                    this.catalogue.toggle_health(id);
-                    cx.notify();
-                });
-                let words = div().flex_1().min_w_0().child(self.card_line(format!("agents-health-{id}"), said.words, tone, Fit::Wraps));
-                let line = div().flex().items_center().gap(px(controls::SM)).child(words).child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(fix).child(details));
-                (Some(line.into_any_element()), open.then(|| self.health_details(&id, &health)))
-            }
-            None => (None, None),
-        };
-        let failed = failed.map(|words| self.card_line(format!("agents-health-failed-{id}"), words, theme.danger, Fit::Wraps));
-        Some(
-            div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .pl(px(controls::MD + MARK + controls::MD))
-                .pr(px(controls::MD))
-                .pb(px(controls::SM))
-                .children(line)
-                .children(failed)
-                .children(details)
-                .into_any_element(),
-        )
+    /// What the page of an agent says of how it stands beyond its head and its hooks line: the worst fact that neither says, in words, with the button of its fix (never one that
+    /// the head's own button does). None where there is nothing to say, for an agent of the person's own, and until the look at the computer is back. The hooks are left out here
+    /// while the frame's line of hooks has `Set up` (nothing is set up, or part of it): that line says what is missing and its button puts it in, and what a press of it said went
+    /// wrong stands in it. Where `Set up` has nothing to offer (Cursio is set up, or a folder of the person's was left alone) a fact of the hooks stays in this line with the button of
+    /// its own fix, which is then the one place that offers it (`Install hooks`, `Install extension`).
+    pub(super) fn page_health(&self, entry: &Entry, state: &State, line: &Line, stand: Stand, cx: &mut Context<Self>) -> Option<(Said, Option<AnyElement>)> {
+        let health = self.row_health(entry, state, stand)?;
+        let hooks_line_sets_up = matches!(line.setup, agents_page::Setup::Off | agents_page::Setup::Part(_));
+        let said = self.row_said(entry, &health, &self.row_head(entry, line, stand), hooks_line_sets_up)?;
+        let button = said.fix.clone().and_then(|fix| self.health_button(entry, fix, cx));
+        Some((said, button))
     }
 
-    /// What the line under a row says: what the facts say (`said_of`), and over it what the press of the line's own buttons is doing or has done (`said_with_press`).
-    fn row_said(&self, entry: &Entry, health: &Health, head: &Head) -> Option<Said> {
+    /// What the line says: what the facts say (`said_of`), and over it what the press of the line's own buttons is doing or has done (`said_with_press`). `leave_hooks` says that the
+    /// hooks have a line of their own and are left out whatever they are, as they are while the step that finishes them is going on.
+    fn row_said(&self, entry: &Entry, health: &Health, head: &Head, leave_hooks: bool) -> Option<Said> {
         let extension = crate::vendors::by_name(&entry.name).is_some_and(|vendor| agents_health::is_extension(vendor.spec()));
         let agent = agents_page::follows(entry);
         let told = agent.and_then(|agent| self.setup_told(agent)).and_then(|record| told_of(record.press, &record.course, record.fresh, extension));
         // From the card's Set up until the facts are read again they are of the files as they were before it, and the head no longer says the hooks (it says `Setting up...`, then
         // `Ready` by the files): a line of `Hooks are not installed` would stand under the row for that moment, with a button for the act that the row is doing, and take its height from
         // the row below it (b1461). So the hooks are left out until they are read again, as they were while the head said them; another fact that is wrong keeps its line.
-        let held = agent.is_some_and(|agent| self.setup_unread(agent)).then_some(Of::Hooks);
+        let held = (leave_hooks || agent.is_some_and(|agent| self.setup_unread(agent))).then_some(Of::Hooks);
         said_with_press(said_without(health, head, held), told.as_ref())
     }
 
@@ -291,19 +242,6 @@ impl SettingsView {
         }
     }
 
-    /// The six facts of an agent, one under the other in a quiet block: what each is called, and what was found or what is wrong.
-    fn health_details(&self, id: &str, health: &Health) -> AnyElement {
-        let lines: Vec<AnyElement> = health.facts.iter().map(|fact| self.health_detail(id, fact)).collect();
-        self.card_block(format!("agents-health-body-{id}"), lines)
-    }
-
-    fn health_detail(&self, id: &str, fact: &Fact) -> AnyElement {
-        let theme = self.theme;
-        let label = div().flex_none().w(px(LABEL_W)).text_size(px(12.5)).text_color(theme.text_faint).child(fact.kind.label());
-        let words = div().flex_1().min_w_0().child(self.card_line(format!("agents-health-line-{id}-{}", fact.kind.key()), fact.details(), tone_of(&fact.grade, &theme), Fit::Wraps));
-        div().flex().gap(px(controls::MD)).child(label).child(words).into_any_element()
-    }
-
     /// What the head of a row says and does: how it stands, its one button, and whether it tells of an update (the notice of a newer version, the words of
     /// the window's own update, or a version that the card knows not to work).
     pub(super) fn row_head(&self, entry: &Entry, line: &Line, stand: Stand) -> Head {
@@ -312,8 +250,8 @@ impl SettingsView {
         Head { stand, step: self.row_step(entry, line, stand, working), update }
     }
 
-    /// What the lines of the rows say, for the scripts: for each row that is listed, whether the look at the computer is back, what its line says and what
-    /// its button is, and, where its details are open, the six facts.
+    /// What the lines of the agents say, for the scripts: for each agent that is listed, whether the look at the computer is back, what its line says and what
+    /// its button is.
     pub(super) fn health_describe(&self) -> String {
         let mut out = String::new();
         for (entry, state, line) in self.agent_lines() {
@@ -324,7 +262,7 @@ impl SettingsView {
                 out.push_str(&format!("  health {}: not read\n{failed}", entry.id));
                 continue;
             };
-            let Some(said) = self.row_said(entry, &health, &self.row_head(entry, &line, stand)) else {
+            let Some(said) = self.row_said(entry, &health, &self.row_head(entry, &line, stand), false) else {
                 out.push_str(&format!("  health {}: nothing to say\n{failed}", entry.id));
                 continue;
             };
@@ -332,13 +270,7 @@ impl SettingsView {
                 (Some(fix), Some(vendor)) => format!("[{}]", fix.label(vendor.spec())),
                 _ => "[no button]".to_string(),
             };
-            let open = self.catalogue.health_open.as_deref() == Some(entry.id.as_str());
-            out.push_str(&format!("  health {}: {} -- {} {button} (details {})\n", entry.id, said.kind.key(), said.words, if open { "open" } else { "shut" }));
-            if open {
-                for fact in &health.facts {
-                    out.push_str(&format!("    health {} {}: {} -- {}\n", entry.id, fact.kind.key(), fact.grade.word(), fact.details()));
-                }
-            }
+            out.push_str(&format!("  health {}: {} -- {} {button}\n", entry.id, said.kind.key(), said.words));
             out.push_str(&failed);
         }
         out

@@ -1,10 +1,10 @@
-//! A press of a button of the Agents page keeps its answer (the owner's A741: `Install extension` of OpenCode seemed to do nothing, for the page let go of what the press said as
-//! soon as the page was left). While the extension is written the line under the row says `Installing the extension` and has no button to press twice, the answer (`The extension is
-//! installed`, or the real error under the row) is still there when the person comes back from another page, and it is let go ten minutes after it came (a test says that the
+//! A press of a button of the page of an agent keeps its answer (the owner's A741: `Install extension` of OpenCode seemed to do nothing, for the page let go of what the press said as
+//! soon as the page was left). While the extension is written the line of facts says `Installing the extension` and has no button to press twice, the answer (`The extension is
+//! installed`, or the real error on the page) is still there when the person comes back from another page, and it is let go ten minutes after it came (a test says that the
 //! time has passed, `setup_age`). A second press of a control that is at work joins the first one and starts no second job. The files are in a home that the test made.
 
 use super::agent_list::{entries_named, home_of, put_in, the_list};
-use super::agents_health_fix_buttons::OLD;
+use super::agents_health_fix_buttons::{OLD, skill_in_the_way};
 use super::*;
 use crate::agents_health::{Fix, Where};
 use crate::catalogue::{Entry, State};
@@ -18,7 +18,7 @@ use std::time::Duration;
 /// What a file that somebody else wrote says: nothing of Cursio's on its first lines.
 const SOMEBODY_ELSES: &str = "// a plugin that somebody else wrote\nexport default {};\n";
 
-/// The list of the page: OpenCode, as Check left it: signed out, so that the head says that and the line under the row is the one place for the extension. The page lists what this
+/// The list of the page: OpenCode, as Check left it: signed out, so that the head says that and the line of facts is the one place for the extension. The page lists what this
 /// computer has when it is opened again, so a test puts its own list back when it comes back to the page (`Row::back`).
 fn list() -> Vec<(Entry, State)> {
     vec![(entries_named(&["OpenCode"]).remove(0), State::NeedsSignIn)]
@@ -40,9 +40,13 @@ impl Row {
         let file = Which::OpenCode.file_in(Places::under(&home).folders.folder(Who::OpenCode));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, extension).unwrap();
+        // A folder of the person's own stands where the skill goes, so Set up has nothing to offer and the line of facts keeps the extension.
+        skill_in_the_way(&home, Who::OpenCode);
         let (guard, handle, view) = the_list(cx, &Config::default(), list(), &home);
         cx.update(|cx| view.update(cx, |view, cx| view.catalogue_look_in(Where::under(&home), cx)));
         let id = entries_named(&["OpenCode"]).remove(0).id;
+        // The page is the one of OpenCode: a press on its row of the list, as a hand picks it.
+        super::agents_calm::open_panel(cx, handle, &view, &id);
         Row { _guard: guard, handle, view, id, home, file }
     }
 
@@ -64,11 +68,14 @@ impl Row {
     fn back(&self, cx: &mut TestAppContext) {
         self.go(cx, Page::Agents);
         put_in(cx, self.handle, &self.view, list(), &self.home);
+        // The look at the computer that follows the opening of the page finds what the files say now (`put_in` told the page that all is in place, which a hand's visit never does).
+        cx.update(|cx| self.view.update(cx, |view, cx| view.catalogue_look_in(Where::under(&self.home), cx)));
+        super::agents_calm::open_panel(cx, self.handle, &self.view, &self.id);
     }
 
     /// The press of the line's own button.
     fn press(&self, cx: &mut TestAppContext) {
-        click(cx, self.handle, &format!("agents-health-fix-{}", self.id));
+        super::agents_calm::press_into(cx, self.handle, &self.view, &format!("agents-health-fix-{}", self.id));
     }
 
     fn seen(&self, cx: &mut TestAppContext) -> String {
@@ -93,7 +100,7 @@ impl Row {
 }
 
 fn words(id: &str, line: &str) -> String {
-    format!("  health {id}: hooks -- {line} [no button] (details shut)\n")
+    format!("  health {id}: hooks -- {line} [no button]\n")
 }
 
 #[gpui_kit::test]
@@ -101,13 +108,13 @@ fn install_extension_says_installing_and_goes_on_saying_it_across_a_visit_to_ano
     let row = Row::opened(cx, "press-keeps-installs", OLD);
     let id = row.id.clone();
     let seen = row.seen(cx);
-    assert!(seen.contains(&format!("  health {id}: hooks -- An older Cursio's extension is installed [Install extension] (details shut)\n")), "{seen}");
+    assert!(seen.contains(&format!("  health {id}: hooks -- An older Cursio's extension is installed [Install extension]\n")), "{seen}");
 
     // The extension is being written, out of the way of the window: the line says so and has no button to press twice.
     row.press(cx);
     let (seen, boxes) = (row.seen(cx), drawn(cx, row.handle));
     assert!(seen.contains(&words(&id, "Installing the extension")), "{seen}");
-    assert!(boxes.has(&format!("agents-health-{id}")) && !boxes.has(&format!("agents-health-fix-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("agent-page-health") && !boxes.has(&format!("agents-health-fix-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 
     // A visit to another page, and back, while it goes on: the page says the same.
     row.leave(cx, Page::General);
@@ -122,7 +129,7 @@ fn install_extension_says_installing_and_goes_on_saying_it_across_a_visit_to_ano
     row.back(cx);
     let (seen, boxes) = (row.seen(cx), drawn(cx, row.handle));
     assert!(seen.contains(&words(&id, "The extension is installed")), "{seen}");
-    assert!(boxes.has(&format!("agents-health-{id}")) && !boxes.has(&format!("agents-health-fix-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("agent-page-health") && !boxes.has(&format!("agents-health-fix-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert_eq!(std::fs::read_to_string(&row.file).unwrap(), Which::OpenCode.source(), "the current extension is in");
     assert_eq!(row.failed(cx), None, "nothing failed");
     row.leave(cx, Page::General);
@@ -131,9 +138,8 @@ fn install_extension_says_installing_and_goes_on_saying_it_across_a_visit_to_ano
 }
 
 #[gpui_kit::test]
-fn an_install_extension_that_fails_while_the_person_is_on_another_page_leaves_its_real_error_under_the_row(cx: &mut TestAppContext) {
+fn an_install_extension_that_fails_while_the_person_is_on_another_page_leaves_its_real_error_on_the_page(cx: &mut TestAppContext) {
     let row = Row::opened(cx, "press-keeps-fails", OLD);
-    let id = row.id.clone();
     // The file is somebody else's by the time of the press: Cursio puts nothing over it (the page read the facts before, and the line still offers the button).
     row.make_foreign();
     row.press(cx);
@@ -144,7 +150,7 @@ fn an_install_extension_that_fails_while_the_person_is_on_another_page_leaves_it
     let failed = row.failed(cx).unwrap_or_else(|| panic!("the page says what failed: {}", row.seen(cx)));
     assert!(failed.contains(row.file.to_string_lossy().as_ref()), "the line names the file: {failed}");
     assert!(failed.starts_with("OpenCode: ") && !failed.ends_with('.') && !failed.contains('\n'), "one plain line that says whose it is: {failed}");
-    assert!(boxes.has(&format!("agents-health-failed-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("agent-page-health"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert_eq!(std::fs::read_to_string(&row.file).unwrap(), SOMEBODY_ELSES, "a file that is not Cursio's is left as it is");
     // The line is still there after another visit, and nothing of it is said as a success.
     row.leave(cx, Page::General);
@@ -170,13 +176,12 @@ fn what_a_press_came_to_is_let_go_ten_minutes_after_it_ended(cx: &mut TestAppCon
     done.back(cx);
     let (seen, boxes) = (done.seen(cx), drawn(cx, done.handle));
     assert!(seen.contains(&format!("  health {id}: nothing to say\n")), "{seen}");
-    assert!(!boxes.has(&format!("agents-health-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("agent-page-health"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
 fn what_failed_is_let_go_ten_minutes_after_it_ended_too(cx: &mut TestAppContext) {
     let row = Row::opened(cx, "press-keeps-ten-fails", OLD);
-    let id = row.id.clone();
     row.make_foreign();
     row.press(cx);
     cx.run_until_parked();
@@ -189,7 +194,6 @@ fn what_failed_is_let_go_ten_minutes_after_it_ended_too(cx: &mut TestAppContext)
     row.leave(cx, Page::General);
     row.back(cx);
     assert_eq!(row.failed(cx), None, "{}", row.seen(cx));
-    assert!(!drawn(cx, row.handle).has(&format!("agents-health-failed-{id}")));
 }
 
 #[gpui_kit::test]

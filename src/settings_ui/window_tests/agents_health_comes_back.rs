@@ -1,4 +1,4 @@
-//! The Agents page reads the computer again when its window comes to the front (the owner's A741: the Codex row went on saying that its adapter was older than this
+//! The page of an agent reads the computer again when its window comes to the front (the owner's A741: the Codex row went on saying that its adapter was older than this
 //! Cursio uses after the window's own start, or a terminal, had moved it, until the page was left and opened again). What the page asks is files only
 //! (`catalogue_ask_health`): it is asked when the page is opened, when a step of a row ends, and when the window is brought back.
 
@@ -44,12 +44,12 @@ fn the_agents_page_asks_the_computer_again_when_its_window_comes_back_to_the_fro
     comes_back(cx, handle);
     let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
     assert!(seen.contains(&line), "the window came back, so the page read the computer again: {seen}");
-    assert!(boxes.has(&format!("agents-health-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("agent-page-health"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 
     // And again when what was wrong is mended while the window is away.
     put_adapter(&home, &pin);
     comes_back(cx, handle);
     let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
     assert!(seen.contains(&format!("  health {id}: nothing to say\n")), "{seen}");
-    assert!(!boxes.has(&format!("agents-health-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("agent-page-health"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 }

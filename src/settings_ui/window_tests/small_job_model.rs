@@ -1,9 +1,9 @@
-//! The choice `Model for small jobs` in an agent's panel on the Agents page (`build138_thread_send_models` t2): where it is, what its chips are, what a
-//! press picks, what it says when the model that is set is not listed, and that a page with no agent that is a Thread has none. Nothing is written
+//! The choice `Model for small jobs` on the page of an agent in Settings, Agents (`build138_thread_send_models` t2): where it is, what its chips are, what a
+//! press picks, what it says when the model that is set is not listed, and that an agent that is not one of the cards has no page and so none. Nothing is written
 //! to the real config: a press is only heard from the window, and what is written is written to a folder of the test's own.
 
 use super::agent_list::{entries_named, home_of, open_again, put_in, the_list};
-use super::agents_calm::{click_on, open_panel};
+use super::agents_calm::{open_panel, press_into};
 use super::*;
 use crate::catalogue::State;
 use crate::config_edit::Pick;
@@ -17,11 +17,12 @@ fn starred() -> Config {
 }
 
 #[gpui_kit::test]
-fn the_choice_is_in_the_panel_of_a_thread_agent_and_not_on_its_row_at_rest(cx: &mut TestAppContext) {
+fn the_choice_is_in_the_frame_cursio_in_of_the_page_of_a_thread_agent_and_not_in_its_head(cx: &mut TestAppContext) {
     let home = home_of("small-job-where");
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents(&["Claude Code"]), &home);
-    assert!(!drawn(cx, handle).has("settings-small-job-claude"), "it is not on the row at rest");
     let boxes = open_panel(cx, handle, &view, "claude-code");
+    let (head, chip) = (boxes.at("agent-page-head"), boxes.at("settings-small-job-claude"));
+    assert!(chip.y >= head.bottom() - 0.5, "it is in the page and not in the head: {head:?} {chip:?}");
     assert!(boxes.has("settings-small-job-claude"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(boxes.has("settings-small-job-claude-same"), "Same as the Thread is always a chip");
     // With nothing starred the row says how to star one, and has no other chip.
@@ -43,7 +44,7 @@ fn the_chips_are_the_starred_models_and_a_press_picks_one_for_the_agent(cx: &mut
     }
     assert!(!boxes.has("settings-small-job-note-claude"), "with a star to choose from the row has no hint");
     // The model for small jobs is chosen with a press, and the file then says it under the agent's own key.
-    click_on(cx, handle, "settings-small-job-claude-haiku");
+    press_into(cx, handle, &view, "settings-small-job-claude-haiku");
     assert_eq!(*picked.borrow(), [Pick::SmallJobModel("claude", Some("haiku".to_string()))]);
     let written = Config::parse(&crate::config_edit::apply("", &picked.borrow()[0].changes()).unwrap()).unwrap();
     assert_eq!(written.small_job_model_of("claude"), Some("haiku"));
@@ -52,7 +53,7 @@ fn the_chips_are_the_starred_models_and_a_press_picks_one_for_the_agent(cx: &mut
     put_in(cx, handle, &view, agents(&["Claude Code"]), &home);
     open_panel(cx, handle, &view, "claude-code");
     assert!(said(cx, &view).contains("    small jobs: haiku\n"), "the model that is set is what the page says: {}", said(cx, &view));
-    click_on(cx, handle, "settings-small-job-claude-same");
+    press_into(cx, handle, &view, "settings-small-job-claude-same");
     assert_eq!(picked.borrow().last(), Some(&Pick::SmallJobModel("claude", None)));
     let cleared = crate::config_edit::apply("[small_job_model]\nclaude = \"haiku\"\n", &picked.borrow().last().unwrap().changes()).unwrap();
     assert_eq!(Config::parse(&cleared).unwrap().small_job_model_of("claude"), None);
@@ -104,8 +105,9 @@ fn a_model_that_the_agent_no_longer_lists_is_said_so_in_the_row_and_one_that_it_
 #[gpui_kit::test]
 fn an_agent_that_is_not_one_of_the_cards_has_no_choice(cx: &mut TestAppContext) {
     let home = home_of("small-job-none");
-    let (_guard, handle, view) = the_list(cx, &starred(), agents(&["Goose"]), &home);
-    let boxes = open_panel(cx, handle, &view, "goose");
-    assert!(!boxes.0.keys().any(|name| name.starts_with("settings-small-job-")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    let (_guard, handle, _view) = the_list(cx, &starred(), agents(&["Goose"]), &home);
+    // Goose is not one of the agents that have a page, so there is no page of it to hold the choice.
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.has("agent-page-head") && !boxes.0.keys().any(|name| name.starts_with("settings-small-job-")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     let _ = std::fs::remove_dir_all(&home);
 }
