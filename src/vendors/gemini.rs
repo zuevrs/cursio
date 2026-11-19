@@ -46,6 +46,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     config_env_var: Some("GEMINI_CLI_HOME"),
     config_env_vars: &["GEMINI_CLI_HOME"],
     default_home_rel: ".gemini",
+    // Gemini CLI saves each conversation by itself in `~/.gemini/tmp/<project_hash>/chats/` (its session page; the hash is made from the project's root folder, and how is not on the page)
+    // and drops them after 30 days unless `general.sessionRetention` says otherwise (`enabled`, `maxAge` "30d", `maxCount`, `minRetention` "1d"). Nothing of Cursio reads those files:
+    // unknown: the file format; a sample file of one real turn is owed. So this is false, as it must be while `sessions` is None.
     keeps_local_session_files: false,
     link_keeps_address: true,
     elicit_other_suffix: None,
@@ -97,8 +100,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         "chat_options.rs, fixtures::gemini (the mode `plan`, listed by `buildAvailableModes` where plan mode is on)",
         Some("the mode is listed only where Gemini CLI has plan mode on; where it is not, the side says that it has no read-only mode"),
     )),
-    // Not with certainty: nothing recorded says Gemini CLI loads a session.
-    wake: super::wake::Wake::Never("no recorded handshake of `gemini --acp` says it goes back to a session, and nobody has looked"),
+    // Not with certainty. The answer of `gemini --acp` 0.68.0 to `initialize` (the registry's version, asked on 2026-11-18 and nothing more) says `loadSession: true` and lists no
+    // `sessionCapabilities`; that answer is not recorded here (`traces/` has none of Gemini CLI), and a claim at the start is not a go-back that was seen.
+    wake: super::wake::Wake::Never("its handshake says it loads a session, but none is recorded in `traces/` and nobody has seen it go back with its history"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     install: &[
