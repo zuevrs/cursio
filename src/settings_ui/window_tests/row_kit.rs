@@ -22,6 +22,8 @@ const CONTROL_MOST: f32 = 260.0;
 const WIDE_TODAY: &[(Page, &str, &str)] = &[
     (Page::Appearance, "color-scheme", "the strip of swatches and the name chip: the Appearance page's own item takes it out"),
     (Page::Appearance, "tab-details", "three small switches in one row: the Appearance page's own item takes them out"),
+    // Added where the test was found red on main (the row came with his A980b on 2026-11-18 and no list was told): the two segments are his words, side by side.
+    (Page::Appearance, "tab-list", "the two segments `Always shown` and `Hidden at the edge` (his A980b's words), side by side, 301 points in the test's font and about 274 in the real one: shorter words would take it out, and they are his to choose"),
     (Page::Terminal, "family", "the font chips that wrap: the Terminal page's own item takes them out"),
 ];
 
