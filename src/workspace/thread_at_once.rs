@@ -13,6 +13,10 @@
 //! that went to the agent's own screen leaves the last of what was said in it with its session (`keep_words`), and the Thread that comes back to the
 //! session takes it (`take_words`) and shows it as the rows of its preview, which the agent's replay takes the place of as it does for the rows of a file.
 //! Where the record is read and says nothing (a database of a shape that was not seen, a session that is not in it) the same words are shown after the read.
+//!
+//! Where nothing was sent into the agent while its screen was up (`words_are_whole`, b2528) those words are the whole of the session, so they are its rows and not old words: the
+//! Thread does not say, after a few seconds, that the agent is reading what was done on its screen, when nothing was done there. Where a line was sent, the words are older than the
+//! session and are marked as old words (`Terminal::show_old_words`), as they always were.
 
 use super::*;
 use crate::chat::{Item, PreviewRow};
@@ -20,9 +24,9 @@ use crate::sessions::{self, Product};
 use crate::switch_timeline::Stage;
 
 thread_local! {
-    /// What was said last in the Thread of each session whose pane went to the agent's own screen, for the Thread that comes back to take. A
-    /// window is one thread, so this is one list for each app; an entry goes when it is taken, and only the last few are kept.
-    static LEFT: std::cell::RefCell<Vec<(String, Vec<PreviewRow>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// What was said last in the Thread of each session whose pane went to the agent's own screen, for the Thread that comes back to take, and whether those words are the whole of
+    /// the session (`words_are_whole`). A window is one thread, so this is one list for each app; an entry goes when it is taken, and only the last few are kept.
+    static LEFT: std::cell::RefCell<Vec<(String, Vec<PreviewRow>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// How many Threads leave their words at the most: one for each that went to its agent's own screen and has not come back.
@@ -32,23 +36,49 @@ const LEFT_AT_MOST: usize = 8;
 pub(super) fn keep_words(session: &str, words: Vec<PreviewRow>) {
     LEFT.with(|left| {
         let mut left = left.borrow_mut();
-        left.retain(|(of, _)| of != session);
+        left.retain(|(of, _, _)| of != session);
         if !words.is_empty() {
             if left.len() == LEFT_AT_MOST {
                 left.remove(0);
             }
-            left.push((session.to_string(), words));
+            left.push((session.to_string(), words, false));
         }
     });
 }
 
-/// What was kept for `session`, once: it is gone after it is taken.
-pub(super) fn take_words(session: &str) -> Option<Vec<PreviewRow>> {
+/// The words kept for `session` are the whole of what it holds: nothing was sent into the agent while its screen was up, so what the Thread said is all that was said, and the agent's
+/// replay adds only what the agent did by itself. A session that kept nothing is left as it is.
+pub(super) fn words_are_whole(session: &str) {
+    LEFT.with(|left| {
+        if let Some(entry) = left.borrow_mut().iter_mut().find(|(of, _, _)| of == session) {
+            entry.2 = true;
+        }
+    });
+}
+
+/// What was kept for `session`, once: it is gone after it is taken. With it, whether the words are the whole of the session (`words_are_whole`).
+fn take_kept(session: &str) -> Option<(Vec<PreviewRow>, bool)> {
     LEFT.with(|left| {
         let mut left = left.borrow_mut();
-        let at = left.iter().position(|(of, _)| of == session)?;
-        Some(left.remove(at).1)
+        let at = left.iter().position(|(of, _, _)| of == session)?;
+        let (_, words, whole) = left.remove(at);
+        Some((words, whole))
     })
+}
+
+/// What was kept for `session`, once, as the tests of the list ask for it: the words alone.
+#[cfg(all(test, feature = "offscreen"))]
+pub(super) fn take_words(session: &str) -> Option<Vec<PreviewRow>> {
+    take_kept(session).map(|(words, _)| words)
+}
+
+/// Shows the words that a Thread left as the rows of the preview: as they are where they are the whole session, and as old words where the screen has moved the session on.
+fn show_left(terminal: &mut Terminal, (words, whole): (Vec<PreviewRow>, bool), cx: &mut Context<Terminal>) {
+    if whole {
+        terminal.show_preview(words, cx);
+    } else {
+        terminal.show_old_words(words, cx);
+    }
 }
 
 /// The words of a Thread as the rows of a preview: what the person asked and what the agent said, as text and nothing else, the last exchanges of
@@ -80,7 +110,7 @@ impl Workspace {
             // What the Thread of this session left when its pane went to the agent's own screen: taken in any case, so that none is left to be
             // taken by a Thread that is not this one. It is shown now where there is no record to read, and where there is one it waits for the
             // read, to be shown if the read finds nothing.
-            let left = if made { terminal.thread_goes_back_to().and_then(|session| take_words(&session)) } else { None };
+            let left = if made { terminal.thread_goes_back_to().and_then(|session| take_kept(&session)) } else { None };
             let kept = match (&preview, left) {
                 (Some((product, _, _)), left) => {
                     terminal.expect_preview();
@@ -88,7 +118,7 @@ impl Workspace {
                     left.filter(|_| sessions::tail::card_reads(*product))
                 }
                 (None, Some(words)) => {
-                    terminal.show_old_words(words, cx);
+                    show_left(terminal, words, cx);
                     None
                 }
                 (None, None) => None,
@@ -119,7 +149,7 @@ impl Workspace {
                         if from_record {
                             terminal.show_preview(rows, cx);
                         } else {
-                            terminal.show_old_words(kept.unwrap_or_default(), cx);
+                            show_left(terminal, kept.unwrap_or_default(), cx);
                         }
                         terminal.chat().is_some_and(|log| log.previewing())
                     })
