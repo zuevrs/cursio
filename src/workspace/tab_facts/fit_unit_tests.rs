@@ -38,6 +38,20 @@ fn a_folder_with_nothing_else_gives_way_by_its_letters_from_the_left_and_is_gone
     assert_eq!(said(6), "", "a room that holds less than a path of a few letters has no path, and not a stub of one");
 }
 
+/// A folder of Windows that is not under the home folder is told with `\` and a drive, and gives way by its components as one with `/` does. A Unix reads a `\` as a letter of a
+/// name, so the same words are one component there.
+#[test]
+#[cfg(windows)]
+fn a_folder_of_a_drive_gives_way_by_its_components_as_one_with_slashes_does() {
+    let folder = place(Some(r"D:\work\a-very-long-project-folder"), None);
+    let said = |letters: usize| fit(folder.clone(), room(letters)).joined();
+    assert_eq!(said(34), r"D:\work\a-very-long-project-folder");
+    assert_eq!(said(28), "\u{2026}/a-very-long-project-folder", "the drive and the first folder go whole");
+    assert_eq!(said(24), "\u{2026}ery-long-project-folder", "then the letters of the last one, from its left");
+    let share = place(Some(r"\\host\share\a-very-long-project-folder"), None);
+    assert_eq!(fit(share, room(28)).joined(), "\u{2026}/a-very-long-project-folder", "a share goes the same way");
+}
+
 #[test]
 fn a_path_is_cut_by_whole_clusters_and_never_through_a_family_of_emoji() {
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
