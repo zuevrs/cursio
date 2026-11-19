@@ -121,7 +121,10 @@ fn typed_history_in_a_thread_of_omp_is_the_window_of_its_prompts_and_another_age
     assert_eq!(said(&thread_of("omp", &[]), &[skill("history")], "/history"), Said::Agent);
     // The window is omp's: another agent's Thread keeps what it did (the words go on to the agent).
     for who in ["Claude Code", "Codex", "Gemini", "Cursor Agent", "OpenCode", "pi", "dsh"] {
-        assert_eq!(said(&thread_of(who, &[]), &[], "/history"), Said::Agent, "{who}");
+        // Mended to the new fact (b2598): `history` is one of the names that Cursor Agent's own screen answers to (it is an alias of its `/resume`), so its Thread says where the command is
+        // and does not send the word to the model. It is no window of omp's there all the same (`Sheet::named` below).
+        let said_so = if who == "Cursor Agent" { Said::Away("history") } else { Said::Agent };
+        assert_eq!(said(&thread_of(who, &[]), &[], "/history"), said_so, "{who}");
         assert_eq!(Sheet::named(&thread_of(who, &[]), "history"), None, "{who}");
     }
     // The `/` menu lists it once something is typed that it begins with, with the words that say what it is; the other windows are as they were.

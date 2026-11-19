@@ -209,7 +209,7 @@ fn every_command_of_cursor_agents_screen_is_said_where_it_is_and_none_is_said_to
             assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of Cursor Agent's screen, and the Thread has none of it");
         }
     }
-    assert_eq!(card.screen_only.len(), CURSOR_SCREEN.len(), "the card lists these names and no other");
+    assert_eq!(card.screen_only.len(), CURSOR_SCREEN.len() + CURSOR_ALIASES.len(), "the card lists these names and the aliases that follow, and no other");
 }
 
 #[test]
@@ -220,6 +220,32 @@ fn a_name_that_cursor_agent_advertises_stays_its_own_though_its_screen_has_it_as
         assert_eq!(said(&talk, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the agent says it has");
     }
     assert_eq!(said(&talk, &[], "/summarize"), Said::Away("summarize"), "a neighbour that it does not say it has is its screen's");
+}
+
+/// The other names that Cursor Agent's screen answers to (b2598): each of its commands has `boostedAlts`, and its registry finds a command by the id or by any of them, so `/whoami`
+/// and `/compress` are commands there, and the window sent them to the model as words. The list is of the build of 2026.11.17 (`3086.index.js`: seventeen commands have
+/// them), less the names that are answered before a card's list is read (`new`, `undo`, `compact` and `thinking` are the window's own, `settings` and `branch` are on the common
+/// list) and `cursor`, which the card lists: 27 names, in the order of the commands that they are for. The backlog row counted 21: the six more are the aliases of `rename`, `line-numbers`
+/// and `show-thinking`.
+const CURSOR_ALIASES: [&str; 27] = [
+    "whoami", "account", "smart-auto", "new-chat", "newchat", "commands", "preferences", "cli-config", "clipboard", "paste", "duplicate", "clone", "continue", "recent", "history",
+    "restore", "auto-run", "sh", "run", "compress", "zen", "name", "title", "lines", "numbers", "thoughts", "thinking-blocks",
+];
+
+#[test]
+fn every_alias_of_cursor_agents_screen_commands_is_said_where_it_is_and_none_is_said_to_the_model() {
+    let card = Product::Cursor.spec();
+    let talk = thread_of(card, &ADVERTISED);
+    for name in CURSOR_ALIASES {
+        for text in typed_forms(name) {
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a name of a command of Cursor Agent's screen, and the Thread has none of it");
+        }
+    }
+    // What an agent says it has, and a skill, under such a name stay the agent's: the same rule as for the names of the list.
+    let advertising = thread_of(card, &CURSOR_ALIASES);
+    for name in CURSOR_ALIASES {
+        assert_eq!(said(&advertising, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the agent says it has");
+    }
 }
 
 /// OpenCode's own screen (backlog b2390) less `thinking`, which is a command of the window's own and is answered before a list is read (`thinking_is_not_denied_...`). OpenCode's

@@ -197,11 +197,16 @@ pub const SPEC: VendorSpec = VendorSpec {
     // window's own side answers first (`Builtin::Side`). It advertises `copy-request-id` and no other, so a Thread has none of these. `compact` is one of them though its screen has no
     // command of that name: it looks a typed name up by a command's id or by the other names the command answers to, and `summarize` answers to `compress` and `compact`, so
     // `/compact` runs the summary there and is no words for its model (its Thread has nothing that compacts).
+    // The other names that these answer to on its screen (`boostedAlts` of its bundle: the registry finds a command by its id or by any of them, so `/whoami` and
+    // `/compress` are commands there and, typed as words, went to the model: b2598) are listed after them, under `The aliases`.
     screen_only: &[
         "add-dir", "save-workspace", "load-workspace", "goal", "detach", "run-everything", "auto-review", "debug", "logs", "max-mode",
         "rename", "summarize", "rewind", "zen-mode", "line-numbers", "show-thinking", "status-indicators", "shell", "about", "setup-terminal", "help",
         "feedback", "open", "cursor", "open-in-prompt-quality", "team", "quit", "exit", "plugin", "copy", "sandbox", "bedrock", "pq", "rule",
         "command", "skills", "static-indicator", "full-conversation", "sync-theme", "context", "usage", "compact",
+        // The aliases.
+        "whoami", "account", "smart-auto", "new-chat", "newchat", "commands", "preferences", "cli-config", "clipboard", "paste", "duplicate", "clone", "continue", "recent", "history",
+        "restore", "auto-run", "sh", "run", "compress", "zen", "name", "title", "lines", "numbers", "thoughts", "thinking-blocks",
     ],
 };
 
