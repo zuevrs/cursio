@@ -129,6 +129,12 @@ pub enum Change {
     /// Takes a key out of the project's table, so that the project follows the general one again; a table that is left with nothing in it goes
     /// with it, and so does `[projects]` when it is the last.
     ResetForProject { folder: String, table: &'static str, key: &'static str },
+    /// Sets one word of what a new Thread of an agent starts with, in `[agent_start.AGENT]` (`model`, `effort`, `mode`, or `tools`): the table of the agent, and
+    /// `[agent_start]` above it, are made where they are not there yet. What is said around the key, and what else the table says, stays.
+    SetForAgent { agent: &'static str, key: &'static str, value: Setting },
+    /// Takes one word out of `[agent_start.AGENT]`, so that the agent chooses it again; a table that is left with nothing in it goes with it, and so does `[agent_start]`
+    /// when it is the last.
+    ResetForAgent { agent: &'static str, key: &'static str },
     /// Takes `key` out of `[table]` (the top of the file when the table is empty), with the comment that stands over it; a table that has
     /// nothing left goes with it. A key that is not there is left as it is.
     Unset { table: &'static str, key: &'static str },
@@ -554,6 +560,10 @@ pub enum Pick {
     /// The model that writes the small jobs of ONE agent (the agent's key, and the model's value): none takes the key out of `[small_job_model]`, which
     /// is the way it was, the model that the Thread started with.
     SmallJobModel(&'static str, Option<String>),
+    /// One word of what a new Thread of ONE agent starts with (the agent's key, which word, and its value as the agent words it; none takes the word out of
+    /// `[agent_start.KEY]`, so that the agent chooses it again): the page of one agent writes its Model, Effort and Mode rows this way, never into the agent's own file
+    /// (`config::AgentStart`).
+    AgentStart(&'static str, config::StartWord, Option<String>),
     /// Whether a Thread that stopped at its agent's limit says `continue` to itself when the limit resets (`limit_go_on`, build137 t3: off unless the
     /// file says on; the row `Go on when a limit resets` of the Notifications page).
     LimitGoOn(bool),
@@ -984,6 +994,10 @@ impl Pick {
             Pick::ModelStars(agent, values) => one("model_stars", agent, Setting::List(values.clone())),
             Pick::SmallJobModel(agent, Some(model)) if !model.trim().is_empty() => one("small_job_model", agent, Setting::Text(model.trim().to_string())),
             Pick::SmallJobModel(agent, _) => vec![Change::Unset { table: "small_job_model", key: agent }],
+            Pick::AgentStart(agent, word, Some(value)) if !value.trim().is_empty() => {
+                vec![Change::SetForAgent { agent, key: word.key(), value: Setting::Text(value.trim().to_string()) }]
+            }
+            Pick::AgentStart(agent, word, _) => vec![Change::ResetForAgent { agent, key: word.key() }],
             Pick::LimitGoOn(on) => one("", "limit_go_on", Setting::Bool(*on)),
             // `calm` is what a file that says nothing has, so it takes the key out and leaves no line of its own.
             Pick::FileIcons(config::FileIcons::Calm) => vec![Change::Unset { table: "", key: "file_icons" }],
@@ -1278,6 +1292,62 @@ fn reset_for_project(doc: &mut DocumentMut, folder: &str, table: &str, key: &str
     }
     if projects.is_empty() {
         root.remove("projects");
+    }
+    Ok(())
+}
+
+/// Sets `key` in `[agent_start.AGENT]`, and makes the tables that are not there yet: the table of an agent stands apart from what is before it, and `[agent_start]` has
+/// no header of its own while it holds only the tables of agents. A table of the agent that is there is the one that is written, however it is spelled in the file (a
+/// header, dotted keys or an inline table).
+fn set_for_agent(doc: &mut DocumentMut, agent: &str, key: &str, value: Value) -> Result<(), String> {
+    let had_content = doc.iter().next().is_some();
+    let root = doc.as_table_mut();
+    let all = root.entry("agent_start").or_insert_with(|| {
+        let mut all = Table::new();
+        all.set_implicit(true);
+        Item::Table(all)
+    });
+    let all = all.as_table_like_mut().ok_or_else(|| tr!("`agent_start` is not a table, so what an agent starts with cannot be set in it").to_string())?;
+    let one = all.entry(agent).or_insert_with(|| {
+        let mut one = Table::new();
+        one.decor_mut().set_prefix(if had_content { "\n" } else { "" });
+        Item::Table(one)
+    });
+    let one = one.as_table_like_mut().ok_or_else(|| tr_f!("`agent_start.{agent}` is not a table, so `{key}` cannot be set in it", agent = agent, key = key))?;
+    match one.get_mut(key) {
+        Some(old) => {
+            let mut value = value;
+            if let Some(before) = old.as_value() {
+                *value.decor_mut() = before.decor().clone();
+            }
+            *old = Item::Value(value);
+        }
+        None => {
+            let mut value = value;
+            value.decor_mut().set_prefix(" ");
+            one.insert(key, Item::Value(value));
+        }
+    }
+    Ok(())
+}
+
+/// Takes `key` out of `[agent_start.AGENT]`, and the tables that it leaves empty. What is not there is already as the agent chooses it: nothing to do.
+fn reset_for_agent(doc: &mut DocumentMut, agent: &str, key: &str) -> Result<(), String> {
+    let root = doc.as_table_mut();
+    let Some(all) = root.get_mut("agent_start") else {
+        return Ok(());
+    };
+    let all = all.as_table_like_mut().ok_or_else(|| tr!("`agent_start` is not a table, so what an agent starts with cannot be taken out of it").to_string())?;
+    let Some(one) = all.get_mut(agent) else {
+        return Ok(());
+    };
+    let one = one.as_table_like_mut().ok_or_else(|| tr_f!("`agent_start.{agent}` is not a table, so `{key}` cannot be taken out of it", agent = agent, key = key))?;
+    one.remove(key);
+    if one.is_empty() {
+        all.remove(agent);
+    }
+    if all.is_empty() {
+        root.remove("agent_start");
     }
     Ok(())
 }
@@ -1738,6 +1808,8 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::ForgetPlugin(id) => forget_plugin_in_doc(&mut doc, id)?,
             Change::SetForProject { folder, table, key, value } => set_for_project(&mut doc, folder, table, key, value.value())?,
             Change::ResetForProject { folder, table, key } => reset_for_project(&mut doc, folder, table, key)?,
+            Change::SetForAgent { agent, key, value } => set_for_agent(&mut doc, agent, key, value.value())?,
+            Change::ResetForAgent { agent, key } => reset_for_agent(&mut doc, agent, key)?,
             Change::Unset { table, key } => unset(&mut doc, table, key),
             Change::ClearExcept { table, keep } => {
                 let gone: Option<Vec<String>> = doc

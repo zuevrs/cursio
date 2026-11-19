@@ -4246,6 +4246,10 @@ pub struct Config {
     /// one list. Off unless the file says `agent_page = true`; no row of the window sets it and the template does not show it, so that a page that is not whole is never
     /// what a person meets (`settings_ui/agent_page.rs`).
     pub agent_page: bool,
+    /// What a new Thread of each agent starts with, by the agent's key (`[agent_start.claude]`: `model`, `effort`, `mode`, and `tools`, the level of Cursio's tools that the agent is
+    /// given in place of the general one). A word that is left out is the agent's own choice. Hidden as the page that writes it is (`agent_page`): the template does not show it
+    /// (`config/agent_start.rs`).
+    pub agent_start: std::collections::BTreeMap<String, AgentStart>,
 }
 
 impl Config {
@@ -4465,6 +4469,7 @@ impl Default for Config {
             chrome_when_list_away: None,
             browser_view: None,
             agent_page: false,
+            agent_start: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -4922,6 +4927,7 @@ impl Config {
         config.schedules.settle(&config.machines);
         config.services.settle();
         profile::settle(&mut config.profiles);
+        agent_start::settle(&mut config.agent_start);
         let mut enabled_plugins = std::collections::HashSet::new();
         config.plugins.enabled.retain_mut(|id| {
             *id = id.trim().to_string();
@@ -9539,6 +9545,13 @@ pub use profile::ProfileConfig;
 pub use profile::{MOST_PROFILES, MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILE_WORD};
 #[cfg(test)]
 mod profile_tests;
+// What a new Thread of each agent starts with, `[agent_start.NAME]` (the page of one agent, behind the key `agent_page`).
+mod agent_start;
+pub use agent_start::{AgentStart, StartWord};
+#[cfg(any(test, feature = "gui"))]
+pub use agent_start::card_of_line;
+#[cfg(test)]
+mod agent_start_tests;
 pub mod project;
 
 #[cfg(test)]
