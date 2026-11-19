@@ -3,6 +3,10 @@
 //! (about 13 against 22 of 255): each end of the strip had a dark band where the tabs went under it. The test platform draws no picture, so what stands behind a fade is read from what
 //! the window painted (`Window::painted_quads`, as `glass_ground_window_tests` reads it): the colour that was painted first at the fade's top left corner, where no tab is, and the
 //! fade is the gradient that goes from that colour to nothing.
+//!
+//! Since b1891 the Glass has no fade, and this test reads Classic only: a fade of the Glass's own ground (a see-through tint, laid once at the root of the window) over the bar is a second
+//! layer of the tint on the first, and that was a band of another tone at each end of a strip that goes on (this test passed for it, since the colour behind the fade IS the fade's
+//! colour: only where the colour covers is that the same as nothing). `the_glass_has_no_fade_...` below pins that.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::glass_ground_window_tests::{Picture, picture};
@@ -94,11 +98,8 @@ fn behind(picture: &Picture, fade: &Quad) -> Hsla {
 fn the_fades_at_the_ends_of_a_strip_that_goes_on_are_the_colour_of_the_bar_behind_them(cx: &mut TestAppContext) {
     let scene = open(cx);
     for (name, appearance) in [("Dark", Appearance::Dark), ("Light", Appearance::Light)] {
-        for style in [InterfaceStyle::Classic, InterfaceStyle::Glass] {
-            // Only where a build can wear the Glass (`theme::glass_supported`); Classic is worn on every system.
-            if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
-                continue;
-            }
+        // Classic is solid, so a fade of its ground is the same as the bar; the Glass has none (b1891, below).
+        for style in [InterfaceStyle::Classic] {
             wear(cx, &scene, appearance, style);
             let drawn = picture(cx, scene.1);
             let fades: Vec<&Quad> =
@@ -118,5 +119,24 @@ fn the_fades_at_the_ends_of_a_strip_that_goes_on_are_the_colour_of_the_bar_behin
                 );
             }
         }
+    }
+}
+
+/// The Glass has no fade at the ends of a strip that goes on (b1891, research99's F5: "a band of another tone behind the one visible tab's pill" at 560 points, Dark and Light, and in
+/// no other width or look): the bar lies on the see-through ground that the window laid at its root, a fade of that ground painted over it is a second layer of the tint on the first,
+/// and each end of the strip was darker (in Dark) or lighter (in Light) than the bar for the 28 points of the fade. The list of all tabs is what says that there are more.
+#[gpui_kit::test]
+fn the_glass_has_no_fade_at_the_ends_of_a_strip_that_goes_on_because_its_ground_lets_the_desktop_through(cx: &mut TestAppContext) {
+    // Only where a build can wear the Glass (`theme::glass_supported`).
+    if !crate::theme::glass_supported() {
+        return;
+    }
+    let scene = open(cx);
+    for (name, appearance) in [("Dark", Appearance::Dark), ("Light", Appearance::Light)] {
+        wear(cx, &scene, appearance, InterfaceStyle::Glass);
+        let drawn = picture(cx, scene.1);
+        let fades = drawn.quads.iter().filter(|quad| quad.background.as_solid().is_none() && (drawn.within(quad.bounds).2 - super::bar::EDGE_FADE).abs() <= 0.6).count();
+        assert_eq!(fades, 0, "{name} Glass: the strip goes on at both ends and neither end is faded: the ground lets the desktop through, and a fade of it over the bar is a band of another tone");
+        assert!(!spots(cx, scene.1, "tabs-all").is_empty(), "{name} Glass: the strip does go on, and the list of all tabs says so");
     }
 }
