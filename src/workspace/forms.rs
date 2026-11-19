@@ -597,7 +597,8 @@ impl Workspace {
             && let Some(session) = session.as_deref()
         {
             let place = self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).and_then(|chat| chat.read(cx).reading_place(cx));
-            crate::chat_ui::reading_place::keep(session, place);
+            // The number is of THIS list, which has the rows that the record of the session has not (the end of each turn): the place goes with what the message said.
+            crate::chat_ui::reading_place::keep_for(session, place, self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()));
             // The last of what was said in it goes with the session too, for the Thread that comes back to take where the agent has no file to
             // read (`thread_at_once`): it shows these rows until the agent's own replay.
             let words = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().map(|log| super::thread_at_once::words_of(&log.items)));
