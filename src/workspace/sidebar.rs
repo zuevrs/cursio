@@ -726,19 +726,20 @@ impl Workspace {
             return None;
         }
         let rows = self.sidebar_rows(cx);
-        // The list in the layout is narrowed by the strip's scope (it has the chip that says so); the drawer of a list that hides shows every tab, so the keys walk every tab there.
+        // The list is narrowed by the strip's scope (it has the chip that says so), in the layout and as the drawer of a list that hides: the keys walk what the list shows.
         Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows, self.list_has_chip(width), cx)))
     }
 
-    /// Whether the column of the list stands in the layout in a window this wide, and so has the head's second row with the strip's chip of the projects and is narrowed by what the
-    /// chip says (`side_column`). The drawer of a list that hides, the list that a hand put away and the strip have none: the plan puts the chip in the bar there, or has it where it is.
+    /// Whether the column of the list has the head's second row in a window this wide, with the strip's chip of the projects, and is narrowed by what the chip says (`side_column`): the
+    /// column in the layout, and its drawer where the list hides or a hand put it away (his A1018: the drawer is the same column, so it has the chip and shows what the chip says). The
+    /// strip has none: its chip is the strip's own.
     pub(super) fn list_has_chip(&self, window_width: f32) -> bool {
-        self.side_width(window_width) > 0.0
+        self.side_width(window_width) > 0.0 || self.list_has_drawer(window_width)
     }
 
-    /// The same for what has no window to ask (a script's description, the ghost of a tab that closes): what the last frame laid (`follow_sidebar`).
+    /// The same for what has no window to ask (a script's description, the ghost of a tab that closes): what the last frame laid (`follow_sidebar`), the list in the layout or its drawer.
     pub(super) fn list_narrowed_now(&self) -> bool {
-        self.sidebar.laid.is_some_and(|width| width > 0.0)
+        self.sidebar.laid.is_some_and(|width| width > 0.0) || self.drawer_is_drawn()
     }
 
     /// How tall the head's second row is in a window this wide: `CHIP_ROW` where the column has it, else nothing. The list of the tabs begins this much under the bar's row.
@@ -755,7 +756,7 @@ impl Workspace {
     /// The sections of the list as it is drawn, for the rows `rows`: the tabs by project as `model::sections` makes them, and, while the eye is on
     /// and `eye_group` says `needs_you`, what needs the person first (`model::by_need`, `build129` t4). What is drawn, what the keys step along and
     /// what a script reads of the list are this one; moving a tab or a project works on the order of the tabs and asks `model::sections`. `narrowed` says that the list stands in
-    /// the layout with its chip of the projects (`list_narrowed_now`), so that the strip's scope narrows it: the drawer of a list that hides has no chip to say why a tab is not
+    /// the layout, or as its drawer, with its chip of the projects (`list_narrowed_now`), so that the strip's scope narrows it: a list with no chip has no way to say why a tab is not
     /// there, and shows every tab.
     pub(super) fn sidebar_sections(&self, rows: &[Row], narrowed: bool, cx: &gpui_kit::App) -> Vec<model::Section> {
         self.sidebar_sections_counted(rows, narrowed, cx).0
@@ -1734,22 +1735,24 @@ impl Workspace {
     }
 
     /// The column of the list at `width`: the first row, the rows of the tabs with the group `Earlier` last in them, the foot (the filter and the plus) and the edge
-    /// that makes it wider. The list in the layout is this (`render_sidebar`, which eases it in and out); the drawer of a hidden list is the same
-    /// column laid over the panes (`in_drawer`: its first row has the button that puts the drawer away where the list has the layout button).
+    /// that makes it wider. The list in the layout is this (`render_sidebar`, which eases it in and out); the drawer of a list that hides or was put away is the SAME column laid
+    /// over the panes (`in_drawer`, his A1018): the same doors in the same places, and the same rows but for the group `Earlier`. Its first button is the list's own hide button's
+    /// place: the panel sign that brings a list that a hand put away back into the layout, and nothing where the list hides itself.
     pub(super) fn side_column(&self, width: f32, in_drawer: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let overview_open = self.overview.is_some();
         let draw_rows = bar::sidebar_rows_drawn(true, overview_open, self.gallery);
         let activity = self.sidebar.activity;
         let viewport = crate::scale::viewport(window);
-        // What the list has to show of the project's earlier sessions: its last group, closed or open (`card::list_earlier`). The drawer of a hidden list has none: the sessions
-        // are the panel's there (`Workspace::sessions_in_list`), and a drawer that is gone when the pointer leaves it is no place for a filter.
+        // What the list has to show of the project's earlier sessions: its last group, closed or open (`card::list_earlier`). The drawer has none: the sessions are the panel's there
+        // (`Workspace::sessions_in_list`, which the drawer does not change), and a drawer that is gone when the pointer leaves it is no place for a filter. Its doors to them are the
+        // chip's menu (`Earlier sessions…`) and a line of its `...` menu.
         let earlier = if draw_rows && !in_drawer { self.earlier_list(cx) } else { None };
         // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858, the study `research95`: the list is ONE column, as Rex's): in this column's head and
-        // foot while the list is in the layout, in the bar everywhere else. The drawer of a hidden list is not in the layout (it lies over the panes, with the bar whole beneath
-        // it), so it holds neither.
-        let door_column = if in_drawer { chrome_buttons::Column::Away } else { self.door_column(f32::from(viewport.width)) };
-        // What waits for the person, counted as the Board counts it: only a column that is in the layout can carry the number by its funnel, so the other frames do not read it.
+        // foot while the list is in the layout, in the bar everywhere else. The drawer is this column laid over the panes (his A1018: «она же должна быть в футтере»), so it holds
+        // them as the list does, and the bar, which lies whole beneath it, draws none of them while the drawer is drawn (`drawn_column`).
+        let door_column = if in_drawer { chrome_buttons::Column::Shown } else { self.door_column(f32::from(viewport.width)) };
+        // What waits for the person, counted as the Board counts it: only a column that is shown (the list in the layout, or its drawer) can carry the number by its funnel, so the other frames do not read it.
         let alerts = if door_column == chrome_buttons::Column::Shown { self.board_alerts(&self.agents(cx), cx) } else { super::overview::Alerts::default() };
         let doors = chrome_buttons::plan(chrome_buttons::Facts {
             column: door_column,
@@ -1759,7 +1762,7 @@ impl Workspace {
         });
         // The second row of the head holds the strip's own chip of the projects where the plan puts it in this column (`Home::Chip`, his A983a), and the list is narrowed by what the chip
         // says. The frames in which the list fades out keep the row (the plan has already moved the chip to the bar then), so that the rows do not jump up while the column goes.
-        let with_chip = !in_drawer && (doors.projects == chrome_buttons::Home::Chip || self.sidebar_leaving().is_some());
+        let with_chip = doors.projects == chrome_buttons::Home::Chip || self.sidebar_leaving().is_some();
         let column = (f32::from(viewport.height) - bar_row() - FOOT - if with_chip { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
@@ -2047,23 +2050,19 @@ impl Workspace {
         );
         // A list at the right (`tabs_side`, build187) is the same head seen in a mirror: the lights stay with the bar at the left, so there is no room kept for
         // them here, and the buttons are at the right end with the one that puts the list away at the window's edge. Sessions is not in it (its panel opens at the
-        // left, and its button stays in the bar), and its drawer has no door button: the bar's own, at the left, is not covered. The foot is not mirrored.
+        // left, and its button stays in the bar), and its drawer has no first button either: the bar's own, at the left, is not covered. The foot is not mirrored.
         let at_right = self.list_at_right();
         let board_count = doors.board == Some(chrome_buttons::Home::Funnel);
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
         let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
-        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first.
-        // The drawer of a hidden list has no hide button: its buttons stand where the bar's own stand (the drawer covers the bar there).
+        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first. The drawer is a list that is away already, so it has no such button.
         let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
-        // Sessions has no button in the column that is in the layout: its group `Earlier` is where the sessions open, in place (`build297_sessions_in_the_list`, his A857, R3). The
-        // drawer of a hidden list has none either since `build311_horizontal_project_chip` (his A912a, the clock is drawn nowhere): the panel is ⇧⌘S, the palette and a line of the
-        // `...` menu, and the plus that is in the drawer's foot is the one new tab button there.
-        let door_button = if in_drawer {
-            (!at_right).then(|| self.list_toggle(cx).into_any_element())
-        } else {
-            None
-        };
+        // Where the list has its hide button the drawer has the panel sign that brings the list back (`show_toggle`, his A1018): a drawer is no second sidebar and has no sign of a menu
+        // of its own (the three-line list `tabs-list` is the bar's button for a drawer that is down, and the bar keeps it). A list that hides itself has no layout to come back to, so
+        // that place stays empty; a list at the right edge had no button there and has none. Sessions has no button in either: the list's group `Earlier` is where the sessions open, in place
+        // (`build297_sessions_in_the_list`, his A857, R3), the drawer's way to them is the chip's menu and a line of its `...` menu, and the plus in the foot is the one new tab button there.
+        let door_button = (in_drawer && !at_right && self.list_put_away(f32::from(viewport.width))).then(|| self.show_toggle(false, cx).into_any_element());
         // The place at the far end of the head is the search's.
         let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx));
         // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
@@ -2083,8 +2082,8 @@ impl Workspace {
             .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
             .children(crate::caption::drag_under_row())
-            // Rex's first row: the button that puts the list away at the left. In the drawer of a hidden list the button is the one that puts the drawer away: it stands where
-            // the bar's own button for the drawer is (the drawer covers the bar there).
+            // Rex's first row: the button that puts the list away at the left. In the drawer of a list that a hand put away it is the one that brings the list back, where the
+            // bar's own (or the corner's) stands under the drawer.
             .child(
                 div()
                     .flex()

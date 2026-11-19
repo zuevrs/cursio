@@ -17,6 +17,8 @@ use std::time::Duration;
 /// dash is the name of a pane's button (`pane-close-91`).
 const OF_THE_FRAME: &[&str] = &[
     "sessions",
+    // His A1018: the three-line button is the bar's alone, for the drawer of a list that hides itself (the drawer, which is the list's own column, has none of its own and wears the
+    // panel sign `side-show` where a hand put the list away, below). The table says which buttons wear the rest ink, not where they stand, so the name stays.
     "tabs-list",
     "new-tab",
     "palette",

@@ -319,7 +319,10 @@ fn a_list_put_away_by_its_button_comes_out_at_the_left_edge_over_panes_that_do_n
     for here in ["sidebar", "side-list", "new-tab", "side-tab-0", "side-tab-1"] {
         assert!(seen.contains_key(here), "the column of the list is in it: {here} in {:?}", names(&seen));
     }
-    assert!(seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout"), "its first row has the button that puts the drawer away, and no layout button");
+    // Mended to the new fact by his A1018 (rule 8): the drawer's first row used to have `tabs-list`, "the button that puts the drawer away". The drawer is the list's own column now, so where
+    // the list has its hide button it has the panel sign that brings the list back (`side-show`); `tabs-list` is the bar's, for a list that hides itself, which this one does not.
+    assert!(seen.contains_key("side-show"), "its first row has the panel sign that brings the list back: {:?}", names(&seen));
+    assert!(!seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout") && !seen.contains_key("side-hide"), "and no menu sign, no layout button and no hide button: {:?}", names(&seen));
     assert_eq!(panes_begin(cx, &workspace), begin, "the panes did not move for it");
     assert_eq!(column(cx, &workspace, 860.0), 0.0, "and the layout still has no column");
     assert!(away(cx, &workspace), "the list is still put away: the drawer is a look at it");
@@ -358,6 +361,56 @@ fn a_list_put_away_by_its_button_comes_out_at_the_left_edge_over_panes_that_do_n
     leave(cx, handle, 0.0, MIDDLE + 40.0);
     pass(cx, handle, 450);
     assert!(!up(cx, &workspace), "out of the window for 400 ms");
+}
+
+/// What the column of the list holds in its head and its foot, and so what the drawer of a list that a hand put away holds in the same places (his A1018): the search, the chip of the
+/// projects, the funnel, the one menu and the plus.
+const OF_THE_COLUMN: [&str; 5] = ["side-search", "strip-scope-chip", "side-eye", "side-more", "new-tab"];
+
+/// Whether a box that a frame drew is wholly inside the drawer at rest: the column is `model::WIDTH` wide and the window is 700 points high.
+fn in_the_drawer(at: [f32; 4]) -> bool {
+    at[0] >= 0.0 && at[1] >= 0.0 && at[0] + at[2] <= model::WIDTH && at[1] + at[3] <= 700.0
+}
+
+/// The drawer of a list that a hand put away is the list's own column floated over the panes (his A1018, «она же должна быть в футтере. т.е. при наведении открывается совсем другой
+/// сайдбар»): the search and the chip of the projects in its head, the funnel, the one menu and the plus in its foot, and, where the list has its hide button, the panel sign that brings
+/// the list back into the layout. The three-line sign `tabs-list` is the bar's, for a list that hides itself, and is not in it. While the drawer is drawn the bar and the corner draw none of
+/// these doors, and the one menu has no line for the funnel (it is in the foot) and has one for the Sessions (the drawer has no group for them: their panel is beside the panes).
+#[gpui_kit::test]
+fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_and_its_panel_sign_brings_the_list_back(cx: &mut TestAppContext) {
+    // `Hover`: the corner draws nothing of its own at rest and the pill is not up while the pointer is at the edge, so what a frame names then is the drawer's own.
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Never, ChromeWhenListAway::Hover);
+    put_away(cx, handle, &workspace);
+    let lines = |cx: &mut TestAppContext| read(cx, &workspace, |ws| ws.bar_away.borrow().clone());
+    let rest = spots(cx, handle, "");
+    assert!(!rest.contains_key("side-search") && !rest.contains_key("side-eye"), "nothing of the column is drawn while the drawer is down: {:?}", names(&rest));
+    assert!(lines(cx).contains(&"side-eye"), "with the drawer down the funnel is a line of the one menu: {:?}", lines(cx));
+
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    assert!(up(cx, &workspace) && !pill_is_up(cx, &workspace), "the edge brought the drawer, and the pill is not up");
+    let seen = spots(cx, handle, "");
+    for door in OF_THE_COLUMN.into_iter().chain(["side-show"]) {
+        let at = *seen.get(door).unwrap_or_else(|| panic!("{door} is not in the drawer: {:?}", names(&seen)));
+        assert!(in_the_drawer(at), "{door} is in the drawer's own column: {at:?}");
+    }
+    for gone in ["tabs-list", "tabs-layout", "side-hide"] {
+        assert!(!seen.contains_key(gone), "{gone}: the drawer has no menu sign, no layout button and no hide button, it is away already: {:?}", names(&seen));
+    }
+    let (show, search, chip, eye, more, plus) = (seen["side-show"], seen["side-search"], seen["strip-scope-chip"], seen["side-eye"], seen["side-more"], seen["new-tab"]);
+    assert!(show[0] < search[0] && show[1] < bar_row() && search[1] < bar_row(), "the panel sign is the first of the first row and the search the last: {show:?} {search:?}");
+    assert!(chip[1] >= bar_row(), "the chip of the projects is in the row under it: {chip:?}");
+    assert!(eye[0] < more[0] && more[0] < plus[0] && eye[1] > 600.0 && more[1] > 600.0 && plus[1] > 600.0, "the foot is the list's: the funnel, the one menu, the plus: {eye:?} {more:?} {plus:?}");
+    let said = lines(cx);
+    assert!(said.contains(&"sessions") && !said.contains(&"side-eye"), "the one menu has a line for the Sessions and none for the funnel while the foot has it: {said:?}");
+    assert!(away(cx, &workspace) && column(cx, &workspace, 860.0) == 0.0, "the list is still put away: the drawer is a look at it");
+
+    // The panel sign is where the list has its hide button, and it brings the list back into the layout.
+    press_named(cx, handle, "side-show");
+    assert!(!away(cx, &workspace), "the panel sign brought the list back");
+    assert!(!up(cx, &workspace), "and the list is in its place with no drawer over it");
+    assert_eq!(column(cx, &workspace, 860.0), model::WIDTH);
+    assert_eq!(panes_begin(cx, &workspace), model::WIDTH);
+    assert!(!lines(cx).contains(&"side-eye"), "the funnel is in the list's foot again, and not a line of a menu: {:?}", lines(cx));
 }
 
 #[gpui_kit::test]

@@ -146,10 +146,10 @@ fn with_one_project_the_chip_is_drawn_and_its_menu_lists_that_project_and_the_do
     assert!(!menu.contains_key("strip-scope-row-1"), "alpha is the one project: {:?}", menu.keys().collect::<Vec<_>>());
 }
 
-/// What is shown is what is walked: ⌘1 to ⌘9 and the steps of the arrows go over the narrowed list, and a list that hides in its drawer, which has no chip to say why a tab would be
-/// missing, shows and walks every tab.
+/// What is shown is what is walked: ⌘1 to ⌘9 and the steps of the arrows go over the narrowed list, and so do they for a list that hides in its drawer, which is the list's own column with
+/// the chip in its head (his A1018) and shows the tabs that the chip says.
 #[gpui_kit::test]
-fn the_keys_walk_the_narrowed_list_and_the_drawer_of_a_hiding_list_has_every_tab(cx: &mut TestAppContext) {
+fn the_keys_walk_the_narrowed_list_and_so_does_the_drawer_of_a_hiding_list_which_has_the_chip(cx: &mut TestAppContext) {
     let places = Places::new("list-chip-keys");
     let (_guard, handle, view) = three(cx, TabsLayout::Vertical, &places);
     let order = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| view.read(cx).listed_tabs(window, cx)).expect("the window is open");
@@ -164,14 +164,21 @@ fn the_keys_walk_the_narrowed_list_and_the_drawer_of_a_hiding_list_has_every_tab
     assert_eq!(cx.update(|cx| view.read(cx).active), 4, "⌘3 has no row: nothing moves, and a tab that is not listed is not gone to");
     with(cx, handle, &view, |ws, window, cx| ws.step_tab(1, window, cx));
     assert_eq!(cx.update(|cx| view.read(cx).active), 1, "the next tab after the last row of the list is its first, and never a tab of another project");
-    // A list that hides itself has its drawer and no chip: it is not narrowed, whatever the scope was.
+    // Mended to the new fact by his A1018 (rule 8): a list that hides itself had a drawer with no chip, which showed and walked every tab whatever the scope was. The drawer is the list's own
+    // column now, with the chip in its head, so it is narrowed by the scope as the list is, and the keys count the rows that it shows.
     with(cx, handle, &view, |ws, _, cx| {
         ws.config.tabs_hide = TabsHide::Auto;
         cx.notify();
     });
     spots(cx, handle, "");
     assert_eq!(scope_of(cx, &view), Some(places.beta.clone()), "the scope is as it was");
-    assert_eq!(order(cx), Some(vec![0, 2, 1, 4, 3]), "the drawer shows every tab, and the keys count every tab");
+    assert_eq!(order(cx), Some(vec![1, 4]), "the drawer shows the tabs of the chosen project, and the keys count those");
+    with(cx, handle, &view, |ws, _, cx| ws.bring_the_drawer(cx));
+    settle(cx);
+    let seen = spots(cx, handle, "");
+    assert!(seen.contains_key("strip-scope-chip"), "the drawer has the chip that says why the list is short: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(seen.contains_key("side-tab-1") && seen.contains_key("side-tab-4"), "the drawer lists the two tabs of beta: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(!seen.contains_key("side-tab-0") && !seen.contains_key("side-tab-2") && !seen.contains_key("side-tab-3"), "and none of the others: {:?}", seen.keys().collect::<Vec<_>>());
 }
 
 /// A chosen project with no tab in the list keeps the list's own empty word: the eye on (only what goes on is listed) and a project chosen leaves nothing, and the block that says so is
