@@ -391,7 +391,7 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
                 let space = n.0 - (b.0 + b.2);
                 assert!(space >= slots::GAP - 0.5, "{name} and {next} are {space} apart {when}");
                 if right_of(name) == right_of(next) && !matches!(name.as_str(), "chat-attach") {
-                    assert!((space - slots::GAP).abs() <= 0.5, "{name} and {next} are {space} apart, not {} {when}", slots::GAP);
+                    assert!((space - slots::GAP).abs() <= 0.5, "{name} and {next} are {space} apart, not {} {when}: {b:?} {n:?} (their raw middles {:?} {:?})", slots::GAP, crate::probe::centre(name), crate::probe::centre(next));
                 }
             }
         }

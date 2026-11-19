@@ -46,7 +46,8 @@ fn through_the_turn(cx: &mut TestAppContext, height: f32) -> (f32, Vec<(f32, f32
     drawn(cx, handle, &view, 860.0, height);
     pass(400);
     let whole = drawn(cx, handle, &view, 860.0, height);
-    let (top, line) = (answer_top(&whole), whole["chat-live-line"]);
+    let line = *whole.get("chat-live-line").unwrap_or_else(|| panic!("the line stands once it has come: {:?}", whole.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>()));
+    let top = answer_top(&whole);
     assert!(line.3 <= ROOM, "the line fits the room that it keeps: {line:?} in {ROOM}");
     let mut seen = Vec::new();
     for secs in 3..23 {
