@@ -140,6 +140,8 @@ impl SettingsView {
             list.iter().filter(|plugin| crate::plugin_host::plugin_log_path(&data, &plugin.id).is_file()).map(|plugin| plugin.id.clone()).collect();
         self.plugins.list = list;
         self.plugins.known = known;
+        // The Diagnostics page tells each plugin as `cursio plugin doctor` does, from this same list.
+        self.diagnostics_plugins_changed();
         cx.notify();
     }
 

@@ -479,3 +479,5 @@ mod limit_near_row;
 mod ask_cold_row;
 // Gemini CLI at the one version where its hooks were seen not to run over ACP: `Needs an update`, the card's words under the row and no button.
 mod agents_outdated_gemini;
+// The Diagnostics page: its row in the list, what it says before the look at the computer and after it, the copy of the report, the folder of the logs and the plugins (b2609).
+mod diagnostics;

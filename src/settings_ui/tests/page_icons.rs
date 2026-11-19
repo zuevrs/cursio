@@ -5,7 +5,7 @@ use super::*;
 use gpui_kit::AssetSource as _;
 
 /// The picture of each listed page: the choice of the study, one line of the set for each, in the order of the list.
-const PICTURES: [(Page, &str); 15] = [
+const PICTURES: [(Page, &str); 16] = [
     (Page::General, assets::SLIDERS_HORIZONTAL),
     (Page::Appearance, assets::PALETTE),
     (Page::Notifications, assets::BELL),
@@ -21,6 +21,8 @@ const PICTURES: [(Page, &str); 15] = [
     (Page::Computers, assets::LAPTOP),
     (Page::Schedules, assets::CALENDAR_CLOCK),
     (Page::Plugins, assets::PLUG),
+    // Mended to the new fact (b2609): the Diagnostics page stands between the Plugins and About, and wears the eye (no other row has it).
+    (Page::Diagnostics, assets::EYE),
     (Page::About, assets::INFORMATION_CIRCLE),
 ];
 
@@ -55,8 +57,8 @@ fn each_listed_page_wears_the_picture_that_was_chosen_for_it_and_the_table_is_th
 #[test]
 fn the_list_begins_with_general_which_is_the_first_page_of_the_first_group() {
     assert_eq!(Page::ALL[0], Page::General, "the settings open on the first page of the list");
-    assert_eq!(Page::ALL.len(), 16, "mended to the new fact (`build280_subscriptions_place`): the Subscriptions page is the sixteenth slot");
-    assert_eq!(Page::listed_pages().len(), 15, "Customize is a sheet and has no row");
+    assert_eq!(Page::ALL.len(), 17, "mended to the new fact (b2609, after `build280_subscriptions_place`): the Diagnostics page is the sixteenth slot and About the seventeenth");
+    assert_eq!(Page::listed_pages().len(), 16, "Customize is a sheet and has no row");
     assert_eq!(Page::listed_pages()[0], Page::General);
     assert_eq!((Page::General.title(), Page::General.name(), Page::General.group()), ("General", "general".to_string(), "Personal"));
     // The group of a page is a word of the five that the list draws, or the page's own word for About, which has no name over it.
@@ -65,7 +67,8 @@ fn the_list_begins_with_general_which_is_the_first_page_of_the_first_group() {
         assert!(["Personal", "Work", "Agents", "Integrations", "Automation", "About"].contains(word), "{word}");
     }
     for page in Page::ALL {
-        assert_eq!(page.group_name().is_some(), page != Page::About, "{page:?}: every group but About is named");
+        // Mended to the new fact (b2609): the group of About has two pages, Diagnostics over About, and has no word over it.
+        assert_eq!(page.group_name().is_some(), !matches!(page, Page::About | Page::Diagnostics), "{page:?}: every group but About's is named");
         if let Some(name) = page.group_name() {
             assert_eq!(name, page.group(), "{page:?}: the name that is drawn is the word of the group");
         }

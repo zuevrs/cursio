@@ -195,7 +195,7 @@ fn build_trouble(last: Option<&BuildStatus>) -> Option<BuildTrouble> {
 /// The STATUS of a plugin in `list` and `doctor`: `off` says nothing of a plugin that cannot be turned on because its last build failed
 /// (fix132 r3, F20: `off` there sent a person to `enable`, which builds it again and fails again), so for such a plugin it is `build failed`.
 /// Every other status is `status_text`'s, and the JSON keeps `status` and `build` as they were.
-fn status_words(p: &PluginSummary) -> String {
+pub(crate) fn status_words(p: &PluginSummary) -> String {
     match (&p.status, build_trouble(p.last_build.as_ref())) {
         (PluginStatus::Off, Some(BuildTrouble::Failed)) => "build failed".to_string(),
         (PluginStatus::Off, Some(BuildTrouble::TimedOut)) => "build timed out".to_string(),
@@ -603,7 +603,8 @@ fn logs(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-fn diagnose_plugin(p: &PluginSummary) -> (bool, String) {
+/// What `cursio plugin doctor` says of one plugin: whether it is as it should be, and the words. The Diagnostics page of the settings says the same words.
+pub(crate) fn diagnose_plugin(p: &PluginSummary) -> (bool, String) {
     diagnose_plugin_in(p, &config::data_dir())
 }
 

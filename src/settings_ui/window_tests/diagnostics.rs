@@ -1,0 +1,222 @@
+//! The Diagnostics page of the settings in a window (`diagnostics_page.rs`, b2609): its row in the list between Plugins and About, what it says while the first look at the
+//! computer is out and after it, the button that copies the report (exactly the report, with no secret and the home folder as `~`), the button that shows the folder of the
+//! logs, the plugins as the plugin doctor tells them, and that the one search finds the rows by what a person would type. Nothing here asks the session server or runs a
+//! program: a test says what the look found (`diagnostics_found`), as the page's own look does in the background.
+
+use super::*;
+use crate::doctor::standing::{Look, PluginLine, report_text, sample_look_at};
+use crate::plugin_proto::{PluginStatus, PluginSummary};
+use gpui_kit::ClipboardItem;
+
+fn home() -> String {
+    crate::os_paths::home_dir().to_string_lossy().into_owned()
+}
+
+fn clipboard(cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
+}
+
+/// The page is told what its look found.
+fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, look: Look) {
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.diagnostics_found(look, cx))).expect("the window is open");
+}
+
+/// The window says what its plugins are, as the workspace does.
+fn plugins_are(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, list: Vec<PluginSummary>, known: bool) {
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugins(list, known, cx))).expect("the window is open");
+}
+
+fn plugin(id: &str, name: &str, status: PluginStatus) -> PluginSummary {
+    PluginSummary { id: id.to_string(), name: name.to_string(), version: "0.1.0".to_string(), status, ..PluginSummary::default() }
+}
+
+/// What the one search is given of the page, as (title, words under it).
+fn rows(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<(&'static str, String)> {
+    cx.update(|cx| view.read(cx).searchable_of(Page::Diagnostics).into_iter().map(|(title, detail, ..)| (title, detail)).collect())
+}
+
+#[gpui_kit::test]
+fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looking_until_the_look_is_in(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    let boxes = drawn(cx, handle);
+    for name in ["page-plugins", "page-diagnostics", "page-about"] {
+        assert!(boxes.has(name), "{name} is not drawn: {:?}", boxes.0.keys().filter(|key| key.starts_with("page-")).collect::<Vec<_>>());
+    }
+    assert!(boxes.at("page-plugins").bottom() <= boxes.at("page-diagnostics").y + 0.5, "Diagnostics is under Plugins");
+    assert!(boxes.at("page-diagnostics").bottom() <= boxes.at("page-about").y + 0.5, "and About, the last row, is under it");
+    // Until the first look is in, the page says so and offers only the look again: nothing to copy and no folder to show yet.
+    assert!(boxes.has("diagnostics-check-again"), "{:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-")).collect::<Vec<_>>());
+    for gone in ["diagnostics-copy-report", "diagnostics-show-logs", "diagnostics-server", "diagnostics-hooks-claude"] {
+        assert!(!boxes.has(gone), "{gone} is drawn before the first look is in");
+    }
+    let seen = said(cx, &view);
+    assert!(seen.contains("  diagnostics: looking\n"), "{seen}");
+    let looking = rows(cx, &view);
+    assert_eq!(
+        looking.iter().map(|(title, _)| *title).collect::<Vec<_>>(),
+        ["On this computer", "Session server", "Logs", "Plugin check", "Look again", "Report for an issue"]
+    );
+    assert!(looking[0].1.starts_with("Looking at this computer"), "{looking:?}");
+}
+
+#[gpui_kit::test]
+fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_its_hooks_and_the_server_and_the_logs_are_told(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    found(cx, handle, &view, sample_look_at(&home()));
+    let boxes = drawn(cx, handle);
+    for name in ["diagnostics-hooks-claude", "diagnostics-hooks-codex", "diagnostics-server", "diagnostics-show-logs", "diagnostics-check-again", "diagnostics-copy-report"] {
+        assert!(boxes.has(name), "{name} is not drawn: {:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-")).collect::<Vec<_>>());
+    }
+    assert!(!boxes.has("diagnostics-hooks-omp"), "an agent that is not on this computer has no row");
+    let table = rows(cx, &view);
+    let titles: Vec<&str> = table.iter().map(|(title, _)| *title).collect();
+    // The card of the computer first (what it found, the server, the logs, the plugin check), then the agents that are here, then the report.
+    assert_eq!(titles, ["On this computer", "Session server", "Logs", "Plugin check", "Claude Code", "Codex", "Look again", "Report for an issue"]);
+    let said_of = |title: &str| table.iter().find(|(row, _)| *row == title).map(|(_, said)| said.clone()).unwrap_or_default();
+    assert!(said_of("On this computer").starts_with("2 of the 9 agents Cursio knows are on this computer\nNot here: "), "{}", said_of("On this computer"));
+    assert!(said_of("On this computer").contains("Grok") && !said_of("On this computer").contains("Claude Code"), "the names of the agents that are away: {}", said_of("On this computer"));
+    assert_eq!(said_of("Claude Code"), "2.1.9 is out, you have 2.1.2\nHooks are partly installed: 6 of 9");
+    assert!(said_of("Codex").starts_with("0.5.1 is the newest\nHooks are installed and not trusted yet"), "{}", said_of("Codex"));
+    let server = said_of("Session server");
+    assert!(server.starts_with("running, with 3 panes\nFolder: "), "{server}");
+    assert!(said_of("Logs").contains("window.log: when the window started"), "{}", said_of("Logs"));
+    // The dump says the same, for a script that reads it.
+    let seen = said(cx, &view);
+    assert!(seen.contains("  diagnostics: 2 agents here, 7 away; server running, with 3 panes; plugins unknown\n"), "{seen}");
+    assert!(seen.contains("  diagnostics agent claude: hooks stale; 2.1.9 is out, you have 2.1.2 | Hooks are partly installed: 6 of 9\n"), "{seen}");
+    assert!(seen.contains("  diagnostics agent codex: hooks silent; "), "{seen}");
+    assert!(seen.contains("  diagnostics report: ready\n"), "{seen}");
+}
+
+#[gpui_kit::test]
+fn copy_report_puts_the_report_and_only_the_report_on_the_clipboard_and_says_copied_until_the_page_is_opened_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    let look = sample_look_at(&home());
+    found(cx, handle, &view, look.clone());
+    plugins_are(
+        cx,
+        handle,
+        &view,
+        vec![plugin("tidy", "Tidy", PluginStatus::Running), plugin("waiting", "", PluginStatus::NeedsApproval)],
+        true,
+    );
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("what I copied".to_string())));
+    drawn(cx, handle);
+    assert_eq!(clipboard(cx).as_deref(), Some("what I copied"), "a page that is only drawn copies nothing");
+    // The button is at the foot of a long page: it is taken into the window of the body first, as a script would scroll, or the press lands on what lies there.
+    super::cursor_rows::into_view(cx, handle, &view, "diagnostics-copy-report");
+    click(cx, handle, "diagnostics-copy-report");
+    drawn(cx, handle);
+    let copied = clipboard(cx).expect("the report was copied");
+    let lines: Vec<PluginLine> = [plugin("tidy", "Tidy", PluginStatus::Running), plugin("waiting", "", PluginStatus::NeedsApproval)].iter().map(PluginLine::of).collect();
+    assert_eq!(copied, report_text(&look, &lines, true, &home()), "exactly the text of the page's report, which `doctor::standing` makes");
+    assert!(copied.contains("waiting: needs approval: needs approval: plugin.toml"), "the plugin doctor's words for a plugin that waits: {copied}");
+    // Nothing of the person's own: the home is a tilde (where the home is more than the root), and no key or variable stands in it.
+    if home().len() > 1 {
+        assert!(!copied.contains(&home()), "the home folder is written `~`: {copied}");
+    }
+    assert!(copied.contains("\n~") || copied.contains(" ~"), "{copied}");
+    assert!(cx.update(|cx| view.read(cx).diagnostics.copied), "and the button says so");
+    assert!(said(cx, &view).contains("  diagnostics report: copied\n"));
+    // Another press copies the same text again.
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("another".to_string())));
+    click(cx, handle, "diagnostics-copy-report");
+    assert_eq!(clipboard(cx), Some(copied));
+    // The page opened again offers the copy again.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Tools, window, cx))).expect("the window is open");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Diagnostics, window, cx))).expect("the window is open");
+    drawn(cx, handle);
+    assert!(!cx.update(|cx| view.read(cx).diagnostics.copied), "a page that is opened again says `Copy report` again");
+}
+
+#[gpui_kit::test]
+fn show_folder_has_the_system_show_the_folder_of_the_logs_and_nothing_else_is_started(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    let mut look = sample_look_at(&home());
+    look.logs_dir = std::path::PathBuf::from("/stand-in/diagnostics-logs-folder");
+    found(cx, handle, &view, look);
+    drawn(cx, handle);
+    super::cursor_rows::into_view(cx, handle, &view, "diagnostics-show-logs");
+    click(cx, handle, "diagnostics-show-logs");
+    let opened = crate::files::opened();
+    assert!(opened.iter().any(|line| line.ends_with("/stand-in/diagnostics-logs-folder")), "the folder of the logs was asked of the system: {opened:?}");
+}
+
+#[gpui_kit::test]
+fn the_plugins_are_told_as_the_plugin_doctor_tells_them_and_a_server_that_does_not_host_them_is_said_so(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    found(cx, handle, &view, sample_look_at(&home()));
+    // The server of this window does not host plugins until the window says it does: that is said, and no list is told as if it were true.
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.0.keys().any(|key| key.starts_with("diagnostics-plugin-")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert_eq!(rows(cx, &view).iter().find(|(title, _)| *title == "Plugin check").map(|(_, said)| said.as_str()), Some("Not hosted by this session server"));
+    plugins_are(cx, handle, &view, Vec::new(), true);
+    assert_eq!(rows(cx, &view).iter().find(|(title, _)| *title == "Plugin check").map(|(_, said)| said.as_str()), Some("No plugins are installed"));
+    // Two plugins, one that runs and one that waits for an approval.
+    plugins_are(cx, handle, &view, vec![plugin("tidy", "Tidy", PluginStatus::Running), plugin("waiting", "", PluginStatus::NeedsApproval)], true);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("diagnostics-plugin-tidy") && boxes.has("diagnostics-plugin-waiting"), "{:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-")).collect::<Vec<_>>());
+    let table = rows(cx, &view);
+    assert_eq!(table.iter().find(|(title, _)| *title == "Plugin check").map(|(_, said)| said.as_str()), Some("1 of 2 need a look"));
+    assert_eq!(table.iter().find(|(title, _)| *title == "Tidy").map(|(_, said)| said.as_str()), Some("running"));
+    let waiting = table.iter().find(|(title, _)| *title == "waiting").map(|(_, said)| said.clone()).unwrap_or_default();
+    assert!(waiting.starts_with("needs approval: plugin.toml or the program it runs"), "{waiting}");
+    let seen = said(cx, &view);
+    assert!(seen.contains("  diagnostics plugin tidy: running; running\n"), "{seen}");
+    assert!(seen.contains("  diagnostics plugin waiting: needs approval; needs approval: plugin.toml"), "{seen}");
+    // All of them as they should be.
+    plugins_are(cx, handle, &view, vec![plugin("tidy", "Tidy", PluginStatus::Running)], true);
+    assert_eq!(rows(cx, &view).iter().find(|(title, _)| *title == "Plugin check").map(|(_, said)| said.as_str()), Some("1 plugin, as it should be"));
+}
+
+#[gpui_kit::test]
+fn what_the_search_is_given_is_what_the_page_draws_in_each_of_its_states(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    let check = |cx: &mut TestAppContext, state: &str| {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                let items = view.items(Page::Diagnostics, window, cx);
+                let mut from_items = Vec::new();
+                super::searchable(&items, None, &mut from_items);
+                assert_eq!(view.searchable_of(Page::Diagnostics), from_items, "{state}: the table of the search and the page's own rows differ");
+                assert!(!from_items.is_empty(), "{state}");
+            })
+        })
+        .expect("the window is open");
+    };
+    check(cx, "looking");
+    found(cx, handle, &view, sample_look_at(&home()));
+    check(cx, "found");
+    plugins_are(cx, handle, &view, vec![plugin("tidy", "Tidy", PluginStatus::Running), plugin("waiting", "", PluginStatus::NeedsApproval)], true);
+    check(cx, "with plugins");
+    plugins_are(cx, handle, &view, Vec::new(), false);
+    check(cx, "not hosted");
+}
+
+#[gpui_kit::test]
+fn the_rows_are_found_by_the_search_by_the_words_a_person_would_type(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for (query, title) in [
+        ("doctor", "On this computer"),
+        ("hooks", "On this computer"),
+        ("version newest", "On this computer"),
+        ("session server", "Session server"),
+        ("log folder", "Logs"),
+        ("plugin doctor", "Plugin check"),
+        ("look again", "Look again"),
+        ("report for an issue", "Report for an issue"),
+        ("copy report", "Report for an issue"),
+    ] {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                // The field keeps what was typed before: each query is typed into an empty one.
+                view.search.update(cx, |field, cx| field.clear(window, cx));
+                view.type_search(query, window, cx);
+            })
+        })
+        .expect("the window is open");
+        drawn(cx, handle);
+        let hits = cx.update(|cx| view.read(cx).results_shown.clone());
+        assert!(hits.iter().any(|(page, row, ..)| *page == Page::Diagnostics && *row == title), "{query:?}: {hits:?}");
+    }
+}

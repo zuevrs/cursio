@@ -32,7 +32,8 @@ fn every_page_in_the_list_has_one_lead_that_is_a_short_plain_sentence_unlike_the
         assert!(!seen.contains(&lead), "{}: another page has the same lead: {lead}", page.title());
         seen.push(lead);
     }
-    assert_eq!(seen.len(), 15, "the list has fifteen pages, each with its lead");
+    // MENDED to the new fact (b2609): the Diagnostics page is a row more, with its lead.
+    assert_eq!(seen.len(), 16, "the list has sixteen pages, each with its lead");
 }
 
 #[test]
