@@ -659,6 +659,24 @@ impl Terminal {
             }
         });
 
+        // The pictures that the pane drew are in the window's atlas until they are let go of (`App::drop_image`), and the store that holds them goes with the pane: every one of them is given
+        // back when the pane is closed, as the ones that left the store were (`ImageStore::retire`). The window may be in the middle of an update that took it out of the app's list, where
+        // its atlas cannot be reached, so they are let go of when that update has ended.
+        let drawn = images.clone();
+        cx.on_release(move |_: &mut Terminal, cx| {
+            let given_back = {
+                let mut store = drawn.lock().unwrap_or_else(|e| e.into_inner());
+                store.clear();
+                store.take_retired()
+            };
+            cx.defer(move |cx| {
+                for image in given_back {
+                    cx.drop_image(image, None);
+                }
+            });
+        })
+        .detach();
+
         Terminal {
             term,
             images,
@@ -3104,6 +3122,11 @@ mod ran_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_drew_tests.rs"]
 mod drew_tests;
+
+/// The pictures that a pane drew are given back to the window when the pane is closed (`Terminal::build`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_images_release_tests.rs"]
+mod images_release_tests;
 
 #[cfg(test)]
 mod tests {
