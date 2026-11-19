@@ -1775,7 +1775,8 @@ mod tests {
         assert!(told.iter().any(|told| told.id == 6 && told.home.is_some()), "{told:?}");
         drop(ask);
         drop(window);
-        assert!(served.join().unwrap().is_ok(), "the far end ends well when it is hung up on");
+        let ended = served.join().unwrap();
+        assert!(ended.is_ok(), "the far end ends well when it is hung up on: {ended:?}");
     }
 
     /// This computer as the far end of a test: the agents of the table, the programs that are said to be on it, and a
