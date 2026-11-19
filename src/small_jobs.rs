@@ -469,6 +469,21 @@ mod tests {
         assert_eq!(age_of("small-jobs-age-kept", UNIX_EPOCH), Some(Duration::ZERO));
     }
 
+    /// The time that a file kept is a number that nobody checked (a file that was edited by hand or damaged): `UNIX_EPOCH` plus that many seconds panics on Windows from about 9e11 (the
+    /// clock there ends in the year 30828) and on every system for `u64::MAX`, and the tab of another agent in the first menu is drawn by it. Such a time is no time: the list is as old
+    /// as 1970 (`asked::time_of`), which is asked again, and says so in words.
+    #[test]
+    fn a_time_that_no_clock_holds_in_the_file_of_the_lists_is_an_old_list_and_not_a_panic() {
+        let dir = crate::testkit::scratch::dir("small-jobs-huge-time");
+        let _disk = keep_in(&dir);
+        let week = Duration::from_secs(7 * 86_400);
+        for (agent, at) in [("small-jobs-huge-a", 1_000_000_000_000), ("small-jobs-huge-b", 900_000_000_000_000), ("small-jobs-huge-c", u64::MAX)] {
+            keep_for_test(agent, &listing(&["a"]), at);
+            assert!(kept_ago(agent, SystemTime::now()).is_some(), "{at}: a list of an earlier run is told how long ago it was seen");
+            assert!(age_of(agent, SystemTime::now()).is_some_and(|age| age > week), "{at}: a list with no time that any clock holds is old, so it is asked again");
+        }
+    }
+
     #[test]
     fn a_try_that_left_the_model_out_is_remembered_until_one_that_used_it() {
         assert_eq!(not_used_words("small-jobs-test-try", "Codex", "mini"), None);
