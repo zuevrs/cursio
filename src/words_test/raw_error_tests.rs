@@ -12,11 +12,12 @@
 //! is followed that one step. A call returns an `io::Error` when it is a function of `std::fs` or `std::io`, of a `File` or a socket, a program that is
 //! started (`spawn()`, `output`, `status`), a method of `Read` or `Write`, a function of a type of this program that is declared to return an `io::Result`
 //! (`Line::open`), a function of this program that is, or a function of another module that the file of that module declares so (`os_fs::canonical`,
-//! `crate::os_fs::canonical`), or a chain that makes an `io::Error` itself (`Err(io::Error::other(..))`). The other way that the words get into a text, `error.to_string()`,
+//! `crate::os_fs::canonical`), a function that a parameter holds and is declared to give one (`connect: impl Fn(bool) -> io::Result<Session>`), or a chain that makes an
+//! `io::Error` itself (`Err(io::Error::other(..))`). The other way that the words get into a text, `error.to_string()`,
 //! is looked for in the same way, anywhere in the code, and a `String` that is made of the words of `why` has none.
 //!
 //! What it does not see is not found, and is not said to be fine: an error that went through a method of a type of the program (`line.call(..)`), a function
-//! that a variable holds, an `Option` or a tuple of results, what a thread gave back, a function that is not declared to return an `io::Result` (or that
+//! that a variable holds (a `let`, a field), an `Option` or a tuple of results, what a thread gave back, a function that is not declared to return an `io::Result` (or that
 //! has a name that the program declares another way somewhere else and is called by that name alone), `?` into another kind of error, or a `write!` that is
 //! asked for its error. The places it finds are in `NOT_YET_MENDED`, by file: a table that only shrinks (a place mended takes its number down, a new place
 //! cannot be added).
@@ -78,6 +79,7 @@ const READS_THE_TEXT: &[&str] = &["explain"];
 /// found when it learned to see more, less what has been mended since. The table only goes down: a place that is mended takes its number down (a
 /// file with none leaves the table), and a place that is new is a fault whatever the table says.
 const NOT_YET_MENDED: &[(&str, usize)] = &[
+    ("src/app.rs", 1),
 ];
 
 /// A place that puts an `io::Error` into a line bare.
@@ -409,6 +411,50 @@ fn signatures(code: &str) -> Vec<(String, bool, Option<String>)> {
     out
 }
 
+/// The names of the parameters that hold a function that returns an `io::Result` (`connect: impl Fn(bool) -> std::io::Result<Session>`): a call of one gives an `io::Error`.
+fn closure_names(code: &str) -> BTreeSet<String> {
+    let bytes = code.as_bytes();
+    let mut out = BTreeSet::new();
+    for keyword in ["Fn(", "FnMut(", "FnOnce("] {
+        for (p, _) in code.match_indices(keyword) {
+            if p > 0 && Walk::is_word_byte(bytes[p - 1]) {
+                continue;
+            }
+            let Some(close) = matching(bytes, p + keyword.len() - 1) else { continue };
+            let after = skip_blank_forward(bytes, close + 1);
+            if !bytes[after.min(bytes.len())..].starts_with(b"->") {
+                continue;
+            }
+            let mut angle = 0usize;
+            let mut end = bytes.len();
+            for (i, b) in bytes.iter().enumerate().skip(after + 2) {
+                match b {
+                    b'<' => angle += 1,
+                    b'>' => angle = angle.saturating_sub(1),
+                    b',' | b')' | b'{' | b';' if angle == 0 => {
+                        end = i;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            if !(contains(&bytes[after..end], b"io::Result") || contains(&bytes[after..end], b"io::Error")) {
+                continue;
+            }
+            // The name that the type is given to: the word before the `:` that stands before the type (`connect: impl Fn(..)`, `write: &mut dyn FnMut(..)`).
+            let floor = p.saturating_sub(40);
+            let Some(colon) = (floor..p).rev().find(|i| bytes[*i] == b':' && bytes.get(i + 1) != Some(&b':') && (*i == 0 || bytes[i - 1] != b':')) else { continue };
+            if !bytes[colon + 1..p].iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'&' | b'<' | b' ')) {
+                continue;
+            }
+            let name = word_ending_at(bytes, skip_blank_back(bytes, colon));
+            if !name.is_empty() {
+                out.insert(text(name));
+            }
+        }
+    }
+    out
+}
 /// The variants that hold an `io::Error`: `Io(io::Error)`, `Io(std::io::Error)`.
 fn io_variants(code: &str) -> BTreeSet<String> {
     let bytes = code.as_bytes();
@@ -523,6 +569,12 @@ impl Scan<'_> {
         self.file.is_some_and(|names| names.contains(name)) || self.declared.everywhere.contains(name)
     }
 
+    /// Whether `name` is a parameter of the function that the place `at` is in, whose type is a function that gives an `io::Result`.
+    fn is_closure_param(&self, name: &str, at: usize) -> bool {
+        let start = function_start(self.code, at);
+        let end = (start..at.min(self.code.len())).find(|i| self.code[*i] == b'{').unwrap_or(at);
+        closure_names(&String::from_utf8_lossy(&self.code[start..end])).contains(name)
+    }
     /// Whether the variable `name`, as it stands at `at`, is an `io::Error`, by the nearest place before it that binds it.
     fn is_io_error(&self, name: &str, at: usize) -> bool {
         let floor = function_start(self.code, at);
@@ -958,6 +1010,10 @@ impl Scan<'_> {
             };
         }
         let path = elem.path.as_str();
+        // A call of a parameter of the function it is in, whose type gives an io::Result (`connect(false)` of `connect: impl Fn(bool) -> io::Result<Session>`).
+        if path.is_empty() && self.is_closure_param(name, elem.at) {
+            return true;
+        }
         if path == "fs::" || path.ends_with("::fs::") {
             return true;
         }
@@ -1665,5 +1721,36 @@ fn d(path: &Path) -> String {
         let declared = declared(&sources);
         let found: Vec<usize> = sites_in("src/user.rs", &sources[2].1, &declared).into_iter().map(|site| site.line).collect();
         assert_eq!(found, [5, 23], "a call by the path of its module is found, and one by a module that has no such function is not: {found:?}");
+    }
+
+    #[test]
+    fn a_function_that_a_parameter_holds_is_one_that_gives_an_io_error_where_its_type_says_so() {
+        let source = r#"
+fn a(path: &Path, open: impl Fn(&Path) -> io::Result<File>) -> String {
+    match open(path) {
+        Ok(_) => String::new(),
+        Err(error) => format!("no: {error}"),
+    }
+}
+fn b(path: &Path, open: impl Fn(&Path) -> Result<File, String>) -> String {
+    match open(path) {
+        Ok(_) => String::new(),
+        Err(error) => format!("no: {error}"),
+    }
+}
+fn c(path: &Path, read: &mut dyn FnMut(&Path) -> std::io::Result<String>) -> String {
+    read(path).unwrap_or_else(|error| format!("no: {error}"))
+}
+fn d(path: &Path) -> String {
+    match open(path) {
+        Ok(_) => String::new(),
+        Err(error) => format!("no: {error}"),
+    }
+}
+"#;
+        let sources = [("src/x.rs", source.to_string())];
+        let declared = declared(&sources);
+        let found: Vec<usize> = sites_in("src/x.rs", source, &declared).into_iter().map(|site| site.line).collect();
+        assert_eq!(found, [5, 15], "a parameter whose type gives an io::Result is found, and one that gives another kind of error, or a name that is no parameter, is not: {found:?}");
     }
 }
