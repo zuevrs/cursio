@@ -39,7 +39,10 @@ fn consoles_that_are_closed_in_the_middle_of_a_flood() {
         std::thread::sleep(crate::testkit::slack_for(Duration::from_millis(1500)));
         assert!(process.try_wait().expect("the program can be asked").is_none(), "the program is still printing when its pane is closed");
         drop(handle);
-        assert!(ended_within(&mut process, Duration::from_secs(20)).is_some(), "the program of a pane that is closed in the middle of its output is ended with it");
+        assert!(
+            ended_within(&mut process, crate::testkit::slack_for(Duration::from_secs(20))).is_some(),
+            "the program of a pane that is closed in the middle of its output is ended with it"
+        );
     }
 }
 
