@@ -709,7 +709,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
     let script = match std::fs::read_to_string(&path) {
         Ok(script) => script,
         Err(error) => {
-            eprintln!("cursio: cannot read script {path}: {error}");
+            eprintln!("cursio: cannot read script {path}: {}", crate::io_words::why_at(std::path::Path::new(&path), &error));
             return;
         }
     };
@@ -800,14 +800,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let path = parts.next().map_or_else(|| script_file("cursio-frametimes.txt"), str::to_string);
                     let times = frame_times(&window, cx, Duration::from_secs_f64(seconds)).await;
                     if let Err(error) = std::fs::write(&path, format!("{}\n", frame_summary(&times))) {
-                        eprintln!("cursio: cannot write {path}: {error}");
+                        eprintln!("cursio: cannot write {path}: {}", crate::io_words::why_at(std::path::Path::new(&path), &error));
                     }
                 }
                 "stamp" => {
                     let path = rest.trim();
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
                     if let Err(error) = std::fs::write(path, format!("{now:.6}\n")) {
-                        eprintln!("cursio: cannot write {path}: {error}");
+                        eprintln!("cursio: cannot write {path}: {}", crate::io_words::why_at(std::path::Path::new(path), &error));
                     }
                 }
                 #[cfg(feature = "offscreen")]
@@ -851,7 +851,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         said.push_str(&format!("{moment} taken at {} ms\n", at.as_millis()));
                     }
                     if let Err(error) = std::fs::write(format!("{prefix}.txt"), said) {
-                        eprintln!("cursio: cannot write {prefix}.txt: {error}");
+                        eprintln!("cursio: cannot write {prefix}.txt: {}", crate::io_words::why(&error));
                     }
                 }
                 "type" => {
@@ -1692,7 +1692,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let from = rest.trim();
                     let to = crate::config::config_path();
                     if let Err(error) = std::fs::copy(from, &to) {
-                        eprintln!("cursio: cannot write the config from {from}: {error}");
+                        eprintln!("cursio: cannot write the config from {from}: {}", crate::io_words::why(&error));
                     }
                 }
                 "firstrun" => {
@@ -2190,7 +2190,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         Ok(scale) if path.is_empty() => println!("{scale}"),
                         Ok(scale) => {
                             if let Err(error) = std::fs::write(path, format!("{scale}\n")) {
-                                eprintln!("cursio: cannot write {path}: {error}");
+                                eprintln!("cursio: cannot write {path}: {}", crate::io_words::why_at(std::path::Path::new(path), &error));
                             }
                         }
                         Err(error) => eprintln!("cursio: cannot read the scale: {error}"),
@@ -2250,7 +2250,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     if let Some(path) = rest.strip_prefix("file ") {
                         match std::fs::read_to_string(path.trim()) {
                             Ok(text) => cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text))),
-                            Err(error) => eprintln!("cursio: cannot read the text {}: {error}", path.trim()),
+                            Err(error) => eprintln!("cursio: cannot read the text {}: {}", path.trim(), crate::io_words::why_at(std::path::Path::new(path.trim()), &error)),
                         }
                         continue;
                     }
@@ -2275,7 +2275,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 let picture = gpui_kit::Image::from_bytes(format, bytes);
                                 cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&picture)));
                             }
-                            Err(error) => eprintln!("cursio: cannot read the picture {path}: {error}"),
+                            Err(error) => eprintln!("cursio: cannot read the picture {path}: {}", crate::io_words::why_at(std::path::Path::new(path), &error)),
                         }
                         continue;
                     }
@@ -2495,7 +2495,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             eprintln!("cursio: cannot write {name}: {error}");
                         }
                         if let Err(error) = std::fs::write(format!("{prefix}.txt"), said) {
-                            eprintln!("cursio: cannot write {prefix}.txt: {error}");
+                            eprintln!("cursio: cannot write {prefix}.txt: {}", crate::io_words::why(&error));
                         }
                     }
                     Err(why) => eprintln!("cursio: motionstrip: {why}"),
@@ -2514,7 +2514,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             tsv.push('\n');
                         }
                         if let Err(error) = std::fs::write(&out, tsv) {
-                            eprintln!("cursio: cannot write {out}: {error}");
+                            eprintln!("cursio: cannot write {out}: {}", crate::io_words::why_at(std::path::Path::new(&out), &error));
                         }
                     }
                     Err(why) => eprintln!("cursio: track: {why}"),

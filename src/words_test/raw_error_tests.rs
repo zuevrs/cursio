@@ -70,7 +70,6 @@ const GIVES_THE_ERROR: &[&str] = &["map_err", "or_else", "unwrap_or_else", "insp
 /// what has been mended since. The table only goes down: a place that is mended takes its number down (a file with none leaves the table), and
 /// a place that is new is a fault whatever the table says.
 const NOT_YET_MENDED: &[(&str, usize)] = &[
-    ("src/harness.rs", 10),
     ("src/mcp.rs", 3),
     ("src/mcp_setup.rs", 1),
     ("src/omp_config.rs", 2),
