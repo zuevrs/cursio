@@ -1479,6 +1479,10 @@ pub const SHOW_KEY: &str = "ctrl-alt-c";
 pub const ANSWER_KEY: &str = "ctrl-alt-i";
 pub const QUICK_KEY: &str = "ctrl-alt-q";
 
+/// The key that takes a picture of the window in front, of any app (`[capture]`, b2604). The capture is off until a person switches it on, so a key that a keyboard's AltGr
+/// may send is taken from nobody who did not ask for it.
+pub const CAPTURE_KEY: &str = "ctrl-alt-w";
+
 /// Whether the three keys of `SHOW_KEY` are set when a file says nothing of them: on every system but Windows (b1929).
 const KEYS_FROM_ANY_PROGRAM_AT_START: bool = !cfg!(windows);
 
@@ -2422,6 +2426,22 @@ pub struct RegionConfig {
 impl Default for RegionConfig {
     fn default() -> Self {
         RegionConfig { enabled: true, key: "ctrl-alt-p".to_string(), talk: true }
+    }
+}
+
+/// The capture of the window in front by one key (b2604): a picture of the window of any app goes on the line of the Thread that has the focus, and nothing is
+/// sent. Off until a person switches it on (Settings, macOS permissions): it needs a leave of macOS, and its key is taken from the other programs only then.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CaptureConfig {
+    pub enabled: bool,
+    /// Modifiers and a key, joined by dashes, as for the window.
+    pub key: String,
+}
+
+impl Default for CaptureConfig {
+    fn default() -> Self {
+        CaptureConfig { enabled: false, key: CAPTURE_KEY.to_string() }
     }
 }
 
@@ -3621,6 +3641,8 @@ pub struct Config {
     pub voice: VoiceConfig,
     pub rail: RailConfig,
     pub region: RegionConfig,
+    /// The key that takes a picture of the window in front (b2604).
+    pub capture: CaptureConfig,
     pub tools: ToolsConfig,
     pub usage: UsageConfig,
     /// Added to the agents Cursio knows about.
@@ -4108,6 +4130,7 @@ impl Default for Config {
             voice: VoiceConfig::default(),
             rail: RailConfig::default(),
             region: RegionConfig::default(),
+            capture: CaptureConfig::default(),
             tools: ToolsConfig::default(),
             usage: UsageConfig::default(),
             agents: Vec::new(),
@@ -5337,6 +5360,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # enabled = true
 # key = "ctrl-alt-p"
 # talk = true
+
+# The window in front, by one key. The key takes a picture of the window that is in front, of any app, and puts it on
+# the line of the Thread you are in, with the name of the app and the title of the window. Nothing is sent: you say
+# what it is about. It is off until you switch it on in Settings, macOS permissions, which also asks macOS to let
+# Cursio record the screen (the one thing it needs). While it is on, Settings does not give its key to another shortcut.
+# [capture]
+# enabled = false
+# key = "ctrl-alt-w"
 
 # The quick-entry bar: a line that opens over whatever you are doing, to type a prompt for an
 # agent, add files or a picture of the screen, and send it, without bringing Cursio forward.
@@ -9413,3 +9444,5 @@ mod sound_volume_tests;
 // `default_profile`: the profile that a New Thread starts with, and the key that the row of Settings, Agents writes and takes out.
 #[cfg(test)]
 mod default_profile_tests;
+// The capture of the window in front, `[capture]` (b2604): off until a person switches it on, a key of its own, and the words of the template and of the reference.
+mod capture_tests;

@@ -965,6 +965,9 @@ mod default_profile_tests;
 mod limit_near;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_near_window_tests;
+// The picture of the window in front, which a key took, goes into the draft of the Thread that has the focus and is not sent (`window_capture`, b2604).
+#[cfg(all(test, feature = "offscreen"))]
+mod capture_door_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

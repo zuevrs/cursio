@@ -105,6 +105,12 @@ mod start_on_tests;
 mod theme_editor;
 #[cfg(all(test, feature = "offscreen"))]
 mod theme_editor_tests;
+// The key that takes a picture of the window in front, of any app, onto the line of the Thread that has the focus (b2604). Written as `not(all(windows, not(test)))`,
+// which is `any(not(windows), test)`: the lint of the clocks takes a file whose `mod` line has the bare word `test` for a test's file, and this one is the program's.
+#[cfg(not(all(windows, not(test))))]
+mod window_capture_key;
+#[cfg(all(test, feature = "offscreen"))]
+mod window_capture_key_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, PageStart, Watching};
 
@@ -298,6 +304,10 @@ pub struct Shell {
     /// The key that has the user draw a frame round something on the screen.
     region_hotkey: Option<Hotkey>,
     region_problem: Option<String>,
+    /// The key that takes a picture of the window in front, and what is kept of the capture from one press to the next (`window_capture_key.rs`).
+    #[cfg(any(not(windows), test))]
+    capture: window_capture_key::Keeping,
+    capture_problem: Option<String>,
     /// The key that goes to the agent that has waited longest, and where it went last.
     #[cfg(target_os = "macos")]
     waiting_hotkey: Option<Hotkey>,
@@ -343,6 +353,9 @@ pub struct Shell {
     _region_registration: Option<hotkey::Registration>,
     #[cfg(target_os = "macos")]
     _waiting_registration: Option<hotkey::Registration>,
+    /// The key of the capture of the window in front, while the capture is on (`window_capture_key::wanted`).
+    #[cfg(target_os = "macos")]
+    _capture_registration: Option<hotkey::Registration>,
     /// The keys of the rail's tiles that the system has given (`tile_keys.rs`).
     #[cfg(target_os = "macos")]
     tile_keys: tile_keys::Held,
@@ -546,6 +559,9 @@ impl Shell {
             inbox_problem: None,
             region_hotkey: None,
             region_problem: None,
+            #[cfg(any(not(windows), test))]
+            capture: window_capture_key::Keeping::new(scripted),
+            capture_problem: None,
             #[cfg(target_os = "macos")]
             waiting_hotkey: None,
             waiting_problem: None,
@@ -576,6 +592,8 @@ impl Shell {
             _region_registration: None,
             #[cfg(target_os = "macos")]
             _waiting_registration: None,
+            #[cfg(target_os = "macos")]
+            _capture_registration: None,
             #[cfg(target_os = "macos")]
             tile_keys: tile_keys::Held::default(),
             #[cfg(target_os = "macos")]
@@ -1884,6 +1902,8 @@ impl Shell {
             || new.rail.key != old.rail.key
             || new.region.enabled != old.region.enabled
             || new.region.key != old.region.key
+            || new.capture.enabled != old.capture.enabled
+            || new.capture.key != old.capture.key
             || new.next_waiting != old.next_waiting
             || new.quick_entry.key != old.quick_entry.key
             || (new.rail.show == Show::Never) != (old.rail.show == Show::Never)
@@ -2125,6 +2145,7 @@ impl Shell {
         self._inbox_registration = None;
         self._region_registration = None;
         self._waiting_registration = None;
+        self._capture_registration = None;
         self.hotkey = None;
         self.voice_hotkey = None;
         self.inbox_hotkey = None;
@@ -2135,6 +2156,7 @@ impl Shell {
         self.inbox_problem = None;
         self.region_problem = None;
         self.waiting_problem = None;
+        self.capture_problem = None;
         self.register_quick_entry_key();
         if self.shortcuts_paused {
             self.keep_tile_keys(self.tiles_with_keys());
@@ -2218,6 +2240,21 @@ impl Shell {
                 }
             }
         }
+        // The key that takes a picture of the window in front is asked of the system only while the capture is on, so that a key nobody wants is taken from no program.
+        match window_capture_key::wanted(&self.config) {
+            Ok(None) => {}
+            Ok(Some(key)) => match hotkey::register(hotkey::Slot::Capture, key, summon::capture_window_key) {
+                Ok(registration) => self._capture_registration = Some(registration),
+                Err(error) => {
+                    eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
+                    self.capture_problem = Some(tr_f!("Capture the window in front: {key} is not available: {error}", key = key.describe(), error = error));
+                }
+            },
+            Err(error) => {
+                eprintln!("cursio: [capture] key: {error}");
+                self.capture_problem = Some(tr_f!("Capture the window in front: the shortcut in the settings is not valid: {error}", error = error));
+            }
+        }
         if !self.config.next_waiting.trim().is_empty() {
             match hotkey::parse(&self.config.next_waiting) {
                 Ok(key) => match hotkey::register(hotkey::Slot::NextWaiting, key, summon::next_waiting_key) {
@@ -2249,6 +2286,7 @@ impl Shell {
             &self.voice_problem,
             &self.inbox_problem,
             &self.region_problem,
+            &self.capture_problem,
             &self.waiting_problem,
             &self.quick.problem,
         ]
@@ -2363,6 +2401,8 @@ impl Shell {
             Command::SystemLook => self.system_look_changed(window, cx),
             #[cfg(any(not(windows), test))]
             Command::Tile(number) => self.open_tile(usize::from(number), window, cx),
+            #[cfg(any(not(windows), test))]
+            Command::CaptureWindow => self.capture_window(window, cx),
         }
     }
 

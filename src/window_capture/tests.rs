@@ -1,0 +1,244 @@
+//! The window capture (b2604, a): which window the key means, where the picture is kept and what is said when there is none. The system is `StandIn`: nothing here asks
+//! macOS for a leave or takes a real picture.
+
+use super::*;
+use crate::testkit::scratch::Scratch;
+
+/// A window of an app on the normal layer, big enough to be one.
+fn window(id: u32, pid: i32, app: &str, title: &str) -> Window {
+    Window { id, pid, app: app.to_string(), title: title.to_string(), layer: 0, alpha: 1.0, x: 10.0, y: 10.0, width: 640.0, height: 480.0 }
+}
+
+fn front(name: &str, pid: i32) -> Option<Front> {
+    Some(Front { name: name.to_string(), bundle: None, pid: Some(pid) })
+}
+
+/// A screen of what is said, with the leave to record.
+fn screen(front: Option<Front>, windows: Vec<Window>) -> StandIn {
+    StandIn { recording: true, front, windows, broken: None, taken: AtomicUsize::new(0) }
+}
+
+/// The folder of the captures that has not been made yet, and the file that a capture is to be kept in.
+fn place(name: &str) -> (Scratch, PathBuf) {
+    let scratch = Scratch::new(name);
+    let into = scratch.join("captures").join(picture_name(1_795_000_000, 1));
+    (scratch, into)
+}
+
+#[test]
+fn the_window_in_front_is_the_topmost_of_the_app_that_has_the_keyboard_whatever_lies_above_it() {
+    let eyes = screen(
+        front("Notes", 4101),
+        vec![
+            window(1, 4102, "Safari", "Docs"),
+            window(2, 4101, "Notes", "Shopping list"),
+            window(3, 4101, "Notes", "Old note"),
+            window(4, 4103, "Mail", "Inbox"),
+        ],
+    );
+    let found = in_front(&eyes).unwrap();
+    assert_eq!((found.id, found.title.as_str()), (2, "Shopping list"), "the first of the Notes windows in the list, which is front to back");
+    // Without a process the app is told by its name, in any case.
+    let by_name = screen(Some(Front { name: "notes".to_string(), bundle: None, pid: None }), vec![window(1, 4102, "Safari", "Docs"), window(2, 4101, "Notes", "Shopping list")]);
+    assert_eq!(in_front(&by_name).unwrap().id, 2);
+    // Nobody has the keyboard: the topmost window of any app is the one.
+    assert_eq!(in_front(&screen(None, vec![window(1, 4102, "Safari", "Docs"), window(2, 4101, "Notes", "x")])).unwrap().id, 1);
+}
+
+#[test]
+fn a_window_of_cursio_is_never_taken_and_the_key_in_cursio_says_so() {
+    let own = std::process::id() as i32;
+    // The keyboard is in Cursio: its own window is what the person looks at, and no picture is made.
+    let eyes = screen(front("Cursio", own), vec![window(1, own, "Cursio", "Cursio"), window(2, 4101, "Notes", "x")]);
+    assert_eq!(in_front(&eyes), Err(Refusal::OwnWindow));
+    assert_eq!(capture_front(&eyes, Path::new("/nowhere/never.png")), Err(Refusal::OwnWindow));
+    assert_eq!(eyes.taken.load(Ordering::SeqCst), 0, "nothing was asked of the system");
+    // The keyboard is in another app and Cursio's window lies above its own: the other app's window is the one.
+    let eyes = screen(front("Notes", 4101), vec![window(1, own, "Cursio", "Cursio"), window(2, 4101, "Notes", "x")]);
+    assert_eq!(in_front(&eyes).unwrap().id, 2);
+    // A process of Cursio's own with another number is Cursio's too, by its name.
+    let eyes = screen(None, vec![window(1, 999_999, "Cursio", "Cursio"), window(2, 4101, "Notes", "x")]);
+    assert_eq!(in_front(&eyes).unwrap().id, 2, "the window of an app called Cursio is not offered");
+}
+
+#[test]
+fn what_is_no_window_of_an_app_is_not_one_to_take() {
+    let mut bar = window(1, 4101, "Notes", "toolbar");
+    bar.height = 24.0;
+    let mut menu = window(2, 4101, "Notes", "menu");
+    menu.layer = 25;
+    let mut glass = window(3, 4101, "Notes", "glass");
+    glass.alpha = 0.0;
+    let mut badge = window(4, 4101, "Notes", "badge");
+    badge.width = 30.0;
+    let server = window(5, 4101, "Window Server", "Backstop");
+    let eyes = screen(front("Notes", 4101), vec![bar, menu, glass, badge, server]);
+    assert_eq!(in_front(&eyes), Err(Refusal::NoWindow), "a bar, a menu, clear glass, a badge and the system's own are none of them a window");
+    assert_eq!(in_front(&screen(front("Notes", 4101), Vec::new())), Err(Refusal::NoWindow));
+}
+
+#[test]
+fn a_list_of_windows_that_the_system_will_not_give_is_a_failure_with_its_words() {
+    struct NoList;
+    impl Eyes for NoList {
+        fn may_record(&self) -> bool {
+            true
+        }
+        fn front(&self) -> Option<Front> {
+            None
+        }
+        fn windows(&self) -> Result<Vec<Window>, String> {
+            Err("the system does not give the list of windows".to_string())
+        }
+        fn picture(&self, _: &Window, _: &Path) -> Result<(), String> {
+            unreachable!("there is no window to take a picture of")
+        }
+    }
+    assert_eq!(in_front(&NoList), Err(Refusal::Failed("the system does not give the list of windows".to_string())));
+}
+
+#[test]
+fn without_the_leave_to_record_the_system_is_asked_for_nothing_and_nothing_is_made() {
+    let (scratch, into) = place("window-capture-no-leave");
+    let mut eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "x")]);
+    eyes.recording = false;
+    assert_eq!(capture_front(&eyes, &into), Err(Refusal::NeedsRecording));
+    assert_eq!(eyes.taken.load(Ordering::SeqCst), 0, "no picture was asked for");
+    assert!(!scratch.path().exists(), "no folder was made");
+}
+
+#[test]
+fn a_capture_is_a_picture_in_a_folder_of_its_own_that_only_the_person_can_read_and_nothing_else_is_left() {
+    let (scratch, into) = place("window-capture-made");
+    let eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "Shopping list")]);
+    let shot = capture_front(&eyes, &into).unwrap();
+    assert_eq!(shot, Shot { path: into.clone(), app: "Notes".to_string() });
+    assert_eq!(eyes.taken.load(Ordering::SeqCst), 1);
+    let bytes = std::fs::read(&into).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "a PNG");
+    // The folder has the picture and nothing else: the file the system wrote is gone.
+    let left: Vec<String> = std::fs::read_dir(into.parent().unwrap()).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(left, [picture_name(1_795_000_000, 1)]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&into), 0o600, "the picture is the person's alone from its first byte");
+        assert_eq!(mode(into.parent().unwrap()), 0o700, "so is the folder");
+    }
+    drop(scratch);
+}
+
+#[test]
+fn a_picture_that_the_system_cannot_make_leaves_no_file_and_says_why() {
+    let (scratch, into) = place("window-capture-broken");
+    let mut eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "x")]);
+    eyes.broken = Some("the window 1 could not be pictured (is it minimised, or on another desktop?)".to_string());
+    let refused = capture_front(&eyes, &into).unwrap_err();
+    assert_eq!(refused, Refusal::Failed("the window 1 could not be pictured (is it minimised, or on another desktop?)".to_string()));
+    assert!(!into.exists(), "no capture");
+    let left = std::fs::read_dir(into.parent().unwrap()).unwrap().count();
+    assert_eq!(left, 0, "and nothing half made beside it");
+    assert!(refused.words().ends_with("(is it minimised, or on another desktop?)"), "{}", refused.words());
+    drop(scratch);
+}
+
+/// Eyes that make a picture of what they are given: nothing, for a picture that is empty.
+struct Writes(Vec<u8>);
+
+impl Eyes for Writes {
+    fn may_record(&self) -> bool {
+        true
+    }
+    fn front(&self) -> Option<Front> {
+        front("Notes", 4101)
+    }
+    fn windows(&self) -> Result<Vec<Window>, String> {
+        Ok(vec![window(1, 4101, "Notes", "x")])
+    }
+    fn picture(&self, _: &Window, out: &Path) -> Result<(), String> {
+        std::fs::write(out, &self.0).map_err(|error| error.to_string())
+    }
+}
+
+#[test]
+fn a_picture_with_nothing_in_it_is_no_capture() {
+    let (scratch, into) = place("window-capture-empty");
+    let refused = capture_front(&Writes(Vec::new()), &into).unwrap_err();
+    assert!(matches!(refused, Refusal::Failed(_)), "{refused:?}");
+    assert!(!into.exists());
+    // What the system wrote is read whole, whatever it is, and kept as it is.
+    let shot = capture_front(&Writes(b"not even a picture".to_vec()), &into).unwrap();
+    assert_eq!(std::fs::read(&shot.path).unwrap(), b"not even a picture");
+    drop(scratch);
+}
+
+#[test]
+fn a_folder_that_cannot_be_made_is_told_in_the_words_of_the_disk() {
+    let (scratch, _) = place("window-capture-no-folder");
+    let root = scratch.create().to_path_buf();
+    // A file stands where the folder should be.
+    std::fs::write(root.join("captures"), b"in the way").unwrap();
+    let eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "x")]);
+    let refused = capture_front(&eyes, &root.join("captures").join(picture_name(1, 1))).unwrap_err();
+    let words = refused.words();
+    assert!(words.starts_with("The window could not be captured: ") && words.contains("cannot be made"), "{words}");
+    assert!(!words.contains("os error"), "{words}");
+}
+
+#[test]
+fn the_names_go_up_with_time_and_the_counter_keeps_two_of_one_second_apart() {
+    assert_eq!(picture_name(1_795_000_000, 1), "window-001795000000-001.png");
+    assert!(picture_name(1_795_000_000, 2) > picture_name(1_795_000_000, 1));
+    assert!(picture_name(1_795_000_001, 1) > picture_name(1_795_000_000, 999));
+    assert_ne!(picture_name(5, 1), crate::region::picture_name(5, 1), "a capture and a frame never have one name");
+}
+
+#[test]
+fn the_captures_are_kept_in_the_folder_of_the_data_where_nothing_tidies_them_away_but_the_cap() {
+    assert!(directory().starts_with(crate::config::data_dir()), "{:?}", directory());
+    assert_eq!(directory().file_name().and_then(|name| name.to_str()), Some("captures"));
+    assert_ne!(directory(), crate::region::directory(), "not where the frames' pictures are, which are pruned to fifty");
+    // The newest of a full folder is never the one that goes (`kept_pictures`).
+    let (scratch, into) = place("window-capture-kept");
+    let eyes = screen(front("Notes", 4101), vec![window(1, 4101, "Notes", "x")]);
+    capture_front(&eyes, &into).unwrap();
+    assert!(into.exists());
+    drop(scratch);
+}
+
+#[test]
+fn every_refusal_has_words_that_say_what_to_do_or_what_happened() {
+    for (refusal, wanted) in [
+        (Refusal::NeedsRecording, "Settings, macOS permissions"),
+        (Refusal::OwnWindow, "bring the window you want to the front"),
+        (Refusal::NoWindow, "no window"),
+        (Refusal::Failed("the disk is full".to_string()), "the disk is full"),
+    ] {
+        let words = refusal.words();
+        assert!(words.contains(wanted), "{refusal:?}: {words}");
+        assert!(!words.ends_with('.'), "a line of the foot has no full stop: {words}");
+    }
+}
+
+#[test]
+fn the_pill_names_the_app_and_where_the_picture_went() {
+    assert_eq!(on_the_line("Notes"), "Window of Notes put on the line");
+    let added = added_to("Claude Code", "Notes");
+    assert!(added.contains("Notes") && added.contains("Claude Code") && added.ends_with("prompt"), "{added}");
+    assert!(!added.to_lowercase().contains("sent"), "nothing was sent: {added}");
+    assert!(to_pick("Notes").contains("Notes"));
+    let shot = Shot { path: PathBuf::from("/data/captures/window-1-001.png"), app: "Notes".to_string() };
+    let kept = kept_at(&shot);
+    assert!(kept.contains("Notes") && kept.contains("/data/captures/window-1-001.png"), "{kept}");
+}
+
+#[test]
+fn the_screen_of_a_scripted_run_has_cursio_on_top_and_a_window_in_front_that_is_another_apps() {
+    let eyes = eyes(true);
+    assert!(eyes.may_record());
+    let windows = eyes.windows().unwrap();
+    assert!(windows.first().is_some_and(Window::is_cursios), "Cursio's own window is the topmost, as it is when the key is pressed from another app and Cursio lies above");
+    let found = in_front(&*eyes).unwrap();
+    assert_eq!((found.app.as_str(), found.title.as_str()), ("Notes", "Shopping list"));
+}

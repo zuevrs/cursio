@@ -434,10 +434,12 @@ pub enum Slot {
     Tile7 = 13,
     Tile8 = 14,
     Tile9 = 15,
+    /// A picture of the window in front, of any app, onto the line of the Thread that has the focus (`[capture]`, b2604).
+    Capture = 16,
 }
 
 /// Every slot, in the order of their numbers: what a registration list and a test can walk through.
-pub const SLOTS: [Slot; 15] = [
+pub const SLOTS: [Slot; 16] = [
     Slot::Window,
     Slot::Voice,
     Slot::Rail,
@@ -453,6 +455,7 @@ pub const SLOTS: [Slot; 15] = [
     Slot::Tile7,
     Slot::Tile8,
     Slot::Tile9,
+    Slot::Capture,
 ];
 
 #[cfg(any(not(windows), test))]
@@ -748,10 +751,12 @@ mod tests {
         // The system tells the keys apart by these numbers: none is used twice, and the callbacks have room for all. Mended to the NEW fact: the nine keys of the
         // rail's tiles (Ctrl-Opt-1 to 9) come after the six of the window, one slot each, so the quick-entry bar's is no longer the last.
         let numbers: Vec<usize> = SLOTS.iter().map(|slot| *slot as usize).collect();
-        assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        // Mended to the NEW fact (b2604): the key that takes a picture of the window in front comes after the nine of the tiles, one slot of its own, so the ninth tile's is no longer the last.
+        assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
         assert_eq!(Slot::QuickEntry as usize, 6, "the quick-entry bar's key is the last of the window's six");
         assert_eq!(Slot::Tile1 as usize, 7, "the tiles' keys begin right after them");
-        assert_eq!(Slot::Tile9 as usize, SLOTS.len(), "and the ninth is the last of all");
+        assert_eq!(Slot::Tile9 as usize, SLOTS.len() - 1, "and the ninth is the last of the tiles");
+        assert_eq!(Slot::Capture as usize, SLOTS.len(), "and the key of the capture of the window in front is the last of all");
         for number in 1..=9 {
             assert_eq!(Slot::tile(number).map(|slot| slot as usize), Some(6 + number), "the key of tile {number} has the slot after the one of tile {}", number - 1);
         }

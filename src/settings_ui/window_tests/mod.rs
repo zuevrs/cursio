@@ -485,3 +485,5 @@ mod diagnostics;
 mod thread_background_row;
 // The page `macOS permissions`: a row for each of Screen Recording, Accessibility, Microphone and Notifications, how macOS stands, and the button that asks and opens the pane (b2608).
 mod permissions;
+// The setup of the capture of the window in front under those rows: the switch that is off, the leave to record the screen, and the key (b2604).
+mod capture_setup;

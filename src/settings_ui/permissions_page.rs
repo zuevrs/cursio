@@ -10,6 +10,7 @@
 //!
 //! macOS is never asked in a test. The page talks to the system through `System`, and a test puts `Fake` in its place.
 
+use super::permissions_capture::capture_searchable;
 use super::*;
 use crate::screen::{MICROPHONE_PANE, NOTIFICATIONS_PANE, Need, SPEECH_PANE};
 use crate::speech;
@@ -50,7 +51,7 @@ impl Permission {
     /// What works because of it, in a sentence a person has the words for.
     pub(super) fn works(self) -> &'static str {
         match self {
-            Permission::ScreenRecording => tr!("Lets Cursio see other apps: the screen tools of your agents and Point at the screen"),
+            Permission::ScreenRecording => tr!("Lets Cursio see other apps: the screen tools, Point at the screen and the window in front"),
             Permission::Accessibility => tr!("Lets Cursio use the mouse and keyboard in other apps: the screen tools of your agents"),
             Permission::Microphone => tr!("Lets Dictation hear you. It needs Speech Recognition as well"),
             Permission::Notifications => tr!("Banners when an agent needs you or has finished, while Cursio is behind other windows"),
@@ -247,13 +248,28 @@ impl Standings {
 }
 
 impl SettingsView {
-    /// The four rows, one for each thing that Cursio asks macOS for, and under them whatever else the page holds.
+    /// The four rows, one for each thing that Cursio asks macOS for, and under them the setup of the capture of the window in front (`permissions_capture`).
     pub(super) fn permissions_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        Permission::ALL.iter().map(|which| self.permission_row(*which, cx)).collect()
+        let mut items: Vec<Item> = Permission::ALL.iter().map(|which| self.permission_row(*which, cx)).collect();
+        items.extend(self.capture_items(cx));
+        items
     }
 
     /// One row: the name macOS gives it, what works because of it, and at the right how macOS stands and the button of the row.
     fn permission_row(&self, which: Permission, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let control = self.standing_and_button(which, which.button_id(), cx);
+        // A microphone that macOS refused says why, as the Dictation page does.
+        let detail = match (&self.permissions.microphone, which) {
+            (speech::Access::Refused(why), Permission::Microphone) => Some((SharedString::from(why.clone()), theme.danger)),
+            _ => Some((SharedString::from(which.works()), theme.text_dim)),
+        };
+        self.row_told(which.title(), detail, which.search_words(), control)
+    }
+
+    /// How macOS stands for one thing, in a word, and the button that goes with it. `id` names the two for a script (`ID-standing`, `ID-open`) and is the button's own:
+    /// the row of the permission and the step of the capture that needs it are two places for the one answer, and a press on either does the same.
+    pub(super) fn standing_and_button(&self, which: Permission, id: &'static str, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let standing = self.permissions.of(which);
         let tone = match standing {
@@ -261,22 +277,13 @@ impl SettingsView {
             Standing::NotAllowed => theme.warn,
             Standing::NotAsked | Standing::Unknown => theme.text_dim,
         };
-        let status = named(
-            div().flex_none().text_size(px(12.0)).text_color(tone).child(standing.shown()),
-            move || format!("{}-standing", which.button_id()),
-        );
+        let status = named(div().flex_none().text_size(px(12.0)).text_color(tone).child(standing.shown()), move || format!("{id}-standing"));
         let (label, kind) = button_of(which, standing);
         let button = named(
-            widgets::button(which.button_id(), label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.permission_pressed(which, cx))),
-            move || format!("{}-open", which.button_id()),
+            widgets::button(id, label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.permission_pressed(which, cx))),
+            move || format!("{id}-open"),
         );
-        let control = div().flex_none().flex().items_center().gap(px(controls::MD)).child(status).child(button);
-        // A microphone that macOS refused says why, as the Dictation page does.
-        let detail = match (&self.permissions.microphone, which) {
-            (speech::Access::Refused(why), Permission::Microphone) => Some((SharedString::from(why.clone()), theme.danger)),
-            _ => Some((SharedString::from(which.works()), theme.text_dim)),
-        };
-        self.row_told(which.title(), detail, which.search_words(), control)
+        div().flex_none().flex().items_center().gap(px(controls::MD)).child(status).child(button)
     }
 
     /// What a press on the button of a row does: asks macOS for what the button is for (the first time macOS shows its own question) and opens the pane of System
@@ -327,20 +334,22 @@ impl SettingsView {
         }
     }
 
-    /// What a search looks through on this page: the four rows.
+    /// What a search looks through on this page: the four rows, and the three of the capture of the window in front.
     pub(super) fn permissions_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         if mac_only::windows_here() {
             return Vec::new();
         }
-        Permission::ALL.iter().map(|which| (which.title(), which.works().to_string(), which.search_words(), None)).collect()
+        let mut rows: Vec<_> = Permission::ALL.iter().map(|which| (which.title(), which.works().to_string(), which.search_words(), None)).collect();
+        rows.extend(capture_searchable());
+        rows
     }
 
-    /// The line of the dump that scripts read, only while the page is open.
+    /// The lines of the dump that scripts read, only while the page is open: how macOS stands, and how the capture of the window in front stands.
     pub(super) fn permissions_describe(&self) -> String {
         if self.page != Page::Permissions {
             return String::new();
         }
-        self.permissions.line()
+        format!("{}{}", self.permissions.line(), self.capture_line())
     }
 }
 
