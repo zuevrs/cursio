@@ -4,6 +4,9 @@
 #@ env CURSIO_RELEASE_REPO=example/cursio
 #@ env PATH={{PATH}}
 #@ env PROOF_LOG={{OUT}}
+# A window whose data folder is not the person's own writes nothing in the folders of the agents (Settings, Agents and Continue only look; b2362). The world's LOCALAPPDATA is its root, so that
+# the data folder of a person's own Cursio (LOCALAPPDATA\cursio) is the CURSIO_HOME of the scene, and what Continue writes goes to the folders of the world's home and to no other.
+#@ env LOCALAPPDATA={{WORLD}}
 # Proof 10: what the first-run screen's Continue does, in the scratch world and nowhere else. A program named claude.exe is on the app's PATH (the stand-in of claude_screen.rs), so the
 # screen says Claude Code is ready, with its switch Let Cursio watch and teach my agents on, as it is by default. The scratch home has a settings file of Claude Code with two settings
 # of a person's in it. Continue is pressed. After it the hook lines must be in that file beside the person's two settings, a copy of the file as it was must stand beside it, and
