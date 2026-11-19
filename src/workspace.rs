@@ -1000,6 +1000,12 @@ mod limit_ahead_window_tests;
 mod hold_still;
 #[cfg(all(test, feature = "offscreen"))]
 mod list_hold_tests;
+// What plugins put in the places of the window (`ui.place.set`, b2701): the chip next to the title of a pane's head, and the rule that a window on another Computer draws none.
+mod plugin_places;
+#[cfg(test)]
+mod plugin_places_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod plugin_places_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

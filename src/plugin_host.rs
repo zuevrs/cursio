@@ -92,6 +92,7 @@
 //!     root node `{ k, p, c }`. See "Panels and fences" below.
 //!   - `ui.panel.close { panel }`: takes the document away; the tab stays and says that it waits.
 //!   - `ui.open { path_or_url }`
+//!   - `ui.place.set { place, data }`: fills a place of the window, or takes what the plugin put there away when `data` is null. See "Pictures and places" below.
 //!
 //! ## Panels and fences (what a plugin's own screens ask of the host)
 //!
@@ -154,7 +155,7 @@
 //! plugins that are on and approved on that computer: no `Reply::Plugins` carries a scene, no flag of a greeting, no picture goes over the wire, and a window that shows another
 //! Computer wears the scenes of THIS computer's plugins.
 //!
-//! ## Pictures (what a plugin PROCESS may send, b2696)
+//! ## Pictures and places (what a plugin PROCESS may send, b2696 and b2701)
 //!
 //! - A picture is `{ src }`, a PNG, JPEG or WebP file below the plugin's own folder (written as a scene's layer is: no `.` or `..`, no root, no link that leads out), or `{ data }`, its
 //!   bytes in base64: never an address (`https:`, `data:`, `file:` and `//host` are refused with the reason: the window has no HTTP client, and a plugin never makes this computer fetch
@@ -164,6 +165,12 @@
 //! - The node `image` of a panel's document (or of a fence's or an `open`'s) is a picture: `{ k: "image", p: { src | data, alt?, w?, h? } }` (`w` and `h` are points; with one of them the
 //!   other follows the picture's proportions, with none the picture is drawn at its own size, brought down to 240 points on its longer side; no side is more than 640). A document with a
 //!   picture that is refused is refused whole (a budget refusal for a cap, a bad document for the rest) and the panel keeps the last good one.
+//! - `ui.place.set { place, data }` fills a place of the window. The one place there is, `pane.chip`, is a chip next to the title of a pane's head, the same on every head of the window:
+//!   `data` is `{ text?, icon?, tone?, command?, tip?, picture? }` with at least one of `text`, `icon` and `picture`; `tone` is a word that `ui.rail.set` takes (`neutral`, `accent`, `good` or `ok`, `warn` or `warning`, `bad` or `error`, `info`), `command` the id of one of the
+//!   plugin's commands (a press runs it for the pane whose head it is on), `icon` a name that a pane action's icon may be, `picture` a picture as above. `data` of null takes the chip away. At
+//!   most ten sets a second go out for a place and the newest wins (a set that comes sooner waits for its turn and is checked then, as a panel's document is); an unknown place is `bad_params`.
+//!   The chip goes to every window as `Reply::PluginPlace`, and to a window that joins later; it is taken away when the plugin stops. A window that shows another Computer shows no chip: the
+//!   plugins that it would hear are the other machine's, and nothing of a foreign machine's plugins is drawn.
 //!
 //! ## 4. Budgets & Supervision (`Budgets`)
 //!
@@ -1243,6 +1250,13 @@ pub enum EngineEffect {
         token: u64,
         outcome: crate::turn_check::Outcome,
     },
+    /// A plugin filled a place of the window, or took what it put there away (`chip` of none): every window is told (`Reply::PluginPlace`), and the server keeps the
+    /// chip for a window that joins later.
+    PlaceSet {
+        plugin: String,
+        place: String,
+        chip: Option<PlaceChip>,
+    },
 }
 
 /// How long the host waits for a plugin to draw a fence.
@@ -1261,6 +1275,19 @@ pub struct PanelFlow {
     pub last_sent: Option<Instant>,
     pub held: Option<Value>,
     /// Whether the windows hold a document of this panel (so that closing it is worth saying).
+    pub shown: bool,
+    pub last_toast: Option<Instant>,
+}
+
+/// How seldom the windows are told of a place: at most once in this long for each place of each plugin (ten sets a second), and the newest set waits for its turn.
+pub const PLACE_HOLD: Duration = Duration::from_millis(100);
+
+/// What the host keeps of one place's turn to speak (`PanelFlow` for a chip): when the windows were last told of it, the newest set that waits for its turn (the inner
+/// `None` is `data` of null, the chip taken away), whether the windows hold a chip of this place, and when an error toast was last shown for it.
+#[derive(Clone, Debug, Default)]
+pub struct PlaceFlow {
+    pub last_sent: Option<Instant>,
+    pub held: Option<Option<PlaceSpec>>,
     pub shown: bool,
     pub last_toast: Option<Instant>,
 }
@@ -1324,6 +1351,8 @@ pub struct PluginSlot {
     pub turn_checks: BTreeMap<u64, turn_asks::TurnWait>,
     /// How many turn ends of each pane this plugin held in a row: it is not asked for the fourth (`turn_check::Strikes`).
     pub strikes: crate::turn_check::Strikes,
+    /// The turn of each place that this plugin has filled (`ui.place.set`).
+    pub places: BTreeMap<String, PlaceFlow>,
 }
 
 /// Active 20-second post-update health watch on a restarted plugin.
@@ -1392,6 +1421,7 @@ impl PluginSlot {
             opens: BTreeMap::new(),
             turn_checks: BTreeMap::new(),
             strikes: crate::turn_check::Strikes::default(),
+            places: BTreeMap::new(),
         }
     }
 
@@ -1460,6 +1490,75 @@ impl PluginSlot {
     fn close_panel(&mut self, panel: &str, effects: &mut Vec<EngineEffect>) {
         if self.panels.remove(panel).is_some_and(|flow| flow.shown) {
             effects.push(EngineEffect::PanelClosed { plugin: self.id.clone(), panel: panel.to_string() });
+        }
+    }
+
+    /// A plugin fills a place of the window, or takes what it put there away (`ui.place.set`). The first set, and any that comes after a quiet tenth of a second, is read and sent at
+    /// once, and what is wrong with it is the plugin's answer; one that comes sooner is held for its turn (the newest wins), read when it is sent, and a chip that is then not taken is
+    /// only told by a toast. A place that is not one of `PLACES` is refused at once.
+    fn set_place(&mut self, place: &str, data: Option<&PlaceSpec>, now: Instant, effects: &mut Vec<EngineEffect>) -> Result<(), (String, String)> {
+        if !PLACES.contains(&place) {
+            return Err((ERR_BAD_PARAMS.to_string(), format!("`{place}` is not a place of the window: the places are {}", PLACES.join(", "))));
+        }
+        let flow = self.places.entry(place.to_string()).or_default();
+        if flow.last_sent.is_some_and(|at| now.saturating_duration_since(at) < PLACE_HOLD) {
+            flow.held = Some(data.cloned());
+            return Ok(());
+        }
+        flow.held = None;
+        self.push_place(place, data, now, effects)
+    }
+
+    /// Reads a chip and, when it is good, tells the windows; takes the chip away from them when there is none. A chip that is not taken leaves the last good one, takes its turn
+    /// all the same (so that a plugin that sends nothing else stays within ten a second), and shows a toast at most once in five seconds.
+    fn push_place(&mut self, place: &str, data: Option<&PlaceSpec>, now: Instant, effects: &mut Vec<EngineEffect>) -> Result<(), (String, String)> {
+        let (plugin, name) = (self.id.clone(), self.shown_name());
+        let flow = self.places.entry(place.to_string()).or_default();
+        let Some(spec) = data else {
+            if std::mem::take(&mut flow.shown) {
+                flow.last_sent = Some(now);
+                effects.push(EngineEffect::PlaceSet { plugin, place: place.to_string(), chip: None });
+            }
+            return Ok(());
+        };
+        flow.last_sent = Some(now);
+        match spec.settle(&self.dir, &picture::kept_dir()) {
+            Ok(chip) => {
+                flow.shown = true;
+                effects.push(EngineEffect::PlaceSet { plugin, place: place.to_string(), chip: Some(chip) });
+                Ok(())
+            }
+            Err(refused) => {
+                let code = if matches!(refused, picture::Refusal::Cap(_)) { ERR_CAP_REACHED } else { ERR_BAD_PARAMS };
+                let why = refused.message().to_string();
+                effects.push(EngineEffect::Log { id: plugin.clone(), line: format!("[host] place `{place}` not filled: {why}") });
+                if flow.last_toast.is_none_or(|at| now.saturating_duration_since(at) >= PANEL_TOAST_EVERY) {
+                    flow.last_toast = Some(now);
+                    effects.push(EngineEffect::BroadcastToast {
+                        plugin,
+                        level: Tone::Bad.word().to_string(),
+                        title: format!("{name}: a chip was not shown"),
+                        sub: Some(why.clone()),
+                        action: None,
+                    });
+                }
+                Err((code.to_string(), why))
+            }
+        }
+    }
+
+    /// Sends the chips that waited for their turn and whose turn has come.
+    fn flush_places(&mut self, now: Instant, effects: &mut Vec<EngineEffect>) {
+        let due: Vec<String> = self
+            .places
+            .iter()
+            .filter(|(_, flow)| flow.held.is_some() && flow.last_sent.is_none_or(|at| now.saturating_duration_since(at) >= PLACE_HOLD))
+            .map(|(place, _)| place.clone())
+            .collect();
+        for place in due {
+            if let Some(data) = self.places.get_mut(&place).and_then(|flow| flow.held.take()) {
+                let _ = self.push_place(&place, data.as_ref(), now, effects);
+            }
         }
     }
 
@@ -1797,6 +1896,12 @@ impl Engine {
         for (panel, flow) in std::mem::take(&mut slot.panels) {
             if flow.shown {
                 effects.push(EngineEffect::PanelClosed { plugin: slot.id.clone(), panel });
+            }
+        }
+        // And what it put in the places of the window goes with it.
+        for (place, flow) in std::mem::take(&mut slot.places) {
+            if flow.shown {
+                effects.push(EngineEffect::PlaceSet { plugin: slot.id.clone(), place, chip: None });
             }
         }
         for (_, (token, _)) in std::mem::take(&mut slot.fences) {
@@ -2734,6 +2839,10 @@ impl Engine {
                 });
                 Some(respond_ok(req_id, json!({ "ok": true })))
             }
+            HostCall::UiPlaceSet { place, data } => match slot.set_place(place, data.as_ref(), now, effects) {
+                Ok(()) => Some(respond_ok(req_id, json!({ "ok": true }))),
+                Err((code, msg)) => Some(respond_err(req_id, &code, msg)),
+            },
             _ => None,
         }
     }
@@ -3009,6 +3118,7 @@ impl Engine {
             // 5. Send the documents of panels that waited for their turn, and drop fences nobody answered.
             if let Some(slot) = self.slots.get_mut(&id) {
                 slot.flush_panels(now, &mut effects);
+                slot.flush_places(now, &mut effects);
             }
 
             // 6. Check 20-second post-update watch deadline.
@@ -3069,6 +3179,9 @@ impl Engine {
             }
             for flow in slot.panels.values().filter(|flow| flow.held.is_some()) {
                 note(flow.last_sent.map_or(now, |at| at + tsp::panel::PANEL_HOLD));
+            }
+            for flow in slot.places.values().filter(|flow| flow.held.is_some()) {
+                note(flow.last_sent.map_or(now, |at| at + PLACE_HOLD));
             }
             for (_, deadline) in slot.fences.values().chain(slot.opens.values()) {
                 note(*deadline);
@@ -3318,6 +3431,8 @@ pub trait HostBackend: Send + Sync + 'static {
     /// What the plugins that check turns said of the turn end that was asked about as `token` (`Handle::check_turn`): the strictest answer, or a
     /// pass. It comes once for each ask, from the host's own thread, and a backend must not wait on anything there.
     fn turn_checked(&self, _token: u64, _outcome: crate::turn_check::Outcome) {}
+    /// Tells every window what a plugin put in a place of the window (`chip` of none: it took it away), and keeps it for a window that joins later.
+    fn place_set(&self, _plugin: String, _place: String, _chip: Option<PlaceChip>) {}
 }
 
 /// Configuration for starting a live plugin host supervisor thread.
@@ -4660,6 +4775,7 @@ fn apply_effects(
             EngineEffect::OpenDone { token, result } => setup.backend.open_done(token, result),
             EngineEffect::ComposeInsert { plugin, pane, text } => setup.backend.compose_insert(plugin, pane, text),
             EngineEffect::TurnChecked { token, outcome } => setup.backend.turn_checked(token, outcome),
+            EngineEffect::PlaceSet { plugin, place, chip } => setup.backend.place_set(plugin, place, chip),
             EngineEffect::BuildAndStart {
                 id,
                 dir,
@@ -4774,11 +4890,13 @@ mod turn_asks_tests;
 mod closed_panes_tests;
 #[cfg(test)]
 mod backgrounds_tests;
-// What a plugin PROCESS sends as a picture (b2696): what the host reads, keeps and tells.
+// What a plugin PROCESS sends as a picture and as the chip next to a pane's title (b2696, b2701): what the host reads, keeps and tells.
 #[cfg(test)]
 mod pictures_tests;
 #[cfg(test)]
 mod backgrounds_follow_tests;
+#[cfg(test)]
+mod places_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

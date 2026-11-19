@@ -1458,6 +1458,16 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hold: Option<TurnHold>,
     },
+    /// A plugin filled a place of the window (`ui.place.set`), or took what it put there away (no `chip`): told to every window, and told again to a window that joins. Like `TurnHold` it
+    /// is told to all, and a window of an older build cannot read it (the case of `Parent` and of `PluginCompose` too).
+    PluginPlace {
+        #[serde(default)]
+        plugin: String,
+        #[serde(default)]
+        place: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chip: Option<crate::plugin_proto::PlaceChip>,
+    },
 }
 
 /// A hold that a plugin put on the end of a turn (`Reply::TurnHold`), as a window is told it.
@@ -2634,6 +2644,19 @@ mod tests {
                 error: Some("timeout: the plugin did not answer in time".into()),
             },
             Reply::PluginCompose { plugin: "git-pulse".into(), pane: 3, text: "Review PR 12".into() },
+            Reply::PluginPlace {
+                plugin: "git-pulse".into(),
+                place: "pane.chip".into(),
+                chip: Some(crate::plugin_proto::PlaceChip {
+                    text: "3 ahead".into(),
+                    icon: "git-branch".into(),
+                    tone: Some(crate::plugin_proto::Tone::Warn),
+                    command: Some("sync".into()),
+                    tip: "Push the branch".into(),
+                    picture: Some(crate::plugin_proto::picture::Picture { file: "/d/plugin-pictures/plugin-10-ab.png".into(), width: 16, height: 16 }),
+                }),
+            },
+            Reply::PluginPlace { plugin: "git-pulse".into(), place: "pane.chip".into(), chip: None },
         ];
         for rep in replies {
             let bytes = control(&rep);
