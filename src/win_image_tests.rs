@@ -38,3 +38,5 @@ mod resource_script;
 mod manifest;
 mod told;
 mod first_pages;
+// The scene tool puts no question to the system that waits for ever (b2600).
+mod scene_tool;

@@ -26,7 +26,9 @@
   What it never does: it never starts the app in the person's own folders (USERPROFILE, HOME, APPDATA, LOCALAPPDATA, TEMP, CURSIO_HOME and
   CURSIO_CONFIG are folders of a world that is made for the run under C:\cp\wintest_home and taken away after it), never presses a key or the mouse
   of a window that it did not start (the scene's steps go to the app's own input path), never ends a process by its name, and never runs two apps at
-  once (a second run of this tool is refused while the first is going on).
+  once (a second run of this tool is refused while the first is going on), and never waits for the system without a limit: the questions that it puts to WMI
+  and its taskkill go to a program of its own that is waited for 20 seconds (`$AskSec`) and ended then, and a run that gets no answer before the app starts
+  is given up with the one-app mutex let go.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
@@ -50,6 +52,42 @@ function Fail([string]$words) { [Console]::Error.WriteLine("scene: $words"); exi
 
 function Write-Text([string]$path, [string]$text) {
     [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding $false))
+}
+
+# What can sit on the system for good is asked of a program of its own and waited for a number of seconds, and no longer: WMI did sit on the question for minutes while the mutex of the one app
+# below was held, and every other run was refused meanwhile. A program that has not answered by then is ended; it is one that this tool started, and nothing else is ever ended by it.
+$AskSec = 20
+
+# Runs $program with $arguments and waits $seconds for it. Its output is what comes back, and $null when it had not finished by then (it is ended).
+function Run-Bounded([string]$program, [string]$arguments, [int]$seconds) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $program
+    $psi.Arguments = $arguments
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $child = [System.Diagnostics.Process]::Start($psi)
+    # Read while it runs, so that a pipe that fills up never holds it.
+    $said = $child.StandardOutput.ReadToEndAsync()
+    [void]$child.StandardError.ReadToEndAsync()
+    if (-not $child.WaitForExit($seconds * 1000)) {
+        try { $child.Kill() } catch { }
+        return $null
+    }
+    if ($said.Wait(5000)) { return $said.Result }
+    return ''
+}
+
+# The processes whose command line holds $text, as lines of `NAME ID`, asked of WMI by a PowerShell of its own (Run-Bounded). $null when WMI did not answer within $seconds.
+function Find-ByCommandLine([string]$text, [int]$seconds) {
+    $quoted = $text.Replace("'", "''")
+    $ask = "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { `$_.CommandLine -and `$_.CommandLine.IndexOf('$quoted', [System.StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { '{0} {1}' -f `$_.Name, `$_.ProcessId }"
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($ask))
+    $said = Run-Bounded "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" "-NoProfile -NonInteractive -EncodedCommand $encoded" $seconds
+    if ($null -eq $said) { return $null }
+    # The comma keeps an answer of no lines an empty list, and not nothing.
+    return , @($said -split "`r?`n" | Where-Object { $_ })
 }
 
 # What the person who owns this PC has, read and not written: the folder of git, so that the panes of the app find it.
@@ -86,8 +124,9 @@ if (-not $world.StartsWith($WorldsUnder + '\', [System.StringComparison]::Ordina
 if (Test-Path -LiteralPath $world) { Fail "the world is there already: $world" }
 # A cursio that this tool did not start and that has this home would be a second app on one home. The home is new for every run, so none can; the command
 # lines are looked at all the same, and a process that holds the name of this world is a reason to stop and never a process to end.
-$sharing = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($world, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
-if ($sharing.Count -gt 0) { Fail "a process that this tool did not start already has the home of this run ($world): $($sharing[0].Name) $($sharing[0].ProcessId)" }
+$sharing = Find-ByCommandLine $world $AskSec
+if ($null -eq $sharing) { $mutex.ReleaseMutex(); Fail "WMI did not say within $AskSec s which processes have the home of this run ($world): no app is started" }
+if ($sharing.Count -gt 0) { Fail "a process that this tool did not start already has the home of this run ($world): $($sharing[0])" }
 $profileHome = Join-Path $world 'home'
 $roaming = Join-Path $profileHome 'AppData\Roaming'
 $local = Join-Path $profileHome 'AppData\Local'
@@ -217,7 +256,7 @@ try {
     if (-not $mine.WaitForExit($TimeoutSec * 1000)) {
         $timedOut = $true
         # Only the tree of the process that this tool started.
-        & "$system\System32\taskkill.exe" /PID $mine.Id /T /F *> $null
+        [void](Run-Bounded "$system\System32\taskkill.exe" "/PID $($mine.Id) /T /F" $AskSec)
         [void]$mine.WaitForExit(10000)
     }
     $seconds = [math]::Round($began.Elapsed.TotalSeconds, 1)
@@ -226,10 +265,11 @@ try {
     # What is left of this run, if anything, is told by the world's own name: a process whose command line holds the folder of the world was
     # started by this app, and no other can have it.
     Start-Sleep -Milliseconds 700
-    $left = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($world, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
+    $left = Find-ByCommandLine $world $AskSec
+    if ($null -eq $left) { Write-Output "scene: WMI did not say within $AskSec s whether this run left a process, so none was looked for"; $left = @() }
     foreach ($process in $left) {
-        Write-Output "scene: ending $($process.Name) $($process.ProcessId), which this run left"
-        Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+        Write-Output "scene: ending $process, which this run left"
+        Stop-Process -Id ([int](($process -split ' ')[-1])) -Force -ErrorAction SilentlyContinue
     }
 
     # The pictures and the texts: the scale that the app had is in the name of each picture, and the summary says what the window was.
