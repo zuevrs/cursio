@@ -2752,7 +2752,7 @@ impl Render for Workspace {
             // The ear of the pill (`chrome_pill.rs`): the pointer in the strip at the top left corner, a press, the pointer leaving; none unless the buttons are asked to show on hover.
             .children(self.chrome_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
-        self.follow_sidebar(edges.list(), cx);
+        self.follow_sidebar(edges.list(), area.x, cx);
         // The bar's buttons that stand OVER the heads of the cards (a window of a Mac) are laid after the cards, over them: see below.
         let mut layer: Vec<gpui_kit::AnyElement> = Vec::new();
         if !one_row && !over {
