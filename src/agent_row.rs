@@ -47,6 +47,10 @@ pub const WORD_AT: f32 = 140.0;
 /// (the card of a tab: `tab_facts::fit`) measures them at these sizes, so that the box and the measure are one.
 pub const PLACE_SIZE: f32 = 11.0;
 pub const END_SIZE: f32 = 11.5;
+/// The size of a row's name, and what stands between it and the place that stands beside it (`Row::beside`): a panel that puts the place on the name's line fits it to the
+/// room that is left after the name, so it measures the name at this size.
+pub const NAME_SIZE: f32 = 12.0;
+pub const BESIDE_GAP: f32 = 6.0;
 
 /// What a row is made of: the facts of ONE agent, or of a program, as a panel knows them. Every piece but the name may be unknown, and a
 /// piece that is unknown is not drawn (nothing is made up, no `0 tools`).
@@ -74,11 +78,15 @@ pub struct Row {
     /// The state is told with a dot before its word, in the colour of the dot of the mark (`Status::colour`), when the row has a state and says its word: the look of
     /// the card of the agents over a Thread, which the rows of the rail and of the tab's card may take too. A row that does not ask has the word alone, as it had.
     pub dot: bool,
+    /// The place (the folder, the branch, the model) stands on the line of the name, after it in the quietest ink, and not on a line under it: the look of the tab's card, where a pane is ONE
+    /// line and a second line is only for what its agent says while it works (his A1013d). The panel that asks for it fits the place to what the line has left after the name
+    /// (`NAME_SIZE`, `BESIDE_GAP`); a row that does not ask has it under the name, as it had.
+    pub beside: bool,
 }
 
 impl Default for Row {
     fn default() -> Row {
-        Row { name: String::new(), word: None, held: None, says: None, folder: None, branch: None, how: None, tone: Tone::Calm, status: None, kid: false, dot: false }
+        Row { name: String::new(), word: None, held: None, says: None, folder: None, branch: None, how: None, tone: Tone::Calm, status: None, kid: false, dot: false, beside: false }
     }
 }
 
@@ -98,13 +106,14 @@ impl Row {
 
 impl Row {
     /// The row of a program of a tab (`facts::ProgramRow`): what the card of a tab has always said of it, and now its age and its model where its
-    /// agent is known to have them. `status` is how the mark of its pane says it stands, where the card draws one.
+    /// agent is known to have them. `status` is how the mark of its pane says it stands, where the card draws one. It is one line (`beside`: the folder stands after the name), with a
+    /// second one only for an agent that works, which says there what it does (`ProgramRow::said_line`).
     pub fn of_program<M>(row: &crate::facts::ProgramRow<M>, status: Option<Status>) -> Row {
         Row {
             name: row.name.clone(),
             word: row.word.clone(),
             held: row.held,
-            says: row.said.clone(),
+            says: row.said_line().map(str::to_string),
             folder: row.folder.clone(),
             branch: None,
             how: row.how.clone(),
@@ -112,6 +121,7 @@ impl Row {
             status,
             kid: row.kid,
             dot: false,
+            beside: true,
         }
     }
 }
@@ -263,15 +273,14 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
     let place = said.place.map(|place| {
         named(div().truncate().text_size(px(PLACE_SIZE)).line_height(px(13.0)).text_color(theme.text_faint).child(SharedString::from(place)), names.place)
     });
-    let words = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .justify_center()
-        .child(div().truncate().text_size(px(12.0)).line_height(px(15.0)).text_color(theme.text).child(SharedString::from(said.name)))
-        .children(says)
-        .children(place);
+    let name = div().truncate().text_size(px(NAME_SIZE)).line_height(px(15.0)).text_color(theme.text).child(SharedString::from(said.name));
+    // The place beside the name takes what the line has left after it (the panel fitted it to that room); under the name it has the width of the words.
+    let (first, under) = if row.beside {
+        (div().flex().items_center().gap(px(BESIDE_GAP)).child(name.min_w_0()).children(place.map(|place| place.flex_1().min_w_0())), None)
+    } else {
+        (name, place)
+    };
+    let words = div().flex_1().min_w_0().flex().flex_col().justify_center().child(first).children(says).children(under);
     // The word and its age are one piece at the right: the word in the colour of how the agent stands and, medium where it is loud, then
     // how long it has been so, quiet.
     let end = match said.word {

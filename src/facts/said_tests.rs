@@ -84,11 +84,28 @@ fn the_last_row_is_said_by_the_rows_when_one_of_them_has_its_words_so_it_is_not_
         agent(3, Some(AgentState::Done), Some("delivered 5 lorem ipsum paragraphs")),
         agent(4, Some(AgentState::Working), Some("Actioning the lorem request")),
     ]);
-    // The sentence of either pane is on its row, whichever pane was in front when the tab's `Last` was taken.
-    assert!(rows_say(&found, &last("delivered 5 lorem ipsum paragraphs")));
+    // The sentence of the pane that works is on its row, whichever pane was in front when the tab's `Last` was taken.
     assert!(rows_say(&found, &last("Actioning the lorem request")));
     // The blanks round the words of `Last` do not tell them apart.
     assert!(rows_say(&found, &last("  Actioning the lorem request ")));
+    // MENDED to the new fact (his A1013d): a row of an agent that is done is one line and does not carry its sentence, so the `Last` row says it (it was said by both).
+    assert!(!rows_say(&found, &last("delivered 5 lorem ipsum paragraphs")));
+}
+
+#[test]
+fn only_an_agent_that_works_has_a_sentence_for_the_second_line_of_its_row_and_every_row_still_carries_what_was_said() {
+    let found = rows(&[
+        agent(1, Some(AgentState::Done), Some("delivered 5 lorem ipsum paragraphs")),
+        agent(2, Some(AgentState::Working), Some("Actioning the lorem request")),
+        agent(3, Some(AgentState::Waiting), Some("Allow Bash(git push)?")),
+        agent(4, Some(AgentState::Error), Some("The build failed")),
+        agent(5, None, Some("Hello")),
+        program(6, "vim"),
+    ]);
+    assert_eq!(found.iter().map(ProgramRow::works).collect::<Vec<_>>(), [false, true, false, false, false, false]);
+    // Only the second is drawn: a card of three sentences and a question is a wall of text; the question is in the head, the others in `Last`.
+    assert_eq!(found.iter().map(ProgramRow::said_line).collect::<Vec<_>>(), [None, Some("Actioning the lorem request"), None, None, None, None]);
+    assert_eq!(said(&found).iter().flatten().count(), 5, "what each agent said is still the row's own: the words are kept, the card draws one");
 }
 
 #[test]

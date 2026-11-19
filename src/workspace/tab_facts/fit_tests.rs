@@ -43,7 +43,8 @@ fn entry(pane: PaneId, name: &str, folder: &str, how: &str, word: Option<(&str, 
 fn the_facts_under_a_name_are_fitted_to_their_box_the_path_gives_way_and_the_model_is_whole(cx: &mut TestAppContext) {
     let entries = vec![
         entry(FIRST, "omp", "~/Documents/Projects/alpha/beta/Qoder", "GLM-5.3-Flash \u{b7} medium", None),
-        entry(FIRST + 1, "Claude Code", "~", "deepseek-official \u{b7} medium", None),
+        // MENDED to the new fact (his A1013d): the folder stands on the line of the name, which takes its room, so the row whose whole line is to fit has a short name.
+        entry(FIRST + 1, "omp", "~", "deepseek-official \u{b7} medium", None),
         // A row with a word and an age at its right has the narrower box.
         entry(FIRST + 2, "opencode", "~/Documents/Projects/alpha/beta/Qoder", "GLM-5.3-Flash \u{b7} medium", Some(("Working", 240))),
     ];

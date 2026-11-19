@@ -1,7 +1,7 @@
-//! What a row of the list of programs in a tab's card says of its agent: the sentence the agent said last, in a line of its own between the
-//! name and the folder and cut by the width of the row, so that two agents in one tab are told apart by their own words; a row without one
-//! is as it was. The tab's `Last` row would say one of those sentences a second time, so it is not drawn when the rows have it, and it stays
-//! when they do not (a tab of one program has no list at all).
+//! What a row of the list of programs in a tab's card says of its agent: while the agent works, the sentence it said last, in a line under the line of the name and the folder and cut
+//! by the width of the row, so that two agents in one tab are told apart by their own words (a row of an agent that is done, waits or failed is one line: his A1013d); a row without one
+//! is as it was. The tab's `Last` row would say one of those sentences a second time, so it is not drawn when a row has it, and it stays when none does (a tab of one program has no
+//! list at all).
 
 use super::*;
 use crate::theme::Appearance;
@@ -71,18 +71,16 @@ fn drawn(cx: &mut TestAppContext, appearance: Appearance, tab: usize, programs: 
 }
 
 #[gpui_kit::test]
-fn a_row_with_a_sentence_has_three_lines_with_the_sentence_between_the_name_and_the_folder_and_a_row_without_one_is_as_high_as_it_was(
-    cx: &mut TestAppContext,
-) {
+fn a_row_of_an_agent_that_works_has_its_sentence_under_the_line_of_the_name_and_the_folder_and_is_as_high_as_a_row_without_one(cx: &mut TestAppContext) {
+    // MENDED to the new fact (his A1013d, `one_line_tests`): the folder stands on the line of the name, so the name's line (15 points) and the sentence's (13) are the 28 of a row; it
+    // was three lines of 41 (the name, the sentence and the folder), and the card read as a wall of text.
     for appearance in [Appearance::Dark, Appearance::Light] {
         let _guard = drawn(cx, appearance, 4, vec![listed(1, Some("Wrote the summary of the lorem notes")), listed(2, None)]);
         let (with, without, said) = (exact("tab-card-program-4-0"), exact("tab-card-program-4-1"), exact("tab-card-said-4-0"));
-        // The name's line is 15 points, the sentence's 13 and the folder's 13: the row is the three of them, and not the 28 points that
-        // held two lines.
-        assert!(near(with.3, 15.0 + 13.0 + 13.0), "{appearance:?}: the row with a sentence is {} high", with.3);
+        assert!(near(with.3, 15.0 + 13.0), "{appearance:?}: the row with a sentence is {} high", with.3);
         assert!(near(said.3, 13.0), "{appearance:?}: the sentence is one line of 13 points, {}", said.3);
         assert!(near(said.1, with.1 + 15.0), "{appearance:?}: it begins under the line of the name: {said:?} in {with:?}");
-        assert!(said.1 + said.3 + 13.0 <= with.1 + with.3 + 0.05, "{appearance:?}: and the folder's line fits under it inside the row");
+        assert!(said.1 + said.3 <= with.1 + with.3 + 0.05, "{appearance:?}: and ends inside the row");
         assert!(near(without.3, anatomy::ROW), "{appearance:?}: the row of a program that is no agent is {} high, as it was", without.3);
         assert!(near(without.1, with.1 + with.3 + anatomy::ROW_GAP), "{appearance:?}: the rows are {} apart", without.1 - (with.1 + with.3));
         assert!(crate::probe::drawn_of("tab-card-said-4-1").is_none(), "{appearance:?}: a row with no sentence has no line for one");
@@ -97,7 +95,7 @@ fn a_sentence_longer_than_the_row_is_cut_inside_it_and_the_word_at_the_right_kee
         let _guard = drawn(cx, appearance, 4, vec![listed(1, Some(long)), listed(2, Some("Reading the uploader"))]);
         let (card, row, said) = (exact("tab-card-4"), exact("tab-card-program-4-0"), exact("tab-card-said-4-0"));
         assert!(near(card.2, WIDTH), "{appearance:?}: the card is as wide as it was, {} of {WIDTH}", card.2);
-        assert!(near(row.3, 15.0 + 13.0 + 13.0), "{appearance:?}: a sentence of thirty words is one line, so the row is {} high", row.3);
+        assert!(near(row.3, 15.0 + 13.0), "{appearance:?}: a sentence of thirty words is one line, so the row is {} high", row.3);
         assert!(near(said.3, 13.0), "{appearance:?}: and the sentence is one line of 13 points, {}", said.3);
         let room = row.0 + row.2 - (said.0 + said.2);
         assert!(room > 30.0, "{appearance:?}: the sentence ends {room} points before the row's right edge, where the word (Working) is: {said:?} in {row:?}");

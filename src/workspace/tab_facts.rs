@@ -610,8 +610,9 @@ fn fitted_row(row: &facts::ProgramRow<Mark>, status: Option<mark::Status>, memor
     said
 }
 
-/// What the line under a row's name has: the room of the words (`ROOM`, which already holds the gap before what stands at their right) less that piece, the state word with its age (the word
-/// is measured in medium, the weight it has where it is loud) or what a program holds in memory, and less the step in of a program that another one began.
+/// What the place of a row has: the room of the words (`ROOM`, which already holds the gap before what stands at their right) less that piece, the state word with its age (the word
+/// is measured in medium, the weight it has where it is loud) or what a program holds in memory, less the step in of a program that another one began, and less the name when the
+/// place stands beside it (`Row::beside`: the card of a tab is one line for a pane).
 fn place_room(said: &agent_row::Row, memory: Option<&str>, window: &Window) -> f32 {
     let lines = agent_row::lines(said, ROOM);
     let end = match lines.word {
@@ -622,7 +623,8 @@ fn place_room(said: &agent_row::Row, memory: Option<&str>, window: &Window) -> f
         None => memory.map_or(0.0, |memory| fit::measure(window, memory, agent_row::END_SIZE, false)),
     };
     let kid = if said.kid { agent_row::KID } else { 0.0 };
-    (ROOM - end - kid - SLACK).max(0.0)
+    let name = if said.beside { fit::measure(window, &said.name, agent_row::NAME_SIZE, false) + agent_row::BESIDE_GAP } else { 0.0 };
+    (ROOM - end - kid - name - SLACK).max(0.0)
 }
 
 impl Render for FactsCard {
@@ -675,8 +677,12 @@ impl Render for FactsCard {
         // How the tab stands has the whole width under the name, in its tone; each other fact is a row of its own.
         let state = self.rows.first().filter(|row| row.is_state()).cloned();
         let has_rows = self.rows.iter().any(|row| !row.is_state());
+        // A card of panes has a row for each pane, and a row says the pane's name, its folder and how it stands: the head would say all of it again (his A1013d, «текст портянками»).
+        // It stays for what the rows cannot say, a question to answer or a failure, and for a tab that has no rows (one pane), where it is the one place that says how the tab stands.
+        let head_drawn = self.entries.is_empty() || state.as_ref().is_some_and(|row| row.tone != facts::Tone::Calm);
         let rows = self.rows.iter().filter(|row| !row.is_state()).cloned().enumerate().map(|(at, row)| {
             let tone = tone_ink(row.tone, theme.text, &theme);
+            let says_itself = row.says_itself();
             let value = if row.links.is_empty() || !local {
                 div().min_w_0().line_clamp(2).text_ellipsis().text_color(tone).child(SharedString::from(row.value)).into_any_element()
             } else {
@@ -705,7 +711,9 @@ impl Render for FactsCard {
             // no column to be off and no line to share.
             let label = probe::named(anatomy::label(&theme, row.label), move || format!("tab-card-label-{tab}-{at}"));
             let value = probe::named(anatomy::sub(theme.text).child(value), move || format!("tab-card-value-{tab}-{at}"));
-            probe::named(anatomy::fact(label, value), move || format!("tab-card-fact-{tab}-{at}"))
+            // `3 files changed` says what it is: a caption over it (`Changes`) said it twice, and made the foot of the card two lines for one fact.
+            let fact = if says_itself { div().flex().flex_col().child(value) } else { anatomy::fact(label, value) };
+            probe::named(fact, move || format!("tab-card-fact-{tab}-{at}"))
         });
         // The programs of the tab: a row for each, with the mark of its pane, its name, what its agent said last in a line of its own and the
         // folder under it, and at the right how it stands in the colour of how it stands (a program that runs has no word). What another pane
@@ -912,7 +920,7 @@ impl Render for FactsCard {
                 .p(px(anatomy::PAD))
                 .gap(px(anatomy::GAP))
                 .children(thumb)
-                .child(head)
+                .children(head_drawn.then_some(head))
                 .children(programs)
                 .children(procs)
                 .children(pane_list)
@@ -1321,3 +1329,7 @@ mod fit_unit_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/fit_tests.rs"]
 mod fit_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/one_line_tests.rs"]
+mod one_line_tests;

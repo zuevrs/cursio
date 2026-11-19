@@ -208,21 +208,27 @@ fn the_rows_are_cut_to_eight_and_the_others_are_counted(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn a_row_whose_agent_has_said_something_carries_it_on_a_line_of_its_own_as_in_the_list_of_programs_and_the_others_stay_two_lines(cx: &mut TestAppContext) {
+fn a_row_whose_agent_works_carries_what_it_said_on_a_second_line_and_a_row_of_an_agent_that_is_done_stays_one_line(cx: &mut TestAppContext) {
+    // MENDED to the new fact (his A1013d, `one_line_tests`): the second line is only for an agent that works, and the folder stands on the line of the name, so the row with the
+    // sentence is the 28 points of every row (it was a Done agent's three lines of 41).
     for appearance in [Appearance::Dark, Appearance::Light] {
-        let mut said = entry(1, "claude", "~/alpha", Some("Done"), None);
-        said.row.said = Some("Refactored the parser so that it keeps going after an error and says where it stopped, in the words of the person".to_string());
-        let _guard = drawn_rows(cx, appearance, 6, vec![said, entry(2, "zsh", "~/alpha", None, None)]);
-        let (row, line, plain) = (exact("tab-card-row-6-0"), exact("tab-card-said-6-0"), exact("tab-card-row-6-1"));
-        // Three lines (15 + 13 + 13 and the padding that the two-line row has too): the same 41 points as a row of the list of programs.
-        assert!(near(row.3, 41.0), "{appearance:?}: a row with a sentence is three lines high: {row:?}");
+        let sentence = "Refactored the parser so that it keeps going after an error and says where it stopped, in the words of the person";
+        let mut works = entry(1, "claude", "~/alpha", Some("Working"), None);
+        works.row.said = Some(sentence.to_string());
+        let mut done = entry(2, "omp", "~/alpha", Some("Done"), None);
+        done.row.said = Some(sentence.to_string());
+        let _guard = drawn_rows(cx, appearance, 6, vec![works, done, entry(3, "zsh", "~/alpha", None, None)]);
+        let (row, line, plain) = (exact("tab-card-row-6-0"), exact("tab-card-said-6-0"), exact("tab-card-row-6-2"));
+        assert!(near(row.3, anatomy::ROW), "{appearance:?}: a row with a sentence is the name's line and the sentence's: {row:?}");
         assert!(near(plain.3, anatomy::ROW), "{appearance:?}: a row with none is the row it was: {plain:?}");
         assert!(near(line.3, 13.0), "{appearance:?}: the sentence is a line of 13 points: {line:?}");
         assert!(line.1 >= row.1 && line.1 + line.3 <= row.1 + row.3 + 0.05, "{appearance:?}: the sentence is inside its row: {line:?} in {row:?}");
         // A sentence is cut inside the column of the words and never pushes the word at the right out of the card.
         let word = exact("tab-card-row-word-6-0");
         assert!(line.0 + line.2 <= word.0 + 0.05, "{appearance:?}: the sentence ends before the word: {line:?} {word:?}");
-        assert!(crate::probe::drawn_of("tab-card-said-6-1").is_none(), "{appearance:?}: a row that said nothing has no line for it");
+        assert!(crate::probe::drawn_of("tab-card-said-6-2").is_none(), "{appearance:?}: a row that said nothing has no line for it");
+        // An agent that is done said it too, and its row does not carry it: the tab's `Last` row does (`the_last_row_is_left_out...`).
+        assert!(crate::probe::drawn_of("tab-card-said-6-1").is_none(), "{appearance:?}: the row of an agent that is done is one line");
     }
 }
 
@@ -231,9 +237,13 @@ fn the_last_row_is_left_out_of_the_card_of_panes_when_a_row_says_it_and_stays_wh
     let last = Last { text: "Wrote the summary of the lorem notes".to_string(), who: "claude".to_string(), at: Some(100) };
     let found = Facts { branch: Some(facts::Branch { name: "fix-login".to_string(), dirty: 3, ..Default::default() }), last: Some(last), ..Facts::default() };
     let labels = |rows: &[facts::Row]| rows.iter().map(|row| row.label).collect::<Vec<_>>();
-    let mut saying = entry(1, "claude", "~/alpha", Some("Done"), None);
+    // MENDED to the new fact (his A1013d): a row says what its agent said only while the agent works, so the sentence of an agent that is done is the `Last` row's.
+    let mut saying = entry(1, "claude", "~/alpha", Some("Working"), None);
     saying.row.said = Some("Wrote the summary of the lorem notes".to_string());
+    let mut finished = saying.clone();
+    finished.row.word = Some("Done".to_string());
     let quiet = entry(2, "zsh", "~/alpha", None, None);
+    assert_eq!(labels(&pane_card_rows(&found, &[finished, quiet.clone()], 160)), ["Last", "Branch", "Changes"], "a row of an agent that is done has no second line: the card says it in `Last`");
     assert_eq!(labels(&pane_card_rows(&found, &[saying.clone(), quiet.clone()], 160)), ["Branch", "Changes"], "the sentence is on its agent's row: the card says it once");
     assert_eq!(labels(&pane_card_rows(&found, &[quiet.clone(), entry(3, "omp", "~/alpha", None, None)], 160)), ["Last", "Branch", "Changes"], "no row says it: it stays");
     let mut elsewhere = saying;
@@ -245,7 +255,7 @@ fn the_last_row_is_left_out_of_the_card_of_panes_when_a_row_says_it_and_stays_wh
 fn a_row_of_the_card_of_a_tab_has_an_age(cx: &mut TestAppContext) {
     for appearance in [Appearance::Dark, Appearance::Light] {
         // An agent that has stood at work for four minutes says so after its word, one that has stood so for forty seconds does not (a
-        // minute is news), and the model it runs on, where its Thread says it, is said after the folder on the quiet line under the name.
+        // minute is news), and the model it runs on, where its Thread says it, is said after the folder on the quiet line beside the name.
         let mut long = entry(1, "builder", "~/alpha", Some("Working"), None);
         long.row.held = Some(4 * 60);
         long.row.how = Some("Sonnet 5.5 \u{b7} high".to_string());
@@ -259,7 +269,9 @@ fn a_row_of_the_card_of_a_tab_has_an_age(cx: &mut TestAppContext) {
         assert!(crate::probe::drawn_of("tab-card-row-age-7-1").is_none(), "{appearance:?}: forty seconds is no age");
         assert!(crate::probe::drawn_of("tab-card-row-age-7-2").is_none(), "{appearance:?}: a shell that stands at nothing has none");
         let place = exact("tab-card-row-place-7-0");
-        assert!(near(place.3, 13.0) && place.1 > row.1 + 14.0 && place.1 + place.3 <= row.1 + row.3 + 0.05, "{appearance:?}: one quiet line under the name: {place:?} in {row:?}");
+        // MENDED to the new fact (his A1013d): the folder and the model stand on the line of the name, after it, in the middle of the one line of the row (they were a line under the name).
+        assert!(near(place.3, 13.0) && place.1 >= row.1 && place.1 + place.3 <= row.1 + row.3 + 0.05, "{appearance:?}: one quiet line on the line of the name: {place:?} in {row:?}");
+        assert!((place.1 + place.3 / 2.0 - (row.1 + row.3 / 2.0)).abs() < 0.6 && near(row.3, anatomy::ROW), "{appearance:?}: in the middle of a row that is one line: {place:?} in {row:?}");
         assert!(crate::probe::drawn_of("tab-card-row-place-7-1").is_some(), "{appearance:?}: the folder is the same line where no model is known");
     }
 }
