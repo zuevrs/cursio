@@ -351,3 +351,17 @@ fn a_window_that_says_it_is_leaving_and_stays_is_waited_for_while_the_start_has_
     assert!(was_asked(&answered, Duration::from_secs(3)), "the window was not asked");
     drop(first);
 }
+
+/// What a window that was killed leaves on Windows is a door whose port nothing listens on, which the system refuses only after two seconds (it tries three times). The command that asks
+/// is told that nobody is there, so that the app may be started, in a part of that.
+#[cfg(windows)]
+#[test]
+fn a_door_that_a_killed_window_left_is_told_as_nobody_before_the_two_seconds_that_windows_takes_to_refuse_it() {
+    let path = socket("dead-port");
+    crate::os_socket::loopback::leave_a_key_file_of_a_dead_port(&path).unwrap();
+    let began = std::time::Instant::now();
+    let door = ask_at(&path, "status");
+    let took = began.elapsed();
+    assert_eq!(door, Door::Nobody);
+    assert!(took < crate::testkit::slack_for(Duration::from_millis(1500)), "a door whose port nothing listens on was waited for {took:?}");
+}

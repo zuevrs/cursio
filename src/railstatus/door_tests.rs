@@ -30,3 +30,21 @@ fn a_question_as_long_as_a_path_reaches_the_window_whole() {
     assert_eq!(ask_at(&path, &question).unwrap(), format!("{}\n", question.len()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What a window that was killed leaves on Windows is a door whose port nothing listens on, which the system refuses only after two seconds (it tries three times). A window that comes up
+/// over it asks first whether another answers there, and is not held for those seconds by one that is not.
+#[cfg(windows)]
+#[test]
+fn a_window_that_comes_up_over_the_door_of_one_that_was_killed_does_not_wait_the_two_seconds_that_windows_takes_to_refuse_it() {
+    let dir = std::env::temp_dir().join(format!("cursio-wd-dead{}", std::process::id()));
+    let path = dir.join("w.sock");
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::os_socket::loopback::leave_a_key_file_of_a_dead_port(&path).unwrap();
+    let began = Instant::now();
+    serve_at(&path, |question| format!("{}\n", question.len())).unwrap();
+    let took = began.elapsed();
+    let answered = ask_at(&path, "status");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(took < crate::testkit::slack_for(Duration::from_millis(1500)), "a door whose port nothing listens on was waited for {took:?}");
+    assert_eq!(answered.unwrap(), "6\n", "and the window that came up is the one that answers there");
+}

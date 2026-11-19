@@ -11,13 +11,8 @@ use crate::open_door::Door;
 use crate::railplan::{PanelPlan, Policy, behaviour_words, level_words};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
-#[cfg(unix)]
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-// Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
-#[cfg(windows)]
-use crate::os_socket::Stream as UnixStream;
 
 /// Where the window listens for questions from the command line.
 pub fn socket_path() -> PathBuf {
@@ -267,8 +262,9 @@ fn serve_at(path: &Path, reply: impl Fn(&str) -> String + Send + 'static) -> std
         #[cfg(windows)]
         std::fs::create_dir_all(dir)?;
     }
-    // Another window of this user, here, answers already: it is the one that is asked.
-    if UnixStream::connect(path).is_ok() {
+    // Another window of this user, here, answers already: it is the one that is asked. (Not waited for: a window that was killed left a door that nothing listens at, and Windows
+    // refuses that after two seconds.)
+    if crate::os_socket::connect_quickly(path).is_ok() {
         return Ok(());
     }
     let listener = crate::peer::bind_private(path)?;

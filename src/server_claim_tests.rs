@@ -184,3 +184,22 @@ fn the_turn_goes_with_the_server_that_ends_and_the_next_one_has_the_socket() {
     assert!(reaches(&listener, &path));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What a server that was killed leaves on Windows is the key file of a port that nothing listens on, which the system refuses only after two seconds (it tries three times). A server that
+/// waits for the turn of another asks at every turn of its loop whether that one answers, so the wait that it was given (a fraction of those seconds) was two seconds or more.
+#[cfg(windows)]
+#[test]
+fn a_server_that_waits_for_a_turn_is_not_held_by_the_two_seconds_that_a_port_that_nothing_listens_on_takes_to_refuse() {
+    let dir = folder("dead-port");
+    let path = dir.join("cursio.sock");
+    let first = claim(&path).unwrap();
+    // The turn is held, and the file names a port that nobody listens on: the first has not bound its socket yet, and an older server left its file.
+    crate::os_socket::loopback::leave_a_key_file_of_a_dead_port(&path).unwrap();
+    let started = Instant::now();
+    let found = claim_within(&path, Duration::from_millis(120));
+    let took = started.elapsed();
+    drop(first);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(found, Ok(Claim::Theirs)), "the one that has the turn is not put out");
+    assert!(took < crate::testkit::slack_for(Duration::from_millis(1500)), "the wait that it was given was 120 ms, and a port that nothing listens on was waited for {took:?}");
+}
