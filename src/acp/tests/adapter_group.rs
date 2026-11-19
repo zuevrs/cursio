@@ -218,6 +218,16 @@ fn the_program_that_is_killed() {
         let script = if state == "polite" { POLITE } else { STUBBORN };
         let (started, rx) = start_stand_in(&folder, script);
         within("the stand-in is up", || folder.join("adapter.pid").exists());
+        if state == "signalled" {
+            // As the loop of `cursio acp` has it once its agent is up: the agent is the one that a signal ends, and a hang-up is met by `ended_by`.
+            cli::AGENT.store(started.pid, std::sync::atomic::Ordering::Relaxed);
+            for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+                // SAFETY: the handler only calls what is safe in one.
+                unsafe {
+                    libc::signal(signal, cli::ended_by as *const () as libc::sighandler_t);
+                }
+            }
+        }
         if state == "turn" || state == "terminal" {
             started.to.send(r#"{"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{}}"#.to_string()).expect("the stand-in reads");
             within("the turn has started its command", || folder.join("tool.pid").exists());
@@ -260,6 +270,31 @@ fn nothing_of_an_adapter_is_left_after_the_program_that_started_it_is_killed_out
         // They are gone, and their numbers are nobody's: a guard that signals them again would signal whoever is given them next.
         victim.groups.clear();
     }
+}
+
+/// What `Server::shutdown` does to a pane whose program is a Thread (b2547, C3 of `fix472`): it hangs the program up, gives it `PROGRAMS_END_WITHIN`, and
+/// kills it if it is still there. The program meets the hang-up with `ended_by`, which lets go of the holder of the adapter's group first and then asks the
+/// group to end and kills what is left a second later; so a program that is killed before that second is over leaves nobody to kill what ignores the
+/// request (the adapter here ignores TERM and HUP, and so does what it started). The person sees what the agent had started still running, with no pane
+/// and no window to say so, and the server gone.
+#[test]
+fn nothing_of_a_stubborn_adapter_is_left_when_the_program_that_was_hung_up_is_given_the_servers_time_and_then_killed() {
+    let mut victim = victim("signalled");
+    let adapter = victim.groups[0];
+    assert!(os_process::is_group_alive(adapter), "the adapter runs");
+    let began = Instant::now();
+    // SAFETY: a signal to the program of this test's own.
+    unsafe {
+        libc::kill(victim.program.id() as libc::pid_t, libc::SIGHUP);
+    }
+    crate::server::wait_for_programs(crate::server::PROGRAMS_END_WITHIN, || victim.program.try_wait().ok().flatten().is_some());
+    // What is still there is killed outright, which nothing of it answers.
+    let _ = victim.program.kill();
+    let _ = victim.program.wait();
+    let took = gone_after(adapter, began, crate::testkit::slack_for(Duration::from_secs(3)));
+    eprintln!("b2547: the adapter's group was gone {took:?} after the hang-up, the program was given {:?}", crate::server::PROGRAMS_END_WITHIN);
+    assert!(took.is_some(), "the adapter's group was still running 3 s after its program was hung up and given {:?}", crate::server::PROGRAMS_END_WITHIN);
+    victim.groups.clear();
 }
 
 /// A group that is let go of keeps the two seconds that it is given, and its holder says nothing of its own in them (b2410, `research117` P1.41, the rows
