@@ -487,3 +487,5 @@ mod thread_background_row;
 mod permissions;
 // The setup of the capture of the window in front under those rows: the switch that is off, the leave to record the screen, and the key (b2604).
 mod capture_setup;
+// The row `Threads working at once` behind More on the Agents page: off until a number is asked for, a stepper, and a search that finds it.
+mod work_limit_stepper;

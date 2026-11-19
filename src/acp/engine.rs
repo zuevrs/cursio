@@ -35,6 +35,8 @@ mod navigate;
 mod air_updates;
 mod air_later;
 mod subagent_update;
+// How many Threads work at once: a turn that finds every place held waits for room, in the Thread's own queue (`places.rs`).
+mod room;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -936,6 +938,8 @@ pub struct Engine {
     account: Option<account::Watch>,
     /// The turn that waits for the agent to be begun again on the account that is in use (`account::Held`).
     held: Option<account::Held>,
+    /// The place that the turn at work holds under the limit on how many Threads work at once, and the turn that waits for one (`room.rs`).
+    work: room::Work,
     /// The name of the account that the agent is being begun again on, from the asking until the session is up and the Thread says it once.
     switching: Option<String>,
     /// A side (`Options::side`) is waiting for the agent to take its read-only setting: nothing that is said is sent before it has (see `hold_for_side`).
@@ -1099,6 +1103,7 @@ impl Engine {
             leaf: None,
             account: None,
             held: None,
+            work: room::Work::default(),
             switching: None,
             side_wait: false,
             models_pending: false,
@@ -1263,6 +1268,10 @@ impl Engine {
         if !matches!(phase, Phase::Idle | Phase::Turn(_)) {
             self.keep_forgets();
         }
+        // A turn that is left, by whatever way (it ended, failed, was stopped, the agent was begun again), gives its place back (`room.rs`).
+        if matches!(self.phase, Phase::Turn(_)) && !matches!(phase, Phase::Turn(_)) {
+            self.lets_go_of_place();
+        }
         self.phase = phase;
         self.since = self.now;
     }
@@ -1387,6 +1396,9 @@ impl Engine {
             // What a turn used of the prompt cache is told to the window that is there when the turn ends and is no part of the conversation: a window that comes later has lived
             // no turn to read it by, and is told the next at the end of the next turn (`chat_ui::cache_hint`).
             chat::Event::Cache { .. } => {}
+            // How many Threads work while a message waits for room is of the moment: a window that comes later is told it by `room_told`, and the replay of the
+            // Thread has no row for it.
+            chat::Event::WorkWait { .. } => {}
             chat::Event::ModelFacts { append, .. } => {
                 if !*append {
                     self.chat.models.clear();
@@ -1607,6 +1619,10 @@ impl Engine {
         // After the work, which a window that has none of it takes for the turn that is at work: it says that the turn is sent again.
         if let (Phase::Turn(_), Some(retrying)) = (self.phase, self.chat.retrying.clone()) {
             out.push(Out::Chat(retrying));
+        }
+        // A message that waits for room: what it waits for, for a window that has not been told (`room.rs`).
+        if let Some(wait) = self.room_told() {
+            out.push(Out::Chat(wait));
         }
     }
 

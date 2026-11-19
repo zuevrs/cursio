@@ -36,6 +36,8 @@ pub(crate) mod omp_mode;
 pub mod omp_rpc;
 mod omp_tree;
 mod options;
+// The places that the turns of the Threads of a computer take, so that no more than the person's limit of them work at once (`engine/room.rs`).
+mod places;
 pub mod plan;
 mod preview;
 mod stages;

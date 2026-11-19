@@ -664,6 +664,12 @@ pub enum Event {
     /// stands in the conversation at once as the row of a message that waits (`ChatLog::put_early`, `early_mark`), and what the agent tells of it when its turn begins (`User`) is this row and
     /// makes no second. Told once, to the window that is there, and kept for no window that comes later: a later window is told the turn itself (b1798).
     Early { text: String },
+    /// The Thread's message waits for room under the limit on how many Threads work at once (`wait`), or it does not any more (none): the note over the first
+    /// line of the Queue says what it waits for. It is told again when the numbers move, and to a window that comes later; it is no row of the Thread.
+    WorkWait {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wait: Option<WorkWait>,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -965,6 +971,15 @@ pub struct Usage {
     pub used: u64,
     pub size: u64,
     pub cost: Option<Cost>,
+}
+
+/// What a message that waits for room waits for (`Event::WorkWait`): the person limits how many Threads work at once on a computer, and that many do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkWait {
+    /// How many Threads of the computer are at work.
+    pub working: u32,
+    /// How many the limit lets work at once.
+    pub limit: u32,
 }
 
 /// What the agent said, in the answer that ended its last turn, of the prompt cache that the turn used (`Event::Cache`). An agent tallies the requests of a turn together, so each count
@@ -1728,6 +1743,8 @@ pub struct ChatLog {
     pub refused: Vec<(String, u64)>,
     /// What the agent said of the prompt cache at the end of the turn that ended last, when it says (`Event::Cache`).
     pub cache: Option<CacheUsed>,
+    /// What the message that waits waits for, while it waits for room (`Event::WorkWait`).
+    pub work_wait: Option<WorkWait>,
     /// The agent's sign-in goes on, on the screen of the pane (see `Event::Login`).
     pub login: bool,
     /// How going back to a session went, when the conversation did (see `Event::Resumed`): whether the agent tells what was said
@@ -2570,6 +2587,7 @@ impl ChatLog {
                 self.refused = refused;
             }
             Event::Cache { read, written, input, kept_secs } => self.cache = Some(CacheUsed { read, written, input, kept_secs }),
+            Event::WorkWait { wait } => self.work_wait = wait,
             Event::Plan { steps } => {
                 // A plan that is told again as it changes is the same plan: it is the one of the turn that goes on, which begins after the last
                 // footer (`run_start`), and not after the last message of the person: one that the agent took into the turn is no new turn, and
@@ -2671,6 +2689,8 @@ impl ChatLog {
                 }
                 // A turn that begins has taken what was said before the agent was up, whether or not it told it as a message (a command of its own).
                 self.early_words = None;
+                // A turn that begins waits for nothing.
+                self.work_wait = None;
                 self.working = Some(Working { doing: None, began: Instant::now(), between_turns: false });
             }
             Event::Working { doing, secs } => {
@@ -4029,6 +4049,9 @@ pub use help_card::{HelpCard, HelpRow};
 pub mod export;
 #[cfg(all(test, feature = "gui"))]
 mod export_tests;
+
+#[cfg(test)]
+mod work_wait_tests;
 
 #[cfg(test)]
 mod tests {

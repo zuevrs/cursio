@@ -1586,6 +1586,8 @@ fn run(mut options: Options) -> i32 {
     engine.tries_again_by(super::options::retry_failed_turns_by_config, std::env::var("CURSIO_RETRY_WAIT_MS").ok().as_deref());
     // The agent is told where it runs, in the system prompt of its session, while the config's `client_prompt` is on (`system_paragraph`).
     engine.tells_where_by(super::system_paragraph::tells_where_by_config);
+    // How many Threads of this computer may work at once, when the person set a limit (`engine/room.rs`): each turn that begins asks the settings file.
+    engine.limit_work_by(super::places::Places::of_this_computer());
     let mut outs = engine.on(Ev::Start, started.elapsed());
     let mut out_buf = Vec::with_capacity(64 * 1024);
     // What ran under the agent when the turn that goes on began, for the Stop that ends the commands that the turn started (`engine/command_end.rs`).

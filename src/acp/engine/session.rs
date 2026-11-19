@@ -120,6 +120,12 @@ impl Engine {
     /// which is what a wait for several helpers made of it (`control::classify_wait_state`).
     fn tell_first_prompt(&mut self, out: &mut Vec<Out>) {
         if let Some(task) = self.first_prompt_task() {
+            // Under a limit on how many Threads work at once the Thread takes its place now, as it is at work from its start. Where there is none it is not at
+            // work: it tells the pane no state (one that sits still while it is told Working reads as stalled to a Manager that waits for it), and its first
+            // message waits for room when its turn is to begin (`room.rs`).
+            if self.takes_a_place().is_err() {
+                return;
+            }
             self.tell(Told { state: Some(AgentState::Working), task: Some(task.clone()), ..Told::default() }, out);
             self.told_from_start = Some(task);
         }

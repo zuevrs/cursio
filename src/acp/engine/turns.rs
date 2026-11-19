@@ -119,6 +119,11 @@ impl Engine {
         let Some(session) = self.session.clone() else {
             return;
         };
+        // Past the limit on how many Threads work at once the turn does not begin: it waits for room, first in the queue (`room.rs`).
+        if let Err(full) = self.takes_a_place() {
+            return self.hold_for_room(prompt, announce, full, out);
+        }
+        self.room_over(out);
         let id = self.next_id();
         self.enter(Phase::Turn(id));
         self.turn_began = self.now;
@@ -473,6 +478,13 @@ impl Engine {
             return;
         }
         let Phase::Turn(_) = self.phase else {
+            // A message that waits for room is given up with the rest of what waits: a Stop is to stop, and the Thread goes on with nothing to do.
+            if drop_waiting && self.waits_for_room() {
+                self.room_over(out);
+                let dropped = self.drop_queue_to_composer(out);
+                self.dropped_note(dropped, out);
+                return;
+            }
             // No turn to stop: what the Thread says is at work may be a compaction that the agent does by itself, which a Stop asks it to give up
             // (`compaction.rs`), or the goal of the agent, which a Stop pauses (`goal.rs`).
             if drop_waiting && self.phase == Phase::Idle && !self.stop_compaction(out) {
@@ -607,6 +619,8 @@ impl Engine {
         // The message goes when the turn has ended or at once, whatever the agent does with its context: a compaction that began inside the turn
         // (b481) is waited for after the turn, and the message of a person who pressed Send now is not held for it.
         self.compaction_given_up();
+        // A message that waits for room goes whatever the limit says: the person pressed it (`room.rs`).
+        self.room_beyond();
         match self.phase {
             Phase::Turn(_) if stop && self.cancelling.is_some() => {
                 // It was asked to stop and has not: it is asked again.
@@ -1051,7 +1065,10 @@ impl Engine {
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
         let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits();
         let moved = free && self.session.is_some() && self.account_moved().is_some();
-        let waits = !free || moved || self.side_wait || self.model_wait.is_some();
+        // A message that would begin finds out first whether there is room for it under the limit on how many Threads work at once: where there is
+        // none it is shown waiting, as every message is that has to wait, and the place that it takes otherwise is the one its turn begins in (`room.rs`).
+        let full = if free && !moved && !self.side_wait && self.model_wait.is_none() { self.takes_a_place().err() } else { None };
+        let waits = !free || moved || self.side_wait || self.model_wait.is_some() || full.is_some();
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
         let message = Saying { text: line, files, wake: false };
         if !waits {
@@ -1064,6 +1081,9 @@ impl Engine {
             }
             self.queue.push_back(message);
             self.save_queue();
+            if let Some(full) = full {
+                self.waits_on(full, out);
+            }
             if self.phase == Phase::Idle && (self.queue_paused || moved) {
                 self.queue_paused = false;
                 self.next(out);
@@ -1158,6 +1178,8 @@ impl Engine {
         // A failed turn that waits is sent again when its time comes, and is told how long is left (`retry`).
         self.again_tick(out);
         self.compaction_tick(out);
+        // A message that waits for room looks for a place again (`room.rs`).
+        self.room_tick(out);
         // Nothing is written while the terminal is somebody else's: not even what a window does not show.
         if self.chat.on && self.phase != Phase::Login && self.now.saturating_sub(self.chat.beat) >= BEAT {
             self.chat.beat = self.now;

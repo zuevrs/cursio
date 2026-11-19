@@ -581,6 +581,8 @@ pub enum Pick {
     CaptureWindow(bool),
     /// Whether the words that the window shows go along with the picture (`[capture] text`, b2604, c): off until a person switches it on, and it writes that and nothing else.
     CaptureText(bool),
+    /// The most Threads that may work at once on this computer (`max_working_threads`); none is no limit, and takes the key out of the file.
+    MostWorking(Option<u32>),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -973,6 +975,8 @@ impl Pick {
             Pick::LimitsLeft(on) => one("", "limits_left", Setting::Bool(*on)),
             Pick::LimitNear(on) => one("", "limit_near", Setting::Bool(*on)),
             Pick::AskBeforeColdResume(on) => one("", "ask_before_cold_resume", Setting::Bool(*on)),
+            Pick::MostWorking(Some(most)) => one("", "max_working_threads", Setting::Int(i64::from(*most))),
+            Pick::MostWorking(None) => vec![Change::Unset { table: "", key: "max_working_threads" }],
         }
     }
 

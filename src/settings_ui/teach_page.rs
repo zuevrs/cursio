@@ -52,6 +52,27 @@ const BRING_FRONT_WORDS: &str = "teach tab tabs focus front go note move allow a
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
 const EACH: (u32, u32) = (1, 12);
+/// How far the stepper of the Threads that work at once goes: one to sixteen, and off below one (`max_working_threads`).
+const WORKING: (u32, u32) = (1, 16);
+/// What a search finds the row of the Threads that work at once by: a list of lower-case words with no mark, which the words tests take for what a person types and not for
+/// what a person reads.
+pub(super) const WORK_LIMIT_WORDS: &str = "teach threads working work at once limit most concurrent concurrency parallel queue wait max working";
+
+/// The title of the row of the limit on how many Threads work at once, which is no part of the cap on what one agent starts (`Agents each`).
+pub(super) fn work_limit_title() -> &'static str {
+    tr!("Threads working at once")
+}
+
+/// What that row says under its title.
+pub(super) fn work_limit_about() -> &'static str {
+    tr!("On this computer; a message past it waits in its Queue until a Thread stops")
+}
+
+/// What the stepper of the limit shows: the number, or `Off` where nothing is limited.
+fn work_limit_shown(working: Option<u32>) -> String {
+    working.map_or_else(|| tr!("Off").to_string(), |most| most.to_string())
+}
+
 /// Title of the choice of where a helper opens (`helpers_open`), and what a search finds it by.
 pub(super) const HELPERS_OPEN: &str = "Helpers open";
 pub(super) const HELPERS_OPEN_WORDS: &str = "teach orchestration helpers open tab tabs beside manager panes split place where helpers_open";
@@ -292,6 +313,16 @@ impl SettingsView {
             (each < EACH.1).then(|| Pick::AgentsEach(each + 1)),
             cx,
         );
+        // The most Threads that work at once on this computer (`max_working_threads`): off until a person sets a number. It is the count of every Thread of this
+        // computer, a row of its own beside the cap on what one agent starts, and it is not shut by the master switch of the agents that start agents.
+        let working = self.config.max_working_threads();
+        let working_stepper = self.stepper(
+            "work-limit",
+            work_limit_shown(working),
+            working.map(|most| Pick::MostWorking((most > WORKING.0).then(|| most - 1))),
+            working.map_or(Some(WORKING.0), |most| (most < WORKING.1).then(|| most + 1)).map(|most| Pick::MostWorking(Some(most))),
+            cx,
+        );
         // Where a helper opens (`helpers_open`): in a tab of its own under its Manager's row, or beside the Manager in its tab.
         let helpers_open = orchestration.helpers_open;
         let helpers_control = self.segments(
@@ -351,6 +382,7 @@ impl SettingsView {
                 "teach orchestration children each at once cap limit",
                 each_stepper,
             ),
+            self.row(work_limit_title(), work_limit_about(), WORK_LIMIT_WORDS, working_stepper),
             self.row_told(
                 HELPERS_OPEN,
                 Some((SharedString::from(helpers_open_words(helpers_open)), theme.text_dim)),
@@ -392,12 +424,13 @@ impl SettingsView {
             return String::new();
         }
         format!(
-            "  tell agents: {}\n  agents may focus: {}\n  agents name tabs: {}\n  remote control: {}\n  helpers open: {}\n",
+            "  tell agents: {}\n  agents may focus: {}\n  agents name tabs: {}\n  remote control: {}\n  helpers open: {}\n  work limit: {}\n",
             if self.config.tell_agents { "on" } else { "off" },
             if self.config.agents_may_focus { "on" } else { "off" },
             if self.config.agents_name_tabs { "on" } else { "off" },
             if self.config.remote_control { "on" } else { "off" },
             self.config.orchestration.helpers_open.word(),
+            self.config.max_working_threads().map_or_else(|| "off".to_string(), |most| most.to_string()),
         )
     }
 
