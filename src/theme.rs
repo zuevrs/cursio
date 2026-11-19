@@ -1565,6 +1565,7 @@ mod keycap_tests;
 #[cfg(test)]
 mod light_grounds_tests;
 // `text_contrast`, the `higher` step: the words of a finished theme in every scheme, as it is, as the Glass and on Mica (b2025).
+#[cfg(test)]
 mod text_contrast_tests;
 
 #[cfg(test)]
