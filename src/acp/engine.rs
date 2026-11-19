@@ -213,6 +213,9 @@ pub(super) struct Telling {
     takes_in_turn: Option<chat::Event>,
     /// What the agent left running, as it was last told (`tray.rs`): a state of the Thread, told again to a window that comes later.
     running: Option<chat::Event>,
+    /// What the agent keeps running for itself, as it was last told (`tray.rs`, `Event::OwnRunning`): told again to a window that comes later, after the
+    /// programs that a command left.
+    own_running: Option<chat::Event>,
     /// What the agent says that the person writes next (`Event::Suggestion`), and the values it recommends for its settings (`Event::Recommended`): states of the
     /// Thread and no part of the conversation, told again to a window that comes later.
     suggestion: Option<chat::Event>,
@@ -1379,6 +1382,7 @@ impl Engine {
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
             chat::Event::Asleep { .. } => self.chat.asleep = Some(event.clone()),
             chat::Event::Running { .. } => self.chat.running = Some(event.clone()),
+            chat::Event::OwnRunning { .. } => self.chat.own_running = Some(event.clone()),
             chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
             chat::Event::Quiet { key, quiet } => {
                 self.chat.quiet.retain(|(held, _)| held != key);
@@ -1596,6 +1600,9 @@ impl Engine {
         }
         if let Some(running) = self.chat.running.clone() {
             out.push(Out::Chat(running));
+        }
+        if let Some(own) = self.chat.own_running.clone() {
+            out.push(Out::Chat(own));
         }
         if let Some(titled) = self.chat.titled.clone() {
             out.push(Out::Chat(titled));

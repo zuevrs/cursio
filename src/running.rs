@@ -7,7 +7,8 @@
 //! (`procinfo`: its children, and what is in its group, which is where a job that lost its parent stays). Most of what is there is the agent's
 //! own machinery, which is not a thing it LEFT: the helper that `claude` starts, the servers of its plugins. What tells the two apart is when a
 //! process began. A command's call has a beginning and an end that the engine sees; a process that began while a command's call was open and
-//! is still there after it ended is what that command left (`Watch::look`); one that began when no command ran is the agent's own.
+//! is still there after it ended is what that command left (`Watch::look`); one that began when no command ran, and stays, is the agent's own
+//! and is listed apart (`Watch::own_rows`, b2648): a name and a time, no Stop, and nothing in it keeps the Thread awake.
 //!
 //! Everything here is data in, data out: `Watch` is given the calls and the looks and answers with rows, so that a test makes both up and a
 //! real process is needed only for the two small functions at the end (`scan`, which reads the system, and `end`, which signals).
@@ -26,6 +27,10 @@ pub const TAIL_LINES: usize = 5;
 /// How long a process must be seen to have been left behind before it is listed. The last child of a command that is still going out when the
 /// command's call ends is gone by the next look, and a chip that is there for one look and then not says nothing.
 pub const SETTLE: Duration = Duration::from_millis(1200);
+/// How long a process that no command began must be seen before it is the agent's own. What a tool of the agent's runs (a search, a formatter, the status of
+/// the repository) ends within moments; what stays this long is a helper. A longer wait than `SETTLE`'s, since nothing here is a program that a person
+/// would want to stop in time, and a row that came and went would only be noise in a line that is shut.
+pub const OWN_SETTLE: Duration = Duration::from_secs(15);
 /// The wait between asking a program to end and offering the hard stop.
 pub const GRACE: Duration = Duration::from_secs(4);
 /// A process's start is told in whole seconds and a call's time is the engine's own, so a process that began this close outside a call
@@ -186,6 +191,12 @@ pub struct Watch {
     stops: BTreeMap<Key, Stopping>,
     /// The rows of the last look, as the look made them (`rows` says how far a Stop has got).
     base: Vec<Left>,
+    /// Processes that no command began, seen so for less than `OWN_SETTLE`: when each was first seen so.
+    own_candidates: BTreeMap<Key, Duration>,
+    /// Processes that no command began and that stayed: the agent's own machinery. One is remembered until it ends, as a program that was left is.
+    own: BTreeSet<Key>,
+    /// The rows of the agent's own as the last look made them.
+    own_base: Vec<Left>,
 }
 
 impl Watch {
@@ -225,15 +236,26 @@ impl Watch {
         self.spans.iter().any(|&(from, to)| born.saturating_add(slack) >= ms(from) && born <= ms(to).saturating_add(slack))
     }
 
+    /// Whether a process that began `born` milliseconds from engine time zero began while a command that is still going was being run, or so near the
+    /// start of one that it cannot be told from a child of it. What it is is not known until that call ends: a span then, or none.
+    fn in_an_open_call(&self, born: i64) -> bool {
+        let ms = |at: Duration| i64::try_from(at.as_millis()).unwrap_or(i64::MAX);
+        let slack = ms(SLACK);
+        self.open.values().any(|&from| born.saturating_add(slack) >= ms(from))
+    }
+
     /// The look: what the system says is under the agent now. A process that began while a command that has ended was being run, and is still
-    /// there after it, is left behind once it has been seen so for `SETTLE`; it is listed until it ends. What began when no command ran, or
-    /// during one that is still going, is not.
+    /// there after it, is left behind once it has been seen so for `SETTLE`; it is listed until it ends. What began during a command that is still
+    /// going is not listed yet. What began when no command ran is the agent's own once it has stayed `OWN_SETTLE` (`own_look`).
     pub fn look(&mut self, look: &Look) {
         let alive: BTreeSet<Key> = look.seen.iter().map(key_of).collect();
         self.candidates.retain(|key, _| alive.contains(key));
         self.left.retain(|key| alive.contains(key));
+        self.own_candidates.retain(|key, _| alive.contains(key));
+        self.own.retain(|key| alive.contains(key));
         self.stops.retain(|key, _| alive.contains(key));
         let by_pid: BTreeMap<i32, &Seen> = look.seen.iter().map(|seen| (seen.pid, seen)).collect();
+        let mut outside: Vec<&Seen> = Vec::new();
         for seen in look.seen {
             let key = key_of(seen);
             if self.left.contains(&key) || is_in_a_pane(seen, &by_pid, look.panes) {
@@ -242,6 +264,9 @@ impl Watch {
             let ago = i64::try_from(look.unix.saturating_sub(seen.started).saturating_mul(1000)).unwrap_or(i64::MAX);
             let born = i64::try_from(look.at.as_millis()).unwrap_or(i64::MAX).saturating_sub(ago);
             if !self.in_a_span(born) {
+                if !self.in_an_open_call(born) {
+                    outside.push(seen);
+                }
                 continue;
             }
             let first = *self.candidates.entry(key).or_insert(look.at);
@@ -250,13 +275,43 @@ impl Watch {
                 self.left.insert(key);
             }
         }
-        self.base = self.rows_of(look, &by_pid);
+        self.base = Self::rows_of(&self.left, look, &by_pid);
+        self.own_look(look, &by_pid, &outside);
     }
 
-    /// The rows: one for each program that was left, and not one for what runs under it. A shell is not a row by itself (a shell that the
+    /// What began when no command ran, as the look found it: `OWN_SETTLE` after it was first seen so, it is the agent's own, and stays so until it ends. What
+    /// runs under a program that a command left (or is about to be) is that program's, whatever clock it began on: a dev server's child process starts a
+    /// minute after the command, and is no helper of the agent's.
+    fn own_look(&mut self, look: &Look, by_pid: &BTreeMap<i32, &Seen>, outside: &[&Seen]) {
+        let outside_keys: BTreeSet<Key> = outside.iter().map(|seen| key_of(seen)).collect();
+        self.own_candidates.retain(|key, _| outside_keys.contains(key));
+        let mothers: BTreeSet<Key> = self.left.iter().chain(self.candidates.keys()).copied().collect();
+        for seen in outside {
+            let key = key_of(seen);
+            if self.own.contains(&key) {
+                continue;
+            }
+            if is_under(seen, by_pid, &mothers) {
+                self.own_candidates.remove(&key);
+                continue;
+            }
+            let first = *self.own_candidates.entry(key).or_insert(look.at);
+            if look.at.saturating_sub(first) >= OWN_SETTLE {
+                self.own_candidates.remove(&key);
+                self.own.insert(key);
+            }
+        }
+        // The window is told a name and a time of each, and no more: nothing here is stopped, and what a helper prints or where it stands is no one's to read.
+        self.own_base = Self::rows_of(&self.own, look, by_pid)
+            .into_iter()
+            .map(|row| Left { folder: None, tail: Vec::new(), ..row })
+            .collect();
+    }
+
+    /// The rows: one for each program of `set`, and not one for what runs under it. A shell is not a row by itself (a shell that the
     /// agent keeps for its commands is not what it left), and stands for what it has left in it.
-    fn rows_of(&self, look: &Look, by_pid: &BTreeMap<i32, &Seen>) -> Vec<Left> {
-        let listed = |seen: &Seen| self.left.contains(&key_of(seen)) && !is_in_a_pane(seen, by_pid, look.panes);
+    fn rows_of(set: &BTreeSet<Key>, look: &Look, by_pid: &BTreeMap<i32, &Seen>) -> Vec<Left> {
+        let listed = |seen: &Seen| set.contains(&key_of(seen)) && !is_in_a_pane(seen, by_pid, look.panes);
         let listed_all: Vec<&Seen> = look.seen.iter().filter(|seen| listed(seen)).collect();
         let children_of = |pid: i32| -> Vec<&Seen> { listed_all.iter().copied().filter(|seen| seen.ppid == pid).collect() };
         let mut leads: Vec<&Seen> = Vec::new();
@@ -284,6 +339,12 @@ impl Watch {
                 Left { pid: seen.pid, name: seen.name.clone(), folder: seen.folder.clone(), since: seen.started, tail, stop: StopState::Running }
             })
             .collect()
+    }
+
+    /// The agent's own machinery as the last look found it: what no command began and that stayed, as a name and the second it began, oldest first. There is no
+    /// Stop for it (`stop` is for the rows that a command left), and it is no reason to keep a Thread awake (`any`).
+    pub fn own_rows(&self) -> Vec<Left> {
+        self.own_base.clone()
     }
 
     /// The rows as they stand at engine time `now`: what the last look found, and how far a Stop has got with each.
@@ -331,6 +392,19 @@ impl Watch {
 
 fn key_of(seen: &Seen) -> Key {
     (seen.pid, seen.started)
+}
+
+/// Whether the process stands under one of `mothers` (as a child process stands under its server), as far up as a tree can be followed.
+fn is_under(seen: &Seen, by_pid: &BTreeMap<i32, &Seen>, mothers: &BTreeSet<Key>) -> bool {
+    let mut at = by_pid.get(&seen.ppid).copied();
+    for _ in 0..16 {
+        let Some(here) = at else { return false };
+        if mothers.contains(&key_of(here)) {
+            return true;
+        }
+        at = by_pid.get(&here.ppid).copied();
+    }
+    false
 }
 
 /// Whether the process is a pane's program or is under one.
@@ -475,3 +549,5 @@ mod escapes_tests;
 mod seen_tests;
 #[cfg(test)]
 mod listed_tests;
+#[cfg(test)]
+mod own_tests;

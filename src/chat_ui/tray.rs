@@ -58,6 +58,11 @@ impl Tray {
         self.rows.is_empty()
     }
 
+    /// How many programs the list holds: the rows, and those behind them.
+    pub(super) fn count(&self) -> usize {
+        self.rows.len() + self.more
+    }
+
     /// The program that a press on the Stop of the row `key` is for, found in THIS list, which is the Thread's as it is at the moment of the press and
     /// not the one that was drawn: a program that ended since is not there, and a number that was given to another program since does not match the
     /// start that was drawn, so the press is for nobody. A program that was asked to stop a moment ago has no Stop to press.
@@ -83,6 +88,11 @@ impl Row {
     pub(super) fn shows_its_press(&self) -> bool {
         matches!(self.stop, StopState::Stuck | StopState::Failed { .. })
     }
+}
+
+/// What the line of the agent's own says: the group, and how many programs are in it. The line is shut until a press opens it (`tray_view.rs`).
+pub(super) fn own_words(count: usize) -> String {
+    tr_f!("The agent's own \u{b7} {n}", n = count)
 }
 
 /// Whether the Thread's second `n` (counted from when it was opened) is one at which the tray is drawn again.

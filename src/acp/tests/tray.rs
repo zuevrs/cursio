@@ -87,7 +87,8 @@ fn a_program_that_a_command_left_is_told_to_the_window_once_it_stays_and_taken_a
 #[test]
 fn what_the_agent_began_before_any_command_is_its_own_and_is_not_told() {
     let mut talk = after_a_command();
-    // It began half a minute before the first command, and a second one began between two commands.
+    // It began half a minute before the first command, and a second one began between two commands. Since b2648 it is told, but apart: as the agent's own
+    // (`Event::OwnRunning`, `tray_own.rs`), once it has stayed. What this pin keeps is that it is no part of the list of what a command left (`Event::Running`).
     let mut helper = server(100, 0, "claude helper");
     helper.started = EPOCH - 30;
     let mut between = server(101, 0, "mcp server");

@@ -1304,6 +1304,9 @@ pub struct ChatView {
     dismissed_suggestions: HashSet<String>,
     /// Whether the `ChatLog.todos` Phases & Todos drawer above the composer is expanded.
     todos_open: bool,
+    /// Whether the line of the agent's own in the tray over the field is open, and shows a row for each helper (`tray_view.rs`): shut until it is pressed, shut
+    /// again when the tray has nothing of the kind to say.
+    tray_own_open: bool,
     /// Subagent ids that the user explicitly cancelled from the roster bar.
     cancelled_subagents: HashSet<String>,
     /// The roster of the panes that this chat started (see `family_bar`).
@@ -1953,6 +1956,7 @@ impl ChatView {
             suggested_error: None,
             dismissed_suggestions: HashSet::new(),
             todos_open: true,
+            tray_own_open: false,
             cancelled_subagents: HashSet::new(),
             family: family_bar::Roster::default(),
             cached_branch: None,
