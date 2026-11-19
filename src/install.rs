@@ -711,6 +711,26 @@ pub(crate) fn change(
     dry: bool,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
 ) -> Result<Done, String> {
+    change_with(path, dry, Backup::Each, edit)
+}
+
+/// `change` for the hooks that an agent reads from a JSON file (`json_command`): the copy that stays beside the file is the file as the person had it before Cursio first
+/// changed it, and it stays through the uninstall that follows and the install after that. The hooks are written in Cursio's own layout (two spaces, line feeds, no mark), so the
+/// copy is the one place where the person's layout (the mark, the line ends and the tabs of a Windows editor, an empty `hooks` object) is kept.
+pub(crate) fn change_keeping_first(
+    path: &Path,
+    dry: bool,
+    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+) -> Result<Done, String> {
+    change_with(path, dry, Backup::First, edit)
+}
+
+fn change_with(
+    path: &Path,
+    dry: bool,
+    keep: Backup,
+    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+) -> Result<Done, String> {
     if dry {
         // The refusals of the real run, so that "would change" is never said of a file that the real run will not touch.
         let target = target_of(path)?;
@@ -727,7 +747,7 @@ pub(crate) fn change(
             after.map(|after| (before.as_deref().map_or(0, |text| text.lines().count()), after.lines().count())),
         ));
     }
-    rewrite(path, edit).map(Done::Wrote)
+    rewrite_with(path, edit, keep).map(Done::Wrote)
 }
 
 pub(crate) fn read_for_status(path: &Path) -> Result<Option<String>, String> {
@@ -750,8 +770,8 @@ pub(crate) fn json_command(
 ) -> Told {
     let done = match verb {
         "status" => status(path),
-        "install" => change(path, dry, add),
-        _ => change(path, dry, remove),
+        "install" => change_keeping_first(path, dry, add),
+        _ => change_keeping_first(path, dry, remove),
     };
     let (did, nothing) = words_of(verb);
     match done {
@@ -1180,6 +1200,9 @@ mod windows_config_tests;
 mod disk_failure_windows_tests;
 #[cfg(test)]
 mod disk_failure_line_ends_tests;
+#[cfg(test)]
+mod hooks_first_copy_tests;
+
 
 #[cfg(test)]
 mod tests {
