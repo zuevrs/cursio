@@ -95,13 +95,45 @@ fn candidates(text: &str) -> Vec<(Range<usize>, Ref)> {
     out
 }
 
+/// Where the plain text of some words stands, to be asked whether a stretch of them is in it. A list that each stretch was looked for in, from its start, made a
+/// message that names a thousand references a million looks (and the library's tree, which gives the places, says them in no order): they are kept by where each
+/// begins, with how far the ones up to it reach, so that a stretch is looked for by halving.
+#[derive(Default)]
+struct Places {
+    /// Where each place begins, in order.
+    starts: Vec<usize>,
+    /// For each of them, the furthest end of it and of every one before it.
+    reach: Vec<usize>,
+}
+
+impl Places {
+    fn of(mut places: Vec<Range<usize>>) -> Places {
+        places.sort_by_key(|place| place.start);
+        let mut furthest = 0;
+        let reach = places
+            .iter()
+            .map(|place| {
+                furthest = furthest.max(place.end);
+                furthest
+            })
+            .collect();
+        Places { starts: places.iter().map(|place| place.start).collect(), reach }
+    }
+
+    /// Whether `at` is inside one place: one that begins at or before it and ends at or after it.
+    fn hold(&self, at: &Range<usize>) -> bool {
+        let before = self.starts.partition_point(|start| *start <= at.start);
+        before > 0 && at.end <= self.reach[before - 1]
+    }
+}
+
 /// The places of `markdown` that are plain text: the words that the library draws as words, not code, not a link's own words (a chip inside a link is a
 /// link inside a link), not a picture's, not a definition. The offsets are those of the source.
-fn plain_places(markdown: &str) -> Vec<Range<usize>> {
+fn plain_places(markdown: &str) -> Places {
     let mut options = ParseOptions::gfm();
     options.constructs.math_text = true;
     options.constructs.math_flow = true;
-    let Ok(tree) = to_mdast(markdown, &options) else { return Vec::new() };
+    let Ok(tree) = to_mdast(markdown, &options) else { return Places::default() };
     let mut places = Vec::new();
     let mut open = vec![&tree];
     while let Some(node) = open.pop() {
@@ -111,7 +143,7 @@ fn plain_places(markdown: &str) -> Vec<Range<usize>> {
             other => open.extend(other.children().into_iter().flatten()),
         }
     }
-    places
+    Places::of(places)
 }
 
 /// The candidates of `markdown` that stand in plain text.
@@ -124,7 +156,7 @@ fn in_plain_text(markdown: &str) -> Vec<(Range<usize>, Ref)> {
         return found;
     }
     let places = plain_places(markdown);
-    found.into_iter().filter(|(at, _)| places.iter().any(|place| place.start <= at.start && at.end <= place.end)).collect()
+    found.into_iter().filter(|(at, _)| places.hold(at)).collect()
 }
 
 /// The plain references of `markdown`, each with where it begins, for the links that a Thread tells the window of (`issue_chip::refs_in`).
@@ -152,7 +184,7 @@ pub(super) fn given(words: &str) -> Cow<'_, str> {
     let mut made = String::with_capacity(words.len() + 64 * answered.len());
     let mut done = 0;
     for (at, each, pull) in answered {
-        if at.start < done || !places.iter().any(|place| place.start <= at.start && at.end <= place.end) {
+        if at.start < done || !places.hold(&at) {
             continue;
         }
         made.push_str(&words[done..at.start]);
@@ -329,5 +361,58 @@ mod tests {
             assert_eq!(given(&words), words.as_str(), "left alone");
         }
         assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "bounded: {:?}", began.elapsed());
+    }
+
+    /// A reference is placed where plain text holds it, however many places of plain text stand before it: those in emphasis, in a list and in a paragraph of their
+    /// own are found, and those in code or in the words of a link are not.
+    #[test]
+    fn a_reference_is_placed_only_in_plain_text_among_any_number_of_places() {
+        let words = "- plain-k/a#1\n- *plain-k/b#2* and `plain-k/c#3`\n- plain-k/d#4 [plain-k/e#5](https://x.example/y) plain-k/f#6\n\nplain-k/g#7";
+        let found: Vec<String> = refs_at(words).into_iter().map(|(_, each)| each.key()).collect();
+        assert_eq!(found, ["plain-k/a#1", "plain-k/b#2", "plain-k/d#4", "plain-k/f#6", "plain-k/g#7"]);
+    }
+
+    /// The places of plain text are asked of once for each reference that the words name, and words that name as many as they have places (a list of references, a
+    /// line to each) ask as many times: each ask is a look by halving, not a walk of the places that came before it.
+    #[test]
+    fn the_places_of_plain_text_are_asked_in_a_time_that_grows_with_their_number() {
+        crate::testkit::scale::fixed("plain_refs/places_asked", 4_000)
+            .grow(|n| {
+                // As the library's tree gives them (the last of a list first), and the stretches that are asked after them in the order that they stand.
+                let places: Vec<Range<usize>> = (0..n).rev().map(|k| 4 * k..4 * k + 3).collect();
+                let asked: Vec<Range<usize>> = (0..n).map(|k| 4 * k + 1..4 * k + 3).collect();
+                move || {
+                    let held = Places::of(places);
+                    asked.iter().filter(|at| held.hold(at)).count()
+                }
+            })
+            .assert_linear();
+    }
+
+    /// A stretch is in the places when one place begins at or before it and ends at or after it, whatever order the places are given in and however they overlap, and in
+    /// none of them when it is not so: the places that are not touched, the ones that end short of it, and the ones that begin after it.
+    #[test]
+    fn a_stretch_is_in_the_places_when_one_place_holds_the_whole_of_it() {
+        let places = Places::of(vec![30..40, 0..10, 12..14, 20..26, 8..15]);
+        for (at, held) in [
+            (0..10, true),
+            (2..5, true),
+            (10..10, true),
+            (8..15, true),
+            (9..14, true),
+            (10..15, true),
+            (11..16, false),
+            (14..22, false),
+            (16..18, false),
+            (26..30, false),
+            (30..40, true),
+            (35..41, false),
+            (40..40, true),
+            (41..42, false),
+        ] {
+            assert_eq!(places.hold(&at), held, "{at:?}");
+        }
+        assert!(!Places::default().hold(&(0..0)), "no place holds nothing");
+        assert!(!Places::of(vec![5..9]).hold(&(0..2)), "a place that begins after it does not");
     }
 }
