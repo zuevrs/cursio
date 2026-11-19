@@ -184,3 +184,36 @@ fn an_exe_found_by_its_bare_name_gets_every_word_whole_a_console_of_its_own_with
     let (_, _, ended) = started(&command, &folder, None);
     assert_eq!(ended, Some(0), "a program that ends well ends with 0");
 }
+
+/// The program that `CURSIO_BIN` names for a hook, as a stand-in: a batch file that says the words it was run with, runs a copy of the test program to say what console it has,
+/// and ends with 0, as the program of a pane does when a hook has nothing more to say. (A copy of the test program is never given `hook claude` as its own words: it would read
+/// them as the names of tests.)
+#[cfg(windows)]
+const HOOK_RECORDER_CMD: &str = "@echo off\r\n\
+echo HOOKWORDS=[%*]\r\n\
+\"%~dp0probe.exe\" --exact THE_PROBE --nocapture --test-threads=1 SPEAK\r\n\
+exit /b 0\r\n";
+
+/// An agent that has no window and runs the hook line that Cursio writes for an agent of a pane (`os_shell::hook_line`), as the shell of an agent runs a hook: the line says
+/// PowerShell, and PowerShell runs the program that `CURSIO_BIN` names, which is the recorder. Nothing in the chain is started with a flag of its own, so a console that is seen
+/// anywhere in it (a window that opens and shuts for each hook of each turn) is one that the agent's own console did not reach.
+#[cfg(windows)]
+#[test]
+fn the_hook_line_run_by_an_agent_that_has_no_console_window_opens_no_window_and_runs_the_program_of_the_pane() {
+    let first = crate::testkit::programs_first::with(&[]);
+    let folder = first.folder().to_path_buf();
+    stand_in_exe(&folder, "probe");
+    std::fs::write(folder.join("record.cmd"), HOOK_RECORDER_CMD.replace("THE_PROBE", THE_PROBE).replace("SPEAK", SPEAK)).unwrap();
+    let line = crate::os_shell::hook_line("claude");
+    std::fs::write(folder.join("hookagent.cmd"), format!("@echo off\r\nset \"CURSIO_BIN=%~dp0record.cmd\"\r\n{line}\r\nexit /b %ERRORLEVEL%\r\n")).unwrap();
+    assert_eq!(crate::agents::on_path("hookagent"), folder.join("hookagent.cmd"), "the agent is the stand-in, and no program of this computer");
+
+    let (printed, errors, ended) = started(&["hookagent".to_string()], &folder, None);
+    assert_eq!(ended, Some(0), "the line of the hook ended well; it printed {printed:?} and wrote {errors:?}");
+    assert!(printed.contains(&"HOOKWORDS=[hook claude]".to_string()), "the program that CURSIO_BIN names was run with the words of the hook: {printed:?} {errors:?}");
+    let console = printed.iter().find(|said| said.starts_with("CONSOLE ")).unwrap_or_else(|| panic!("the program of the hook said what console it has: {printed:?} {errors:?}"));
+    assert!(console.starts_with("CONSOLE window=false "), "no window was opened for the hook, from the shell of the agent to the program that the hook runs: {console} {errors:?}");
+    // The shell of the agent, PowerShell, the shell that runs the batch file named by CURSIO_BIN, and the copy: all of them on the one console, which is the agent's.
+    let programs: u32 = console.rsplit('=').next().and_then(|count| count.parse().ok()).unwrap_or(0);
+    assert!(programs >= 4, "PowerShell and what it runs share the console of the agent, which has no window: {console}");
+}
