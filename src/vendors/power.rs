@@ -685,21 +685,30 @@ fn unread_asks_all(cut: bool, line: &str) -> Level {
 /// parts of a path (`C:\Users\me\npm\claude.cmd`) and with its backticks and carets dropped, as a Windows shell reads it, so that the scan is the same on every system and finds what any of
 /// the readings of the line could find. A word that a line continues (`cla\` and a new line and `ude`, which a Unix shell joins into `claude`, as cmd does with a caret and PowerShell with a backtick) is
 /// one word to the readers, so the line is scanned once more as each of those shells joins it (`continued`): a name that is cut across two lines is the name that the reader reads, and
-/// a line that decoys cut cannot hide it by that (a line is scanned as it is, and as each of the two joins of it is, which are three scans of a line that has both kinds). It is bounded in itself:
-/// a line of more than `SCAN` bytes is not scanned and is read as if it named an agent, a word of more than `NAME` bytes is no program's name, and words past `SCAN_WORDS` are not looked at (a line
-/// that has more is read as if it named one), so that it costs the same for any line.
+/// a line that decoys cut cannot hide it by that (a line is scanned as it is, and as each of the two joins of it, where it has a join). It is bounded in itself:
+/// a line of more than `SCAN` bytes is not scanned and is read as if it named an agent, a word of more than `NAME` bytes is no program's name, and the words that are asked of the cards, in all the scans of
+/// the line together, are at most `SCAN_WORDS` (a line that has more is read as if it named one), so that it costs the same for any line, a line that joins as much as one that does not.
 /// The server asks it of a start line that a pane is given, to know whether the program in it is an agent's: a helper whose agent never says a word is owed to its Manager (`server_ends`).
 pub fn names_an_agent(line: &str) -> bool {
     if line.len() > SCAN {
         return true;
     }
-    scan_words(line) || [&JOINS_OF_UNIX[..], &JOINS_OF_WINDOWS[..]].into_iter().any(|marks| continued(line, marks).is_some_and(|joined| scan_words(&joined)))
+    let mut left = SCAN_WORDS;
+    scan_words(line, &mut left)
+        || [&JOINS_OF_UNIX[..], &JOINS_OF_WINDOWS[..]].into_iter().any(|marks| continued(line, marks).is_some_and(|joined| scan_words(&joined, &mut left)))
 }
 
-/// The scan of `names_an_agent` over one text: its words, as many as `SCAN_WORDS` of them, each asked of the cards.
-fn scan_words(text: &str) -> bool {
+/// The scan of `names_an_agent` over one text: its words, each asked of the cards and counted off `left`, the words that the scans of the line may still look at; a word that comes when none is left is
+/// taken for the name of an agent.
+fn scan_words(text: &str, left: &mut usize) -> bool {
     let ends = |ch: char| ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')' | '<' | '>');
-    text.split(ends).filter(|word| !word.is_empty()).enumerate().any(|(seen, word)| seen >= SCAN_WORDS || names_a_program(word))
+    text.split(ends).filter(|word| !word.is_empty()).any(|word| {
+        if *left == 0 {
+            return true;
+        }
+        *left -= 1;
+        names_a_program(word)
+    })
 }
 
 /// What ends a line that a Unix shell goes on with on the next: the backslash.
