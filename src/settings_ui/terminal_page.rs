@@ -160,15 +160,16 @@ pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic tr
 /// What the search is matched against for the row `Tab list` (`tabs_hide`), beside its title. The row took the place of two, `Sidebar swipe` (build118 t4) and `Auto-hide the tab list` (build124 t2, fix434), so the
 /// words of BOTH stay (`window_tests/sidebar_swipe_row.rs` holds the two old lists and asks for each word): a person who looks for the swipe, the trackpad, `hide` or the Dock finds the row where they went.
 pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar";
-/// What the row says under its title (his A980b): what `Hidden at the edge` does at the edge the list stands at (`tabs_side`): the list stays out of the way and slides out when the pointer touches the edge or when the
-/// fingers swipe in from it (the swipe is on whenever the list is hidden at the edge, `workspace::sidebar_swipe`), and why the choice does nothing where there is no list. The page and the index of its search both read this one function.
+/// What the row says under its title (his A980b): what `Hidden at the edge` does at the edge the list stands at (`tabs_side`): the list slides out when the pointer touches the edge or when the
+/// fingers swipe in from it (the swipe is on whenever the list is hidden at the edge, `workspace::sidebar_swipe`), and why the choice does nothing where there is no list. It is two lines at most in the column the two
+/// choices leave it, and does not begin with the words of the choice that stands beside it (his A1013d). The page and the index of its search both read this one function.
 pub(super) fn tab_list_words(vertical: bool, side: config::TabsSide) -> &'static str {
     match (vertical, side) {
         (true, config::TabsSide::Left) => {
-            tr!("Hidden at the edge: the list stays out of the way and slides out when the pointer touches the left edge, or when you swipe right with two fingers there")
+            tr!("Slides out when the pointer touches the left edge or two fingers swipe right")
         }
         (true, config::TabsSide::Right) => {
-            tr!("Hidden at the edge: the list stays out of the way and slides out when the pointer touches the right edge, or when you swipe left with two fingers there")
+            tr!("Slides out when the pointer touches the right edge or two fingers swipe left")
         }
         (false, _) => tr!("Does nothing while Tabs is Horizontal: there is no list"),
     }
@@ -541,7 +542,7 @@ impl SettingsView {
             Some(heard) => format!("{says}\n{heard}"),
             None => says.to_string(),
         };
-        self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), TAB_LIST_WORDS, control)
+        words_named(self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), TAB_LIST_WORDS, control), "settings-words-tab-list")
     }
 
     /// Whether this page waits for a swipe: the list is hidden at the edge, where the swipe is on whatever the file's `sidebar_swipe` says (`Workspace::swipe_mode`), and the tabs are in the list, so there is one
