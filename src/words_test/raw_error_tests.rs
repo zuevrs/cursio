@@ -76,7 +76,7 @@ const NOT_YET_MENDED: &[(&str, usize)] = &[
     ("src/chat_ui/paste_chip.rs", 2),
     ("src/codex_bridge.rs", 7),
     ("src/forward.rs", 3),
-    ("src/harness.rs", 11),
+    ("src/harness.rs", 10),
     ("src/mcp.rs", 3),
     ("src/mcp_setup.rs", 1),
     ("src/omp_config.rs", 2),
@@ -433,6 +433,23 @@ enum Bound {
     Use,
 }
 
+/// What binds a name at a place, and how far it holds: up to the last byte of the block of an `if let`, of the arm of a `match` or of the closure
+/// that the name is bound for (a binding that has ended before the line that is asked about is no binding of it).
+struct Binding {
+    kind: Bound,
+    until: usize,
+}
+
+impl Binding {
+    fn of(kind: Bound) -> Binding {
+        Binding { kind, until: usize::MAX }
+    }
+
+    fn until(kind: Bound, until: usize) -> Binding {
+        Binding { kind, until }
+    }
+}
+
 struct Scan<'a> {
     code: &'a [u8],
     declared: &'a Declared,
@@ -452,14 +469,87 @@ impl Scan<'_> {
         let mut end = at;
         while let Some(p) = last_word(&self.code[floor..end], name.as_bytes()) {
             let p = floor + p;
-            match self.binding(p, name, floor) {
+            end = p;
+            let found = self.binding(p, name, floor);
+            if at > found.until {
+                continue;
+            }
+            match found.kind {
                 Bound::Io => return true,
                 Bound::Other => return false,
                 Bound::Unknown => return self.asked_its_kind(name, floor, at),
-                Bound::Use => end = p,
+                Bound::Use => {}
             }
         }
         false
+    }
+
+    /// How far the bindings of a pattern that ends at `from` hold: the body of the arm that `=>` follows it with, or the block of the `if let` that `=` does.
+    fn scope_after_pattern(&self, from: usize) -> usize {
+        let code = self.code;
+        let mut depth = 0usize;
+        for i in from..code.len() {
+            match code[i] {
+                b'(' | b'[' => depth += 1,
+                b')' | b']' => depth = depth.saturating_sub(1),
+                b'=' if depth == 0 && code.get(i + 1) == Some(&b'>') => return self.arm_scope(i + 2),
+                b'=' if depth == 0 && code.get(i + 1) != Some(&b'=') && !matches!(code[i - 1], b'=' | b'!' | b'<' | b'>') => return self.block_scope(i + 1),
+                b'{' | b'}' | b';' if depth == 0 => return usize::MAX,
+                _ => {}
+            }
+        }
+        usize::MAX
+    }
+
+    /// The end of the body of an arm that begins at `from`: its block, or the expression up to the comma that ends the arm (or the brace that ends the `match`).
+    fn arm_scope(&self, from: usize) -> usize {
+        let code = self.code;
+        let start = skip_blank_forward(code, from);
+        if code.get(start) == Some(&b'{') {
+            return matching(code, start).unwrap_or(usize::MAX);
+        }
+        let mut depth = 0usize;
+        for i in start..code.len() {
+            match code[i] {
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' if depth == 0 => return i,
+                b')' | b']' | b'}' => depth -= 1,
+                b',' if depth == 0 => return i,
+                _ => {}
+            }
+        }
+        usize::MAX
+    }
+
+    /// The end of the block that an `if let`, a `while let` or a `for` has after what it is over (`from` is where that begins); for a `let` that has no block, the end
+    /// of the block it stands in.
+    fn block_scope(&self, from: usize) -> usize {
+        let code = self.code;
+        let mut depth = 0usize;
+        for i in from..code.len() {
+            match code[i] {
+                b'(' | b'[' => depth += 1,
+                b')' | b']' => depth = depth.saturating_sub(1),
+                b'{' if depth == 0 => return matching(code, i).unwrap_or(usize::MAX),
+                b';' if depth == 0 => return self.enclosing_close(i),
+                _ => {}
+            }
+        }
+        usize::MAX
+    }
+
+    /// The first `}` after `from` that closes a block that `from` is in.
+    fn enclosing_close(&self, from: usize) -> usize {
+        let mut depth = 0usize;
+        for i in from..self.code.len() {
+            match self.code[i] {
+                b'{' => depth += 1,
+                b'}' if depth == 0 => return i,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+        }
+        usize::MAX
     }
 
     /// Whether the code, between `floor` and `at`, compares what `name.kind()` says with an `io::ErrorKind`: then it is an `io::Error`.
@@ -489,14 +579,14 @@ impl Scan<'_> {
         false
     }
 
-    fn binding(&self, p: usize, name: &str, floor: usize) -> Bound {
+    fn binding(&self, p: usize, name: &str, floor: usize) -> Binding {
         let code = self.code;
         let after = skip_blank_forward(code, p + name.len());
         let before = skip_blank_back(code, p);
         let prev = if before > 0 { code[before - 1] } else { 0 };
         let next = code.get(after).copied().unwrap_or(0);
         if prev == b'.' {
-            return Bound::Use;
+            return Binding::of(Bound::Use);
         }
         if prev == b'(' && next == b')' {
             let word = word_ending_at(code, before - 1);
@@ -505,9 +595,10 @@ impl Scan<'_> {
             }
             // A variant in a pattern binds what it holds; a variant that is made, or a call, only uses the name.
             if word.first().is_some_and(|c| c.is_ascii_uppercase()) && pattern_ends_at(code, after + 1) {
-                return if self.variants.is_some_and(|names| names.contains(&text(word))) { Bound::Io } else { Bound::Other };
+                let kind = if self.variants.is_some_and(|names| names.contains(&text(word))) { Bound::Io } else { Bound::Other };
+                return Binding::until(kind, self.scope_after_pattern(after + 1));
             }
-            return Bound::Use;
+            return Binding::of(Bound::Use);
         }
         // A parameter of a closure: `|error|`, `|&error|`, `move |error|`, `|error: io::Error|`.
         let mut b = before;
@@ -525,7 +616,7 @@ impl Scan<'_> {
         }
         if b > 0 && code[b - 1] == b'|' && (next == b'|' || next == b':') {
             if next == b':' {
-                return typed(code, after);
+                return Binding::of(typed(code, after));
             }
             return self.closure_parameter(b - 1, floor);
         }
@@ -533,64 +624,67 @@ impl Scan<'_> {
         if next == b':' && code.get(after + 1) != Some(&b':') && matches!(prev, b'(' | b',') {
             let close = (floor..code.len()).find(|i| code[*i] == b'(').and_then(|open| matching(code, open));
             if close.is_some_and(|close| p < close) {
-                return typed(code, after);
+                return Binding::of(typed(code, after));
             }
         }
         let w = word_ending_at(code, before);
-        if w == b"let" || w == b"for" {
-            return Bound::Other;
+        if w == b"let" || (w == b"mut" && word_ending_at(code, skip_blank_back(code, before - w.len())) == b"let") {
+            return Binding::until(Bound::Other, self.enclosing_close(p));
         }
-        if w == b"mut" && word_ending_at(code, skip_blank_back(code, before - w.len())) == b"let" {
-            return Bound::Other;
+        if w == b"for" {
+            return Binding::until(Bound::Other, self.block_scope(p));
         }
-        Bound::Use
+        Binding::of(Bound::Use)
     }
 
     /// The closure whose first bar is at `open_bar`: it gives the error to its parameter when it is the argument of `map_err` and the like, and
-    /// then the parameter is what the call it is called on returns as its error.
-    fn closure_parameter(&self, open_bar: usize, floor: usize) -> Bound {
+    /// then the parameter is what the call it is called on returns as its error. The parameter holds up to the end of that call.
+    fn closure_parameter(&self, open_bar: usize, floor: usize) -> Binding {
         let code = self.code;
         let mut b = skip_blank_back(code, open_bar);
         if word_ending_at(code, b) == b"move" {
             b = skip_blank_back(code, b - 4);
         }
         if b == 0 || code[b - 1] != b'(' {
-            return Bound::Other;
+            return Binding::of(Bound::Other);
         }
+        let until = matching(code, b - 1).unwrap_or(usize::MAX);
         let callee_end = skip_blank_back(code, b - 1);
         let callee = word_ending_at(code, callee_end);
         let dot = skip_blank_back(code, callee_end - callee.len());
         if dot == 0 || code[dot - 1] != b'.' || !GIVES_THE_ERROR.contains(&text(callee).as_str()) {
-            return Bound::Other;
+            return Binding::until(Bound::Other, until);
         }
-        if self.io_result(floor, dot - 1) { Bound::Io } else { Bound::Other }
+        Binding::until(if self.io_result(floor, dot - 1) { Bound::Io } else { Bound::Other }, until)
     }
 
     /// `Err(error)` at `err_at` (the pattern ends before `after`): the error of what a `match` or an `if let` is over.
-    fn err_pattern(&self, err_at: usize, after: usize, floor: usize) -> Bound {
+    fn err_pattern(&self, err_at: usize, after: usize, floor: usize) -> Binding {
         let code = self.code;
         let before = skip_blank_back(code, err_at);
         let next = skip_blank_forward(code, after);
         let rest = &code[next.min(code.len())..];
+        let until = self.scope_after_pattern(after);
         // `Some(Err(error))`: the error of an inner Result, which is not followed.
         if before > 0 && code[before - 1] == b'(' {
-            return if pattern_ends_at(code, after) { Bound::Other } else { Bound::Use };
+            return if pattern_ends_at(code, after) { Binding::until(Bound::Other, until) } else { Binding::of(Bound::Use) };
         }
         if word_ending_at(code, before) == b"let" {
             if rest.starts_with(b"=") && !rest.starts_with(b"==") && !rest.starts_with(b"=>") {
                 let from = next + 1;
                 let to = scrutinee_end(code, from);
-                return if self.io_result(from, to) { Bound::Io } else { Bound::Unknown };
+                return Binding::until(if self.io_result(from, to) { Bound::Io } else { Bound::Unknown }, until);
             }
-            return Bound::Other;
+            return Binding::until(Bound::Other, until);
         }
         if rest.starts_with(b"=>") || rest.starts_with(b"if ") {
-            return match self.scrutinee_of_arm(err_at, floor) {
+            let kind = match self.scrutinee_of_arm(err_at, floor) {
                 Some((from, to)) if self.io_result(from, to) => Bound::Io,
                 _ => Bound::Unknown,
             };
+            return Binding::until(kind, until);
         }
-        Bound::Use
+        Binding::of(Bound::Use)
     }
 
     /// What the `match` is over, whose arm begins at `arm_at`.
@@ -1186,5 +1280,29 @@ fn b(path: &Path, out: &mut dyn Write) {
 }
 "#;
         assert_eq!(names_in(source), ["why", "error"]);
+    }
+
+    #[test]
+    fn a_name_that_a_block_or_an_arm_binds_is_that_only_as_far_as_the_block_or_the_arm_goes() {
+        let source = r#"
+fn a(path: &Path) {
+    if let Err(error) = std::fs::write(path, "x") {
+        eprintln!("not written: {error}");
+    }
+    match render() {
+        Ok((Err(error), _)) => eprintln!("not rendered: {error}"),
+        Err(error) => eprintln!("not rendered: {error}"),
+        Ok((Ok(_), _)) => {}
+    }
+}
+fn b(path: &Path, error: String) -> String {
+    let wrote = match std::fs::write(path, "x") {
+        Ok(()) => String::new(),
+        Err(error) => format!("not written: {error}"),
+    };
+    format!("{wrote} {error}")
+}
+"#;
+        assert_eq!(names_in(source), ["error", "error"], "the block of the `if let` and the arm of the write are an `io::Error`, and what comes after them is not");
     }
 }
