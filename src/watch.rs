@@ -382,7 +382,8 @@ pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> 
 mod storm_tests;
 #[cfg(test)]
 mod odd_names_tests;
-#[cfg(test)]
+// The test asks the program for its own counts (`testkit::process_counts`), which are there on Windows and where the window tests are built.
+#[cfg(all(test, any(windows, feature = "offscreen")))]
 mod leak_tests;
 
 #[cfg(test)]
