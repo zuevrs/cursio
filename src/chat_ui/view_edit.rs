@@ -110,7 +110,7 @@ impl ChatView {
                     let id = if tool.id.is_empty() { at.to_string() } else { tool.id.clone() };
                     let (_, said) = chat_tools::words(tool, tool.state);
                     let fallback = (!said.is_empty()).then_some(said);
-                    for hunk in chat_tools::hunks_of(tool) {
+                    for hunk in chat_tools::hunks_in(log, tool) {
                         // The agent's own files (its plan) are not the person's and are not put back with his.
                         if self.hunk_state(&id, hunk.index) != chat_tools::HunkState::Rejected && !chat_tools::hunk_is_agents_own(&cwd, fallback.as_deref(), &hunk) {
                             patch_hunks.push((fallback.clone(), hunk));

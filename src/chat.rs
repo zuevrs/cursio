@@ -579,6 +579,9 @@ pub enum Event {
     /// What a call that started a child agent was sent to do, whole and as the agent wrote it (`ChatLog::assigned`): the card that rests on the
     /// child's row reads it (`chat_ui::assign_card`). Told after the call that began the child, and again when the words change.
     Assigned { id: String, text: String },
+    /// A file that the call made, by the path that its diff says (b2595): it was not there when the call was first told with the diff (`acp::Transcript`), so that undoing the turn from its
+    /// diffs takes it away and does not leave it empty. A file that is not told so was there, or is not known to be new, and its diffs do not say what it was: it is left as it is.
+    Made { id: String, path: String },
     /// The agent could not tell the session that it went back to (omp's protocol sends no answer over 1 MiB, and a long session is one), so the
     /// rows of the preview are all that there is of it and they STAND: `Hello { ready: true }` does not take them away for a replay that told
     /// nothing (`ChatLog::keep_preview`). Told once, before that `Hello`, to the window that is there; a window that comes later is told the
@@ -1874,6 +1877,10 @@ pub struct ChatLog {
     /// rows, so a preview that stands does not hold it back; it is gone when the conversation is told again from its beginning, and it keeps at most `MOST_INKED_CALLS`
     /// calls.
     pub inks: std::collections::HashMap<String, Vec<crate::escapes::Inked>>,
+    /// The files that each call made, by the call's id and the path that its diff says (`Event::Made`, b2595): undoing a turn from its diffs takes them away. As `assigned`, it is no
+    /// part of the rows, so a preview that stands does not hold it back; it is gone when the conversation is told again from its beginning (the files are all there then, and a file
+    /// that is there is not told as made), and it keeps at most `MOST_MADE_CALLS` calls and `MOST_MADE_FILES` files of each.
+    pub made: std::collections::HashMap<String, Vec<String>>,
     /// The run of changes of one setting that the quiet note at the end of the Thread says, while that note is the end (`setting_notes`): a change of the same
     /// setting says its words in place of it. It is gone when the conversation is told again from its beginning, as the note itself is.
     /// Only `setting_notes` reads it; it is `pub(crate)` and not private because `terminal` and `terminal::across` build a log with `..ChatLog::default()`.
@@ -1884,6 +1891,9 @@ pub struct ChatLog {
 const MOST_ASSIGNED: usize = 400;
 /// How many commands at work keep what they say they are for (`ChatLog::purposes`): the turn that runs more keeps the first of them.
 const MOST_PURPOSES: usize = 64;
+/// How many calls keep the files that they made (`ChatLog::made`), and how many files each: a Thread that made more keeps the first of them, and the rest are left as they are when it is undone.
+const MOST_MADE_CALLS: usize = 400;
+const MOST_MADE_FILES: usize = 64;
 /// How many calls keep the lines that they printed in colour (`ChatLog::inks`): a Thread that ran more keeps the first of them.
 pub(crate) const MOST_INKED_CALLS: usize = 200;
 /// The most calls that update the to-do list that a log tells apart (`ChatLog::hushes`): a Thread of more of them shows the rest as the calls they are.
@@ -2283,6 +2293,14 @@ impl ChatLog {
             Event::Ink { id, lines } => {
                 if self.inks.len() < MOST_INKED_CALLS || self.inks.contains_key(&id) {
                     self.inks.insert(id, lines);
+                }
+            }
+            Event::Made { id, path } => {
+                if self.made.len() < MOST_MADE_CALLS || self.made.contains_key(&id) {
+                    let files = self.made.entry(id).or_default();
+                    if files.len() < MOST_MADE_FILES && !files.contains(&path) {
+                        files.push(path);
+                    }
                 }
             }
             Event::Preparing { who, secs } => {

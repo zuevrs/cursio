@@ -549,7 +549,7 @@ impl ChatView {
         })?;
         let (_, said) = chat_tools::words(tool, tool.state);
         let fallback = (!said.is_empty()).then_some(said);
-        let hunks = chat_tools::hunks_of(tool);
+        let hunks = chat_tools::hunks_in(log, tool);
         let hunk = hunks.into_iter().find(|one| one.index == h)?;
         Some((cwd, fallback, hunk))
     }
@@ -743,7 +743,7 @@ impl ChatView {
                         let id = if tool.id.is_empty() { row_ix.to_string() } else { tool.id.clone() };
                         let (_, said) = chat_tools::words(tool, tool.state);
                         let fallback = (!said.is_empty()).then_some(said);
-                        for hunk in chat_tools::hunks_of(tool) {
+                        for hunk in chat_tools::hunks_in(log, tool) {
                             // The agent's own file (its plan) is not put back and is not marked as put back: it was never the person's change.
                             if chat_tools::hunk_is_agents_own(&cwd, fallback.as_deref(), &hunk) {
                                 continue;
@@ -761,8 +761,9 @@ impl ChatView {
             })
             .unwrap_or_default();
 
-        // The hunks (by their place in `all_ids`) whose file the undo left as it was: a file that the turn made is written whole by the agent, and what is put back of it is nothing, so it is left
-        // (`chat_tools::apply_hunk`). They are not marked as put back, and a turn that has one is not undone.
+        // The hunks (by their place in `all_ids`) whose file the undo left as it was: a file that the agent wrote whole and that is not known to be one that the turn made (`chat_tools::ToolHunk::made`),
+        // for what is put back of it is nothing and the diffs do not say what it was before. They are not marked as put back, and a turn that has one is not undone. A file that the turn made is taken
+        // away and is marked as put back, as the others are.
         let mut left = std::collections::HashSet::new();
         if self.local && !pending_hunks.is_empty() {
             let any_exists = pending_hunks.iter().any(|(fallback, hunk)| {
@@ -783,7 +784,21 @@ impl ChatView {
             });
             if any_exists {
                 match chat_tools::revert_turn_hunks_marking(&cwd, &pending_hunks) {
-                    Ok((_, put_back)) => left.extend(pending_at.iter().zip(&put_back).filter(|(_, wrote)| !**wrote).map(|(at, _)| *at)),
+                    Ok((_, put_back)) => {
+                        left.extend(pending_at.iter().zip(&put_back).filter(|(_, wrote)| !**wrote).map(|(at, _)| *at));
+                        // A file that was written whole and is not known to be one that the turn made may have been there before, with something in it that the diffs do not hold: it is left, and
+                        // the person is told which and why, once for each file (b2595).
+                        let mut said_of: Vec<&str> = Vec::new();
+                        for ((fallback, hunk), _) in pending_hunks.iter().zip(&put_back).filter(|(_, wrote)| !**wrote) {
+                            if let Some(path) = hunk.path.as_deref().or(fallback.as_deref())
+                                && !said_of.contains(&path)
+                            {
+                                said_of.push(path);
+                                let words = chat_tools::left_words(path);
+                                self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                            }
+                        }
+                    }
                     Err(err) => {
                         self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
                         return;

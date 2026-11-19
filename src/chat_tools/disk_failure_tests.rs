@@ -43,6 +43,7 @@ fn hunk(path: &str, before: &str, after: &str) -> ToolHunk {
         added: 1,
         removed: 1,
         lines: vec![Detail::Removed(before.into()), Detail::Added(after.into())],
+        made: false,
     }
 }
 

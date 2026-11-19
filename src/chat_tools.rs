@@ -883,6 +883,19 @@ pub struct ToolHunk {
     pub added: usize,
     pub removed: usize,
     pub lines: Vec<Detail>,
+    /// The file is one that the call made (`ChatLog::made`, told by `hunks_in`; b2595): it was not there before, so that taking all of its lines away takes the file away. False
+    /// for a hunk that `hunks_of` reads from the diffs alone, which do not say whether a file that was written whole was there before: the lines of such a file are all that it has
+    /// to give back, and taking them away would leave an empty file where there was a file with something in it.
+    pub made: bool,
+}
+
+/// `hunks_of`, with the hunks of the files that the call made told so (`ToolHunk::made`).
+pub fn hunks_in(log: &crate::chat::ChatLog, tool: &Tool) -> Vec<ToolHunk> {
+    let mut hunks = hunks_of(tool);
+    for hunk in &mut hunks {
+        hunk.made = hunk.path.as_deref().is_some_and(|path| log.made.get(&tool.id).is_some_and(|files| files.iter().any(|made| made.trim_matches(|c: char| matches!(c, '`' | '\'' | '"')) == path)));
+    }
+    hunks
 }
 
 /// Extracts the diff hunks from a `Tool` (`whole` when available, otherwise `details`).
@@ -934,6 +947,7 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
                 added: *added,
                 removed: *removed,
                 lines: std::mem::take(lines),
+                made: false,
             });
         } else {
             lines.clear();
@@ -1113,12 +1127,22 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
     let content = std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err)))?;
     let updated = patch_content_with_hunk(&content, raw_path, hunk, reverse)?;
     if reverse && updated.is_empty() && !content.is_empty() {
-        // The lines of the hunk are the whole of the file: it is a file that the turn wrote whole, which is a file that it made (the diffs say nothing of one that was there before and was
-        // empty). Taking them out would leave an empty file, which is neither what the file was (there was none) nor what the agent wrote: it is left as it is (`made_file_tests`).
-        return Err(tr_f!("{path} was made in this turn: taking out its lines would leave an empty file, so it is left as it is", path = raw_path));
+        // The lines of the hunk are the whole of the file: a file that the turn wrote whole, and what a card that takes lines out would put back of it is an empty file. One that the call made
+        // (`ToolHunk::made`) is taken away by the undo of the whole turn (`revert_turn_hunks_marking`) and is left alone here, as the words say. One that is not known to be made may have been
+        // there before, with something in it that the diffs do not hold (an overwrite says no old text, as a new file does): the words say that, and not that it was made (`made_file_tests`).
+        return Err(if hunk.made {
+            tr_f!("{path} was made in this turn: taking out its lines would leave an empty file, so it is left as it is", path = raw_path)
+        } else {
+            left_words(raw_path)
+        });
     }
     write_whole(&target, &updated).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
     Ok(target)
+}
+
+/// What is said of a file that a turn wrote whole and that is left as it is when its changes are put back, because it is not known to be one that the turn made (`ToolHunk::made`).
+pub fn left_words(path: &str) -> String {
+    tr_f!("{path} was written whole in this turn, and what it held before is not in the changes: it is left as it is", path = path)
 }
 
 /// Writes a file of the person's, which is their own work, whole or not at all: a plain write cuts the file to nothing first, and a disk
@@ -1144,11 +1168,11 @@ pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHu
 }
 
 /// `revert_turn_hunks`, and with the number of files that it wrote, which of the hunks were put back: one answer for each hunk, in the order that they were given, true where the file
-/// of the hunk was written. A file that comes to nothing from something is a file that the turn made, and it is left as it is (`apply_hunk`), so its hunks are false: what a window
-/// marks as put back is what was.
+/// of the hunk was written. A file that comes to nothing from something is a file that the turn wrote whole: one that it made is taken away, and counts as written; one that is not
+/// known to be made is left as it is (`apply_hunk`), so its hunks are false: what a window marks as put back is what was.
 pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> Result<(usize, Vec<bool>), String> {
-    // (the file, its name in the hunk, what it comes to, and whether it had text when this began)
-    let mut staged: Vec<(std::path::PathBuf, String, String, bool)> = Vec::new();
+    // (the file, its name in the hunk, what it comes to, whether it had text when this began, and whether the turn made it)
+    let mut staged: Vec<(std::path::PathBuf, String, String, bool, bool)> = Vec::new();
     // The file of each hunk, in the order that they were given.
     let mut targets = vec![std::path::PathBuf::new(); hunks.len()];
     for (at, (fallback, hunk)) in hunks.iter().enumerate().rev() {
@@ -1159,7 +1183,7 @@ pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>
             .ok_or_else(|| "No file path associated with hunk".to_string())?;
         let target = resolve_hunk_path(cwd, raw_path)?;
         targets[at] = target.clone();
-        let current = if let Some((_, _, content, _)) = staged.iter().find(|(p, ..)| *p == target) {
+        let current = if let Some((_, _, content, ..)) = staged.iter().find(|(p, ..)| *p == target) {
             content.clone()
         } else {
             std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err)))?
@@ -1167,14 +1191,20 @@ pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>
         let next = patch_content_with_hunk(&current, raw_path, hunk, true)?;
         if let Some(entry) = staged.iter_mut().find(|(p, ..)| *p == target) {
             entry.2 = next;
+            entry.4 |= hunk.made;
         } else {
-            staged.push((target, raw_path.to_string(), next, !current.is_empty()));
+            staged.push((target, raw_path.to_string(), next, !current.is_empty(), hunk.made));
         }
     }
     let mut written: Vec<std::path::PathBuf> = Vec::new();
-    for (target, raw_path, content, had_text) in staged {
-        // A file that comes to nothing from something is a file that the turn wrote whole, a file that it made: it is left as it is, and is not written empty (see `apply_hunk`).
+    for (target, raw_path, content, had_text, made) in staged {
+        // A file that comes to nothing from something is a file that the turn wrote whole: one that it made is taken away, and is not written empty; one that is not known to be made is left
+        // as it is (see `apply_hunk`).
         if content.is_empty() && had_text {
+            if made {
+                std::fs::remove_file(&target).map_err(|err| tr_f!("Taking {path} away failed: {why}", path = raw_path, why = crate::io_words::why_at(&target, &err)))?;
+                written.push(target);
+            }
             continue;
         }
         write_whole(&target, &content).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
@@ -1187,8 +1217,8 @@ pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>
 /// Reverts any non-conflicting files' hunks from a turn in reverse order on disk, skipping files whose hunks conflict.
 /// Returns the number of distinct files written.
 pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> usize {
-    // (the file, what it comes to, and whether it had text when this began)
-    let mut staged: Vec<(std::path::PathBuf, String, bool)> = Vec::new();
+    // (the file, what it comes to, whether it had text when this began, and whether the turn made it)
+    let mut staged: Vec<(std::path::PathBuf, String, bool, bool)> = Vec::new();
     let mut conflicted: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
     for (fallback, hunk) in hunks.iter().rev() {
         let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref()) else {
@@ -1200,7 +1230,7 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
         if conflicted.contains(&target) {
             continue;
         }
-        let current = if let Some((_, content, _)) = staged.iter().find(|(p, ..)| *p == target) {
+        let current = if let Some((_, content, ..)) = staged.iter().find(|(p, ..)| *p == target) {
             content.clone()
         } else {
             let Ok(disk) = std::fs::read_to_string(&target) else {
@@ -1213,8 +1243,9 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
             Ok(next) => {
                 if let Some(entry) = staged.iter_mut().find(|(p, ..)| *p == target) {
                     entry.1 = next;
+                    entry.3 |= hunk.made;
                 } else {
-                    staged.push((target, next, !current.is_empty()));
+                    staged.push((target, next, !current.is_empty(), hunk.made));
                 }
             }
             Err(_) => {
@@ -1224,9 +1255,13 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
         }
     }
     let mut written = 0;
-    for (target, content, had_text) in staged {
-        // A file that comes to nothing from something is a file that the turn made: it is left as it is, and is not written empty (see `apply_hunk`).
+    for (target, content, had_text, made) in staged {
+        // A file that comes to nothing from something is a file that the turn wrote whole: one that it made is taken away, and is not written empty; one that is not known to be made is
+        // left as it is (see `apply_hunk`).
         if content.is_empty() && had_text {
+            if made && std::fs::remove_file(&target).is_ok() {
+                written += 1;
+            }
             continue;
         }
         if write_whole(&target, &content).is_ok() {
@@ -1620,7 +1655,7 @@ mod tests {
         let link = dir.join("link.txt");
         let _ = std::os::unix::fs::symlink(&outside, &link);
         for bad in ["../outside.txt", outside.to_str().unwrap(), "link.txt"] {
-            let hunk = ToolHunk { index: 0, path: Some(bad.into()), skipped_before: None, added: 1, removed: 1, lines: vec![Detail::Removed("pwned".into()), Detail::Added("secret".into())] };
+            let hunk = ToolHunk { index: 0, path: Some(bad.into()), skipped_before: None, added: 1, removed: 1, lines: vec![Detail::Removed("pwned".into()), Detail::Added("secret".into())], made: false };
             assert!(revert_hunk(&dir, None, &hunk).is_err(), "must reject {bad}");
         }
         assert_eq!(std::fs::read_to_string(&outside).unwrap(), "secret\n");
@@ -1629,7 +1664,7 @@ mod tests {
 
         // A hunk cut short by Detail::More is not emitted, and an ambiguous multi-match hunk with Skip is rejected.
         assert!(hunks_from_details(Some("a.rs"), &[Detail::Added("x".into()), Detail::More(5)]).is_empty());
-        let dup = ToolHunk { index: 0, path: Some("a.rs".into()), skipped_before: Some(2), added: 1, removed: 0, lines: vec![Detail::Added("dup();".into())] };
+        let dup = ToolHunk { index: 0, path: Some("a.rs".into()), skipped_before: Some(2), added: 1, removed: 0, lines: vec![Detail::Added("dup();".into())], made: false };
         assert!(patch_content_with_hunk("dup();\nother();\ndup();\n", "a.rs", &dup, true).is_err());
     }
 

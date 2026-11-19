@@ -34,6 +34,10 @@ pub enum Draw {
     /// What a call that starts a child agent was sent to do, whole (`child::assignment_of`), for the card that rests on its row: told after the
     /// call that began the child, once the agent has said the input, and again only when the words change.
     Assigned { id: String, text: String },
+    /// A file that the call makes: it was not there when the call was first told with its diff, which is before the agent writes it (b2595). The diff of such a file says `oldText: null`,
+    /// and so does the diff of a file that an agent overwrites whole, so this is what tells the two apart: a window takes a file that was made away when a turn is undone from its diffs,
+    /// and leaves one that was overwritten, whose earlier text the diffs do not hold.
+    Made { id: String, path: String },
     /// The lines that a call printed in colour, told after the lines of its `Ended` (and of its `Output`) that they are lines of: the words of each and where its colours stand
     /// in them (`escapes::Inked`). The words of the call are plain, as they were; a window draws the colours over the words that say the same.
     Ink { id: String, lines: Vec<Inked> },
@@ -95,6 +99,8 @@ pub struct Tool {
     assigned: Option<String>,
     /// The lines that the agent said in colour so far, as `wire::parse` found them in its words (`wire::INK`): what the card of the call is drawn in when it ends.
     inks: Vec<Inked>,
+    /// The paths of the diffs that the call has told so far (`Tool::made_in`): the disk is looked at for a file when its diff is first told, and not again.
+    sighted: Vec<String>,
     pub(super) content: Vec<Value>,
     pub(super) input: Option<Value>,
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
@@ -121,6 +127,12 @@ pub struct Tool {
 /// What a window is told of a call besides what it printed: its title, kind, parent, agent and arguments.
 type Facts = (String, String, Option<String>, Option<String>, Option<String>);
 
+/// Whether `path` is a whole path of a file that is not there: the disk says `not found` for it. What it says otherwise (no right to look, a name that is too long) says nothing.
+fn is_not_there(path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    path.is_absolute() && std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 impl Tool {
     /// Takes in the table of colours that an update came with (`wire::INK`): each line of it that the call has not got yet, up to `MOST_INKS` lines for the call.
     fn take_inks(&mut self, table: &Value) {
@@ -138,6 +150,32 @@ impl Tool {
                 self.inks.push(line);
             }
         }
+    }
+
+    /// The paths of the diffs in `content` that the call tells for the first time and that are a file which is not there (b2595). The diff of a file that was not there says `oldText: null`, and so does the
+    /// diff of one that the agent overwrites whole, so the disk tells them apart, and it does so now: the agent has not written the file yet when the call is first told (it asks first, or the call begins with
+    /// its input), and the engine runs where the agent does, so what the disk says is what the agent's files are. A path that is not whole names no place that can be looked at from here, a disk that says
+    /// anything but `not found` says nothing, and a path that was told before is not looked at again: the file that the agent wrote is there by then.
+    fn made_in(&mut self, content: &[Value]) -> Vec<String> {
+        let mut made = Vec::new();
+        for entry in content {
+            if text(entry, "type") != Some("diff") {
+                continue;
+            }
+            let Some(path) = text(entry, "path") else {
+                continue;
+            };
+            if self.sighted.iter().any(|told| told == path) {
+                continue;
+            }
+            if self.sighted.len() < MOST_SIGHTED {
+                self.sighted.push(path.to_string());
+            }
+            if entry.get("oldText").is_none_or(Value::is_null) && is_not_there(path) {
+                made.push(path.to_string());
+            }
+        }
+        made
     }
 
     /// The lines in colour that are lines of what the call is shown with: its details, and the whole of what it printed where that is told. A line that is said in colour and is
@@ -296,6 +334,8 @@ pub(super) const MOST_PLACES: usize = 64;
 const MOST_JOBS: usize = 64;
 /// How many lines in colour a call keeps: the most that an update tells (`escapes::MOST_INKED`).
 const MOST_INKS: usize = crate::escapes::MOST_INKED;
+/// How many paths of its diffs a call remembers having been told (`Tool::made_in`): a diff of one beyond them is looked at each time that it is told, which is no more than the disk says at that time.
+const MOST_SIGHTED: usize = 64;
 /// How many notes of the agent's own making (its notices, its compactions, the links it opens) one turn tells as rows, of each of the two kinds, the
 /// quiet and the red. A runaway agent that writes a notice for each of a million rounds of a loop would give the Thread a row for each, and the
 /// window a list to draw and a server a history to keep; a real turn has a handful. The red ones are counted apart, so that a flood of quiet notes never
@@ -1616,6 +1656,12 @@ impl Transcript {
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Info { id: id.to_string(), title, kind, parent, agent, args });
         }
+        // The files that this call makes (b2595): told when their diffs are first told, which is before the agent writes them.
+        if let Some(content) = update.get("content").and_then(Value::as_array) {
+            for path in tool.made_in(content) {
+                draws.push(Draw::Made { id: id.to_string(), path });
+            }
+        }
         // What a command that is at work has printed so far is told as its last lines, after the call that began it and before the one that ends it. A telling that
         // leaves what the tail is read from as it was has the tail that a window was told: it is not read again.
         if (said_more || stood != (tool.kind.clone(), tool.status.clone(), tool.live, tool.streamed_output.len()))
@@ -2002,6 +2048,8 @@ fn strip_dropped_suffix(text: &str) -> &str {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod made_files_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

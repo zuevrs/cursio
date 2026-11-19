@@ -114,6 +114,7 @@ fn draw_texts(draw: &Draw) -> Vec<&str> {
             all
         }
         Draw::Assigned { id, text } => vec![id.as_str(), text.as_str()],
+        Draw::Made { id, path } => vec![id.as_str(), path.as_str()],
         Draw::Ink { id, lines } => {
             let mut all = vec![id.as_str()];
             all.extend(lines.iter().map(|line| line.text.as_str()));

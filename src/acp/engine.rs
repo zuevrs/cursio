@@ -245,6 +245,7 @@ impl Telling {
             chat::Event::Plan { steps } => steps.len() * 80,
             chat::Event::Output { lines, .. } => lines.len() * 80,
             chat::Event::Assigned { text, .. } => text.len(),
+            chat::Event::Made { path, .. } => path.len(),
             chat::Event::Ink { lines, .. } => lines.iter().map(|line| line.text.len() + line.runs.len() * 24).sum(),
             chat::Event::Report { name, said, .. } => name.len() + said.len(),
             _ => 0,
@@ -1495,6 +1496,7 @@ impl Engine {
             Draw::Asked(text, files) => chat::Event::User { text: text.clone(), queued: false, files: files.clone() },
             Draw::Output { id, lines } => chat::Event::Output { id: id.clone(), lines: lines.clone() },
             Draw::Assigned { id, text } => chat::Event::Assigned { id: id.clone(), text: text.clone() },
+            Draw::Made { id, path } => chat::Event::Made { id: id.clone(), path: path.clone() },
             Draw::Ink { id, lines } => chat::Event::Ink { id: id.clone(), lines: lines.clone() },
         };
         self.window(out, event);

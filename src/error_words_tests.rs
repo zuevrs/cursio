@@ -62,7 +62,7 @@ fn a_report_that_cannot_be_made_names_the_folder_and_says_why() {
 fn a_hunk_that_cannot_be_put_back_says_which_file_and_why_in_plain_words() {
     use crate::chat_tools::{ToolHunk, apply_hunk};
     let dir = folder("hunk");
-    let hunk = |path: &str| ToolHunk { index: 0, path: Some(path.to_string()), skipped_before: None, added: 0, removed: 0, lines: Vec::new() };
+    let hunk = |path: &str| ToolHunk { index: 0, path: Some(path.to_string()), skipped_before: None, added: 0, removed: 0, lines: Vec::new(), made: false };
     assert_eq!(apply_hunk(&dir, None, &hunk("gone.rs"), true), Err("Reading gone.rs failed: it is not there".to_string()));
     std::fs::create_dir_all(dir.join("a_folder")).unwrap();
     assert_eq!(apply_hunk(&dir, None, &hunk("a_folder"), true), Err("Reading a_folder failed: it is a folder, not a file".to_string()));
