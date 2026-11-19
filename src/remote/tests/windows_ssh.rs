@@ -153,3 +153,31 @@ fn a_refused_login_is_told_in_the_words_of_windows_where_windows_is_not_the_othe
     // A name that has the user in front of it is signed in as that user, and nothing is said of the account.
     assert!(!Needs::Login.hint("me@devbox").contains("DOMAIN\\name"));
 }
+
+/// An `ssh` that is a file of text, which Windows will not run (error 193; 216 for the name of a program of another kind of machine), is answered in the system's own sentence with `%1` where the name of
+/// the program goes, and every door that runs the ssh of a computer says why it was not run in the line that it always had (`cannot run PROGRAM: WHY`), with the name in that place and no number (b2721). No
+/// ssh is run, and no connection is made.
+#[cfg(windows)]
+#[test]
+fn an_ssh_that_is_no_program_is_told_by_every_door_that_runs_it_with_its_name_and_no_template_of_the_system() {
+    let scratch = crate::testkit::scratch::Scratch::new("ssh-no-program");
+    let file = scratch.create().join("ssh.exe");
+    std::fs::write(&file, "this is text and no program").unwrap();
+    let ssh = file.to_string_lossy().into_owned();
+    let machine = devbox();
+    let said = "a file of text was run";
+    let told = [
+        ("a script run there", run_there_bytes(&ssh, &machine, "true", 1024).err().expect(said)),
+        ("Cursio run there", exec_with(&ssh, &machine, &[], false).err().expect(said).to_string()),
+        ("the disk of a computer", dial_far_with(&ssh, &machine).err().expect(said).to_string()),
+        ("the connection", connect_with(&ssh, &machine, Duration::from_secs(5)).err().expect(said).to_string()),
+        ("a script run there, by the line that keeps its ssh", Over { program: ssh.clone(), machine: machine.clone() }.start("true", false).err().expect(said)),
+    ];
+    let mut wrong = Vec::new();
+    for (door, words) in told {
+        if !words.starts_with(&format!("cannot run {ssh}: ")) || words.contains("%1") || words.contains("os error") {
+            wrong.push(format!("{door}: {words}"));
+        }
+    }
+    assert!(wrong.is_empty(), "what the system says of a file that is no program, with the name of the file in its place and no number:\n{}", wrong.join("\n"));
+}

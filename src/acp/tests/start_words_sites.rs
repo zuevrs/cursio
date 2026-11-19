@@ -136,3 +136,69 @@ fn the_two_places_of_the_loop_that_begin_the_agent_again_say_it_through_the_func
     assert!(sign_in.contains("cannot_run("), "the start after a sign-in says it through `cannot_run`:\n{sign_in}");
     assert!(!sign_in.contains("format!(\"cannot run"), "and has no words of its own:\n{sign_in}");
 }
+
+// ---- the programs that are not the agent's (b2721)
+
+/// The files that say `cannot run PROGRAM: WHY` of a program that is not the agent's: the ssh of a computer and of its forwards, what reads the models of an agent, `omp`, and the git and the shell
+/// of a worktree. They say the cause as `cannot_run` does, with the name of the program in the place where the system leaves the place of its name.
+const SAY_A_PROGRAM_CANNOT_RUN: [&str; 5] = ["src/forward.rs", "src/models_probe.rs", "src/omp_config.rs", "src/remote.rs", "src/worktree.rs"];
+
+/// No test can reach most of the lines of these files with a program that Windows will not run (a forward that is kept up by a loop, the setup of a worktree, the copy of Cursio to another
+/// computer, a part of the window's build only), so what holds every one of them to the words of the others is a reading of the source: the cause of a program that was found and was not run is
+/// said by `io_words::why_not_run`, which puts the name of the program where the system's own sentence leaves the place of it (`%1 is not a valid Win32 application`), and not by
+/// `io_words::why`, which leaves `%1` in the line.
+#[test]
+fn every_line_of_the_other_programs_that_says_one_cannot_be_run_puts_its_name_where_the_system_leaves_the_place_of_it() {
+    let tree = crate::testkit::sources::rust_files();
+    let mut left = Vec::new();
+    for path in SAY_A_PROGRAM_CANNOT_RUN {
+        let source = tree.get(path).unwrap_or_else(|| panic!("`{path}` is not in the tree any more: give this test the file that says it now"));
+        for (at, line) in source.lines().enumerate() {
+            if !line.trim_start().starts_with("//") && line.contains("cannot run") && line.contains("io_words::why(") {
+                left.push(format!("{path}:{}: {}", at + 1, line.trim()));
+            }
+        }
+    }
+    assert!(left.is_empty(), "these lines say why a program cannot be run with `io_words::why`, which leaves the `%1` of Windows in them: say the cause with `io_words::why_not_run(program, &error)`:\n{}", left.join("\n"));
+}
+
+/// The words of the one place that every line above says its cause through, as Windows says what it will not run in the language of the computer and with `%1` where the name goes (the texts are of the
+/// errors 193 and 216, in English and in Russian, and are given as the text of an error so that a Mac reads the same): the name is put there. Every other cause is the words of `why`, and the line of a
+/// program that did not start (`not_started`) says it the same way.
+#[test]
+fn the_cause_of_a_program_that_cannot_be_run_has_its_name_where_windows_leaves_the_place_of_it_and_is_the_words_of_why_for_every_other() {
+    use crate::io_words::{not_started, why, why_not_run};
+    for says in [
+        "%1 is not a valid Win32 application.",
+        "This version of %1 is not compatible with the version of Windows you're running. Check your computer's system information and then contact the software publisher.",
+        "эта версия \"%1\" не совместима с версией Windows, работающей на этом компьютере.",
+    ] {
+        let error = std::io::Error::other(says);
+        let words = why_not_run(r"C:\agents\a b.exe", &error);
+        assert!(!words.contains("%1") && words.contains(r"C:\agents\a b.exe"), "the name is where the system left its place: {words}");
+        assert_eq!(words, why(&error).replace("%1", r"C:\agents\a b.exe"));
+        assert_eq!(not_started("tar", &error), format!("tar did not start: {}", why_not_run("tar", &error)));
+    }
+    assert_eq!(why_not_run("ssh", &std::io::Error::other("%1 is not a valid Win32 application.")), "ssh is not a valid Win32 application");
+    assert_eq!(not_started("curl", &std::io::Error::other("%1 is not a valid Win32 application.")), "curl did not start: curl is not a valid Win32 application");
+    for error in [not_there(), std::io::Error::from(std::io::ErrorKind::PermissionDenied), std::io::Error::other("the folder is not the user's alone")] {
+        assert_eq!(why_not_run("ssh", &error), why(&error), "a cause that has no place for the name is `why`'s: {error:?}");
+    }
+    assert_eq!(not_started("git", &not_there()), "git was not found", "a program that is not there is not found, as it was");
+}
+
+/// What `omp` says of a file that is no program, which Windows answers in its own sentence (error 193; 216 for the name of a program of another kind of machine) with `%1` where the name of the
+/// program goes: the line has the name of the file in its place and no number, as the start of an agent has (above). This is the door of the files above that this build can call from here: the ones of
+/// `remote.rs` are read in `remote::tests::windows_ssh`, what reads the models of an agent is of the window's build only (`models_probe`), and the rest are held to the same words by the reading of
+/// the source above.
+#[cfg(windows)]
+#[test]
+fn omp_says_a_file_that_is_no_program_with_its_name_and_no_template_of_the_system() {
+    use crate::omp_config::Runner as _;
+    let scratch = crate::testkit::scratch::Scratch::new("cannot-run-words-omp");
+    let program = no_program(&scratch);
+    let omp = crate::omp_config::Local { program: Some(program.clone().into()), env: Vec::new(), timeout: std::time::Duration::from_secs(10) };
+    let words = omp.run(&[]).err().expect("a file of text was run").to_string();
+    assert!(words.starts_with(&format!("cannot run {program}: ")), "{words}");
+    assert!(!words.contains("%1") && !words.contains("os error"), "what the system says of a file that is no program, in no template and no number: {words}");
+}

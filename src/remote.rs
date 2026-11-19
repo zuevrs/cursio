@@ -839,7 +839,7 @@ fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str, most: u
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("cannot run {program}: {}", crate::io_words::why(&error)))?;
+        .map_err(|error| format!("cannot run {program}: {}", crate::io_words::why_not_run(program, &error)))?;
     let printed =
         print_of(child, most, MOST_EXEC_ERR, &NEVER, Some(asked())).map_err(|error| format!("cannot wait for {program}: {error}"))?;
     if printed.too_long {
@@ -1147,7 +1147,7 @@ fn install_with(
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("cannot run {program}: {}", crate::io_words::why(&error)))?;
+        .map_err(|error| format!("cannot run {program}: {}", crate::io_words::why_not_run(program, &error)))?;
     let mut file = std::fs::File::open(&sent).map_err(|error| format!("cannot read {}: {error}", sent.display()))?;
     let stdin = child.stdin.take();
     // The far end is waited for on a thread of its own while the file is copied: one that does not read it (a disk that stopped
@@ -1222,7 +1222,7 @@ pub(crate) fn exec_with(program: &str, machine: &MachineConfig, args: &[String],
     }
     let child = command
         .spawn()
-        .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {}", crate::io_words::why(&error))))?;
+        .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {}", crate::io_words::why_not_run(program, &error))))?;
     // At a terminal (`inherit`) a person is there to end it; without one nobody is.
     let printed = print_of(child, MOST_EXEC_OUT, MOST_EXEC_ERR, &NEVER, (!inherit).then_some(RUN))?;
     if printed.too_long {
@@ -1295,7 +1295,7 @@ impl Over {
                 {
                     std::thread::sleep(Duration::from_millis(10));
                 }
-                Err(error) => return Err(format!("cannot run {}: {}", self.program, crate::io_words::why(&error))),
+                Err(error) => return Err(format!("cannot run {}: {}", self.program, crate::io_words::why_not_run(&self.program, &error))),
             }
         }
     }
@@ -1395,7 +1395,7 @@ fn dial_far_with(program: &str, machine: &MachineConfig) -> io::Result<crate::fa
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {}", crate::io_words::why(&error))))?;
+        .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {}", crate::io_words::why_not_run(program, &error))))?;
     crate::far::dial_ssh(child)
 }
 
@@ -1439,7 +1439,7 @@ pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Dura
     }
     let mut child = command
         .spawn()
-        .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {}", crate::io_words::why(&error))))?;
+        .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {}", crate::io_words::why_not_run(program, &error))))?;
     let (Some(stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
