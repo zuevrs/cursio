@@ -1,11 +1,12 @@
-//! Antigravity is a card (`antigravity.rs`): the tenth of the registry, found by every name it goes by, started as its own pages say, and in the
+//! Antigravity is a card (`antigravity.rs`): the twelfth of the registry, found by every name it goes by, started as its own pages say, and in the
 //! catalogue as a screen and a chat (its screen was a plain row, with no facts, before it was a card).
 
 use super::{VendorId, by_binary, by_key, by_name};
 
 #[test]
 fn it_is_the_last_card_of_the_registry_and_the_one_of_its_own_key() {
-    assert_eq!(VendorId::ALL.len(), 10);
+    // Mended to the new fact: the cards of Droid and Hermes Agent come before it, so there are twelve.
+    assert_eq!(VendorId::ALL.len(), 12);
     assert_eq!(VendorId::ALL.last(), Some(&VendorId::Antigravity));
     assert_eq!(VendorId::Antigravity.spec().key, "antigravity");
     assert_eq!(super::all().iter().filter(|id| id.spec().key == "antigravity").count(), 1);

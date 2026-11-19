@@ -89,7 +89,7 @@ fn codex_and_opencode_have_native_windows_builds_and_each_card_gives_its_npm_lin
 }
 
 // Mended to the new fact (build264, item 1): a card may also say where to look in the place of a line (`install_words`: Cursor Agent, and since the Antigravity pack its
-// tenth card, each with a line for a Unix shell only), and then Windows shows no line. Claude Code now names its npm line, as Codex and OpenCode do.
+// twelfth card, each with a line for a Unix shell only; Droid's card says it too), and then Windows shows no line. Claude Code now names its npm line, as Codex and OpenCode do.
 #[test]
 fn on_windows_a_card_shows_the_line_it_names_for_it_one_that_says_where_to_look_or_has_no_native_way_shows_none_and_every_other_card_is_as_it_was() {
     let names = |lines: &[InstallWay]| lines.iter().map(|way| (way.label, way.line)).collect::<Vec<_>>();
@@ -162,12 +162,13 @@ fn no_row_of_the_agents_page_says_it_needs_wsl_and_a_card_that_has_no_native_way
         // Windows (it has no line there), and the note of its row on the Agents page starts with those words there.
         let wanted = spec.windows.install_words.filter(|_| cfg!(windows));
         assert_eq!(super::windows::words_here(spec), wanted, "{}", spec.display_name);
-        // Mended to the new fact (the Antigravity pack, item 4): the tenth card says where to look on Windows too, its one line being the installer of a Unix shell and no page that was read
-        // having one for a PC. A Mac reads `wanted` as none for every card, so this line is the one that a Windows build of the tests (`pcrun check`) holds the cards to.
+        // Mended to the new fact (the Antigravity pack, item 4): the twelfth card says where to look on Windows too, its one line being the installer of a Unix shell and no page that was read
+        // having one for a PC. A Mac reads `wanted` as none for every card, so this line is the one that a Windows build of the tests holds the cards to. Mended to the new fact (the card of
+        // Droid, which says where to look on Windows since its own pack but was left out of this line, for a Mac never reads it): Droid is the third.
         assert_eq!(
             wanted.is_some(),
-            (id == VendorId::Cursor || id == VendorId::Antigravity) && cfg!(windows),
-            "{}: only Cursor Agent and Antigravity say where to look",
+            (id == VendorId::Cursor || id == VendorId::Droid || id == VendorId::Antigravity) && cfg!(windows),
+            "{}: only Cursor Agent, Droid and Antigravity say where to look",
             spec.display_name
         );
         if let Some(words) = wanted {
