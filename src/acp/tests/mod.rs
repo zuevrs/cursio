@@ -938,3 +938,5 @@ mod grok_dialect;
 // A real process in the place of Gemini CLI and of Grok, run through a real engine.
 #[cfg(unix)]
 mod gemini_grok_standins;
+// The first message of a helper stands in its window at once, as the row of a message that waits, and the turn that says it is that row (b1798).
+mod first_prompt_waits;

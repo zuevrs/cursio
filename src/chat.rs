@@ -660,6 +660,10 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept_secs: Option<u64>,
     },
+    /// The first message that a Thread was started with (`--prompt`, `--prompt-file`: what a Manager's `agent start --prompt` gives a helper), told with the start, before the agent is up: it
+    /// stands in the conversation at once as the row of a message that waits (`ChatLog::put_early`, `early_mark`), and what the agent tells of it when its turn begins (`User`) is this row and
+    /// makes no second. Told once, to the window that is there, and kept for no window that comes later: a later window is told the turn itself (b1798).
+    Early { text: String },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -2344,6 +2348,12 @@ impl ChatLog {
             Event::Running { items } => self.running = items,
             Event::Preview { rows } => self.preview_with(rows),
             Event::PreviewKept => self.keep_preview(),
+            // The words that a helper was started with stand as a waiting row until its turn says them (`Event::Early`): not where a person's own words wait already, or a message has been said.
+            Event::Early { text } => {
+                if self.early_words.is_none() && !self.items.iter().any(|item| matches!(item, Item::User { .. })) {
+                    self.put_early(text, Vec::new());
+                }
+            }
             Event::Asleep { on } => {
                 self.asleep = on;
                 // A wake begins: the window is told `Hello { ready: false }` next, and keeps every row it has.

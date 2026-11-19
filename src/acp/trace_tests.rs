@@ -14,6 +14,9 @@
 //!
 //! Since `build227` (L5) the replay of `claude_rows` has one line more, `Ink id="r2" ...`: the output of its `cargo build` had colours in it (a yellow `warning:`, a green
 //! `Finished`), and the engine now tells which of the lines that the card shows had them (`Draw::Ink`). `claude_rows.expected` was mended to that new fact, by that line only.
+//!
+//! Since b1798 the replay of every trace has one line more, right after the first `Hello`: `Early text="..."`, the first message that the Thread was started with, told to the
+//! window before the agent is up so that it stands there as the row of a message that waits. The six `.expected` files were mended to that new fact, by that line only.
 
 use super::*;
 use crate::handoff::{self, Origin};
@@ -358,6 +361,7 @@ fn format_chat_event(event: &chat::Event) -> String {
         chat::Event::Hello { who, cwd, ready, session } => {
             format!("Hello who={who:?} cwd={cwd:?} ready={ready} session={}", format_opt_str(session.as_deref()))
         }
+        chat::Event::Early { text } => format!("Early text={text:?}"),
         chat::Event::Forkable { can } => format!("Forkable can={can}"),
         chat::Event::Takes { image } => format!("Takes image={image}"),
         chat::Event::Wakeable { can } => format!("Wakeable can={can}"),

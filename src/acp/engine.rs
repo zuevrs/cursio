@@ -1395,7 +1395,8 @@ impl Engine {
             }
             // A link is opened once, by the windows that are there when the user says yes: not by one that catches up later.
             // The preview is told once, to the window that is there, by `cursio acp` before the engine has begun: a window that comes later is told the session.
-            chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } | chat::Event::Preview { .. } | chat::Event::PreviewKept => {}
+            // The first message that a helper was started with is told once, to the window that is there, as a waiting row: a window that comes later is told the turn that says it.
+            chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } | chat::Event::Preview { .. } | chat::Event::PreviewKept | chat::Event::Early { .. } => {}
             // The seconds of a launcher that fetches the agent are a live count and no part of the conversation (`fetching_tick`): a window that
             // comes later is told the next second, and has no use for the one that was.
             chat::Event::Preparing { .. } => {}
