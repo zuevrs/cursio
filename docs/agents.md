@@ -30,6 +30,8 @@ cursio hooks uninstall claude
 
 Most agents have a variable that moves their settings, and Cursio follows it: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `OMP_CODING_AGENT_DIR` (omp also reads `PI_CODING_AGENT_DIR`, as pi does), `OPENCODE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`. dsh's card looks in `~/.dsh` only: its `DSH_HOME` moves the sessions and the plugin that Cursio reads, and not its card.
 
+For its hooks, Cursor Agent is the exception. It reads `hooks.json` from the `.cursor` folder of your home folder and from nowhere else, so that is where Cursio puts them, whatever `CURSOR_CONFIG_DIR` says. The variable still moves the rest of what Cursor Agent keeps, its sessions among it.
+
 ## ACP: any agent that speaks the Agent Client Protocol
 
 You get an agent as a Thread in a pane instead of a terminal screen, with its tab and its place on the rail. It keeps running when the window is closed, and it may be on another computer. This works for Gemini CLI, Cursor Agent, OpenCode and others that speak ACP. The pane's program is `cursio acp`, which starts the agent and speaks to it:
