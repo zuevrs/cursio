@@ -42,7 +42,7 @@ const PAGES: [Page; 13] = [
 ];
 
 #[test]
-fn the_cards_say_of_windows_what_the_saved_pages_say_and_nothing_more() {
+fn the_nine_cards_say_of_windows_what_the_saved_pages_say_and_nothing_more() {
     for id in VendorId::ALL {
         let row = PAGES.iter().find(|row| row.0 == id).unwrap_or_else(|| panic!("{id:?} has no row of the pages"));
         let seen = id.spec().windows;

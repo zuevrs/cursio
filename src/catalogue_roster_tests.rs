@@ -23,7 +23,7 @@ fn write_exec(dir: &Path, name: &str, body: &str) -> PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn agent_roster_lists_every_card_with_version_form_sign_in_and_models() {
+fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     // Mended to the new fact (the card of Droid): the roster lists every card, ten now; the name of the test says nine.
     let root = temp_roster_dir("full");
     let bin = root.join("bin");
