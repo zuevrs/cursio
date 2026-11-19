@@ -88,7 +88,9 @@ fn assert_books_balance(store: &ImageStore, named: &HashSet<u32>, how: &str) {
         if let Some(image) = store.get(id) {
             held += 1;
             charged += image.byte_len;
-            assert_eq!(image.byte_len, image.bytes.len(), "{how}: image {id} is charged for {} bytes and holds {}", image.byte_len, image.bytes.len());
+            // Mended to the NEW fact (b2687): the charge is both copies that the store holds, the bytes as they came and the PNG that is drawn from.
+            let holds = image.bytes.len() + image.png_bytes.len();
+            assert_eq!(image.byte_len, holds, "{how}: image {id} is charged for {} bytes and holds {holds}", image.byte_len);
             assert!(image.width >= 1 && image.height >= 1, "{how}: image {id} is {} by {}", image.width, image.height);
         }
     }
@@ -290,24 +292,28 @@ fn kitty_bomb(width: u32, height: u32) -> Vec<u8> {
 
 #[test]
 fn a_picture_of_the_largest_size_that_a_few_kilobytes_say_is_taken_once_and_in_a_bound_of_time() {
-    // 4096 by 2048 at four bytes a pixel is the 32 MiB that a store holds: the stream that says it is about forty kilobytes.
-    let wire = kitty_bomb(4096, 2048);
+    // Mended to the NEW fact (b2687): the store charges both copies of a picture (its pixels and the PNG that is made of them), so the largest that it takes has half of the 32 MiB in
+    // pixels: 2048 by 2047 at four bytes a pixel, with its PNG, is 33,541,450 of the 33,554,432 bytes. The stream that says it is a few kilobytes.
+    let wire = kitty_bomb(2048, 2047);
     assert!(wire.len() < 100_000, "{} bytes on the wire", wire.len());
     let mut screen = Screen::new();
     let before = crate::testkit::mutate::thread_cpu_time();
     let ((), peak) = peak_of(|| mutate::within_cpu("a picture of 32 MiB that a stream of kilobytes says", 3, || screen.feed(&wire)));
     let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(before);
     println!("a stream of {} bytes made a picture of {} bytes in {took:?} of CPU time, holding {peak} bytes at its most", wire.len(), screen.images.total_bytes());
-    assert_eq!((screen.images.len(), screen.images.total_bytes()), (1, MAX_BYTES), "the picture is the one that the store takes");
+    let charged = screen.images.total_bytes();
+    assert_eq!(screen.images.len(), 1, "the picture is the one that the store takes");
+    assert!(charged <= MAX_BYTES && charged + 16 * 1024 > MAX_BYTES, "its two copies are the store: {charged} of {MAX_BYTES} bytes");
     assert!(peak <= 12 * MAX_BYTES, "the picture held {peak} bytes at its most");
     // The next one pushes it out: the store never holds two of that size.
-    screen.feed(&kitty_bomb(2048, 2048));
+    screen.feed(&kitty_bomb(1024, 2048));
     assert_eq!(screen.images.len(), 1);
-    assert!(screen.images.total_bytes() <= MAX_BYTES);
-    // One more row than the store takes is no picture, and costs the store nothing.
-    let too_much = kitty_bomb(4096, 2049);
+    assert!(screen.images.total_bytes() <= MAX_BYTES / 2 + 16 * 1024, "the one that came is what is held: {} bytes", screen.images.total_bytes());
+    // One more row than the store takes is no picture, and costs the store nothing: 2048 by 2048, whose two copies are more than the store.
+    let held = screen.images.total_bytes();
+    let too_much = kitty_bomb(2048, 2048);
     screen.feed(&too_much);
-    assert!(screen.images.total_bytes() <= MAX_BYTES && screen.images.len() <= 1);
+    assert_eq!((screen.images.len(), screen.images.total_bytes()), (1, held), "a picture that does not fit takes nothing out");
     screen.feed(b"\r\nafter\r\n");
     assert!(screen.says("after"), "what follows a picture is printed");
 }
