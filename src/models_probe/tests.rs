@@ -36,9 +36,10 @@ fn every_card_says_how_its_models_are_read_and_the_plan_is_what_it_says() {
     assert_eq!(said("pi"), Plan::Command { program: "pi", argv: &["--list-models"], parse: Parse::PiTable, within: COMMAND_WITHIN });
     assert_eq!(said("opencode"), Plan::Command { program: "opencode", argv: &["models"], parse: Parse::Slugs, within: COMMAND_WITHIN });
     assert_eq!(said("cursor"), Plan::Command { program: "cursor-agent", argv: &["--list-models"], parse: Parse::IdDashName, within: COMMAND_WITHIN });
-    // Six have no way that is known to leave nothing behind, and the card says why (Droid's page says a command prints the models, and nobody has seen how). Mended to the new fact: Hermes Agent is the fifth, for its models
+    // Seven have no way that is known to leave nothing behind, and the card says why (Droid's page says a command prints the models, and nobody has seen how). Mended to the new fact: Hermes Agent is the fifth, for its models
     // come in the answer to `session/new`, and a session that is opened only to read them stays in a person's list. Antigravity is the sixth: it has `agy models`, a table that no reader here is written for.
-    for key in ["gemini", "grok", "dsh", "droid", "hermes", "antigravity"] {
+    // Devin is the seventh: it has a command whose output nobody has seen.
+    for key in ["gemini", "grok", "dsh", "droid", "hermes", "antigravity", "devin"] {
         match said(key) {
             Plan::Nothing { why } => assert!(why.len() > 20, "{key} says why in a line: {why:?}"),
             other => panic!("{key} is not read: {other:?}"),

@@ -124,7 +124,8 @@ fn an_agent_with_no_such_bridge_is_told_nothing_of_them_and_its_request_is_what_
     // Mended to the new fact (the card of Droid): the cards are ten, and the card of Droid has no bridge of this kind.
     // Mended to the new fact: Hermes Agent is the eleventh card and has no bridge of this kind either, so the agents that are told nothing are nine, not eight.
     // Mended to the new fact: Antigravity is the twelfth card and has no such bridge either, so the ones that are told nothing are ten.
-    assert_eq!(without.len(), 10, "the other ten are told nothing");
+    // Mended to the new fact (the card of Devin CLI): the thirteenth card has no such bridge either, so none is told anything of the eleven.
+    assert_eq!(without.len(), 11, "the other eleven are told nothing");
     for card in without {
         let talk = started(card.binaries[0]);
         let line = talk.sent[0].to_string();

@@ -9,7 +9,7 @@ use crate::vendors::{self, VendorId};
 /// What each of the twelve cards says today, written out. A card that gains a way (a side question, a steer into the turn) loses its word and the line here
 /// follows it; a card that is new has to be put here (`every_card_is_in_the_table`).
 // Mended to the new fact (the card of Droid): a tenth row. Droid's card has no side (no mode of it is recorded) and no request for a message into the turn, and it says nothing of a plan's usage.
-const TABLE: [(VendorId, &str); 12] = [
+const TABLE: [(VendorId, &str); 13] = [
     (VendorId::Claude, ""),
     (VendorId::Codex, ""),
     (VendorId::Omp, "no usage numbers"),
@@ -25,6 +25,8 @@ const TABLE: [(VendorId, &str); 12] = [
     (VendorId::Hermes, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
     // Antigravity: no side question is known of it, it has no request for a message into the turn, and nothing of its usage is read.
     (VendorId::Antigravity, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
+    // Devin CLI: its card has no side (`NO_SIDE`), no word that steers a message into its turn and no read of its plan.
+    (VendorId::Devin, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
 ];
 
 #[test]

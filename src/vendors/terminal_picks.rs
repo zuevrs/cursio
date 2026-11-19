@@ -215,9 +215,10 @@ mod tests {
     }
 
     #[test]
-    fn six_cards_take_the_model_and_four_take_the_level() {
+    fn seven_cards_take_the_model_and_four_take_the_level() {
         let with_model: Vec<&str> = VendorId::ALL.iter().map(|id| id.spec()).filter(|card| card.terminal_picks.model).map(|card| card.key).collect();
-        assert_eq!(with_model, ["claude", "codex", "omp", "pi", "cursor", "opencode"], "the agents whose help was read for `--model`");
+        // Mended to the new fact (the card of Devin CLI): its page of commands and flags names `--model`, so its card takes the model as the six do, and no level.
+        assert_eq!(with_model, ["claude", "codex", "omp", "pi", "cursor", "opencode", "devin"], "the agents whose help or page was read for `--model`");
         let with_level: Vec<&str> = VendorId::ALL.iter().map(|id| id.spec()).filter(|card| card.terminal_picks.effort.is_some()).map(|card| card.key).collect();
         // Mended to the new fact (`fix255`, rule 8): Codex joined the three, through the `-c` of its `key=value` flag.
         assert_eq!(with_level, ["claude", "codex", "omp", "pi"], "the agents whose help names a flag for it");

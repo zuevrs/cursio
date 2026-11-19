@@ -11,7 +11,7 @@ use std::path::Path;
 /// One row of the table below: the card, how the agent is had on Windows, the folders of its program, its own files, and what it asks of the computer.
 type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Option<&'static str>);
 
-/// The nine cards by the plan's table (section 4 of `research23_windows_native_plan/report.md`: Claude Code native, Cursor Agent native, omp native, Pi native
+/// The cards by the plan's table (section 4 of `research23_windows_native_plan/report.md`: Claude Code native, Cursor Agent native, omp native, Pi native
 /// with Node 22.19, Gemini CLI, Grok and dsh not checked) and, for Claude Code, by the page `claude_setup.html:1748-1793` of the saved pages
 /// (`.local\bin\claude.exe`, `.local\share\claude`, `.claude`, `.claude.json`). Codex and OpenCode are native too, by the npm registry of 2026-11-10: `@openai/codex`
 /// lists `@openai/codex-win32-x64` and `-win32-arm64`, and `opencode-ai` lists `opencode-windows-x64`, `-windows-arm64` and a baseline build (the saved page that
@@ -22,7 +22,7 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// or what it asks of the computer, so its row is `Unknown` and empty; its card says where to look in the place of a line (`install_words`, `droid_windows_tests.rs`).
 /// Antigravity is the twelfth card: native by the registry of agents of 2026-11-18, which lists a build of its server for `windows-x86_64` and `windows-aarch64` (`agy_acp_server.exe`). Its card says where to
 /// look on a PC (it has the installer of a Unix shell only), and no page that was read names a folder or a need of it there, so its places stay empty.
-const PAGES: [Page; 12] = [
+const PAGES: [Page; 13] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
     (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
     (VendorId::Omp, Way::Native, &[], &[], None),
@@ -36,6 +36,7 @@ const PAGES: [Page; 12] = [
     // Mended to the new fact: Hermes Agent is the eleventh card, and no saved page of it says anything of Windows, so its row says nothing either.
     (VendorId::Hermes, Way::Unknown, &[], &[], None),
     (VendorId::Antigravity, Way::Native, &[], &[], None),
+    (VendorId::Devin, Way::Unknown, &[], &[], None),
 ];
 
 #[test]

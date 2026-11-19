@@ -314,7 +314,8 @@ mod tests {
             // Mended to the new fact (the card of Droid): its word is the last, as its card is.
             // Mended to the new fact: the eleventh card, Hermes Agent, follows Droid in the order of the registry, and its word is its program's name.
             // Mended to the new fact: the twelfth card, Antigravity, follows Hermes Agent, and its word is its program's name, `agy`.
-            ["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid", "hermes", "agy"]
+            // Mended to the new fact: the thirteenth card, Devin, follows Antigravity, and its word is its program's name.
+            ["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid", "hermes", "agy", "devin"]
         );
         for &agent in Agent::all() {
             assert_eq!(Agent::of_program(agent.word()), Some(agent));

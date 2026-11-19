@@ -33,7 +33,7 @@ fn every_vendor_has_a_power_table_even_one_that_says_unknown() {
     // known, though no `--help` of the real program was read; Grok, dsh and Hermes Agent still say nothing.
     assert_eq!(known, ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "droid", "antigravity"]);
     // Mended to the NEW fact: Hermes Agent says nothing of its start words (its permission choice is an option of the session, and no saved word of a start line changes it).
-    assert_eq!(unknown, ["grok", "dsh", "hermes"]);
+    assert_eq!(unknown, ["grok", "dsh", "hermes", "devin"]);
     for vendor in VendorId::ALL {
         let table = vendor.spec().power;
         if !table.is_known() {

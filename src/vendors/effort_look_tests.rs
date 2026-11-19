@@ -1,4 +1,4 @@
-//! The looks of the effort card (`effort_look`, one row on each agent's card): ten agents with a look of their own (the nine that the table began with and Hermes Agent), two
+//! The looks of the effort card (`effort_look`, one row on each agent's card): eleven agents with a look of their own (the nine that the table began with, Hermes Agent and Devin), two
 //! palettes each, and no two looks that a person could take for each other. The card that draws them is `chat_ui::effort_card`, whose own tests say how a look is painted.
 //! Droid and Antigravity, the tenth and the twelfth cards, have no show of their own and take the look of an agent with no card (`ON_THE_DEFAULT_LOOK` says why for each;
 //! a new kind of show is a new drawing).
@@ -49,10 +49,18 @@ fn every_agent_has_a_look_and_the_first_nine_each_play_a_show_of_their_own() {
     let first_nine: HashSet<Show> = own.iter().take(Show::ALL.len()).map(|(_, look)| look.show).collect();
     assert_eq!(first_nine.len(), Show::ALL.len(), "no two of the first nine agents play the same show: {own:?}");
     let shows: HashSet<Show> = own.iter().map(|(_, look)| look.show).collect();
+    // MENDED for the card of Devin, over its line: the engine has nine kinds of show and the cards with a look of their own are eleven, so two of them play a show that an
+    // agent before them plays. It is the calm comet, which dsh, Hermes Agent and Devin play and the look of an agent with no card plays: Devin names no effort control whose
+    // stops a show would be drawn for, and a new kind of show with nobody to play it would be a show for nothing. The other nine each keep one of their own.
+    assert_eq!(shows.len(), 9, "the eleven cards with a look of their own play nine kinds, no more: {own:?}");
     assert_eq!(shows, Show::ALL.iter().copied().collect::<HashSet<_>>(), "and every kind that the engine knows is somebody's");
     for vendor in ON_THE_DEFAULT_LOOK {
         assert_eq!(vendor.spec().effort_look, DEFAULT_EFFORT_LOOK, "{vendor:?} is on the list of the cards that take the default look, so its card says that look");
     }
+    let comets: Vec<VendorId> = looks.iter().filter(|(_, look)| look.show == Show::Comet).map(|(vendor, _)| *vendor).collect();
+    // Mended to the new fact: with the cards of Droid, Hermes Agent and Antigravity in the table, the calm comet is played by five: dsh, Hermes Agent and Devin of their own, and
+    // Droid and Antigravity on the default look, which is the comet.
+    assert_eq!(comets, [VendorId::Dsh, VendorId::Droid, VendorId::Hermes, VendorId::Antigravity, VendorId::Devin], "the one show that five cards play");
 }
 
 #[test]
@@ -172,6 +180,7 @@ fn each_agent_has_the_ramp_that_goes_with_its_show() {
         (VendorId::Hermes, Ramp::Strokes),
         // On the default look: its calm specks.
         (VendorId::Antigravity, Ramp::Dots),
+        (VendorId::Devin, Ramp::Dots),
     ];
     for (vendor, ramp) in expected {
         assert!(table.contains(&(vendor, ramp)), "{vendor:?} has the ramp {ramp:?}: {table:?}");

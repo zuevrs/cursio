@@ -127,7 +127,8 @@ fn the_words_for_claude_code_and_codex_are_these_at_each_level_and_no_other_agen
         }
     }
     // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): twelve cards, and none of the three has words (the loop above reads each card with the rest and finds none: Droid's has none, Hermes Agent's handshake says nothing of a system paragraph, and Antigravity was decided to have none).
-    assert_eq!(VendorId::ALL.len(), 12, "a thirteenth agent has to decide whether it has words, and this test says where");
+    // Mended to the new fact (the card of Devin CLI): thirteen cards, and Devin's has no words either (the loop above reads it with the rest and finds none).
+    assert_eq!(VendorId::ALL.len(), 13, "a fourteenth agent has to decide whether it has words, and this test says where");
 }
 
 #[test]

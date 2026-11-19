@@ -530,11 +530,12 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
 // settings file that Cursio knows of, is the one that has none. Mended to the new fact: Hermes Agent is the eleventh card and has none either (no
 // file of its settings is known), so the table has eleven rows and three of them say none. Mended by the Antigravity card, item 5: it is the twelfth, and has a sheet that reads the
 // keys of its `settings.json` that its pages name, so eight agents have a door besides omp's, and Grok, Droid and Hermes Agent are the three of the twelve rows that say none.
+// Mended to the new fact (the card of Devin CLI): thirteen cards, and Devin has no sheet either, for no settings file of its was read, so four of the thirteen rows say none (Grok, Droid, Hermes Agent and Devin).
 #[test]
 fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_grok_and_hermes() {
     use crate::vendors::{VendorId, settings_door};
     // Mended to the new fact (the card of Droid): ten cards, and Droid has no settings file that Cursio knows of, so it has no door, as Grok has none.
-    assert_eq!(VendorId::ALL.len(), 12);
+    assert_eq!(VendorId::ALL.len(), 13);
     for vendor in VendorId::ALL {
         let expected = match vendor {
             VendorId::Omp => Some("omp settings"),
@@ -548,6 +549,7 @@ fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_gr
             VendorId::Antigravity => Some("Antigravity settings"),
             VendorId::Grok | VendorId::Droid => None,
             VendorId::Hermes => None,
+            VendorId::Devin => None,
             VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
         };
         assert_eq!(settings_door(vendor), expected, "vendor {vendor:?}");

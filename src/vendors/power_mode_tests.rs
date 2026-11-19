@@ -56,6 +56,8 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
     // rule of this file (below, in `a_row_is_a_word_of_the_agent...`) now allows for a page that is named. The ids over ACP are not known to be those words: a mode that the
     // session lists and the card does not name is read from the start words, as for every agent, and the first session of a signed-in `agy acp` is an owed row to be compared.
     ("antigravity", &[("default", Level::Safe), ("accept-edits", Level::Edits), ("auto", Level::Edits), ("plan", Level::Safe)]),
+    // Devin's `--permission-mode` words are start words; no frame of a session of its own was read, so no mode id is named.
+    ("devin", &[]),
 ];
 
 fn rows_of(key: &str) -> Vec<(&'static str, Level)> {

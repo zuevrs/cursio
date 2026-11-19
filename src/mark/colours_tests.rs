@@ -9,7 +9,8 @@ use crate::widgets::{Face, Tint};
 #[test]
 fn every_agent_has_its_colours_and_where_they_came_from_in_its_card() {
     // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): twelve cards (the card of Hermes Agent says why it has no colour, and Antigravity's says that its mark is one colour of its own), so a thirteenth agent needs its card to say its colours too.
-    assert_eq!(vendors::all().len(), 12, "a thirteenth agent needs its card to say its colours too");
+    // Mended to the new fact (the card of Devin CLI): thirteen cards (no icon of Devin is on the Mac that sampled the others, and none is invented), so a fourteenth agent needs its card to say its colours too.
+    assert_eq!(vendors::all().len(), 13, "a fourteenth agent needs its card to say its colours too");
     for &id in vendors::all() {
         let spec = id.spec();
         assert!(spec.mark.source.len() >= 40, "{}: the card says where its colours were sampled, or why it has none", spec.key);
@@ -37,7 +38,8 @@ fn the_cards_hold_the_originals_that_were_sampled_and_say_mono_where_there_is_no
     assert_eq!(auto_rgb("gemini"), 0x3186FF, "the colour of a Gemini pane is its card's");
     // Droid is one ink too: no mark and no colour of Factory's is saved, so its card draws an original in one ink and invents none.
     // Hermes Agent's icon is on no Mac that was looked at, so no colour was sampled and none is written (its card says so).
-    for spec in [vendors::cursor::SPEC, vendors::opencode::SPEC, vendors::pi::SPEC, vendors::omp::SPEC, vendors::grok::SPEC, vendors::droid::SPEC, vendors::hermes::SPEC] {
+    // Devin is one of them since its card: no icon of it is on the Mac that sampled the others, and none is invented.
+    for spec in [vendors::cursor::SPEC, vendors::opencode::SPEC, vendors::pi::SPEC, vendors::omp::SPEC, vendors::grok::SPEC, vendors::droid::SPEC, vendors::hermes::SPEC, vendors::devin::SPEC] {
         assert_eq!(spec.mark.ink, MarkInk::Mono, "{}: nothing is invented for it", spec.key);
     }
     // And none of them is a colour of Cursio's own palette, which is what an agent was drawn in before the originals were read.
