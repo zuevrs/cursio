@@ -133,7 +133,14 @@ pub(super) fn folded_narration_when(thoughts: Thoughts, items: &[Item]) -> Vec<b
 /// `folded_narration_when` for items whose allowed permissions are paired with their tools already (`pairs`): a permission that was
 /// allowed has no row either, so it is no work that follows. The first `history` items were told again from a session's history
 /// (`ChatLog::history`): its turns are over with no footer to say so, each where the next begins and the last at the end of what was told.
+#[cfg(test)]
 pub(super) fn folded_narration_with(thoughts: Thoughts, items: &[Item], pairs: &govern::PermissionPairs, history: usize) -> Vec<bool> {
+    folded_narration_hiding(HideCalls::Nothing, thoughts, items, pairs, history)
+}
+
+/// `folded_narration_with` for a conversation whose calls have rows or have not (`hide`, the choice `Hide calls`): a call that has no row is no work that follows, so what
+/// was said before it is taken in or left out as it would be with nothing there.
+pub(super) fn folded_narration_hiding(hide: HideCalls, thoughts: Thoughts, items: &[Item], pairs: &govern::PermissionPairs, history: usize) -> Vec<bool> {
     let mut folds = vec![false; items.len()];
     let (mut over, mut work_next) = (false, false);
     for (at, item) in items.iter().enumerate().rev() {
@@ -149,6 +156,7 @@ pub(super) fn folded_narration_with(thoughts: Thoughts, items: &[Item], pairs: &
             Item::Said(text) | Item::Thought(text) if is_blank(text) => {}
             Item::Said(_) => folds[at] = over && work_next,
             Item::Thought(_) if thoughts == Thoughts::Off => {}
+            _ if hides_call(hide, items, at, pairs) => {}
             _ if pairs.permission_hidden(items, at) => {}
             _ => work_next = works_with(items, at, pairs),
         }

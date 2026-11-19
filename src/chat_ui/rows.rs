@@ -1768,13 +1768,15 @@ impl ChatView {
     /// verb whether the batch is open or not (`Explored 40 files`): that is how the dump has always told a run, so that a test or a script that reads it finds what was done
     /// in the same words while the agent is at work and after; the present verb (b2489) is a thing of the picture alone.
     pub(super) fn run_line(&self, log: &chat::ChatLog, ix: usize, count: usize, worked: Option<u64>, settled: bool) -> (activity::Phrase, u32, bool, bool) {
-        let child = |at: usize| self.tree.parent(at).is_some();
+        // The words count what the rows of the run are: a call that the choice `Hide calls` leaves out is not one of them, and what comes after the run that has no row is no more than
+        // a step of the same work (b2782).
+        let counted_out = |at: usize| self.is_not_counted(&log.items, at);
         let took: Duration = (ix..ix + count).filter_map(|at| self.took.get(&at).map(Took::how_long)).sum();
         let working = log.working.is_some();
         let at_work = run_at_work(&log.items, ix + count, working);
-        let batch = batch_open(&log.items, ix + count, working, child);
+        let batch = batch_open(&log.items, ix + count, working, counted_out);
         let tell_took = self.calls == Calls::Grouped && !at_work;
-        let (phrase, failed) = fold_phrase_of_run(&log.items, ix, count, tell_took, batch && !settled, worked, Some(took.as_secs()), child);
+        let (phrase, failed) = fold_phrase_of_run(&log.items, ix, count, tell_took, batch && !settled, worked, Some(took.as_secs()), counted_out);
         (phrase, failed, at_work, batch)
     }
 }

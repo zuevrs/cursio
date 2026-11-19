@@ -493,3 +493,5 @@ mod work_limit_stepper;
 mod send_keys_rows;
 // The rows `Thread width` and `Wrap long lines` of More: three words and a switch, found by the words a person looks for them by, and what a press picks.
 mod column_look_rows;
+// The row `Hide calls` of More: four words that are a select, found by the words a person looks for it by, and what a press on a word picks.
+mod hide_calls_row;

@@ -6,6 +6,7 @@ use crate::acp::Detail;
 use crate::chat::Item;
 use crate::chat_msgs;
 use crate::find_kit::{Matcher, Options, Switch};
+use super::hidden_calls::{HideCalls, hides_call, hides_thoughts};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -51,6 +52,8 @@ pub struct Find {
     last_tail_sig: Option<u64>,
     /// Whether what the agent thought is left out of what is looked for: a Thread that does not show its thoughts has no row to light.
     skip_thoughts: bool,
+    /// Which calls the Thread leaves out of its rows (`Hide calls`): a call without a row cannot be lit, so it is not looked in, and `answers` leaves the thoughts out too.
+    skip_calls: HideCalls,
 }
 
 impl Find {
@@ -106,6 +109,19 @@ impl Find {
             return;
         }
         self.skip_thoughts = left_out;
+        self.last_needle.clear();
+        if self.open {
+            self.look(items);
+        }
+    }
+
+    /// Which calls are looked in (all of them, unless the Thread leaves some out of its rows). Said otherwise than it was, the matches are looked for again from the first
+    /// item, as `leave_out_thoughts` does.
+    pub fn leave_out_calls(&mut self, hide: HideCalls, items: &[Item]) {
+        if self.skip_calls == hide {
+            return;
+        }
+        self.skip_calls = hide;
         self.last_needle.clear();
         if self.open {
             self.look(items);
@@ -242,7 +258,10 @@ impl Find {
         if matches!(item, Item::User { .. }) && super::carried::is_card(items, at) {
             return false;
         }
-        if self.skip_thoughts && matches!(item, Item::Thought(_)) {
+        if (self.skip_thoughts || hides_thoughts(self.skip_calls)) && matches!(item, Item::Thought(_)) {
+            return false;
+        }
+        if hides_call(self.skip_calls, items, at, pairs) {
             return false;
         }
         if let Item::Said(text) = item {

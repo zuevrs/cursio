@@ -33,7 +33,7 @@ impl ChatView {
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let from = self.from;
         self.history = log.history;
-        let mut slots = slots_when(self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, 0, &[], self.read_mark);
+        let mut slots = slots_hiding(self.hide_calls, self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, 0, &[], self.read_mark);
         // The `New` line stands on the first thing of the agent that was not read and has a row, and not above the rows that are built.
         let fresh_at = self
             .read_mark

@@ -360,6 +360,9 @@ mod command_background;
 // How wide the column of a Thread is and whether the long lines of code wrap, as the rows of the settings say (`thread_width`, `wrap_code`).
 mod column;
 use column::{column_cap, column_guess, wrap_lines};
+// Which calls have no row of their own, as the choice `Hide calls` of the settings says (`hide_calls`).
+mod hidden_calls;
+use hidden_calls::{HideCalls, hides_call, hides_thoughts};
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1427,6 +1430,8 @@ pub struct ChatView {
     send_choice: send_ways::Choice,
     /// How wide the column is and whether long lines wrap, as the Thread last laid its rows out (the rows `Thread width` and `Wrap long lines` of the settings: `column`).
     column_look: (crate::config::ThreadWidth, bool),
+    /// Which calls have rows (the row `Hide calls` of the settings: `hidden_calls`).
+    hide_calls: HideCalls,
     /// How many of the first items were told again from a session's history (`ChatLog::history`) when `slots` were set: the turns in them are
     /// over with no footer, and a Thread that is told that later (`Event::Resumed` comes after the items) sets all its slots again.
     history: usize,
@@ -1744,11 +1749,12 @@ impl ChatView {
         // Whether its thoughts have rows is what the file says when the Thread is made, and what the settings say after that.
         let thought_rows = Thoughts::of(config_of_the_thread().show_thoughts());
         let calls = calls_of_the_thread();
+        let hide_calls = config_of_the_thread().hide_calls();
         // Its tools are the level of the folder it is in (a Thread on another computer is in no folder of this Mac).
         let folder = if local { terminal.read(cx).cwd.clone() } else { None };
         let (tools, plain_tools) = initial_chat_tools(folder.as_deref());
         let history = terminal.read(cx).chat().map_or(0, |log| log.history);
-        let slots = terminal.read(cx).chat().map(|log| slots_when(thought_rows, calls, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
+        let slots = terminal.read(cx).chat().map(|log| slots_hiding(hide_calls, thought_rows, calls, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
         let render_summary = terminal.read(cx).chat().map(|log| RenderSummary::compute(log, &tree)).unwrap_or_default();
         let said_blocks = SaidCache::default();
@@ -2021,6 +2027,7 @@ impl ChatView {
             web_links: config_of_the_thread().terminal.web_links,
             send_choice: send_ways::Choice::of(&config_of_the_thread()),
             column_look: column::of_the_thread(),
+            hide_calls,
             history,
             new_page: config_of_the_thread().new_page(),
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),

@@ -384,13 +384,33 @@ fn what_follows(items: &[Item], history: usize) -> Vec<(bool, Over)> {
     after
 }
 
+/// `slots_hiding` with every call that has a row, as the rows were set before a Thread could leave calls out.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn slots_when(
+    thoughts: Thoughts,
+    calls: Calls,
+    history: usize,
+    items: &[Item],
+    heads: &[usize],
+    tree: &chat_tools::Tree,
+    from: usize,
+    prev: &[Slot],
+    read_mark: Option<usize>,
+) -> Vec<Slot> {
+    slots_hiding(HideCalls::Nothing, thoughts, calls, history, items, heads, tree, from, prev, read_mark)
+}
+
 /// Recomputes `slots` from `from` onward when earlier turns are unchanged, for a conversation whose thoughts are shown or are not.
 /// `from` must be the start of a turn (a non-queued `Item::User` or `0`), and the first of the tries of its question (`chat::first_try`):
 /// the ends of the tries before it are folded by what comes after them, so they are set again with it. `prev` was set with the same
 /// `thoughts` and the same `history` (the count of the first items that were told again from a session that was gone back to, whose turns
 /// are over though none has a footer: `ChatLog::history`): a Thread that is told otherwise sets all of it again, from `0`.
+/// `hide` is the choice `Hide calls` (`hidden_calls::hides_call`): a call that has no row is nothing to the rows round it, as a thought that is not shown is, so it begins no run
+/// of work, goes on inside one and does not stay at the end of one; `answers` leaves the thoughts out too, whatever `thoughts` says. `prev` was set with the same `hide`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn slots_when(
+pub(super) fn slots_hiding(
+    hide: HideCalls,
     thoughts: Thoughts,
     calls: Calls,
     history: usize,
@@ -404,9 +424,8 @@ pub(super) fn slots_when(
     // Grouped: a run of work is one line from its second row on, shut from the first, and nothing that the agent says is taken into one.
     let grouped = calls == Calls::Grouped;
     let count = items.len();
-    // A thought that has no row is nothing to the rest: it begins no run, it is a step inside one (the run goes on over it) and it does not
-    // stay at the end of one, so that the run is what it would be with no thought in it.
-    let left_out = |at: usize| thoughts.leaves_out(items, at);
+    // `answers` is the thoughts that have no row, as the switch `Show thinking` makes them.
+    let thoughts = if hides_thoughts(hide) { Thoughts::Off } else { thoughts };
     if from > 0
         && from <= prev.len()
         && from <= count
@@ -432,12 +451,16 @@ pub(super) fn slots_when(
         }
         let tail = &items[from..];
         let pairs = govern::PermissionPairs::of(tail);
+        // A thought that has no row is nothing to the rest: it begins no run, it is a step inside one (the run goes on over it) and it does not
+        // stay at the end of one, so that the run is what it would be with no thought in it. A call that the choice `Hide calls` leaves out is the same.
+        let unseen: Vec<bool> = (0..tail_len).map(|offset| hides_call(hide, tail, offset, &pairs)).collect();
+        let left_out = |at: usize| thoughts.leaves_out(items, at) || at.checked_sub(from).and_then(|offset| unseen.get(offset)).copied().unwrap_or(false);
         // The helpers of a card after its first are inside it (`helper_group`), as the steps of a helper are inside the helper: they have no row.
         let later = super::helper_group::later_members(items, tree, from);
         let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some() || later[at - from]).collect();
         // What of the tail was told again is the first of it, and as many of the first items of all as `history` says.
         let history = history.saturating_sub(from);
-        let narration = if grouped { Vec::new() } else { turn::folded_narration_with(thoughts, tail, &pairs, history) };
+        let narration = if grouped { Vec::new() } else { turn::folded_narration_hiding(hide, thoughts, tail, &pairs, history) };
         let folds = chat::folds(tail);
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;
@@ -559,6 +582,8 @@ pub(super) fn slots_when(
         }
     }
     let pairs = govern::PermissionPairs::of(items);
+    let unseen: Vec<bool> = (0..count).map(|at| hides_call(hide, items, at, &pairs)).collect();
+    let left_out = |at: usize| thoughts.leaves_out(items, at) || unseen[at];
     // The calls of child agents are inside the call that began the child: they are no rows of the list, and do not begin a run of work
     // (the call is the work; the run goes on over them).
     let later = super::helper_group::later_members(items, tree, 0);
@@ -568,7 +593,7 @@ pub(super) fn slots_when(
     let folds = chat::folds(items);
     // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
     // that is over (the fold takes that in: only the answer stays out of it).
-    let narration = if grouped { Vec::new() } else { turn::folded_narration_with(thoughts, items, &pairs, history) };
+    let narration = if grouped { Vec::new() } else { turn::folded_narration_hiding(hide, thoughts, items, &pairs, history) };
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {

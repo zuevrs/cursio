@@ -37,7 +37,9 @@ fn the_more_of_the_agents_page_has_one_row_for_the_new_page_after_the_thinking_w
             // Mended to the new fact (`build120_thread_calm`, t5): the choice of how the calls of a Thread are shown stands right after the thinking,
             // and the new page follows the two of them, as the other choice of a Thread.
             assert_eq!(titles.get(thinking + 1), Some(&"Calls in a Thread"), "the calls come right after the row of the thinking: {titles:?}");
-            assert_eq!(at[0], thinking + 2, "it comes after the thinking and the calls, the other choice of a Thread: {titles:?}");
+            // Mended to the new fact (b2782: the row `Hide calls` stands right after how the calls are set, and it is about them): the new page follows the three of them.
+            assert_eq!(titles.get(thinking + 2), Some(&"Hide calls"), "which calls are hidden comes right after how they are set: {titles:?}");
+            assert_eq!(at[0], thinking + 3, "it comes after the thinking, the calls and the choice of which are hidden, the other choices of a Thread: {titles:?}");
             let row = rows[at[0]];
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(

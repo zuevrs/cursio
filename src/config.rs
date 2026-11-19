@@ -2682,6 +2682,34 @@ impl ThreadCalls {
     }
 }
 
+/// Which of the calls of a turn a Thread leaves out of its rows (`hide_calls`): `none`, as it has always been (every call has its row), `worked` (a call that
+/// ended well has none; one that is at work, was stopped or failed keeps its row), `all` (no call has a row, whatever state it is in) and `answers` (what `all`
+/// leaves out, and the thoughts too, so that what the agent says and what the person says is what is left). A call that failed or that asks (a question stands for it)
+/// is never left out, whatever this says: a Thread that hid it would hide the one thing that wants a look. What was left out stays in the session, and the rows come
+/// back with the word `none`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum HideCalls {
+    #[default]
+    #[serde(rename = "none")]
+    Nothing,
+    Worked,
+    All,
+    Answers,
+}
+
+impl HideCalls {
+    /// The word that the file has for it (`hide_calls = "worked"`), as the settings row writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            HideCalls::Nothing => "none",
+            HideCalls::Worked => "worked",
+            HideCalls::All => "all",
+            HideCalls::Answers => "answers",
+        }
+    }
+}
+
 /// Which key sends a message from the field of a Thread (`send_with`): `return`, as it has always been (Shift and Return begin another line), or `command-return`,
 /// where Command and Return sends and Return begins another line as Shift and Return does, for a person who writes messages of several paragraphs. On a PC the
 /// two are Enter and Ctrl and Enter.
@@ -3830,6 +3858,9 @@ pub struct Config {
     /// `every` (a row for each call, folded at the end of the turn). Not said, `grouped` (and `every` in a window that a script drives). Read it
     /// through `thread_calls`.
     pub thread_calls: Option<ThreadCalls>,
+    /// Which calls a Thread leaves out of its rows: `none` (every call has a row), `worked` (the calls that ended well have none), `all` (none has, but a
+    /// call that failed or that asks) or `answers` (as `all`, and the thoughts have none either). Not said, `none`. Read it through `hide_calls`.
+    pub hide_calls: Option<HideCalls>,
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page, with the answer growing under it, which
     /// it does unless this says `false` (`new_page()` is the answer; the file's own word is kept so that a default is not written out).
     pub new_page: Option<bool>,
@@ -4247,6 +4278,7 @@ impl Default for Config {
             show_thoughts: None,
             thread_ci_lines: None,
             thread_calls: None,
+            hide_calls: None,
             new_page: None,
             send_with: None,
             send_while_working: None,
@@ -4504,6 +4536,11 @@ impl Config {
     /// (the harness sets `CURSIO_SCRIPT`) and in a test.
     pub fn thread_calls(&self) -> ThreadCalls {
         self.thread_calls.unwrap_or_else(|| ThreadCalls::unsaid(cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some()))
+    }
+
+    /// Which calls a Thread leaves out of its rows (`hide_calls`): what the config says, else none of them.
+    pub fn hide_calls(&self) -> HideCalls {
+        self.hide_calls.unwrap_or_default()
     }
 
     /// Whether a message that is sent from the end of a Thread may get a page: it does unless the file says it does not (see `chat_ui::page`).
@@ -5573,6 +5610,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # its end. What the agent says between two calls ends a run either way. (The settings, Agents, More,
 # choose it. A window that a script drives has "every" where this says nothing.)
 # thread_calls = "grouped"
+# Which calls a thread leaves out of its rows. "none": every call has a row. "worked": a call that
+# ended well has none (one that is at work, that was stopped or that failed keeps its row). "all":
+# no call has a row. "answers": as "all", and the thoughts have none either, so that what the agent
+# says and what you say is what is left. A call that failed or that asks is never left out. The
+# session keeps every call: "none" brings the rows back. (The settings, Agents, More, choose it.)
+# hide_calls = "none"
 # Whether a message that you send from the end of a thread rises to the top of the list like a
 # new page, with the answer growing under it (in a window that is tall enough). false keeps the
 # thread at its end, as a plain list does; a thread that is open takes it up at its next message.
@@ -9594,3 +9637,7 @@ mod send_keys_tests;
 // `thread_width` and `wrap_code`: how wide the column of a Thread is, and whether long lines of code wrap.
 #[cfg(test)]
 mod thread_width_tests;
+
+// `hide_calls`: which calls a Thread leaves out of its rows.
+#[cfg(test)]
+mod hide_calls_tests;
