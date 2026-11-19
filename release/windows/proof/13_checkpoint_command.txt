@@ -8,13 +8,15 @@
 # is undone (by the pair that it names), a file that was changed after the second checkpoint is left (exit 3) and then forced, the last undo is taken back by the same words, `prune` is
 # tried with a dry run and without, and a folder that is not in git gets a checkpoint of its own (kept in Cursio's shadow store, not in the folder). What the files were at each point is
 # written as a list of hash, size and name beside the texts (`files_N_*.txt`: the shell of each `chatstart` is a new one, so the helper that writes them comes in the app's environment).
+# The lines that are added to src\lib.rs end with LF, as the file does: a file of a tree that had both line ends is written back with the checkpoint's own (LF where core.autocrlf is true and the file that stands has LF only,
+# b1903, 05bfb5157), so its bytes would not come back with a CR in it; Undo All on files with CR LF is looked at in proof 04 and in line_ends_back_tests.
 wait 1500
 wait_for dump 20000 project>
 cli {{OUT}}\k01_list_none.txt checkpoint list --root {{PROJECT}}
 chatstart Invoke-Expression $env:PROOF_REC; Rec files_0_first; Write-Host "OK$(0+1)"
 wait_for dump 30000 OK1
 cli {{OUT}}\k02_save_first.txt checkpoint save --label first --root {{PROJECT}}
-chatstart Add-Content {{PROJECT}}\src\lib.rs "// edited after the first checkpoint"; Set-Content {{PROJECT}}\src\made.rs "fn made() {}"; Remove-Item {{PROJECT}}\README.md; Invoke-Expression $env:PROOF_REC; Rec files_1_changed; Write-Host "OK$(0+2)"
+chatstart [System.IO.File]::AppendAllText("{{PROJECT}}\src\lib.rs", "// edited after the first checkpoint`n"); Set-Content {{PROJECT}}\src\made.rs "fn made() {}"; Remove-Item {{PROJECT}}\README.md; Invoke-Expression $env:PROOF_REC; Rec files_1_changed; Write-Host "OK$(0+2)"
 wait_for dump 30000 OK2
 cli {{OUT}}\k03_save_second.txt checkpoint save --label second --root {{PROJECT}}
 cli {{OUT}}\k04_list.txt checkpoint list --root {{PROJECT}}
@@ -28,7 +30,7 @@ chatstart Invoke-Expression $env:PROOF_REC; Rec files_3_after_undo; Write-Host "
 wait_for dump 30000 OK4
 cli {{OUT}}\k09_list_after_undo.txt checkpoint list --root {{PROJECT}}
 cli {{OUT}}\k10_undo_the_undo.txt checkpoint undo 0-before-undo 0-after-undo --root {{PROJECT}}
-chatstart Invoke-Expression $env:PROOF_REC; Rec files_4_undo_undone; Add-Content {{PROJECT}}\src\lib.rs "// changed by somebody after the second checkpoint"; Rec files_5_changed_later; Write-Host "OK$(0+5)"
+chatstart Invoke-Expression $env:PROOF_REC; Rec files_4_undo_undone; [System.IO.File]::AppendAllText("{{PROJECT}}\src\lib.rs", "// changed by somebody after the second checkpoint`n"); Rec files_5_changed_later; Write-Host "OK$(0+5)"
 wait_for dump 30000 OK5
 cli {{OUT}}\k11_undo_conflict.txt checkpoint undo first second --root {{PROJECT}}
 chatstart Invoke-Expression $env:PROOF_REC; Rec files_6_after_conflict; Write-Host "OK$(0+6)"
