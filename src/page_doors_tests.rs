@@ -10,14 +10,27 @@ const REACH: usize = 3;
 #[test]
 fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
     let (mut views, mut lacking) = (0, Vec::new());
+    let mut door = String::new();
     for (rel, lines) in code() {
+        if rel == "src/chat_ui/view_links.rs" {
+            door = lines.join("\n");
+        }
         let drawn = lines.iter().filter(|line| line.contains("TextView::markdown(")).count();
         if drawn == 0 {
             continue;
         }
         views += drawn;
         let handlers: Vec<usize> = lines.iter().enumerate().filter(|(_, line)| line.contains(".on_link_click(")).map(|(at, _)| at).collect();
-        let shut = handlers.iter().filter(|at| lines[**at..(**at + REACH).min(lines.len())].join("\n").contains("links::clicked(")).count();
+        // Mended to the new fact (b2674): a link of the Thread asks the setting `Open web links in` before it is opened, and `view_links::follow` is the Thread's one door that does: it
+        // hands what is not for Cursio's own Browser (a web address, and the setting says Cursio) to `links::clicked`. A handler that calls it is as shut as one that calls `clicked`
+        // itself; the assertion after the loop reads that the door still ends in `clicked`.
+        let shut = handlers
+            .iter()
+            .filter(|at| {
+                let reach = lines[**at..(**at + REACH).min(lines.len())].join("\n");
+                reach.contains("links::clicked(") || reach.contains("view_links::follow(")
+            })
+            .count();
         if handlers.len() < drawn || shut < handlers.len() {
             lacking.push(format!("{rel}: {drawn} views of Markdown, {} handlers of a click, {shut} of them by `links::clicked`", handlers.len()));
         }
@@ -31,23 +44,26 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
          because no `.on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))` is on the view:\n{}",
         lacking.join("\n")
     );
+    assert!(
+        door.matches("links::clicked(").count() >= 2 && door.contains("links::goes_to_cursio("),
+        "the Thread's door for a link (`chat_ui/view_links.rs`) no longer asks `links::goes_to_cursio` or no longer ends in `links::clicked`, which is what makes a click on its links safe"
+    );
 }
 
 /// Every place that hands an address or a file to the system, outside the tests, with how many times and where the address comes from.
 /// `links::open` shows a file of this Mac in Finder and never runs it, but it opens ANY other address, so what is given to it is checked at
 /// the door that gives it (the third column) or is a fixed address.
-const OPEN_DOORS: [(&str, usize, &str); 18] = [
+const OPEN_DOORS: [(&str, usize, &str); 17] = [
     // A deliberate change of `t4` (`build98_g2_threads_small_hands`): a press on the picture of an ask or of a tool's card looks at the picture in
     // the window's own sheet (`PictureViewer`) and no longer hands its address to `links::open`; the two rows that said so are gone.
     // Mended in r141 to the new fact: the twelve rows of main and the one row that `t3` of `build97` brought (`Open this page in your browser`), 13.
     // Mended in r152 to the new fact: `build122` brought the one row of `Find an agent` (the `Homepage` of a row of the official list), 14.
     // Mended in r206 to the new fact: `build172` brought the one row of the empty Customize list (the `Documentation` button), 15.
-    // Mended in r235 to the new fact: `build215` gave a place that a search of the web found a press of its own (`web_place` in `chat_ui/rich.rs`), a second call there.
-    (
-        "src/chat_ui/rich.rs",
-        2,
-        "the page of a fetch (`tools::page` takes only http and https) and a place that a search of the web found (`tools::web_hits` keeps only an address that `chat_tools::is_web_address` takes: https:// or http://, no white space or control character, at most 2048 bytes)",
-    ),
+    // Mended in b2674 to the new fact: the two rows of `src/chat_ui/rich.rs` (the page of a fetch, whose address `tools::page` takes only as http or https, and a place that a search of
+    // the web found, which `tools::web_hits` keeps only as an address that `chat_tools::is_web_address` takes) are gone with their calls. A press on them, as on every link, chip and
+    // picture address of the Thread, is `view_links::follow`: it asks the setting `Open web links in` and gives what is not for Cursio's own Browser to `links::clicked`, the door that
+    // lets through a web or mail address and a file that is there and nothing else (`every_view_of_markdown_is_told_what_a_click_on_its_links_does` reads that the door is there).
+    // Mended to the new fact where the two batches met (b2608 over b2674): the page of macOS permissions adds its row and the two calls of `rich.rs` are gone, so 17.
     ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),
     ("src/links.rs", 1, "the one place that calls the library's `open_url`, after the file of this Mac is shown instead"),
     ("src/settings_ui/about_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
