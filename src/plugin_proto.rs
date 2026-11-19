@@ -56,6 +56,20 @@ pub const DEFAULT_TOOL_TIMEOUT_MS: u64 = 5_000;
 /// Maximum timeout in milliseconds a plugin tool may declare (`30000`).
 pub const MAX_TOOL_TIMEOUT_MS: u64 = 30_000;
 
+/// Maximum number of background scenes a single plugin may declare in `[[backgrounds]]` of `plugin.toml` (b2697).
+pub const MAX_BACKGROUNDS: usize = 16;
+/// Maximum number of layers of one scene.
+pub const MAX_BACKGROUND_LAYERS: usize = 8;
+/// The longest name of a scene in letters, and the longest path of one of its pictures in bytes.
+pub const MAX_BACKGROUND_NAME: usize = 32;
+pub const MAX_PICTURE_PATH: usize = 128;
+/// The deepest a layer may lie in steps, and the furthest in points that a layer one step deep may follow the pointer on one axis.
+pub const MAX_LAYER_DEPTH: f32 = 8.0;
+pub const MAX_PARALLAX: f32 = 40.0;
+/// The first Cursio that reads `[[backgrounds]]`. A manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio refuses the
+/// plugin at the turn-on in words that say which Cursio it needs (`plugin_host::backgrounds`).
+pub const BACKGROUNDS_SINCE: &str = "0.1.0-alpha.5";
+
 /// Known server event names that a plugin may subscribe to in its `init` reply.
 pub const KNOWN_EVENTS: &[&str] = &[
     "pane_started",
@@ -588,6 +602,40 @@ pub struct PluginCliSpec {
     pub usage: String,
 }
 
+/// One scene for the ground behind an empty Thread, declared in `[[backgrounds]]` of `plugin.toml` (b2697). DATA ONLY: the layers are pictures of the plugin's own folder,
+/// from the back to the front, and the window draws them itself; no program of the plugin runs for a scene, so a plugin may have no `run`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginBackgroundSpec {
+    pub id: String,
+    /// What the list of Settings calls the scene, in the plugin's own words.
+    pub name: String,
+    #[serde(default)]
+    pub layers: Vec<PluginBackgroundLayer>,
+    /// How far, in points, a layer that lies one step deep follows the pointer: nothing by default, a scene that stands still.
+    #[serde(default)]
+    pub parallax: PluginParallax,
+    /// What the scene does for a window that asks for less motion: `still` (the layers at rest, the default) or `off` (nothing is drawn).
+    #[serde(default)]
+    pub reduced_motion: crate::plugin_scenes::ReducedMotion,
+}
+
+/// One layer of a scene: a picture of the plugin's folder (a PNG, JPEG or WebP path below it) and how deep it lies, from 0 (it stands still) up.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginBackgroundLayer {
+    pub picture: String,
+    #[serde(default)]
+    pub depth: f32,
+}
+
+/// The points that a layer one step deep follows the pointer across and down (`parallax = { x = 12, y = 6 }`), each from -`MAX_PARALLAX` to `MAX_PARALLAX`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginParallax {
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+}
+
 /// What a plugin asks of the Cursio that runs it (`[engines]` in `plugin.toml`): the lowest build it runs on. A table that names nothing asks nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginEngines {
@@ -614,6 +662,8 @@ pub struct PluginManifest {
     pub description: String,
     #[serde(default = "default_protocol")]
     pub protocol: u32,
+    /// The program and its arguments. None for a plugin that is only data (it gives scenes and nothing a program would answer: `validate_manifest`).
+    #[serde(default)]
     pub run: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<Vec<String>>,
@@ -655,6 +705,9 @@ pub struct PluginManifest {
     pub tools: Vec<PluginToolSpec>,
     #[serde(default)]
     pub cli: Vec<PluginCliSpec>,
+    /// Scenes for the ground behind an empty Thread (`[[backgrounds]]`, b2697): data only, read by the window from the plugin's own folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backgrounds: Vec<PluginBackgroundSpec>,
 }
 
 fn default_protocol() -> u32 {
@@ -669,6 +722,11 @@ impl PluginManifest {
         } else {
             Some(format!("ignored: {}", self.unknown.join(", ")))
         }
+    }
+
+    /// Whether the plugin is only data: it names no program to run. `validate_manifest` lets a plugin be that when it gives scenes and holds nothing that a program would answer.
+    pub fn is_data_only(&self) -> bool {
+        self.run.is_empty()
     }
 }
 

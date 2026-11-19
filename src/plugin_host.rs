@@ -140,6 +140,20 @@
 //!   plugin). A plugin that does not answer in time leaves the peek as it was, with one quiet line. The host also refuses an
 //!   `open` for an opener the plugin did not declare, or for a file that none of the opener's globs names.
 //!
+//! ## Scenes (what a plugin gives for the ground behind an empty Thread)
+//!
+//! `[[backgrounds]]` (`id`, `name`, `layers`, `parallax`, `reduced_motion`, at most 16 for a plugin) is DATA ONLY. Each scene is layers of pictures from the plugin's own folder
+//! (`[[backgrounds.layers]]`: `picture`, a PNG, JPEG or WebP path below the folder, and `depth` from 0 to 8, how far it follows the pointer), `parallax = { x, y }` in points (from -40 to 40)
+//! for a layer one step deep, and `reduced_motion = "still"` (the layers stand at rest, the default) or `"off"` (nothing is drawn) for a window that asks for less motion. A scene has from one
+//! to eight layers, a picture weighs at most 2 MiB and the pictures of a scene 8 MiB together (`plugin_scenes` looks at the files when the window reads them). No program of the plugin runs
+//! for a scene and the plugin sends nothing for it: a plugin may have no `run`, and is then data only (it declares no `[[commands]]`, `[[rail]]`, `[[panels]]` or anything else that a program
+//! would answer; it is `running` as soon as it is on and approved, with no process).
+//!
+//! The manifest says `engines.cursio` of `BACKGROUNDS_SINCE` or newer, so that an older Cursio refuses the plugin at the turn-on in words that say which Cursio it needs
+//! (`needs::turn_on_refusal`), and this one refuses a manifest that has the table and does not say it (`backgrounds::check`). The window reads the pictures from ITS OWN plugin folder, for the
+//! plugins that are on and approved on that computer: no `Reply::Plugins` carries a scene, no flag of a greeting, no picture goes over the wire, and a window that shows another
+//! Computer wears the scenes of THIS computer's plugins.
+//!
 //! ## 4. Budgets & Supervision (`Budgets`)
 //!
 //! - `init` or `command` reply: 2000 ms (`call_timeout`).
@@ -168,6 +182,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::tsp;
 
 mod run_files;
+pub mod backgrounds;
 pub mod needs;
 pub mod remove;
 mod turn_asks;
@@ -194,6 +209,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "plugin",
     "tools",
     "cli",
+    "backgrounds",
 ];
 
 // ---- Budgets ----------------------------------------------------------------
@@ -433,7 +449,10 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
             manifest.protocol
         ));
     }
-    if manifest.run.is_empty() || !is_safe_run_program(&manifest.run[0]) {
+    if manifest.run.is_empty() {
+        // A plugin that gives scenes may have no program (b2697); any other that has none is refused as it always was.
+        backgrounds::check_without_run(manifest, raw)?;
+    } else if !is_safe_run_program(&manifest.run[0]) {
         let line = line_of(raw, "run");
         return Err(format!(
             "line {line}: `run` must be a non-empty argv list with no `..` path traversal"
@@ -446,6 +465,7 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
         return Err(format!("line {line}: `build` cannot be an empty command list"));
     }
     needs::check_declared(manifest, raw)?;
+    backgrounds::check(manifest, raw)?;
 
     if manifest.commands.len() > MAX_COMMANDS {
         let line = line_of(raw, "[[commands]]");
@@ -1806,6 +1826,13 @@ impl Engine {
         let Ok(manifest) = &slot.manifest else {
             return;
         };
+        if manifest.is_data_only() {
+            // Nothing to start: its scenes are files that the window reads itself. It counts as on (the switch of its card is on) with no process and no `init`.
+            slot.status = PluginStatus::Running;
+            slot.restart_at = None;
+            slot.init_deadline = None;
+            return;
+        }
         let (program, args) = match resolve_run_argv(manifest, &slot.dir) {
             Ok(pair) => pair,
             Err(err) => {
@@ -4734,6 +4761,8 @@ mod engines_tests;
 mod turn_asks_tests;
 #[cfg(test)]
 mod closed_panes_tests;
+#[cfg(test)]
+mod backgrounds_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
