@@ -841,7 +841,7 @@ fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str, most: u
         .spawn()
         .map_err(|error| format!("cannot run {program}: {}", crate::io_words::why_not_run(program, &error)))?;
     let printed =
-        print_of(child, most, MOST_EXEC_ERR, &NEVER, Some(asked())).map_err(|error| format!("cannot wait for {program}: {error}"))?;
+        print_of(child, most, MOST_EXEC_ERR, &NEVER, Some(asked())).map_err(|error| format!("cannot wait for {program}: {}", crate::io_words::why(&error)))?;
     if printed.too_long {
         return Err(too_long_said(&machine.host, &printed, most, MOST_EXEC_ERR));
     }
@@ -1107,7 +1107,7 @@ fn program_for(host: &str, theirs: &str, ours: &str, exe: &Path, dirs: &[PathBuf
 /// there; it replaces what was there only when it says it is this version.
 /// Says where it is, or why not.
 pub fn install(machine: &MachineConfig) -> Result<String, String> {
-    let exe = std::env::current_exe().map_err(|error| format!("cannot tell which program this is: {error}"))?;
+    let exe = std::env::current_exe().map_err(|error| format!("cannot tell which program this is: {}", crate::io_words::why(&error)))?;
     // Tests put it somewhere that is theirs.
     let dir = std::env::var("CURSIO_REMOTE_DIR").ok().filter(|dir| !dir.trim().is_empty());
     let helpers = helper_dirs(&exe);
@@ -1148,7 +1148,7 @@ fn install_with(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot run {program}: {}", crate::io_words::why_not_run(program, &error)))?;
-    let mut file = std::fs::File::open(&sent).map_err(|error| format!("cannot read {}: {error}", sent.display()))?;
+    let mut file = std::fs::File::open(&sent).map_err(|error| format!("cannot read {}: {}", sent.display(), crate::io_words::why_at(&sent, &error)))?;
     let stdin = child.stdin.take();
     // The far end is waited for on a thread of its own while the file is copied: one that does not read it (a disk that stopped
     // answering) would hold the copy for ever, and the time it is given ends ssh, which ends the copy.
@@ -1303,7 +1303,7 @@ impl Over {
     /// What a program that ran there printed and ended with, as the trait says it. ssh ends with 255 when it could not
     /// do what it was asked, whatever the script is.
     fn ended(&self, printed: io::Result<Printed>, most: usize) -> Result<Executed, String> {
-        let printed = printed.map_err(|error| format!("cannot wait for {}: {error}", self.program))?;
+        let printed = printed.map_err(|error| format!("cannot wait for {}: {}", self.program, crate::io_words::why(&error)))?;
         if printed.too_long {
             return Err(too_long_said(&self.machine.host, &printed, most, MOST_EXEC_ERR));
         }
@@ -1355,7 +1355,7 @@ impl Ssh for Over {
             // The far end went away before it had read it all: what ssh said of why, or what the script said as it
             // ended, is a better answer than a pipe that broke because of it.
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => done,
-            Err(error) => Err(format!("the copy to {} broke: {error}", self.machine.host)),
+            Err(error) => Err(format!("the copy to {} broke: {}", self.machine.host, crate::io_words::why(&error))),
         }
     }
 

@@ -955,7 +955,7 @@ fn shot_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join(format!("cursio-screen-{}.png", window.id)));
     sys.capture(window.id, &out)?;
-    let bytes = std::fs::read(&out).map_err(|error| format!("the picture was not made: {error}"))?;
+    let bytes = std::fs::read(&out).map_err(|error| format!("the picture was not made: {}", crate::io_words::why_at(&out, &error)))?;
     let (mut width, mut height) = png_size(&bytes).ok_or("the picture is not a PNG")?;
     let scale = scale_of(width, window.width);
     // One pixel to a point, so that a place in the picture is a place of the
@@ -1897,7 +1897,7 @@ mod mac {
             .args(["-x", "-o", "-t", "png", "-l", &id.to_string()])
             .arg(out)
             .output()
-            .map_err(|error| format!("screencapture could not be run: {error}"))?;
+            .map_err(|error| format!("screencapture could not be run: {}", crate::io_words::why(&error)))?;
         if !done.status.success() || !out.exists() {
             let said = String::from_utf8_lossy(&done.stderr);
             let said = said.trim();
@@ -1915,7 +1915,7 @@ mod mac {
             .args(["-z", &height.to_string(), &width.to_string()])
             .arg(path)
             .output()
-            .map_err(|error| format!("sips could not be run: {error}"))?;
+            .map_err(|error| format!("sips could not be run: {}", crate::io_words::why(&error)))?;
         if done.status.success() { Ok(()) } else { Err("the picture could not be made smaller".to_string()) }
     }
 

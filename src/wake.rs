@@ -406,7 +406,7 @@ pub fn command(args: &[String]) -> i32 {
             0
         }
         Err(err) => {
-            let msg = format!("Failed to send wake packet for {machine}: {err}");
+            let msg = format!("Failed to send wake packet for {machine}: {}", crate::io_words::why(&err));
             if json {
                 println!(
                     "{}",
