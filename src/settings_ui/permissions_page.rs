@@ -180,8 +180,9 @@ impl System for Mac {
         crate::screen::ask_for(need);
     }
     fn open(&mut self, address: &str, cx: &gpui_kit::App) {
-        // A test never opens System Settings: the one that wants to know what would be opened puts `Fake` in the place of the Mac.
-        if !cfg!(test) {
+        // A test and a run that a script drives (`offscreen`, as `screen::ask_for` has it) never open System Settings: the test that wants to know what would be opened puts `Fake`
+        // in the place of the Mac.
+        if !cfg!(test) && !cfg!(feature = "offscreen") {
             crate::links::open(address, cx);
         }
     }
