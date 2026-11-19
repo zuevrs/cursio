@@ -3060,7 +3060,7 @@ impl Server {
                         &[(crate::switch_timeline::Stage::of_shell(shell == pty::ShellWait::Slow), shell_up), (crate::switch_timeline::Stage::LineTyped, typed)],
                     );
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| crate::io_words::why(&e))?;
         }
 
         let server = self.clone();
@@ -3069,17 +3069,17 @@ impl Server {
         std::thread::Builder::new()
             .name(format!("pane {} reads", spec.pane))
             .spawn(move || read_pane(server, reading, reader_file))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| crate::io_words::why(&e))?;
         std::thread::Builder::new()
             .name(format!("pane {} writes", spec.pane))
             .spawn(move || write_pane_counted(writer_file, input_rx, held))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| crate::io_words::why(&e))?;
         let waiting = pane.clone();
         let feeding = self.clone();
         std::thread::Builder::new()
             .name(format!("pane {} waits", spec.pane))
             .spawn(move || wait_pane(feeding, waiting, spawned.child))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| crate::io_words::why(&e))?;
         let (pane_name, pane_proc) = {
             let inner = lock(&pane.inner);
             (inner.name.clone(), inner.process.clone())

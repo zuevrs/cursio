@@ -244,7 +244,7 @@ pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
     std::thread::Builder::new()
         .name("cursio-watch".to_string())
         .spawn(move || sort(sorted, wake, rules, Debounce::new(QUIET, EVERY)))
-        .map_err(|why| why.to_string())?;
+        .map_err(|error| crate::io_words::why(&error))?;
     Ok((Watch { _watcher: watcher, stop: heard }, woken))
 }
 
@@ -325,7 +325,7 @@ pub fn start_schemes(dir: &Path) -> Result<(Watch, UnboundedReceiver<()>, bool),
     std::thread::Builder::new()
         .name("cursio-schemes-watch".to_string())
         .spawn(move || sort_by(sorted, wake, move |event| looks_heard(event, &named), Debounce::new(QUIET, EVERY)))
-        .map_err(|why| why.to_string())?;
+        .map_err(|error| crate::io_words::why(&error))?;
     Ok((Watch { _watcher: watcher, stop: heard }, woken, inside))
 }
 
@@ -374,7 +374,7 @@ pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> 
                 }
             }
         })
-        .map_err(|why| why.to_string())?;
+        .map_err(|error| crate::io_words::why(&error))?;
     Ok((Watch { _watcher: watcher, stop: heard }, wake_rx))
 }
 
