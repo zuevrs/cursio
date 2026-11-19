@@ -975,6 +975,8 @@ mod capture_door_tests;
 // in the Thread's list of agents (the card of Devin CLI).
 #[cfg(test)]
 mod proc_rows_client_terminal_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod devin_agent_row_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
