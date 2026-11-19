@@ -395,7 +395,7 @@ pub fn usual_roots(home: &Path, named: &[PathBuf]) -> Vec<PathBuf> {
     ["Projects", "Developer", "code", "dev", "src", "work", "repos", "git", "workspace", "ws"]
         .into_iter()
         .map(|name| home.join(name))
-        .filter(|folder| folder.is_dir() && !named.contains(folder))
+        .filter(|folder| folder.is_dir() && !named.iter().any(|known| crate::os_fs::same_place(known, folder)))
         .collect()
 }
 
@@ -1046,6 +1046,18 @@ mod tests {
         assert_eq!(usual_roots(&home, &[home.join("Projects")]), [home.join("code")]);
         // What macOS asks to be allowed into is never offered.
         assert!(usual_roots(&home, &[]).iter().all(|folder| !folder.starts_with(home.join("Documents"))));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// b2732: a folder that is named in another spelling is named where the system reads the two as one (`os_fs::same_place`: on Windows the slash and the capitals are no difference).
+    #[test]
+    fn a_usual_folder_that_is_named_in_another_spelling_is_named_on_windows_and_is_not_on_a_mac() {
+        let home = folder("usual-spelling");
+        fs::create_dir_all(home.join("Projects")).unwrap();
+        let spelled = PathBuf::from(home.join("Projects").to_string_lossy().to_uppercase().replace('\\', "/"));
+        assert_eq!(usual_roots(&home, &[spelled]).is_empty(), cfg!(windows), "`Projects` named as in capitals with slashes");
+        let ended = PathBuf::from(format!("{}{}", home.join("Projects").to_string_lossy(), std::path::MAIN_SEPARATOR));
+        assert!(usual_roots(&home, &[ended]).is_empty(), "a separator at the end is no difference anywhere");
         let _ = fs::remove_dir_all(&home);
     }
 

@@ -52,6 +52,27 @@ fn the_reader_keeps_the_entries_one_by_one_and_tells_the_wrong_ones() {
     assert!(!told.contains('!'), "{told}");
 }
 
+/// b2732: two entries of one name are for one folder where the system reads the two spellings of the folder as one (`os_fs::same_place`: on Windows the slash, the capitals of any alphabet and
+/// a separator at the end are no difference); on a Mac `/work/app` and `/WORK/app` are two folders.
+#[test]
+fn two_entries_of_one_name_are_for_one_folder_where_windows_spells_the_folder_two_ways_and_for_two_on_a_mac() {
+    let (first, second) = if cfg!(windows) {
+        ("C:\\\u{420}\u{430}\u{431}\u{43e}\u{442}\u{430}\\App", "c:/\u{440}\u{410}\u{411}\u{41e}\u{422}\u{410}/APP\\")
+    } else {
+        ("/\u{440}\u{430}\u{431}\u{43e}\u{442}\u{430}/app", "/\u{420}\u{410}\u{411}\u{41e}\u{422}\u{410}/app")
+    };
+    let services = read(&format!(
+        "[[service]]\nname = \"web\"\ncommand = \"npm run dev\"\nproject = '{first}'\n[[service]]\nname = \"WEB\"\ncommand = \"other\"\nproject = '{second}'\n"
+    ));
+    assert_eq!(services.list.len(), if cfg!(windows) { 1 } else { 2 }, "{first} and {second}: {:?}", services.problems);
+    if cfg!(windows) {
+        assert_eq!(services.list[0].command, "npm run dev", "the first of the two is the one");
+        assert_eq!(services.problems, ["service \"WEB\": is a second service of that name for that folder"]);
+    } else {
+        assert!(services.problems.is_empty(), "{:?}", services.problems);
+    }
+}
+
 #[test]
 fn a_config_without_the_table_has_no_services_and_nothing_to_tell() {
     let services = read("theme = \"dark\"\n");

@@ -195,7 +195,9 @@ pub(super) fn same_folder(one: &std::path::Path, other: &std::path::Path) -> boo
     if let (Ok(one), Ok(other)) = (std::fs::canonicalize(one), std::fs::canonicalize(other)) {
         return one == other;
     }
-    cfg!(windows) && crate::os_paths::with_slashes(&one.to_string_lossy()).eq_ignore_ascii_case(&crate::os_paths::with_slashes(&other.to_string_lossy()))
+    // Where one of them is not there to be made canonical, the words of the two are held up as every other list of folders holds them
+    // (`os_fs::same_place`: on Windows the slash, the `\\?\` and the capitals of any alphabet are no difference; on a Mac the two are equal or are not).
+    crate::os_fs::same_place(one, other)
 }
 
 /// What a window that keeps its data apart says when it is asked to write in the folders of an agent: that it does not.

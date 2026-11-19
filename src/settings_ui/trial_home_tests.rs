@@ -75,6 +75,21 @@ fn a_data_folder_is_the_persons_own_when_it_is_the_same_folder_however_it_is_spe
     }
 }
 
+/// b2732: two spellings of one folder are one by the rule that the rest of the program uses (`os_fs::same_place`), which does not tell the capitals of any alphabet apart on Windows
+/// (a folder called `Работа`) and does not count a separator at the end.
+#[test]
+fn a_data_folder_is_the_same_folder_on_windows_for_a_capital_of_another_alphabet_and_a_separator_at_the_end_and_another_on_a_mac() {
+    let scratch = Scratch::new("same-data-spelling");
+    scratch.create();
+    let not_yet = scratch.path().join("\u{420}\u{430}\u{431}\u{43e}\u{442}\u{430}");
+    let upper = not_yet.to_string_lossy().to_uppercase();
+    assert_eq!(agents_page::same_folder(&not_yet, Path::new(&upper)), cfg!(windows), "the capitals of the name of a folder, in another alphabet: {upper}");
+    let ended = format!("{}{}", not_yet.to_string_lossy(), std::path::MAIN_SEPARATOR);
+    assert!(agents_page::same_folder(&not_yet, Path::new(&ended)), "a separator at the end is no folder: {ended}");
+    let other = scratch.path().join("\u{420}\u{430}\u{431}\u{43e}\u{442}\u{430}2");
+    assert!(!agents_page::same_folder(&not_yet, &other), "another name is another folder");
+}
+
 #[test]
 fn a_window_with_a_data_folder_of_its_own_shows_how_an_agent_stands_and_takes_nothing_out_of_it() {
     let (data, home) = (Scratch::new("trial-data"), Scratch::new("trial-home"));
