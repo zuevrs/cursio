@@ -124,6 +124,11 @@ impl Workspace {
                 ChatEvent::ForkThread(session) => this.fork_thread_here(id, session.clone(), window, cx),
                 // `Continue all 3` on the strip of a Thread that a restart cut: every such Thread is told its words, one after the other (`continue_all.rs`).
                 ChatEvent::ContinueAllCut => this.continue_all_cut(cx),
+                // The settings of the Thread's agent, from a door of the Thread: Settings open on that agent's page over this Thread, which is the one in front for it (`Shell::open_agent_settings`).
+                ChatEvent::AgentSettings(vendor) => {
+                    this.note_focus(id, cx);
+                    cx.emit(WorkspaceEvent::AgentSettings(*vendor));
+                }
                 // The agent's name in the row over the field of the empty Thread opens the door that the name in the head opens, under itself.
                 ChatEvent::HandOff(at) => this.open_head_door(id, *at, window, cx),
                 // A star in the list of models: written to the config, and told to the other Threads that are open.

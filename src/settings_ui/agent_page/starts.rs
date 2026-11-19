@@ -33,11 +33,18 @@ impl SettingsView {
         let theme = self.theme;
         let rows = model::rows(&self.agent_page_start_inputs(data));
         let mut lines: Vec<AnyElement> = rows.iter().map(|shown| self.agent_page_start_row(data, shown, cx)).collect();
-        if let Some(words) = model::note(data.vendor, &rows) {
+        let mut notes: Vec<(&'static str, String)> = model::note(data.vendor, &rows).map(|words| ("agent-page-starts-note", words)).into_iter().collect();
+        // Opened from a Thread of this agent, the page says what a Thread does with a change: the one that runs keeps what it began with (the `This Thread uses` lines are what that is). The
+        // note above has the same sentence for a model that is given at the start, and the page does not say it twice; an agent with no row has no change to say it of.
+        let kept = tr!("A Thread that runs keeps what it began with.");
+        if !rows.is_empty() && self.agent_page_from_thread_of(data.vendor) && !notes.iter().any(|(_, words)| words.contains(kept)) {
+            notes.push(("agent-page-starts-kept", kept.to_string()));
+        }
+        for (probe, words) in notes {
             lines.push(
                 named(
                     div().flex_none().px(px(controls::MD)).py(px(controls::SM)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(SharedString::from(words)),
-                    || "agent-page-starts-note".to_string(),
+                    move || probe.to_string(),
                 )
                 .into_any_element(),
             );
@@ -175,6 +182,11 @@ impl SettingsView {
         div().flex_none().flex().items_center().gap(px(controls::SM)).child(div().text_size(px(12.0)).text_color(theme.text_faint).child(control.part.caption())).child(chip).into_any_element()
     }
 
+    /// Whether the settings were opened from a Thread of this agent: the Thread's chips are told to the page (`agent_page_thread`) and they are of this agent's.
+    pub(super) fn agent_page_from_thread_of(&self, vendor: VendorId) -> bool {
+        self.catalogue.agent_page.thread.as_ref().is_some_and(|(held, _)| *held == vendor)
+    }
+
     /// What an open Thread uses for the keys of this row, in the agent's own words, where the settings were opened from a Thread of this agent (`Facts::thread_uses`): said once,
     /// whether the row has one menu or two.
     fn agent_page_thread_says(&self, data: &Data, row: &model::Row) -> Option<String> {
@@ -265,7 +277,8 @@ impl SettingsView {
     }
 
     /// The Thread that Settings was opened from, where there is one: its agent and the chips it holds, so that the rows of that agent say what the Thread uses. The page is
-    /// of that agent while no other was picked. What a Thread that runs holds is what it began with, so this is taken once, when the window opens.
+    /// of that agent while no other was picked. What a Thread that runs holds is what it began with, so this is taken when the window opens and when a door of a Thread asks for
+    /// the page of its agent (`Shell::open_agent_settings`), and a door that is pressed over a screen of an agent (no Thread) takes it away.
     pub fn agent_page_thread(&mut self, thread: Option<(VendorId, Vec<crate::chat::Setting>)>, cx: &mut Context<Self>) {
         if let Some((vendor, _)) = &thread
             && self.catalogue.agent_page.picked.is_none()

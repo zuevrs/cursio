@@ -863,7 +863,7 @@ impl Workspace {
         }
     }
 
-    /// The Thread that the pane `id` shows, if it shows one of an agent that has a settings sheet (`ChatView::settings_door`): the
+    /// The Thread that the pane `id` shows, if it shows one of an agent that has a settings door (`ChatView::settings_door`): the
     /// settings of that agent are offered over it.
     pub(super) fn settings_thread_in(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
         let pane = self.panes.get(&id)?;
@@ -877,8 +877,8 @@ impl Workspace {
         self.settings_thread_in(id, cx)
     }
 
-    /// Opens (or puts away) the sheet of the agent's settings over the Thread in `id`, as the palette's `Thread settings` row and
-    /// `/settings` do.
+    /// Opens the settings of the agent of the Thread in `id`, as the palette's `Thread settings` row and `/settings` do: omp's sheet over the Thread (put away
+    /// when asked again), or for any other agent its page in Settings, which the window opens over the Thread (`ChatEvent::AgentSettings`).
     pub(super) fn toggle_settings_in(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(chat) = self.settings_thread_in(id, cx) {
             chat.update(cx, |chat, cx| chat.toggle_settings(window, cx));

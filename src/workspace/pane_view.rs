@@ -168,8 +168,8 @@ pub(super) enum HeaderMenuDo {
     CopySessionId(String),
     /// A button that a plugin put in the head and that had no room (`Piece::Plugins`): the plugin's command runs for this pane.
     Plugin { plugin: String, action: String },
-    /// Opens the sheet of the agent's settings over the Thread in the pane, or over the agent's screen (`vendors::settings_door`). (Its name
-    /// is omp's, which had the first.)
+    /// Opens the settings of the agent: omp's sheet over the Thread in the pane or over the agent's screen, and for any other agent its page in Settings
+    /// (`vendors::settings_door`). (Its name is omp's, which had the first.)
     OmpSettings,
     /// Opens the Find of the Thread in the pane, as Command-F does: the line for the sign of Find that the head had no room for.
     FindInThread,
@@ -183,7 +183,7 @@ pub(super) enum HeaderMenuDo {
     CopyThreadMarkdown,
 }
 
-/// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the sheets that read the
+/// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the pages that read the
 /// files of the other agents are `agent-settings`.
 pub(super) fn settings_row_key(label: &str) -> &'static str {
     if crate::vendors::settings_door(crate::vendors::VendorId::Omp) == Some(label) { "omp-settings" } else { "agent-settings" }

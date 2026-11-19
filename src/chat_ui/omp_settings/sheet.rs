@@ -1311,9 +1311,9 @@ pub(in crate::chat_ui) struct Open {
 }
 
 impl ChatView {
-    /// The agent of this Thread, when it has an in-window settings sheet (`vendors::settings_door`): omp, whose sheet asks omp for its
-    /// settings, or an agent whose card has the sheet that reads its own files (`agent_sheet`). A Thread on another computer has the second
-    /// no more: that sheet reads the files of this one.
+    /// The agent of this Thread, when it has an in-window settings door (`vendors::settings_door`): omp, whose sheet asks omp for its
+    /// settings, or an agent whose card has the facts of its own files (`agent_sheet`), whose settings are its page in Settings (`agent_page`). A Thread
+    /// on another computer has the second no more: the page reads the files of this one.
     pub fn settings_agent(&self, cx: &App) -> Option<VendorId> {
         let vendor = crate::vendors::by_name(&self.terminal.read(cx).chat()?.who)?;
         crate::vendors::settings_door(vendor)?;
@@ -1337,7 +1337,7 @@ impl ChatView {
         option.map(|setting| setting.choices.iter().map(|choice| choice.value.clone()).collect()).unwrap_or_default()
     }
 
-    /// Opens the sheet of this Thread's agent over it, or puts it away when it is open (`/settings` once more).
+    /// Opens the settings of this Thread's agent over it: omp's sheet, which `/settings` once more puts away, or the page of another agent in Settings (`open_settings`).
     pub fn toggle_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.omp_sheet.is_some() || self.agent_sheet.is_some() {
             self.close_settings(window, cx);
@@ -1346,11 +1346,17 @@ impl ChatView {
         }
     }
 
-    /// The sheet of this Thread's agent: omp's, or the one that reads the files of another agent.
+    /// The settings of this Thread's agent: omp's sheet over the Thread, or for any other agent its page in Settings, which the window opens (`Shell::open_agent_settings`: Settings are a
+    /// sheet over the window, so the person does not leave the Thread). The page is no sheet of this Thread's, so there is nothing here to toggle: the door asked again asks again.
     pub(in crate::chat_ui) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.settings_agent(cx) {
             Some(VendorId::Omp) => self.open_omp_settings(window, cx),
-            Some(_) => self.open_agent_sheet(window, cx),
+            Some(vendor) => {
+                // The list of the `/` menu that the row was chosen in is let go, as omp's sheet lets it go.
+                self.offering = None;
+                cx.emit(ChatEvent::AgentSettings(vendor));
+                cx.notify();
+            }
             None => {}
         }
     }

@@ -54,7 +54,7 @@ pub(in crate::settings_ui) struct AgentPage {
     /// What the last press on a key of the agent's own file did, for each key (by its id in the card), so that its row says it and Undo has what to put back.
     said: Vec<(&'static str, starts::Said)>,
     /// The Thread that Settings was opened from: its agent and the chips it holds, so that the rows of that agent say what the Thread uses. What a Thread that runs holds is what
-    /// it began with, so this is taken once, when the window opens.
+    /// it began with, so this is taken when the window opens and again when a door of a Thread asks for the page of its agent (`Shell::open_agent_settings`), never while the page is open.
     thread: Option<(VendorId, Vec<crate::chat::Setting>)>,
     _task: Option<Task<()>>,
     /// A test's own home and project, so that the read is made at once, on the window's thread, from files that the test made.
@@ -182,6 +182,26 @@ impl SettingsView {
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
         self.agent_page_ask(cx);
         cx.notify();
+    }
+
+    /// The page of one agent, asked for by a door of a Thread or of the agent's own screen (`Shell::open_agent_settings`): Agents, with this agent picked and its page from the top. Unlike
+    /// a press on a row of the list it reads the agent's files again where that agent was picked already: the person may have changed a file since, and the door is a new look. The
+    /// keyboard comes to the settings, as it does for the doors of the other pages. The Thread that the door was pressed in is told apart (`agent_page_thread`).
+    pub fn show_agent(&mut self, vendor: VendorId, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Agents, window, cx);
+        self.catalogue.agent_page.picked = Some(vendor);
+        self.catalogue.agent_page.said.clear();
+        self.catalogue.copied = None;
+        self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+        self.agent_page_ask(cx);
+        self.take_keyboard(window, cx);
+        cx.notify();
+    }
+
+    /// The agent whose page is picked, and the agent of the Thread that the settings were opened from, for a test.
+    #[cfg(test)]
+    pub fn agent_page_picked(&self) -> (Option<VendorId>, Option<VendorId>) {
+        (self.catalogue.agent_page.picked, self.catalogue.agent_page.thread.as_ref().map(|(vendor, _)| *vendor))
     }
 
     // ---- what stands round the body ------------------------------------------------------------

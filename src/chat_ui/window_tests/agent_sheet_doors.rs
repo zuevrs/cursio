@@ -1,9 +1,9 @@
-//! The doors to the settings sheet of the agents other than omp, from inside a Thread: `/settings` typed and sent, the `/settings` row of the
+//! The doors to the settings of the agents other than omp, from inside a Thread: `/settings` typed and sent, the `/settings` row of the
 //! list under the field (the window's own, in the place of the agent's own screen command of that name), and what a Thread on another
-//! computer keeps. The pane's menu and the palette are in `workspace::agent_door_tests`. A door of the window is not a message: nothing is
-//! said to an agent.
+//! computer keeps. Each asks the window for the agent's page in Settings (`ChatEvent::AgentSettings`); the window opens it (`workspace::agent_page_doors_tests`).
+//! The pane's menu and the palette are in `workspace::agent_door_tests`. A door of the window is not a message: nothing is said to an agent.
 
-use super::agent_sheet::{is_open, said, thread_of};
+use super::agent_sheet::{is_open, thread_of};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
 
@@ -21,7 +21,7 @@ fn quiet_thread_of(cx: &mut TestAppContext, who: &str, home: &TestHome) -> (Wind
 }
 
 #[gpui_kit::test]
-fn typing_settings_in_a_thread_of_each_of_the_seven_opens_its_sheet_and_says_nothing_to_the_agent(cx: &mut TestAppContext) {
+fn typing_settings_in_a_thread_of_each_of_the_seven_asks_for_its_agents_page_and_says_nothing_to_the_agent(cx: &mut TestAppContext) {
     for who in SEVEN {
         let home = TestHome::new("doors-typed");
         let (_guard, handle, terminal, view) = quiet_thread_of(cx, who, &home);
@@ -33,18 +33,18 @@ fn typing_settings_in_a_thread_of_each_of_the_seven_opens_its_sheet_and_says_not
         })
         .unwrap();
         cx.run_until_parked();
-        assert!(is_open(cx, handle, &view), "{who}: `/settings` opens the sheet");
-        assert!(said(cx, handle, &view).starts_with("agent sheet "), "{who}: it is the sheet of the agent's files");
+        // The page is the window's to open (Settings are a sheet over the whole window): the Thread asks for the page of its own agent, once, and shows no sheet of its own.
+        let key = crate::vendors::by_name(who).expect("the agent has a card").spec().key;
+        assert_eq!(*seen.borrow(), [format!("settings {key}")], "{who}: `/settings` asks for the page of this agent, and the terminal is not opened behind the person's back");
+        assert!(!is_open(cx, handle, &view), "{who}: the Thread has no sheet of its own for it any more");
         assert!(said_so().is_empty(), "{who}: nothing is said to the agent: {:?}", said_so());
         let notes = cx.update(|cx| quiet_notes(&terminal, cx));
         assert!(notes.is_empty(), "{who}: the Thread does not say it is a screen of the agent's terminal: {notes:?}");
-        assert!(seen.borrow().is_empty(), "{who}: and the terminal is not opened behind the person's back: {:?}", seen.borrow());
-        cx.update_window(handle, |_, window, cx| assert!(!view.read(cx).focus.is_focused(window), "{who}: the keyboard is in the sheet")).unwrap();
     }
 }
 
 #[gpui_kit::test]
-fn the_slash_list_has_the_windows_settings_row_in_the_place_of_the_agents_own_and_choosing_it_opens_the_sheet(cx: &mut TestAppContext) {
+fn the_slash_list_has_the_windows_settings_row_in_the_place_of_the_agents_own_and_choosing_it_asks_for_the_page(cx: &mut TestAppContext) {
     let home = TestHome::new("doors-list");
     let (_guard, handle, _terminal, view) = quiet_thread_of(cx, "Claude Code", &home);
     let (seen, _listening) = watch_events(&view, cx);
@@ -55,13 +55,14 @@ fn the_slash_list_has_the_windows_settings_row_in_the_place_of_the_agents_own_an
         // One `/settings`, not two: the window's row is the one, and `/setup` is a screen of Claude Code's terminal still, with the two commands of its screen that begin the same.
         assert_eq!(view.read(cx).offers().unwrap().0, ["/settings", "/setup", "/setup-bedrock", "/setup-vertex"]);
         view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
-        assert_eq!(view.read(cx).draft(cx), "", "the word that was begun is taken away: the sheet opens and `/settings` is not left in the field");
+        assert_eq!(view.read(cx).draft(cx), "", "the word that was begun is taken away: the page opens and `/settings` is not left in the field");
+        assert!(view.read(cx).offers().is_none(), "and the list that the row was chosen in is let go");
     })
     .unwrap();
     cx.run_until_parked();
-    assert!(is_open(cx, handle, &view), "choosing the row opens the sheet");
+    assert_eq!(*seen.borrow(), ["settings claude"], "choosing the row asks for the page of Claude Code, and the terminal was not opened");
+    assert!(!is_open(cx, handle, &view), "there is no sheet over the Thread");
     assert!(said_so().is_empty(), "{:?}", said_so());
-    assert!(seen.borrow().is_empty(), "the terminal was not opened: {:?}", seen.borrow());
 }
 
 #[gpui_kit::test]

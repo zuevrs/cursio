@@ -1085,6 +1085,10 @@ pub enum ChatEvent {
     /// `Continue all 3` on the strip of a Thread that a restart cut (`continue_where`, b2414): every Thread of the window that the restart cut and that is offered `Continue where it
     /// stopped` still is told its words, one after the other, two seconds apart (`Workspace::continue_all_cut`). Nothing is ever sent by itself: this is a press.
     ContinueAllCut,
+    /// The settings of this Thread's agent were asked for at one of the four doors of a Thread (`/settings` typed, the row of the list under the field, the row of the head's menu and the row of
+    /// the palette): the window opens Settings on the page of that agent, over this Thread, so that a person does not leave it (`Shell::open_agent_settings`). omp has its own sheet and says
+    /// nothing of this.
+    AgentSettings(crate::vendors::VendorId),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

@@ -21,6 +21,11 @@ pub(super) struct Opened {
 
 /// The window's shell over a workspace that starts nothing, with the app's keys and menus.
 pub(super) fn opened(cx: &mut TestAppContext) -> Opened {
+    opened_with(cx, Config::default())
+}
+
+/// The same, with the config that the test says (the page of one agent stands behind a key of it, say).
+pub(super) fn opened_with(cx: &mut TestAppContext, config: Config) -> Opened {
     let guard = crate::probe::lock_window();
     crate::welcome_ui::stand_in_agents(Vec::new());
     let (handle, shell) = cx.update(|cx| {
@@ -31,7 +36,7 @@ pub(super) fn opened(cx: &mut TestAppContext) -> Opened {
             let session = Session::connect(false).expect("test session");
             session.close();
             let scheme = crate::theme::schemes::default_for(Appearance::Dark);
-            cx.new(|cx| Shell::new(scheme, Config::default(), session, State::default(), true, window, cx))
+            cx.new(|cx| Shell::new(scheme, config, session, State::default(), true, window, cx))
         })
         .expect("a window")
     });
