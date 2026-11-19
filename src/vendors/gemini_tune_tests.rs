@@ -17,7 +17,12 @@ fn gemini_says_that_its_hooks_do_not_run_over_acp_for_the_one_version_where_that
     for named in ["SessionStart", "Notification", "ACP", "github.com/google-gemini/gemini-cli/issues/30129"] {
         assert!(row.words.contains(named), "the words name {named}: {}", row.words);
     }
-    assert_eq!(row.fix_line, "", "no page names a line that mends it, and a line that is not known to mend is not typed for a person");
+    // Mended to the new fact (b2827): the row has a line that mends it, and it is the card's own npm line, so that the Agents page has an Update under the headline `Needs an update`: a version that the
+    // card says does not work, with the words and no button to do anything about it, was the worse of the two. The line gets the newest version of the package that the card's feed reads; that this
+    // version runs the hooks over ACP is not seen (the words say "update it when a newer one is out"), and nothing is run here.
+    let npm = VendorId::Gemini.spec().install.iter().find(|way| way.label == "npm").expect("the card has its npm line");
+    assert_eq!(row.fix_line, npm.line, "the Update of the row types the line that gets Gemini CLI from the registry");
+    assert!(matches!(VendorId::Gemini.spec().update_feed, super::update_feed::Feed::Npm(package) if row.fix_line.ends_with(package)), "the line is for the package that the feed reads");
     assert!(row.covers("0.66.0"));
     for outside in ["0.65.9", "0.66.1", "0.67.0", "0.68.0", "1.0.0"] {
         assert!(!row.covers(outside), "{outside} is out of the window: nothing says that the fault is there");

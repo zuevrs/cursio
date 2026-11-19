@@ -12,10 +12,11 @@ fn part<'a>(text: &'a str, heading: &str, next: &str) -> &'a str {
     rest.split(next).next().unwrap_or(rest)
 }
 
-/// The agents whose card names a way for Windows: those that name their `npm` line, and those that say where to look in the place of a line.
+/// The agents whose card offers a way for Windows: those that show their `npm` line there, and those that say where to look in the place of a line. What a PC is shown is `windows::install_for`:
+/// the one line that a card names for Windows, and every line of a card that says nothing of Windows (Grok's and pi's only line is `npm`, and it is shown there as it is).
 fn cards_named_for_windows() -> (BTreeSet<&'static str>, Vec<&'static str>) {
     let cards = VendorId::ALL.iter().map(|id| id.spec());
-    let npm = cards.clone().filter(|spec| spec.windows.install_with == Some("npm")).map(|spec| spec.display_name).collect();
+    let npm = cards.clone().filter(|spec| crate::vendors::windows::install_for(spec, true).iter().any(|way| way.label == "npm")).map(|spec| spec.display_name).collect();
     let look = cards.filter(|spec| spec.windows.install_words.is_some()).map(|spec| spec.display_name).collect();
     (npm, look)
 }
@@ -35,12 +36,14 @@ fn the_first_pages_say_that_windows_runs_it_which_cards_offer_what_and_that_open
     let line = gaps.lines().find(|line| line.contains("Reveal, Open and Open in Editor")).expect("a line of the list says what Reveal, Open and Open in Editor do on Windows");
     assert!(line.contains("written for Windows") && line.contains("not seen on a PC") && line.contains("Explorer") && line.contains("Notepad"), "{line}");
 
-    // What the cards offer a PC is what the README says they offer: the cards that name their `npm` line for it, and the one that names its page and no line.
+    // What the cards offer a PC is what the page says they offer: the cards that show their `npm` line there, and the one that names its page and no line. Mended to the new fact (b2827): the
+    // set is what a PC is shown (`install_for`) and no longer the cards that name `npm` for Windows, which left out the two that say nothing of Windows and have `npm` for their only line
+    // (Grok and pi), and the sentence of the page left them out too.
     let (npm, look) = cards_named_for_windows();
     let sentence = windows.lines().find(|line| line.contains(" offer their `npm` line")).expect("a line says which cards offer their npm line");
     let clause = sentence.split("The cards of ").nth(1).and_then(|rest| rest.split(" offer their `npm` line").next()).expect("the cards, in a clause");
     let named: BTreeSet<&str> = clause.split(", ").flat_map(|names| names.split(" and ")).collect();
-    assert_eq!(named, npm, "the cards that the README says offer their npm line are the cards that name it for Windows");
+    assert_eq!(named, npm, "the cards that the page says offer their npm line are the cards that show it on Windows");
     assert!(!look.is_empty(), "a card says where to look for Windows");
     for name in look {
         assert!(sentence.contains(&format!("{name}'s card names its page and no line")), "{name}: the README says what its card offers on Windows");

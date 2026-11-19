@@ -117,8 +117,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // line; `XAI_API_KEY` or `model.api_key` in `~/.grok/config.toml` are other ways in, and `grok logout` ends one. A command that ends brings the first screen back by itself.
     sign_in: "grok login",
     known_bad: &[],
+    // The one variable that a page names as a way in is `XAI_API_KEY` (the enterprise page, above). `GROK_API_KEY` stood here too and is on no page that was read: a person who had set it
+    // was shown as signed in by a word that the program may not read, and the Agents page offered it as a way in (b2827).
     first_screen: super::first_hour::FirstScreen {
-        signed_in: super::first_hour::SignedIn { vars: &["GROK_API_KEY", "XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
+        signed_in: super::first_hour::SignedIn { vars: &["XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

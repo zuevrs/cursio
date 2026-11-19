@@ -1,7 +1,7 @@
 //! Gemini CLI at the one version where its hooks were seen not to run over ACP (`pack_agents_gemini_grok_tune_m`, `vendors::gemini_tune_tests`): the row says
-//! `Needs an update` in its headline and the words of the card's row under it, and has NO button, because the row has no line that mends it (the pi row's button types
-//! one). A Gemini CLI at any other version stands as it did. The version is the one a stand-in program says, read as the window reads a real one
-//! (`catalogue::known_bad_in`); nothing real is started.
+//! `Needs an update` in its headline and the words of the card's row under it, and has an Update, because the row has the line that mends it, the card's own npm line, as
+//! the pi row has its own (b2827: it had no line and no button). A Gemini CLI at any other version stands as it did. The version is the one a stand-in program says, read as the
+//! window reads a real one (`catalogue::known_bad_in`); nothing real is started.
 
 #[cfg(unix)]
 use super::agents_update::the_page;
@@ -53,7 +53,7 @@ fn told_by_the_look(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_gemini_cli_at_the_version_where_its_hooks_did_not_run_over_acp_says_needs_an_update_with_the_cards_words_and_no_button_and_any_other_stands_as_it_did(cx: &mut TestAppContext) {
+fn a_gemini_cli_at_the_version_where_its_hooks_did_not_run_over_acp_says_needs_an_update_with_the_cards_words_and_an_update_and_any_other_stands_as_it_did(cx: &mut TestAppContext) {
     let scratch = Scratch::new("outdated-gemini");
     let dir = scratch.create().to_path_buf();
     let _searching = Searching::in_folder(&dir);
@@ -68,14 +68,15 @@ fn a_gemini_cli_at_the_version_where_its_hooks_did_not_run_over_acp_says_needs_a
     assert!(!seen.contains("Needs an update"), "{seen}");
     assert!(!boxes.has("catalogue-bad-gemini-cli") && !boxes.has("catalogue-update-gemini-cli"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 
-    // 0.66.0 is the version where it was seen: the headline says it, the card's words stay under the row, and no button is drawn, for no line is known to mend it.
+    // 0.66.0 is the version where it was seen: the headline says it, the card's words stay under the row, and the Update is drawn, for the row has the line that mends it. Mended to the new
+    // fact (b2827): the row had no line, and the page said `Needs an update` with no button to do anything about it.
     gemini_that_says(&dir, "0.66.0");
     told_by_the_look(cx, &view);
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
-    assert!(seen.contains("  stand gemini-cli: Needs an update [no button]\n"), "{seen}");
+    assert!(seen.contains("  stand gemini-cli: Needs an update [Update]\n"), "{seen}");
     assert!(seen.contains(&format!("  bad gemini-cli: {}\n", VendorId::Gemini.spec().known_bad[0].words)), "the words under the headline: {seen}");
-    assert!(boxes.has("catalogue-bad-gemini-cli") && !boxes.has("catalogue-update-gemini-cli"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("catalogue-bad-gemini-cli") && boxes.has("catalogue-update-gemini-cli"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     // Every other card is drawn as it was.
     assert!(seen.contains("  stand codex: Ready [no button]\n") && !boxes.has("catalogue-update-codex"), "{seen}");
 }
