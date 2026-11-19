@@ -765,6 +765,19 @@ pub struct Part {
     pub at: String,
 }
 
+impl Part {
+    /// The figure that a bar says: how much is used, or how much is left where the person asked the bars to say that (`showing_left`). The rules that go by how much is used (the levels, the
+    /// strip's order, the line that says a limit is near) read `percent` and never this.
+    pub fn shown_percent(&self) -> u32 {
+        if showing_left() { left_of(self) } else { self.percent }
+    }
+
+    /// How much of the bar is full, as `shown_percent` says it: the share that is used, or the share that is left.
+    pub fn shown_fill(&self) -> f32 {
+        if showing_left() { (1.0 - self.fill).clamp(0.0, 1.0) } else { self.fill }
+    }
+}
+
 /// What a line of limits says, for the sessions' panel and the rail.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Said {
@@ -802,7 +815,11 @@ impl Said {
     /// colours to say it in): `5h 42%`, `week 15%`.
     fn windows(&self) -> Vec<String> {
         let part = |label: &str, part: &Option<Part>| {
-            part.as_ref().map(|part| format!("{label} {}%{}", part.percent, if part.pace == Pace::Over { " (over pace)" } else { "" }))
+            part.as_ref().map(|part| {
+                let over = if part.pace == Pace::Over { " (over pace)" } else { "" };
+                // Said in a word only where it is not what is used: the line is for scripts and the rail's tips, and what it always said stays as it was.
+                if showing_left() { format!("{label} {}% left{over}", part.shown_percent()) } else { format!("{label} {}%{over}", part.percent) }
+            })
         };
         [part("5h", &self.five), part("week", &self.week), part("month", &self.month)].into_iter().flatten().collect()
     }
@@ -831,6 +848,39 @@ pub fn tightest(said: &Said) -> Option<&Part> {
 /// 44.6 used, which the card says is 44, say 55 left, and the two would not make a hundred.
 fn left_of(part: &Part) -> u32 {
     100u32.saturating_sub(part.percent)
+}
+
+// ---- what the bars say: used, or left ---------------------------------------------------------
+
+/// Whether every bar of a plan's limits says how much is LEFT and not how much is used (`limits_left`, b2780): one answer for every place that draws a window of a plan (the card of the plan,
+/// the line under the field, the rail's card and its tip). It is set from the file when the window opens and when the file changes. In a test the answer is the thread's own, so that one
+/// test's switch is never another's.
+#[cfg(not(test))]
+static LEFT: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+thread_local! {
+    static LEFT_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the bars say what is left (see `LEFT`).
+pub fn showing_left() -> bool {
+    #[cfg(test)]
+    {
+        LEFT_IN_TEST.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        LEFT.load(Ordering::Relaxed)
+    }
+}
+
+/// What the file says now.
+pub fn set_showing_left(on: bool) {
+    #[cfg(test)]
+    LEFT_IN_TEST.with(|left| left.set(on));
+    #[cfg(not(test))]
+    LEFT.store(on, Ordering::Relaxed);
 }
 
 /// How much of the plan is left, for a list that picks an agent and for a chip beside the model: of the two windows the one that has less
@@ -1756,3 +1806,7 @@ mod adapter_tests;
 /// A reset time that no calendar holds is no window (the audit `night_hostile_sessions`, second pass).
 #[cfg(test)]
 mod hostile_times_tests;
+
+/// The switch that turns every bar from what is used to what is left (`limits_left`, b2780).
+#[cfg(test)]
+mod left_tests;

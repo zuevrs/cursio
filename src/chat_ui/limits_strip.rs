@@ -101,6 +101,8 @@ impl ChatView {
         let dim_ink = dim(theme);
         let meter = limits_card::meter(part, Some(METER), METER_THICK, crate::design::Tone::Raised, &theme);
         let mut words = div().flex().items_center().gap(px(S1)).text_size(px(META));
+        // The figures as the bars say them: what is used, or what is left where the person asked for that (`limits_left`). The rule above goes by what is used.
+        let parts = limits_card::pressing(&left.said, NAMED);
         for (at, piece) in strip.pieces.iter().enumerate() {
             if at > 0 {
                 words = words.child(div().flex_none().text_color(dim_ink).child("\u{b7}"));
@@ -114,7 +116,10 @@ impl ChatView {
                     .items_center()
                     .gap(px(S1))
                     .child(div().text_color(dim_ink).child(piece.label))
-                    .child(div().text_color(figure).child(SharedString::from(format!("{}%", piece.percent)))),
+                    .child(div().text_color(figure).child(SharedString::from(match parts.get(at) {
+                        Some((_, part)) if crate::limits::showing_left() => tr_f!("{percent}% left", percent = part.shown_percent()),
+                        _ => format!("{}%", piece.percent),
+                    }))),
             );
         }
         let bare = theme.pill_hover.opacity(0.0);

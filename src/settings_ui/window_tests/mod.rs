@@ -471,3 +471,5 @@ mod text_contrast_row;
 mod default_profile_row;
 // `Rename` and `Remove` on the line of each account of an agent, on the panel of the Agents page.
 mod account_rename_remove;
+// The row `Show what is left` of the Subscriptions page: every bar of a plan says what is left, or what is used.
+mod limits_left_row;

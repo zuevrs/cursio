@@ -321,6 +321,11 @@ impl Workspace {
             }
             cx.notify();
         }
+        if new.limits_left != old.limits_left {
+            // The bars of a plan are drawn again from the next frame: what is left, or what is used (`limits::showing_left`).
+            crate::limits::set_showing_left(new.limits_left);
+            cx.notify();
+        }
         if new.pane_style != old.pane_style {
             // The head of every pane, in every window, is drawn at the height and padding of the style from the next frame (`design::pane_head`).
             crate::design::set_pane_style(new.pane_style);

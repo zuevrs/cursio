@@ -133,7 +133,7 @@ pub fn meter(part: &Part, width: Option<f32>, height: f32, on: Tone, theme: &The
         .h(px(height))
         .rounded_full()
         .bg(design::pressed(theme, on))
-        .child(div().h_full().w(gpui_kit::relative(part.fill.clamp(0.0, 1.0))).rounded_full().bg(tone))
+        .child(div().h_full().w(gpui_kit::relative(part.shown_fill().clamp(0.0, 1.0))).rounded_full().bg(tone))
 }
 
 /// The windows that the agent told, the most used first and no more than `most` of them, each with its short name for the quiet line under the field (`5h`, `Week`, `Month`).
@@ -146,6 +146,16 @@ pub fn pressing(said: &Said, most: usize) -> Vec<(&'static str, &Part)> {
     windows
 }
 
+/// What a window's block says besides its name and when it resets: `42% used` over `58% remaining`, and where the person asked the bars to say what is left (`limits_left`), `58% left` over
+/// `42% used`. A block always has both numbers; the head is the one that the bar's fill says.
+pub(crate) fn block_words(part: &Part, left: bool) -> (String, String) {
+    if left {
+        (tr_f!("{percent}% left", percent = 100u32.saturating_sub(part.percent)), tr_f!("{percent}% used", percent = part.percent))
+    } else {
+        (format!("{}% used", part.percent), format!("{}% remaining", 100u32.saturating_sub(part.percent)))
+    }
+}
+
 /// The words after `Resets`: `in 3h 30m`, or `now` when it is time.
 fn resets_words(part: &Part) -> String {
     if part.resets_in == "now" { "Resets now".to_string() } else { format!("Resets in {}", part.resets_in) }
@@ -155,7 +165,7 @@ fn resets_words(part: &Part) -> String {
 /// `{stem}-{at}` and its parts `{stem}-{at}-title`, `-used`, `-bar`, `-left` and `-resets`: a script reads the first window as the first block, whichever window it is.
 fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, theme: &Theme) -> Div {
     let name = |part: &str, element: Div| crate::probe::named(element, { let name = if part.is_empty() { format!("{stem}-{at}") } else { format!("{stem}-{at}-{part}") }; move || name });
-    let used = format!("{}% used", part.percent);
+    let (used, remaining) = block_words(part, crate::limits::showing_left());
     let top = div()
         .w_full()
         .flex()
@@ -186,7 +196,7 @@ fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, them
         .text_size(px(card_kit::NOTE))
         .line_height(px(card_kit::NOTE_LINE))
         .text_color(theme.text_faint)
-        .child(name("left", div().min_w_0().truncate().child(SharedString::from(format!("{}% remaining", 100u32.saturating_sub(part.percent))))))
+        .child(name("left", div().min_w_0().truncate().child(SharedString::from(remaining))))
         .child(name("resets", div().flex_none().child(SharedString::from(resets_words(part)))));
     name("", card_kit::block(theme, on).child(top).child(bar).child(foot))
 }

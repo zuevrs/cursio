@@ -567,6 +567,8 @@ pub enum Pick {
     /// The profile that a new Thread starts with (`default_profile`), by its name as it is written in the file; an empty name is none, and the key is taken out so
     /// that a file that never named one reads as before.
     DefaultProfile(String),
+    /// Whether every bar of a plan's limits says how much is left and not how much is used (`limits_left`, b2780): written both ways, as the other switches are.
+    LimitsLeft(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -952,6 +954,7 @@ impl Pick {
             Pick::TextContrast(contrast) => one("", "text_contrast", Setting::Text(contrast.word().to_string())),
             Pick::DefaultProfile(name) if name.trim().is_empty() => vec![Change::Unset { table: "", key: "default_profile" }],
             Pick::DefaultProfile(name) => one("", "default_profile", Setting::Text(name.trim().to_string())),
+            Pick::LimitsLeft(on) => one("", "limits_left", Setting::Bool(*on)),
         }
     }
 

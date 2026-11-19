@@ -25,6 +25,10 @@ pub(super) const USED_LABEL: &str = "Used";
 pub(super) const USED_WORDS: &str = "used tokens cost days week month chart models folders paid per use usage spend";
 /// The words that find the cards of the agents.
 const PLAN_WORDS: &str = "subscription plan limits window five hour week month resets usage percent used remaining refresh";
+/// The row that turns every bar of a plan from what is used to what is left (`limits_left`, b2780): its title, the line under it and the words that find it.
+pub(super) const SHOW_LEFT: &str = tr_const!("Show what is left");
+pub(super) const SHOW_LEFT_ABOUT: &str = tr_const!("Every bar says how much of a plan is left, not how much is used");
+pub(super) const SHOW_LEFT_WORDS: &str = "left remaining used percent bar bars plan limit limits usage quota flip invert show";
 /// Said under the cards where the window in front is a Computer that is not this one: the plans are read from this computer's agents only.
 pub(super) const HERE_ONLY: &str = "Plan limits are only read on this computer.";
 
@@ -150,6 +154,9 @@ impl SettingsView {
         if self.subs.source.place.is_some() {
             items.push(Item::About(HERE_ONLY));
         }
+        // The one switch of the page: the bars of every place that says a plan follow it (`limits::showing_left`), so it stands under the cards it turns and before the Used block, which is tokens.
+        let left = self.switch("settings-limits-left", self.config.limits_left, Pick::LimitsLeft, cx);
+        items.push(self.row(SHOW_LEFT, SHOW_LEFT_ABOUT, SHOW_LEFT_WORDS, left));
         items.push(Item::Card { label: USED_LABEL, words: USED_WORDS, body: self.used_card(cx).into_any_element() });
         items
     }
@@ -162,9 +169,11 @@ impl SettingsView {
             return String::new();
         }
         let mut out = String::new();
-        let percent = |part: &Option<limits::Part>| part.as_ref().map_or_else(|| "-".to_string(), |part| format!("{}%", part.percent));
+        // The figures as the bars say them; where they say what is left the line says so once at its end.
+        let percent = |part: &Option<limits::Part>| part.as_ref().map_or_else(|| "-".to_string(), |part| format!("{}%", part.shown_percent()));
+        let left = if limits::showing_left() { " (left)" } else { "" };
         for (name, said) in told_agents() {
-            let _ = writeln!(out, "  subscription: {name}: 5h {}, week {}, month {}", percent(&said.five), percent(&said.week), percent(&said.month));
+            let _ = writeln!(out, "  subscription: {name}: 5h {}, week {}, month {}{left}", percent(&said.five), percent(&said.week), percent(&said.month));
         }
         let Some(spent) = &self.subs.spent else { return out };
         let spend = spent.of(self.subs.month);
@@ -197,6 +206,7 @@ impl SettingsView {
     pub(super) fn subscriptions_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> =
             told_agents().into_iter().map(|(name, _)| (name, String::new(), PLAN_WORDS, None)).collect();
+        found.push((SHOW_LEFT, SHOW_LEFT_ABOUT.to_string(), SHOW_LEFT_WORDS, None));
         found.push((USED_LABEL, String::new(), USED_WORDS, None));
         found
     }

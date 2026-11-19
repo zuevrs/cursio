@@ -437,6 +437,7 @@ impl Shell {
         crate::chat_ui::set_thread_background(config.thread_background);
         crate::scale::set(config.ui_scale, config.density);
         crate::design::set_pane_style(config.pane_style);
+        crate::limits::set_showing_left(config.limits_left);
         // Which marks a tab may wear is the notification grid's Mark column.
         notify::marks::set(&config);
         // What Tab offers learns the aliases of the user's own zsh, out of the way.
@@ -1752,6 +1753,8 @@ impl Shell {
         crate::mark::set_shell_icons(new.shell_icons);
         crate::chat_ui::set_thread_background(new.thread_background);
         notify::marks::set(&new);
+        // So does every bar of a plan's limits: it says what is used or what is left from the next frame (`limits::showing_left`).
+        crate::limits::set_showing_left(new.limits_left);
         // So does the size of the interface, and how roomy its lists are: every length is drawn again as it asks `scale::px`.
         if new.ui_scale != old.ui_scale || new.density != old.density {
             crate::scale::set(new.ui_scale, new.density);
