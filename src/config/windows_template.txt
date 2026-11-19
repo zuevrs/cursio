@@ -7,7 +7,7 @@
 #
 # The lines of `as` are read in the order of this file: a longer phrase stands before the words that it has in it, the single words last.
 
-# Keys and tables that only a Mac has. Settings says `Not available on Windows` for each of them, or has no row for it (`settings_ui::mac_only`), or the program
+# Keys and tables that only a Mac has (`rail.key` is the one that is a PC's too, and why it stays out is said below). Settings says `Not available on Windows` for each of them, or has no row for it (`settings_ui::mac_only`), or the program
 # refuses what they are for on Windows (`doctor::windows::NOT_YET`), or nothing runs on Windows that reads them. (`download_updates` was in this list while only a Mac's
 # release had a file to fetch; the zip of a Windows release is fetched too now, `workspace::update_download::MAY_DOWNLOAD`, so the key stays in the file.)
 leave key glass
@@ -21,11 +21,19 @@ leave key next_waiting
 leave key rail_everywhere
 leave key rail.key
 leave key notifications.focus_mute
-leave table hotkey
 leave table menubar
 leave table region
-leave table quick_entry
 leave table voice
+
+# The keys that work from any program are Windows keys too, since `hotkey::win32` (b1929), so the tables of Show Cursio and of Quick Entry are in the file, said as a PC has them: off at the start, and
+# set by the switch of the Shortcuts page of Settings. What only a Mac has of them (the dropdown panel, an app that has the whole screen, the icon in the menu bar) is left out. `rail.key`, the key of
+# Answer agents, is a PC's key too and is left out above all the same, for the sentence of the rail's table that names it is one with other words.
+leave key hotkey.style
+leave key hotkey.height
+leave key hotkey.hide_on_blur
+leave key hotkey.over_fullscreen
+as (ctrl, alt, shift, cmd; a letter, digit, space, grave,\n# f1 to f12). With the style "dropdown" the window is a panel that slides\n# down from the top of the screen, as tall as the given part of it. With\n# hide_on_blur the window goes away by itself when you turn to another app;\n# when it is not set, the dropdown does that and the window does not.\n# With over_fullscreen the window also comes over an app that has the whole\n# screen, on whatever desktop you are in. The system allows that only to an\n# app without a Dock icon, so Cursio then lives in the menu bar alone (and the\n# menu bar icon is on whatever [menubar] says).\n# [hotkey]\n# enabled = true => (ctrl, alt, shift; a letter, digit, space, grave,\n# f1 to f12). It is off until enabled is true: the switch\n# Keys that work from any app, on the Shortcuts page of Settings,\n# sets it, with the keys of Answer agents and Quick Entry.\n# [hotkey]\n# enabled = false
+as to type a prompt for an\n# agent, add files or a picture of the screen, and send it, without bringing Cursio forward.\n# The key opens it, and the same key or Esc puts it away; what you typed is kept until it is\n# sent. A plain click on the menu bar icon opens it too (menubar_click, below). Modifiers and a\n# key joined by dashes, as for the window. Empty is no key: the icon, the menu and the palette\n# still open it. Option and Space alone ("opt-space") is allowed here, if no other program\n# (Raycast, Spotlight, ChatGPT) has taken it.\n# [quick_entry]\n# key = "ctrl-alt-q" => to type a prompt for an\n# agent and send it, without bringing Cursio forward.\n# The key opens it, and the same key or Esc puts it away; what you typed is kept until it is\n# sent. Modifiers and a key joined by dashes, as for the window. It is off until the switch\n# Keys that work from any app, on the Shortcuts page of Settings, sets it. Empty is no key.\n# [quick_entry]\n# key = ""
 
 # What names a key of the window: what Windows binds is the table's twin (`keymap::windows`), not the Mac's chord with Command taken for Control.
 as What is changed in the Settings window (⌘,) is written here => What is changed in the Settings window (Ctrl+,) is written here
