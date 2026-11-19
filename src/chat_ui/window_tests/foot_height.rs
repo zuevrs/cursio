@@ -3,7 +3,7 @@
 //! boxes it is drawn in, on the busiest feet that a Thread can have, at three widths in a pane 600 points high: it was ONE row (40 points) from 700
 //! points up, and two rows (80) under it. Since fix206 (the owner's way A of 2026-11-05) the working line and the chips are ONE line on the card's top edge, half
 //! over it, so what stood over the card was half the line, `CHIP / 2` (13 points). Mended to the new fact (build326, his A948e of 2026-11-17): the line is ONE strip that
-//! stands on the field's top edge, with none of it across the edge, so what stands over the card is the strip, `STRIP` (28 points), at every width and whatever it holds:
+//! stands on the field's top edge, with none of it across the edge, so what stands over the card is the strip, `STRIP` (27 points since A1013c, it was 28), at every width and whatever it holds:
 //! the bound is that, and the strip has no height of its own in the flow.
 //!
 //! The foot of a Thread that is at work and the foot of one that is at rest are not the same thing (the pills over the field of a Thread at rest

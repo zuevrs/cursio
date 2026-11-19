@@ -1058,9 +1058,9 @@ fn the_working_line_sits_on_the_cards_top_edge_as_far_in_as_the_cards_own_words(
                 let (card, edge) = (boxes["chat-field"], boxes["chat-edge"]);
                 assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("chat-queued-strip"), "nothing docks to the card {when}");
                 // Its middle is the middle of the strip that stands on the card's top edge (mended to the newest fact, build326, his A948e of 2026-11-17: it was on the edge), and it
-                // starts as far in as the card's own words.
+                // starts as far in as the strip keeps at its end (8 since A1013c, mended to the new fact: `STRIP_SIDE`; it was S3, 12).
                 assert!((edge.1 + edge.3 / 2.0 - strip_middle(card)).abs() < 0.75, "the working line's middle is {} from the middle of the strip {when}", edge.1 + edge.3 / 2.0 - strip_middle(card));
-                assert!((edge.0 - (card.0 + S3)).abs() < 0.5, "the working line is {} in from the card's edge {when}", edge.0 - card.0);
+                assert!((edge.0 - (card.0 + crate::chat_ui::foot_chips::STRIP_SIDE)).abs() < 0.5, "the working line is {} in from the card's edge {when}", edge.0 - card.0);
             })
             .unwrap();
         }
