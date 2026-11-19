@@ -170,21 +170,6 @@ fn assert_prints_again(pane: &mut Pane, how: &str) {
     assert!(pane.row(0).starts_with("READY"), "{how}: the next ordinary line did not print, the first row is {:?}", pane.row(0));
 }
 
-/// Whether the bytes end in the first part of a letter of more than one byte (a lead byte and some of the bytes that follow it, and not
-/// all of them).
-fn ends_in_part_of_a_letter(bytes: &[u8]) -> bool {
-    let tail = &bytes[bytes.len().saturating_sub(3)..];
-    tail.iter().rposition(|&byte| byte >= 0xC0).is_some_and(|at| {
-        let have = tail.len() - at;
-        let want = match tail[at] {
-            0xC0..=0xDF => 2,
-            0xE0..=0xEF => 3,
-            _ => 4,
-        };
-        have < want && tail[at + 1..].iter().all(|byte| (0x80..0xC0).contains(byte))
-    })
-}
-
 /// A stream cut into the pieces a pipe might make of it gives the pane what the whole of it does.
 fn assert_same_in_pieces(input: &[u8], rng: &mut Rng) {
     // A chat frame (`OSC 7700`) is taken out of the stream only when it arrives whole, and what is taken out of the middle of
@@ -195,17 +180,10 @@ fn assert_same_in_pieces(input: &[u8], rng: &mut Rng) {
     let (mut whole, mut cut) = (Pane::new(40, 8, 50, Osc52::CopyPaste), Pane::new(40, 8, 50, Osc52::CopyPaste));
     whole.feed(input);
     whole.settle();
-    // No cut is made where a letter is half given: `vte` 0.15 drops the characters after one that is finished in the next read (the pin
-    // `a_letter_that_two_reads_share_costs_the_character_after_it`), which is its own and no fact about Cursio's reading.
-    let mut parts: Vec<Vec<u8>> = Vec::new();
+    // Mended to the NEW fact (b2685): the cut is made anywhere, inside a letter too. `vte` 0.15 drops the characters after one that is finished in the next read, and `osc::advance` no
+    // longer hands it the first part of a letter to keep (`a_letter_that_two_reads_share_costs_nothing`).
     for piece in mutate::pieces(rng, input) {
-        match parts.last_mut() {
-            Some(last) if ends_in_part_of_a_letter(last) => last.extend_from_slice(piece),
-            _ => parts.push(piece.to_vec()),
-        }
-    }
-    for part in &parts {
-        cut.feed(part);
+        cut.feed(piece);
     }
     cut.settle();
     assert_eq!(whole.text(), cut.text(), "the rows depend on where the stream was cut");
@@ -808,25 +786,21 @@ fn the_stack_of_titles_holds_at_most_4096_and_a_copy_of_the_title_for_each() {
 }
 
 #[test]
-fn a_letter_that_two_reads_share_costs_the_character_after_it() {
-    // vte 0.15.0, `Parser::advance_partial_utf8` (src/lib.rs, the `Err` arm with `valid_bytes > 0`): the first read ends after the first
-    // byte of `£`, the second begins with the rest of it, then `-`, then the first byte of `€`. The parser copies up to three bytes after
-    // the held one, finishes `£`, and then steps over every byte that was valid in what it copied (`return valid_bytes - old_bytes`)
-    // and not over the one that finished the letter (`c.len_utf8() - old_bytes`, as the arm for a buffer that is all valid does). So the
-    // `-` is never drawn. A pty gives a program's output in reads that end wherever they end. This pins what the parser does today; when a
-    // new version of it mends this, the pin fails on purpose: mend it to what is true then, and take the item out of "For him".
+fn a_letter_that_two_reads_share_costs_nothing() {
+    // Mended to the NEW fact (b2685): this pinned what `vte` 0.15.0 did (`Parser::advance_partial_utf8`, the `Err` arm with `valid_bytes > 0`): the first read ends after the first byte of `£`,
+    // the second begins with the rest of it, then `-`, then the first byte of `€`; the parser copies up to three bytes after the held one, finishes `£`, and steps over every byte that was valid
+    // in what it copied (`return valid_bytes - old_bytes`) and not over the one that finished the letter (`c.len_utf8() - old_bytes`, as the arm for a buffer that is all valid does), so the `-`
+    // was never drawn and the row said `a£€b`. A pty gives a program's output in reads that end wherever they end. `osc::advance` keeps the first part of a letter itself now (at most three
+    // bytes) and hands the emulator a letter whole, so there is no start for it to keep; `osc_letters_tests` cuts more texts at every place.
     let mut whole = Pane::new(40, 4, 10, Osc52::OnlyCopy);
     whole.feed("a£-€b".as_bytes());
     assert_eq!(whole.row(0), "a£-€b");
     let mut shared = Pane::new(40, 4, 10, Osc52::OnlyCopy);
     shared.feed(b"a\xc2");
     shared.feed(b"\xa3-\xe2\x82\xacb");
-    assert_eq!(shared.row(0), "a£€b", "vte draws the `-` now: mend this pin");
-    // With the cut anywhere else, or with the byte after the letter not the start of another one, nothing is lost.
+    assert_eq!(shared.row(0), "a£-€b", "the `-` is drawn");
+    // With the cut anywhere else, nothing is lost either.
     for cut in 0.."a£-€b".len() {
-        if cut == 2 {
-            continue;
-        }
         let mut other = Pane::new(40, 4, 10, Osc52::OnlyCopy);
         other.feed(&"a£-€b".as_bytes()[..cut]);
         other.feed(&"a£-€b".as_bytes()[cut..]);

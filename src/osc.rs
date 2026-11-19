@@ -247,6 +247,8 @@ pub struct Taps {
     long: bool,
     /// A title or a clipboard write that may still be cancelled, held back from the emulator until it ends (`guard`, b479).
     guard: guard::Guard,
+    /// The first part of a letter that the last read ended in, held back from the emulator until the rest of it comes (`Letter`, b2685).
+    letter: Letter,
     /// The line feeds since a prompt began, while one has begun and not ended.
     prompt: Option<u16>,
     /// The prompt that began is the one that asks for the rest of a command (`k=s` or `k=c`), which is not marked.
@@ -635,7 +637,7 @@ pub fn advance<L: EventListener>(
 ) {
     let mut from = 0;
     for (end, tap) in taps.hear(bytes) {
-        advance_guarded(parser, term, &mut taps.guard, &bytes[from..end]);
+        advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &bytes[from..end]);
         from = end;
         match tap {
             Tap::Version => {
@@ -717,7 +719,7 @@ pub fn advance<L: EventListener>(
             }
         }
     }
-    advance_guarded(parser, term, &mut taps.guard, &bytes[from..]);
+    advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &bytes[from..]);
 }
 
 /// Feeds `bytes` to the terminal emulator, except a title or a write to the clipboard that the program cancels (`guard`).
@@ -725,15 +727,71 @@ fn advance_guarded<L: EventListener>(
     parser: &mut Processor<StdSyncHandler>,
     term: &mut Term<L>,
     guard: &mut guard::Guard,
+    letter: &mut Letter,
     bytes: &[u8],
 ) {
-    guard.pass(bytes, |part| advance_without_chat(parser, term, part));
+    guard.pass(bytes, |part| advance_without_chat(parser, term, letter, part));
+}
+
+/// The first part of a letter of two to four bytes that a read ended in the middle of: one to three bytes, kept until the rest of the letter comes. A pty gives a program's output in reads that end
+/// wherever they end, and the parser of the emulator (`vte` 0.15.0, `Parser::advance_partial_utf8`) keeps such a part itself, but when it finishes the letter it steps over every byte that
+/// was valid in what it copied for the purpose and not over the one that finished the letter, so the character after a letter that two reads share was never drawn. The emulator is given
+/// no letter in two pieces, so it has no part to keep (`advance_whole_letters`).
+#[derive(Default)]
+struct Letter {
+    held: [u8; 3],
+    len: usize,
+}
+
+impl Letter {
+    /// Holds `part`, the unfinished end of what was read (`unfinished_letter` bytes of it, which are at most three).
+    fn keep(&mut self, part: &[u8]) {
+        self.len = part.len();
+        self.held[..part.len()].copy_from_slice(part);
+    }
+}
+
+/// How many bytes at the end of `bytes` are the first part of a letter that the bytes after them would finish: none where the text ends in a whole letter, in a byte that is no part of one, or in a
+/// byte that no letter begins with (a lead byte followed by a byte that is no continuation is an error already, and is drawn as one).
+fn unfinished_letter(bytes: &[u8]) -> usize {
+    let tail = &bytes[bytes.len().saturating_sub(3)..];
+    let Some(at) = tail.iter().rposition(|&byte| byte >= 0xC2) else { return 0 };
+    let want = match tail[at] {
+        0xC2..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF4 => 4,
+        _ => return 0,
+    };
+    let have = tail.len() - at;
+    if have < want && tail[at + 1..].iter().all(|byte| (0x80..0xC0).contains(byte)) { have } else { 0 }
+}
+
+/// Feeds `bytes` to the parser, with what a letter that the last read began has held (`letter`) in front of them, and without the first part of a letter that these end in, which is kept for the next
+/// read. At most three bytes are kept, so there is nothing here for a program to fill; what the parser is given is what it would be given of the whole stream, in the same order.
+fn advance_whole_letters<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, letter: &mut Letter, bytes: &[u8]) {
+    if letter.len == 0 {
+        let cut = bytes.len() - unfinished_letter(bytes);
+        letter.keep(&bytes[cut..]);
+        if cut > 0 {
+            feed(parser, term, &bytes[..cut]);
+        }
+        return;
+    }
+    let mut joined = Vec::with_capacity(letter.len + bytes.len());
+    joined.extend_from_slice(&letter.held[..letter.len]);
+    joined.extend_from_slice(bytes);
+    let cut = joined.len() - unfinished_letter(&joined);
+    letter.keep(&joined[cut..]);
+    if cut > 0 {
+        feed(parser, term, &joined[..cut]);
+    }
 }
 
 /// Feeds `bytes` to the terminal emulator while skipping complete `OSC 7700` chat event frames, which the emulator ignores.
 fn advance_without_chat<L: EventListener>(
     parser: &mut Processor<StdSyncHandler>,
     term: &mut Term<L>,
+    letter: &mut Letter,
     bytes: &[u8],
 ) {
     const PREFIX: &[u8] = b"\x1b]7700;";
@@ -747,7 +805,7 @@ fn advance_without_chat<L: EventListener>(
                 && bytes[after + end_off] == BEL
             {
                 if pos > from {
-                    feed(parser, term, &bytes[from..pos]);
+                    advance_whole_letters(parser, term, letter, &bytes[from..pos]);
                 }
                 from = after + end_off + 1;
                 scan = from;
@@ -757,7 +815,7 @@ fn advance_without_chat<L: EventListener>(
         scan = pos + 1;
     }
     if from < bytes.len() {
-        feed(parser, term, &bytes[from..]);
+        advance_whole_letters(parser, term, letter, &bytes[from..]);
     }
 }
 
