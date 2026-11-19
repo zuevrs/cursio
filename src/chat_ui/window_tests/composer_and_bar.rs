@@ -388,7 +388,11 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
             let left_in = if std::ptr::eq(row, &foot) { field::FOOT_LEFT } else { field::SIDE_CONTROLS };
             assert!(b.0 >= field.0 + left_in - 0.5 && b.0 + b.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{name} is not {left_in} in from the left and 8 from the right of the card {when}: {b:?} {field:?}");
             if let Some((next, n)) = row.get(at + 1) {
-                let space = n.0 - (b.0 + b.2);
+                // The space is read from the bounds as they were laid out: the boxes of `probe::all` are whole points and print a half point to the even number, and the line has
+                // halves in it (a chip is as wide as its words), so two boxes that stand exactly `GAP` apart read 5 apart where the first stands at 142.5 and the second at 235.5.
+                let laid = |name: &str, at: (f32, f32, f32, f32)| crate::probe::drawn_of(name).map_or((at.0, at.2), |(x, _, w, ..)| (x, w));
+                let (first, second) = (laid(name, *b), laid(next, *n));
+                let space = second.0 - (first.0 + first.1);
                 assert!(space >= slots::GAP - 0.5, "{name} and {next} are {space} apart {when}");
                 if right_of(name) == right_of(next) && !matches!(name.as_str(), "chat-attach") {
                     assert!((space - slots::GAP).abs() <= 0.5, "{name} and {next} are {space} apart, not {} {when}: {b:?} {n:?} (their raw middles {:?} {:?})", slots::GAP, crate::probe::centre(name), crate::probe::centre(next));

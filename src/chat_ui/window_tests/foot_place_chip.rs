@@ -25,7 +25,11 @@ fn the_chip_after_the_chain_says_this_mac_and_is_24_high_4_from_the_chain_with_n
         let boxes = drawn_with(&view, "", window, cx);
         let (access, chain, place) = (box_of(&boxes, "chat-setting-mode"), box_of(&boxes, "chat-where"), box_of(&boxes, "chat-place"));
         assert!((place.3 - field::FOOT_CHIP).abs() <= 0.5, "the chip is {} high, not {}: {place:?}", place.3, field::FOOT_CHIP);
-        let space = place.0 - (chain.0 + chain.2);
+        // The space is read from the bounds as they were laid out: the boxes of `probe::all` are whole points and print a half point to the even number, so two boxes that stand exactly
+        // `GAP` apart read 5 apart where the chain stands at 142.5 and the chip at 235.5 (a chip is as wide as its words, and the line has halves in it).
+        let laid = |name: &str, at: Box4| crate::probe::drawn_of(name).map_or((at.0, at.2), |(x, _, w, ..)| (x, w));
+        let (chain_at, place_at) = (laid("chat-where", chain), laid("chat-place", place));
+        let space = place_at.0 - (chain_at.0 + chain_at.1);
         assert!((space - slots::GAP).abs() <= 0.5, "the chip stands {space} after the chain, not {}: {chain:?} {place:?} (their raw middles {:?} {:?})", slots::GAP, crate::probe::centre("chat-where"), crate::probe::centre("chat-place"));
         assert!(access.0 + access.2 <= chain.0 + 0.5, "the order of the line is the access, the chain, the place: {access:?} {chain:?} {place:?}");
         // The axes are read as they were laid out (`probe::all`, which the boxes are made from, prints whole points).
