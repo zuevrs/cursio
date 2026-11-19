@@ -81,7 +81,7 @@ quit
 #? nomatch git_2_undone.txt docs/made_by_agent.txt
 #? match git_2_undone.txt ^\s+M src/main.rs
 #? match git_2_undone.txt ^\s+\? src/new.rs
-#? match chat_3_shown.txt README.md length=\d+ cr=\d+ lines=2 last=\[A small project that a scene opens\.\]
+#? match chat_3_shown.txt README.md length=46 cr=0 lines=2 last=\[A small project that a scene opens\.\]
 #? has chat_3_shown.txt docs\made_by_agent.txt is not there.
 #? same git_0_diff.txt git_5_diff.txt
 #? match git_5_undone_again.txt ^\s+M src/main.rs
