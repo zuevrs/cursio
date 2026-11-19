@@ -670,6 +670,11 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait: Option<WorkWait>,
     },
+    /// What the agent keeps running for itself (b2648): the processes under it that no command of its began and that stay (its runner of scripts, the servers of its
+    /// plugins), as the engine tells them apart from what its commands left (`Running`). All of them each time; an empty list says none. A name and a time for each,
+    /// and no more: nothing here has a Stop, and nothing here keeps the agent awake. A state of the Thread and no part of the conversation, told again to a window that
+    /// comes later (after `Running`), and `Reset` takes it away. A window that does not know it lets it go, and shows the programs that a command left as before.
+    OwnRunning { items: Vec<crate::running::Left> },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1870,6 +1875,8 @@ pub struct ChatLog {
     pub asleep: bool,
     /// What the agent left running, as the program last told it (`Event::Running`): the chip over the field counts it and its card lists it.
     pub running: Vec<crate::running::Left>,
+    /// What the agent keeps running for itself, as the program last told it (`Event::OwnRunning`): the one line of the tray that opens, and no Stop for any of it.
+    pub own_running: Vec<crate::running::Left>,
     /// The agent is being brought back from sleep: `ready` is false until it is up, and what it tells again of the session is not shown
     /// (the rows are here). `Hello { ready: true }` ends it.
     pub waking: bool,
@@ -2363,6 +2370,7 @@ impl ChatLog {
             }
             Event::Wakeable { can } => self.can_wake = can,
             Event::Running { items } => self.running = items,
+            Event::OwnRunning { items } => self.own_running = items,
             Event::Preview { rows } => self.preview_with(rows),
             Event::PreviewKept => self.keep_preview(),
             // The words that a helper was started with stand as a waiting row until its turn says them (`Event::Early`): not where a person's own words wait already, or a message has been said.

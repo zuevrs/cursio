@@ -957,3 +957,5 @@ mod droid_dialect;
 mod hermes_wire;
 // A file that is no program is told in the words of Cursio and not by a window of the system, for a program that began as `main` does (b2823).
 mod start_error_mode;
+// The agent's own machinery, told apart from what its commands left: the engine keeps what began outside every command and tells it as its own (b2648).
+mod tray_own;

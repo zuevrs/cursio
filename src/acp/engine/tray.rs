@@ -1,7 +1,9 @@
 //! What the agent left running, as the engine tells it to the window (`build151`, t1; the list itself is `crate::running`, which is data in and data
 //! out). The engine is given the calls of the agent's commands as they begin and end (`Draw::Began`, `Draw::Ended`) and, from a thread of the
 //! program's own, a look at the processes under the agent (`Ev::Procs`): a process that began while a command ran and is still there after it
-//! ended is what that command left, and the window is told the list (`Event::Running`) when it changes.
+//! ended is what that command left, and the window is told the list (`Event::Running`) when it changes. A process that began when no command ran and
+//! stays is the agent's own (the runner of its scripts, the servers of its plugins): it is told apart, as a list of its own (`Event::OwnRunning`, b2648),
+//! that the window draws as one quiet line, with no Stop, and that is no reason to keep the Thread awake.
 //!
 //! The window is told again, with the same list, now and then, so that the time since each began and the lines of its output stay fresh while
 //! the card is open; a change in the lines alone is told no more often than `LINES_EVERY`, since a server that prints all day would otherwise
@@ -29,10 +31,12 @@ pub(super) struct Tray {
     /// What the window was last told, and when, by the engine's clock: a look that finds the same tells nothing.
     told: Vec<Left>,
     told_at: Duration,
+    /// What the window was last told of the agent's own: a look that finds the same tells nothing.
+    told_own: Vec<Left>,
 }
 
 impl Tray {
-    /// Whether anything is listed.
+    /// Whether anything is listed that a command left. The agent's own is not: it ends with the agent, and was never the person's to lose.
     pub(super) fn any(&self) -> bool {
         self.watch.any()
     }
@@ -82,6 +86,17 @@ impl Engine {
             self.tray.told = rows.clone();
             self.tray.told_at = self.now;
             self.window(out, chat::Event::Running { items: rows });
+        }
+        self.tell_own(out);
+    }
+
+    /// Tells the window the agent's own, when they are different ones. A name and the second each began are all there is to them, and the window counts
+    /// how long with its own clock, so the same list is not told again (a window that comes late is given it with the rest of the state).
+    fn tell_own(&mut self, out: &mut Vec<Out>) {
+        let own = self.tray.watch.own_rows();
+        if own != self.tray.told_own {
+            self.tray.told_own = own.clone();
+            self.window(out, chat::Event::OwnRunning { items: own });
         }
     }
 

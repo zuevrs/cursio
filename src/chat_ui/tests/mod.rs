@@ -174,3 +174,5 @@ mod one_call_group;
 // The backgrounds of an empty Thread besides the field of glyphs: the list, what each draws in every scheme, the clock and the pictures for the desk (b2636).
 // The backgrounds of an empty Thread besides the field of glyphs: the list, what each draws in every scheme, the clock and the pictures that show them (b2636).
 mod thread_backdrops;
+// The words and the count of the line of the agent's own in the tray (b2648).
+mod tray_own;

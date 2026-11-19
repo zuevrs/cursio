@@ -309,3 +309,5 @@ fn a_thread_at_384_points_that_runs_only_its_agent_has_no_line_of_processes(cx: 
 mod own_machinery_tests;
 /// A Thread's pane says what runs in it from the list its engine keeps, in the line of its menu, its card and the card of its tab (b2647).
 mod engine_list_tests;
+/// What the agent keeps for itself is one line of the tray and a word in none of the other three places (b2648).
+mod own_line_tests;
