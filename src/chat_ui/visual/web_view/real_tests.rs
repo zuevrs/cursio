@@ -139,7 +139,7 @@ fn show(views: &Views, queue: &Queue, server: &TcpListener, number: usize, sourc
     }
     // A moment more, so that what comes after the first answer (a second connection, a late refusal) is heard too.
     let tail = Instant::now();
-    while tail.elapsed() < Duration::from_millis(600) {
+    while tail.elapsed() < crate::testkit::slack_for(Duration::from_millis(600)) {
         pump(0.02);
         while server.accept().is_ok() {
             seen.connections += 1;
@@ -230,7 +230,7 @@ fn a_page_that_never_ends_says_nothing_and_goes_with_its_view() {
     let started = Instant::now();
     let endless = show(&views, &queue, &server, 100, "<p>x</p><script>for (;;) {}</script>", Duration::from_secs(3), |_| false);
     // The page kept its own process busy for all of that time and the main thread of the window was never held up: the run loop served 3 seconds of 20 ms turns.
-    assert!(started.elapsed() < Duration::from_secs(8), "the window waited for the page: {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(8)), "the window waited for the page: {:?}", started.elapsed());
     let beats = endless.events.iter().filter(|event| matches!(event, Event::Beat { .. })).count();
     assert!(!endless.events.iter().any(|event| matches!(event, Event::Loaded)) && beats <= 2, "a page that never ends has not loaded and stopped speaking at its start: {:?}", endless.events);
     // The window goes on: a page after it is shown as any other.

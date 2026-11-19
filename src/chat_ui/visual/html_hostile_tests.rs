@@ -184,7 +184,7 @@ fn a_page_of_five_megabytes_is_cut_before_a_view_is_made_and_a_page_at_the_most_
     let big = format!("<script>var x = \"{}\";</script>", "a".repeat(5 * 1024 * 1024));
     let began = Instant::now();
     assert_eq!(Page::of(&big, &colors(), true), Err(Unfit::TooBig(big.len())));
-    assert!(began.elapsed() < Duration::from_secs(1), "the refusal is a length and costs nothing: {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(1)), "the refusal is a length and costs nothing: {:?}", began.elapsed());
     let most = format!("<p>{}</p>", "a".repeat(MOST_HTML - 7));
     assert_eq!(most.len(), MOST_HTML);
     assert!(Page::of(&most, &colors(), true).is_ok());

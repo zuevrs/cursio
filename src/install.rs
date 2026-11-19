@@ -1445,7 +1445,10 @@ mod tests {
             let dir = folder(agent);
             let path = parts.iter().fold(dir.clone(), |path, part| path.join(part));
             assert_eq!(hooked_in(agent, &dir.join("nowhere")).0, Hooked::NotHere, "{agent}");
-            assert_eq!(hooked_in(agent, &dir).0, Hooked::No, "{agent}: a folder and no file");
+            // Mended to the new fact (b2804): a folder of Gemini CLI's that holds no file of its own (`home_marks`: tmp, oauth_creds.json, settings.json) is not its home, for Antigravity keeps
+            // its folder in the same place, so it is not here; the folders of Cursor and of Grok are, with no file in them.
+            let bare = if agent == "gemini" { Hooked::NotHere } else { Hooked::No };
+            assert_eq!(hooked_in(agent, &dir).0, bare, "{agent}: a folder and no file");
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             let (text, added) = add(None).unwrap().unwrap();
             std::fs::write(&path, &text).unwrap();
