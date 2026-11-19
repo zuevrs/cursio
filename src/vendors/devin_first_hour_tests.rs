@@ -1,0 +1,76 @@
+//! What a person is shown of Devin CLI before it is signed in, and what the first screen knows of it (the card of Devin, its fourth part). Every line below is what the
+//! page of its commands and the entry of its registry say; no program runs, and no word of it is a guess: what no page says (the words of a signed-out `session/new`, the
+//! exit code of `devin auth status`) is left out of the card, and the stand-in's turns that assume it are marked as assumed.
+
+use super::VendorId;
+use super::windows::install_for;
+use crate::catalogue::AuthHint;
+use crate::firstrun::{GetIt, get_it_for, sign_in_line, signed_in_from};
+use crate::welcome::Agent;
+
+fn devin() -> &'static super::VendorSpec {
+    VendorId::Devin.spec()
+}
+
+fn the_agent() -> Agent {
+    Agent::from(VendorId::Devin)
+}
+
+/// The two lines that its page and its registry give: the installer script and the Homebrew cask.
+const INSTALLER: &str = "curl -fsSL https://cli.devin.ai/install.sh | bash";
+const CASK: &str = "brew install --cask devin-cli";
+
+#[test]
+fn devin_is_shown_its_installer_first_and_its_cask_after_it_and_the_first_is_the_line_the_first_screen_gives() {
+    let ways: Vec<(&str, &str)> = devin().install.iter().map(|way| (way.label, way.line)).collect();
+    assert_eq!(ways, [("curl", INSTALLER), ("brew", CASK)]);
+    assert_eq!(get_it_for(the_agent(), false), Some(GetIt::Line(INSTALLER)), "another system than Windows: the first line of its card, as for every card");
+    assert!(devin().install.iter().all(|way| !way.line.contains('\n') && !way.line.ends_with(' ')), "each is one line with no Return");
+}
+
+#[test]
+fn a_pc_is_shown_where_the_page_of_devin_is_and_never_a_line_for_a_unix_shell() {
+    // Both of its lines are for a Unix shell (`curl ... | bash`, `brew`), and no page that was read says how it is put on a PC: so the card says where to look.
+    assert!(install_for(devin(), true).is_empty(), "no line for Windows: {:?}", install_for(devin(), true).iter().map(|way| way.line).collect::<Vec<_>>());
+    let words = devin().windows.words().expect("a card that has no line for Windows has words that say where to look");
+    let page = crate::catalogue::builtin().into_iter().find(|entry| entry.name == "Devin").expect("Devin is on the Agents page").homepage;
+    assert!(!page.is_empty() && words.contains(&page), "the page is the homepage of the Agents page ({page}): {words:?}");
+    assert_eq!(words.matches("://").count(), 1, "one address: {words:?}");
+    assert!(words.starts_with("Look at") && words.contains("Windows"), "{words:?}");
+    for command in ["curl", "irm ", "iex", "|", "&&", "bash", "powershell", "winget", "npm", "scoop", "brew"] {
+        assert!(!words.to_lowercase().contains(command), "no way that nobody here has proved: {command} in {words:?}");
+    }
+    assert_eq!(get_it_for(the_agent(), true), Some(GetIt::Words(words)), "the first screen and the band of a Thread are given the words");
+}
+
+#[test]
+fn the_sign_in_of_devin_is_the_command_of_its_page_and_only_the_key_of_its_acp_server_says_it_is_signed_in() {
+    assert_eq!(devin().sign_in, "devin auth login");
+    assert_eq!(sign_in_line(the_agent()), "devin auth login", "what is typed into a terminal pane to sign in: Cursio never reads what it stores");
+    // `devin acp` reads `WINDSURF_API_KEY` when it is set (its page says so); the folder of the program says nothing, and the exit code of `devin auth status` is
+    // not known, so it is not asked.
+    let check = devin().first_screen.signed_in;
+    assert_eq!((check.files, check.vars, check.command), (&[][..], &["WINDSURF_API_KEY"][..], None));
+    assert_eq!(signed_in_from(&check, &|name| name == "WINDSURF_API_KEY", &|_| false, None), Some(true));
+    assert_eq!(signed_in_from(&check, &|_| false, &|_| true, None), None, "nothing says it is signed out: a person who is not asked is not told so");
+    assert!(devin().first_screen.needs_its_program, "its folder is a guess of a name, so a folder of that name is not proof that it is here");
+}
+
+#[test]
+fn the_row_of_devin_on_the_agents_page_has_its_lines_its_key_its_sign_in_and_the_line_for_a_computer_over_ssh() {
+    let entry = crate::catalogue::builtin().into_iter().find(|entry| entry.name == "Devin").expect("Devin is on the Agents page");
+    assert_eq!(entry.homepage, "https://docs.devin.ai/cli");
+    let lines: Vec<&str> = entry.how_to_install.iter().map(|hint| hint.command.as_str()).collect();
+    assert_eq!(lines, if cfg!(windows) { Vec::new() } else { vec![INSTALLER, CASK] }, "the card's lines, in the card's order, and on Windows none");
+    assert_eq!(entry.auth, [AuthHint::EnvVar("WINDSURF_API_KEY".into()), AuthHint::Terminal("devin auth login".into())]);
+    assert!(entry.notes.contains("devin auth login --force-manual-token-flow"), "the line for a Computer where no browser opens: {:?}", entry.notes);
+    assert!(entry.notes.contains("Computer") && entry.notes.contains("ssh"), "{:?}", entry.notes);
+    assert_eq!(entry.notes.matches("--force-manual-token-flow").count(), 1, "said once: {:?}", entry.notes);
+}
+
+#[test]
+fn devin_has_a_line_that_updates_it_and_no_version_that_is_known_to_fail_and_no_feed_that_was_read() {
+    assert_eq!(devin().update_line, Some("devin update"), "the command of its page that checks for updates and installs them");
+    assert!(matches!(devin().update_feed, super::update_feed::Feed::None), "no page says where its newest version is told, so none is asked");
+    assert!(devin().known_bad.is_empty(), "no version of it is known to fail with Cursio: none was run");
+}

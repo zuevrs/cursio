@@ -23,7 +23,7 @@ const LINES: [(VendorId, &str); 13] = [
     (VendorId::Hermes, "hermes acp --setup"),
     // Antigravity, the twelfth card: its own program, which asks on its first screen.
     (VendorId::Antigravity, "agy"),
-    (VendorId::Devin, "devin"),
+    (VendorId::Devin, "devin auth login"),
 ];
 
 #[test]
