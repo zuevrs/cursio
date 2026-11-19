@@ -2605,6 +2605,9 @@ mod omp_table_tests;
 mod omp_theme_tests;
 #[cfg(test)]
 mod hostile_third_tests;
+// The pictures of a plugin's document (`panel::news_with_pictures`, b2696).
+#[cfg(test)]
+mod panel_pictures_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1734,6 +1734,8 @@ pub struct PluginListedTool {
     pub timeout_ms: u64,
 }
 
+pub mod picture;
+
 #[cfg(test)]
 mod hostile_tests;
 

@@ -28,9 +28,9 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, DismissEvent, Entity, Focusable as _, FontStyle, FontWeight,
-    HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, StyledText, Subscription, WeakEntity, Window,
-    div, relative,
+    HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit, ParentElement, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, StyledImage as _, StyledText, Subscription, WeakEntity,
+    Window, div, img, relative,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -662,6 +662,8 @@ enum Shape {
     Table,
     Select,
     Switch,
+    /// A picture that a plugin PROCESS sent (b2696): from its folder or as bytes, which the host checked and kept as a file of its own. It is not a kind that the hello claims.
+    Image,
 }
 
 /// The tone of a card that stands on `on`: raised off the page or off a well, and a well when what it stands on is already raised
@@ -708,8 +710,38 @@ fn shape(kind: &str) -> Shape {
         "table" => Shape::Table,
         "select" => Shape::Select,
         "switch" => Shape::Switch,
+        "image" => Shape::Image,
         _ => Shape::Unknown,
     }
+}
+
+/// The most points that a side of a picture node is drawn at: a node that says more is held to it.
+const PICTURE_SIDE_MOST: f32 = 640.0;
+/// The longest side of a picture that its node gives no size to, where the picture is larger: it is drawn at its own size when it is smaller.
+const PICTURE_SIDE_DEFAULT: f32 = 240.0;
+
+/// The size in points that a picture node is drawn at: the `w` and `h` that the node says (one of them alone keeps the picture's own shape), else the picture's own size in pixels
+/// (`pw`, `ph`) brought down to `PICTURE_SIDE_DEFAULT` on its longer side. No side is less than a point or more than `PICTURE_SIDE_MOST`, and a number that is no number, or not
+/// positive, is as if it was not said.
+fn fit_box(pw: u32, ph: u32, w: Option<f32>, h: Option<f32>) -> (f32, f32) {
+    let (pw, ph) = (pw.max(1) as f32, ph.max(1) as f32);
+    let held = |side: f32| side.clamp(1.0, PICTURE_SIDE_MOST);
+    let said = |side: Option<f32>| side.filter(|side| side.is_finite() && *side > 0.0);
+    match (said(w), said(h)) {
+        (Some(w), Some(h)) => (held(w), held(h)),
+        (Some(w), None) => (held(w), held(held(w) * ph / pw)),
+        (None, Some(h)) => (held(held(h) * pw / ph), held(h)),
+        (None, None) => {
+            let scale = (PICTURE_SIDE_DEFAULT / pw.max(ph)).min(1.0);
+            (held(pw * scale), held(ph * scale))
+        }
+    }
+}
+
+/// The file of a picture node that a window may draw: only a document that a plugin sent, and only a file of the host's own folder of checked pictures. A program in a pane that writes
+/// a path into a node of this kind gets the words of the node's `alt` and no file opened, and neither does a path that a document of another computer carries.
+fn drawable(file: Option<&str>, plugin: bool) -> Option<&str> {
+    file.filter(|file| plugin && crate::plugin_proto::picture::is_kept(file))
 }
 
 /// The words a node says of itself, which is what a kind that is not known is drawn as.
@@ -776,6 +808,7 @@ impl Ctx<'_> {
             Shape::Table => self.table(id, node, on),
             Shape::Select => self.select(id, node, on),
             Shape::Switch => self.switch(id, node),
+            Shape::Image => self.image(id, node, on),
         };
         Some(if click_of(node).is_some() { self.pointing(id, el) } else { el })
     }
@@ -1110,6 +1143,47 @@ impl Ctx<'_> {
                 None => widgets::dot(colour, 5.0).flex_none().into_any_element(),
             },
         }
+    }
+
+    /// `image`: the picture that the host kept for the node (`file`, with its size in pixels as `pw` and `ph`), drawn through the bounded cache (`picture_cache::source`) at the size that
+    /// `fit_box` gives. Only a plugin's document draws one, and only a file in the host's own folder of checked pictures (`picture::is_kept`): a path that anything else wrote into a node is
+    /// never opened. What a picture that is not drawn leaves is its `alt` words, quietly, or nothing.
+    fn image(&self, id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
+        let theme = self.theme;
+        let p = &node.props;
+        let file = drawable(p.get("file").and_then(Value::as_str), self.plugin);
+        let Some(file) = file else {
+            let alt = text_of(node, "alt").map(str::trim).filter(|alt| !alt.is_empty());
+            return match alt {
+                Some(alt) => div()
+                    .flex_none()
+                    .max_w_full()
+                    .px(px(SM))
+                    .py(px(XS))
+                    .rounded(px(R_SMALL))
+                    .tone(&theme, well_tone(on))
+                    .text_size(px(SMALL))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(alt.to_string()))
+                    .into_any_element(),
+                None => div().into_any_element(),
+            };
+        };
+        let side = |key: &str| p.get(key).and_then(Value::as_f64).map(|side| side as f32);
+        let pixels = |key: &str| p.get(key).and_then(Value::as_u64).map_or(1, |side| side.min(u64::from(u32::MAX)) as u32);
+        let (w, h) = fit_box(pixels("pw"), pixels("ph"), side("w"), side("h"));
+        let name = format!("tsp-image-{id}");
+        probe::named(
+            div()
+                .relative()
+                .flex_none()
+                .w(px(w))
+                .h(px(h))
+                .max_w_full()
+                .child(img(crate::picture_cache::source(file.to_string())).size_full().rounded(px(R_SMALL)).object_fit(ObjectFit::Contain)),
+            move || name.clone(),
+        )
+        .into_any_element()
     }
 
     fn spinner(&self, id: &str, node: &tsp::SurfaceNode) -> AnyElement {
@@ -2481,6 +2555,8 @@ impl Render for TspView {
 mod hostile_tests;
 #[cfg(test)]
 mod escapes_tests;
+#[cfg(test)]
+mod picture_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

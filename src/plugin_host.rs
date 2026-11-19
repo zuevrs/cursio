@@ -154,6 +154,17 @@
 //! plugins that are on and approved on that computer: no `Reply::Plugins` carries a scene, no flag of a greeting, no picture goes over the wire, and a window that shows another
 //! Computer wears the scenes of THIS computer's plugins.
 //!
+//! ## Pictures (what a plugin PROCESS may send, b2696)
+//!
+//! - A picture is `{ src }`, a PNG, JPEG or WebP file below the plugin's own folder (written as a scene's layer is: no `.` or `..`, no root, no link that leads out), or `{ data }`, its
+//!   bytes in base64: never an address (`https:`, `data:`, `file:` and `//host` are refused with the reason: the window has no HTTP client, and a plugin never makes this computer fetch
+//!   anything). A picture weighs at most 2 MiB and has at most 2048 by 2048 pixels, a document has at most 8 pictures and 4 MiB of them together (`plugin_proto::picture`). The host reads
+//!   and checks the picture where the plugin runs, writes what it checked as a file of its own in the data folder (`plugin-pictures`, held to 64 MiB), and tells a window THAT file: what is
+//!   drawn is what was checked, through `picture_cache::source`, and a window draws no file that is not in that folder.
+//! - The node `image` of a panel's document (or of a fence's or an `open`'s) is a picture: `{ k: "image", p: { src | data, alt?, w?, h? } }` (`w` and `h` are points; with one of them the
+//!   other follows the picture's proportions, with none the picture is drawn at its own size, brought down to 240 points on its longer side; no side is more than 640). A document with a
+//!   picture that is refused is refused whole (a budget refusal for a cap, a bad document for the rest) and the panel keeps the last good one.
+//!
 //! ## 4. Budgets & Supervision (`Budgets`)
 //!
 //! - `init` or `command` reply: 2000 ms (`call_timeout`).
@@ -1420,7 +1431,7 @@ impl PluginSlot {
         let (plugin, name) = (self.id.clone(), self.shown_name());
         let flow = self.panels.entry(panel.to_string()).or_default();
         flow.last_sent = Some(now);
-        match tsp::panel::news(doc) {
+        match tsp::panel::news_with_pictures(doc, &self.dir, &picture::kept_dir()) {
             Ok(news) => {
                 flow.shown = true;
                 effects.push(EngineEffect::PanelNews { plugin, panel: panel.to_string(), news });
@@ -2515,7 +2526,7 @@ impl Engine {
                         Some(err) => Err(format!("{}: {}", err.code, err.message)),
                         None => {
                             let answer = resp.result.unwrap_or(Value::Null);
-                            tsp::panel::news(answer.get("doc").unwrap_or(&answer)).map_err(|refused| refused.message().to_string())
+                            tsp::panel::news_with_pictures(answer.get("doc").unwrap_or(&answer), &slot.dir, &picture::kept_dir()).map_err(|refused| refused.message().to_string())
                         }
                     };
                     effects.push(EngineEffect::FenceDone { token, result });
@@ -2528,7 +2539,7 @@ impl Engine {
                         Some(err) => Err(format!("{}: {}", err.code, err.message)),
                         None => {
                             let answer = resp.result.unwrap_or(Value::Null);
-                            tsp::panel::news(answer.get("doc").unwrap_or(&answer)).map_err(|refused| refused.message().to_string())
+                            tsp::panel::news_with_pictures(answer.get("doc").unwrap_or(&answer), &slot.dir, &picture::kept_dir()).map_err(|refused| refused.message().to_string())
                         }
                     };
                     effects.push(EngineEffect::OpenDone { token, result });
@@ -4763,6 +4774,9 @@ mod turn_asks_tests;
 mod closed_panes_tests;
 #[cfg(test)]
 mod backgrounds_tests;
+// What a plugin PROCESS sends as a picture (b2696): what the host reads, keeps and tells.
+#[cfg(test)]
+mod pictures_tests;
 #[cfg(test)]
 mod backgrounds_follow_tests;
 #[cfg(test)]
