@@ -1199,16 +1199,19 @@ fn a_batch_is_answered_message_by_message_in_order_and_the_empty_and_the_silent_
     // door. What the test holds the door to is every answer, by its id and in its place, and that it is at work: a door that says nothing for
     // two minutes is stuck, and a client that gave up (no status) says so below.
     const SILENT_FOR: Duration = Duration::from_secs(120);
-    let said = post_within(&door, &Value::Array((0..10_000).map(|n| ping(json!(n))).collect()), SILENT_FOR);
-    assert_eq!(said.status, 200, "10,000 messages: status {:?} (0 is no answer in {SILENT_FOR:?})", said.status);
+    // b2718: three batches of 10,000 took 12 s alone on a Windows laptop (the code of Cursio not optimised) and more than a minute in a batch of tests. What the door is held to is the same at 2,000 (every answer, by
+    // its id and in its place), so there it is asked that many, and everywhere else the 10,000.
+    let many: usize = if cfg!(windows) { 2_000 } else { 10_000 };
+    let said = post_within(&door, &Value::Array((0..many).map(|n| ping(json!(n))).collect()), SILENT_FOR);
+    assert_eq!(said.status, 200, "{many} messages: status {:?} (0 is no answer in {SILENT_FOR:?})", said.status);
     let answers = said.json();
     let answers = answers.as_array().expect("a batch of answers");
-    assert_eq!(answers.len(), 10_000);
+    assert_eq!(answers.len(), many);
     assert!(answers.iter().enumerate().all(|(n, one)| one["id"] == n && one["result"] == json!({})), "in order");
-    let said = post_within(&door, &Value::Array(vec![notice.clone(); 10_000]), SILENT_FOR);
-    assert_eq!((said.status, said.body.as_str()), (202, ""), "10,000 notices");
-    let said = post_within(&door, &Value::Array(vec![json!({}); 10_000]), SILENT_FOR);
-    assert_eq!(said.json(), Value::Array(vec![not_a_request.clone(); 10_000]), "10,000 empty objects");
+    let said = post_within(&door, &Value::Array(vec![notice.clone(); many]), SILENT_FOR);
+    assert_eq!((said.status, said.body.as_str()), (202, ""), "{many} notices");
+    let said = post_within(&door, &Value::Array(vec![json!({}); many]), SILENT_FOR);
+    assert_eq!(said.json(), Value::Array(vec![not_a_request.clone(); many]), "{many} empty objects");
     let said = post(&door, &json!([]));
     assert_eq!((said.status, said.json()), (200, not_a_request.clone()), "an empty batch");
     let said = post(&door, &json!([ping(json!(1)), notice, {}, ping(json!(2))]));

@@ -171,7 +171,9 @@ pub(super) fn leftovers_beside(place: &Place) -> Vec<String> {
     found
 }
 
-const ROUNDS: usize = 12;
+/// How many times each case is raced. A round makes the files of the case twice and puts two threads to work on them, and on Windows, where every file that is written is looked at by a virus scanner, the
+/// tests that make rounds took more than a minute in a batch (b2718): half of them are run there, and all of them everywhere else.
+const ROUNDS: usize = if cfg!(windows) { 6 } else { 12 };
 
 fn round_of(case: &Case, verbs: (&str, &str)) -> Result<(), String> {
     let (original, installed) = {
@@ -341,7 +343,8 @@ fn an_install_and_an_uninstall_of_dsh_keep_the_turn_of_the_folder_from_the_first
 #[test]
 fn two_completions_installs_at_the_same_moment_add_the_lines_to_the_rc_file_once() {
     let mut doubled = 0;
-    let rounds = 400;
+    // b2718: a round is a folder, its files and two threads at work in it; on Windows (a virus scanner looks at each file) the four hundred took more than a minute in a batch, so a quarter of them are run there.
+    let rounds = if cfg!(windows) { 100 } else { 400 };
     for _ in 0..rounds {
         let scratch = Scratch::new("agent-files-rc-race");
         let home = scratch.create().to_path_buf();

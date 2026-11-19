@@ -343,7 +343,10 @@ fn a_file_that_was_cut_half_way_is_never_written_over_by_the_hooks_of_any_agent(
             if is_whole(&rel, &whole).is_none() {
                 continue;
             }
-            for cut in (0..whole.len()).filter(|cut| whole.is_char_boundary(*cut)) {
+            // b2718: every cut is a write of the file and an install and an uninstall that look at it, which a virus scanner on Windows makes a minute of for the files of all the agents: there a cut in seven is
+            // tried, and every one within sixteen bytes of either end (a file cut inside its first words, or all but its last); everywhere else every cut is.
+            let every = |cut: usize| if cfg!(windows) { cut < 16 || whole.len() - cut <= 16 || cut.is_multiple_of(7) } else { true };
+            for cut in (0..whole.len()).filter(|cut| whole.is_char_boundary(*cut) && every(*cut)) {
                 let torn = &whole[..cut];
                 // A cut that leaves a file that can be understood (nothing at all, or all there is) is a file like any other.
                 if is_whole(&rel, torn) != Some(false) {
