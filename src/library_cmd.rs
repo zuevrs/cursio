@@ -465,18 +465,27 @@ fn add(library: &Library, opts: &Opts, said: &mut Said) -> Done {
 }
 
 fn read_text(file: &str) -> Result<String, (i32, String)> {
+    read_text_from(file, std::io::stdin())
+}
+
+/// `read_text` with the words of standard input given.
+fn read_text_from(file: &str, stdin: impl std::io::Read) -> Result<String, (i32, String)> {
     use std::io::Read as _;
     let most = crate::library::MAX_PROMPT;
-    if file == "-" {
+    let mut text = if file == "-" {
         // At most as much as a prompt may be, and a little over so that too much is seen.
-        let text = crate::os_fs::read_piped(&mut std::io::stdin().take(most as u64 + 1))
+        let text = crate::os_fs::read_piped(&mut stdin.take(most as u64 + 1))
             .map_err(|error| bad(format!("cannot read standard input: {}", crate::io_words::why(&error))))?;
         if text.len() > most {
             return Err(bad(format!("standard input is too large (at most {} KB)", most / 1024)));
         }
-        return Ok(text);
-    }
-    library_import::read_regular_capped(std::path::Path::new(file), most as u64).map_err(bad)
+        text
+    } else {
+        library_import::read_regular_capped(std::path::Path::new(file), most as u64).map_err(bad)?
+    };
+    // A Windows editor puts a byte-order mark in front of what it saves, and it would be the first letter of the description.
+    crate::os_fs::drop_text_mark(&mut text);
+    Ok(text)
 }
 
 fn remove(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> Done {
@@ -800,6 +809,25 @@ mod tests {
         assert_eq!(library.servers().unwrap()[0].env["K"], "shh-secret");
         assert!(!out.contains("shh-secret"));
         assert!(Path::new(&folders.claude.join("commands/fix.md")).is_file(), "the agent's own file stays");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A prompt file as a Windows editor saves it (the second pass of the audit `night_cli_contract`): Notepad, and PowerShell 5.1 with
+    /// `-Encoding UTF8`, put three bytes in front of the text. A Unix editor does not, and a file that has them there keeps them.
+    #[cfg(windows)]
+    #[test]
+    fn a_prompt_that_a_windows_editor_saved_with_its_mark_is_kept_without_the_mark() {
+        let (home, folders, library) = fixture("file-mark");
+        let file = home.join("notepad.md");
+        std::fs::write(&file, b"\xef\xbb\xbfReview the change\r\nand say what is wrong.\r\n").unwrap();
+        let from = file.display().to_string();
+        assert_eq!(read_text_from(&from, std::io::empty()).ok().as_deref(), Some("Review the change\r\nand say what is wrong.\r\n"));
+        // The same text from a pipe, which `type notepad.md | cursio library add prompt notepad --file -` makes.
+        assert_eq!(read_text_from("-", &b"\xef\xbb\xbfReview the change\r\n"[..]).ok().as_deref(), Some("Review the change\r\n"));
+        let (code, _, err) = run(&library, &folders, &format!("add prompt notepad --file '{from}'"));
+        assert_eq!((code, err.as_str()), (0, ""));
+        let prompt = library.prompt("notepad").unwrap();
+        assert!(!prompt.body.contains('\u{feff}') && !prompt.description.contains('\u{feff}'), "{prompt:?}");
         let _ = std::fs::remove_dir_all(&home);
     }
 
