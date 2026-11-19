@@ -128,7 +128,7 @@ fn css(colour: Hsla) -> String {
 }
 
 /// Seconds since the epoch, as the history writes a visit.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", all(test, feature = "offscreen")))]
 fn now_seconds() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0)
 }
@@ -307,7 +307,7 @@ impl Workspace {
     }
 
     /// A window test's way in, for a window that cannot make a system view: the pages are the test's own host, with one page that has an address (so that the pane draws it).
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn native_stand_in(&mut self, host: Rc<dyn Host>, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.native_seen = Some((self.config.browser_view, true));
         let (wake, woken) = futures::channel::mpsc::unbounded::<()>();
@@ -317,7 +317,7 @@ impl Workspace {
     }
 
     /// The history card stands over the page, as the `...` menu's History line puts it.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn native_history_over_the_page(&mut self, cx: &mut Context<Self>) {
         self.native_open_sheet(Sheet::History, cx);
     }
@@ -590,8 +590,8 @@ impl Workspace {
         match event {}
     }
 
-    /// A tab's page said something of itself.
-    #[cfg(target_os = "macos")]
+    /// A tab's page said something of itself. Only the Mac's web view says anything (`native_hear`); a window test that stands in for a view says what its one page's address is.
+    #[cfg(any(target_os = "macos", all(test, feature = "offscreen")))]
     fn native_page_said(&mut self, tab: TabId, change: model::Change, cx: &mut Context<Self>) {
         let Some(native) = self.browser.native.as_mut() else { return };
         let Some(entry) = native.tabs.iter_mut().find(|entry| entry.id == tab) else { return };
