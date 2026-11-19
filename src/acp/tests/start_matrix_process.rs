@@ -9,26 +9,29 @@ use std::sync::Arc;
 /// What a start hears of a program that was run, until it is gone: what it said on its output and on its error, and its end.
 #[cfg(windows)]
 fn heard_of(command: &[&str]) -> Vec<Ev> {
-    heard_in_time(command).0
+    heard_and_then(command, || {})
 }
 
-/// The same, and how long it was from the start of the program to the telling of its end.
+/// The same, and `at_the_end` is run when the end is told (before what comes after it is waited for): where a test looks at what the program left behind, or lets it go. The wait for each
+/// thing that is heard is the end of a hang and no pace that is pinned: it is stretched by the slack but stays under the 30 s that the end of a program is waited for at the most
+/// (`LAST_WORDS_AT_MOST`), so that an end that came after the whole of that wait is not taken for one that came in time.
 #[cfg(windows)]
-fn heard_in_time(command: &[&str]) -> (Vec<Ev>, Duration) {
+fn heard_and_then(command: &[&str], at_the_end: impl FnOnce()) -> Vec<Ev> {
     let command: Vec<String> = command.iter().map(|word| word.to_string()).collect();
     let (tx, rx) = mpsc::channel::<Ev>();
     let backlog = Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
-    let began = std::time::Instant::now();
     let Ok(agent) = cli::start_agent(&command, &std::env::temp_dir(), &tx, &backlog) else {
         panic!("a program of this computer was not run");
     };
     let mut heard = Vec::new();
-    let mut told_at = Duration::ZERO;
-    while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))) {
+    let mut at_the_end = Some(at_the_end);
+    while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_below(Duration::from_secs(20), Duration::from_secs(30))) {
         let gone = matches!(ev, Ev::Gone(_));
         heard.push(ev);
         if gone {
-            told_at = began.elapsed();
+            if let Some(then) = at_the_end.take() {
+                then();
+            }
             break;
         }
     }
@@ -37,7 +40,7 @@ fn heard_in_time(command: &[&str]) -> (Vec<Ev>, Duration) {
         assert!(!matches!(ev, Ev::Gone(_)), "the end is told once: {heard:?}");
     }
     drop(agent);
-    (heard, told_at)
+    heard
 }
 
 /// The Thread of an agent that is told what a start heard, after its own start.
@@ -76,13 +79,43 @@ fn a_program_that_prints_its_usage_and_ends_is_told_with_the_first_it_printed_an
 }
 
 /// A program that ends while a child of it still holds its pipes (a launcher that leaves what it started behind) is told gone with the end it had, and the Thread does
-/// not wait for the child to let go.
+/// not wait for the child to let go. The child holds the pipes, and says nothing on them, until the test lets it go (it looks for a file once a second), and the program ends only once
+/// the child has said by a file that it holds them: so the end is told while the child holds them, or it is not told at all within the wait for a hang, and no clock tells the one from the
+/// other. A bound on the time from before the program was started to the telling of its end was red once, at 8.9 s, on a machine that was kept at 99% by other runs (b2723); and a child that
+/// printed (`ping`, which says a line a second) is one that the end is waited for while the reader is at work on its lines (`wait_for_last_words`), which a busy machine makes of any pace.
 #[cfg(windows)]
 #[test]
 fn a_program_that_ends_while_a_child_of_it_holds_its_pipes_is_told_gone_with_its_code_and_does_not_wait_for_the_child() {
-    let (heard, told_at) = heard_in_time(&["cmd", "/c", "start /b ping -n 9 127.0.0.1 & exit /b 3"]);
+    /// Lets the child go however the test ends, so that it ends and does not keep a folder of the test.
+    struct LetGo(std::path::PathBuf);
+    impl Drop for LetGo {
+        fn drop(&mut self) {
+            let _ = std::fs::write(&self.0, "");
+        }
+    }
+    let scratch = crate::testkit::scratch::Scratch::new("start-matrix-child");
+    let folder = scratch.create().to_path_buf();
+    let (held, release, ended) = (folder.join("held"), folder.join("release"), folder.join("let-go"));
+    // The child says that it holds the pipes (`held`), and ends within a second of `release` being there (or of two minutes, which no test waits for); the program starts it, looks once a second for
+    // `held`, and ends with 3. Nothing of them is said on the pipes (`>nul`, and files), and none of them runs in the folder: the one place that they name is the folder of their files.
+    std::fs::write(folder.join("child.cmd"), "@echo off\r\necho.>\"%~dp0held\"\r\nfor /l %%i in (1,1,120) do if not exist \"%~dp0release\" ping -n 2 127.0.0.1 >nul\r\necho.>\"%~dp0let-go\"\r\n")
+        .expect("a script");
+    let agent = folder.join("agent.cmd");
+    std::fs::write(&agent, "@echo off\r\nstart /b \"\" cmd /c \"%~dp0child.cmd\"\r\nfor /l %%i in (1,1,100) do if not exist \"%~dp0held\" ping -n 2 127.0.0.1 >nul\r\nexit /b 3\r\n")
+        .expect("a script");
+    let _let_go = LetGo(release.clone());
+    let program = agent.to_string_lossy().into_owned();
+    let heard = heard_and_then(&[program.as_str()], || {
+        assert!(held.exists(), "the program ended before its child held the pipes");
+        assert!(!ended.exists(), "the child had ended when the end of the program was told: it did not hold the pipes at that time");
+        std::fs::write(&release, "").expect("the child is let go");
+    });
     assert!(matches!(heard.last(), Some(Ev::Gone(Some(3)))), "{heard:?}");
-    assert!(told_at < crate::testkit::slack_for(Duration::from_secs(4)), "the end was told after {told_at:?}, and the child held the pipes for about eight seconds: {heard:?}");
+    // What the end of the agent leaves of the child is ended with it, or ends within a second of its being let go: the folder is taken away with the test, which takes a moment where a program is still in it.
+    let free = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    while std::fs::remove_dir_all(&folder).is_err() && std::time::Instant::now() < free {
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// A script of the kind that npm leaves on Windows for an agent: a `.cmd` file, which the system runs through its command interpreter.
