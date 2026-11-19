@@ -1190,6 +1190,14 @@ impl VendorSessionStore for ClaudeSessions {
     fn handoff_line(&self, line: &Value, into: &mut crate::handoff::Builder) {
         claude_handoff_line(line, into);
     }
+
+    fn keeps_helper_records(&self) -> bool {
+        true
+    }
+
+    fn helper_record(&self, home: &Path, session_id: &str, launch: &str) -> std::io::Result<PathBuf> {
+        claude_helper_record(home, session_id, launch)
+    }
 }
 
 /// The name Claude Code gives the folder that keeps what it remembers of a
@@ -1243,6 +1251,49 @@ pub(crate) fn claude_session_exists(home: &Path, session_id: &str) -> bool {
         }
     }
     !any_files
+}
+
+/// How many project folders, and how many files in the folder of one session's helpers, are looked at for the file of a helper: a folder of thousands of
+/// either is not one that Claude Code made.
+const MOST_PROJECTS: usize = 4096;
+const MOST_HELPER_FILES: usize = 8192;
+
+/// The file in which Claude Code keeps what the helper said that the call `launch` (its `Task` call) began, in the session `session_id`.
+///
+/// Claude Code runs a helper as a conversation of its own and writes it to `projects/<project folder>/<session id>/subagents/agent-<id>.jsonl`, next to the
+/// session's own file, with `agent-<id>.meta.json` beside it holding the id of the call that began the helper as `toolUseId`; the adapter that Cursio talks to
+/// reads a session's helpers back from the same two files (`subagent-history`), which is where this is taken from, so it is the layout of the adapter's reader
+/// and not of a recorded file. Every step is a `join`, so it is the same on Windows. NotFound, with words of its own, where there is no such file (a session or
+/// a call that names none, or ids that are not ids); any other error is a folder or a file that is there and cannot be looked at.
+pub(crate) fn claude_helper_record(home: &Path, session_id: &str, launch: &str) -> std::io::Result<PathBuf> {
+    use std::io::{Error, ErrorKind};
+    let not_there = || Error::new(ErrorKind::NotFound, "no file of it was found here");
+    if !crate::sessions::valid_session_id(session_id) || launch.is_empty() {
+        return Err(not_there());
+    }
+    let projects = std::fs::read_dir(home.join("projects")).map_err(|error| if error.kind() == ErrorKind::NotFound { not_there() } else { error })?;
+    for project in projects.flatten().take(MOST_PROJECTS) {
+        let folder = project.path().join(session_id).join("subagents");
+        let Ok(files) = std::fs::read_dir(&folder) else { continue };
+        for file in files.flatten().take(MOST_HELPER_FILES) {
+            let name = file.file_name();
+            let Some(agent) = name.to_str().and_then(|name| name.strip_prefix("agent-")).and_then(|name| name.strip_suffix(".meta.json")).filter(|agent| !agent.is_empty())
+            else {
+                continue;
+            };
+            let began = read_small(&file.path()).and_then(|text| serde_json::from_str::<Value>(&text).ok()).and_then(|meta| meta.get("toolUseId").and_then(Value::as_str).map(|id| id == launch));
+            if began != Some(true) {
+                continue;
+            }
+            let record = folder.join(format!("agent-{agent}.jsonl"));
+            return match std::fs::symlink_metadata(&record) {
+                Ok(_) => Ok(record),
+                Err(error) if error.kind() == ErrorKind::NotFound => Err(not_there()),
+                Err(error) => Err(error),
+            };
+        }
+    }
+    Err(not_there())
 }
 
 /// How many of the files in `sessions` are read for the markers of running programs, the newest first: a person has a few running at once, and a

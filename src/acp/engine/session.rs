@@ -316,6 +316,8 @@ impl Engine {
         self.window(out, chat::Event::Forkable { can: self.can_fork });
         // And whether it takes a message into the turn that is at work, which is what its Send now does where its card has the request for it.
         self.tell_takes_in_turn(out);
+        // And whether the card says that it keeps its helpers' words in a file that this program reads, which is what puts the chip on a finished helper's card.
+        self.tell_reads_helpers(out);
         // And whether it takes pictures, so that one that it would not take is not offered to it.
         self.window(out, chat::Event::Takes { image: self.can_image });
         // And whether it can be let go of while the Thread is quiet and be brought back from its session (`asleep.rs`).

@@ -1424,18 +1424,18 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let (tool, ix, theme) = (look.tool, look.ix, look.theme);
     let dim = dim(theme);
     let sub_id = tool.id.rsplit_once(':').map(|(_, sub)| sub).unwrap_or(tool.id.as_str()).to_string();
-    let (family, (steps, cut), locally_cancelled, can_stop, can_read) = look
+    let (family, (steps, cut), locally_cancelled, can_stop, can_read, own_card) = look
         .view
         .read_with(cx, |this, cx| {
             let cancelled = this.cancelled_subagents.contains(&sub_id);
             let Some(log) = this.terminal.read(cx).chat() else {
-                return (tools::Family::default(), (Vec::new(), None), cancelled, false, None);
+                return (tools::Family::default(), (Vec::new(), None), cancelled, false, None, false);
             };
-            // The chip reads a file that omp keeps of a helper that is over, so it needs an agent that has the file, a card with none of those words, and the
-            // roster's word for how the helper is: `Some(over)`.
-            let can_read = (log.can_steer_subagents && !has_words(&log.items, this.tree.steps(ix)))
+            // The chip reads a file that the agent keeps of a helper that is over (omp's, or Claude Code's: `Event::ReadsHelpers`), so it needs an agent that has
+            // the file, a card with none of those words, and the roster's word for how the helper is: `Some(over)`.
+            let can_read = ((log.can_steer_subagents || log.reads_helpers) && !has_words(&log.items, this.tree.steps(ix)))
                 .then(|| log.subagents.iter().find(|sub| sub.id == sub_id).is_some_and(|sub| sub.status.is_over()));
-            (this.tree.family(&log.items, ix), shown_steps(&log.items, this.tree.steps(ix)), cancelled, log.can_steer_subagents, can_read)
+            (this.tree.family(&log.items, ix), shown_steps(&log.items, this.tree.steps(ix)), cancelled, log.can_steer_subagents, can_read, log.reads_helpers)
         })
         .unwrap_or_default();
     let eff_state = if locally_cancelled && look.state == ToolState::Running { ToolState::Stopped } else { look.state };
@@ -1485,11 +1485,13 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
             .into_any_element(),
         );
     }
-    // The words of a helper that is over that this window did not hear (it was opened late, or omp told none) are in omp's file of it: the chip reads them,
-    // once, and goes where they stand. It is for a helper that is over, in the card of an agent that has such a file, and not while a read is out.
+    // The words of a helper that is over that this window did not hear (it was opened late, or omp told none) are in the agent's file of it: the chip reads them,
+    // once, and goes where they stand. It is for a helper that is over, in the card of an agent that has such a file, and not while a read is out. omp's card is
+    // a call inside the call that began the helper (`t1:Scout`); Claude Code's is that call itself, which is why an agent that reads its helpers' files (`own_card`)
+    // needs no parent or `:` in the id.
     if let Some(told_over) = can_read
         && (told_over || eff_state != ToolState::Running)
-        && (tool.parent.is_some() || tool.id.contains(':'))
+        && (own_card || tool.parent.is_some() || tool.id.contains(':'))
     {
         let (read_id, read_card, read_probe, read_view) = (sub_id.clone(), tool.id.clone(), sub_id.clone(), look.view.clone());
         chips.push(

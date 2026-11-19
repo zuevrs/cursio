@@ -1343,6 +1343,18 @@ pub trait VendorSessionStore: Send + Sync {
         None
     }
 
+    /// Whether the agent keeps what each of its helpers said in a file of its own that this program can read (`helper_record`), which is what lets the card of a
+    /// helper that is over offer to read it.
+    fn keeps_helper_records(&self) -> bool {
+        false
+    }
+
+    /// The file in which the agent keeps what the helper that the call `launch` began said, for the session `session_id` under `home`. NotFound where there is
+    /// none (a session or a call that is not known, or an agent that keeps no such file); any other error is a file that is there and cannot be looked at.
+    fn helper_record(&self, _home: &Path, _session_id: &str, _launch: &str) -> std::io::Result<PathBuf> {
+        Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+    }
+
     /// Lists the sessions of a project (`roots`) under `home`, newest first.
     fn sessions(
         &self,

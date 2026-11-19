@@ -672,3 +672,5 @@ mod visual_html_card;
 // A visual that is drawn live, with a stand-in for the web view: its view, its height, the line of what was refused, the page that stops answering, the most views a window keeps.
 #[cfg(target_os = "macos")]
 mod visual_html_live;
+// A finished helper of Claude Code has the chip `Transcript` as omp's has, and what it reads of the helper's file stands in the card (b2854).
+mod claude_helper_chip;

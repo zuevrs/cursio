@@ -679,6 +679,10 @@ pub enum Event {
     /// and no more: nothing here has a Stop, and nothing here keeps the agent awake. A state of the Thread and no part of the conversation, told again to a window that
     /// comes later (after `Running`), and `Reset` takes it away. A window that does not know it lets it go, and shows the programs that a command left as before.
     OwnRunning { items: Vec<crate::running::Left> },
+    /// Whether this agent keeps what each of its helpers said in a file that its program can read, so that the card of a helper that is over can offer the chip `Transcript`
+    /// where the helper's own session is not told to the card (Claude Code's: the card is its `Task` call). It is a fact about the agent, not part of the conversation, and is
+    /// kept for a window that comes later; a window takes it as no until it hears. omp's own cards have the chip by `Steerable`, which this does not touch.
+    ReadsHelpers { can: bool },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1204,9 +1208,9 @@ pub enum Input {
     /// it is still there, ends it with no asking; a number that is not in the list is not touched, and the window never says which signal
     /// (`running::Watch::stop`).
     StopRun { pid: i32 },
-    /// Read the words of a helper that is over out of omp's file of it (the chip `Transcript` of its card, `card` being the call that holds that card): they
-    /// stand in the card, in the order of the file, and where the file cannot be read the card says why. Only omp's bridge takes it (`get_subagent_messages`),
-    /// any other agent has no such file.
+    /// Read the words of a helper that is over out of the file of it (the chip `Transcript` of its card, `card` being the call that holds that card): they
+    /// stand in the card, in the order of the file, and where the file cannot be read the card says why. omp's bridge takes it (`get_subagent_messages`) and so does
+    /// an agent that keeps its helpers' words in a file that this program reads (`Event::ReadsHelpers`, Claude Code); any other agent has no such file.
     ReadHelper { id: String, card: String },
     /// The window of the providers that omp can sign in to opened (`/login`): omp is asked which they are, and they come back as `Event::LoginProviders`. Only omp's
     /// bridge takes it, any other agent has no such list.
@@ -1852,6 +1856,9 @@ pub struct ChatLog {
     /// The agent says that it takes a message into the turn that is at work (`Event::TakesInTurn`), so Send now does not stop the turn for
     /// it. It stays false for an agent that does not say so (Codex and omp are known by their names: `vendors::steers_in_turn`).
     pub takes_in_turn: bool,
+    /// The agent says that it keeps what its helpers said in a file that its program can read (`Event::ReadsHelpers`): the card of a helper that is over has the
+    /// chip `Transcript` though no roster says that the helper is over. It stays false for an agent that does not say so.
+    pub reads_helpers: bool,
     /// The messages that were taken INTO the turn that was at work (a steer: `Event::Started` came while the turn went on and the message that waited was begun), each as
     /// the place of its row and the words it said: the row says `Steered` (`was_steered`). A row that has moved or says other words has no mark.
     pub steered: Vec<(usize, String)>,
@@ -2292,6 +2299,7 @@ impl ChatLog {
                     can_rewind: self.can_rewind,
                     can_steer_subagents: self.can_steer_subagents,
                     takes_in_turn: self.takes_in_turn,
+                    reads_helpers: self.reads_helpers,
                     no_images: self.no_images,
                     can_wake: self.can_wake,
                     seam: self.seam.take(),
@@ -2305,6 +2313,7 @@ impl ChatLog {
             Event::Rewindable { can } => self.set_can_rewind(can),
             Event::Steerable { can } => self.can_steer_subagents = can,
             Event::TakesInTurn { can } => self.takes_in_turn = can,
+            Event::ReadsHelpers { can } => self.reads_helpers = can,
             Event::Assigned { id, text } => {
                 // What a command is for has its own table (`purposes`): it is for a command that is at work, and a late line of one that is over has nowhere to be
                 // said. A call that is not here yet, or that is of another kind, is what a child was sent to do, as it was.
