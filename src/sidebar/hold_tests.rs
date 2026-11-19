@@ -1,0 +1,36 @@
+//! The list of what goes on, held under the pointer (`b2855`, his A1011b): `by_need_ranked` puts the rows in the order of the ranks it is GIVEN, so that a list that holds still
+//! while the pointer is on it (`workspace::hold_still`) keeps the order it had when the pointer came, and `by_need` is the same with what the rows say now.
+
+use super::idle_tests::row as shell;
+use super::*;
+
+/// A tab with an agent in it that looks `look`.
+fn agent(tab: u64, look: Look) -> Row {
+    Row { look, agents: 1, ..shell(tab, None, Idle::Nothing) }
+}
+
+/// The places of the rows in the order the list draws them, the rows ranked by `rank`.
+fn drawn_by(rows: &[Row], rank: impl Fn(&Row) -> u8) -> Vec<usize> {
+    top_to_bottom(rows, &by_need_ranked(rows, sections(rows, true, &[]), rank))
+}
+
+#[test]
+fn rows_given_the_ranks_they_had_keep_their_places_while_what_they_say_now_would_move_them() {
+    let before = [agent(0, Look::Working), agent(1, Look::Done), agent(2, Look::Working), agent(3, Look::Working)];
+    assert_eq!(drawn_by(&before, urgency), [1, 0, 2, 3], "the order when the pointer came: what finished unseen, then what works in the order of the tabs");
+    let held: Vec<u8> = before.iter().map(urgency).collect();
+    // The last tab asks and the first finishes: live, they go first. Held, nothing moves.
+    let now = [agent(0, Look::Done), agent(1, Look::Done), agent(2, Look::Working), agent(3, Look::Waiting)];
+    assert_eq!(drawn_by(&now, urgency), [3, 0, 1, 2], "live, what asks comes first");
+    assert_eq!(drawn_by(&now, |row| held[row.place]), [1, 0, 2, 3], "held, the rows keep the places they had");
+    assert_eq!(top_to_bottom(&now, &by_need(&now, sections(&now, true, &[]))), drawn_by(&now, urgency), "`by_need` is the live ranks");
+}
+
+#[test]
+fn a_row_that_was_not_there_when_the_pointer_came_takes_its_place_by_what_it_says() {
+    let before = [agent(0, Look::Working), agent(1, Look::Working)];
+    let held: Vec<u8> = before.iter().map(urgency).collect();
+    let now = [agent(0, Look::Working), agent(1, Look::Working), agent(2, Look::Waiting)];
+    let rank = |row: &Row| held.get(row.place).copied().unwrap_or_else(|| urgency(row));
+    assert_eq!(drawn_by(&now, rank), [2, 0, 1], "a new tab that asks is not held back by a list it was not in");
+}

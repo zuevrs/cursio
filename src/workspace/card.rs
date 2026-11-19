@@ -204,6 +204,8 @@ pub(super) struct Card {
     /// nothing, the panes are folded once all are done (`family::folded`). The list of the tabs reads and writes the same word for the helpers under a
     /// Manager's row (`Workspace::toggle_family`), so the two places show one fold.
     pub(super) family_open: HashMap<rail::Key, bool>,
+    /// What the list of the agents at work keeps of its order while the pointer is on the Sessions list, by the agent's pane (`hold_still`, b2855). In memory, never saved.
+    pub(super) hold: super::hold_still::Hold<rail::Key>,
     /// A click on a row that waits to see whether a second one comes (a double click names the session).
     pending: Option<Task<()>>,
     /// A row of an earlier session is carried: every pane takes a drop (`session_drop`). Put down with every other carry (`put_down_pane`).
@@ -1926,6 +1928,8 @@ impl Workspace {
     pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.sessions_root() else {
+            // No list is drawn, so none has the pointer on it.
+            self.files.card.hold.away();
             return self.sessions_nofolder(cx);
         };
         let scroll = &self.files.card.scroll_sessions;
@@ -1953,6 +1957,9 @@ impl Workspace {
         // The ring is for the row that has the keyboard, once a key was pressed: a click takes the focus for the list too (a click on Load,
         // on the fold, on the room under the last row), and a ring round the top session would say that it is picked and that Enter opens it.
         let ringed = list_focus.is_focused(window) && window.last_input_was_keyboard();
+        // With the pointer on the list the agents at work stand in the order they had when it came, and the list settles to the new order in the first frame after the pointer left
+        // (`hold_still`, b2855): the ranks are taken here, before any row is asked for.
+        self.files.card.hold.follow(|| self.agents(cx).iter().map(|agent| (agent.key.clone(), agent.look.urgency())).collect());
         // What is at work in the project and what the field lets through: the panes that an agent began stand under it, and are left out
         // while they are folded.
         let running = self.running_shown(&root, cx);
@@ -1967,6 +1974,12 @@ impl Workspace {
             }))
             // The buttons of the rows come back once the pointer has left the spot where a press moved the rows (`pointer_over_rows`).
             .on_mouse_move(cx.listener(|this, event: &gpui_kit::MouseMoveEvent, _, cx| this.pointer_over_rows(event.position, cx)))
+            // The rows at work hold their places while the pointer is on the list: the frame that follows takes or lets go of what is held.
+            .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                if this.files.card.hold.pointer(*on) {
+                    cx.notify();
+                }
+            }))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

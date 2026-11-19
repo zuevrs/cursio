@@ -355,7 +355,8 @@ impl Workspace {
                 opened: self.files.card.family_open.get(&agent.key).copied(),
             })
             .collect();
-        family::lines(&panes)
+        // While the pointer is on the Sessions list the ranks are the ones the agents had when it came (`hold_still`, b2855): the rows stand where they stood.
+        family::lines_by(&panes, |at| self.files.card.hold.rank(&agents[at].key, panes[at].look.urgency()))
             .into_iter()
             .map(|line| {
                 let role = match line.role {

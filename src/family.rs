@@ -121,17 +121,23 @@ pub struct Line {
 /// that ask first. The panes of a head that is not `here` are not listed unless they are `here` themselves, and then each stands
 /// alone. The panes under a head are left out of the list when they are folded (`folded`).
 pub fn lines(panes: &[Pane]) -> Vec<Line> {
+    lines_by(panes, |at| panes[at].look.urgency())
+}
+
+/// The same with the rank of the pane at each place given by `rank` where `lines` reads what the pane's look says now: a list that holds still under the pointer ranks its panes by
+/// what they said when the pointer came (`workspace::hold_still`, b2855).
+pub fn lines_by(panes: &[Pane], rank: impl Fn(usize) -> u8) -> Vec<Line> {
     let parents: Vec<Option<usize>> = panes.iter().map(|pane| pane.parent).collect();
     let mut families: Vec<(u8, Vec<Line>)> = Vec::new();
     for group in groups(&parents) {
         let head = panes[group.head];
         if !head.here {
             for kid in group.kids.iter().filter(|kid| panes[kid.at].here) {
-                families.push((panes[kid.at].look.urgency(), vec![Line { at: kid.at, role: Role::Alone }]));
+                families.push((rank(kid.at), vec![Line { at: kid.at, role: Role::Alone }]));
             }
             continue;
         }
-        let urgency = group.kids.iter().map(|kid| panes[kid.at].look.urgency()).chain([head.look.urgency()]).min().unwrap_or(u8::MAX);
+        let urgency = group.kids.iter().map(|kid| rank(kid.at)).chain([rank(group.head)]).min().unwrap_or(u8::MAX);
         if group.kids.is_empty() {
             families.push((urgency, vec![Line { at: group.head, role: Role::Alone }]));
             continue;
@@ -139,7 +145,7 @@ pub fn lines(panes: &[Pane]) -> Vec<Line> {
         let looks: Vec<Look> = group.kids.iter().map(|kid| panes[kid.at].look).collect();
         let fold = folded(&looks, head.opened);
         let mut kids = group.kids.clone();
-        kids.sort_by_key(|kid| panes[kid.at].look.urgency());
+        kids.sort_by_key(|kid| rank(kid.at));
         let mut lines = vec![Line { at: group.head, role: Role::Head { kids: kids.iter().map(|kid| kid.at).collect(), folded: fold } }];
         if !fold {
             lines.extend(kids.iter().map(|kid| Line { at: kid.at, role: Role::Kid { head: group.head, via: kid.via } }));

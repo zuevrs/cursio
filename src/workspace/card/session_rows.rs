@@ -2677,3 +2677,8 @@ mod wake_chip_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_drop_tests.rs"]
 mod session_drop_tests;
+
+// The rows at work hold their places while the pointer is on the list, and settle when it leaves (`hold_still`, b2855).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_hold_tests.rs"]
+mod session_hold_tests;
