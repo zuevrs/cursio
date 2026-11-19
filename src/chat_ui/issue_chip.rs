@@ -24,6 +24,10 @@ const ASK_AGAIN: Duration = Duration::from_secs(120);
 /// The longest title the card says; a longer one is cut at a whole letter (`graphemes::head`).
 const MOST_TITLE: usize = 70;
 
+/// How many bytes of an address are read: the host, an owner and a repository of a hundred letters each, a word, and a number of nine digits come to under 250, and what
+/// follows the number says nothing.
+const MOST_ADDRESS: usize = 512;
+
 /// How tall the chip is, in design points: a step under the line of the prose (24), so that it sits in it without moving the line.
 const CHIP_H: f32 = 20.0;
 
@@ -84,6 +88,12 @@ pub fn refs_in(markdown: &str) -> Vec<Ref> {
     while let Some(at) = markdown[from..].find(OPEN) {
         let start = from + at;
         let tail = &markdown[start..];
+        // An address is not read past `MOST_ADDRESS` bytes (cut where a letter begins, not inside one): a run of openers with nothing between them was read to its end for each.
+        let mut reach = tail.len().min(MOST_ADDRESS);
+        while !tail.is_char_boundary(reach) {
+            reach -= 1;
+        }
+        let tail = &tail[..reach];
         let end = tail.find(|c: char| c.is_whitespace() || matches!(c, ')' | ']' | '>' | '"' | '\'' | '`' | '<')).unwrap_or(tail.len());
         from = start + OPEN.len();
         let address = tail[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
@@ -465,6 +475,29 @@ mod tests {
             move || scan(&items, &mut 0, true)
         })
         .assert_linear();
+    }
+
+    /// An address ends at a blank or at a mark that closes it, and one that has neither is read to the end of the answer: a long run of openers with nothing between
+    /// them is read from each opener to the end, unless an address is read for no more than a name and a number can take.
+    #[test]
+    fn a_run_of_openers_with_nothing_between_them_is_read_in_a_time_that_grows_with_its_length() {
+        crate::testkit::scale::grow("issue_chip/refs_in_openers", 250, |n| {
+            let words = "https://github.com/".repeat(n);
+            move || refs_in(&words)
+        })
+        .assert_linear();
+    }
+
+    /// What is cut from the far end of an address is nothing of the issue it names: a link with a long tail still names its issue, and a name or a number that
+    /// is too long to be one names none, as before.
+    #[test]
+    fn a_link_with_a_long_tail_names_its_issue_and_one_with_a_too_long_name_names_none() {
+        let tail = "x".repeat(5_000);
+        let found = refs_in(&format!("See https://github.com/acme/widgets/issues/12/{tail} and https://github.com/acme/widgets/pull/7/files?{tail}."));
+        assert_eq!(found, vec![each("acme", "widgets", 12), pull("acme", "widgets", 7)]);
+        let long = "o".repeat(101);
+        assert!(refs_in(&format!("https://github.com/{long}/widgets/issues/1")).is_empty());
+        assert!(refs_in(&format!("https://github.com/acme/widgets/issues/1{}", "0".repeat(5_000))).is_empty());
     }
 
     #[test]
