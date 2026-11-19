@@ -88,9 +88,6 @@ const NO_BROWSER_LINE: &str = "Install Google Chrome, Chromium, Brave or Edge, o
 /// The other way out of "No browser to show", for a person who has a browser that is not looked for: a second quiet line under the first.
 const NO_BROWSER_NAMED: &str = "Or name one with CURSIO_BROWSER=/path/to/it";
 
-/// What a browser that was chosen in the settings and is not there says under its path: the choice can be taken out, and Cursio looks by itself.
-const NO_BROWSER_CHOSEN: &str = "Or take the choice out, and Cursio finds a browser by itself";
-
 /// The same for one that `CURSIO_BROWSER` names: the variable is the person's, so the line says where to change it.
 const NO_BROWSER_VARIABLE: &str = "CURSIO_BROWSER names it: change that, or choose another browser here";
 
@@ -3137,9 +3134,8 @@ impl Workspace {
                 );
                 // A choice that is the config's own can be taken out here; one that `CURSIO_BROWSER` names is the variable's, and the line says so.
                 let block = match self.config.browser_path.is_some() {
-                    true => block
-                        .also("browser-use-found", "Use the one Cursio finds", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_write_path(String::new(), cx)))
-                        .hint(NO_BROWSER_CHOSEN),
+                    // (No line under the buttons for it: `Use the one Cursio finds` says that the choice is taken out and Cursio looks by itself, his A1013d.)
+                    true => block.also("browser-use-found", "Use the one Cursio finds", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_write_path(String::new(), cx))),
                     false => block.hint(NO_BROWSER_VARIABLE),
                 };
                 block.named("state-browser-nobrowser")
