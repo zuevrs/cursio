@@ -26,7 +26,8 @@ impl ChatView {
         let moves = crate::vendors::by_name(&log.who).is_some_and(|vendor| vendor.spec().acp_quirks.steer_moves_command_to_background());
         // The press says its sentence once for a command: the message is in the Thread (or waits in its strip) after the row, and the action is gone.
         let asked = log.items.get(ix..).is_some_and(|rest| rest.iter().any(|item| matches!(item, Item::User { text, .. } if text == tr!(BACKGROUND_WORDS))));
-        newest == Some(ix) && moves && !asked && log.working.is_some() && send_ways::SendFacts::of(log, false, self.stopping(cx)).may_steer()
+        // Whether the agent takes a message into the turn at all does not depend on the person's choice of keys (`may_steer` does not read it), so the keys as they were stand in for it.
+        newest == Some(ix) && moves && !asked && log.working.is_some() && send_ways::SendFacts::of(log, false, self.stopping(cx), send_ways::Choice::default()).may_steer()
     }
 
     /// The press of `Move to background` on the row `ix`: the sentence is told as a message that waits and is then pressed `Send now` at its place in the strip, as the field's Command and
