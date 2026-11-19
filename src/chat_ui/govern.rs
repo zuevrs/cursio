@@ -61,10 +61,18 @@ const PRIVATE: &[&str] = &[
 /// Whether any of these words names something private.
 pub(super) fn touches_private(texts: &[&str]) -> bool {
     texts.iter().any(|text| {
-        // The marks with a `/` in them are the folders by their names, and an agent of Windows parts the names of a path with `\`: `.git\hooks\pre-commit` is a hook.
-        let lowered = text.to_lowercase().replace('\\', "/");
+        // The marks with a `/` in them are the folders by their names, and an agent of Windows parts the names of a path with `\`: `.git\hooks\pre-commit` is a hook. A file system reads a run of
+        // separators as one and a part that is only a dot as no part, so the names are parted by one `/` each before the marks are looked for: `.github//workflows` is `.github/workflows`.
+        let lowered = one_slash(&text.to_lowercase().replace('\\', "/"));
         PRIVATE.iter().any(|mark| lowered.contains(mark))
     })
+}
+
+/// `text` with the names in it parted by one `/` each: a run of them is one, and a part that is only a dot is none. The two ends of the text keep what they have, since a mark can stand
+/// there: the root of a path (`/etc/` at the beginning) and the `/` that ends a folder (`.git/`).
+fn one_slash(text: &str) -> String {
+    let last = text.matches('/').count();
+    text.split('/').enumerate().filter(|&(at, part)| at == 0 || at == last || !(part.is_empty() || part == ".")).map(|(_, part)| part).collect::<Vec<_>>().join("/")
 }
 
 /// A name as the file system of Windows reads it, which is not always as it is written (b2833): a part that ends in dots or spaces is the part without them (`.git.\hooks` is `.git\hooks`:
@@ -1228,5 +1236,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod separators_tests;
 #[cfg(test)]
 mod windows_names_tests;
