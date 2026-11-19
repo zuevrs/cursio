@@ -250,6 +250,9 @@ mod devin_power_tests;
 mod devin_look_tests;
 #[cfg(test)]
 mod devin_windows_tests;
+// What a start line that a bound of the power reader cuts asks for when it names an agent, one case for each bound and at each bound, and what the scan for the agent costs.
+#[cfg(test)]
+mod power_cut_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

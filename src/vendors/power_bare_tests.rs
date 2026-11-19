@@ -204,3 +204,31 @@ fn a_hostile_line_with_a_plain_start_in_it_is_still_read_within_bounds() {
     let told = with_way_out("refused: x; ask the user to start it".to_string(), [many.as_str()], Level::Edits);
     assert!(told.starts_with("refused: x; ") && told.contains("--permission-mode plan") && told.ends_with(", or ask the user to start it"), "{told}");
 }
+
+#[test]
+fn the_ampersand_of_a_redirection_is_no_end_of_a_command_and_a_flag_after_it_is_the_agents() {
+    // `2>&1`, `>&2`, `<&3` and `&>file` keep their `&` in the word, so what stands after one is still the command's own words, as it is after `> file`: a start in a mode that its flag names.
+    for line in [
+        "claude 2>&1 --dangerously-skip-permissions",
+        "claude >&2 --dangerously-skip-permissions",
+        "claude <&3 --dangerously-skip-permissions",
+        "claude &>log --dangerously-skip-permissions",
+        "claude &>>log --dangerously-skip-permissions",
+        "claude --model opus 2>&1 --dangerously-skip-permissions",
+        "claude > log --dangerously-skip-permissions",
+        "cd src && claude 2>&1 --dangerously-skip-permissions",
+    ] {
+        assert_eq!(asked_by(line), Level::Full, "{line}");
+        assert_eq!(level_by(line), Level::Full, "{line}");
+    }
+    // A `&` that is no redirection still ends a command, and the flag after it is the next command's own: the start before it is a plain start of Claude Code.
+    for line in [
+        "claude & ls --dangerously-skip-permissions",
+        "claude && ls --dangerously-skip-permissions",
+        "claude 2>&1 & ls --dangerously-skip-permissions",
+        "claude 2>&1; ls --dangerously-skip-permissions",
+        "claude --model opus & ls --dangerously-skip-permissions",
+    ] {
+        assert_eq!(asked_by(line), Level::Edits, "{line}");
+    }
+}
