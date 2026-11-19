@@ -70,7 +70,7 @@ fn run(args: &[String]) -> Result<i32, String> {
         return Ok(0);
     }
     let homes = Homes::here().ok_or("there is no home folder to look in")?;
-    let here = || std::env::current_dir().map_err(|error| format!("which folder is this? {error}"));
+    let here = || std::env::current_dir().map_err(|error| format!("which folder is this? {}", crate::io_words::why(&error)));
     // The window's own index of the words, and the size that the settings allow it: asked only by `--find`.
     let words = || {
         let (config, _) = crate::config::Config::load();

@@ -5251,7 +5251,7 @@ impl Server {
                     client.reply(&Reply::Ok);
                 }
                 Err(error) => {
-                    client.reply(&Reply::Error { pane: None, message: format!("the runs could not be marked read: {error}") });
+                    client.reply(&Reply::Error { pane: None, message: format!("the runs could not be marked read: {}", crate::io_words::why(&error)) });
                 }
             },
             Request::Manager { pane, on } => match self.set_manager(pane, on) {
