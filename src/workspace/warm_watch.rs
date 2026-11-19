@@ -559,7 +559,8 @@ impl Warm {
         (self.slots.iter().map(|slot| (slot.product, slot.ready.is_some())).collect(), self.lent.iter().map(|lent| lent.product).collect())
     }
 
-    /// What each holder was started for, as `(product, folder, line, for_last)`.
+    /// What each holder was started for, as `(product, folder, line, for_last)`. Asked by the tests of the window's side (`warm_first_watch_tests.rs`), which are for Unix.
+    #[cfg(unix)]
     pub(super) fn held_for(&self) -> Vec<(Product, PathBuf, String, bool)> {
         self.slots.iter().map(|slot| (slot.product, slot.folder.clone(), slot.line.clone(), slot.for_last)).collect()
     }
