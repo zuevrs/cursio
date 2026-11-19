@@ -12,8 +12,9 @@
 //!   so in words that carry nothing of the file (`Refusal::words`).
 //! - Before the first change of a day it keeps the text as it was, in Cursio's own folder (`settings-backups/<agent>/`, never beside the person's file),
 //!   and goes on only when that backup is on the disk. A later change of the same day does not replace it: it is how the file stood when the day began.
-//!   When a backup is kept, those of more than `KEEP_DAYS` days before it are taken away, by the day in their names; the folder does not grow for as long
-//!   as the program is used, and what is no backup of the file stays.
+//!   When a backup is kept, those of more than `KEEP_DAYS` days before it are taken away, by the day in their names, except the newest `KEEP_COPIES` (a clock
+//!   that jumps ahead does not take the history away at once); the folder does not grow for as long as the program is used, and what is no backup of the
+//!   file stays.
 //! - The new file is whole or not at all, and a link stays a link (`atomic_file::write`). If somebody else wrote the file after it was read (the agent
 //!   itself edits it), nothing is written.
 
@@ -341,10 +342,16 @@ fn read_day(text: &str) -> Option<i64> {
     ((1..=12).contains(&month) && (1..=crate::zone::days_in_month(year, month)).contains(&day)).then(|| crate::zone::days_from_civil(year, month, day))
 }
 
-/// How many days a backup is kept: when a new one is kept, the ones whose day is further back than this from the day of that change go, so the folder does not
-/// grow for as long as the program is used. A person may want how the file stood a while ago (an agent can spoil its own file and nobody sees it at once), so
-/// it is long, three months; a backup is only the size of a settings file, so it is not the disk that sets it. A backup of exactly this many days back stays.
+/// How many days a backup is kept: when a new one is kept, the ones whose day is further back than this from the day of that change go (when they are beyond the newest
+/// `KEEP_COPIES` too), so the folder does not grow for as long as the program is used. A person may want how the file stood a while ago (an agent can spoil its own file
+/// and nobody sees it at once), so it is long, three months; a backup is only the size of a settings file, so it is not the disk that sets it. A backup of exactly this
+/// many days back stays.
 const KEEP_DAYS: i64 = 90;
+
+/// How many of the newest backups stay whatever the clock says: the one of the day and the ninety before it, which is all that a clock that keeps time has in those days
+/// (a backup is one for a day). A clock that jumps ahead makes every backup old at once, and the history of years went in one change; with these kept it takes away what the right
+/// clock would have taken, the ones beyond them, and the days that a person did not change anything stay as they were.
+const KEEP_COPIES: usize = KEEP_DAYS as usize + 1;
 
 /// The text as it was before the first change of the day, in Cursio's folder: one file for each day, never replaced by a later change of that day.
 fn keep_the_days_copy(place: &Place<'_>, text: &[u8]) -> Result<(), Refusal> {
@@ -362,22 +369,23 @@ fn keep_the_days_copy(place: &Place<'_>, text: &[u8]) -> Result<(), Refusal> {
 }
 
 /// Takes away the backups of `place.file` whose day is more than `KEEP_DAYS` before the day of `place`, once `written` (the backup that was just kept) is on the
-/// disk. Only a name that is a backup of this file (`copy_day`) is looked at, so what is not one stays, a folder of that name too; `written` and the newest
-/// backup there is stay whatever the clock says, and a backup that cannot be taken away stays. What comes back is how many went.
+/// disk. Only a name that is a backup of this file (`copy_day`) is looked at, so what is not one stays, a folder of that name too; `written` and the newest `KEEP_COPIES`
+/// backups there are stay whatever the clock says, and a backup that cannot be taken away stays. What comes back is how many went.
 fn forget_old_copies(place: &Place<'_>, written: &Path) -> usize {
     let Some(today) = read_day(&place.day) else { return 0 };
     let Ok(entries) = std::fs::read_dir(&place.copies) else { return 0 };
-    let copies: Vec<(i64, PathBuf)> = entries
+    let mut copies: Vec<(i64, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let day = copy_day(place.file, entry.file_name().to_str()?)?;
             entry.metadata().ok()?.is_file().then(|| (day, entry.path()))
         })
         .collect();
-    let newest = copies.iter().map(|(day, _)| *day).max();
+    // The newest first: what is old by the clock is looked at only beyond the ones that stay.
+    copies.sort_by_key(|(day, _)| std::cmp::Reverse(*day));
     let mut gone = 0;
-    for (day, path) in copies {
-        if today - day > KEEP_DAYS && Some(day) != newest && path != written && std::fs::remove_file(&path).is_ok() {
+    for (day, path) in copies.into_iter().skip(KEEP_COPIES) {
+        if today - day > KEEP_DAYS && path != written && std::fs::remove_file(&path).is_ok() {
             gone += 1;
         }
     }

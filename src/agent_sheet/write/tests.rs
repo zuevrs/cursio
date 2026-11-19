@@ -437,10 +437,13 @@ fn what_is_not_a_backup_of_this_file_stays_in_the_folder_however_old_it_looks() 
     }
     // A folder that has the name of a backup is none either.
     std::fs::create_dir_all(bench.copies.join("config-2020-01-02.toml")).unwrap();
-    // These are backups of days long ago, a leap day among them: they go.
+    // These are backups of days long ago, a leap day among them: they go, once the ones that stay (the day's and ninety before it) are there.
     let old = ["config-2020-01-03.toml", "config-2024-02-29.toml"];
     for name in old {
         bench.leave(name);
+    }
+    for age in 1..=90 {
+        bench.leave(&bench.copy_of(age));
     }
     bench.set(APPROVAL, Put::Word("never")).unwrap();
     let names = bench.copy_names();
@@ -455,7 +458,7 @@ fn what_is_not_a_backup_of_this_file_stays_in_the_folder_however_old_it_looks() 
 }
 
 #[test]
-fn the_backup_just_kept_and_the_newest_one_stay_even_when_the_clock_says_that_all_are_old() {
+fn the_backup_just_kept_and_the_newest_ones_stay_even_when_the_clock_says_that_all_are_old() {
     let bench = Bench::with("write-clock", RICH);
     let days = ["config-2026-01-01.toml", "config-2026-02-02.toml", "config-2026-03-03.toml", "config-2026-04-04.toml"];
     for name in days {
@@ -464,9 +467,32 @@ fn the_backup_just_kept_and_the_newest_one_stay_even_when_the_clock_says_that_al
     let written = bench.copies.join("config-2026-02-02.toml");
     assert_eq!(forget_old_copies(&bench.place("2000-01-01"), &written), 0, "a clock that stands in the past makes no backup old");
     assert_eq!(bench.copy_names(), days);
-    // A clock that jumped years ahead: each backup is more than ninety days back, and all go but the one just kept and the newest.
-    assert_eq!(forget_old_copies(&bench.place("2099-01-01"), &written), 2);
-    assert_eq!(bench.copy_names(), ["config-2026-02-02.toml", "config-2026-04-04.toml"]);
+    // A clock that jumped years ahead: each backup is more than ninety days back by it, and none goes, for all of them are among the newest that stay (b2825: the one just
+    // kept and the newest were all that stayed, and the history of years went in one change).
+    assert_eq!(forget_old_copies(&bench.place("2099-01-01"), &written), 0);
+    assert_eq!(bench.copy_names(), days);
+    // With the newest ninety-one there as well, the four are beyond them and old by that clock: three go, and the one just kept stays.
+    for age in 1..=KEEP_COPIES as i64 {
+        bench.leave(&bench.copy_of(age));
+    }
+    assert_eq!(forget_old_copies(&bench.place("2099-01-01"), &written), 3);
+    let names = bench.copy_names();
+    assert_eq!(names.len(), KEEP_COPIES + 1, "{names:?}");
+    assert!(names.contains(&"config-2026-02-02.toml".to_string()), "the one just kept stays however old it is: {names:?}");
     assert_eq!(forget_old_copies(&bench.place("2099-01-01"), &written), 0, "and nothing more goes the second time");
     assert_eq!(forget_old_copies(&bench.place("a day"), &written), 0, "a day that is not one is no reason to take anything away");
+}
+
+#[test]
+fn a_clock_that_jumps_years_ahead_does_not_take_the_history_of_a_person_away_at_once() {
+    let bench = Bench::with("write-clock-jump", RICH);
+    // A person who changed the file now and then in the last two months: sixty backups, none of them old.
+    for age in 1..=60 {
+        bench.leave(&bench.copy_of(age));
+    }
+    // The clock jumps three years ahead, and the next change is the first of its day: every backup is more than ninety days back by that clock.
+    change(&bench.place("2029-11-10"), APPROVAL, Act::Set(Put::Word("never"))).unwrap();
+    let names = bench.copy_names();
+    assert_eq!(names.len(), 61, "the sixty and the one just kept stay: no more is old than a clock that keeps time says, and that is none: {names:?}");
+    assert!(names.contains(&bench.copy_of(60)) && names.contains(&"config-2029-11-10.toml".to_string()), "{names:?}");
 }
