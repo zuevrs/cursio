@@ -1441,11 +1441,13 @@ mod translations {
     /// instead is gone and no bare one takes its place: Thread goes from 1294 to 1293 (the scanner of this file said so).
     /// The row `Empty Thread background` (b2636) makes its five choices from the list of `chat_ui::backdrops`, whose names are asked for through `tr!`, in place of the two bare words
     /// `Glyphs` and `Off` of the old track: Settings goes from 1909 to 1907 (the scanner of this file said so).
+    /// The heads of the parts of the `/` menu that the agent's screen has (`Agent`, `In terminal`, `Commits`, `Branches`) and the note of a row that has no screen to go to
+    /// (`Not available in a Thread`) are asked for through `tr!` (`chat_offer.rs`, b2593): Thread goes from 1294 to 1289 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2626),
         ("Settings", 1907),
-        // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292.
-        ("Thread", 1292),
+        // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287.
+        ("Thread", 1287),
         ("Other window files", 940),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.

@@ -79,3 +79,9 @@ Hide Sessions	Скрыть Sessions
 # What a Thread says of a file that was written whole in a turn when the turn is undone: it is left as it is, or it is taken away and that fails (src/chat_tools.rs, b2595)
 {path} was written whole in this turn, and what it held before is not in the changes: it is left as it is	{path} записан целиком за этот ход, а то, что в нём было раньше, не сохранилось в изменениях: он оставлен как есть
 Taking {path} away failed: {why}	Не удалось убрать {path}: {why}
+
+# The heads of the parts of the `/` menu that the agent's screen has and a Thread has not, and the note of such a row (src/chat_offer.rs, b2593)
+In terminal	В терминале
+Commits	Коммиты
+Branches	Ветки
+Not available in a Thread	Недоступно в Thread
