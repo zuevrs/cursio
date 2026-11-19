@@ -182,3 +182,31 @@ fn the_ascii_search_finds_the_first_stand_at_any_place_in_any_case() {
     assert_eq!(find_ascii(b"ab", b"ab"), Some(0));
     assert_eq!(find_ascii(b"aab", b"ab"), Some(1));
 }
+
+/// Words that are typed on are looked for again at every pause (b2656): the project was listed again each time, a walk of every folder for each letter. The list of the
+/// files is kept for the looks that follow each other, so a file that was made after the first of them is not in the list of the second; the lines of the files that are
+/// in it are read afresh, so a line saved a moment ago is found.
+#[test]
+fn looks_that_follow_each_other_go_through_one_listing_of_the_project_and_read_the_lines_afresh() {
+    let root = project(&[("a.txt", b"needle\n")]);
+    assert_eq!(find(&root, "need", &never).files.len(), 1);
+    fs::write(root.join("b.txt"), b"needle\n").unwrap();
+    assert_eq!(find(&root, "needle", &never).files.len(), 1, "the project is not listed again for the look that follows: the file made since is not in the list");
+    fs::write(root.join("a.txt"), b"needle\nanother needle again\n").unwrap();
+    let found = find(&root, "needle again", &never);
+    assert_eq!(found.files.len(), 1, "{found:?}");
+    assert_eq!(found.files[0].lines, vec![line(2, "another needle again")], "a line saved since is found: the lines are not kept");
+}
+
+/// The list is kept for a moment only, so that a file that is made is found by the look that comes after it (b2656).
+#[test]
+fn the_listing_of_a_project_is_kept_for_a_moment_and_made_again_after_it() {
+    let root = project(&[("a.txt", b"needle\n")]);
+    let then = Instant::now();
+    assert_eq!(listing(&root, then).len(), 1);
+    fs::write(root.join("b.txt"), b"needle\n").unwrap();
+    assert_eq!(listing(&root, then + LISTING_KEPT - Duration::from_secs(1)).len(), 1, "a moment later it is the list that was made");
+    assert_eq!(listing(&root, then + LISTING_KEPT + Duration::from_secs(1)).len(), 2, "and after the time that it is kept the folders are walked again, and the file is there");
+    let other = project(&[("z.txt", b"needle\n"), ("y.txt", b"needle\n"), ("x.txt", b"needle\n")]);
+    assert_eq!(listing(&other, then).len(), 3, "a project has its own list");
+}

@@ -151,7 +151,9 @@ impl Palette {
 }
 
 /// The rows of the look that came, for `words`: for each file its own row and under it its lines. None while the files are read, and for
-/// words that the look was not made for (a look that is behind what is typed has no rows to show).
+/// words that the look was not made for (a look that is behind what is typed has no rows to show). A list that was cut (the look stopped at
+/// thirty files or after four seconds, or the list has no room for more files) ends with a row that says there may be more (b2656): a person
+/// who read it as the whole of what the project says would have no reason to type more of the words.
 pub(super) fn rows(look: Option<&Look>, place: Option<&TextIn>, words: &str) -> Vec<Row> {
     let words = words.trim();
     let Some(Look { outcome: Outcome::Found(found), words: asked, .. }) = look else { return Vec::new() };
@@ -159,11 +161,16 @@ pub(super) fn rows(look: Option<&Look>, place: Option<&TextIn>, words: &str) -> 
         return Vec::new();
     }
     let mut rows = Vec::new();
+    let mut shown = 0;
+    let mut left_out = false;
     for file in &found.files {
         let Some(first) = file.lines.first() else { continue };
-        if rows.len() + 1 + file.lines.len() > goto::NARROWED_MOST {
+        // Whole files only, and a row of the list is kept for the one that says that the others were left out.
+        if rows.len() + 1 + file.lines.len() >= goto::NARROWED_MOST {
+            left_out = true;
             break;
         }
+        shown += 1;
         // A Computer writes its paths its own way: the names of the path are put in its folder as it does (`join_git`).
         let path = place.map_or_else(|| PathBuf::from(&file.path), |place| crate::far_path::join_git(&place.root, &file.path));
         let dir = file.path.rsplit_once('/').map_or("", |(dir, _)| dir);
@@ -171,6 +178,10 @@ pub(super) fn rows(look: Option<&Look>, place: Option<&TextIn>, words: &str) -> 
         for line in &file.lines {
             rows.push(Row { entry: Entry::text_line(&path, line.number, &line.text), matched: text_find::marks(words, &line.text), matched_detail: Vec::new(), group: "" });
         }
+    }
+    // With no file to list the list says how the look stands (`Look::said`: it took too long, and no file said the words yet), and has no row for it.
+    if shown > 0 && (found.cut || left_out) {
+        rows.push(Row::plain(Entry::text_more(shown)));
     }
     rows
 }

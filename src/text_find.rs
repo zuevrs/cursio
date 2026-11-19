@@ -6,7 +6,8 @@
 //! Computer's files are looked through where they are and only the few lines that say the words cross the connection, as the Files tree
 //! asks the server for the names of a project (`Question::Index`) and not for the files.
 //!
-//! The look is made on the spot every time: nothing is indexed or kept, so a line that was saved a second ago is found, and a project
+//! The look is made on the spot every time: nothing is indexed, and what the files say is never kept (only the list of their names is, for a few seconds, so that the looks
+//! of one phrase do not walk the folders each time: `LISTING_KEPT`), so a line that was saved a second ago is found, and a project
 //! that is not searched costs nothing. What it costs is bounded, and every bound is a number below: the files are the ones `disk::index`
 //! lists (what the ignore files leave out is not read), a file past two megabytes is not read (data, a log, a minified bundle), a file with
 //! a zero byte in its first part is not text, and a look stops when it has enough files or has gone on for a few seconds, and then says it
@@ -283,11 +284,46 @@ fn scan_chunk(root: &Path, names: &[String], needle: &Needle) -> Vec<(u64, Optio
     slots.into_iter().map(|slot| slot.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner())).collect()
 }
 
+/// How long the list of the files of a project is kept for the looks that follow it. A look is made when the words have rested in the field, so a
+/// person who types a phrase makes one at each rest, and each of them walked every folder of the project again (b2656). A file made since is in
+/// the list of the look that comes after this long. What the files say is read afresh by each look: only their names are kept.
+const LISTING_KEPT: Duration = Duration::from_secs(15);
+/// How many projects have their list kept at once.
+const LISTINGS: usize = 8;
+
+/// A project's list of files, and when it was made.
+struct Kept {
+    root: std::path::PathBuf,
+    at: Instant,
+    files: std::sync::Arc<Vec<String>>,
+}
+
+static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+
+/// The files of the project at `root` as `disk::index` lists them: the list that an earlier look made, when it was made less than `LISTING_KEPT`
+/// before `now`, and else one made now (which the looks that follow use).
+fn listing(root: &Path, now: Instant) -> std::sync::Arc<Vec<String>> {
+    let fresh = |held: &Kept| held.root == root && now.saturating_duration_since(held.at) < LISTING_KEPT;
+    if let Some(held) = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().find(|held| fresh(held)) {
+        return held.files.clone();
+    }
+    // The folders are walked with the lists unlocked: a look of another project does not wait for the walk.
+    let files = std::sync::Arc::new(crate::disk::index(root));
+    let mut kept = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    kept.retain(|held| held.root != root && now.saturating_duration_since(held.at) < LISTING_KEPT);
+    if kept.len() >= LISTINGS {
+        kept.remove(0);
+    }
+    kept.push(Kept { root: root.to_path_buf(), at: now, files: files.clone() });
+    files
+}
+
 /// The files of the project at `root` that say `words`, as `disk::index` lists them (by path, what the ignore files leave out is not
-/// read). `stop` says that the answer is not wanted any more (the person typed on): it is asked between runs of files.
+/// read), the list being the one that the look before this made if that was a moment ago (`listing`). `stop` says that the answer is not wanted any more
+/// (the person typed on): it is asked between runs of files.
 pub fn find(root: &Path, words: &str, stop: &dyn Fn() -> bool) -> Found {
     let Some(needle) = Needle::new(words) else { return Found::default() };
-    find_in(root, &crate::disk::index(root), &needle, stop)
+    find_in(root, &listing(root, Instant::now()), &needle, stop)
 }
 
 /// `find` over the files that are listed already: their paths from `root`, in the order of the names.
