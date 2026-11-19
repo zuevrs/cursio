@@ -1805,7 +1805,20 @@ impl SettingsView {
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
         out.push_str(&format!("  text contrast: {}\n", self.config.text_contrast.word()));
         out.push_str(&format!("  sound volume: {}\n", self.config.notifications.sound_volume.word()));
-        out.push_str(&format!("  thread background: {}\n", crate::chat_ui::backdrops::of(self.config.thread_background).key));
+        // The word that the file has, and where it is a scene's key that the list holds no entry for (its plugin is off) that the Thread draws the first entry instead.
+        let setting = &self.config.thread_background;
+        // Both are lines of a dump for the scripts (they end with a newline), so the words table does not take either for a text of the window.
+        if crate::chat_ui::backdrops::find(setting.word()).is_some() {
+            out.push_str(&format!("  thread background: {}\n", setting.word()));
+        } else {
+            out.push_str(&format!("  thread background: {} (not in the list)\n", setting.word()));
+        }
+        // What the window read of each scene that a plugin gives (b2698), in the order of the list: the data that the picture pass will draw from, told here so that a script can see it came from the folder.
+        for entry in crate::chat_ui::backdrops::all() {
+            if let crate::chat_ui::backdrops::Draw::Scene(scene) = &entry.draw {
+                out.push_str(&format!("  thread scene: {}\n", scene.dump_line()));
+            }
+        }
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
             open.sort_unstable();

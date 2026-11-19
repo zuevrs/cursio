@@ -13,7 +13,7 @@ type PlanOf = fn(&Scene) -> Plan;
 
 /// The plans that the list draws, with their words.
 fn plans() -> Vec<(&'static str, PlanOf)> {
-    LIST.iter().filter_map(|entry| if let Draw::Pieces { plan, .. } = entry.draw { Some((entry.key, plan)) } else { None }).collect()
+    LIST.iter().filter_map(|entry| if let Draw::Pieces { plan, .. } = &entry.draw { Some((&*entry.key, *plan)) } else { None }).collect()
 }
 
 fn plan_of(key: &str) -> PlanOf {
@@ -62,23 +62,26 @@ const TIMES: [f32; 7] = [0.0, 13.7, 41.0, 77.7, 100.0, 183.3, 1000.0];
 fn the_list_has_an_entry_for_each_word_of_the_setting_and_the_words_are_the_files() {
     assert_eq!(LIST.len(), 5, "the field, the plain ground and three more");
     let words = ["glyphs", "off", "aurora", "dots", "dusk"];
-    assert_eq!(LIST.iter().map(|entry| entry.key).collect::<Vec<_>>(), words, "the order of the row");
+    assert_eq!(LIST.iter().map(|entry| &*entry.key).collect::<Vec<_>>(), words, "the order of the row");
     for entry in &LIST {
-        assert_eq!(entry.setting.word(), entry.key, "the key of an entry is the word that the file has for its setting");
-        assert_eq!(backdrops::of(entry.setting).key, entry.key, "and the entry is found by its setting");
+        // MENDED to the new fact (b2695): the key of an entry is an owned-or-borrowed string, and the setting that picks it is read from the key.
+        assert_eq!(entry.setting().word(), entry.key, "the key of an entry is the word that the file has for its setting");
+        assert_eq!(backdrops::of(entry.setting()).key, entry.key, "and the entry is found by its setting");
         let read = crate::config::Config::parse(&format!("thread_background = \"{}\"", entry.key)).expect("the file's word is read");
-        assert_eq!(read.thread_background, entry.setting, "{}: the word is read as the entry's setting", entry.key);
-        assert!(!entry.name.is_empty() && entry.name.chars().count() <= 12, "{}: a name that stands in a chip: {:?}", entry.key, entry.name);
+        assert_eq!(read.thread_background, entry.setting(), "{}: the word is read as the entry's setting", entry.key);
+        let label = entry.label();
+        assert!(!label.is_empty() && label.chars().count() <= 12, "{}: a name that stands in a chip: {label:?}", entry.key);
     }
-    let mut names: Vec<&str> = LIST.iter().map(|entry| entry.name).collect();
+    let mut names: Vec<String> = LIST.iter().map(|entry| entry.label().to_string()).collect();
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), LIST.len(), "no two entries have one name");
-    assert!(matches!(LIST[0].draw, Draw::Field) && LIST[0].setting == ThreadBackground::default(), "the first is the field, which a file that says nothing gets");
+    assert!(matches!(LIST[0].draw, Draw::Field) && LIST[0].setting() == ThreadBackground::default(), "the first is the field, which a file that says nothing gets");
     assert!(matches!(LIST[1].draw, Draw::Nothing), "the second draws nothing");
     assert_eq!(plans().iter().map(|(key, _)| *key).collect::<Vec<_>>(), ["aurora", "dots", "dusk"], "three draw here");
-    assert_eq!(LIST.iter().filter(|entry| matches!(entry.draw, Draw::Pieces { follows: true, .. })).map(|entry| entry.key).collect::<Vec<_>>(), ["dots"], "only the dots follow the pointer");
+    assert_eq!(LIST.iter().filter(|entry| matches!(entry.draw, Draw::Pieces { follows: true, .. })).map(|entry| &*entry.key).collect::<Vec<_>>(), ["dots"], "only the dots follow the pointer");
     assert!(crate::config::Config::parse("thread_background = \"plasma\"").is_err(), "a word that is not one is refused by the strict reader");
+    assert_eq!(backdrops::all().len(), LIST.len(), "with no plugin that gives a scene the list is the five");
 }
 
 #[test]

@@ -65,7 +65,7 @@ fn a_wrong_word_for_thread_background_costs_that_key_and_not_the_file() {
 fn the_pick_of_thread_background_writes_one_key_at_the_top_whatever_the_file_has() {
     let own_agents = "[font]\nsize = 14\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n";
     for (_, setting) in WORDS {
-        let pick = Pick::ThreadBackground(setting);
+        let pick = Pick::ThreadBackground(setting.clone());
         assert_eq!(pick.changes(), [Change::Set { table: "", key: "thread_background", value: Setting::Text(setting.word().to_string()) }]);
         for start in [TEMPLATE, own_agents, ""] {
             let written = apply(start, &pick.changes()).unwrap();
@@ -98,6 +98,10 @@ fn the_reference_tells_thread_background() {
         "`agent_icons`",
         "reduced motion",
         "none of the five",
+        // b2695: a plugin's scene is named by its key and kept in the file while the plugin is off.
+        "`plugin-id/scene-id`",
+        "`[[backgrounds]]`",
+        "while its plugin is off",
     ] {
         assert!(row.contains(word), "the row of thread_background does not say {word}: {row}");
     }

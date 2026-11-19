@@ -339,12 +339,13 @@ impl SettingsView {
             Pick::FileIcons,
             cx,
         );
-        // What stands behind the room of an empty Thread: the field of letters that moves while the person is there, the plain ground, or a picture of code (`backdrops::LIST` is the one
-        // list the choices are made from, so a background that is added to it is one more word of the chip: five are a chip and a list under it, `controls::select`).
+        // What stands behind the room of an empty Thread: the field of letters that moves while the person is there, the plain ground, or a picture of code (`backdrops::all` is the one
+        // list the choices are made from, so a background that is added to it is one more word of the chip: five are a chip and a list under it, `controls::select`). A scene whose plugin
+        // is off is not in the list, and the chip shows what the Thread draws instead, while the file keeps the key it has (`backdrops::shown`).
         let thread_background = self.choices(
             "thread-background",
-            backdrops::LIST.iter().map(|entry| (SharedString::from(tr!(entry.name)), entry.setting)).collect(),
-            config.thread_background,
+            backdrops::all().iter().map(|entry| (entry.label(), entry.setting())).collect(),
+            backdrops::shown(&config.thread_background),
             Pick::ThreadBackground,
             cx,
         );

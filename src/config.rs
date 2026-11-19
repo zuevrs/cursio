@@ -1891,8 +1891,11 @@ impl ShellIcons {
 /// nothing gets `glyphs`; a word that is none of them is a fault of the file and the key falls back to `glyphs` (`Config::load`). A Thread with
 /// messages in it never has any of them, and a run that does not move (reduced motion) draws the field of letters not at all and each of the three
 /// as the one still picture. New words go at the END, so that no number of a variant moves.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+///
+/// A plugin may give scenes too (b2695, data only, `[[backgrounds]]` of its `plugin.toml`): the file then says the scene's key, `plugin-id/scene-id`, which the strict reader takes as
+/// it stands whether or not that plugin is there, so that turning a plugin off does not lose the person's choice. It is looked for only when the Thread is drawn
+/// (`chat_ui::backdrops::of`), and a key that finds nothing draws the default and stays in the file as it was written.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ThreadBackground {
     #[default]
     Glyphs,
@@ -1900,18 +1903,48 @@ pub enum ThreadBackground {
     Aurora,
     Dots,
     Dusk,
+    /// A scene that a plugin gives, by its key (`plugin_scenes::parse_key` says what a key is).
+    Scene(String),
 }
 
 impl ThreadBackground {
-    /// The word the file has for it.
-    pub fn word(self) -> &'static str {
+    /// The word the file has for it: one of the five, or the scene's key.
+    pub fn word(&self) -> &str {
         match self {
             ThreadBackground::Glyphs => "glyphs",
             ThreadBackground::Off => "off",
             ThreadBackground::Aurora => "aurora",
             ThreadBackground::Dots => "dots",
             ThreadBackground::Dusk => "dusk",
+            ThreadBackground::Scene(key) => key,
         }
+    }
+
+    /// The setting that a word of the file says: one of the five as it is spelled, or a key written as a scene's is (`plugin-id/scene-id`), whatever plugins there are. None for any other word.
+    pub fn from_word(word: &str) -> Option<ThreadBackground> {
+        Some(match word {
+            "glyphs" => ThreadBackground::Glyphs,
+            "off" => ThreadBackground::Off,
+            "aurora" => ThreadBackground::Aurora,
+            "dots" => ThreadBackground::Dots,
+            "dusk" => ThreadBackground::Dusk,
+            other => {
+                crate::plugin_scenes::parse_key(other)?;
+                ThreadBackground::Scene(other.to_string())
+            }
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for ThreadBackground {
+    /// One of the five words or a scene's key; any other word is a fault of that key alone (the strict reader leaves it out and the key has its default).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(deserializer)?;
+        ThreadBackground::from_word(&word).ok_or_else(|| {
+            <D::Error as serde::de::Error>::custom(format!(
+                "unknown variant `{word}`, expected one of `glyphs`, `off`, `aurora`, `dots`, `dusk` or the key of a plugin's scene (`plugin-id/scene-id`)"
+            ))
+        })
     }
 }
 
@@ -4165,7 +4198,7 @@ pub struct Config {
     /// says `plain`, which is one quiet prompt for every pane that has no agent.
     pub shell_icons: ShellIcons,
     /// What stands behind the room of an empty Thread (`chat_ui::glyph_field`, `chat_ui::backdrops`): `glyphs` unless the file says `off` (the plain ground), `aurora`, `dots` or
-    /// `dusk`.
+    /// `dusk`, or the key of a scene that a plugin gives (`plugin-id/scene-id`).
     pub thread_background: ThreadBackground,
     /// How the icon of a file is drawn in the Files tree and in the Changes list (`build148`; `file_icon_colour.rs`): `calm` unless the file says
     /// `colour`. Nothing about either list moves in `calm`.
@@ -5091,8 +5124,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # quietest ink, re-rolled over time, in which soft patches light and travel while you are at the window; they take the
 # agent's own colour when agent_icons is "colour" and a brighter grey when it is "plain"), "off" (the plain ground), "aurora"
 # (three soft colours that drift very slowly), "dots" (a grid of small dots that come up near the pointer) or "dusk" (a violet
-# top that goes down to a warm foot). It rests after twenty seconds without a key, the pointer or a scroll, and a window asked
-# for less motion draws the letters not at all and each of the others as a still picture.
+# top that goes down to a warm foot), or the key of a scene that a plugin gives ("plugin-id/scene-id"; the key stays as it is
+# written while that plugin is off, and the Thread has the field of letters for as long). It rests after twenty seconds without
+# a key, the pointer or a scroll, and a window asked for less motion draws the letters not at all and each of the others as a
+# still picture.
 # thread_background = "glyphs"
 
 # How the icon of a file is drawn in the Files tree and in the Changes list: "calm" (the quiet grey of the row, as it always
@@ -9730,3 +9765,7 @@ mod custom_instructions_tests;
 // `draw_visuals`: a reply draws its visuals only when the person turned them on.
 #[cfg(test)]
 mod draw_visuals_tests;
+
+// The key `thread_background` when it names a scene that a plugin gives: read as it stands, kept as written, and any other word a fault of that key alone (b2695).
+#[cfg(test)]
+mod thread_background_scene_tests;

@@ -447,7 +447,7 @@ impl Shell {
         crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
         crate::mark::set_shell_icons(config.shell_icons);
-        crate::chat_ui::set_thread_background(config.thread_background);
+        crate::chat_ui::set_thread_background(&config.thread_background);
         crate::scale::set(config.ui_scale, config.density);
         crate::design::set_pane_style(config.pane_style);
         crate::limits::set_showing_left(config.limits_left);
@@ -1769,7 +1769,7 @@ impl Shell {
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
         crate::mark::set_shell_icons(new.shell_icons);
-        crate::chat_ui::set_thread_background(new.thread_background);
+        crate::chat_ui::set_thread_background(&new.thread_background);
         notify::marks::set(&new);
         // So does every bar of a plan's limits: it says what is used or what is left from the next frame (`limits::showing_left`).
         crate::limits::set_showing_left(new.limits_left);

@@ -181,3 +181,5 @@ mod tray_own;
 mod calls_hidden;
 // The fence `visual`: a page of HTML only where the switch is on, and what the card says of it that needs no window.
 mod visual_html_fence;
+// A plugin's scene is one entry more in the list of backgrounds, under its own key and drawn from data; a key is found late, and the slot holds the key (b2695).
+mod thread_scene_entries;

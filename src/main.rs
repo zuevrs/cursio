@@ -112,6 +112,7 @@ mod plugin_host;
 mod plugin_install;
 mod plugin_proto;
 mod plugin_scaffold;
+mod plugin_scenes;
 mod plugin_toast;
 mod plugins;
 mod procinfo;

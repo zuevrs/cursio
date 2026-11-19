@@ -13,7 +13,6 @@
 //! to its foot and a thin light along its top edge: the owner's A949h, "the background is simple"; the glow that stood behind the composer for a day is out, his
 //! A998b) which, unlike the letters, is the same in a frame that moves and in one that stands still.
 
-use crate::chat_ui::backdrops;
 use crate::config::ThreadBackground;
 
 /// The field's life as arithmetic.
@@ -32,29 +31,32 @@ mod legibility_tests;
 
 /// What the process draws behind an empty Thread: the setting `thread_background`, which the window sets when it starts and again when the file changes
 /// (as it does the marks' look, `mark::set_shell_icons`), so that a frame never reads the config file. A test has one for each thread, as the marks do.
-/// It is kept as the place of the setting in `backdrops::LIST`, whose first entry (the field of glyphs) is what a slot that was never set holds.
+/// It is kept as the setting itself, the word of one of the five or the key of a plugin's scene, and NOT as a place in the list of `backdrops`: that list grows and shrinks as plugins are
+/// turned on and off (b2695), and a place in it would then point at another background. A slot that was never set holds the field of glyphs.
 #[cfg(not(test))]
-static BACKGROUND: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static BACKGROUND: std::sync::RwLock<Option<ThreadBackground>> = std::sync::RwLock::new(None);
 
 #[cfg(test)]
 std::thread_local! {
-    static BACKGROUND: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    static BACKGROUND: std::cell::RefCell<Option<ThreadBackground>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Tells the Threads what the setting says now.
-pub fn set_background(setting: ThreadBackground) {
-    let raw = backdrops::LIST.iter().position(|entry| entry.setting == setting).unwrap_or(0) as u8;
+/// Tells the Threads what the setting says now (the setting itself or a borrow of it).
+pub fn set_background(setting: impl std::borrow::Borrow<ThreadBackground>) {
+    let setting = setting.borrow().clone();
     #[cfg(not(test))]
-    BACKGROUND.store(raw, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut slot) = BACKGROUND.write() {
+        *slot = Some(setting);
+    }
     #[cfg(test)]
-    BACKGROUND.with(|slot| slot.set(raw));
+    BACKGROUND.with(|slot| *slot.borrow_mut() = Some(setting));
 }
 
 /// What the setting says.
 pub fn background() -> ThreadBackground {
     #[cfg(not(test))]
-    let raw = BACKGROUND.load(std::sync::atomic::Ordering::Relaxed);
+    let held = BACKGROUND.read().ok().and_then(|slot| slot.clone());
     #[cfg(test)]
-    let raw = BACKGROUND.with(std::cell::Cell::get);
-    backdrops::LIST.get(usize::from(raw)).map_or(ThreadBackground::Glyphs, |entry| entry.setting)
+    let held = BACKGROUND.with(|slot| slot.borrow().clone());
+    held.unwrap_or_default()
 }
