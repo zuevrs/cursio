@@ -324,6 +324,12 @@ impl ChatView {
         self.side.open.as_ref().is_some_and(|open| open.hidden)
     }
 
+    /// The view that draws the rows of the card, for the tests that press what is in them (the menu of an answer).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_rows_view(&self, cx: &App) -> Option<Entity<ChatView>> {
+        Some(self.side.open.as_ref()?.card.read(cx).rows_view())
+    }
+
     /// Whether the side's pane was closed on the server, for the tests: none where no side is open.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn side_pane_ended(&self, cx: &App) -> Option<bool> {

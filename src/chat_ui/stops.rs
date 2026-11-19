@@ -55,6 +55,8 @@ impl ChatView {
             if cards::turn_end(&log.items, log.history, !now.busy, ix).is_some_and(|end| self.review_is_offered(log, end)) {
                 actions.push(Action::Review);
             }
+            // And the `Add to the Thread` that the button under a finished answer of a side has, in the same place after Copy (`cards::strip_facts`).
+            self.offer_add_to_thread(&mut actions, item, chat_msgs::in_flight(log, ix), cx);
             let can_edit = matches!(item, Item::User { .. }) && edit_box::editable(item, &now);
             (!actions.is_empty() || can_edit || diagram.is_some()).then_some((actions, can_edit))
         }) else {
