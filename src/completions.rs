@@ -918,8 +918,7 @@ pub fn put_in_place(
     } else {
         write!(out, "Add it? [y/N] ").map_err(to)?;
         out.flush().map_err(to)?;
-        let mut reply = String::new();
-        input.read_line(&mut reply).map_err(to)?;
+        let reply = crate::os_fs::read_piped_line(input).map_err(to)?;
         matches!(reply.trim().to_ascii_lowercase().as_str(), "y" | "yes")
     };
     if !answer {
@@ -1176,6 +1175,23 @@ mod tests {
         let other = Plan { rc: Some(RcLines { file: home.join(".other"), lines: vec!["x".into()] }), ..plan };
         put_in_place(Shell::Zsh, &other, true, &mut "".as_bytes(), &mut Vec::new()).unwrap();
         assert!(std::fs::read_to_string(home.join(".other")).unwrap().contains("\nx\n"));
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// Windows PowerShell 5.1 puts the mark of UTF-8 in front of what it pipes (`'y' | cursio completions install zsh`), and an answer that began with it was no yes: the rc file stayed as it
+    /// was and the person read `was not changed`. A Unix reads the line as it comes (`drop_text_mark`).
+    #[test]
+    fn a_yes_that_comes_with_the_mark_of_windows_powershell_is_a_yes() {
+        let home = temp("rc-mark");
+        let plan = Plan {
+            file: home.join("comp/_cursio"),
+            rc: Some(RcLines { file: home.join(".zshrc"), lines: vec!["fpath=(~/comp $fpath)".into()] }),
+        };
+        std::fs::write(home.join(".zshrc"), "# mine\n").unwrap();
+        let mut said = Vec::new();
+        put_in_place(Shell::Zsh, &plan, false, &mut "\u{feff}y\r\n".as_bytes(), &mut said).unwrap();
+        let rc = std::fs::read_to_string(home.join(".zshrc")).unwrap();
+        assert_eq!(rc.contains("fpath=(~/comp $fpath)"), cfg!(windows), "a yes with the mark in front of it: {rc} / {}", String::from_utf8_lossy(&said));
         let _ = std::fs::remove_dir_all(home);
     }
 

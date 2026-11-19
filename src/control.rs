@@ -16,7 +16,6 @@ use crate::server::{AgentFacts, Line, is_agent_pane};
 use crate::vendors::power::{self, Level};
 use crate::wire::{AgentState, Launch, PaneExplain, PaneInfo, Reply, Request, TabSpec};
 use serde_json::{Value, json};
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -1973,8 +1972,7 @@ fn send(rest: &[String]) -> Done {
     let pane = words.next();
     let text: Vec<&String> = words.collect();
     let text = if text.len() == 1 && text[0] == "-" {
-        let mut piped = String::new();
-        std::io::stdin().read_to_string(&mut piped).map_err(|error| crate::io_words::cannot("read", "what was piped in", &error))?;
+        let piped = crate::os_fs::read_piped(&mut std::io::stdin()).map_err(|error| crate::io_words::cannot("read", "what was piped in", &error))?;
         piped.trim_end_matches('\n').to_string()
     } else {
         text.iter().map(|word| word.as_str()).collect::<Vec<_>>().join(" ")
@@ -4003,8 +4001,7 @@ fn agent_prompt(rest: &[String]) -> Done {
     let pane = words.next();
     let text: Vec<&str> = words.map(String::as_str).collect();
     let text = if text == ["-"] {
-        let mut piped = String::new();
-        std::io::stdin().read_to_string(&mut piped).map_err(|error| crate::io_words::cannot("read", "what was piped in", &error))?;
+        let piped = crate::os_fs::read_piped(&mut std::io::stdin()).map_err(|error| crate::io_words::cannot("read", "what was piped in", &error))?;
         piped.trim_end_matches('\n').to_string()
     } else {
         text.join(" ")

@@ -468,11 +468,8 @@ fn read_text(file: &str) -> Result<String, (i32, String)> {
     use std::io::Read as _;
     let most = crate::library::MAX_PROMPT;
     if file == "-" {
-        let mut text = String::new();
         // At most as much as a prompt may be, and a little over so that too much is seen.
-        std::io::stdin()
-            .take(most as u64 + 1)
-            .read_to_string(&mut text)
+        let text = crate::os_fs::read_piped(&mut std::io::stdin().take(most as u64 + 1))
             .map_err(|error| bad(format!("cannot read standard input: {}", crate::io_words::why(&error))))?;
         if text.len() > most {
             return Err(bad(format!("standard input is too large (at most {} KB)", most / 1024)));
