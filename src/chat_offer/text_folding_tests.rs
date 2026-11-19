@@ -36,57 +36,48 @@ fn in_a_row_of_the_model_menu(pair: &Pair) -> Outcome {
 #[test]
 fn the_slash_menu_finds_a_command_by_its_name_folded_as_a_whole() {
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("slash name", "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--", &deviations, in_a_command_name);
+    pairs::run("slash name", "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--", &deviations, in_a_command_name);
 }
 
 #[test]
 fn the_slash_menu_finds_a_command_by_what_is_said_of_it_folded_as_a_whole() {
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("slash about", "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--", &deviations, in_what_a_command_says);
+    pairs::run("slash about", "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--", &deviations, in_what_a_command_says);
 }
 
 #[test]
 fn a_symbol_is_found_by_its_name_folded_as_a_whole() {
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("at symbol", "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--", &deviations, in_a_symbol_name);
+    pairs::run("at symbol", "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--", &deviations, in_a_symbol_name);
 }
 
 #[test]
 fn a_file_of_a_mention_is_found_by_its_path_folded_as_a_whole() {
     let deviations = [
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
     ];
-    pairs::run("at file", "YYY--YYYYYY-Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY", &deviations, in_a_file_of_a_mention);
+    pairs::run("at file", "YYY--YYYYYYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY", &deviations, in_a_file_of_a_mention);
 }
 
 #[test]
 fn a_row_of_the_model_menu_is_found_by_its_words_folded_as_a_whole() {
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
     ];
-    pairs::run("model menu row", "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY", &deviations, in_a_row_of_the_model_menu);
+    pairs::run("model menu row", "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY", &deviations, in_a_row_of_the_model_menu);
 }
 
 #[test]

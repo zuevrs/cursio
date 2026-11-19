@@ -10,8 +10,12 @@ fn in_a_name(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_search_of_the_customize_page_folds_the_whole_name_and_takes_the_query_as_one_piece_of_text() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
-    let deviations = ["tr_dotted_capital_for_i", "tr_i_for_dotted_capital", "flag_across_two_flags", "zero_width_space_in_a_word", "no_break_space_typed_as_space"];
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
+    let deviations = [
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
     pairs::run("customize search", golden, &deviations, in_a_name);
 }
 

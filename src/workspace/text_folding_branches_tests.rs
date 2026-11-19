@@ -15,10 +15,8 @@ fn in_branches(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_picker_of_branches_folds_the_whole_name_and_finds_it_as_text() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",

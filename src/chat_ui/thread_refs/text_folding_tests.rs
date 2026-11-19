@@ -22,10 +22,8 @@ fn in_a_thread_name(pair: &Pair) -> Outcome {
 
 #[test]
 fn a_thread_is_offered_by_its_name_folded_as_a_whole() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",

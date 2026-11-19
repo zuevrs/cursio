@@ -86,7 +86,7 @@ const INSIDE_FROM: usize = 4;
 
 fn lower(text: &str) -> Vec<char> {
     // One character for one, so that a place in the lower-cased text is a place in the text.
-    text.chars().map(|ch| ch.to_lowercase().next().unwrap_or(ch)).collect()
+    text.chars().map(crate::fold::letter).collect()
 }
 
 /// The words of a text, as ranges of its characters.

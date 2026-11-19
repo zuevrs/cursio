@@ -28,10 +28,8 @@ fn in_a_session_title(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_filter_of_the_sessions_folds_the_whole_text_and_finds_it_as_text() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
     ];
@@ -46,10 +44,8 @@ fn among_the_running(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_running_list_passes_the_filter_by_the_whole_text_of_its_row_as_the_sessions_do() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
     ];

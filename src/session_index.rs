@@ -69,11 +69,12 @@ pub const MOST_THREADS: usize = 20_000;
 
 // ---- letters and words ---------------------------------------------------------------------------------------------
 
-/// A letter as a search sees it: lower case, with the accents of the Latin letters taken off (`é` is `e`, `Ñ` is `n`), and `ё` as `е`.
+/// A letter as a search sees it: lower case, with the accents of the Latin letters taken off (`é` is `e`, `Ñ` is `n`), `ё` as `е` and the
+/// sigma that ends a word as the other one (`ς` is `σ`, as it is for the rest of the one-character folds: `fold::letter`).
 /// One letter for one letter, so a place in the folded text is a place in the text as it was written. `й` stays `й`: it is a letter of
 /// its own, not an `и` with a mark.
 pub fn fold(letter: char) -> char {
-    let lower = letter.to_lowercase().next().unwrap_or(letter);
+    let lower = crate::fold::letter(letter);
     match lower {
         '\u{e0}'..='\u{e5}' | '\u{101}' | '\u{103}' | '\u{105}' => 'a',
         '\u{e7}' | '\u{107}' | '\u{109}' | '\u{10b}' | '\u{10d}' => 'c',

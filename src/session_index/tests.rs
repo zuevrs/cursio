@@ -62,6 +62,19 @@ fn letters_are_folded_to_what_a_person_types() {
     }
 }
 
+/// b2728: the sigma that ends a word, written small (`ς`), is the sigma (`σ`) that a capital one is made small as, a letter at a time: `ΟΔΟΣ` is `οδος` to a search of the words, and so is `σίσυφος` for `ΣΊΣΥΦΟΣ`.
+#[test]
+fn the_small_sigma_that_ends_a_word_is_the_sigma_that_a_capital_one_is_made_small_as() {
+    assert_eq!(fold('\u{3c2}'), '\u{3c3}');
+    assert_eq!(fold('\u{3a3}'), '\u{3c3}');
+    let (odos, odos_capital) = ("\u{3bf}\u{3b4}\u{3bf}\u{3c2}", "\u{39f}\u{394}\u{39f}\u{3a3}");
+    let (sisyphus, sisyphus_capital) = ("\u{3c3}\u{3af}\u{3c3}\u{3c5}\u{3c6}\u{3bf}\u{3c2}", "\u{3a3}\u{38a}\u{3a3}\u{3a5}\u{3a6}\u{39f}\u{3a3}");
+    for (text, query) in [(odos_capital, odos), (odos, odos_capital), (sisyphus_capital, sisyphus), (sisyphus, sisyphus_capital), (odos, odos)] {
+        assert!(words(query).say(text), "{query:?} in {text:?}");
+    }
+    assert!(!words("\u{3bf}\u{3b4}\u{3bf}\u{3c2}").say("\u{3bf}\u{3b4}\u{3bf}\u{3c4}"), "another letter is another word");
+}
+
 #[test]
 fn a_word_has_its_place_in_letters() {
     let mut found = Vec::new();

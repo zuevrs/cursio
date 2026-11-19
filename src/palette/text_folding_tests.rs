@@ -3,9 +3,9 @@
 //! Each is held against the table of `testkit::text_folding_pairs`: what is found, the marks lie between characters of the text that was
 //! given and are the letters that were typed, nothing panics, and ten thousand entries are looked through in a bounded time of CPU.
 //!
-//! The title, the files and the lines fold a letter by letter (`lower`: the first character of `char::to_lowercase`, so `İ` is `i` and a capital
-//! sigma is `σ` wherever it stands); the second line and the keywords fold the whole text (`str::to_lowercase`: `İ` is `i` and a dot, and a sigma
-//! that ends a word is `ς`). `ё` is never `е` and a letter with a mark is never the letter apart from it; but a letter written as itself and the
+//! The title, the files and the lines fold a letter by letter (`lower`, which is `fold::letter`: `İ` is `i`, and a capital sigma, `σ` and the `ς` that ends a
+//! word are one letter, b2728); the second line and the keywords fold the whole text (`fold::lower`: a sigma that ends a word is `ς` in both, and `İ` is `i`
+//! with its dot let go). `ё` is never `е` and a letter with a mark is never the letter apart from it; but a letter written as itself and the
 //! same letter written as a base and its mark are one letter (fix153 t3: both sides go through `crate::fold` first), and a mark is told of the text
 //! as it was given, every character of the letter.
 use super::*;
@@ -75,13 +75,31 @@ fn assert_marks_are_what_was_typed(surface: &str, outcomes: &[Outcome]) {
     }
 }
 
+/// What one field of a row is asked for a pair of the table.
+type Ask = fn(&Pair) -> Outcome;
+
+/// b2728: a sigma that ends a word is the sigma that stands in the middle of one, and the dotted capital of Turkish is the `i`, in every field of a row and whichever way round: the five
+/// pairs of the table that are those, held against the title, the second line, the keywords, a file and a command that was run.
+#[test]
+fn a_final_sigma_and_the_dotted_capital_are_found_in_each_others_form_in_every_field_of_a_row() {
+    let wanted = ["tr_dotted_capital_for_i", "tr_i_for_dotted_capital", "el_final_sigma_for_capital", "el_capital_for_final_sigma", "el_medial_and_final_sigma"];
+    let asks: [(&str, Ask); 5] = [("title", by_title), ("second line", by_second_line), ("keywords", by_keywords), ("file", by_path), ("command line", by_command_line)];
+    let mut missed = Vec::new();
+    for name in wanted {
+        let pair = pairs::PAIRS.iter().find(|pair| pair.name == name).expect("a pair of the table");
+        for (field, ask) in asks {
+            if !ask(pair).found {
+                missed.push(format!("{field}: {name}"));
+            }
+        }
+    }
+    assert!(missed.is_empty(), "not found: {missed:?}");
+}
+
 #[test]
 fn a_title_is_found_by_letters_in_order_with_each_letter_folded_by_itself() {
-    let golden = "YYY--YYYYYYYY--YYY--Y----YYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
+    let golden = "YYY--YYYYYYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
     let deviations = [
-        "el_final_sigma_for_capital",
-        "el_capital_for_final_sigma",
-        "el_medial_and_final_sigma",
         "flag_across_two_flags",
     ];
     let outcomes = pairs::run("palette title", golden, &deviations, by_title);
@@ -90,13 +108,9 @@ fn a_title_is_found_by_letters_in_order_with_each_letter_folded_by_itself() {
 
 #[test]
 fn a_second_line_is_found_by_the_beginning_of_a_word_with_the_whole_text_folded() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-Y-YYYY---YYYY---YY-Y----Y---YYY--YY--";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYY---YYYY---YY-Y----Y---YYY--YY--";
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
-        "el_capital_for_final_sigma",
         "vi_stacked_capital",
-        // A query of two words is never a word that a line begins (`loose` drops the space), in either form of the letter: the fold does not change it.
         "vi_stacked_apart_in_text",
         "vi_stacked_apart_in_query",
         "emoji_skin_whole",
@@ -109,13 +123,9 @@ fn a_second_line_is_found_by_the_beginning_of_a_word_with_the_whole_text_folded(
 
 #[test]
 fn the_keywords_of_a_row_are_found_as_its_second_line_is() {
-    let golden = "YYY--YYY-Y--Y--YYY--Y-Y-YYYY---YYYY---YY-Y----Y---YYY--YY--";
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYY---YYYY---YY-Y----Y---YYY--YY--";
     let deviations = [
-        "tr_dotted_capital_for_i",
-        "tr_i_for_dotted_capital",
-        "el_capital_for_final_sigma",
         "vi_stacked_capital",
-        // A query of two words is never a word that a line begins (`loose` drops the space), in either form of the letter: the fold does not change it.
         "vi_stacked_apart_in_text",
         "vi_stacked_apart_in_query",
         "emoji_skin_whole",
@@ -132,11 +142,8 @@ fn the_keywords_of_a_row_are_found_as_its_second_line_is() {
 
 #[test]
 fn a_file_is_found_by_its_name_and_by_its_folders_with_each_letter_folded_by_itself() {
-    let golden = "YYY--YYYYYYYY--YYY--Y----YYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
+    let golden = "YYY--YYYYYYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
     let deviations = [
-        "el_final_sigma_for_capital",
-        "el_capital_for_final_sigma",
-        "el_medial_and_final_sigma",
         "flag_across_two_flags",
     ];
     let outcomes = pairs::run("palette file", golden, &deviations, by_path);
@@ -145,11 +152,8 @@ fn a_file_is_found_by_its_name_and_by_its_folders_with_each_letter_folded_by_its
 
 #[test]
 fn a_command_that_was_run_is_found_by_its_line_with_each_letter_folded_by_itself() {
-    let golden = "YYY--YYYYYYYY--YYY--Y----YYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
+    let golden = "YYY--YYYYYYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
     let deviations = [
-        "el_final_sigma_for_capital",
-        "el_capital_for_final_sigma",
-        "el_medial_and_final_sigma",
         "flag_across_two_flags",
     ];
     let outcomes = pairs::run("palette command line", golden, &deviations, by_command_line);
