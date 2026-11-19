@@ -4342,7 +4342,7 @@ impl Server {
                 pty::hang_up(&pane.master, pane.pid);
             }
         }
-        std::thread::sleep(Duration::from_millis(250));
+        wait_for_programs(PROGRAMS_END_WITHIN, || panes.iter().all(|pane| pane.pid == 0 || lock(&pane.inner).exited.is_some()));
         for pane in &panes {
             if lock(&pane.inner).exited.is_none() {
                 pty::kill(&pane.master, pane.pid);
@@ -6377,6 +6377,20 @@ extern "C" fn on_shutdown_signal(sig: libc::c_int) {
         unsafe {
             let _ = libc::write(fd, byte.as_ptr().cast(), 1);
         }
+    }
+}
+
+/// How long the server gives the programs of its panes to end after it has hung them up, before it kills what is left: as long as a closed pane's program
+/// is given. A Cursio that is quit while an agent is at work hangs up the program that holds the agent's group, and the handler of that hang-up stands the
+/// holder down, asks the group to end and kills what is left a second later (`acp::cli::ended_by`); a kill of the program before that second is over leaves
+/// the handler no time to kill the group, and what the agent started outlives the quit. A program that ends sooner is not waited for.
+pub(crate) const PROGRAMS_END_WITHIN: Duration = Duration::from_secs(2);
+
+/// Waits until `all_ended` says so, looking every 10 ms, for at most `grace`: a server whose programs have all ended is not kept for the rest of it.
+pub(crate) fn wait_for_programs(grace: Duration, mut all_ended: impl FnMut() -> bool) {
+    let until = Instant::now() + grace;
+    while Instant::now() < until && !all_ended() {
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
