@@ -88,6 +88,9 @@ pub fn read_line_capped(reader: &mut impl BufRead, line: &mut Vec<u8>, most: usi
 /// The longest line that the far end may say: far more than any answer (every file of a project is at most 40,000 paths).
 const MOST_ANSWER: usize = 64 << 20;
 
+/// The longest line that a window may ask with: a question is some words and the paths of a project, or of sixteen (`MOST_ROOTS`), far less than this.
+const MOST_QUESTION: usize = 8 << 20;
+
 /// A question to the far end.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -429,8 +432,20 @@ pub fn serve_in(
     }
     let busy = Arc::new(AtomicUsize::new(0));
     let load_sampler = Arc::new(Mutex::new(crate::loadmeter::Sampler::far()));
-    for line in BufReader::new(input).lines() {
-        let line = line?;
+    let mut questions = BufReader::new(input);
+    let mut bytes = Vec::new();
+    loop {
+        // A line is read as bytes, to its end and no further than a question goes: what is not text, or is longer, is no question and is said to be
+        // none, where a reader of lines that stops at it stops hearing a window that is alive.
+        let line = match read_line_capped(&mut questions, &mut bytes, MOST_QUESTION)? {
+            LineRead::End => break,
+            LineRead::Line => String::from_utf8(std::mem::take(&mut bytes)).ok(),
+            LineRead::Long => None,
+        };
+        let Some(line) = line else {
+            say(&Told { error: Some("that is not a question".to_string()), ..Told::default() });
+            continue;
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -1732,6 +1747,35 @@ mod tests {
         assert!(told.iter().any(|told| told.id == 5 && told.error.as_deref().is_some_and(|error| error.contains("does not know"))));
         assert!(told.iter().any(|told| told.id == 6 && told.home.is_some()));
         drop(window);
+    }
+
+    #[test]
+    fn a_line_that_is_not_text_is_not_a_question_and_the_far_end_goes_on_and_ends_when_its_input_does() {
+        let (window, far) = UnixStream::pair().unwrap();
+        let (far_out, window_out) = UnixStream::pair().unwrap();
+        let mut ask = window.try_clone().unwrap();
+        let served = std::thread::spawn(move || serve(far, far_out));
+        // What a window makes is text, a path in it too. A line of bytes that no window made (a connection that garbled one, a program that is not a
+        // window) is no question, and no reason to stop answering the ones that come after it.
+        ask.write_all(b"{\"id\":4,\"op\":\"root\",\"dir\":\"\xff\xfe\"}\n").unwrap();
+        ask.write_all(b"\xc3\n").unwrap();
+        ask.write_all(br#"{"id":6,"op":"home"}"#).unwrap();
+        ask.write_all(b"\n").unwrap();
+        let mut lines = BufReader::new(window_out);
+        let mut line = String::new();
+        lines.read_line(&mut line).unwrap();
+        assert!(line.starts_with(READY), "{line}");
+        let mut told = Vec::new();
+        for _ in 0..3 {
+            line.clear();
+            assert_ne!(lines.read_line(&mut line).unwrap(), 0, "the far end ended at a line that is not text, with {told:?} said");
+            told.push(serde_json::from_str::<Told>(line.trim_end()).unwrap());
+        }
+        assert_eq!(told.iter().filter(|told| told.id == 0 && told.error.as_deref() == Some("that is not a question")).count(), 2, "{told:?}");
+        assert!(told.iter().any(|told| told.id == 6 && told.home.is_some()), "{told:?}");
+        drop(ask);
+        drop(window);
+        assert!(served.join().unwrap().is_ok(), "the far end ends well when it is hung up on");
     }
 
     /// This computer as the far end of a test: the agents of the table, the programs that are said to be on it, and a
