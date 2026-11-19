@@ -65,11 +65,13 @@ pub(crate) fn pin_home_in_test(folder: PathBuf) -> HomePin {
     HomePin { prev }
 }
 
+/// Whether the name of a program is a shell's. `pwsh` (PowerShell 7) is one on every system, as `bash` is (b2690): people run it on a Mac and a Linux too, and a line typed into it that names an
+/// agent is a start as much as one typed into `zsh`. `cmd` and `powershell` are Windows' own, and the names of those, in any case, are shells only there.
 pub fn is_shell(name: &str) -> bool {
     let name = name.trim_start_matches('-');
     matches!(
         name,
-        "zsh" | "bash" | "fish" | "sh" | "dash" | "ksh" | "tcsh" | "csh" | "nu" | "xonsh" | "elvish" | "login"
+        "zsh" | "bash" | "fish" | "sh" | "dash" | "ksh" | "tcsh" | "csh" | "nu" | "xonsh" | "elvish" | "login" | "pwsh"
     ) || (cfg!(windows) && ["cmd", "powershell", "pwsh"].iter().any(|shell| name.eq_ignore_ascii_case(shell)))
 }
 
@@ -1836,9 +1838,15 @@ mod tests {
 
     #[test]
     fn the_shells_of_windows_are_shells_there_and_names_like_any_other_elsewhere() {
-        for name in ["cmd", "powershell", "pwsh", "CMD", "PowerShell"] {
+        for name in ["cmd", "powershell", "CMD", "PowerShell"] {
             assert_eq!(is_shell(name), cfg!(windows), "{name}");
         }
+        // Mended to the NEW fact (b2690): `pwsh` (PowerShell 7) is a program that people run on a Mac and a Linux too, and where it is run it is a shell as `bash` is, so it is one everywhere;
+        // `PWSH` is a name like any other where the file system tells the case apart.
+        for name in ["pwsh", "-pwsh"] {
+            assert!(is_shell(name), "{name}");
+        }
+        assert_eq!(is_shell("PWSH"), cfg!(windows));
         assert!(is_shell("bash") && is_shell("-zsh") && !is_shell("ping") && !is_shell("cmder") && !is_shell(""));
     }
 
