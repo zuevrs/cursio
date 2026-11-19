@@ -84,6 +84,9 @@ impl Engine {
             session: self.opts.resume.clone(),
         };
         self.window(out, hello);
+        // The first message that a helper was started with stands in its window now, as the row of a message that waits (`Event::Early`), and not only when the agent is up
+        // and its turn says it (b1798).
+        self.tell_first_prompt_early(out);
         self.initialize(out);
         let program = self.opts.command.first().cloned().unwrap_or_default();
         let note = self.look.dim(&format!("starting {}\u{2026}", base_name(&program)));
@@ -92,6 +95,18 @@ impl Engine {
         // name it is told with is the one it keeps.
         if self.opts.name.is_some() {
             self.tell_first_prompt(out);
+        }
+    }
+
+    /// Tells the window the words that this Thread was started with as a message that waits for the agent (`Event::Early`): the first thing a helper's window shows is what
+    /// it was asked to do, and the turn that says the same words is that row (`ChatLog::apply`). A Thread that goes back to a session, forks one or is a side has rows of its
+    /// own to show first, and words too long for one event of the wire are told by the turn alone.
+    fn tell_first_prompt_early(&mut self, out: &mut Vec<Out>) {
+        if self.opts.resume.is_some() || self.opts.fork.is_some() || self.opts.side.is_some() {
+            return;
+        }
+        if let Some(text) = self.first_prompt_task().filter(|text| !too_long(text)) {
+            self.window(out, chat::Event::Early { text });
         }
     }
 

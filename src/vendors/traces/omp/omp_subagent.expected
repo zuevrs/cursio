@@ -1,4 +1,5 @@
 Hello who="omp" cwd="/work/project" ready=false session=-
+Early text="subagent"
 Forkable can=true
 Takes image=false
 Wakeable can=true
