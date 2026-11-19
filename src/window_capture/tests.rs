@@ -352,3 +352,18 @@ fn the_names_of_captures_that_are_asked_for_one_after_the_other_are_all_differen
     assert!(first.file_name().is_some_and(|name| name.to_string_lossy().starts_with("window-")), "{first:?}");
     assert!(first.file_name() < second.file_name(), "names go up with the time, which is how the one used longest ago is told");
 }
+
+// ---- the tone of a capture (b2604, e) ---------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_tone_is_wanted_for_a_capture_only_where_a_sound_of_the_notifications_is_on() {
+    use crate::config::Config;
+    assert!(!sound_wanted(&Config::default()), "every sound is off as a file starts: the capture is as quiet as the rest");
+    for key in ["working_sound", "needs_sound", "error_sound", "done_sound"] {
+        let config = Config::parse(&format!("[notifications]\n{key} = true\n")).unwrap();
+        assert!(sound_wanted(&config), "{key} is on");
+    }
+    // The master of the banners does not take a tone away, and a sound that is off is no tone.
+    assert!(sound_wanted(&Config::parse("[notifications]\nenabled = false\ndone_sound = true\n").unwrap()));
+    assert!(!sound_wanted(&Config::parse("[notifications]\ndone_sound = false\n").unwrap()));
+}

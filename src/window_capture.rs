@@ -326,6 +326,13 @@ pub fn kept_at(shot: &Shot) -> String {
     tr_f!("No pane to put the window of {app} in: the picture is at {path}", app = shot.about.app, path = shot.path.display())
 }
 
+/// Whether a tone says that a capture is made: where the person has switched on a sound in Notifications (any of the four, the one thing that says that they want to be told with a sound).
+/// With all of them off, which is how a file starts, the capture is as quiet as the rest of Cursio.
+pub fn sound_wanted(config: &crate::config::Config) -> bool {
+    use crate::config::grid::{STATES, Way, fires};
+    STATES.into_iter().any(|state| fires(state, Way::Sound, config))
+}
+
 /// What the pill adds where the words of the window were asked for and are not there for a reason that the person can mend or should know.
 pub fn text_note(shot: &Shot) -> Option<String> {
     match shot.text {

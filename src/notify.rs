@@ -412,6 +412,16 @@ fn noop_focus() -> bool {
     false
 }
 
+/// Plays the tone of a capture of a window with the Mac's sound service (`window_capture`, b2604): the service that plays the tones of the grid. The shell holds it behind a seam, so
+/// that a test and a scripted run never reach it.
+#[cfg(any(target_os = "macos", test))]
+pub fn system_capture_tone(volume: crate::config::SoundVolume) {
+    #[cfg(target_os = "macos")]
+    crate::macos::play_tone(&tone::capture_wav(volume));
+    #[cfg(not(target_os = "macos"))]
+    let _ = volume;
+}
+
 /// `8s`, `2m 14s`, `1h 5m`.
 pub fn how_long(took: Duration) -> String {
     crate::elapsed::took(took)

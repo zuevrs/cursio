@@ -10,6 +10,8 @@ use std::sync::Arc;
 pub(super) struct Keeping {
     /// What the system is asked: the Mac, or a screen that is not there (a scripted run and a test).
     pub(super) eyes: Arc<dyn Eyes>,
+    /// What plays the tone of a capture at a volume (`notifications.sound_volume`: the tone is one of Cursio's own sounds): the system's sound service, or nothing where nothing may be heard (a scripted run, a test).
+    chime: fn(crate::config::SoundVolume),
     /// The capture that is being made: it ends when this is dropped, which is when the next one takes its place.
     _task: Option<Task<()>>,
     /// When the last capture began: the key pressed again in the seconds after is left alone, as the frame's is.
@@ -19,18 +21,27 @@ pub(super) struct Keeping {
     pub(super) last: Option<PathBuf>,
     #[cfg(test)]
     pub(super) said: Option<String>,
+    /// How many times the tone was asked for, for a test to look at.
+    #[cfg(test)]
+    pub(super) chimes: usize,
 }
+
+/// The tone of a run that may not be heard.
+fn silent(_: crate::config::SoundVolume) {}
 
 impl Keeping {
     pub(super) fn new(scripted: bool) -> Keeping {
         Keeping {
             eyes: window_capture::eyes(scripted),
+            chime: if scripted || cfg!(test) { silent } else { crate::notify::system_capture_tone },
             _task: None,
             taking: None,
             #[cfg(test)]
             last: None,
             #[cfg(test)]
             said: None,
+            #[cfg(test)]
+            chimes: 0,
         }
     }
 }
@@ -103,6 +114,14 @@ impl Shell {
                 return;
             }
         };
+        // A short tone says that the picture is made, for a person who is looking at another app: only where a sound of the Notifications is on.
+        if window_capture::sound_wanted(&self.config) {
+            (self.capture.chime)(self.config.notifications.sound_volume);
+            #[cfg(test)]
+            {
+                self.capture.chimes += 1;
+            }
+        }
         let typed = region::typed(&shot.path);
         let at = self
             .workspace()

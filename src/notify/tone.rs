@@ -57,7 +57,11 @@ const ATTACK_MS: f32 = 8.0;
 
 /// The samples of a state's tone at a volume, mono, 16 bits, at `RATE`.
 pub fn samples(state: State, volume: SoundVolume) -> Vec<i16> {
-    let notes = notes(state);
+    render(notes(state), loudness(state), volume)
+}
+
+/// The samples of a tone made of `notes`, mono, 16 bits, at `RATE`, as loud as `loudness` of `PEAK` and at a volume (the volume of Cursio's own sounds: `notifications.sound_volume`).
+fn render(notes: &[Note], loudness: f32, volume: SoundVolume) -> Vec<i16> {
     let total = notes.iter().map(|note| note.at + note.lasts).max().unwrap_or(0).min(LONGEST_MS);
     let count = (u64::from(total) * u64::from(RATE) / 1000) as usize;
     let mut wave = vec![0.0_f32; count];
@@ -79,7 +83,7 @@ pub fn samples(state: State, volume: SoundVolume) -> Vec<i16> {
         }
     }
     let loudest = wave.iter().fold(0.0_f32, |most, sample| most.max(sample.abs())).max(f32::EPSILON);
-    let gain = loudness(state) * PEAK * volume.gain() * f32::from(i16::MAX) / loudest;
+    let gain = loudness * PEAK * volume.gain() * f32::from(i16::MAX) / loudest;
     wave.iter().map(|sample| (sample * gain).round() as i16).collect()
 }
 
@@ -91,9 +95,29 @@ fn loudness(state: State) -> f32 {
     }
 }
 
+/// The notes of the tone of a capture of a window (b2604): two quick ticks that rise, as a shutter's does, dry and short beside the bells of what asks and what finished.
+#[cfg(any(target_os = "macos", test))]
+const CAPTURE: [Note; 2] = [Note { at: 0, lasts: 55, hertz: 1318.5, weight: 0.8 }, Note { at: 50, lasts: 90, hertz: 1760.0, weight: 1.0 }];
+
+/// The samples of the tone of a capture at a volume, as loud as the tones of what asks: it is one of Cursio's own sounds and the volume row of Notifications rules it as it rules the rest.
+#[cfg(any(target_os = "macos", test))]
+pub fn capture_samples(volume: SoundVolume) -> Vec<i16> {
+    render(&CAPTURE, 0.8, volume)
+}
+
+/// The tone of a capture at a volume as the bytes of a WAV file: the sound service plays it as it plays the others.
+#[cfg(any(target_os = "macos", test))]
+pub fn capture_wav(volume: SoundVolume) -> Vec<u8> {
+    wav_of(capture_samples(volume))
+}
+
 /// A state's tone at a volume as the bytes of a WAV file (a 44-byte header and the samples as little-endian 16-bit numbers).
 pub fn wav(state: State, volume: SoundVolume) -> Vec<u8> {
-    let samples = samples(state, volume);
+    wav_of(samples(state, volume))
+}
+
+/// The bytes of a WAV file of these samples.
+fn wav_of(samples: Vec<i16>) -> Vec<u8> {
     let data = (samples.len() * 2) as u32;
     let mut bytes = Vec::with_capacity(44 + samples.len() * 2);
     bytes.extend_from_slice(b"RIFF");
@@ -207,5 +231,22 @@ mod tests {
             assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize, count * 2);
             assert_eq!(bytes.len(), 44 + count * 2);
         }
+    }
+
+    #[test]
+    fn the_tone_of_a_capture_is_short_and_quiet_starts_and_ends_at_silence_and_is_none_of_the_four() {
+        let wave = capture_samples(SoundVolume::Normal);
+        let ms = wave.len() as u64 * 1000 / u64::from(RATE);
+        assert!(ms > 0 && ms <= u64::from(LONGEST_MS), "it lasts {ms} ms");
+        let peak = wave.iter().map(|sample| i32::from(*sample).abs()).max().unwrap();
+        assert!(peak <= (PEAK * f32::from(i16::MAX)).round() as i32 + 1 && peak >= 1_000, "it peaks at {peak}");
+        assert!(i32::from(wave[0]).abs() <= 50 && i32::from(*wave.last().unwrap()).abs() <= 120, "it starts at {} and ends at {}", wave[0], wave.last().unwrap());
+        for state in STATES {
+            assert_ne!(wave, samples(state), "it sounds as {state:?} does");
+        }
+        let bytes = capture_wav(SoundVolume::Normal);
+        assert_eq!((&bytes[0..4], &bytes[8..16], &bytes[36..40]), (&b"RIFF"[..], &b"WAVEfmt "[..], &b"data"[..]));
+        assert_eq!(bytes.len(), 44 + wave.len() * 2);
+        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize, bytes.len() - 8, "the size of the file");
     }
 }

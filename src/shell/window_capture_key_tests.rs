@@ -113,3 +113,25 @@ fn the_words_of_the_window_asked_for_without_the_leave_to_read_other_apps_leave_
         assert!(words.contains("Notes") && !words.contains("without its text"), "text {text}, reading {reading}: {words}");
     }
 }
+
+/// How many times one press of the key asked for the tone, on a shell made with this config and, where one is given, this screen.
+fn chimes_after_a_press(cx: &mut TestAppContext, config: Config, eyes: Option<Arc<dyn crate::window_capture::Eyes>>) -> usize {
+    let o = opened(cx, config);
+    if let Some(eyes) = eyes {
+        o.shell.update(cx, |shell, _| shell.capture.eyes = eyes);
+    }
+    press(cx, &o);
+    o.shell.read_with(cx, |shell, _| shell.capture.chimes)
+}
+
+#[gpui_kit::test]
+fn a_tone_says_that_the_picture_is_made_only_where_a_sound_of_the_notifications_is_on_and_only_when_it_is_made(cx: &mut TestAppContext) {
+    let mut quiet = Config::default();
+    quiet.capture.enabled = true;
+    assert_eq!(chimes_after_a_press(cx, quiet.clone(), None), 0, "every sound is off as a file starts: the capture is as quiet as the rest");
+    let mut loud = quiet;
+    loud.notifications.done_sound = true;
+    assert_eq!(chimes_after_a_press(cx, loud.clone(), None), 1, "one sound on: the picture that was made is told by a tone");
+    let blind: Arc<dyn crate::window_capture::Eyes> = Arc::new(crate::window_capture::StandIn { recording: false, ..crate::window_capture::StandIn::sample() });
+    assert_eq!(chimes_after_a_press(cx, loud, Some(blind)), 0, "a press that made no picture has no tone");
+}

@@ -25,7 +25,7 @@ fn switch_title() -> &'static str {
 }
 
 fn switch_detail() -> &'static str {
-    tr!("Off until you switch it on. The picture waits in the field of your Thread until you send it")
+    tr!("Off until you switch it on. The picture waits in the field of your Thread until you send it; a short tone says it is taken where Notifications has a sound on")
 }
 
 fn step_one_title() -> &'static str {
