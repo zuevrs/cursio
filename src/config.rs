@@ -2725,6 +2725,28 @@ impl SendWhileWorking {
     }
 }
 
+/// How wide the column of a Thread is at most (`thread_width`): `narrow` (a little less than it was), `normal` (780 points, the width it has always had) or `wide` (no cap:
+/// the messages and the field are as wide as the pane). A pane that is narrower than the column has all of itself either way.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ThreadWidth {
+    Narrow,
+    #[default]
+    Normal,
+    Wide,
+}
+
+impl ThreadWidth {
+    /// The word that the file has for it (`thread_width = "wide"`), as the settings row writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ThreadWidth::Narrow => "narrow",
+            ThreadWidth::Normal => "normal",
+            ThreadWidth::Wide => "wide",
+        }
+    }
+}
+
 /// What goes along when a Thread is switched to another agent and nothing was chosen on the switch of its hand-off door (`switch_carries`): `everything`
 /// (what a hand-off always carried: the goal, what was asked, the files, the plan and where it stopped), `summary` (the goal, the plan and where it stopped,
 /// with the uncommitted changes as a git diff) or `plan` (the goal, the plan and the to-dos, and nothing of what was said). The switch of the door says the
@@ -3817,6 +3839,12 @@ pub struct Config {
     /// What the key that sends does while the agent works: `queue` (not said: the message waits for the turn to end) or `steer` (it goes into the turn at once, where
     /// the agent takes it). Read it through `send_while_working()`; the file's own word is kept so that a default is not written out.
     pub send_while_working: Option<SendWhileWorking>,
+    /// How wide the column of a Thread is at most: `narrow`, `normal` (not said: 780 points, as it has always been) or `wide` (no cap). Read it through `thread_width()`;
+    /// the file's own word is kept so that a default is not written out.
+    pub thread_width: Option<ThreadWidth>,
+    /// Whether long lines of code, of a diff and of what a command printed wrap to the next line, which they do not unless this says `true` (a block of code scrolls
+    /// along and the other lines are cut). Read it through `wrap_code()`; the file's own word is kept so that a default is not written out.
+    pub wrap_code: Option<bool>,
     /// The models that were starred in a Thread's list of models, for each agent (`[model_stars]`, by the agent's key: `claude`, `codex` ...), as the
     /// values that the agent gave the models, in the order they were starred. A starred model stands first in its group of the list. An agent that
     /// has none has no key (the last star taken off takes it out), and a value that the agent no longer lists marks nothing (`stars_of`).
@@ -4222,6 +4250,8 @@ impl Default for Config {
             new_page: None,
             send_with: None,
             send_while_working: None,
+            thread_width: None,
+            wrap_code: None,
             model_stars: std::collections::BTreeMap::new(),
             small_job_model: std::collections::BTreeMap::new(),
             retry_failed_turns: None,
@@ -4489,6 +4519,16 @@ impl Config {
     /// What the key that sends does while the agent works: queue the message unless the file says steer.
     pub fn send_while_working(&self) -> SendWhileWorking {
         self.send_while_working.unwrap_or_default()
+    }
+
+    /// How wide the column of a Thread is at most: 780 points unless the file says another step.
+    pub fn thread_width(&self) -> ThreadWidth {
+        self.thread_width.unwrap_or_default()
+    }
+
+    /// Whether long lines of code, of a diff and of what a command printed wrap: not unless the file says so.
+    pub fn wrap_code(&self) -> bool {
+        self.wrap_code.unwrap_or(false)
     }
 
     /// The models starred for the agent whose key is `agent` (`claude`), in the order they were starred: none where the file has none.
@@ -5547,6 +5587,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # message into a turn (the others queue it). With Return as the key that sends, Command and Return
 # does the other of the two. (The settings, Agents, More, choose it.)
 # send_while_working = "queue"
+# How wide the column of a thread is at most. "normal": 780 points, as it has always been.
+# "narrow": a little narrower, for shorter lines. "wide": no cap, the messages and the field are as
+# wide as the pane. (The settings, Agents, More, choose it.)
+# thread_width = "normal"
+# Whether long lines of code blocks, of diffs and of what a command printed wrap to the next line.
+# false: a block of code scrolls along and the other lines are cut at the edge, as they always were.
+# (The settings, Agents, More, switch it on or off.)
+# wrap_code = false
 # Whether a thread sends a turn again by itself when the service failed it before the agent said or did
 # anything (it was overloaded, or the connection dropped): after 8, 16 and 32 seconds, with a line at the
 # end of the thread that says so and a Stop, and the card that it has now once the third try fails. A login,
@@ -9542,3 +9590,7 @@ mod work_limit_tests;
 // `send_with` and `send_while_working`: which key sends a message from a Thread's field, and what it does while the agent works.
 #[cfg(test)]
 mod send_keys_tests;
+
+// `thread_width` and `wrap_code`: how wide the column of a Thread is, and whether long lines of code wrap.
+#[cfg(test)]
+mod thread_width_tests;

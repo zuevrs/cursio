@@ -357,6 +357,9 @@ mod attach_window;
 mod resume_by_message;
 // `Move to background` on the row of a command that is at work, where the agent's steer moves it (b1699).
 mod command_background;
+// How wide the column of a Thread is and whether the long lines of code wrap, as the rows of the settings say (`thread_width`, `wrap_code`).
+mod column;
+use column::{column_cap, column_guess, wrap_lines};
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1422,6 +1425,8 @@ pub struct ChatView {
     web_links: crate::config::WebLinks,
     /// Which key sends and what it does while the agent works (the rows `Send a message with` and `While the agent works` of the settings: `send_ways`).
     send_choice: send_ways::Choice,
+    /// How wide the column is and whether long lines wrap, as the Thread last laid its rows out (the rows `Thread width` and `Wrap long lines` of the settings: `column`).
+    column_look: (crate::config::ThreadWidth, bool),
     /// How many of the first items were told again from a session's history (`ChatLog::history`) when `slots` were set: the turns in them are
     /// over with no footer, and a Thread that is told that later (`Event::Resumed` comes after the items) sets all its slots again.
     history: usize,
@@ -2015,6 +2020,7 @@ impl ChatView {
             calls,
             web_links: config_of_the_thread().terminal.web_links,
             send_choice: send_ways::Choice::of(&config_of_the_thread()),
+            column_look: column::of_the_thread(),
             history,
             new_page: config_of_the_thread().new_page(),
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),

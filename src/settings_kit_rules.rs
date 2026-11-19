@@ -91,7 +91,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (b2780): the row `Ask before an old Thread` (the question before a cold resume of a Claude Code Thread, key `ask_before_cold_resume`) is one more row of this fold, 23 -> 24.
     // Mended to the new fact (b2753): the row `Threads working at once` (the most Threads that work at once on this computer, beside the cap on what one agent starts) is one more, 24 -> 25.
     // Mended to the new fact (b2783): the rows `Send a message with` and `While the agent works` are two more rows of this fold, 25 -> 27.
-    ("Agents", "fold agents", 27, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, and three forms: the Agents page's own item splits it"),
+    // Mended to the new fact (b2782): the rows `Thread width` and `Wrap long lines` are two more rows of this fold, 27 -> 29.
+    ("Agents", "fold agents", 29, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, and three forms: the Agents page's own item splits it"),
     // New fact (b2780): the page has one switch of its own, `Show what is left`, which every bar of a plan follows (key `limits_left`). It stands alone under the cards of the plans that it turns and over the Used card.
     ("Subscriptions", "first", 1, "the one switch of the page, alone under the cards of the plans that it turns and with no word over it: the Subscriptions page's own item"),
 ];

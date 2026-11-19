@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::checkpoint::Limits;
-use crate::config::{SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep};
+use crate::config::{SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep, ThreadWidth};
 use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
@@ -49,6 +49,14 @@ pub(in crate::settings_ui) const SEND_WHILE_WORKING: &str = tr_const!("While the
 pub(in crate::settings_ui) const SEND_WHILE_WORKING_ABOUT: &str =
     tr_const!("What the key that sends does with a message. Queue: it waits for the turn to end. Steer: it goes into the turn at once, where the agent takes a message in.");
 pub(in crate::settings_ui) const SEND_WHILE_WORKING_WORDS: &str = "queue steer send message while agent works working busy turn follow up interrupt return enter thread chat";
+/// The two rows about how the lines of a Thread are set: how wide the column is, and whether long lines of code wrap.
+pub(in crate::settings_ui) const THREAD_WIDTH: &str = tr_const!("Thread width");
+pub(in crate::settings_ui) const THREAD_WIDTH_ABOUT: &str = tr_const!("How wide the messages and the field are. Wide uses the whole pane.");
+pub(in crate::settings_ui) const THREAD_WIDTH_WORDS: &str = "width wide narrow normal column messages message thread chat pane text line length measure read margin";
+pub(in crate::settings_ui) const WRAP_CODE: &str = tr_const!("Wrap long lines");
+pub(in crate::settings_ui) const WRAP_CODE_ABOUT: &str =
+    tr_const!("Long lines of code, of a diff and of what a command printed wrap to the next line. Off: a block of code scrolls along and the others are cut.");
+pub(in crate::settings_ui) const WRAP_CODE_WORDS: &str = "wrap long lines code block diff diffs scroll sideways horizontal cut truncate printed output command text";
 /// The row of the search of what was said in the Threads (find anything): the one search finds a message by its words, out of an index that is
 /// one file in Cursio's data folder. It says where the index is, who can read it and that it stays here, and what off does.
 pub(in crate::settings_ui) const SEARCH_THREADS: &str = "Search the words of Threads";
@@ -114,6 +122,8 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.new_page() != start.new_page()
         || config.send_with() != start.send_with()
         || config.send_while_working() != start.send_while_working()
+        || config.thread_width() != start.thread_width()
+        || config.wrap_code() != start.wrap_code()
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
@@ -196,6 +206,17 @@ impl SettingsView {
             cx,
         );
         inside.push(self.row(tr!(SEND_WHILE_WORKING), tr!(SEND_WHILE_WORKING_ABOUT), SEND_WHILE_WORKING_WORDS, send_while_working));
+        // How the lines of a Thread are set: how wide the column is, and whether the long lines of code wrap.
+        let thread_width = self.segments(
+            "settings-thread-width",
+            &[(tr!("Narrow"), ThreadWidth::Narrow), (tr!("Normal"), ThreadWidth::Normal), (tr!("Wide"), ThreadWidth::Wide)],
+            config.thread_width(),
+            Pick::ThreadWidth,
+            cx,
+        );
+        inside.push(self.row(tr!(THREAD_WIDTH), tr!(THREAD_WIDTH_ABOUT), THREAD_WIDTH_WORDS, thread_width));
+        let wrap_code = self.switch("settings-wrap-code", config.wrap_code(), Pick::WrapCode, cx);
+        inside.push(self.row(tr!(WRAP_CODE), tr!(WRAP_CODE_ABOUT), WRAP_CODE_WORDS, wrap_code));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         let ask_cold = self.switch("ask-cold-resume", config.ask_before_cold_resume, Pick::AskBeforeColdResume, cx);

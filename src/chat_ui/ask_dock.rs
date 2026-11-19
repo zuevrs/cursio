@@ -452,11 +452,11 @@ impl ChatView {
     }
 
     /// How wide the inside of the card that asks is in the last frame, in points: the Thread's width less the margin of its column at each side and the
-    /// gutter of the strip (the composer's own padding in `render`), no more than the column holds (`COLUMN`), less the card's own padding at each side.
+    /// gutter of the strip (the composer's own padding in `render`), no more than the column holds (`column_cap`), less the card's own padding at each side.
     /// None before a frame has measured the Thread. What the buttons of a permission fit their words to (`ask_card::always_words`).
     pub(super) fn ask_across(&self, cx: &App) -> Option<f32> {
         let thread = self.thread_width()?;
-        let column = (thread - 2.0 * self.column_margin() - self.rail.read(cx).gutter()).min(COLUMN);
+        let column = (thread - 2.0 * self.column_margin() - self.rail.read(cx).gutter()).min(column_cap());
         Some((column - 2.0 * crate::design::card::PAD).max(0.0))
     }
 

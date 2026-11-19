@@ -574,6 +574,15 @@ impl Workspace {
                 }
             }
         }
+        if new.thread_width() != old.thread_width() || new.wrap_code() != old.wrap_code() {
+            // Every open Thread lays its rows out by the new width and wrap, with no restart.
+            let (width, wrap) = (new.thread_width(), new.wrap_code());
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_column_look(width, wrap, cx));
+                }
+            }
+        }
         if new.send_with() != old.send_with() || new.send_while_working() != old.send_while_working() {
             // Every open Thread says its keys as the rows say and a press does as they say, with no restart.
             let (with, at_work) = (new.send_with(), new.send_while_working());

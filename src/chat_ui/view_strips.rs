@@ -407,7 +407,7 @@ impl ChatView {
         // What the program said, as it said it: the room of its words is the card's, less what the card and its parts keep at each side.
         let details = &ways.plain.details;
         let said = (!details.is_empty()).then(|| {
-            let pane = self.rail.read(cx).room().map_or(COLUMN, |(pane, _)| pane).min(COLUMN);
+            let pane = self.rail.read(cx).room().map_or(column_guess(), |(pane, _)| pane).min(column_cap());
             let width = pane - 2.0 * self.column_margin() - 2.0 * (thread_card::ROOM + thread_card::SIDE);
             let long = details_need_more(details, width);
             let text = div()

@@ -107,7 +107,7 @@ impl ChatView {
     /// How wide the bar of the card is in this pane, in points, for a frame that has none measured: the pane's own width less the margin
     /// of the column on both sides, at most the column, and what the card keeps at each side of its controls.
     fn bar_guess(&self) -> f32 {
-        let card = self.thread_width().map_or(COLUMN, |thread| (thread - 2.0 * self.column_margin()).min(COLUMN));
+        let card = self.thread_width().map_or(column_guess(), |thread| (thread - 2.0 * self.column_margin()).min(column_cap()));
         card - 2.0 * field::SIDE_CONTROLS
     }
 
