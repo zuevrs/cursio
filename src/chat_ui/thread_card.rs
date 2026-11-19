@@ -114,10 +114,12 @@ pub(super) fn folder_cut(folder: &str, most: usize) -> String {
         return folder.to_string();
     }
     let tail = crate::graphemes::tail(folder, most);
-    let begins_a_part = folder[..folder.len() - tail.len()].ends_with('/') || tail.starts_with('/');
+    // The names of a path are parted by a `/`, and on Windows by a `\` as well.
+    let parts = crate::os_paths::separators();
+    let begins_a_part = folder[..folder.len() - tail.len()].ends_with(parts) || tail.starts_with(parts);
     // A cut that fell inside a part of the path leaves the half of a word: that part is let go and what is left begins at the next one.
-    let rest = if begins_a_part { tail } else { tail.split_once('/').map(|(_, rest)| rest).filter(|rest| !rest.is_empty()).unwrap_or(tail) };
-    format!("\u{2026}/{}", rest.trim_start_matches('/'))
+    let rest = if begins_a_part { tail } else { tail.split_once(parts).map(|(_, rest)| rest).filter(|rest| !rest.is_empty()).unwrap_or(tail) };
+    format!("\u{2026}/{}", rest.trim_start_matches(parts))
 }
 
 /// The quiet word of a card that does something (`Review`, `Undo all`, `Steer`): no outline, a tone under it while the pointer is on it. The one shape of it,
