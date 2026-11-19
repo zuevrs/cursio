@@ -93,7 +93,7 @@ The CI job installs the target with rustup. A machine that refuses `rustup targe
 - What fails only at link time or at run time. `cargo check` stops after type checking.
 - Code that is under `cfg(not(windows))` or `cfg(unix)`. That code is skipped, and that is the point of the Windows work.
 - What builds and is wrong on Windows without a word: a `/`, a read of `HOME`, a child with no console. That is
-  `src/win_rules/tests.rs` for three of the twelve kinds, and the list in `docs/WINDOWS.md` for the rest.
+  `src/win_rules/tests.rs` for the thirteen kinds it counts, and the list in `docs/WINDOWS.md` for the rest.
 - A dependency that has no Windows version or needs a Windows host to build. Apart from the two above, this base had none.
 - `cargo deny`: the licences and sources of the Windows targets are checked by `cargo deny`, whose `deny.toml` now lists both
   Windows targets. Advisories need the network and are the Dependencies job's.

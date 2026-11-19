@@ -18,6 +18,7 @@ mod teaching_page_tests;
 mod pc_page_tests;
 mod windows_versions_tests;
 mod remote_page_tests;
+mod leftover_claims_tests;
 
 /// The verbs of the usage text: the word right after `cursio ` on the lines that begin a usage (flags such as `--list` are not
 /// verbs, and neither is the first line, where `cursio` is followed by a gap and what it does).

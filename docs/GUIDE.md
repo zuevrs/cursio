@@ -167,7 +167,7 @@ You get to any tab, command, file, session or word you said with a few letters, 
 3. Or go straight to one kind: ⇧⌘O tabs, ⌘O projects, ⇧⌘S sessions, ⇧⌘B a file, ⌘R the history of your commands.
 4. The Sessions panel (⌥⌘S) lists the sessions that agents had in the project. A row goes back to its session, and the menu of a row has *Open as Thread*.
 
-<img alt="The one search with the word notes finds a tab, commands that were run, files and a session, and Return goes to the notes tab. The Sessions panel lists the sessions that agents had in the project; the menu of the first row has Open as Thread, and the session opens in a tab of its own with what was said in it." src="img/gif/find-anything.gif">
+<img alt="The one search with the word notes finds a tab, commands that were run and commands of Cursio, and Return goes to the notes tab. The Sessions panel lists the sessions that agents had in the project; the menu of the first row has Open as Thread, and the session opens in a tab of its own with what was said in it." src="img/gif/find-anything.gif">
 
 **Next:** [Work on another computer](#work-on-another-computer).
 
@@ -266,7 +266,7 @@ These keys work whatever you are doing, and each is a setting that you can chang
 
 Once a day, when Cursio starts, it asks which version of Cursio is the newest and which version of each installed agent is. When a newer Cursio is out it shows a card once and then a mark in the top bar (with the tabs down the side the mark stands at the foot of the list instead, before its `...` button). A window whose tab list is put away has no top bar and so no mark: Settings, About lists the newer versions, and *Show the tab list* in the palette brings the bar back. That look installs nothing.
 
-Cursio downloads the new dmg in the background, checks it against the release's checksum and keeps it in its own folder. It never opens, installs or replaces itself: you quit it, open the dmg and drag Cursio onto Applications. *Check for Updates*, in the Cursio menu and the palette, asks at once and says what it found in one line: that Cursio is up to date, that a newer version is out, that GitHub could not be reached, or that updates are off. Settings, About has the switches *Look for updates* and *Download updates*.
+Cursio downloads the new dmg in the background, checks it against the release's checksum and keeps it in its own folder. On a Mac it never opens, installs or replaces itself: you quit it, open the dmg and drag Cursio onto Applications. On Windows, *Update* on the card downloads the new version into a folder beside the one that runs, and *Restart to update* opens it and closes the window. *Check for Updates*, in the Cursio menu and the palette, asks at once and says what it found in one line: that Cursio is up to date, that a newer version is out, that GitHub could not be reached, or that updates are off. Settings, About has the switches *Look for updates* and *Download updates*.
 
 [INSTALL.md](INSTALL.md#7-update) has the steps, and [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what is asked, of whom, and what else leaves your Mac.
 
