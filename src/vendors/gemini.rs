@@ -33,6 +33,9 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// The line that gets Gemini CLI from the npm registry: the card's `npm` way of getting it, and the line of the button that takes a version that is known not to work to a newer one (b2827).
+const NPM_LINE: &str = "npm install -g @google/gemini-cli";
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Gemini,
     key: "gemini",
@@ -97,7 +100,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     power: POWER,
     // The npm package that `install_line` names.
     update_feed: super::update_feed::Feed::Npm("@google/gemini-cli"),
-    // None: no line was verified (it runs its own update where `enableAutoUpdate` is on). A newer one is told and has no button.
+    // None: no line was verified (it runs its own update where `enableAutoUpdate` is on). A newer one is told and has no button; the version that is known not to work has one (`known_bad`).
     update_line: None,
     // Its mode `plan`: "Read-only mode". Its `acpUtils.ts` lists the mode only where plan mode is on (the note of the fixture), and a Thread that
     // has no such mode in its list is given no side (`chat_ui/side`: the mode is looked for in what the agent said).
@@ -112,19 +115,21 @@ pub const SPEC: VendorSpec = VendorSpec {
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     install: &[
-        super::first_hour::InstallWay { label: "npm", line: "npm install -g @google/gemini-cli" },
+        super::first_hour::InstallWay { label: "npm", line: NPM_LINE },
         super::first_hour::InstallWay { label: "brew", line: "brew install gemini-cli" },
     ],
     sign_in: "gemini",
     // The fault of its hooks over ACP (see `can_take_session_start_hint`; the source is `github.com/google-gemini/gemini-cli/issues/30129`), for the ONE version in which it was seen. The
     // window stops there on purpose: the issue names no version that mends it and nobody has run a later Gemini CLI past `initialize` (the registry's 0.68.0 answered that and nothing
     // more), so a window up to a version that is guessed would say "known not to work" of versions that nobody saw; a wider one goes into `known_bad.json` (`known_bad_file`) when a real
-    // run says so. No line mends it, so the Agents page says `Needs an update` for this version and has no button. A Thread works in every version: it takes its state and its asks from ACP.
+    // run says so. The card's `npm` line is the button of this row, `Update` (b2827; it is typed into a new tab for the person to send, as the line of an install is): it gets the newest from the
+    // registry, which is past this version. A copy that brew put there is not taken by it, for no page that was read gives a line of brew that updates it. A Thread works in every version: it takes its
+    // state and its asks from ACP.
     known_bad: &[super::first_hour::KnownBad {
         from: "0.66.0",
         before: "0.66.1",
         words: "In this Gemini CLI the SessionStart and Notification hooks never run over ACP (github.com/google-gemini/gemini-cli/issues/30129), so a Thread takes its state from ACP alone and only its own screen reports through hooks; update it when a newer one is out.",
-        fix_line: "",
+        fix_line: NPM_LINE,
     }],
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks, and what it answered",

@@ -54,6 +54,44 @@ fn grok_is_signed_in_to_with_the_command_that_its_enterprise_page_names_and_the_
 }
 
 #[test]
+fn grok_is_taken_as_signed_in_by_the_variable_that_a_page_names_and_the_agents_page_offers_that_one_and_no_other() {
+    // b2827: the card listed `GROK_API_KEY` beside `XAI_API_KEY`. The enterprise page names the second and no page that was read names the first, so a person who had set the first was told that
+    // Grok is signed in (and was then asked to sign in by Grok itself), and the Agents page offered a variable that does nothing as a way in.
+    let check = crate::firstrun::check_of(Agent::Grok);
+    assert_eq!(check.vars, ["XAI_API_KEY"], "the one variable that a page names");
+    let signed_in = |set: &'static str| crate::firstrun::signed_in_from(&check, &|name| name == set, &|_| false, None);
+    assert_eq!(signed_in("XAI_API_KEY"), Some(true));
+    assert_eq!(signed_in("GROK_API_KEY"), None, "no page says that this variable signs Grok in");
+    let page = crate::catalogue::builtin();
+    let row = page.iter().find(|entry| entry.name == "Grok").expect("Grok is on the Agents page");
+    let hint = |name: &str| crate::catalogue::AuthHint::EnvVar(name.to_string());
+    assert!(row.auth.contains(&hint("XAI_API_KEY")), "{:?}", row.auth);
+    assert!(!row.auth.contains(&hint("GROK_API_KEY")), "{:?}", row.auth);
+}
+
+#[test]
+fn the_power_table_reads_a_start_of_grok_with_always_approve_as_nothing_known_and_so_it_changes_no_cap() {
+    use super::power::{Level, asked_by, level_by, level_of, verdict};
+    // b2827: `--always-approve` is in Grok's CLI reference as the flag of a start in which nothing asks. The card has no table (`NO_POWER`: no help of Grok was read on a real machine that says which of
+    // its words raise a level), and `power.rs` reads a flag only through the table of the card of the program that the line starts, so the flag changes nothing: a start with it is as little known as a
+    // plain start. This pins what the reading is (the hole that it leaves is in the report: a helper that is started with the flag is not held to its Manager's level), and the day that a real help
+    // names the flag a row of the table makes this test say so.
+    assert!(!grok().power.is_known(), "the card says nothing of the power of any word of Grok");
+    let words = |line: &str| line.split_whitespace().map(str::to_string).collect::<Vec<String>>();
+    for line in ["grok --always-approve", "grok --always-approve agent stdio", "grok --no-auto-update --always-approve agent stdio", "grok agent stdio"] {
+        assert_eq!(asked_by(line), Level::Unknown, "what the start asks for: {line}");
+        assert_eq!(level_by(line), Level::Unknown, "what the start lets it do: {line}");
+        assert_eq!(level_of(&words(line)), Some(Level::Unknown), "a Manager that is read as Grok, at no known level: {line}");
+    }
+    // Nothing is refused for what is not known: not a helper that asked for the most under a Manager that holds this flag, and not a helper of this start under a Manager of another card.
+    let manager = words("grok --always-approve");
+    for asked in [Level::Unknown, Level::Safe, Level::Edits, Level::Full] {
+        assert_eq!(verdict(asked, "helper", Some(manager.as_slice())), Ok(()), "{asked:?} under a Grok with the flag");
+    }
+    assert_eq!(verdict(asked_by("grok --always-approve"), "helper", Some(words("claude --permission-mode plan").as_slice())), Ok(()), "a helper of this start under a Manager in plan mode");
+}
+
+#[test]
 fn grok_is_got_with_the_npm_line_of_the_registry_and_its_row_on_the_agents_page_says_where_to_look() {
     // The registry's entry for Grok is the npm package `@xai-official/grok`, and `npm install` of it gave the program that answered `initialize`; no other line is on a page.
     let ways: Vec<(&str, &str)> = grok().install.iter().map(|way| (way.label, way.line)).collect();
