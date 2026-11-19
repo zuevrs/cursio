@@ -8,7 +8,11 @@ use super::*;
 use std::fs;
 use std::path::PathBuf;
 
-const IN_TIME: Duration = Duration::from_secs(60);
+/// The time that the code is given to find the clashes: the end of a hang, and no pace that is pinned (the cases where it runs out give a time of their own). A Windows laptop where
+/// other runs hold every thread takes more than a minute for the calls of git of one case (b2715), so it goes through the slack like every wait of a test.
+fn in_time() -> Duration {
+    crate::testkit::slack_for(Duration::from_secs(180))
+}
 
 /// A repository with `main` holding `a.txt`, `b.txt` and `src/x.rs`, and two Worktrees `one` and `two` cut from it, all in the test's place.
 fn two(place: &Place) -> (PathBuf, PathBuf, PathBuf) {
@@ -25,7 +29,7 @@ fn two(place: &Place) -> (PathBuf, PathBuf, PathBuf) {
 
 fn found(folders: &[&Path]) -> super::overlap::Overlap {
     let folders: Vec<PathBuf> = folders.iter().map(|folder| folder.to_path_buf()).collect();
-    find_with(&disk::git().unwrap(), &folders, IN_TIME).expect("git answered")
+    find_with(&disk::git().unwrap(), &folders, in_time()).expect("git answered")
 }
 
 fn clashes(overlap: &super::overlap::Overlap) -> Vec<Vec<&str>> {
@@ -239,7 +243,7 @@ fn fewer_than_two_worktrees_run_no_git_at_all() {
     let (outside, solo) = (place.dir.join("outside"), vec![one.clone(), repo.clone()]);
     fs::create_dir_all(&outside).unwrap();
 
-    let said = find_with(&git, &solo, IN_TIME).expect("nothing to ask is no failure");
+    let said = find_with(&git, &solo, in_time()).expect("nothing to ask is no failure");
 
     assert!(said.worktrees.is_empty() && said.clashes.is_empty(), "{said:?}");
     assert!(!marker.exists(), "one Worktree and the person's checkout: git was not run");
@@ -257,13 +261,13 @@ fn a_git_that_is_old_or_absent_says_nothing_and_never_a_wrong_thing() {
     // An old git does not know `--no-optional-locks`: it ends with a usage error, and every call says what was given to it.
     let log = place.dir.join("calls");
     let old = stand_in(&place, &format!("echo \"$GIT_OPTIONAL_LOCKS $GIT_NO_LAZY_FETCH $*\" >> {}\necho 'unknown option: --no-optional-locks' >&2\nexit 129", log.display()));
-    let said = find_with(&old, &folders, IN_TIME).expect("an old git is not a late one");
+    let said = find_with(&old, &folders, in_time()).expect("an old git is not a late one");
     assert!(said.clashes.is_empty(), "{said:?}");
     let calls = fs::read_to_string(&log).unwrap();
     assert!(calls.lines().all(|call| call.starts_with("0 1 --no-optional-locks ")), "no lock is asked for, and no fetch is made: {calls}");
 
     // No git at all.
-    let said = find_with(Path::new("/nonexistent/git"), &folders, IN_TIME).expect("absent is not late");
+    let said = find_with(Path::new("/nonexistent/git"), &folders, in_time()).expect("absent is not late");
     assert!(said.clashes.is_empty());
 
     // A git that answers late says nothing and is not told as an answer.

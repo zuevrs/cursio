@@ -1046,8 +1046,11 @@ fn a_checkpoint_of_five_thousand_files_takes_a_moment() {
     let (second, second_took) = time("1-end");
     let (_, third_took) = time("manual");
     println!("snapshot of 5,000 files: first {first_took:?}, 21 files changed {second_took:?}, nothing changed {third_took:?}");
+    // b2715: what it pins is that a snapshot is made with a handful of calls and not one for each file (5,000 of them take minutes on any machine); the three took about five seconds each on a Windows laptop that
+    // had other runs to carry, so the bound there is three times the Mac's.
+    let most = crate::testkit::slack_for(Duration::from_secs(if cfg!(windows) { 60 } else { 20 }));
     for took in [first_took, second_took, third_took] {
-        assert!(took < crate::testkit::slack_for(Duration::from_secs(20)), "{took:?}");
+        assert!(took < most, "{took:?}");
     }
     assert_eq!(turn_diff(&p.dir, &first.commit, &second.commit).unwrap().len(), 21);
 }

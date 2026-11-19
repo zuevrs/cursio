@@ -20,7 +20,9 @@ fn a_junction_in_the_project_that_leads_outside_or_back_to_its_parent_is_no_part
         let took = began.elapsed();
         let kept = kept.unwrap_or_else(|error| panic!("a project with a junction in it is kept (repository: {repository}): {error:?}"));
         assert_eq!(tree_of(&dir, &kept.commit), ["a.txt"], "only the files of the project are kept, and none that a link leads to (repository: {repository})");
-        assert!(took < crate::testkit::slack_for(Duration::from_secs(30)), "no endless walk: {took:?}");
+        // b2715: what this bound catches is a walk that does not come back (the files that are kept, just above, are what catch one that goes round a link and does), so it is set far above what two
+        // repositories take on a Windows laptop that has other runs to carry (the whole test takes 44 s alone there, and more in a storm), and not at what a quiet Mac keeps.
+        assert!(took < crate::testkit::slack_for(Duration::from_secs(120)), "no endless walk: {took:?}");
         assert!(outside.join("outside.txt").is_file(), "what the link leads to is as it was");
         // A turn that changes a file of the project and writes one beyond the link: only the first is the turn's, and an Undo All leaves the second where it is.
         odd.file(&dir, "a.txt", "a, after\n");
