@@ -357,6 +357,32 @@ fn vendor_of(word: &str) -> Option<VendorId> {
     by_binary(word)
 }
 
+/// Whether any word of `line` is an agent of a card (its program, a path to it, or the package an `npx` runs), by a scan of the text that does not read
+/// the line as a shell does: a quote or a backslash inside a word is dropped, so `cla''ude` is `claude`, and no bound but the length of one word applies.
+/// It is asked of a start line to know whether the program in it is an agent's: a helper whose agent never says a word is owed to its Manager (`server_ends`).
+pub fn names_an_agent(line: &str) -> bool {
+    /// No program or path to it is longer; a longer run of text is a word of a prompt or of a hostile line and is not kept.
+    const WORD_BYTES: usize = 4096;
+    let (mut word, mut long) = (String::new(), false);
+    for ch in line.chars().chain(Some(' ')) {
+        if matches!(ch, '\'' | '"' | '\\') {
+            continue;
+        }
+        if ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')' | '`') {
+            if !long && vendor_of(&word).is_some() {
+                return true;
+            }
+            word.clear();
+            long = false;
+        } else if word.len() < WORD_BYTES {
+            word.push(ch);
+        } else {
+            long = true;
+        }
+    }
+    false
+}
+
 /// Whether the words after `cursio acp` (up to the `--` that begins the agent) say `--approve all`. The last `--approve` decides, as it does
 /// in `cursio acp` (`acp/options.rs`); a word after the `--` is the agent's own.
 fn approves_all(after_acp: &[String]) -> bool {
