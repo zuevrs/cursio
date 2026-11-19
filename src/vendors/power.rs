@@ -469,13 +469,16 @@ fn spell(words: &[String]) -> Spelling {
 }
 
 /// A line as the commands it holds, each as its words with the quotes taken off: the shell's own way to cut a line (`;`, `&&`, `||`, `|`, `&`,
-/// a new line, and the brackets that hold `$( )`), so that `cd src && claude --flag` is two commands and a quoted prompt is one word. What is read is bounded: the first `LINE`
+/// a new line, and the brackets that hold `$( )`), so that `cd src && claude --flag` is two commands and a quoted prompt is one word. The `&` of a redirection is no end of a command: in
+/// `2>&1`, `>&2`, `<&3` and `&>file` it stays in its word, so that what stands after it is still the command's own words, as it is after `> file`. What is read is bounded: the first `LINE`
 /// characters, within what `budget` has left (which is charged for them), as many commands as it has left, and `HELD` words of each (the others are cut and not kept).
 fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
     let mut commands: Vec<Vec<String>> = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut open = false;
+    // Whether the character before this one was a `>` or a `<` that stands bare, neither quoted nor escaped: the `&` that follows it is a redirection's (`>&2`).
+    let mut redirect = false;
     let (end, read) = prefix_of(line, LINE.min(budget.text));
     budget.text -= read;
     let limit = budget.commands;
@@ -494,6 +497,7 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
         if commands.len() >= limit {
             break;
         }
+        let after_redirect = std::mem::take(&mut redirect);
         match ch {
             '\'' => {
                 open = true;
@@ -538,6 +542,11 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
                     commands.push(std::mem::take(&mut words));
                 }
             }
+            // `>&2` and `<&3`, and `&>file`: the `&` is a part of the redirection and no end of a command.
+            '&' if after_redirect || chars.peek() == Some(&'>') => {
+                open = true;
+                word.push('&');
+            }
             '\n' | ';' | '&' | '|' | '(' | ')' | '`' => {
                 end_word(&mut words, &mut word, &mut open);
                 if !words.is_empty() {
@@ -548,6 +557,7 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
             ch => {
                 open = true;
                 word.push(ch);
+                redirect = matches!(ch, '>' | '<');
             }
         }
     }
