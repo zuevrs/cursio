@@ -82,9 +82,21 @@ impl Pane {
 }
 
 impl Server {
+    /// The agent whose hands a plain shell's pane is: the pane of the agent that last typed into it through `Say` or `Keys`, while no person has typed
+    /// there since (`window_typed`). The claim of a plain shell's pane (`CURSIO_PANE`) is a person's by the rules of the server, because a person typed the
+    /// line there; where an AGENT typed it (`pane_send` into a shell it opened, `cursio answer 5 1` or `cursio agent start -- claude
+    /// --dangerously-skip-permissions` as the line) it is the agent's, and the owner's two rules hold for it: it never allows what a helper asks to be allowed
+    /// (`gate_input`), and a helper it starts has no more power than it has (`check_power`). None for a pane that is not a plain shell's, or that no agent typed in.
+    pub(super) fn hands_of(&self, pane: u32) -> Option<u32> {
+        let shell = self.pane(pane)?;
+        let by = lock(&shell.inner).typed_by_agent;
+        by
+    }
+
     /// Refuses a start whose lines ask for more power than the agent that makes it has. Only what is sent by an AGENT is looked at: a start with
     /// no parent is a person's (`cursio agent start` in a shell where nobody set `CURSIO_PANE`), and so is one that names a plain shell's pane
-    /// (a person typed it there), as `gate_input` takes them. A pane that is not there is an agent's (it is what `gate_input` takes it for).
+    /// (a person typed it there), as `gate_input` takes them, unless an agent typed into that shell and no person since (`hands_of`). A pane that is not there
+    /// is an agent's (it is what `gate_input` takes it for).
     /// Whether a pane is an agent's is `Pane::is_agent`, which is `is_agent_pane` with all the server knows; the command line asks the same
     /// function with the facts it has, for the starts that the server cannot judge (`agent_pane_*` in `server_power_tests.rs` says where they
     /// answer differently for one pane). A start that asks for nothing known is never looked at further: the reading of the process tree is
@@ -113,6 +125,8 @@ impl Server {
         {
             return Ok(());
         }
+        // A plain shell that an agent typed the line into, and no person since, is that agent's hands: the helper is judged by the agent that typed it.
+        let parent = self.hands_of(parent).unwrap_or(parent);
         let manager = self.pane(parent);
         if let Some(pane) = &manager {
             let config = config::Config::load().0;

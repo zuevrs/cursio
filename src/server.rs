@@ -430,6 +430,9 @@ struct PaneInner {
     /// Whether this pane's Manager is owed the word that the agent of the line that started it never said anything and its program is over
     /// (`ends::Unstarted`, `PaneInner::unstarted_to_tell`).
     unstarted: ends::Unstarted,
+    /// The pane of the agent that last typed into this pane through `Say` or `Keys`, and none once a person types in it (`window_typed`). A plain shell
+    /// that an agent typed a line into runs that line with the shell's own `CURSIO_PANE`, which is no person's claim: `Server::hands_of`.
+    typed_by_agent: Option<u32>,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
     /// What the windows that look at the pane asked of its size, and whose ask the size is (build108, t4, b492: `server_sizes.rs`).
@@ -2569,6 +2572,7 @@ impl Server {
                 password: false,
                 shell_idle_at: None,
                 unstarted: ends::Unstarted::Not,
+                typed_by_agent: None,
                 stop_clock: None,
                 asks: sizes::Asks::default(),
             }),
@@ -2969,6 +2973,7 @@ impl Server {
                 } else {
                     ends::Unstarted::Not
                 },
+                typed_by_agent: None,
                 #[cfg(test)]
                 stop_clock: None,
                 asks: sizes::Asks::default(),
@@ -3495,7 +3500,8 @@ impl Server {
                 let config = config::Config::load().0;
                 match self.pane(caller_id) {
                     Some(caller_pane) => {
-                        if caller_pane.is_agent(&lock(&caller_pane.inner), &config) {
+                        // A plain shell that an agent typed into, and no person since, is that agent's hands (`hands_of`), not a person at a shell.
+                        if caller_pane.is_agent(&lock(&caller_pane.inner), &config) || self.hands_of(caller_id).is_some() {
                             InputCaller::Agent
                         } else {
                             InputCaller::Human
@@ -3541,6 +3547,14 @@ impl Server {
             return decision;
         }
         let decision = decide_input(caller, state, human_typed_recently, when_idle, force);
+        // What an agent types into a plain shell, that shell runs as the agent's doing (`hands_of`): the pane is marked until a person types in it.
+        if caller == InputCaller::Agent
+            && let Some(by) = from
+            && !matches!(decision, InputDecision::Refuse(_))
+            && !target.is_agent(&lock(&target.inner), &config::Config::load().0)
+        {
+            lock(&target.inner).typed_by_agent = Some(self.hands_of(by).unwrap_or(by));
+        }
         if decision == InputDecision::HoldUntilIdle {
             let mut guard = lock(&self.held_inputs);
             let queue = guard.entry(target_id).or_default();
@@ -3935,7 +3949,10 @@ impl Server {
         if let Some(pane) = self.pane(pane) {
             // A person's key begins the cooldown that an agent's prompt waits out; the window's own `Resend` and its focus reports do not.
             if wrote.is_typing() {
-                lock(&pane.inner).last_human_key_at = Some(Instant::now());
+                let mut inner = lock(&pane.inner);
+                inner.last_human_key_at = Some(Instant::now());
+                // A person typing in a shell takes it back from the agent that typed there before (`hands_of`).
+                inner.typed_by_agent = None;
             }
             // The screen is looked at before the keys reach the program, not
             // after: one that answers at once (a menu that is answered is gone
@@ -7132,6 +7149,12 @@ mod helper_end_tests;
 #[path = "server_helper_unstarted_tests.rs"]
 mod helper_unstarted_tests;
 
+/// A plain shell that an agent typed into is that agent's hands until a person types in it: what the owner's two rules (an agent never allows what a helper asks,
+/// a helper never starts with more power than its Manager) hold for a line that an agent had a shell run (`night_manager_helpers_hostile`).
+#[cfg(test)]
+#[path = "server_relay_hands_tests.rs"]
+mod relay_hands_tests;
+
 /// What a Manager's agent is told of a helper that is closed, whose program ends, or that is lost, each in one line with the cause (`research60` I08).
 #[path = "server_ends.rs"]
 mod ends;
@@ -9131,6 +9154,7 @@ sleep 6
                 password: false,
                 shell_idle_at: None,
                 unstarted: ends::Unstarted::Not,
+                typed_by_agent: None,
                 stop_clock: None,
                 asks: sizes::Asks::default(),
             }),
