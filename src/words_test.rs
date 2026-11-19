@@ -1464,7 +1464,9 @@ mod translations {
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).
-        ("Thread", 1233),
+        // Lowered by 5 more with the one `webp_size` (b2812): the five byte strings of the duplicate in `chat_ui/pictures.rs` (`RIFF`, `WEBP`, `VP8L`, `VP8 `, `VP8X`) went out with it, and the reader that is
+        // left is the image store's, which is no window file: 1233 to 1228 (settle_h_1120 met this row over `agent_page_retire`; the scanner of this file said so).
+        ("Thread", 1228),
         // Lowered by 1 where the sheet of an agent's settings left (`agent_page_retire`): one bare text of a window file that is not Settings, Thread or Workspace went with it (the scanner of this file
         // said so); 941 to 940.
         ("Other window files", 940),
