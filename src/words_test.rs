@@ -1451,10 +1451,11 @@ mod translations {
     /// lookup, as it counts the seven that stand in the same file already (`NSGlassEffectView`, `NSData`, `NSSound`, `SMAppService`). The page's own words, and the three addresses
     /// of System Settings that it opens (they stand in `screen.rs` with the two that the screen tools open), add nothing.
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2624),
+        // Lowered by 1 where the four agent cards met the Q8 and Q9 batches (settle_batch_1118q9, the scanner of this file said so): 2624 to 2623.
+        ("Workspace", 2623),
         ("Settings", 1907),
-        // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287.
-        ("Thread", 1281),
+        // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280.
+        ("Thread", 1280),
         ("Other window files", 941),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.

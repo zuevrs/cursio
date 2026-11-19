@@ -73,7 +73,8 @@ fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_it
     // The card of the computer first (what it found, the server, the logs, the plugin check), then the agents that are here, then the report.
     assert_eq!(titles, ["On this computer", "Session server", "Logs", "Plugin check", "Claude Code", "Codex", "Look again", "Report for an issue"]);
     let said_of = |title: &str| table.iter().find(|(row, _)| *row == title).map(|(_, said)| said.clone()).unwrap_or_default();
-    assert!(said_of("On this computer").starts_with("2 of the 9 agents Cursio knows are on this computer\nNot here: "), "{}", said_of("On this computer"));
+    // MENDED to the new fact (the cards of Droid, Hermes Agent, Antigravity and Devin): Cursio knows thirteen agents, so the card says 2 of the 13 and the dump 2 here and 11 away.
+    assert!(said_of("On this computer").starts_with("2 of the 13 agents Cursio knows are on this computer\nNot here: "), "{}", said_of("On this computer"));
     assert!(said_of("On this computer").contains("Grok") && !said_of("On this computer").contains("Claude Code"), "the names of the agents that are away: {}", said_of("On this computer"));
     assert_eq!(said_of("Claude Code"), "2.1.9 is out, you have 2.1.2\nHooks are partly installed: 6 of 9");
     assert!(said_of("Codex").starts_with("0.5.1 is the newest\nHooks are installed and not trusted yet"), "{}", said_of("Codex"));
@@ -82,7 +83,7 @@ fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_it
     assert!(said_of("Logs").contains("window.log: when the window started"), "{}", said_of("Logs"));
     // The dump says the same, for a script that reads it.
     let seen = said(cx, &view);
-    assert!(seen.contains("  diagnostics: 2 agents here, 7 away; server running, with 3 panes; plugins unknown\n"), "{seen}");
+    assert!(seen.contains("  diagnostics: 2 agents here, 11 away; server running, with 3 panes; plugins unknown\n"), "{seen}");
     assert!(seen.contains("  diagnostics agent claude: hooks stale; 2.1.9 is out, you have 2.1.2 | Hooks are partly installed: 6 of 9\n"), "{seen}");
     assert!(seen.contains("  diagnostics agent codex: hooks silent; "), "{seen}");
     assert!(seen.contains("  diagnostics report: ready\n"), "{seen}");
