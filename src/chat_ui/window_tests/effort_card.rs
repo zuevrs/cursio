@@ -269,17 +269,23 @@ fn the_stops_are_the_zones_that_a_press_lands_in_and_each_is_a_finger_wide_from_
                     end = zone.0 + zone.2;
                 }
                 assert!((end - (track.0 + track.2)).abs() <= 1.01, "{what}: the last zone ends at {end}, the track at {}", track.0 + track.2);
-                // A press at every point of the track is the stop whose zone it is in: the boxes are the real zones, to the point. A press is an
-                // update of the window of its own, and what it chose is read in the next: the kit's track says the stop as the update ends.
+                // A press where the zones tell themselves apart is the stop whose zone it is in: the boxes are the real zones, to the point. A press is an
+                // update of the window of its own, and what it chose is read in the next: the kit's track says the stop as the update ends. The places are the
+                // two ends of the track and, for each zone, its middle and a point and a half in from each of its edges: both sides of every place where two
+                // zones meet, and the inside of each. (b2693: every point of the track was pressed, some 220 for each of 14 lists and a frame of the whole window
+                // for each, about 3,100 frames, 288 s and then more than 300, where the night's gate stops a test. A zone is one box, so a press that is right on
+                // both sides of its edges and in its middle is right in all of it.)
                 let y = track.1 + track.3 / 2.0;
                 let lit_at = list.iter().position(|(value, _, _)| *value == lit).unwrap();
+                let mut places = vec![track.0 + 0.5, track.0 + track.2 - 0.5];
+                for (_, zone) in &zones {
+                    places.extend([zone.0 + 1.5, zone.0 + zone.2 / 2.0, zone.0 + zone.2 - 1.5]);
+                }
                 let mut wrong = Vec::new();
-                let mut x = track.0 + 0.5;
-                while x < track.0 + track.2 {
+                for x in places {
                     // The boxes that the window names are whole points: where one zone ends and the next begins is known to a point, and a press
                     // within a point of that place is not asked.
                     if zones.iter().skip(1).any(|(_, zone)| (zone.0 - x).abs() < 1.0) {
-                        x += 1.0;
                         continue;
                     }
                     let at = zones.iter().position(|(_, zone)| x >= zone.0 && x < zone.0 + zone.2).expect("every point of the track is in a zone");
@@ -299,7 +305,6 @@ fn the_stops_are_the_zones_that_a_press_lands_in_and_each_is_a_finger_wide_from_
                     if told != expected {
                         wrong.push(format!("x {x}: {told:?}, expected {expected:?}"));
                     }
-                    x += 1.0;
                 }
                 assert!(wrong.is_empty(), "{what}, {lit} lit: {} presses are not the stop whose zone they are in, the first: {:?}", wrong.len(), &wrong[..wrong.len().min(3)]);
             }
