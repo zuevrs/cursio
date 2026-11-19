@@ -89,8 +89,7 @@ impl Server {
     /// (`gate_input`), and a helper it starts has no more power than it has (`check_power`). None for a pane that is not a plain shell's, or that no agent typed in.
     pub(super) fn hands_of(&self, pane: u32) -> Option<u32> {
         let shell = self.pane(pane)?;
-        let by = lock(&shell.inner).typed_by_agent;
-        by
+        lock(&shell.inner).typed_by_agent
     }
 
     /// Refuses a start whose lines ask for more power than the agent that makes it has. Only what is sent by an AGENT is looked at: a start with
