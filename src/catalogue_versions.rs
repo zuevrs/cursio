@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// How long a kept answer is trusted at the most.
 const TRUSTED_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// The most programs that the file holds: the oldest answers go first. There are nine agents and a few places each is found in, so this is
+/// The most programs that the file holds: the oldest answers go first. The agents Cursio knows, each found in a few places, fit well under it, so this is
 /// room for every Mac and a bound for the file of one that has moved its programs about for years.
 const MOST_KEPT: usize = 64;
 

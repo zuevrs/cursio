@@ -88,8 +88,8 @@ const CHIP_H: f32 = design::rhythm::CONTROL;
 const CHIP_SIDE: f32 = S3;
 /// How dim a cell that lacks a sign-in is drawn (its tip says why): the mark and the words together.
 const DIM: f32 = 0.6;
-/// The most letters of a name that a cell holds whole at its size: a longer name may be cut with an ellipsis, so the tip of that cell names it. The longest of the nine agents' names
-/// (`Cursor Agent`, 12 letters) stands whole in the 112 points that are left of a cell inside its padding.
+/// The most letters of a name that a cell holds whole at its size: a longer name may be cut with an ellipsis, so the tip of that cell names it. The longest name of the agents Cursio knows
+/// (today `Cursor Agent` and `Hermes Agent`, 12 letters) stands whole in the 112 points that are left of a cell inside its padding.
 const NAME_FITS: usize = 16;
 /// The most signs of a key that stand at a cell's corner; a longer key (a person's own) is left to the tip of the cell.
 const KEY_FITS: usize = 10;
@@ -1287,7 +1287,7 @@ mod tests {
         for (tiles, per_row) in [(1, 1), (2, 2), (3, 3), (4, 4), (5, 3), (6, 3), (7, 4), (8, 4), (9, 3), (10, 4), (11, 4), (12, 4)] {
             assert_eq!(form_of(Some(1024.0), None, AROUND, tiles).per_row(), per_row, "{tiles} tiles at 1024 points");
         }
-        // Nine are three rows of three and not four, four and one: the page of an owner with all seven agents, the Browser and the Terminal is a square. More than twelve are not a
+        // Nine are three rows of three and not four, four and one: nine tiles are a square. More than twelve are not a
         // row of more: the rows that the width needs hold them, and the page scrolls where they are too many for its height.
         assert_eq!((form_of(Some(1024.0), None, AROUND, 11).per_row(), tiles_tall(form_of(Some(1024.0), None, AROUND, 11), 11)), (4, 3.0 * CELL_H + 2.0 * GAP_CELLS));
         // At 560 points three fit in a row (a page of 534 has a line of 502 inside its air, and a cell and its gap are 148), at 410 two, at 300 one.

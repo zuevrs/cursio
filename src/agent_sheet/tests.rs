@@ -544,13 +544,13 @@ fn reading_the_files_of_every_agent_changes_no_byte_no_time_and_makes_no_folder(
 // ---- the cards ------------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_cards_of_the_seven_are_whole_and_omp_and_grok_have_no_sheet_of_this_kind() {
+fn the_cards_with_a_sheet_are_whole_and_the_cards_with_none_are_the_ones_that_have_no_sheet_of_this_kind() {
     for vendor in VendorId::ALL {
         let spec = vendor.spec();
         // Mended to the new fact: Hermes Agent is the fourth card with no sheet (omp, Grok and Droid have none either). No saved page names a file of its settings that Cursio could read or write, so
-        // the card has none (the name of the test keeps the nine cards that it began with).
-        // Mended to the new fact (the Antigravity pack, item 5): Antigravity is the twelfth card and has a sheet since this item, so the four left without one are omp, Grok,
-        // Droid and Hermes Agent. Its sheet reads the keys of `settings.json` that its pages name and writes none, so the generic lines below hold for it as for the seven.
+        // the card has none.
+        // Mended to the new fact (the Antigravity pack, item 5): Antigravity is a card that has a sheet since this item, so the four left without one are omp, Grok,
+        // Droid and Hermes Agent. Its sheet reads the keys of `settings.json` that its pages name and writes none, so the generic lines below hold for it as for the others.
         let Some(sheet) = spec.settings_sheet else {
             // Mended to the new fact (the card of Droid): its card has no sheet (`settings_sheet: None`: its pages name a settings file and three of its keys, and none was made into a sheet), as omp and Grok have none.
             // Devin has none since its card: no page that was read names a file of its settings or the keys in it.

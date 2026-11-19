@@ -48,7 +48,7 @@ const MARK_DOT_ROOM: f32 = crate::design::rhythm::CONTROL + controls::SM;
 pub(super) const MARK_SIZE: f32 = 20.0;
 pub(super) const MARK_STEP: f32 = 13.5;
 const MOST_MARKS: usize = 3;
-/// The room of `+N` at 12.5 points: two signs. Cursio and nine agents are ten things at the most, so it is `+7` at the most.
+/// The room of `+N` at 12.5 points: two signs, a `+` and one digit. Cursio and the agents whose cards name a place for their newest version are not so many that `N` has two digits.
 const MORE_ROOM: f32 = 16.0;
 /// What the chip has at each end, so that its arrow stands as the picture of a button of the bar does (a button is 28 across and its picture 16).
 pub(super) const CHIP_PAD: f32 = (crate::design::rhythm::CONTROL - controls::ICON) / 2.0;

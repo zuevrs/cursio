@@ -348,7 +348,7 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             None,
         ));
     }
-    // Two agents have nothing to put in.
+    // omp and dsh have nothing to put in, and say so.
     let here = |program: &str| facts.found.iter().any(|found| found == program);
     if here("omp") {
         lines.push(line(

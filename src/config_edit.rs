@@ -290,7 +290,7 @@ pub enum Pick {
     /// The `[[acp_agent]]` of that name taken out of the file.
     ForgetAcpAgent(String),
     /// A profile (`[[profile]]`, build150): a named way to start an agent, as the Profiles card of the Agents page adds it. Only the words that were
-    /// given are written; the agent is the key of one of the nine cards.
+    /// given are written; the agent is the key of one of the cards.
     AddProfile { name: String, agent: String, model: Option<String>, effort: Option<String>, mode: Option<String>, when_to_use: Option<String> },
     /// The `[[profile]]` of that name taken out of the file.
     ForgetProfile(String),
