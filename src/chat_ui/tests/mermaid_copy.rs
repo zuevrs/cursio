@@ -46,7 +46,7 @@ fn the_source_that_is_given_back_is_whole_whatever_is_in_it() {
 #[test]
 fn the_button_and_the_line_name_a_diagram_s_source_and_the_other_cards_say_what_they_said() {
     assert_eq!(copy_source_words(Visual::Mermaid), "Copy Mermaid source");
-    for kind in [Visual::Svg, Visual::Table, Visual::Plugin] {
+    for kind in [Visual::Svg, Visual::Table, Visual::Plugin, Visual::Html] {
         assert_eq!(copy_source_words(kind), "Copy the source", "{kind:?}");
     }
 }

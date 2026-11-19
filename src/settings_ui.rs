@@ -4536,6 +4536,7 @@ impl SettingsView {
                     (tr!(catalogue_page::more::WRAP_CODE), tr!(catalogue_page::more::WRAP_CODE_ABOUT).to_string(), catalogue_page::more::WRAP_CODE_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
                     (catalogue_page::more::ASK_COLD, catalogue_page::more::ASK_COLD_ABOUT.to_string(), catalogue_page::more::ASK_COLD_WORDS, more),
+                    (tr!(catalogue_page::more::DRAW_VISUALS), tr!(catalogue_page::more::DRAW_VISUALS_ABOUT).to_string(), catalogue_page::more::DRAW_VISUALS_WORDS, more),
                     (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),
                     (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),

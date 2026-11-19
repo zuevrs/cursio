@@ -2,6 +2,9 @@
 //! ` ```table ` (a Markdown table, or cells with a delimiter) are laid out as cells. The card has the source and the preview
 //! (`Source | Preview`), a way to copy the source, and a way to save what is shown as a file.
 //!
+//! ` ```visual ` is one page of HTML that an agent drew (`html`): a card as these are, and a page in a web view that has no network, but only where the person turned `Draw visuals in replies` on; with the switch off
+//! the block is the code it was written as.
+//!
 //! What cannot be drawn (a kind of diagram that is not drawn here, a picture that refers to a file, a table with nothing in it) stays the
 //! source that it was, with the reason in the head: a block is never lost, and what the agent wrote is always one click away. A block that
 //! is still being said is its source too, since half a diagram is not a picture.
@@ -15,6 +18,51 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 pub(crate) mod fence;
+// The live page is the Mac's: no other system has a web view to put in the Thread, and a card there is its source (`card`), so none of what draws a page is built elsewhere.
+#[cfg(target_os = "macos")]
+pub(crate) mod html;
+#[cfg(target_os = "macos")]
+pub(crate) mod inline;
+#[cfg(target_os = "macos")]
+mod web_view;
+
+/// What is laid over the window after the frame so that the views of the visuals stand where their cards drew room for them; nothing where there are none.
+pub(crate) fn sentinel() -> AnyElement {
+    #[cfg(target_os = "macos")]
+    {
+        inline::sentinel()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        div().absolute().w(px(0.0)).h(px(0.0)).into_any_element()
+    }
+}
+
+/// What a card makes of a page: the Mac draws it live (`inline`), and any other system shows the source with the reason.
+fn html_preview(code: &str, theme: Theme, id: usize, view: &WeakEntity<ChatView>) -> Preview {
+    #[cfg(target_os = "macos")]
+    {
+        inline::preview(code, theme, id, view)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (code, theme, id, view);
+        Preview::Off(tr!("This window cannot show a web view").to_string())
+    }
+}
+
+/// Whether what a card made is a live page.
+fn is_page(made: &Preview) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        matches!(made, Preview::Html(_))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = made;
+        false
+    }
+}
 
 /// What a fence can name that is shown as more than code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -24,6 +72,9 @@ pub(super) enum Visual {
     Table,
     /// A block that a plugin draws (`fence`): its language is one that a running plugin declares.
     Plugin,
+    /// One page of HTML that the agent drew, a chart, a mockup or a demo (` ```visual `, and only where `draw_visuals` is on): shown in a web view that has no network where the window can hold
+    /// one, and as its source with the reason where it cannot.
+    Html,
 }
 
 impl Visual {
@@ -38,6 +89,15 @@ impl Visual {
         }
     }
 
+    /// `of_fence` for a Thread whose switch `Draw visuals in replies` is `draws`: the fence `visual` is a page of HTML where it is on, and the code it was written as where it is off. The word is
+    /// Cursio's own, so no plugin takes it over either way; ` ```html ` is code in both cases.
+    pub(super) fn of_fence_in(lang: &str, draws: bool) -> Option<Visual> {
+        if lang.trim().eq_ignore_ascii_case("visual") {
+            return draws.then_some(Visual::Html);
+        }
+        Self::of_fence(lang)
+    }
+
     /// The word at the left of the head.
     fn title(self) -> &'static str {
         match self {
@@ -45,12 +105,13 @@ impl Visual {
             Visual::Svg => "SVG",
             Visual::Table => "Table",
             Visual::Plugin => "Plugin",
+            Visual::Html => tr!("Visual"),
         }
     }
 
     fn icon(self) -> &'static str {
         match self {
-            Visual::Mermaid | Visual::Svg => assets::FILE_IMAGE,
+            Visual::Mermaid | Visual::Svg | Visual::Html => assets::FILE_IMAGE,
             Visual::Table => assets::FILE_TEXT,
             Visual::Plugin => assets::ZAP,
         }
@@ -64,6 +125,9 @@ pub(super) enum Preview {
     Table(Arc<Table>),
     /// What a plugin drew for the block (see `fence`).
     Plugin(Arc<fence::Drawn>),
+    /// A page of HTML that a web view shows in place (`inline`, the Mac's).
+    #[cfg(target_os = "macos")]
+    Html(Arc<inline::Card>),
     Off(String),
 }
 
@@ -84,6 +148,8 @@ impl Preview {
             Preview::Figure(figure) => figure.about.clone(),
             Preview::Table(table) => table.about(),
             Preview::Plugin(drawn) => format!("drawn by {}", drawn.plugin),
+            #[cfg(target_os = "macos")]
+            Preview::Html(_) => tr!("drawn here, with no network").to_string(),
             Preview::Off(why) => why.clone(),
         }
     }
@@ -123,7 +189,7 @@ pub(super) fn take_press(at: gpui_kit::Point<gpui_kit::Pixels>) -> Option<String
 pub(super) fn copy_source_words(kind: Visual) -> &'static str {
     match kind {
         Visual::Mermaid => "Copy Mermaid source",
-        Visual::Svg | Visual::Table | Visual::Plugin => "Copy the source",
+        Visual::Svg | Visual::Table | Visual::Plugin | Visual::Html => "Copy the source",
     }
 }
 
@@ -175,6 +241,8 @@ fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
         Visual::Table => Table::parse(code).map_or_else(|| Preview::Off("Nothing to lay out".to_string()), |table| Preview::Table(Arc::new(table))),
         // A plugin draws these, and is asked by `fence::preview`: nothing is made here.
         Visual::Plugin => Preview::Off("Drawn by a plugin".to_string()),
+        // A page needs a web view laid over the window, which this window does not have.
+        Visual::Html => Preview::Off(tr!("This window cannot show a web view").to_string()),
     }
 }
 
@@ -593,6 +661,8 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         Preview::Off("writing\u{2026}".to_string())
     } else if kind == Visual::Plugin {
         fence::preview(lang, code, row_of_part(id), view)
+    } else if kind == Visual::Html {
+        html_preview(code, theme, id, view)
     } else {
         preview(kind, code, theme)
     };
@@ -608,6 +678,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         Visual::Table if code.trim_start().starts_with('|') => "table.md".to_string(),
         Visual::Table => "table.csv".to_string(),
         Visual::Plugin => "block.txt".to_string(),
+        Visual::Html => "visual.html".to_string(),
     };
     // What the save keeps is what is shown: the source as it was written, or the picture that was drawn from it.
     let (save_name, save_bytes) = match (&made, source) {
@@ -712,6 +783,8 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
             Preview::Figure(figure) => figure_view(figure, kind, id, theme),
             Preview::Table(table) => table_view(table, id, theme, view, cx),
             Preview::Plugin(drawn) => plugin_view(drawn, id, theme, mono, cx),
+            #[cfg(target_os = "macos")]
+            Preview::Html(page) => inline::body(page, id, theme, view),
             Preview::Off(_) => div().into_any_element(),
         }
     };
@@ -720,6 +793,10 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
     }
     if source || !matches!(made, Preview::Plugin(_)) {
         forget_named(&format!("chat-visual-plugin-{id}"));
+    }
+    if source || !is_page(&made) {
+        forget_named(&format!("chat-visual-page-{id}"));
+        forget_named(&format!("chat-visual-refused-{id}"));
     }
     if source || !matches!(made, Preview::Table(_)) {
         forget_named(&format!("chat-visual-table-{id}"));
@@ -905,6 +982,10 @@ impl ChatView {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod html_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod html_hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

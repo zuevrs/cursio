@@ -598,6 +598,8 @@ pub enum Pick {
     CaptureText(bool),
     /// The most Threads that may work at once on this computer (`max_working_threads`); none is no limit, and takes the key out of the file.
     MostWorking(Option<u32>),
+    /// Whether a reply draws the visuals that an agent wrote as a `visual` block (`draw_visuals`: off unless the file says on).
+    DrawVisuals(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1000,6 +1002,7 @@ impl Pick {
             Pick::AskBeforeColdResume(on) => one("", "ask_before_cold_resume", Setting::Bool(*on)),
             Pick::MostWorking(Some(most)) => one("", "max_working_threads", Setting::Int(i64::from(*most))),
             Pick::MostWorking(None) => vec![Change::Unset { table: "", key: "max_working_threads" }],
+            Pick::DrawVisuals(on) => one("", "draw_visuals", Setting::Bool(*on)),
         }
     }
 

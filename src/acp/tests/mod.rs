@@ -963,3 +963,5 @@ mod tray_own;
 mod custom_instructions;
 // Cursio's tool that asks the person for a secret at the Thread's door: the values go to the project's dotenv file and to nothing else, in no event, row, log or file of the run (b2752).
 mod secret_request;
+// The sentence of the paragraph about the visuals that a reply may draw, said only while the switch is on.
+mod system_paragraph_visuals;

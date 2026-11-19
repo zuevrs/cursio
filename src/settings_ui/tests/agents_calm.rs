@@ -60,6 +60,8 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         more::LET_SLEEP_ABOUT,
         more::RESUME_AGENTS,
         more::RESUME_AGENTS_ABOUT,
+        more::DRAW_VISUALS,
+        more::DRAW_VISUALS_ABOUT,
         more::ADD_AGENT,
         more::PROGRAMS,
         more::PALETTE_AGENTS,

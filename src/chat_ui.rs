@@ -204,6 +204,8 @@ mod view_thoughts;
 mod view_calls;
 mod view_links;
 mod view_pointer;
+// The switch `Draw visuals in replies`, as a Thread that is open takes it up.
+mod view_visuals;
 mod history_rail;
 // The person's messages of a Thread as an index of items and rows, which the keys between them and the line that names the message being answered read.
 mod prompt_index;
@@ -1438,6 +1440,9 @@ pub struct ChatView {
     /// Whether a message sent from the end of the Thread may get a page (the switch `New message at the top` of the settings: what the file says
     /// when the Thread is made, and what the settings say after that, read when the next message is sent: `page_sends`).
     new_page: bool,
+    /// Whether a block whose language is `visual` is drawn as a page (the switch `Draw visuals in replies` of the settings: what the file says when the Thread is made, and what the settings say
+    /// after that, `set_draws_visuals`).
+    draws_visuals: bool,
     /// The models that were starred for each agent the Thread has met (`model_stars`): what the config says when the Thread is made, and what the
     /// window says after that (`set_model_stars`).
     stars: model_stars::Book,
@@ -2030,6 +2035,7 @@ impl ChatView {
             hide_calls,
             history,
             new_page: config_of_the_thread().new_page(),
+            draws_visuals: config_of_the_thread().draw_visuals,
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
             glyphs: Default::default(),
             live: Default::default(),

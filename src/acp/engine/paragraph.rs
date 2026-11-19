@@ -5,7 +5,7 @@
 use serde_json::Value;
 
 use super::{Engine, Saying};
-use crate::acp::system_paragraph::{first_turn_note, paragraph, system_prompt, takes_field};
+use crate::acp::system_paragraph::{first_turn_note, paragraph_with, system_prompt, takes_field};
 
 impl Engine {
     /// Adds the paragraph that tells the agent where it runs (`system_paragraph`) and the person's own instructions to a request that begins a session or goes
@@ -38,7 +38,7 @@ impl Engine {
         // The tool that asks the user is given by the address of the Thread (a `http` entry) and never by the program, which has no one to ask.
         let question_tool = own.is_some_and(|server| server["type"] == "http");
         let card = self.vendor()?;
-        paragraph(card.id, tools, question_tool)
+        paragraph_with(card.id, tools, question_tool, (self.tells_visuals)())
     }
 
     /// The person's own instructions as this engine says them, asked of the config ONCE (at the first request or turn that needs them) and kept: Codex refuses
@@ -86,5 +86,10 @@ impl Engine {
     /// Makes this engine tell its agent the person's own instructions (`custom_instructions`, b2751) as `by` gives them, read once.
     pub(crate) fn custom_instructions_by(&mut self, by: fn() -> String) {
         self.custom_by = by;
+    }
+
+    /// Makes the paragraph of this engine say what a reply may draw when `by` says the switch is on, asked at the same requests (the config's `draw_visuals`).
+    pub(crate) fn tells_visuals_by(&mut self, by: fn() -> bool) {
+        self.tells_visuals = by;
     }
 }

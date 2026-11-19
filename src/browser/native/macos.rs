@@ -559,7 +559,7 @@ struct Tab {
 /// The layer of the window that the pages stand in: the window's own composition, which only a build with the feature `native-browser` has (GPUI Fast: `Window::enable_window_composition`).
 /// A build without it says so and the window keeps its pictures.
 #[cfg(feature = "native-browser")]
-mod surface {
+pub(super) mod surface {
     use gpui_kit::{Bounds, Pixels, Window, WindowCompositionSurface};
 
     pub struct Surface(WindowCompositionSurface);
@@ -592,7 +592,7 @@ mod surface {
 
 /// The same, for the build that has no layers in the window: it cannot make the container, so no native page is ever made.
 #[cfg(not(feature = "native-browser"))]
-mod surface {
+pub(super) mod surface {
     use gpui_kit::{Bounds, Pixels, Window};
 
     pub struct Surface;

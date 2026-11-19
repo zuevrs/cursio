@@ -3816,6 +3816,10 @@ pub struct Config {
     /// Whether a Thread tells its agent where it runs (`acp::system_paragraph`, b1544): `on` unless the file says `off`. It is a paragraph given as the
     /// system prompt of the session to the agents that take one (Claude Code and Codex) and read when a session begins or is gone back to.
     pub client_prompt: ClientPrompt,
+    /// Whether a reply may draw a visual: a fenced block whose language is `visual` is one page of HTML that the agent drew (a chart, a mockup, a demo), shown in the
+    /// Thread in a web view that has no network, no files, no clipboard and no way to start a program. Off unless the file says `true`: the block stays the code it was
+    /// written as, and the agents that take a system prompt (Claude Code and Codex) are not told of it. A window whose build has no web view shows the source either way.
+    pub draw_visuals: bool,
     /// What the plus of the bar, the New Tab key, the first button of the window with no tab open and the first tab of a window with nothing
     /// saved open: `thread` (a new tab is the page of tiles that makes it a Thread of the agent chosen on it, or a Terminal; a split of a Thread opens the page too) or `terminal`
     /// (a new tab is a plain shell and there is no page). The other kind has its own key either way. Not said, `thread` (and `terminal` in a window that a script drives). Read it through `new_tab`.
@@ -4307,6 +4311,7 @@ impl Default for Config {
             own_screen_agents: Vec::new(),
             chat_tools: None,
             client_prompt: ClientPrompt::default(),
+            draw_visuals: false,
             new_tab: None,
             checkpoints: None,
             checkpoints_max_files: None,
@@ -5640,6 +5645,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # tools it has. "on" (the default) or "off" (none is sent). It is read when a session begins or is gone back to; an
 # agent that does not take a system prompt is never sent one. (The settings, Tools, switch it.)
 # client_prompt = "on"
+# Whether a reply may draw a visual: a block whose language is "visual" holds one page of HTML that an agent drew (a
+# chart, a mockup, a demo), shown in the Thread in a view that has no network, no files and no clipboard. false (the
+# default): the block stays code, and Claude Code and Codex are not told of it. (The settings, Agents, More, switch it.)
+# draw_visuals = false
 # What the plus of the bar, the New Tab key (Cmd-T), the first button of the window with no tab open and
 # the first tab of a window with nothing saved start: "thread" (the default; a Thread, with the agent
 # that you used last in the project, and the agent is chosen in the Thread) or "terminal" (a plain shell,
@@ -9717,3 +9726,7 @@ mod helpers_close_tests;
 // `custom_instructions` (b2751): the person's own text for every agent, cut at 4,000 letters where it is used.
 #[cfg(test)]
 mod custom_instructions_tests;
+
+// `draw_visuals`: a reply draws its visuals only when the person turned them on.
+#[cfg(test)]
+mod draw_visuals_tests;
