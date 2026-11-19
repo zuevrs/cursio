@@ -579,6 +579,8 @@ pub enum Pick {
     /// Whether the key takes a picture of the window in front (`[capture] enabled`, b2604): off until a person switches it on, and it writes that and nothing else, so
     /// that the key a person chose stays theirs.
     CaptureWindow(bool),
+    /// Whether the words that the window shows go along with the picture (`[capture] text`, b2604, c): off until a person switches it on, and it writes that and nothing else.
+    CaptureText(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -735,6 +737,7 @@ impl Pick {
             Pick::DictationOnDevice(on) => one("voice", "on_device", Setting::Bool(*on)),
             Pick::RegionTalk(on) => one("region", "talk", Setting::Bool(*on)),
             Pick::CaptureWindow(on) => one("capture", "enabled", Setting::Bool(*on)),
+            Pick::CaptureText(on) => one("capture", "text", Setting::Bool(*on)),
             Pick::DictationLanguage(language) => one("voice", "language", Setting::Text(language.clone())),
             Pick::NotifyBell(on) => one("notifications", "bell", Setting::Bool(*on)),
             Pick::NotifyPrograms(on) => one("notifications", "programs", Setting::Bool(*on)),
@@ -2559,7 +2562,12 @@ mod tests {
         let config = Config::parse(&on).unwrap();
         assert_eq!((config.capture.enabled, config.capture.key.as_str()), (true, "ctrl-alt-j"), "the switch keeps the key:\n{on}");
         let off = apply(&on, &Pick::CaptureWindow(false).changes()).unwrap();
-        assert_eq!(Config::parse(&off).unwrap().capture, config::CaptureConfig { enabled: false, key: "ctrl-alt-j".into() }, "{off}");
+        assert_eq!(Config::parse(&off).unwrap().capture, config::CaptureConfig { enabled: false, key: "ctrl-alt-j".into(), text: false }, "{off}");
+        // The switch of the words writes `text` and nothing else: the capture stays as it was, on or off, and so does its key.
+        let words = apply(&on, &Pick::CaptureText(true).changes()).unwrap();
+        assert_eq!(Config::parse(&words).unwrap().capture, config::CaptureConfig { enabled: true, key: "ctrl-alt-j".into(), text: true }, "{words}");
+        let back = apply(&words, &Pick::CaptureText(false).changes()).unwrap();
+        assert_eq!(Config::parse(&back).unwrap().capture, config::CaptureConfig { enabled: true, key: "ctrl-alt-j".into(), text: false }, "{back}");
         // A key that is crossed out is an empty one, which is how the file says that there is none (the default would otherwise come back); the switch stays as it was.
         let crossed = apply(&on, &Pick::Shortcut(Shortcut::Capture, None).changes()).unwrap();
         let config = Config::parse(&crossed).unwrap();

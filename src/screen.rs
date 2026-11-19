@@ -1498,6 +1498,76 @@ pub fn picture_of_window(window: &Window, out: &Path) -> Result<(), String> {
     platform::capture(window.id, out)
 }
 
+/// The elements whose own words are what a window says: its texts, fields, headings and links. A button, a menu and the rest of what the app draws round them are not.
+#[cfg(any(not(windows), test))]
+const SPOKEN: [&str; 6] = ["AXStaticText", "AXTextField", "AXTextArea", "AXComboBox", "AXHeading", "AXLink"];
+
+/// How long an app is given to tell the words of a window: one that does not answer is left, and the picture goes without them.
+#[cfg(any(not(windows), test))]
+const WORDS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// What one element says: a heading or a link, its name (its value where it has no name); a text, its value (its name where it has none); a field, an area or a combo box, its
+/// value alone, since what a field is called is no word of the window. A field for a password says nothing.
+#[cfg(any(not(windows), test))]
+fn spoken(node: &AxNode) -> Option<String> {
+    let role = node.role.trim();
+    if node.is_secure() || !SPOKEN.contains(&role) {
+        return None;
+    }
+    let value = node.value.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let name = [node.title.trim(), node.description.trim()].into_iter().find(|name| !name.is_empty());
+    let said = match role {
+        "AXHeading" | "AXLink" => name.or(value),
+        "AXStaticText" => value.or(name),
+        _ => value,
+    };
+    said.map(str::to_string)
+}
+
+/// The words that the elements of a window show, one line for each, in the order that the app gave them: what `spoken` says of each, an element's own before those under it. A field for
+/// a password and everything under it is never read, a line that is the same as the one before it is said once, a line is cut at `most` characters, and the words stop when they have
+/// reached `most`.
+#[cfg(any(not(windows), test))]
+pub fn words_of(nodes: &[AxNode], most: usize) -> String {
+    fn walk(node: &AxNode, lines: &mut Vec<String>, chars: &mut usize, most: usize) {
+        if node.is_secure() || *chars >= most {
+            return;
+        }
+        if let Some(said) = spoken(node) {
+            let said = crate::graphemes::head(&said, most).to_string();
+            if lines.last() != Some(&said) {
+                *chars += said.chars().count() + 1;
+                lines.push(said);
+            }
+        }
+        for child in &node.children {
+            walk(child, lines, chars, most);
+        }
+    }
+    let (mut lines, mut chars) = (Vec::new(), 0);
+    for node in nodes {
+        walk(node, &mut lines, &mut chars, most);
+    }
+    lines.join("\n")
+}
+
+/// The words of one window, asked of Accessibility under `WORDS_DEADLINE`: none where the app does not answer in time, shows no words, or macOS has not let Cursio read it. The ask is
+/// made on a thread of its own, so that an app that hangs holds that thread and not the capture.
+#[cfg(any(not(windows), test))]
+pub fn words_of_window(window: &Window, most: usize) -> Option<String> {
+    let window = window.clone();
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("window-words".to_string())
+        .spawn(move || {
+            let _ = send.send(platform::tree(&window, MOST_TREE_DEPTH));
+        })
+        .ok()?;
+    let nodes = receive.recv_timeout(WORDS_DEADLINE).ok()?.ok()?;
+    let words = words_of(&nodes, most);
+    (!words.is_empty()).then_some(words)
+}
+
 #[cfg(any(not(windows), test))]
 impl Window {
     /// Whether a person would call it the window of an app: on the ordinary layer (a menu bar, a Dock and a pop-up are on others), not clear glass, not a
@@ -2728,3 +2798,5 @@ mod cluster_cut_tests;
 mod disk_failure_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod words_tests;
