@@ -20,7 +20,8 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// Mended to the new fact (build264, item 2): the Thread of Claude Code and of Codex starts an npm adapter with `node`, as pi's does, so their cards say they need Node.js.
 /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. No saved page tells how Droid is had on Windows, where its program or its folder is,
 /// or what it asks of the computer, so its row is `Unknown` and empty; its card says where to look in the place of a line (`install_words`, `droid_windows_tests.rs`).
-/// Antigravity is the twelfth card: its card says where to look on a PC (it has the installer of a Unix shell only) and nothing else of Windows is written for it yet.
+/// Antigravity is the twelfth card: native by the registry of agents of 2026-11-18, which lists a build of its server for `windows-x86_64` and `windows-aarch64` (`agy_acp_server.exe`). Its card says where to
+/// look on a PC (it has the installer of a Unix shell only), and no page that was read names a folder or a need of it there, so its places stay empty.
 const PAGES: [Page; 12] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
     (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
@@ -34,7 +35,7 @@ const PAGES: [Page; 12] = [
     (VendorId::Droid, Way::Unknown, &[], &[], None),
     // Mended to the new fact: Hermes Agent is the eleventh card, and no saved page of it says anything of Windows, so its row says nothing either.
     (VendorId::Hermes, Way::Unknown, &[], &[], None),
-    (VendorId::Antigravity, Way::Unknown, &[], &[], None),
+    (VendorId::Antigravity, Way::Native, &[], &[], None),
 ];
 
 #[test]

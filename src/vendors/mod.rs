@@ -232,6 +232,9 @@ mod antigravity_slices_tests;
 // Its mark, the notice that says whose drawing it is, and the one name the window gives it (`antigravity_mark_tests.rs`).
 #[cfg(test)]
 mod antigravity_mark_tests;
+// What its card says of a PC: a program of its own, no folder or need that no page names, and the version that `--mode auto` asks for there (`antigravity_windows_tests.rs`).
+#[cfg(test)]
+mod antigravity_windows_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

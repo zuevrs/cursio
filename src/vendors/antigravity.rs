@@ -244,10 +244,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     customize: CUSTOMIZE,
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
-    // No page that was read says how it is put on a PC, so the card names its homepage in the place of a line and makes none up (its line above is for a Unix shell).
+    // A program of its own on Windows: the registry of agents (read on 2026-11-18) lists a build of its server for `windows-x86_64` and `windows-aarch64`
+    // (`agy_acp_server.exe`), so it needs no WSL. No page that was read says how it is put on a PC, where its program goes or whether its folder sits at the
+    // same place under the profile, so no folder is written and no need is named, and the card names its homepage in the place of a line (its line above is for
+    // a Unix shell). `--mode auto` needs v1.4.4 there against v1.3.5 elsewhere (`POWER` says it).
     windows: super::windows::OnWindows {
         install_words: Some("Look at https://antigravity.google for how to install it on Windows."),
-        ..super::windows::OnWindows::UNKNOWN
+        ..super::windows::OnWindows::NATIVE
     },
     session_picks: super::session_picks::NO_PICKS,
     // No reader: where it keeps what runs is not known.
