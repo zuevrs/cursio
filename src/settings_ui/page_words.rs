@@ -67,6 +67,11 @@ pub(super) const FOCUS_MUTE_WORDS: &str = "focus do not disturb dnd sleep work q
 /// (what it leaves alone is in the reference and in the settings file's own words). It does not need the banners, so it stands outside the rows that hang under them.
 pub(super) const LIMIT_GO_ON_ABOUT: &str = "A stopped Thread says continue by itself when its limit resets, if the agent said when";
 pub(super) const LIMIT_GO_ON_WORDS: &str = "limit reset rate usage quota hour week five stopped resume continue go on automatic automatically by itself overnight unattended";
+/// The row of Notifications that says in the Thread, once, that a window of a plan is near its end (`limit_near`, b2780): its title, what it does (the sentence says the number that `limits::near::NEAR_PERCENT`
+/// has, and a test holds the two together) and the words that find it. It is a line in the Thread and needs no banner, so it stands outside the rows that hang under them.
+pub(super) const LIMIT_NEAR: &str = tr_const!("Warn when a limit is near");
+pub(super) const LIMIT_NEAR_ABOUT: &str = tr_const!("Says so once in the Thread, for each window of the plan, when 80% of it is used");
+pub(super) const LIMIT_NEAR_WORDS: &str = "limit limits near almost close warn warning plan usage used percent eighty five hour week month thread line before";
 /// The row of General that stops the Mac's idle sleep while an agent works: its title, the line under it and the words that find it. The
 /// row and the search's copy of it (`searchable_of`) read them from here. The line says what is held (the idle sleep, not the display) and
 /// what is not (the lid), because those are the two things a person would otherwise have to find out by being surprised.

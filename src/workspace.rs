@@ -961,6 +961,10 @@ mod shell_menu_tests;
 // What a New Thread starts with when the settings name a profile for it (`default_profile`, `agent_switch::default_profile_start`).
 #[cfg(all(test, feature = "offscreen"))]
 mod default_profile_tests;
+// The earlier line of a limit in the Thread in front, once for each window of a plan that is 80 per cent used (`limits::near`, b2780).
+mod limit_near;
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_near_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -3749,6 +3749,10 @@ pub struct Config {
     /// Whether every bar of a plan's limits says how much is LEFT (`58% left`, the bar as full as what is left) and not how much is used (b2780; the row `Show what is left` of Settings,
     /// Subscriptions). Off: the bars say what is used, as they always did. The windows that are told, when they reset and the levels that colour a bar go by what is used either way.
     pub limits_left: bool,
+    /// Whether a window of a plan that is 80 per cent used is said once in the Thread of its agent, before the limit is hit (b2780; the row `Warn when a limit is near` of Settings,
+    /// Notifications). One plain line for each window of the limit: the next five hours are a window of their own. On unless the file says off: it is a line in a Thread that the person
+    /// is looking at, and it makes no sound and no banner.
+    pub limit_near: bool,
     /// Limits on subagent orchestration (`[orchestration]`).
     pub orchestration: OrchestrationConfig,
     /// What a plain click on the icon in the menu bar opens: `bar` (the default: the quick-entry bar, and the menu on the right
@@ -4100,6 +4104,7 @@ impl Default for Config {
             default_chat_agent: None,
             default_profile: None,
             limits_left: false,
+            limit_near: true,
             orchestration: OrchestrationConfig::default(),
             menubar_click: MenubarClick::default(),
             quick_entry: QuickEntryConfig::default(),
@@ -4873,6 +4878,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # used. The windows, when they reset and the colour of a bar do not change. Off: the bars say what is used (Settings,
 # Subscriptions, "Show what is left").
 # limits_left = false
+
+# Whether the Thread of an agent says once, in a plain line, that a window of its plan (the 5 hours, the week or the month) is 80
+# percent used, before the limit is hit. Once for each window: the next five hours are told again. Off: nothing is said until the
+# limit is hit (Settings, Notifications, "Warn when a limit is near").
+# limit_near = true
 
 # The master switch of remote control: whether a program in a pane may reach into the window at all. On leaves each of the
 # settings it covers as you set it. Off shuts all of them together, whatever they say: no agent may bring a tab to the front

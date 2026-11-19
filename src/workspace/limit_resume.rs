@@ -235,6 +235,8 @@ pub(crate) struct Waits {
     /// For each Thread that is waited for, the place of its stop in the order the stops were noted, and the last place given.
     noted: HashMap<String, u64>,
     order: u64,
+    /// The windows of a plan that were said to be near their end, for each agent (`limit_near.rs`); kept in a small file of Cursio's, so that a restart does not say them again.
+    pub(super) near: crate::limits::near::Told,
 }
 
 #[cfg(test)]
@@ -413,6 +415,8 @@ impl Workspace {
                 self.limit_came(wait, window, cx);
             }
         }
+        // The windows of a plan that are near their end are said in the Thread in front, once each (`limit_near.rs`): that needs no stop and no banner.
+        self.look_at_near_limits(now, cx);
         if changed {
             self.touch(cx);
         }
