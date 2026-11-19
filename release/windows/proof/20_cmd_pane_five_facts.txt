@@ -1,7 +1,7 @@
 #@ size 1180 760
 #@ config theme = "dark"
 #@ config terminal_command = "cmd.exe"
-#@ env ROW5_DIR=C:\cp\t\pack_win_tests_and_pane_facts_pc\row5
+#@ env ROW5_DIR={{WORLD}}\row5
 # Proof 20: cmd.exe as the shell of the pane (`terminal_command = "cmd.exe"`, a shell that sends no marks, so it is a plain pane), the five facts of T04.
 # 1 it starts and shows its prompt; 2 a typed line comes back; 3 Ctrl-C stops `ping -n 30 127.0.0.1` and the prompt returns (a Control-C that is typed as
 # the byte 3, and the key `ctrl-c` of the window's own key path, which is a second step of its own); 4 a `cd` into a folder with a space and a Cyrillic letter
@@ -46,6 +46,8 @@ wait_for dump 8000 wide-Windows_NT
 wait 500
 dump {{OUT}}\c5_wide.txt
 render {{OUT}}\c5_wide.png
+type md "%ROW5_DIR%\\Тест папка" & git init -q -b main "%ROW5_DIR%\\Тест папка"\n
+wait 4000
 type cd /d "%ROW5_DIR%\\Тест папка"\n
 wait_for dump 10000 папка>
 wait 6000
