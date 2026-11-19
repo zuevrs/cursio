@@ -254,6 +254,9 @@ mod devin_windows_tests;
 // What a start line that a bound of the power reader cuts asks for when it names an agent, one case for each bound and at each bound, and what the scan for the agent costs.
 #[cfg(test)]
 mod power_cut_tests;
+// What a card that has no native way on Windows says of WSL, and how the list that `wsl.exe -l -q` prints is read.
+#[cfg(test)]
+mod windows_wsl_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
