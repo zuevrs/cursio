@@ -5,7 +5,9 @@
 use crate::chat_ui::backdrops::{self, Draw, LIST, Name};
 use crate::chat_ui::glyph_field::{background, set_background};
 use crate::config::ThreadBackground;
-use crate::plugin_scenes::SceneData;
+use crate::plugin_host::{ApprovalStore, discover_one};
+use crate::plugin_scenes::{SceneData, scenes_on};
+use crate::testkit::scratch::Scratch;
 use std::sync::Arc;
 
 /// The scenes given to the list for the length of a test, and none (the field of letters, the five) when the guard goes: a thread that a test leaves a registry on is the next test's.
@@ -39,7 +41,7 @@ fn a_plugins_scene_is_one_entry_more_in_the_list_under_its_own_key_and_is_drawn_
     assert_eq!(entry.setting(), ThreadBackground::Scene("forest/dawn".to_string()), "the setting that picks it is its key");
     assert_eq!(backdrops::of(entry.setting()).key, entry.key, "and the entry is found by that setting");
     let Draw::Scene(data) = &entry.draw else { panic!("a scene is drawn from data") };
-    assert_eq!((data.key(), data.name.as_str()), ("forest/dawn".to_string(), "Forest dawn"), "the data is what the plugin gave");
+    assert_eq!((data.key(), data.name.as_str(), data.layers.len()), ("forest/dawn".to_string(), "Forest dawn", 1), "the data is what the plugin gave");
 
     for unknown in ["forest/dusk", "other/dawn", "dawn", "forest", "forest/", "/dawn", ""] {
         assert!(backdrops::find(unknown).is_none(), "{unknown:?} names nothing in the list");
@@ -86,4 +88,47 @@ fn what_the_threads_draw_is_held_as_the_key_and_not_as_a_place_in_a_list_that_ch
 
     set_background(ThreadBackground::Dusk);
     assert_eq!(background(), ThreadBackground::Dusk, "one of the five is held as it is");
+}
+
+#[test]
+fn a_plugin_that_is_turned_off_and_on_again_gives_the_scene_back_to_a_choice_that_never_left() {
+    // The files are real: `scenes_on` reads a folder as the window does, and what it finds is what the list is given.
+    let root = Scratch::new("scenes-off-on");
+    root.create();
+    let dir = root.join("forest");
+    std::fs::create_dir_all(&dir).expect("the plugin's folder");
+    std::fs::write(
+        dir.join("plugin.toml"),
+        format!(
+            "id = \"forest\"\nname = \"Forest\"\nversion = \"0.1.0\"\nprotocol = 1\n[engines]\ncursio = \"{}\"\n[[backgrounds]]\nid = \"dawn\"\nname = \"Forest dawn\"\n[[backgrounds.layers]]\npicture = \"sky.png\"\n",
+            crate::plugin_proto::BACKGROUNDS_SINCE
+        ),
+    )
+    .expect("the manifest");
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    png.extend_from_slice(&[0; 16]);
+    std::fs::write(dir.join("sky.png"), png).expect("the picture");
+    let mut approvals = ApprovalStore::default();
+    approvals.approve("forest", discover_one("forest", &dir).manifest_sha256.as_deref().expect("a manifest"), "test", 1);
+    let _given = Given::scenes(&[]);
+    let give = |enabled: &[&str]| {
+        let enabled: Vec<String> = enabled.iter().map(|id| id.to_string()).collect();
+        backdrops::set_scenes(scenes_on(&root, &enabled, &approvals, false).scenes.into_iter().map(Arc::new).collect());
+    };
+
+    // What the file said at the start: the key, as it was written, before the plugin is on or not.
+    let key = ThreadBackground::from_word("forest/dawn").expect("a key is read as it stands");
+    assert!(matches!(backdrops::drawing(&key), Draw::Field), "the plugin is not on yet: the field of letters");
+
+    give(&["forest"]);
+    assert!(matches!(backdrops::drawing(&key), Draw::Scene(data) if data.layers.len() == 1 && data.name == "Forest dawn"), "turned on, the same key draws the scene that the files gave");
+    assert_eq!(backdrops::shown(&key), key, "and the row ticks it");
+
+    give(&[]);
+    assert!(matches!(backdrops::drawing(&key), Draw::Field), "turned off, the field of letters");
+    assert_eq!(key, ThreadBackground::from_word("forest/dawn").expect("still a key"), "the choice is not lost: nothing wrote the file");
+    assert_eq!(key.word(), "forest/dawn");
+
+    give(&["forest"]);
+    assert!(matches!(backdrops::drawing(&key), Draw::Scene(_)), "turned on again, the scene is back with no choice made");
 }

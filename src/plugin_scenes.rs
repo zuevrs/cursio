@@ -6,8 +6,13 @@
 //!
 //! The server of a computer with no window has the data types (the manifest's `[[backgrounds]]` is read and checked by every build) and no use for the rest.
 
-use crate::plugin_host::is_valid_plugin_id;
+use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id};
+use crate::plugin_proto::{
+    MAX_BACKGROUND_LAYERS, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest,
+};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 /// What a scene does when the window asks for less motion (the system's setting, and a scripted run): `still` draws the picture with its layers at rest, as the pictures of Cursio's own
 /// backgrounds do, and `off` draws nothing, as the field of letters does. A scene that says nothing is `still`.
@@ -19,8 +24,59 @@ pub enum ReducedMotion {
     Off,
 }
 
-/// A scene that a plugin gives: everything the window needs to draw it, and nothing that runs. At first it is what the list of backgrounds needs, who gives it and what it is called; the layers of
-/// its pictures, the shift that follows the pointer and what it does for reduced motion come with the reading of the plugin's folder (b2698).
+impl ReducedMotion {
+    /// The word the manifest has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ReducedMotion::Still => "still",
+            ReducedMotion::Off => "off",
+        }
+    }
+}
+
+/// The kinds of picture that a layer may be: the ones the window's picture decoder reads without a program of anyone's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PictureFormat {
+    Png,
+    Jpeg,
+    Webp,
+}
+
+impl PictureFormat {
+    /// What the picture is called in a line of words.
+    pub fn word(self) -> &'static str {
+        match self {
+            PictureFormat::Png => "png",
+            PictureFormat::Jpeg => "jpeg",
+            PictureFormat::Webp => "webp",
+        }
+    }
+}
+
+/// What the first bytes of a file say it is: the file's own start, never its name. None for anything but a PNG, a JPEG or a WebP.
+pub fn sniff(start: &[u8]) -> Option<PictureFormat> {
+    match start {
+        [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, ..] => Some(PictureFormat::Png),
+        [0xFF, 0xD8, 0xFF, ..] => Some(PictureFormat::Jpeg),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some(PictureFormat::Webp),
+        _ => None,
+    }
+}
+
+/// One layer of a scene: a picture of the plugin's folder and how deep it lies. Layers are kept from the back to the front, the order the plugin wrote them in, which is the order they are painted in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneLayer {
+    /// The picture's file, whole and inside the plugin's folder (the reader looked: no link of it leads out).
+    pub file: PathBuf,
+    /// How deep the layer lies, in steps: 0 stands still, and a layer that lies deeper follows the pointer further.
+    pub depth: f32,
+    /// What the file weighed when it was read, in bytes.
+    pub bytes: u64,
+    /// What the file's own start said it is.
+    pub format: PictureFormat,
+}
+
+/// A scene that a plugin gives: everything the window needs to draw it, and nothing that runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneData {
     /// The plugin's id, and the scene's own id inside it: together they are the key (`key`).
@@ -28,6 +84,10 @@ pub struct SceneData {
     pub id: String,
     /// What the row of Settings calls it: the plugin's own words, shown as they are.
     pub name: String,
+    pub layers: Vec<SceneLayer>,
+    /// How far, in points across and down, a layer one step deep follows the pointer when it is at the edge of the room; no shift is `(0.0, 0.0)`.
+    pub parallax: (f32, f32),
+    pub reduced_motion: ReducedMotion,
 }
 
 impl SceneData {
@@ -36,15 +96,31 @@ impl SceneData {
         key_of(&self.plugin, &self.id)
     }
 
-    /// What the window knows of the scene, as one line for the dump that scripts read (`SettingsView::describe`): the key and the name.
+    /// What the window read of the scene, as one line for the dump that scripts read (`SettingsView::describe`): the key and the name, each layer from the back to the front (its file's
+    /// name, depth, kind and size), the shift that follows the pointer and what reduced motion does.
     pub fn dump_line(&self) -> String {
-        format!("{} \"{}\"", self.key(), self.name)
+        let layers: Vec<String> = self
+            .layers
+            .iter()
+            .map(|layer| {
+                let file = layer.file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                format!("{file} depth {} {} {} bytes", layer.depth, layer.format.word(), layer.bytes)
+            })
+            .collect();
+        format!("{} \"{}\" layers [{}] parallax {} {} reduced motion {}", self.key(), self.name, layers.join("; "), self.parallax.0, self.parallax.1, self.reduced_motion.word())
     }
 
-    /// A scene as the window holds one once a plugin has given it, for the tests of what is made of the data.
+    /// A scene as the window holds one once a plugin has given it, for the tests of what is made of the data (no file is read for it: its one layer names a path that is not there).
     #[cfg(test)]
     pub fn sample(plugin: &str, id: &str, name: &str) -> SceneData {
-        SceneData { plugin: plugin.to_string(), id: id.to_string(), name: name.to_string() }
+        SceneData {
+            plugin: plugin.to_string(),
+            id: id.to_string(),
+            name: name.to_string(),
+            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png }],
+            parallax: (14.0, 9.0),
+            reduced_motion: ReducedMotion::Still,
+        }
     }
 }
 
@@ -64,3 +140,160 @@ pub fn parse_key(key: &str) -> Option<(&str, &str)> {
     let (plugin, scene) = key.split_once('/')?;
     (is_valid_plugin_id(plugin) && is_valid_scene_id(scene)).then_some((plugin, scene))
 }
+
+// ---- reading a plugin's scenes from its folder (b2698) -----------------------------------------------------
+
+/// A scene that a manifest names and that is not given to the list, and why, in the words of a line that could show it: one scene's fault is that scene's alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skipped {
+    pub plugin: String,
+    pub scene: String,
+    pub why: String,
+}
+
+/// What plugins gave: the scenes that are good, in the order of the plugins' ids and then of each manifest, and each scene that was left out with its reason.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    pub scenes: Vec<SceneData>,
+    pub skipped: Vec<Skipped>,
+}
+
+/// Whole mebibytes of a size, for a line of words.
+fn mib(bytes: u64) -> u64 {
+    bytes / (1024 * 1024)
+}
+
+/// A number the window may use: one that is finite, held between the two ends (a manifest that was built by hand and not read has not been held to them).
+fn held(value: f32, low: f32, high: f32) -> f32 {
+    if value.is_finite() { value.clamp(low, high) } else { 0.0 }
+}
+
+/// One layer, looked at: the path is written as a manifest's must be, and the file is a plain file that lies inside `root` once every link is followed, of at most `MAX_PICTURE_BYTES`,
+/// and starts as a PNG, a JPEG or a WebP does. The file is not read beyond its first twelve bytes here.
+fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, String> {
+    let shown = crate::program_status::shown(&layer.picture, 60);
+    if let Some(problem) = crate::plugin_host::backgrounds::picture_path_problem(&layer.picture) {
+        return Err(format!("picture `{shown}` {problem}"));
+    }
+    let joined = root.join(&layer.picture);
+    let real = std::fs::canonicalize(&joined).map_err(|error| format!("picture `{shown}` cannot be read: {}", crate::io_words::why_at(&joined, &error)))?;
+    if !real.starts_with(root) {
+        return Err(format!("picture `{shown}` lies outside the plugin's folder (a link leads out of it)"));
+    }
+    let meta = std::fs::metadata(&real).map_err(|error| format!("picture `{shown}` cannot be read: {}", crate::io_words::why_at(&real, &error)))?;
+    if !meta.is_file() {
+        return Err(format!("picture `{shown}` is not a file"));
+    }
+    if meta.len() > MAX_PICTURE_BYTES {
+        return Err(format!("picture `{shown}` is {} bytes (at most {} MiB allowed)", meta.len(), mib(MAX_PICTURE_BYTES)));
+    }
+    let mut start = Vec::new();
+    std::fs::File::open(&real)
+        .and_then(|file| file.take(12).read_to_end(&mut start))
+        .map_err(|error| format!("picture `{shown}` cannot be read: {}", crate::io_words::why_at(&real, &error)))?;
+    let format = sniff(&start).ok_or_else(|| format!("picture `{shown}` is not a PNG, JPEG or WebP picture (the start of the file says it is something else)"))?;
+    Ok(SceneLayer { file: real, depth: held(layer.depth, 0.0, MAX_LAYER_DEPTH), bytes: meta.len(), format })
+}
+
+/// One scene, whole or not at all: its id and name are plain (the manifest's reader says so, and a manifest that was built by hand is asked again), every layer is a picture that
+/// `read_layer` took, and the pictures together weigh at most `MAX_SCENE_BYTES`.
+fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<SceneData, String> {
+    if !is_valid_scene_id(&spec.id) {
+        return Err("its id is not a plain one".to_string());
+    }
+    if !crate::plugin_host::backgrounds::is_plain_name(&spec.name) {
+        return Err("its name is not a plain one".to_string());
+    }
+    if spec.layers.is_empty() || spec.layers.len() > MAX_BACKGROUND_LAYERS {
+        return Err(format!("it has {} layers (from 1 to {MAX_BACKGROUND_LAYERS} are allowed)", spec.layers.len()));
+    }
+    let mut layers = Vec::with_capacity(spec.layers.len());
+    let mut weight = 0u64;
+    for layer in &spec.layers {
+        let layer = read_layer(root, layer)?;
+        weight += layer.bytes;
+        if weight > MAX_SCENE_BYTES {
+            return Err(format!("its pictures weigh more than {} MiB together", mib(MAX_SCENE_BYTES)));
+        }
+        layers.push(layer);
+    }
+    Ok(SceneData {
+        plugin: plugin.to_string(),
+        id: spec.id.clone(),
+        name: spec.name.trim().to_string(),
+        layers,
+        parallax: (held(spec.parallax.x, -MAX_PARALLAX, MAX_PARALLAX), held(spec.parallax.y, -MAX_PARALLAX, MAX_PARALLAX)),
+        reduced_motion: spec.reduced_motion,
+    })
+}
+
+/// The scenes that one plugin's manifest names, read from its folder `dir`: each is whole or left out with its reason, and a scene that is left out stops no other.
+pub fn read_pack(manifest: &PluginManifest, dir: &Path) -> Found {
+    let mut found = Found::default();
+    if manifest.backgrounds.is_empty() {
+        return found;
+    }
+    let root = match std::fs::canonicalize(dir) {
+        Ok(root) => root,
+        Err(error) => {
+            let why = format!("its folder cannot be read: {}", crate::io_words::why_at(dir, &error));
+            for spec in &manifest.backgrounds {
+                found.skipped.push(Skipped { plugin: manifest.id.clone(), scene: spec.id.clone(), why: why.clone() });
+            }
+            return found;
+        }
+    };
+    for spec in &manifest.backgrounds {
+        match read_scene(&manifest.id, spec, &root) {
+            Ok(scene) => found.scenes.push(scene),
+            Err(why) => found.skipped.push(Skipped { plugin: manifest.id.clone(), scene: spec.id.clone(), why }),
+        }
+    }
+    found
+}
+
+/// The scenes that the plugins ON THIS COMPUTER give now. `plugins_dir` is this computer's own plugin folder, `enabled` the ids that its file turns on and `approvals` what its person approved:
+/// a plugin gives scenes while it is on AND its `plugin.toml` is as it was approved (and the program it names, where it has one), which is when it would run (`Engine::sync`), and none in safe
+/// mode. The plugins come in the order of their ids. A folder that is not a plugin's id, a plugin that is not there or whose manifest does not read gives nothing and stops nothing.
+/// No program runs and nothing goes over a wire: the folder is read where the window is, and a window that shows another Computer asks this and not that Computer.
+pub fn scenes_on(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool) -> Found {
+    let mut found = Found::default();
+    if safe_mode {
+        return found;
+    }
+    let mut ids: Vec<&String> = enabled.iter().filter(|id| is_valid_plugin_id(id)).collect();
+    ids.sort();
+    ids.dedup();
+    for id in ids {
+        let plugin = discover_one(id, &plugins_dir.join(id));
+        let Ok(manifest) = &plugin.manifest else { continue };
+        if manifest.backgrounds.is_empty() || !approvals.is_approved(id, plugin.manifest_sha256.as_deref(), plugin.run_sha256.as_deref()) {
+            continue;
+        }
+        let pack = read_pack(manifest, &plugin.dir);
+        found.scenes.extend(pack.scenes);
+        found.skipped.extend(pack.skipped);
+    }
+    found
+}
+
+/// The scenes of the plugins on this computer, from its own folder and its own file: what the window gives the list of backgrounds. A window that shows another Computer asks this too, and
+/// never that Computer's server, so no code and no picture of a foreign machine is read.
+#[cfg(feature = "gui")]
+pub fn here(config: &crate::config::Config) -> Vec<std::sync::Arc<SceneData>> {
+    // The usual window has no plugin on, and then nothing is read from the disk at all.
+    if config.plugins.enabled.is_empty() {
+        return Vec::new();
+    }
+    let approvals = ApprovalStore::load(&crate::config::data_dir());
+    let found = scenes_on(&crate::config::plugins_dir(), &config.plugins.enabled, &approvals, crate::plugin_host::is_safe_mode());
+    // A scene that is left out says why for whoever runs with `CURSIO_LOG=1` (`logging`): a plugin's author has nowhere else to look.
+    for left_out in &found.skipped {
+        log::info!("the scene `{}/{}` is left out: {}", left_out.plugin, left_out.scene, left_out.why);
+    }
+    found.scenes.into_iter().map(std::sync::Arc::new).collect()
+}
+
+#[cfg(test)]
+#[path = "plugin_scenes_tests.rs"]
+mod tests;

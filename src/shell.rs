@@ -447,6 +447,8 @@ impl Shell {
         crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
         crate::mark::set_shell_icons(config.shell_icons);
+        // The scenes that THIS computer's plugins give the ground behind an empty Thread are read before the setting, so that the key of one finds its entry (b2698).
+        crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&config));
         crate::chat_ui::set_thread_background(&config.thread_background);
         crate::scale::set(config.ui_scale, config.density);
         crate::design::set_pane_style(config.pane_style);
@@ -1124,10 +1126,12 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_agent_catalogue(window, cx));
                 }
             }
-            // Only this Mac's plugins are on the page: the rest of the window is told when the chips are drawn again.
+            // Only this Mac's plugins are on the page: the rest of the window is told when the chips are drawn again. They are also the only ones that give scenes to the ground behind an
+            // empty Thread, whichever Computer a window shows: read again from this Mac's own folder, never from what another Computer's server says (b2698).
             WorkspaceEvent::PluginsChanged => {
                 if *source == self.local() {
                     self.show_plugins_in_settings(cx);
+                    crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&self.config));
                 }
                 cx.notify();
             }
@@ -1769,6 +1773,10 @@ impl Shell {
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
         crate::mark::set_shell_icons(new.shell_icons);
+        // The plugins that are on were changed in the file: their scenes are read again, before the setting (b2698).
+        if new.plugins != old.plugins {
+            crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&new));
+        }
         crate::chat_ui::set_thread_background(&new.thread_background);
         notify::marks::set(&new);
         // So does every bar of a plan's limits: it says what is used or what is left from the next frame (`limits::showing_left`).
