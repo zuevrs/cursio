@@ -46,6 +46,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     config_env_var: Some("GROK_HOME"),
     config_env_vars: &["GROK_HOME"],
     default_home_rel: ".grok",
+    // Grok saves every conversation under `~/.grok/sessions/`, keyed by the working folder, the same for its own screen, headless and ACP (its sessions page): `grok sessions
+    // list|search|delete`, `grok export` and `grok import` are its commands for them, and `--resume [ID]`, `-c`, `-s UUID` and `--fork-session` go back to one. Nothing of Cursio reads
+    // those files: unknown: the file format; a sample file of one real turn is owed. So this is false, as it must be while `sessions` is None.
     keeps_local_session_files: false,
     link_keeps_address: true,
     elicit_other_suffix: None,
@@ -97,8 +100,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_line: Some("grok update"),
     // Nothing is known of its modes: no session start of Grok is among the fixtures of `chat_options.rs`.
     side: super::side::NO_SIDE,
-    // Not with certainty: nothing recorded says Grok loads a session.
-    wake: super::wake::Wake::Never("nobody has looked at whether `grok agent stdio` goes back to a session"),
+    // Not with certainty. The answer of `grok agent stdio` 1.0.89 to `initialize` (the registry's version, asked on 2026-11-18 and nothing more) says `loadSession: true` and lists
+    // `close`, `list` and `resume` among its session capabilities; that answer is not recorded here (`traces/` has none of Grok), and a claim at the start is not a go-back that was seen.
+    wake: super::wake::Wake::Never("it says at its start that it loads and resumes a session, but none is recorded in `traces/` and nobody has seen it go back with its history"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     // The ACP registry's entry for Grok runs the npm package `@xai-official/grok` through `npx`, and `npm install` of that package gave the `grok` program that every other
@@ -114,6 +118,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
+    // `grok --resume [ID]` goes back to a session in its own screen and `--fork-session` copies one (its sessions page), but whether the id that a Thread's `session/new` gives is what `--resume`
+    // takes has not been seen, so the switch to its own screen starts a new Grok session and no words are written here (Seen, not mended).
     session: super::session_facts::SessionFacts::NONE,
     mcp_install: false,
     extension: None,
