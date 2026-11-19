@@ -85,7 +85,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     settings_sheet: None,
     // Rose, a choice of this table (no icon of Hermes was sampled, see `mark`): a trail of cells that runs to the handle, for a messenger. It is the
-    // tenth card and there are nine shows, so it plays the comet that dsh plays; the palette and the field of strokes tell them apart. Hermes names
+    // eleventh card and there are nine shows, so it plays the comet that dsh plays; the palette and the field of strokes tell them apart. Hermes names
     // no effort level that Cursio has seen, so the row waits for the day it has.
     effort_look: EffortLook {
         word: None,

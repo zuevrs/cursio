@@ -1,7 +1,7 @@
 //! The reason that the key's refusal gives (`offer`, b2427). The card is asked first and the fork second: an agent whose card has no side is refused for that,
 //! whether or not it said that it can fork a session, because that is the fact that does not change; an agent that has a side is refused for the fork until it
 //! says it can. Before this the fork was asked first, and a Thread of pi or Grok was told that its agent "did not say it can fork a session", as if a word of its
-//! own could open a side for it. One test for each of the ten cards, with the words that a person is told; `tests.rs` keeps the rest of the order of the reasons.
+//! own could open a side for it. One test for each of the eleven cards, with the words that a person is told; `tests.rs` keeps the rest of the order of the reasons.
 
 use super::offer::{Thread, Why, offer};
 use crate::chat::{ChatLog, Event};

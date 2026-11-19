@@ -31,7 +31,7 @@ fn every_card_names_the_mode_in_which_its_agent_only_reads_or_says_that_it_has_n
     }
     // The pin of the table as it is: a fact about one more agent is a row in its card, and this list is mended to it, over the line.
     // Pi has no approval step and its `modes` are thinking levels; Grok has no session start among the fixtures; nor has Droid (mended to the new fact: its card, a tenth row).
-    // Mended to the new fact: Hermes Agent is the tenth card and names no mode that only reads, so it is among the cards with no way.
+    // Mended to the new fact: Hermes Agent is the eleventh card and names no mode that only reads, so it is among the cards with no way.
     assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "dsh"]);
     assert_eq!(without, ["pi", "grok", "droid", "hermes"]);
     for vendor in VendorId::ALL {

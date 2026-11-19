@@ -34,7 +34,7 @@ fn ids_of(roster: &[RosterEntry]) -> Vec<String> {
 }
 
 // Mended to the new fact (the card of Droid): the cards are ten now, Droid is the last, and the constant keeps the name it had.
-/// The cards, in the order the roster has them. Mended to the new fact: nine when these tests were written (their messages still say "the nine" for them), ten since Hermes Agent;
+/// The cards, in the order the roster has them. Mended to the new fact: nine when these tests were written (their messages still say "the nine" for them), ten since Droid and eleven since Hermes Agent;
 /// the places below count from the list, so the next card is one name here.
 #[cfg(unix)]
 const THE_CARDS: [&str; 11] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes"];

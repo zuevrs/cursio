@@ -20,7 +20,7 @@ const LINES: [(VendorId, &[(&str, &str)]); 11] = [
     (VendorId::Grok, &[("npm", "npm install -g @xai-official/grok")]),
     (VendorId::Dsh, &[]),
     (VendorId::Droid, &[("curl", "curl -fsSL https://app.factory.ai/cli | sh")]),
-    // Mended to the new fact: Hermes Agent is the tenth card, and the saved page of it names no line to install it, so it holds none and a person is sent to its page.
+    // Mended to the new fact: Hermes Agent is the eleventh card, and the saved page of it names no line to install it, so it holds none and a person is sent to its page.
     (VendorId::Hermes, &[]),
 ];
 

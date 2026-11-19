@@ -26,7 +26,7 @@ fn the_agent_list_says_the_same_rows_in_words_and_in_json_and_a_row_of_the_perso
     let rows = json.as_array().expect("a list");
     let lines: Vec<&str> = words.lines().collect();
     // Mended to the new fact (the card of Droid): the cards are ten, so the row of the person's own agent is the eleventh.
-    // Mended to the new fact: Hermes Agent is the tenth card, so the ten cards and the one agent that is no card are eleven rows, and the last is the person's.
+    // Mended to the new fact: Hermes Agent is the eleventh card, so the eleven cards and the one agent that is no card are twelve rows, and the last is the person's.
     assert_eq!(rows.len(), 12);
     assert_eq!(lines.len(), rows.len(), "a line for each row: {words}");
     for (row, line) in rows.iter().zip(&lines) {

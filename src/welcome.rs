@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(
             Agent::all().iter().copied().map(Agent::word).collect::<Vec<_>>(),
             // Mended to the new fact (the card of Droid): its word is the last, as its card is.
-            // Mended to the new fact: the tenth card, Hermes Agent, follows the nine in the order of the registry, and its word is its program's name.
+            // Mended to the new fact: the eleventh card, Hermes Agent, follows Droid in the order of the registry, and its word is its program's name.
             ["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid", "hermes"]
         );
         for &agent in Agent::all() {

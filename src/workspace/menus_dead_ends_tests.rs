@@ -527,8 +527,8 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
 
 // Mended by build11_agent_settings_sheet: this table said that omp had the only door and the other eight none. Seven of those eight now
 // have a sheet that reads their own files (`VendorSpec::settings_sheet` on each card, the door named for the agent), and Grok, which has no
-// settings file that Cursio knows of, is the one that has none. Mended to the new fact: Hermes Agent is the tenth card and has none either (no
-// file of its settings is known), so the table has ten rows and two of them say none.
+// settings file that Cursio knows of, is the one that has none. Mended to the new fact: Hermes Agent is the eleventh card and has none either (no
+// file of its settings is known), so the table has eleven rows and three of them say none.
 #[test]
 fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_grok_and_hermes() {
     use crate::vendors::{VendorId, settings_door};

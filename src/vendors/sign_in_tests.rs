@@ -19,7 +19,7 @@ const LINES: [(VendorId, &str); 11] = [
     (VendorId::Omp, "omp"),
     (VendorId::Dsh, "dsh"),
     (VendorId::Droid, "droid"),
-    // Mended to the new fact: Hermes Agent is the tenth card; its handshake names a way that is a terminal (`hermes acp --setup`), so that is the line.
+    // Mended to the new fact: Hermes Agent is the eleventh card; its handshake names a way that is a terminal (`hermes acp --setup`), so that is the line.
     (VendorId::Hermes, "hermes acp --setup"),
 ];
 

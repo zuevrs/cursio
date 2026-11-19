@@ -31,7 +31,7 @@ fn the_document_has_one_card_for_each_agent_in_the_order_of_the_settings_page() 
     let wanted: Vec<&str> = VendorId::ALL.iter().map(|id| id.spec().key).collect();
     assert_eq!(found, wanted);
     // Mended to the new fact (the card of Droid): ten cards, and the document has one for each.
-    // Mended to the new fact: Hermes Agent is the tenth card.
+    // Mended to the new fact: Hermes Agent is the eleventh card.
     assert_eq!(found.len(), 11);
     // The same keys for every agent: a card that had a key of its own would be a fact that the canary reads for one agent and not for the others.
     let first = keys_of(&agents()[0]);
@@ -87,7 +87,7 @@ const SEND_NOW: [(&str, &str, &str); 11] = [
     ("grok", "stops_and_sends", "stops the turn and sends the message"),
     ("dsh", "stops_and_sends", "stops the turn and sends the message"),
     ("droid", "stops_and_sends", "stops the turn and sends the message"),
-    // Mended to the new fact: Hermes Agent is the tenth card; its card has no request for a message into the turn, so the turn is stopped and the message sent.
+    // Mended to the new fact: Hermes Agent is the eleventh card; its card has no request for a message into the turn, so the turn is stopped and the message sent.
     ("hermes", "stops_and_sends", "stops the turn and sends the message"),
 ];
 
@@ -181,7 +181,7 @@ fn doctor_says_the_version_each_adapter_is_pinned_at_in_the_line_that_starts_its
 }
 
 /// The source of each card, to read the methods it overrides: a file that moves or is split is told here, and the table in `cards.rs` follows it.
-const SOURCES: [(VendorId, &str); 10] = [
+const SOURCES: [(VendorId, &str); 11] = [
     (VendorId::Claude, include_str!("../vendors/claude.rs")),
     (VendorId::Codex, include_str!("../vendors/codex.rs")),
     (VendorId::Omp, include_str!("../vendors/omp.rs")),

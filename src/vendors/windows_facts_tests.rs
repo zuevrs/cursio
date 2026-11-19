@@ -31,7 +31,7 @@ const PAGES: [Page; 11] = [
     (VendorId::Grok, Way::Unknown, &[], &[], None),
     (VendorId::Dsh, Way::Unknown, &[], &[], None),
     (VendorId::Droid, Way::Unknown, &[], &[], None),
-    // Mended to the new fact: Hermes Agent is the tenth card, and no saved page of it says anything of Windows, so its row says nothing either.
+    // Mended to the new fact: Hermes Agent is the eleventh card, and no saved page of it says anything of Windows, so its row says nothing either.
     (VendorId::Hermes, Way::Unknown, &[], &[], None),
 ];
 

@@ -69,7 +69,7 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     };
 
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
-    // Mended to the new fact: Hermes Agent is the tenth card, so the roster has ten and it comes last.
+    // Mended to the new fact: Hermes Agent is the eleventh card, so the roster has eleven and it comes last.
     assert_eq!(roster.len(), 11);
     let ids: Vec<&str> = roster.iter().map(|entry| entry.id.as_str()).collect();
     assert_eq!(

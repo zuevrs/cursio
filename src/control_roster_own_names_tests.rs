@@ -55,7 +55,7 @@ fn r1_the_list_says_an_entry_that_runs_a_cards_program_under_its_own_name_once_w
 #[test]
 fn r2_the_list_does_not_say_an_entry_with_a_cards_own_name_again() {
     let (words, rows) = said("r2", &[("Claude Code", "claude --my-flags"), ("codex", "codex --fast")], &["claude", "codex"]);
-    assert_eq!(rows.len(), 10, "an entry with a card's name is that card: {words}");
+    assert_eq!(rows.len(), 11, "an entry with a card's name is that card: {words}");
     assert!(!words.contains("--my-flags") && !words.contains("--fast"), "the card's row says the card's program, as it did: {words}");
 }
 
@@ -63,17 +63,17 @@ fn r2_the_list_does_not_say_an_entry_with_a_cards_own_name_again() {
 #[test]
 fn r3_the_list_says_each_of_two_entries_of_one_program_and_one_name_twice_once() {
     let (words, rows) = said("r3", &[("Fast Codex", "codex --fast"), ("Deep Codex", "codex --deep"), ("deep codex", "codex --deeper")], &["codex"]);
-    assert_eq!(rows.len(), 12, "{words}");
-    let names: Vec<&str> = rows[10..].iter().filter_map(|row| row["name"].as_str()).collect();
+    assert_eq!(rows.len(), 13, "{words}");
+    let names: Vec<&str> = rows[11..].iter().filter_map(|row| row["name"].as_str()).collect();
     assert_eq!(names, ["Fast Codex", "deep codex"], "in the order of the config, and the later words of a name written twice win: {words}");
-    assert_eq!(rows[11]["command"], "codex --deeper");
+    assert_eq!(rows[12]["command"], "codex --deeper");
 }
 
 #[cfg(unix)]
 #[test]
 fn r4_the_list_says_an_entry_of_a_missing_cards_program_as_not_installed_and_still_says_it() {
     let (words, rows) = said("r4", &[("Work Codex", "codex --work")], &[]);
-    assert_eq!(rows.len(), 11, "{words}");
+    assert_eq!(rows.len(), 12, "{words}");
     let work = named(&rows, "Work Codex");
     assert_eq!(work.len(), 1, "{rows:?}");
     assert_eq!((work[0]["installed"].as_bool(), work[0]["version"].is_null()), (Some(false), true), "{:?}", work[0]);

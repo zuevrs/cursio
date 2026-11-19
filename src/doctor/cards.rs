@@ -26,7 +26,7 @@ pub const SCHEMA: u32 = 1;
 /// The methods of `VendorAcpQuirks` that each card overrides, which is what "its quirks are on" means: the trait has a default for each
 /// method and no way to ask which ones a card replaced. `cards_tests` reads the source of every card and fails when a card overrides a
 /// method that is not named here, or the other way round, so this table cannot go stale unseen.
-const QUIRKS: [(VendorId, &[&str]); 10] = [
+const QUIRKS: [(VendorId, &[&str]); 11] = [
     // Mended to the new fact (build226): `warm_initialize` is how long the adapter takes to answer `initialize`, written only on the two cards whose
     // adapters are slow enough to be held ahead of a switch to a Thread (Claude Code here, OpenCode below).
     // Mended to the new fact (b2387): `hidden_commands` names the twelve commands that Claude Code's adapter advertises and its own screen hides; the `/` menu leaves them out.

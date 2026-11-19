@@ -1479,7 +1479,7 @@ impl VendorSpec {
 
 impl VendorId {
     /// Every vendor in the order of the Settings Agents page (`agents::both_ways`).
-    pub const ALL: [VendorId; 10] = [
+    pub const ALL: [VendorId; 11] = [
         VendorId::Claude,
         VendorId::Codex,
         VendorId::Omp,
@@ -1731,7 +1731,7 @@ mod tests {
     #[test]
     fn every_vendor_has_a_spec_and_keys_and_binaries_are_unique() {
         // Mended to the new fact (the card of Droid): ten cards, the test said nine.
-        // Mended to the new fact: Hermes Agent is the tenth card.
+        // Mended to the new fact: Hermes Agent is the eleventh card.
         assert_eq!(all().len(), 11);
         let mut keys = HashSet::new();
         let mut tui_binaries = HashSet::new();

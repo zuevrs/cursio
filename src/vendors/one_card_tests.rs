@@ -15,19 +15,19 @@ use crate::vendors::with_tenth;
 const TENTH_PLACE: &str = "~/.tenth/hooks.json";
 
 // Mended to the new fact (the card of Droid): every build has ten cards now, so the test card makes eleven; the counts below said nine and ten.
-// Mended to the new fact: Hermes Agent is the tenth real card, so every build has ten, and the card of this test, which keeps its name `Tenth`, is the eleventh while the closure runs.
+// Mended to the new fact: Hermes Agent is the eleventh real card, so every build has eleven, and the card of this test, which keeps its name `Tenth`, is the twelfth while the closure runs.
 #[test]
 fn c1_the_registry_has_the_tenth_card_inside_with_tenth_and_only_there() {
     assert_eq!(VendorId::ALL.len(), 11, "the card of the test is not one of the eleven that every build has");
     assert!(!all().contains(&VendorId::Tenth) && by_key("tenth").is_none(), "outside `with_tenth` a build has eleven cards");
     with_tenth(|| {
-        assert_eq!(all().len(), 11);
+        assert_eq!(all().len(), 12);
         assert_eq!(all().last(), Some(&VendorId::Tenth), "a new card goes last");
         assert_eq!(by_key("tenth"), Some(VendorId::Tenth));
         assert_eq!(by_binary("tenth-agent"), Some(VendorId::Tenth));
         assert_eq!(by_name("Tenth Agent"), Some(VendorId::Tenth));
     });
-    assert_eq!(all().len(), 10, "the switch is put back when the closure ends");
+    assert_eq!(all().len(), 11, "the switch is put back when the closure ends");
 }
 
 #[test]
@@ -36,7 +36,7 @@ fn c2_the_first_screen_shows_the_tenth_card_with_the_place_its_card_names() {
         let entries = crate::welcome::look_with(&[]);
         let words: Vec<&str> = entries.iter().map(|entry| entry.agent.word()).collect();
         let tenth = entries.iter().find(|entry| entry.agent.word() == "tenth-agent");
-        let tenth = tenth.unwrap_or_else(|| panic!("the first screen has ten agents and not the card of the test: {words:?}"));
+        let tenth = tenth.unwrap_or_else(|| panic!("the first screen has eleven agents and not the card of the test: {words:?}"));
         assert_eq!(tenth.place, TENTH_PLACE, "the file of the tenth card's hooks is read from its card, not from another agent's");
         // Mended to the new fact (the card of Droid): the ten cards of every build and the card of the test; the name of the test says tenth.
         assert_eq!(entries.len(), 12);
@@ -50,7 +50,7 @@ fn c3_sessions_knows_the_tenth_card_as_a_product_to_go_back_to() {
         let product = crate::sessions::Product::try_from(VendorId::Tenth);
         assert!(product.is_ok(), "a card that keeps sessions (here: asked of the agent) is a Product");
         let listed = crate::sessions::Product::all().iter().any(|product| VendorId::from(*product) == VendorId::Tenth);
-        assert!(listed, "and it is in the list of the products, after the ten");
+        assert!(listed, "and it is in the list of the products, after the eleven");
     });
 }
 
@@ -59,7 +59,7 @@ fn c4_the_library_has_the_tenth_card_for_its_skills_and_its_servers() {
     with_tenth(|| {
         assert!(crate::library::Agent::try_from(VendorId::Tenth).is_ok(), "a card with a skills folder is an agent of the library");
         let listed = crate::library::Agent::all().iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
-        assert!(listed, "and it is in the list of the library, after the ten");
+        assert!(listed, "and it is in the list of the library, after the eleven");
     });
 }
 
@@ -79,7 +79,7 @@ fn c4_mcp_setup_has_the_tenth_card_when_its_card_says_how_a_server_is_put_in() {
     with_tenth(|| {
         assert!(crate::mcp_setup::Agent::try_from(VendorId::Tenth).is_ok(), "a card that names its server file is an agent of mcp setup");
         let listed = crate::mcp_setup::Agent::all().iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
-        assert!(listed, "and it is in the list of mcp setup, after the ten");
+        assert!(listed, "and it is in the list of mcp setup, after the eleven");
     });
 }
 
