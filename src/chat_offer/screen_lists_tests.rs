@@ -350,3 +350,20 @@ fn a_name_that_pi_advertises_stays_its_own_though_its_screen_has_it_as_well() {
     }
     assert_eq!(said(&talk, &[], "/trust"), Said::Away("trust"), "a neighbour that it does not say it has is its screen's");
 }
+
+/// The heads of the parts of the `/` menu and the note of a row whose agent has no screen to go to are written through `tr!` (b2593): they were bare English, and a window in Russian drew them
+/// beside its Russian words. `Agent`, `In terminal`, `Commits`, `Branches` and the note have a row of the table; `Thread` and `Threads` are words of the glossary and stay English in every language.
+#[test]
+fn the_heads_of_the_menu_and_the_note_of_a_screen_row_are_asked_for_through_the_language_of_the_window() {
+    let _russian = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for (section, english) in [(Section::Agent, "Agent"), (Section::Terminal, "In terminal"), (Section::Commits, "Commits"), (Section::Branches, "Branches")] {
+        assert_ne!(section.words(), english, "the head `{english}` of the menu is said in English in a Russian window");
+    }
+    for (section, english) in [(Section::Thread, "Thread"), (Section::Threads, "Threads")] {
+        assert_eq!(section.words(), english, "`{english}` is a word of the glossary: it stays English");
+    }
+    let shut = Offer::TerminalOnly(Away { name: "review", terminal: false, door: "Open in Terminal" });
+    assert_ne!(shut.note(), "Not available in a Thread", "the note of a row with no screen to go to is said in English in a Russian window");
+    let open = Offer::TerminalOnly(Away { name: "review", terminal: true, door: "Open in Terminal" });
+    assert_eq!(open.note(), "", "a row that has its screen needs no note");
+}

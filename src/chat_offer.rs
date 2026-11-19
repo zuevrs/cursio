@@ -261,7 +261,7 @@ impl Offer {
             Offer::Builtin(own) => own.which.about().to_string(),
             Offer::Pick(pick) => pick.note.clone(),
             Offer::TerminalOnly(away) if away.terminal => String::new(),
-            Offer::TerminalOnly(_) => "Not available in a Thread".to_string(),
+            Offer::TerminalOnly(_) => tr!("Not available in a Thread").to_string(),
             Offer::Window(sheet) => sheet.about().to_string(),
             Offer::Thread(earlier) => format!("{} \u{b7} {}", earlier.product.name(), earlier.ago),
             Offer::Git(git) => {
@@ -317,11 +317,11 @@ impl Section {
     pub fn words(self) -> &'static str {
         match self {
             Section::Thread => "Thread",
-            Section::Agent => "Agent",
-            Section::Terminal => "In terminal",
+            Section::Agent => tr!("Agent"),
+            Section::Terminal => tr!("In terminal"),
             Section::Threads => "Threads",
-            Section::Commits => "Commits",
-            Section::Branches => "Branches",
+            Section::Commits => tr!("Commits"),
+            Section::Branches => tr!("Branches"),
         }
     }
 
