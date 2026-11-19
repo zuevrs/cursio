@@ -123,7 +123,7 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/update_check/feed.rs", 1, "find", "`ask_why` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`, for the list of the releases"),
     // The readers of what a person set on an agent's own screen (`vendors::session_picks`): each runs the `sqlite3` that `agents::on_path` found, read-only, for one query.
     ("src/vendors/session_picks_cursor.rs", 1, "find", "`chat_in` runs `agents::on_path(\"sqlite3\")` to read the mode and the last model from the one row of a chat's store that Cursor Agent keeps"),
-    ("src/vendors/session_picks_read.rs", 1, "find", "`newest_user_message` runs `agents::on_path(\"sqlite3\")` to read the newest user message of a session from OpenCode's database"),
+    ("src/vendors/session_picks_read.rs", 1, "find", "`sqlite_json` runs `agents::on_path(\"sqlite3\")` to read OpenCode's database, read only: `newest_user_message` of this file asks it for the newest user message of a session, and `sessions::opencode_tail::rows_in` for the tail of one"),
     // build238 item 2 (a new row): the zip of a release is listed and opened by the `tar` of the system, by its own place (`/usr/bin/tar`, `System32\tar.exe` below `SystemRoot`).
     ("src/win_install/unzip.rs", 1, "root", "`run` runs the `tar` that `tar_program` names by its place, to list the names of the zip of a release (`-t`) and to open it into a folder of its own (`-x -k`), once the names have been read"),
     // build238 item 3 (a new row): a build that is staged is asked, before it is made current, which language it speaks (`--wire`) and which version it
@@ -244,4 +244,52 @@ fn the_count_reads_the_program_and_not_the_tests_wherever_they_stand() {
     assert_eq!(calls(&lines), 6, "a, c, f, g, h and i: an item for tests only goes where it stands, a comment says nothing, what follows is read, and `os_exec::command(` is a call too");
     assert!(SOURCES.iter().all(|(name, words)| !name.is_empty() && words.split_whitespace().count() >= 5));
     assert!(TAKEN_FOR_CODE.iter().all(|(file, _)| PROGRAMS.iter().any(|(row, ..)| row == file)), "a pardon is for a file that has a row");
+}
+
+/// The function of a file's program that holds the first call that starts a program: the last `fn NAME` that stands above the call, at any depth, so that a closure made inside it
+/// is the function's own.
+fn function_of_the_call(lines: &[String]) -> Option<String> {
+    let mut current: Option<String> = None;
+    for line in without_test_items(lines) {
+        let mut text = line.trim_start();
+        for prefix in ["pub(crate) ", "pub(super) ", "pub ", "async ", "const "] {
+            text = text.strip_prefix(prefix).unwrap_or(text);
+        }
+        if let Some(rest) = text.strip_prefix("fn ") {
+            current = Some(rest.chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_').collect());
+        }
+        if line.contains("Command::new(") || line.contains("os_exec::command(") {
+            return current;
+        }
+    }
+    None
+}
+
+/// A row that names a function names the one that makes the call. The row of `session_picks_read.rs` said `newest_user_message` after the one call of that file had moved into the
+/// `sqlite_json` that the readers of OpenCode's database share (b2529), so it sent a reader to a function that starts nothing.
+#[test]
+fn the_row_of_a_reader_of_an_agents_screen_names_the_function_that_starts_its_program() {
+    let mut wrong = Vec::new();
+    for file in ["src/vendors/session_picks_cursor.rs", "src/vendors/session_picks_read.rs"] {
+        let lines = code().into_iter().find(|(name, _)| name == file).map(|(_, lines)| lines).unwrap_or_default();
+        let Some(holder) = function_of_the_call(&lines) else {
+            wrong.push(format!("{file}: no call that starts a program was found"));
+            continue;
+        };
+        let why = PROGRAMS.iter().find(|(row, ..)| *row == file).map_or("", |row| row.3);
+        if !why.starts_with(&format!("`{holder}` ")) {
+            wrong.push(format!("{file}: the call stands in `{holder}`, and the row says: {why}"));
+        }
+    }
+    assert!(wrong.is_empty(), "a row of PROGRAMS says which function starts the program:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_function_of_a_call_is_the_last_one_above_it_and_a_closure_inside_it_is_its_own() {
+    let text = "pub(crate) fn outer(a: u8) {\n    let ask = |x| {\n        crate::os_exec::command(x)\n    };\n}\nfn later() {\n    Command::new(b);\n}\n";
+    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    assert_eq!(function_of_the_call(&lines).as_deref(), Some("outer"));
+    let after: Vec<String> = "fn only() {}\n#[cfg(test)]\nfn for_tests() {\n    Command::new(a);\n}\nfn real() {\n    Command::new(b);\n}\n".lines().map(str::to_string).collect();
+    assert_eq!(function_of_the_call(&after).as_deref(), Some("real"), "an item for tests only is not read");
+    assert_eq!(function_of_the_call(&["fn none() {}".to_string()]), None);
 }
