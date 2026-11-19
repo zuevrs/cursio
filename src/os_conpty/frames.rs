@@ -18,13 +18,23 @@ use std::io::Write as _;
 /// How a frame of a window begins.
 const START: &[u8] = b"\x1b]7701;";
 
+/// The most room that the keys of a write are begun in: a megabyte. A write of hundreds of megabytes (a paste with a frame in it) was given 18 times its length before one
+/// byte of it was written, which is gigabytes from the allocator at once, and most of such a write is no frame. The buffer grows as the keys come (it doubles each time:
+/// nine times from here to half a gigabyte), and a write of ordinary size is begun at its 18 times, as it was.
+const START_AT_MOST: usize = 1 << 20;
+
+/// The room that the keys of a write are begun in: `len` bytes, 18 times over (what the frames of an ordinary write come to), and never more than `START_AT_MOST`.
+fn start_capacity(len: usize) -> usize {
+    len.saturating_mul(18).min(START_AT_MOST)
+}
+
 /// `bytes` as they are written into the input of a pseudo-console: each frame of a window as the keys of its letters, and the rest as it is. A frame ends with the bell
 /// or with `ESC \`, which are keys of it too; one that has no end in the bytes goes to the end of them.
 pub(crate) fn console_input(bytes: &[u8]) -> Cow<'_, [u8]> {
     let Some(mut at) = find(bytes, START) else {
         return Cow::Borrowed(bytes);
     };
-    let mut out = Vec::with_capacity(bytes.len().saturating_mul(18));
+    let mut out = Vec::with_capacity(start_capacity(bytes.len()));
     let mut rest = bytes;
     loop {
         out.extend_from_slice(&rest[..at]);
@@ -175,6 +185,24 @@ mod tests {
         assert_eq!(read_back(&sent), written);
         assert!(sent.windows(5).any(|window| window == b"two\x1b["), "the text between the two frames is as it was typed");
         assert!(sent.ends_with(b"\x1b[0;0;7;0;0;1_three"));
+    }
+
+    #[test]
+    fn a_write_of_hundreds_of_megabytes_is_not_given_a_buffer_of_gigabytes_before_a_byte_of_it_is_written() {
+        const MB: usize = 1 << 20;
+        // The room is a function of the length alone: no buffer of 300 MB is made here, and none is asked for.
+        assert!(start_capacity(300 * MB) <= 4 * MB, "a paste of 300 MB is given a start of {} bytes", start_capacity(300 * MB));
+        assert!(start_capacity(usize::MAX) <= 4 * MB, "a length that overflows is no start of gigabytes either: {}", start_capacity(usize::MAX));
+        // A write of an ordinary size is given its room at once, as it was: 18 times its length, which is what a frame of the usual words needs to be written without growing.
+        for len in [0, 1, 100, 4096, 50_000] {
+            assert_eq!(start_capacity(len), len * 18, "a write of {len} bytes");
+        }
+        // Whatever the start, the keys of a frame that come to more than it come out whole: the buffer grows.
+        let text = "x".repeat(50_000);
+        let written = format!("\x1b]7701;{{\"t\":\"say\",\"text\":\"{text}\"}}\x07");
+        let sent = console_input(written.as_bytes());
+        assert!(sent.len() > start_capacity(written.len()), "{} bytes of keys are more than the {} that they began in", sent.len(), start_capacity(written.len()));
+        assert_eq!(read_back(&sent), written.as_bytes());
     }
 
     #[test]
