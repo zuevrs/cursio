@@ -2448,7 +2448,7 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
 
     let path = socket_for(profile);
     let listener = crate::peer::bind_private(&path).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
-    listener.set_nonblocking(true).map_err(|error| error.to_string())?;
+    listener.set_nonblocking(true).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
 
     host.touch();
     // Whoever said `stop` is answered when it is done, not before: what
@@ -2797,7 +2797,7 @@ fn ensure_within(profile: &str, headed: bool, idle: f64, within: Duration) -> Re
     std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {}", dir.display(), crate::io_words::why_at(&dir, &error)))?;
     let log = dir.join("host.log");
     let log_file = std::fs::File::create(&log).map_err(|error| format!("{}: {}", log.display(), crate::io_words::why_at(&log, &error)))?;
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let exe = std::env::current_exe().map_err(|error| crate::io_words::cannot("find", "this program", &error))?;
     let mut command = crate::os_exec::command(exe);
     command.args(["browser", "--host", "--profile", profile, "--idle", &idle.to_string()]);
     if headed {
@@ -2805,7 +2805,7 @@ fn ensure_within(profile: &str, headed: bool, idle: f64, within: Duration) -> Re
     }
     command
         .stdin(Stdio::null())
-        .stdout(log_file.try_clone().map_err(|error| error.to_string())?)
+        .stdout(log_file.try_clone().map_err(|error| format!("{}: {}", log.display(), crate::io_words::why(&error)))?)
         .stderr(log_file);
     // SAFETY: only starts a session of its own, so that the browser outlives
     // whatever it was started from.
@@ -2820,9 +2820,9 @@ fn ensure_within(profile: &str, headed: bool, idle: f64, within: Duration) -> Re
     // `cursio browser open` are not handed on to it (`spawn_detached`), for a command that an agent runs reads what the command says until the last holder
     // of its pipe has gone, and a host that stays would be that holder for as long as it lives.
     #[cfg(windows)]
-    let mut host = crate::os_process::spawn_detached(&mut command).map_err(|error| error.to_string())?;
+    let mut host = crate::os_process::spawn_detached(&mut command).map_err(|error| crate::io_words::not_started("the browser", &error))?;
     #[cfg(not(windows))]
-    let mut host = command.spawn().map_err(|error| error.to_string())?;
+    let mut host = command.spawn().map_err(|error| crate::io_words::not_started("the browser", &error))?;
     let until = Instant::now() + within;
     while Instant::now() < until {
         if send(profile, &Cmd::Ping).is_ok() {
