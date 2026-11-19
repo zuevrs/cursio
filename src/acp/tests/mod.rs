@@ -110,6 +110,8 @@ mod warm_fails;
 mod npx_first_start;
 // What an agent is told of the comments put on lines of a change: ONE text block of the very words, after the person's own (b2077).
 mod review_notes;
+// Antigravity's `agy acp` through the engine from the frames that a stand-in of it sends: its sign-in, its four modes, a plan, a command that asks, a Stop and a failed turn (`antigravity.rs`).
+mod antigravity;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

@@ -648,3 +648,5 @@ mod command_background;
 mod web_links_setting;
 // The three switches of the Thread's find bar at every width of the pane, the keys that turn them, the field's empty button and the words of a pattern that does not parse (b2692, b2675).
 mod find_switches;
+// The row of Antigravity in the Thread's list of agents is made from the facts of its card: its tip says its command and what the card lacks (`antigravity_row.rs`).
+mod antigravity_row;
