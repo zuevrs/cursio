@@ -980,6 +980,10 @@ mod devin_agent_row_tests;
 // A note that the window puts into a Thread from inside its own update (and a switch of agent) is synced without a read of the window: the question before a cold resume asks the window from a frame only.
 #[cfg(all(test, feature = "offscreen"))]
 mod cold_look_in_update_window_tests;
+// The tab of a helper that has finished, closed after the time that `[orchestration] helpers_close` says, unless it is pinned, in front, or anything of the helper is still at work or unsent.
+mod helper_close;
+#[cfg(all(test, feature = "offscreen"))]
+mod helper_close_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2103,6 +2107,8 @@ pub struct Workspace {
     muted: tab_mute::Muted,
     /// How long each Thread has been quiet, for the one that may let its agent go (`asleep_watch.rs`).
     idle: asleep_watch::Idle,
+    /// Since when each helper's tab has stood calm, for the one that is closed after a time (`helper_close.rs`).
+    calm_helpers: helper_close::Calm,
     /// The adapters that are started ahead for the next switch to a Thread, and the ones that Threads took (`warm_watch.rs`).
     warm: warm_watch::Warm,
     awake: awake::Awake,

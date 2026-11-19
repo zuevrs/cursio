@@ -2541,6 +2541,44 @@ impl HelpersOpen {
     }
 }
 
+/// How long the tab of a helper stays once the helper has finished and what it said was looked at, as `[orchestration] helpers_close` says it: `never` (the default: the tab stays until
+/// a hand closes it, as it always has) or `5m`, `30m` or `1h`, after which the window closes it. `workspace/helper_close.rs` says which tabs: one that is pinned, in front, or that has
+/// anything of the helper still at work, queued or unsent is never closed. A word that is none of these is a mistake of the file, which is told with its line.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
+pub enum HelpersClose {
+    #[default]
+    #[serde(rename = "never")]
+    Never,
+    #[serde(rename = "5m")]
+    After5,
+    #[serde(rename = "30m")]
+    After30,
+    #[serde(rename = "1h")]
+    After60,
+}
+
+impl HelpersClose {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            HelpersClose::Never => "never",
+            HelpersClose::After5 => "5m",
+            HelpersClose::After30 => "30m",
+            HelpersClose::After60 => "1h",
+        }
+    }
+
+    /// How long a helper's tab must have stood calm before it is closed; none where it is never closed.
+    pub fn after(self) -> Option<std::time::Duration> {
+        match self {
+            HelpersClose::Never => None,
+            HelpersClose::After5 => Some(std::time::Duration::from_secs(5 * 60)),
+            HelpersClose::After30 => Some(std::time::Duration::from_secs(30 * 60)),
+            HelpersClose::After60 => Some(std::time::Duration::from_secs(60 * 60)),
+        }
+    }
+}
+
 /// Limits on how agents in panes may start other panes and subagents (`cursio agent start`, `cursio spawn`).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
@@ -2558,6 +2596,8 @@ pub struct OrchestrationConfig {
     pub max_tab_panes: u32,
     /// Where a helper opens when it was started from a pane: in a tab of its own under the Manager's row (`tab`), or beside the Manager (`beside`).
     pub helpers_open: HelpersOpen,
+    /// How long the tab of a helper that has finished and was looked at stays before the window closes it: `never` (the default), `5m`, `30m` or `1h`.
+    pub helpers_close: HelpersClose,
 }
 
 fn default_max_tab_panes() -> u32 {
@@ -2566,7 +2606,7 @@ fn default_max_tab_panes() -> u32 {
 
 impl Default for OrchestrationConfig {
     fn default() -> Self {
-        Self { enabled: true, max_depth: 1, max_children: 6, max_tab_panes: default_max_tab_panes(), helpers_open: HelpersOpen::default() }
+        Self { enabled: true, max_depth: 1, max_children: 6, max_tab_panes: default_max_tab_panes(), helpers_open: HelpersOpen::default(), helpers_close: HelpersClose::default() }
     }
 }
 
@@ -5968,12 +6008,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # or waiting for you counts; one that is done or has failed does not). The panes it
 # keeps open, finished ones too, are held to four times that many, and to 64 at most.
 # `helpers_open` says where a helper opens: "tab" is a tab of its own, listed under its
-# Manager's row; "beside" puts the first two beside the Manager in its tab.
+# Manager's row; "beside" puts the first two beside the Manager in its tab. `helpers_close` closes
+# the tab of a helper that has finished, once you have looked at it and it has stood that long:
+# "never" leaves it, "5m", "30m" or "1h" closes it. A pinned tab stays.
 # [orchestration]
 # enabled = true
 # max_depth = 1
 # max_children = 6
 # helpers_open = "tab"
+# helpers_close = "never"
 
 # Whether Cursio's start-of-session hook tells an agent in a Cursio pane where it
 # is and what it can do. Off until an agent's Set up switch (Settings, Agents) is turned on,
@@ -9641,3 +9684,7 @@ mod thread_width_tests;
 // `hide_calls`: which calls a Thread leaves out of its rows.
 #[cfg(test)]
 mod hide_calls_tests;
+
+// `[orchestration] helpers_close`: how long the tab of a helper that has finished stays before the window closes it.
+#[cfg(test)]
+mod helpers_close_tests;

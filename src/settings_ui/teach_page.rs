@@ -9,7 +9,7 @@
 //! The caps are `[orchestration]` of the config, which the server reads at each start, so a change is in force at once.
 
 use super::*;
-use crate::config::HelpersOpen;
+use crate::config::{HelpersClose, HelpersOpen};
 use crate::hint::Line;
 use crate::library::{Agent as Who, Folders, Library, State as Has};
 use crate::library_cmd::{self, Said};
@@ -82,6 +82,20 @@ pub(super) fn helpers_open_words(open: HelpersOpen) -> &'static str {
     match open {
         HelpersOpen::Tab => "Each helper is a tab of its own, listed under its Manager's row",
         HelpersOpen::Beside => "The first helper opens beside its Manager, the second under it, and the rest in tabs",
+    }
+}
+
+/// Title of the choice of how long the tab of a finished helper stays (`helpers_close`), and what a search finds it by.
+pub(super) const HELPERS_CLOSE: &str = tr_const!("Close finished helpers");
+pub(super) const HELPERS_CLOSE_WORDS: &str = "teach orchestration helpers close closes closed finished done tab tabs after minutes hour never pinned helpers_close";
+
+/// What the row of `Close finished helpers` says under its title for each choice.
+pub(super) fn helpers_close_words(close: HelpersClose) -> &'static str {
+    match close {
+        HelpersClose::Never => tr!("A finished helper's tab stays until you close it"),
+        HelpersClose::After5 => tr!("A finished helper's tab closes 5 minutes after you read it; a pinned tab stays"),
+        HelpersClose::After30 => tr!("A finished helper's tab closes 30 minutes after you read it; a pinned tab stays"),
+        HelpersClose::After60 => tr!("A finished helper's tab closes an hour after you read it; a pinned tab stays"),
     }
 }
 
@@ -332,6 +346,20 @@ impl SettingsView {
             Pick::HelpersOpen,
             cx,
         );
+        // How long the tab of a helper that has finished stays (`helpers_close`): never, or one of three times, which is four words and so a select.
+        let helpers_close = orchestration.helpers_close;
+        let helpers_close_control = self.segments(
+            "helpers-close",
+            &[
+                (tr!("Never"), HelpersClose::Never),
+                (tr!("After 5 minutes"), HelpersClose::After5),
+                (tr!("After 30 minutes"), HelpersClose::After30),
+                (tr!("After an hour"), HelpersClose::After60),
+            ],
+            helpers_close,
+            Pick::HelpersClose,
+            cx,
+        );
         let mut items = vec![
             Item::Heading("Remote control"),
             self.row_told(
@@ -389,6 +417,12 @@ impl SettingsView {
                 HELPERS_OPEN_WORDS,
                 helpers_control,
             ),
+            self.row_told(
+                tr!(HELPERS_CLOSE),
+                Some((SharedString::from(helpers_close_words(helpers_close)), theme.text_dim)),
+                HELPERS_CLOSE_WORDS,
+                helpers_close_control,
+            ),
             if remote {
                 self.row_told(
                     "Let agents bring a tab to the front",
@@ -424,13 +458,14 @@ impl SettingsView {
             return String::new();
         }
         format!(
-            "  tell agents: {}\n  agents may focus: {}\n  agents name tabs: {}\n  remote control: {}\n  helpers open: {}\n  work limit: {}\n",
+            "  tell agents: {}\n  agents may focus: {}\n  agents name tabs: {}\n  remote control: {}\n  helpers open: {}\n  work limit: {}\n  helpers close: {}\n",
             if self.config.tell_agents { "on" } else { "off" },
             if self.config.agents_may_focus { "on" } else { "off" },
             if self.config.agents_name_tabs { "on" } else { "off" },
             if self.config.remote_control { "on" } else { "off" },
             self.config.orchestration.helpers_open.word(),
             self.config.max_working_threads().map_or_else(|| "off".to_string(), |most| most.to_string()),
+            self.config.orchestration.helpers_close.word(),
         )
     }
 
