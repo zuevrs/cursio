@@ -54,6 +54,12 @@ impl ChatView {
         self.terminal.read(cx).chat().is_some_and(|log| log.can_steer_subagents)
     }
 
+    /// Whether the agent keeps what its helpers said in a file that its program reads (`Event::ReadsHelpers`): the card of a helper that is over has the chip
+    /// `Transcript` for it, with no Steer or Cancel, which only omp takes.
+    pub(super) fn reads_helpers(&self, cx: &App) -> bool {
+        self.terminal.read(cx).chat().is_some_and(|log| log.reads_helpers)
+    }
+
     /// What the plan over the field says, and its card. The plan of the turn is pinned while the agent is at it and it has steps to take
     /// (`chat_tools::strip`), and only while the card of the plan in the thread is out of sight (`strip_wants`); a goal stays for as long as the agent has
     /// one, so with no plan it is the goal alone. Since build125 the plan is a chip of the row over the field (`Plan 3/7`, or `Goal`) and this is its
@@ -164,11 +170,11 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Reads the words of a helper that is over out of omp's file of it, from the chip `Transcript` of its card (`chat-subagent-transcript-{id}`), for an
-    /// agent that has such a file (`Event::Steerable`: omp's bridge). It only asks: the words come as rows of the card, and a link that is down sends nothing,
-    /// and then the chat says that and the chip stays.
+    /// Reads the words of a helper that is over out of the file of it, from the chip `Transcript` of its card (`chat-subagent-transcript-{id}`), for an
+    /// agent that has such a file (`Event::Steerable`: omp's bridge; `Event::ReadsHelpers`: Claude Code's). It only asks: the words come as rows of the card, and
+    /// a link that is down sends nothing, and then the chat says that and the chip stays.
     pub(crate) fn read_helper(&mut self, id: String, card: String, cx: &mut Context<Self>) {
-        if !self.can_steer_subagents(cx) {
+        if !self.can_steer_subagents(cx) && !self.reads_helpers(cx) {
             return;
         }
         self.tell(&chat::Input::ReadHelper { id, card }, cx);

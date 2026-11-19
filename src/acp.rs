@@ -60,6 +60,8 @@ pub(crate) mod strict;
 // The models of an agent read over a connection of its own, with no Thread (`models_probe`, build322): what the first menu's tab of another agent lists.
 #[cfg(feature = "gui")]
 mod models_read;
+// What a helper of Claude Code said, read back from the file that Claude Code keeps of it, for the chip `Transcript` of its card (`engine::helper_record`).
+mod claude_helper;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, Write};

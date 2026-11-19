@@ -1,6 +1,7 @@
 Hello who="claude" cwd="/work/project" ready=false session=-
 Early text="rows"
 Forkable can=false
+{"t":"reads_helpers","can":true}
 Takes image=false
 Wakeable can=false
 Hello who="Claude Code" cwd="/work/project" ready=true session="sess-rows"

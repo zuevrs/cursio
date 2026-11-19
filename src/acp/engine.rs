@@ -38,6 +38,7 @@ mod subagent_update;
 // How many Threads work at once: a turn that finds every place held waits for room, in the Thread's own queue (`places.rs`).
 mod room;
 mod secret_ask;
+mod helper_record;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -216,6 +217,8 @@ pub(super) struct Telling {
     wakeable: Option<chat::Event>,
     /// Whether the agent takes a message into the turn that is at work (`Event::TakesInTurn`): told again to a window that comes later.
     takes_in_turn: Option<chat::Event>,
+    /// Whether the agent keeps its helpers' words in a file that this program reads (`Event::ReadsHelpers`, `helper_record.rs`): told again to a window that comes later.
+    reads_helpers: Option<chat::Event>,
     /// What the agent left running, as it was last told (`tray.rs`): a state of the Thread, told again to a window that comes later.
     running: Option<chat::Event>,
     /// What the agent keeps running for itself, as it was last told (`tray.rs`, `Event::OwnRunning`): told again to a window that comes later, after the
@@ -995,6 +998,8 @@ pub struct Engine {
     text_only: text_only::TextOnly,
     /// What the agent's commands left running (`tray.rs`, b869).
     tray: tray::Tray,
+    /// The rows that the words of the helpers of an agent that keeps them in a file of its own were given, as they are numbered from one read to the next (`helper_record.rs`).
+    helper_words: super::omp_helper::Words,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1145,6 +1150,7 @@ impl Engine {
             terminals: client_terminal::Terminals::default(),
             text_only: text_only::TextOnly::default(),
             tray: tray::Tray::default(),
+            helper_words: super::omp_helper::Words::default(),
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());
@@ -1403,6 +1409,7 @@ impl Engine {
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
+            chat::Event::ReadsHelpers { .. } => self.chat.reads_helpers = Some(event.clone()),
             chat::Event::Asleep { .. } => self.chat.asleep = Some(event.clone()),
             chat::Event::Running { .. } => self.chat.running = Some(event.clone()),
             chat::Event::OwnRunning { .. } => self.chat.own_running = Some(event.clone()),
@@ -1618,6 +1625,9 @@ impl Engine {
         if let Some(takes_in_turn) = self.chat.takes_in_turn.clone() {
             out.push(Out::Chat(takes_in_turn));
         }
+        if let Some(reads_helpers) = self.chat.reads_helpers.clone() {
+            out.push(Out::Chat(reads_helpers));
+        }
         if let Some(asleep) = self.chat.asleep.clone() {
             out.push(Out::Chat(asleep));
         }
@@ -1799,10 +1809,15 @@ impl Engine {
                     out.push(Out::Agent(notice("omp/tree", json!({}))));
                 }
             }
-            // The chip of a helper's card: omp's bridge reads the helper's file (`get_subagent_messages`); any other agent has no such file.
+            // The chip of a helper's card: omp's bridge reads the helper's file (`get_subagent_messages`); an agent whose card says that it keeps its helpers' words
+            // in a file of its own has it read here (`helper_record.rs`); any other agent has no such file.
             chat::Input::ReadHelper { id, card } => {
-                if self.opts.omp_rpc && !id.trim().is_empty() && !card.trim().is_empty() {
-                    out.push(Out::Agent(notice("omp/read_helper", json!({"subagentId": id, "card": card}))));
+                if self.opts.omp_rpc {
+                    if !id.trim().is_empty() && !card.trim().is_empty() {
+                        out.push(Out::Agent(notice("omp/read_helper", json!({"subagentId": id, "card": card}))));
+                    }
+                } else {
+                    self.read_helper_record(&id, &card, out);
                 }
             }
             chat::Input::ReadLoginProviders => self.read_login_providers(out),

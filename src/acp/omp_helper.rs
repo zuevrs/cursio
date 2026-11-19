@@ -231,6 +231,12 @@ impl Words {
     pub(super) fn read_failed(&mut self, reading: &Reading, words: &str) -> Vec<Value> {
         vec![ended(reading, false, &[words.to_string()])]
     }
+
+    /// There is no file of the helper to read (an agent that keeps one, and none for this helper): the row that was reading ends as a call that went well and
+    /// found nothing, with `words` of why, so that the chip goes with it, for a second press would find the same.
+    pub(super) fn read_nothing(&mut self, reading: &Reading, words: &str) -> Vec<Value> {
+        vec![ended(reading, true, &[words.to_string()])]
+    }
 }
 
 /// The end of the row that was reading: it did not go well, or it did, holding `lines`.
