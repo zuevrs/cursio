@@ -55,6 +55,20 @@ pub fn connect_within(path: &std::path::Path, within: std::time::Duration) -> st
     }
 }
 
+/// `Stream::connect` for a caller that asks whether something answers at `path` and does not wait long to be told so: the claim of a session server, the window that is the only one, the door
+/// of the window. A Unix socket is answered or refused at once, so there it is `connect`; the loopback socket of Windows is refused after about two seconds when nothing listens at the port,
+/// and is given half a second (`Stream::connect_quickly`), after which it is `ConnectionRefused` as well.
+pub fn connect_quickly(path: &std::path::Path) -> std::io::Result<Stream> {
+    #[cfg(unix)]
+    {
+        Stream::connect(path)
+    }
+    #[cfg(windows)]
+    {
+        Stream::connect_quickly(path)
+    }
+}
+
 /// What a program that holds a connection can ask of it, the same on both systems.
 #[cfg(any(windows, test))]
 pub trait StreamExt {
@@ -161,6 +175,11 @@ pub(crate) mod loopback {
     /// about two seconds on Windows (the system tries three times), which is inside this, so the kind of the error is the right one.
     const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 
+    /// How long a client that only asks whether something answers (`connect_quickly`) waits for the port: a port that a program listens on takes a connection in
+    /// microseconds, and one that nothing listens on is refused only after the two seconds above, which every start of a server, of a window and every ask that finds
+    /// nobody would pay.
+    const ANSWERS_WITHIN: Duration = Duration::from_millis(500);
+
     /// What the file at the socket's name says: the version of this layout (so that a later one can be told from it), the port, the key
     /// as 64 hex digits, and the process that made it.
     const LAYOUT: u64 = 1;
@@ -264,6 +283,14 @@ pub(crate) mod loopback {
     fn write_key_file(path: &Path, port: u16, key: &Key) -> io::Result<()> {
         let text = serde_json::json!({ "layout": LAYOUT, "port": port, "key": key.hex(), "pid": std::process::id() }).to_string();
         crate::atomic_file::write(path, text.as_bytes(), crate::atomic_file::PRIVATE)
+    }
+
+    /// What a server that was killed leaves, for a test: the key file of a port that nothing listens on now, with the number of this process, which is alive (the number of a dead server
+    /// is one that the system may have given to another program since). A connection to it is refused by the system, which takes about two seconds to say so on Windows.
+    #[cfg(test)]
+    pub(crate) fn leave_a_key_file_of_a_dead_port(path: &Path) -> io::Result<()> {
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr()?.port();
+        write_key_file(path, port, &Key::fresh())
     }
 
     /// How many connections may be waiting to say their key at one time. A client that has the key is one of a few; a program that opens more than
@@ -464,16 +491,36 @@ pub(crate) mod loopback {
         /// and no more, and one that has not answered by then is `TimedOut`, where `connect` waits out the refusal of the system (`CONNECT_WITHIN`), which is two seconds
         /// on Windows for a port that nobody listens at, as a file of a server that was killed has it after the number of its process has gone to another program.
         pub fn connect_within<P: AsRef<Path>>(path: P, within: Duration) -> io::Result<Stream> {
-            let (port, key, pid) = read_key_file(path.as_ref())?;
+            Stream::connect_with(path.as_ref(), within, false)
+        }
+
+        /// `connect` for a caller that asks whether something answers at `path`, and does not wait to be told so (the claim of a session server, the window that is the
+        /// only one, the door of the window): a port that has not taken the connection within `ANSWERS_WITHIN` is `ConnectionRefused`, as a port that nothing listens on is
+        /// after the two seconds that Windows takes to say it. On the loopback address a port that has not answered by then is one that nothing accepts on.
+        pub fn connect_quickly<P: AsRef<Path>>(path: P) -> io::Result<Stream> {
+            Stream::connect_with(path.as_ref(), ANSWERS_WITHIN, true)
+        }
+
+        /// The connection to the server of the key file at `path`, with `within` for the port to take it; `slow_is_refused` says that a port that does not is `ConnectionRefused`
+        /// (`connect_quickly`) and not the `TimedOut` of the system.
+        fn connect_with(path: &Path, within: Duration, slow_is_refused: bool) -> io::Result<Stream> {
+            let (port, key, pid) = read_key_file(path)?;
             // A file that a server left when it was killed names a port that a program that is not a server may have taken since, and that would be
             // given the key and answer nothing. The process that wrote the file is asked after first: one that is gone says what a port that nobody
             // listens on says, and the callers that start a server take it so. (One that the system cannot be asked of is not taken to be gone.)
             if pid.and_then(|pid| crate::os_process::Pid::try_from(pid).ok()).is_some_and(|pid| crate::os_process::seen(pid) == Some(false)) {
-                let said = format!("the session server that wrote {} is no longer running", path.as_ref().display());
+                let said = format!("the session server that wrote {} is no longer running", path.display());
                 return Err(io::Error::new(io::ErrorKind::ConnectionRefused, said));
             }
             // (A time of nought is an error of `connect_timeout`, which is not what a caller with no time left means.)
-            let tcp = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), within.max(Duration::from_millis(1)))?;
+            let tcp = match TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), within.max(Duration::from_millis(1))) {
+                Ok(tcp) => tcp,
+                Err(error) if slow_is_refused && matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+                    let said = format!("nothing took a connection at {} within {within:?}", path.display());
+                    return Err(io::Error::new(io::ErrorKind::ConnectionRefused, said));
+                }
+                Err(error) => return Err(error),
+            };
             tcp.set_nodelay(true)?;
             (&tcp).write_all(&key.0)?;
             Ok(Stream { tcp })
@@ -895,6 +942,23 @@ mod tests {
         assert!(loopback::Stream::connect(&name).is_ok(), "a server that is alive is connected to");
         write("");
         assert!(loopback::Stream::connect(&name).is_ok(), "a file that names no process is connected to, as it always was");
+    }
+
+    /// A connection that is only to find out whether something answers must not take the two seconds that Windows takes to refuse a port that nothing listens on (`connect_quickly`):
+    /// it is `ConnectionRefused` well within them, as the refusal that comes at once on a Unix is, and a port that is listened on takes the connection as it always did.
+    #[test]
+    fn a_connection_that_only_asks_whether_something_answers_is_refused_quickly_where_nothing_listens() {
+        let scratch = Scratch::new("os-socket-quick");
+        let name = scratch.create().join("server.json");
+        loopback::leave_a_key_file_of_a_dead_port(&name).expect("a key file can be written in the folder of a test");
+        let began = Instant::now();
+        let error = loopback::Stream::connect_quickly(&name).unwrap_err();
+        let took = began.elapsed();
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionRefused, "{error:?}");
+        assert!(took < crate::testkit::slack_for(Duration::from_millis(1500)), "a port that nothing listens on was waited for {took:?}");
+        let Some(listener) = bound(&name) else { return };
+        assert!(loopback::Stream::connect_quickly(&name).is_ok(), "a port that is listened on takes the connection");
+        drop(listener);
     }
 
     #[test]

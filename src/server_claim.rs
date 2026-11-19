@@ -71,8 +71,9 @@ pub(super) fn claim_within(path: &Path, wait: Duration) -> std::io::Result<Claim
                 crate::os_socket::Lock::Unknown => break,
                 crate::os_socket::Lock::Busy => {}
             }
-            // Another has the turn: it is the server if it answers, and the socket is bound before it does anything else.
-            if UnixStream::connect(path).is_ok() || started.elapsed() >= wait {
+            // Another has the turn: it is the server if it answers, and the socket is bound before it does anything else. (Asked quickly: the key file of one that was killed
+            // names a port that nothing listens on, which the system refuses only after two seconds on Windows, and this is asked at every turn of the loop.)
+            if crate::os_socket::connect_quickly(path).is_ok() || started.elapsed() >= wait {
                 return Ok(Claim::Theirs);
             }
             std::thread::sleep(Duration::from_millis(2));
@@ -86,7 +87,7 @@ pub(super) fn claim_within(path: &Path, wait: Duration) -> std::io::Result<Claim
         forget_what_a_dead_server_left(path);
     }
     // Whoever answers is the server: one that began before there was a turn does not hold it.
-    if UnixStream::connect(path).is_ok() {
+    if crate::os_socket::connect_quickly(path).is_ok() {
         return Ok(Claim::Theirs);
     }
     // What stood there is taken away (a link too, which is never followed) and the file is shut the moment it is made (`peer::bind_private`).

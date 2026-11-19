@@ -15,13 +15,8 @@ use std::ffi::OsString;
 use std::io::{ErrorKind, Read, Write};
 #[cfg(all(test, unix))]
 use std::os::unix::ffi::OsStringExt;
-#[cfg(unix)]
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-// Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
-#[cfg(windows)]
-use crate::os_socket::Stream as UnixStream;
 
 /// What the window is asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,7 +57,8 @@ pub fn ask(question: &str) -> Door {
 /// Puts one question to the window at `path`, and says how it ended in the three ways that a command which opens things must tell apart:
 /// the window answered, none listens there (so the app may be started), or it could not be asked or did not answer.
 pub fn ask_at(path: &Path, question: &str) -> Door {
-    let mut stream = match UnixStream::connect(path) {
+    // Asked quickly: a window that was killed left a door that nothing listens at, which Windows refuses only after two seconds, and the answer for that is `Nobody`.
+    let mut stream = match crate::os_socket::connect_quickly(path) {
         Ok(stream) => stream,
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => return Door::Nobody,
         Err(error) => return Door::Failed(format!("cannot ask the window at {}: {}", path.display(), io_words::why(&error))),
