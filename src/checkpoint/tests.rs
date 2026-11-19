@@ -1169,6 +1169,48 @@ fn a_hook_makes_a_checkpoint_only_when_the_config_says_so() {
     assert!(matches!(hook_with(&tiny, 9, Some(root), Edge::Start, wait), Some(Err(Error::TooBig { .. }))));
 }
 
+/// The folder that the hook process of `a_pane_hook_whose_snapshot_is_later_than_its_wait...` is to make a checkpoint of; it is given to the process that this test is run again as.
+const LATE_HOOK_FOLDER: &str = "CURSIO_TEST_LATE_HOOK";
+
+/// The process of a hook, for the test below: it is the pane's hook at a turn's start with a wait that is shorter than its snapshot, and it ends as `cursio hook` does when it has told what
+/// it has to tell (`hooks::run` returns and the process is over, whatever its threads are doing). Where `LATE_HOOK_FOLDER` is not given, as in a run of the suite, it is nothing.
+#[test]
+fn the_process_of_a_pane_hook_that_does_not_wait_for_its_snapshot() {
+    let Some(folder) = std::env::var_os(LATE_HOOK_FOLDER) else { return };
+    let on = Config::parse("checkpoints = true").unwrap();
+    let heard = hook_with(&on, 7, folder.to_str(), Edge::Start, Duration::from_millis(300));
+    println!("HOOK HEARD {}", if heard.is_some() { "its snapshot" } else { "nothing" });
+    std::process::exit(0);
+}
+
+/// What becomes of a snapshot that a pane hook did not have in its wait (`HOOK_WAIT`, which an agent's own limit of three to five seconds for a hook leaves no more of): on every system, a
+/// Windows PC's `Late::Kept` too, which is for the Thread's engine, a process that goes on. The hook goes on without it (it hears nothing), the process ends, and the snapshot that was being made
+/// ends with it: the turn has no start, so its end has no turn to end, no row and no Undo All, and the turn after it is the first one, as if the hook had not been there. A mend that keeps the
+/// snapshot needs a process that goes on to make it (the pane's server, which the hook already tells), and is a choice (b2717).
+#[test]
+fn a_pane_hook_whose_snapshot_is_later_than_its_wait_ends_without_it_and_leaves_the_turn_with_no_start_and_the_next_turn_whole() {
+    let Some(p) = Project::new("late-hook") else { return };
+    p.write("a.txt", "base\n");
+    p.commit_all("base");
+    let began = std::time::Instant::now();
+    let ran = Command::new(std::env::current_exe().expect("the test binary"))
+        .args(["--exact", "checkpoint::tests::the_process_of_a_pane_hook_that_does_not_wait_for_its_snapshot", "--nocapture", "--test-threads=1"])
+        .env(LATE_HOOK_FOLDER, &p.dir)
+        // The snapshot waits most of a minute before it reads the folder: far more than the hook waits, and than even a busy machine takes to start the process and to end it.
+        .env("CURSIO_TEST_SNAPSHOT_MS", "50000")
+        .output()
+        .expect("the test binary runs");
+    let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+    assert!(ran.status.success() && said.contains("HOOK HEARD nothing"), "the hook went on without its snapshot:\n{said}\n{}", String::from_utf8_lossy(&ran.stderr));
+    assert!(began.elapsed() < Duration::from_secs(45), "the process ended when the wait did, not when the snapshot would have: {:?}", began.elapsed());
+    // The snapshot went with the process: nothing of the turn is in the store.
+    assert!(scopes(&p.dir).unwrap().is_empty(), "no checkpoint of the turn that began");
+    let (on, root, wait) = (Config::parse("checkpoints = true").unwrap(), p.dir.to_str().unwrap(), Duration::from_secs(60));
+    assert!(matches!(hook_with(&on, 7, Some(root), Edge::End, wait), Some(Ok(None))), "its end has no turn to end, and says nothing of it");
+    let next = hook_with(&on, 7, Some(root), Edge::Start, wait).unwrap().unwrap().unwrap();
+    assert_eq!(next.label, "1-start", "the next turn is the first");
+}
+
 #[test]
 fn the_command_line_reads_its_options() {
     let words = |items: &[&str]| parse_cli(&items.iter().map(|item| item.to_string()).collect::<Vec<_>>());
