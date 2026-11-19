@@ -29,7 +29,7 @@ A handshake file also holds the agent's `session/list` question and answer: that
 
 ## The nine agents
 
-Which of the agents of Cursio have a wire here (nine of them when this table was made, and Hermes Agent after them), and why the others have none.
+Which of the agents of Cursio have a wire here (nine of them when this table was made, and Droid and Hermes Agent after them), and why the others have none.
 `src/acp/tests/recorded_readme.rs` reads this table, and it fails when the table and the files in this folder are not the same.
 
 | Agent | Key | Wires | Not recorded |

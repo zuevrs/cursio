@@ -21,7 +21,7 @@ use crate::config::AgentConfig;
 #[cfg(unix)]
 const STAND_IN_WITHIN: Duration = Duration::from_secs(60);
 
-/// The cards, in the order the roster has them. Mended to the new fact: nine when these tests were written (their messages still say "the nine" for them), ten since Hermes Agent;
+/// The cards, in the order the roster has them. Mended to the new fact: nine when these tests were written (their messages still say "the nine" for them), ten since Droid and eleven since Hermes Agent;
 /// the places below count from the list, so the next card is one name here.
 #[cfg(unix)]
 const THE_CARDS: [&str; 11] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes"];

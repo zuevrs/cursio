@@ -42,7 +42,7 @@ pub fn is_on() -> bool {
     ON.with(Cell::get)
 }
 
-/// Runs `body` with the tenth card among the cards, on this thread only (a test that is not inside it sees ten cards, as every build
+/// Runs `body` with the tenth card among the cards, on this thread only (a test that is not inside it sees eleven cards, as every build
 /// does). The switch is put back when `body` ends, also when it panics.
 pub fn with_tenth<R>(body: impl FnOnce() -> R) -> R {
     struct Restore(bool);
