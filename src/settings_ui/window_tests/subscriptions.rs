@@ -54,10 +54,11 @@ fn with_no_plan_told_the_page_says_how_one_comes_to_be_told_and_has_the_used_blo
     let boxes = drawn(cx, handle);
     assert!(boxes.has("page-subscriptions"), "the page has its row in the list: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("card-subscriptions-claude-code") && !boxes.has("card-subscriptions-codex"), "nobody told a plan: no card of one");
+    // Mended to the new fact (b2780): the one switch of the page, `Show what is left` (a row, so `items_of` says `?`), stands between the way to be told and the Used block.
     assert_eq!(
         items_of(cx, handle, &view),
-        [subscriptions_page::WHAT_IT_IS, subscriptions_page::NOTHING_TOLD, subscriptions_page::USED_LABEL],
-        "the sentence, the way to be told, and the Used block"
+        [subscriptions_page::WHAT_IT_IS, subscriptions_page::NOTHING_TOLD, "?", subscriptions_page::USED_LABEL],
+        "the sentence, the way to be told, the switch, and the Used block"
     );
     assert!(boxes.has("card-usage-7d") && boxes.has("card-usage-30d"), "the Used block has its switch of the days: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(boxes.has("card-usage-day-6") && !boxes.has("card-usage-day-7"), "and the chart of a week, seven columns");
