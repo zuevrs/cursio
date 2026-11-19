@@ -1461,6 +1461,11 @@ impl Transcript {
         }
         let kindless = self.kindless;
         let tool = self.tools.entry(id.to_string()).or_default();
+        // What the live tail of a command is read from, as it stood before this telling, and whether the telling says more of it than the call held:
+        // an agent that says the whole of what a command printed in each of its updates says the same words again and again, and neither a copy of them
+        // nor a reading of the whole of them is owed for a telling that changes none of it (b2714).
+        let stood = (tool.kind.clone(), tool.status.clone(), tool.live, tool.streamed_output.len());
+        let mut said_more = new;
         // The lines that the agent said in colour, as `wire::parse` found them: what the card of the call is drawn in when it ends.
         if let Some(table) = update.get(super::wire::INK) {
             tool.take_inks(table);
@@ -1482,19 +1487,29 @@ impl Transcript {
             tool.status = status.to_string();
         }
         if let Some(content) = update.get("content").and_then(Value::as_array) {
-            tool.content = content.clone();
+            if tool.content != *content {
+                tool.content = content.clone();
+                said_more = true;
+            }
             tool.live |= !new && !content.is_empty();
         }
-        if let Some(input) = update.get("rawInput").filter(|input| !input.is_null()) {
+        if let Some(input) = update.get("rawInput").filter(|input| !input.is_null())
+            && tool.input.as_ref() != Some(input)
+        {
             tool.input = Some(input.clone());
+            said_more = true;
         }
         if tool.input.as_ref().is_none_or(|v| v.as_object().is_some_and(|m| m.is_empty()))
             && let Some(echoed) = dialect::echoed_command_input_in_content(&tool.content, tool.input.as_ref())
         {
             tool.input = Some(echoed);
+            said_more = true;
         }
         if let Some(output) = update.get("rawOutput").filter(|output| !output.is_null()) {
-            tool.output = Some(output.clone());
+            if tool.output.as_ref() != Some(output) {
+                tool.output = Some(output.clone());
+                said_more = true;
+            }
             tool.live |= !new;
         }
         if let Some(locs) = update.get("locations").and_then(Value::as_array).filter(|locs| !locs.is_empty()) {
@@ -1593,8 +1608,11 @@ impl Transcript {
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Info { id: id.to_string(), title, kind, parent, agent, args });
         }
-        // What a command that is at work has printed so far is told as its last lines, after the call that began it and before the one that ends it.
-        if let Some(lines) = tool.tail_to_tell() {
+        // What a command that is at work has printed so far is told as its last lines, after the call that began it and before the one that ends it. A telling that
+        // leaves what the tail is read from as it was has the tail that a window was told: it is not read again.
+        if (said_more || stood != (tool.kind.clone(), tool.status.clone(), tool.live, tool.streamed_output.len()))
+            && let Some(lines) = tool.tail_to_tell()
+        {
             draws.push(Draw::Output { id: id.to_string(), lines });
         }
         // What a child was sent to do is told whole, for the card of its row: when the input is first known, and again when it changes (an
