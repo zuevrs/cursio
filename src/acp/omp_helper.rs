@@ -34,6 +34,9 @@ const NOTHING: &str = "No words of this helper to show.";
 /// The lines that a text is told in. Each line of the text is a paragraph and a blank one is none; a paragraph of more than `LINE` letters is wrapped at its
 /// spaces, each line but the last ending with `CONTINUES`, and a word longer than a line is cut inside it with `CONTINUES_IN_WORD`. What turns a line round,
 /// the control characters of text that a model wrote and the two marks themselves are not kept: a mark in the text is no mark of ours.
+///
+/// Its cost grows with the length of the text and no faster: no cut counts what is left of the word that it is made in (`longer_than`), and the letters of the line that is
+/// being made are kept as they are put to it. It counted both for each cut and for each word, so that a word of 2 MiB took 1.2 s to cut and a word of 100 KB 10 to 30 ms (b2834).
 fn wrap(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for raw in text.lines() {
@@ -43,17 +46,20 @@ fn wrap(text: &str) -> Vec<String> {
         if line.trim().is_empty() {
             continue;
         }
-        if line.chars().count() <= LINE {
+        if !longer_than(line, LINE) {
             lines.push(line.to_string());
             continue;
         }
         let mut current = String::new();
+        // The letters of `current`.
+        let mut held = 0;
         for word in line.split_whitespace() {
             let mut rest = word;
-            while rest.chars().count() > LINE {
+            while longer_than(rest, LINE) {
                 if !current.is_empty() {
                     lines.push(format!("{current}{CONTINUES}"));
                     current.clear();
+                    held = 0;
                 }
                 let mut head = crate::graphemes::head(rest, LINE);
                 if head.is_empty() {
@@ -65,15 +71,20 @@ fn wrap(text: &str) -> Vec<String> {
             if rest.is_empty() {
                 continue;
             }
-            let needed = if current.is_empty() { rest.chars().count() } else { current.chars().count() + 1 + rest.chars().count() };
+            // What is left of the word is no more than a line, and is counted once.
+            let size = rest.chars().count();
+            let needed = if current.is_empty() { size } else { held + 1 + size };
             if needed > LINE {
                 lines.push(format!("{current}{CONTINUES}"));
                 current = rest.to_string();
+                held = size;
             } else {
                 if !current.is_empty() {
                     current.push(' ');
+                    held += 1;
                 }
                 current.push_str(rest);
+                held += size;
             }
         }
         if !current.is_empty() {
@@ -81,6 +92,11 @@ fn wrap(text: &str) -> Vec<String> {
         }
     }
     lines
+}
+
+/// Whether `text` has more than `most` letters. It looks no further than the letter after the last that is let, so it costs `most` and not the length of the text.
+fn longer_than(text: &str, most: usize) -> bool {
+    text.chars().nth(most).is_some()
 }
 
 /// The two updates that make a row: the call that began and the end of it, holding `lines` (a failed end says that it did not go well).
@@ -345,3 +361,6 @@ impl Held {
         out
     }
 }
+
+#[cfg(test)]
+mod wrap_tests;
