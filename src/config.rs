@@ -3478,6 +3478,43 @@ fn backslash_that_begins_an_escape(text: &str, at: usize, words: &str) -> Option
     (!before[backslash..].contains('\n')).then_some(backslash)
 }
 
+/// The keys of the file whose values are paths, a folder or a file (a list of them for `project_roots`).
+const PATH_KEYS: [&str; 4] = ["project_roots", "worktree_dir", "browser_path", "terminal.history_file"];
+
+/// What a person is told whose path of Windows in a string in double quotes had a backslash that TOML read as an escape, and a good one: `\t`, `\n`, `\r`, `\b` and `\f` are escapes
+/// that make a tab, a line end, a carriage return, a backspace and a form feed, and `"C:\temp"` is `C:`, a tab and `emp` (b2597). No path has one of them, so the value is left out and this
+/// is what is said of it.
+const BACKSLASH_MADE_A_CONTROL_CHARACTER: &str = "a backslash begins an escape in a string in double quotes, and \\t, \\n, \\r, \\b and \\f are escapes for a tab or a line end, which no path has: write the path in single quotes ('C:\\temp'), or write each backslash twice (\"C:\\\\temp\")";
+
+/// Takes out of `table` the values of the keys of `PATH_KEYS` that hold a control character, and tells them in `left_out` as values that are left out, at the place where each begins. A
+/// list of paths is left out whole, as any list is (`cut_out_of`).
+fn cut_out_paths_with_control_characters(table: &mut toml::de::DeTable<'_>, text: &str, left_out: &mut Vec<LeftOut>) {
+    let holds_one = |word: &str| word.chars().any(char::is_control);
+    for dotted in PATH_KEYS {
+        let (inside, key) = dotted.split_once('.').map_or((None, dotted), |(table, key)| (Some(table), key));
+        let holder = match inside {
+            None => Some(&mut *table),
+            Some(name) => match table.get_mut(name).map(|value| value.get_mut()) {
+                Some(toml::de::DeValue::Table(inner)) => Some(inner),
+                _ => None,
+            },
+        };
+        let Some(holder) = holder else { continue };
+        let Some(value) = holder.get(key) else { continue };
+        let control = match value.get_ref() {
+            toml::de::DeValue::String(word) => holds_one(word),
+            toml::de::DeValue::Array(items) => items.iter().any(|item| matches!(item.get_ref(), toml::de::DeValue::String(word) if holds_one(word))),
+            _ => false,
+        };
+        if !control {
+            continue;
+        }
+        let (line, column) = place_in(text, value.span().start);
+        holder.remove(key);
+        left_out.push(LeftOut { key: dotted.to_string(), line, column, said: BACKSLASH_MADE_A_CONTROL_CHARACTER.to_string() });
+    }
+}
+
 /// Takes out of `table`, or out of what is in it, the innermost entry whose value holds the bytes `span` of the file, so that the entry is
 /// read as not there: the table that holds a wrong value is kept, and the value is what goes. `keys` is given the keys that lead to the
 /// entry. Returns where its value began, or None where no entry holds `span` (the mistake is not at a value). Every entry is looked into,
@@ -4459,6 +4496,8 @@ impl Config {
     pub fn parse_keeping_the_good_keys(text: &str) -> Result<(Config, Vec<LeftOut>), toml::de::Error> {
         let mut table = toml::de::DeTable::parse(text)?;
         let mut left_out = Vec::new();
+        // A path that TOML read well and that holds a tab or a line end was written with a backslash of Windows in double quotes (b2597).
+        cut_out_paths_with_control_characters(table.get_mut(), text, &mut left_out);
         loop {
             match Config::deserialize(toml::de::Deserializer::from(table.clone())) {
                 Ok(config) => {

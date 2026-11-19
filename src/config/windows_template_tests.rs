@@ -117,9 +117,19 @@ fn the_file_of_windows_is_the_same_kind_of_file_and_is_read_the_same_way() {
     assert_eq!(read, mac_read, "both are comments only, so both read as the defaults");
     // The keys that only a Mac has are not in it, and the others are: the first key and the last of the file are the Mac's.
     // `# focus_mute = ` joined the list with the switch of the tone in a Focus (b2336): a Focus is a Mac's, and the Settings page of Windows has no row for it (`settings_ui::mac_only`).
-    for gone in ["# glass = ", "# interface_style = ", "# secure_keyboard_entry = ", "# swap_ctrl_cmd = ", "# focus_mute = ", "# [hotkey]", "# [menubar]", "# [region]", "# [quick_entry]", "# [voice]"] {
+    for gone in ["# glass = ", "# interface_style = ", "# secure_keyboard_entry = ", "# swap_ctrl_cmd = ", "# focus_mute = ", "# [menubar]", "# [region]", "# [voice]"] {
         assert!(TEMPLATE.contains(gone) && !file.contains(gone), "{gone}");
     }
+    // Mended to the NEW fact (b2597): the keys that work from any program are Windows keys since b1929 (`hotkey::win32`; they start off and the switch of the Shortcuts page sets them), so the
+    // tables of Show Cursio and of Quick Entry are in the file of Windows (`# [hotkey]` and `# [quick_entry]` were in the list above, as a Mac's), said as a PC has them: off at the start, and
+    // with what only a Mac has of them (the dropdown panel, the app that has the whole screen, the icon in the menu bar) left out.
+    for kept in ["# [hotkey]\n# enabled = false\n# key = \"ctrl-alt-c\"\n", "# [quick_entry]\n# key = \"\"\n", "Keys that work from any app, on the Shortcuts page of Settings"] {
+        assert!(file.contains(kept), "{kept}");
+    }
+    for gone in ["# style = \"window\"", "# hide_on_blur = ", "# over_fullscreen = ", "dropdown", "menubar_click", "opt-space", "Raycast", "ChatGPT"] {
+        assert!(!file.contains(gone), "{gone}: what only a Mac has of the two tables is not in the file of Windows");
+    }
+    assert!(TEMPLATE.contains("# [hotkey]\n# enabled = true\n") && TEMPLATE.contains("# [quick_entry]\n# key = \"ctrl-alt-q\"\n"), "a Mac's template is as it was: the keys are on at its start");
     // Mended to the NEW fact (build209, n5 and n6): the number on the Dock icon is laid over the taskbar button on Windows, so `dock_badge`, what it counts and the badge cells of
     // the grid are in the file of Windows (they were left out of it, and `# dock_badge = ` was in the list above).
     for kept in ["# theme = \"auto\"", "# scrollback = 10000", "# option_as_meta = \"auto\"", "# [window]", "# bell = false", "# dock_badge = true", "# dock_badge_counts = ", "# needs_badge = true", "# done_badge = false"] {
