@@ -13,6 +13,7 @@ use super::*;
 use crate::chat_checkpoint::{self, Turn};
 use crate::checkpoint;
 use crate::workspace::ship::{Group, Row};
+use std::cell::OnceCell;
 use std::collections::HashSet;
 
 /// A stretch of the list under one heading: a group of git, or the files that the last turn of a Thread changed, which are taken out
@@ -24,10 +25,39 @@ pub(in crate::workspace) enum Section {
     Turn,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many looks `in_turn` made, for a test to count (`tests`): at the files of the turn, or at the folders that they are in, to say whether a row that is a folder is the turn's.
+    pub(super) static FOLDER_LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The folders that the files of the turn are in, each as a row of git that is a folder is written (`a/b/c.rs` is in `a/` and in `a/b/`). The list is made again at every frame
+/// that it is in sight, and a turn can have made thousands of folders and files: a row that is a folder is looked up here, and not asked of each file of the turn one after the other.
+fn folders_of(all: &[String]) -> HashSet<&str> {
+    let mut folders = HashSet::new();
+    for file in all {
+        // From the deepest folder up: one that is held already was put in with all the folders above it, so the walk ends there.
+        for (at, _) in file.rmatch_indices('/') {
+            #[cfg(test)]
+            FOLDER_LOOKS.with(|looks| looks.set(looks.get() + 1));
+            if !folders.insert(&file[..=at]) {
+                break;
+            }
+        }
+    }
+    folders
+}
+
 /// Whether `path`, a row of the list, is one of the files of the turn. A folder that git lists as one row (it is all new) is one when any
-/// file of the turn is in it.
-fn in_turn(path: &str, files: &HashSet<&str>, all: &[String]) -> bool {
-    files.contains(path) || (path.ends_with('/') && all.iter().any(|file| file.starts_with(path)))
+/// file of the turn is in it: `folders` is made (`folders_of`) when the first row that is a folder asks.
+fn in_turn<'a>(path: &str, files: &HashSet<&str>, folders: &OnceCell<HashSet<&'a str>>, all: &'a [String]) -> bool {
+    files.contains(path)
+        || (path.ends_with('/') && {
+            let folders = folders.get_or_init(|| folders_of(all));
+            #[cfg(test)]
+            FOLDER_LOOKS.with(|looks| looks.set(looks.get() + 1));
+            folders.contains(path)
+        })
 }
 
 /// The list as it is drawn: the sections in their order, each with the places in `rows` of its files. The rows keep their own group,
@@ -37,7 +67,8 @@ fn in_turn(path: &str, files: &HashSet<&str>, all: &[String]) -> bool {
 /// in the section of the turn. With no turn the sections are the groups.
 pub(in crate::workspace) fn sections(rows: &[Row], turn: &[String]) -> Vec<(Section, Vec<usize>)> {
     let named: HashSet<&str> = turn.iter().map(String::as_str).collect();
-    let of_turn = |row: &Row| matches!(row.group, Group::Changes | Group::Untracked) && row.file.conflict.is_none() && in_turn(&row.file.path, &named, turn);
+    let folders: OnceCell<HashSet<&str>> = OnceCell::new();
+    let of_turn = |row: &Row| matches!(row.group, Group::Changes | Group::Untracked) && row.file.conflict.is_none() && in_turn(&row.file.path, &named, &folders, turn);
     let order = [Section::Group(Group::Conflicts), Section::Turn, Section::Group(Group::Staged), Section::Group(Group::Changes), Section::Group(Group::Untracked)];
     order
         .into_iter()
@@ -721,6 +752,60 @@ mod tests {
         let rows = [row(Group::Untracked, "docs/"), row(Group::Untracked, "data/"), row(Group::Untracked, "docs.txt")];
         assert_eq!(told(&rows, &["docs/guide.md"]), ["turn: docs/", "untracked: data/ docs.txt"]);
         assert_eq!(told(&rows, &["docs.txt"]), ["turn: docs.txt", "untracked: docs/ data/"], "a file whose name begins as the folder's is not in it");
+    }
+
+    /// `in_turn` by its plain definition: a row that is a folder is the turn's when any file of the turn begins with its name.
+    fn plain_in_turn(path: &str, files: &HashSet<&str>, all: &[String]) -> bool {
+        files.contains(path) || (path.ends_with('/') && all.iter().any(|file| file.starts_with(path)))
+    }
+
+    #[test]
+    fn a_row_is_the_turns_as_the_plain_definition_says_whatever_the_names_of_the_files_and_the_folders_are() {
+        let turn: Vec<String> = [
+            "a.rs",
+            "docs/guide/intro.md",
+            "docs.txt",
+            "src/deep/er/m.rs",
+            "x//y",
+            "lib/a/b/c/d.rs",
+            "/rooted/z.rs",
+            "same/one.rs",
+            "same/one.rs",
+            "same/two/three.rs",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        let named: HashSet<&str> = turn.iter().map(String::as_str).collect();
+        let asked = [
+            "", "/", "a.rs", "a.rs/", "a/", "docs/", "docs/guide/", "docs/guide/intro.md", "docs/guide/intro.md/", "docs/gui/", "docs.txt", "docs.txt/", "docs", "src/", "src/deep/", "src/deep/er/",
+            "src/deep/er/m.rs", "src/deep/e/", "x/", "x//", "x///", "lib/", "lib/a/", "lib/a/b/c/", "lib/a/b/c/d.rs/", "lib/a/b/c/d/", "/rooted/", "/rooted", "same/", "same//", "same/two/", "same/tw/", "other/",
+            "docs/guide//",
+        ];
+        for path in asked {
+            let rows = [row(Group::Untracked, path)];
+            let in_the_turn = sections(&rows, &turn).iter().any(|(section, _)| *section == Section::Turn);
+            assert_eq!(in_the_turn, plain_in_turn(path, &named, &turn), "the row {path:?}");
+        }
+        assert!(asked.iter().filter(|path| path.ends_with('/') && plain_in_turn(path, &named, &turn)).count() >= 10, "the corpus has folders that are the turn's, and folders that are not");
+    }
+
+    #[test]
+    fn the_rows_that_are_folders_are_placed_by_the_folders_of_the_turn_and_not_by_a_walk_of_its_files_for_each_of_them() {
+        // An agent made `n` packages, each a new folder with a file in it: git lists the folders as `n` rows, the turn has `n` files, and the list is made again at every frame
+        // that it is in sight.
+        let looks = |n: usize| {
+            let rows: Vec<Row> = (0..n).map(|at| row(Group::Untracked, &format!("packages/pkg{at:05}/"))).collect();
+            let turn: Vec<String> = (0..n).map(|at| format!("packages/pkg{at:05}/src/lib.rs")).collect();
+            FOLDER_LOOKS.with(|looks| looks.set(0));
+            let made = sections(&rows, &turn);
+            assert_eq!(made.len(), 1, "every folder is in the turn, so the turn is the one section");
+            assert_eq!((made[0].0, made[0].1.len()), (Section::Turn, n));
+            FOLDER_LOOKS.with(std::cell::Cell::get)
+        };
+        let (few, many) = (looks(500), looks(2_000));
+        assert!(many <= 8 * 2_000, "{many} looks to place 2,000 folders: each was asked of the files of the turn one after the other ({few} for 500)");
+        assert!(many <= 6 * few, "four times the folders, {many} looks after {few}: the work grows with the square of them");
     }
 
     #[test]
