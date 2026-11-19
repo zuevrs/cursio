@@ -48,6 +48,18 @@ impl Workspace {
         Some((found.root.clone(), crate::projects::name_of(&found.root)))
     }
 
+    /// The Thread that the front tab shows, with the agent it is of and the chips it holds (what it began with), for the page of that agent in Settings: its rows say what the Thread uses
+    /// beside what the agent's file says. None where the pane shows no Thread, and on another computer.
+    pub(crate) fn front_thread(&self, cx: &gpui_kit::App) -> Option<(crate::vendors::VendorId, Vec<crate::chat::Setting>)> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let pane = self.focused_pane().filter(|pane| pane.shows_chat())?;
+        let terminal = pane.terminal.read(cx);
+        let log = terminal.chat()?;
+        Some((crate::vendors::by_name(&log.who)?, log.settings.clone()))
+    }
+
     /// The same as `settings_in`, for the folder that a pane is in now.
     pub(crate) fn settings_of_pane(&self, id: PaneId, cx: &gpui_kit::App) -> crate::config::project::View {
         let folder = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone());

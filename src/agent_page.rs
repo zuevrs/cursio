@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use crate::agent_sheet::{self, FileFact, Places};
+use crate::agent_sheet::{self, Facts, FileFact, Places};
 use crate::agents_health::{self, Found, Kind as Of};
 use crate::catalogue::State;
 use crate::customize::{self, Scope, Source as Made};
@@ -152,6 +152,10 @@ pub struct Data {
     pub program: Option<Program>,
     /// Its own settings file, as a person writes its place and as it stands on disk; none for an agent that has no such file.
     pub file: Option<FileFact>,
+    /// What that file holds at the keys of the agent's card, as the settings sheet of a Thread reads them: what the rows of how it starts are made of. None for an agent that has no such file.
+    pub facts: Option<Facts>,
+    /// The models that the agent listed the last time a Thread of it said them (the value and the name, in its order); none where none did.
+    pub models: Vec<(String, String)>,
     /// How Cursio's status stands in it.
     pub status: Status,
     /// What it has of each of the seven kinds, in the order of Customize.
@@ -168,7 +172,8 @@ impl Data {
             version: found.version.clone(),
             place: found.place.as_ref().map(|place| agent_sheet::tilde_in(&places.home, &place.folder)),
         });
-        let file = agent_sheet::Facts::read_in(vendor, &places, &source.project).and_then(|facts| facts.file);
+        let facts = agent_sheet::Facts::read_in(vendor, &places, &source.project);
+        let file = facts.as_ref().and_then(|facts| facts.file.clone());
         let health = agents_health::judge(card, found, crate::os_words::windows_words());
         let hooks = health.fact(Of::Hooks);
         let status = Status { words: hooks.details(), fault: hooks.grade.why().is_some() };
@@ -189,7 +194,15 @@ impl Data {
                 Has { kind, hold }
             })
             .collect();
-        Data { vendor, stand: known.stand(), program, file, status, has, earlier: earlier(vendor, source) }
+        Data { vendor, stand: known.stand(), program, file, facts, models: models_listed(card.key), status, has, earlier: earlier(vendor, source) }
+    }
+
+    /// Reads the agent's own settings file again, after a press wrote a key of it: the rows say what the file holds now and never what was asked for. Only the file and what is made of it
+    /// are read; the rest of the page stays as it was read.
+    pub fn read_file_again(&mut self, source: &Source) {
+        let places = source.places(self.vendor);
+        self.facts = agent_sheet::Facts::read_in(self.vendor, &places, &source.project);
+        self.file = self.facts.as_ref().and_then(|facts| facts.file.clone());
     }
 }
 
@@ -213,6 +226,19 @@ fn add_in(vendor: VendorId, kind: Kind, places: &Places) -> Option<String> {
     })
 }
 
+/// The models that the agent with this key listed the last time a Thread of it said them (the value and the name, in its order). Only a window keeps them (`small_jobs`), so a build
+/// with no window has none.
+#[cfg(feature = "gui")]
+fn models_listed(key: &str) -> Vec<(String, String)> {
+    crate::small_jobs::listed(key)
+}
+
+/// A build with no window has no Thread that listed models.
+#[cfg(not(feature = "gui"))]
+fn models_listed(_key: &str) -> Vec<(String, String)> {
+    Vec::new()
+}
+
 /// The sessions of the project that this agent keeps in files, as the list of the project reads them: none for an agent whose sessions Cursio can only ask it for.
 fn earlier(vendor: VendorId, source: &Source) -> Earlier {
     let none = Earlier { count: 0, newest: None };
@@ -226,5 +252,8 @@ fn earlier(vendor: VendorId, source: &Source) -> Earlier {
     Earlier { count: told.len(), newest: told.iter().map(|session| session.secs_ago).min() }
 }
 
+pub mod starts;
+#[cfg(test)]
+mod starts_tests;
 #[cfg(test)]
 mod tests;

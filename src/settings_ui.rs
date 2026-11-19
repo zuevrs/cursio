@@ -198,6 +198,9 @@ pub enum SettingsEvent {
     /// The pointer or the keys are on a look in the rows of the theme (`Some`), or have left them all (`None`): the window wears the look while they are there and
     /// is put back when they leave, as the picker of looks does. Nothing is written; a press on the look is a `Pick`.
     TryLook(Option<ThemeChoice>),
+    /// The page of an agent asks for that agent's own settings sheet (`Open omp's settings`): the sheet opens over the Thread of it that is in front, and where none is the Thread
+    /// starts with this line, whose `/settings` is the same sheet. The settings are put away to let it be seen.
+    OpenAgentSheet(crate::vendors::VendorId, String),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).

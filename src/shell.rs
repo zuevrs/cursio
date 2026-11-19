@@ -1461,6 +1461,8 @@ impl Shell {
         };
         // The project the front tab is in, for the pages with a setting that a project may say for itself (`This project`).
         let front = self.workspace().and_then(|workspace| workspace.read(cx).front_project());
+        // The Thread in front, for the page of its agent: its rows say what the Thread uses beside what the agent's file says.
+        let thread = self.workspace().and_then(|workspace| workspace.read(cx).front_thread(cx));
         // Where the Subscriptions page reads what the agents used from: the projects of the window in front, here or on its Computer.
         let subscriptions = self.workspace().map(|workspace| workspace.read(cx).spend_source());
         // The Computer that the front tab runs on: what the sheet of Customize shows is this Mac's whichever it is, and says so.
@@ -1471,6 +1473,7 @@ impl Shell {
             view.set_plugins(plugins, hosted, cx);
             view.set_plugin_progress(progress, cx);
             view.set_project(front, cx);
+            view.agent_page_thread(thread, cx);
             if let Some((source, month)) = subscriptions {
                 view.set_subscriptions(source, month, cx);
             }
@@ -1592,6 +1595,12 @@ impl Shell {
                 self.close_settings(window, cx);
                 let line = line.clone();
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
+            }
+            SettingsEvent::OpenAgentSheet(vendor, line) => {
+                // The settings are put away to let the sheet be seen: over the Thread of the agent that is in front, or over a new one that the line starts.
+                self.close_settings(window, cx);
+                let (vendor, line) = (*vendor, line.clone());
+                self.local().update(cx, |workspace, cx| workspace.open_agent_sheet(vendor, line, window, cx));
             }
             SettingsEvent::UpdateAgent(key) => {
                 // The same tab as the notice's Update opens, in this Mac's window, and followed there; the settings are put away to let it be seen.

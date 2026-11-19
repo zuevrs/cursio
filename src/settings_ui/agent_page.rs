@@ -4,8 +4,10 @@
 //! version and where it was found, how it stands in one word and, only where the agent cannot be used as it is, the ONE button that mends that) and the frames of
 //! its sections.
 //!
-//! Nothing here reads a file on the window's thread: what the frames say is `agent_page::Data`, put together out of the way of the window when the page is opened
-//! and when an agent is picked. Nothing here writes. How an agent stands is said in the six words of `welcome::stand` alone, and each button does what the old list's
+//! Nothing here reads a file on the window's thread but the one that a press has just written (`starts`): what the frames say is `agent_page::Data`, put together out of the way of
+//! the window when the page is opened and when an agent is picked. The page writes nothing of an agent's own files but the four keys of Codex's settings file that Cursio ever
+//! writes, by the press of a person and through the one writer of the settings sheet (`starts`); every other value of the rows of how it starts is a word of Cursio's own table that a
+//! start gives the agent. How an agent stands is said in the six words of `welcome::stand` alone, and each button does what the old list's
 //! did (`catalogue_sign_in`, `catalogue_run`, `catalogue_check`, the card's own line typed into a new tab), so that the two pages cannot disagree.
 //!
 //! The frames are one function each (`frame_starts`, `frame_cursio`, `frame_has`): what one of them shows can change without touching the others.
@@ -16,6 +18,10 @@ use crate::agent_page::{Data, Hold, Known, MOST_SESSIONS, Source};
 use crate::agent_sheet::FileState;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
+
+// The rows Model, Effort and Mode of the frame `How it starts`: what a Thread of the agent is started with, and where a pick of each is written.
+#[path = "agent_page/starts.rs"]
+mod starts;
 
 /// How wide the list of agents is, in points.
 pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
@@ -35,6 +41,11 @@ pub(in crate::settings_ui) struct AgentPage {
     picked: Option<VendorId>,
     /// What was read for the page of this agent, out of the way of the window.
     read: Option<(VendorId, Data)>,
+    /// What the last press on a key of the agent's own file did, for each key (by its id in the card), so that its row says it and Undo has what to put back.
+    said: Vec<(&'static str, starts::Said)>,
+    /// The Thread that Settings was opened from: its agent and the chips it holds, so that the rows of that agent say what the Thread uses. What a Thread that runs holds is what
+    /// it began with, so this is taken once, when the window opens.
+    thread: Option<(VendorId, Vec<crate::chat::Setting>)>,
     _task: Option<Task<()>>,
     /// A test's own home and project, so that the read is made at once, on the window's thread, from files that the test made.
     #[cfg(all(test, feature = "offscreen"))]
@@ -156,6 +167,7 @@ impl SettingsView {
             return;
         }
         self.catalogue.agent_page.picked = Some(agent.id());
+        self.catalogue.agent_page.said.clear();
         self.catalogue.copied = None;
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
         self.agent_page_ask(cx);
@@ -401,7 +413,7 @@ impl SettingsView {
             _ => {
                 items.extend((stand == Stand::SignIn).then(|| self.agent_page_sign_in_says(row.agent)));
                 if let Some(data) = data {
-                    items.push(self.frame_starts(data));
+                    items.push(self.frame_starts(row, data, cx));
                     items.push(self.frame_cursio(data));
                     items.push(self.frame_has(data));
                 }
@@ -464,8 +476,8 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The frame of how it starts: its own settings file, and the earlier sessions that the project has with it.
-    fn frame_starts(&self, data: &Data) -> Item {
+    /// The frame of how it starts: its own settings file, the rows of what a Thread of it is started with, and the earlier sessions that the project has with it.
+    fn frame_starts(&self, row: &Listed<'_>, data: &Data, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let mut lines: Vec<AnyElement> = Vec::new();
         if let Some(file) = &data.file {
@@ -476,6 +488,7 @@ impl SettingsView {
             };
             lines.push(self.agent_page_line("agent-page-file".to_string(), tr!("Settings file"), Some(value.to_string()), Some((says, ink))));
         }
+        lines.extend(self.agent_page_start_lines(row, data, cx));
         if data.earlier.count > 0 {
             let value = if data.earlier.count >= MOST_SESSIONS { format!("{MOST_SESSIONS}+") } else { data.earlier.count.to_string() };
             let says = data.earlier.newest.map(|secs| (tr_f!("The newest was {when}", when = crate::elapsed::ago(secs)), theme.text_dim));
@@ -660,6 +673,7 @@ impl SettingsView {
             }
             None => out.push_str("    file: none\n"),
         }
+        out.push_str(&self.agent_page_start_describe(data));
         let fault = if data.status.fault { "fault" } else { "fine" };
         out.push_str(&format!("    status: {fault} | {}\n", data.status.words));
         out.push_str(&format!("    earlier: {} (newest {:?} s ago)\n", data.earlier.count, data.earlier.newest));
