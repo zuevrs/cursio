@@ -345,8 +345,8 @@ pub fn find<'a>(panes: &'a [PaneInfo], wanted: &str) -> Result<&'a PaneInfo, Str
             .find(|pane| pane.id == number)
             .ok_or_else(|| format!("there is no pane {number} (`cursio ps` lists them)"));
     }
-    let lower = wanted.to_lowercase();
-    let named = |pane: &PaneInfo| pane.name.as_deref().map(str::to_lowercase);
+    let lower = crate::fold::lower(wanted);
+    let named = |pane: &PaneInfo| pane.name.as_deref().map(crate::fold::lower);
     if let Some(exact) = panes.iter().find(|pane| named(pane).as_deref() == Some(lower.as_str())) {
         return Ok(exact);
     }
@@ -3025,13 +3025,13 @@ fn find_tab<'a>(tabs: &'a [TabSummary], wanted: &str) -> Result<&'a TabSummary, 
             .find(|item| item.tab == id)
             .ok_or_else(|| format!("there is no tab {id} (`cursio tab ls` lists them)"));
     }
-    let lower = wanted.to_lowercase();
-    if let Some(exact) = tabs.iter().find(|item| item.name.as_deref().is_some_and(|n| n.to_lowercase() == lower)) {
+    let lower = crate::fold::lower(wanted);
+    if let Some(exact) = tabs.iter().find(|item| item.name.as_deref().is_some_and(|n| crate::fold::lower(n) == lower)) {
         return Ok(exact);
     }
     let matches: Vec<&TabSummary> = tabs
         .iter()
-        .filter(|item| item.name.as_deref().is_some_and(|n| n.to_lowercase().starts_with(&lower)))
+        .filter(|item| item.name.as_deref().is_some_and(|n| crate::fold::lower(n).starts_with(&lower)))
         .collect();
     match matches.as_slice() {
         [only] => Ok(only),
