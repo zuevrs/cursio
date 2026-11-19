@@ -72,7 +72,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Appearance", "no head, from Import from another terminal", 1, "the act at the end of the page, alone and with no word over it: the Appearance page's own item"),
     // Mended to the new fact (b2336): the row `Stay quiet in a Focus` is the first of the rows under the grid (the tone is the grid's Sound column, which has no master of its own, so its Focus stands under the grid and
     // not with the switches of the banners and the badge), one more row of this card, 8 -> 9, and `Bell` is no longer its first.
-    ("Notifications", "no head, from Stay quiet in a Focus", 9, "the nine rows under the grid of states have no word over them: the Notifications page's own item"),
+    // Mended to the new fact (b2780): the row `Warn when a limit is near` (the earlier line of a limit in the Thread, key `limit_near`) is one more of the rows under the grid, 9 -> 10.
+    ("Notifications", "no head, from Stay quiet in a Focus", 10, "the ten rows under the grid of states have no word over them: the Notifications page's own item"),
     ("Shortcuts", "In the window", 1, "the prefix key stands alone under the word of the commands of the window, after the presets of keys: the Shortcuts page's own item"),
     ("Shortcuts", "Tabs", 23, KEYS_TO_SCAN),
     ("Shortcuts", "Panes", 23, KEYS_TO_SCAN),
@@ -87,7 +88,10 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended in r206 to the new fact: build172 put the pointer row `Customize` (`customize_pointer`, a way to the sheet) at the top of the Agents page, alone and with no head over it.
     ("Agents", "first", 1, "the pointer row `Customize` that opens the Customize sheet, alone at the top of the page with no word over it: the Agents page's own item"),
     // Mended to the new fact (design38_helpers_fold): the row `Helpers open` (where a helper opens: in a tab or beside its Manager) is one more row of this fold, 22 -> 23.
-    ("Agents", "fold agents", 23, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open and search, and three forms: the Agents page's own item splits it"),
+    // Mended to the new fact (b2780): the row `Ask before an old Thread` (the question before a cold resume of a Claude Code Thread, key `ask_before_cold_resume`) is one more row of this fold, 23 -> 24.
+    ("Agents", "fold agents", 24, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open and search, and three forms: the Agents page's own item splits it"),
+    // New fact (b2780): the page has one switch of its own, `Show what is left`, which every bar of a plan follows (key `limits_left`). It stands alone under the cards of the plans that it turns and over the Used card.
+    ("Subscriptions", "first", 1, "the one switch of the page, alone under the cards of the plans that it turns and with no word over it: the Subscriptions page's own item"),
 ];
 
 // ---- the cards of a page ------------------------------------------------------------------------------------------------------------

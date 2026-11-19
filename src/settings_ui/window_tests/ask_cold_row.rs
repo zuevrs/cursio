@@ -1,4 +1,4 @@
-//! `Ask before an old conversation` (the row under `More` of the Agents page, `ask_before_cold_resume`, b2780): whether a Claude Code Thread that is gone back to after an hour or more asks first.
+//! `Ask before an old Thread` (the row under `More` of the Agents page, `ask_before_cold_resume`, b2780): whether a Claude Code Thread that is gone back to after an hour or more asks first.
 //! The row is behind the fold until it is not as it starts (turned off, the fold opens by itself, as for every row in it), stands after the row of carrying on agents, a press on it picks the key,
 //! and the page's search finds it. Every window here has the list of agents that the test says (`catalogue_stand_in`), whatever this Mac has: nothing is read, written or run.
 
@@ -44,9 +44,9 @@ fn a_press_picks_the_key_the_other_way_from_what_the_file_says(cx: &mut TestAppC
 #[gpui_kit::test]
 fn the_search_finds_the_row_by_what_it_is_about(cx: &mut TestAppContext) {
     let (_guard, handle, view) = the_page(cx, "");
-    for words in ["old conversation", "cold resume", "quiet hour"] {
+    for words in ["old thread", "cold resume", "quiet hour"] {
         let rows = found(cx, handle, &view, words);
-        assert!(rows.iter().any(|row| row == "agents/Ask before an old conversation"), "`{words}` finds the row: {rows:?}");
+        assert!(rows.iter().any(|row| row == "agents/Ask before an old Thread"), "`{words}` finds the row: {rows:?}");
     }
 }
 

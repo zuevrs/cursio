@@ -475,5 +475,5 @@ mod account_rename_remove;
 mod limits_left_row;
 // The row `Warn when a limit is near` of the Notifications page: the earlier line of a limit, once for each window of a plan.
 mod limit_near_row;
-// The row `Ask before an old conversation` under More on the Agents page: the question before a cold resume of a Claude Code Thread.
+// The row `Ask before an old Thread` under More on the Agents page: the question before a cold resume of a Claude Code Thread.
 mod ask_cold_row;

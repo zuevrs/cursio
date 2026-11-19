@@ -1,11 +1,11 @@
-//! The question before a cold resume (b2780). A Claude Code conversation that has been quiet for an hour is read whole when it is gone back to, at the price of its first message
+//! The question before a cold resume (b2780). A Claude Code Thread that has been quiet for an hour is read whole when it is gone back to, at the price of its first message
 //! (`chat_states/cold.rs` says so in a dim clause, in the tip of the row of the Sessions panel and under the words of the Thread while it loads, and asks nothing). This is the question
 //! itself: ONE card over the field of that Thread, once, with two buttons, `Resume` (the Thread is as it was and its field takes words) and `Not now` (the window closes the Thread's pane, as a
 //! person's own close does; the conversation is still in the Sessions panel). While it stands nothing is sent: not the Return key, and not what was said while the agent started.
 //!
 //! WHEN IT IS ASKED is a rule of plain facts (`verdict`), so that every case is tested without a window: for a Claude Code Thread whose session the Sessions list says was last written to an hour ago or
 //! more (the same age and the same hour as the clause: `States::cold_found`), once it is up and at rest. It is asked ONCE for a Thread, whatever the answer was and whatever the switch said when the
-//! Thread came to ask; a Thread that is not cold, or whose age is not known, never asks. The switch is `ask_before_cold_resume` of the file (Settings, Agents, `Ask before an old conversation`), which the
+//! Thread came to ask; a Thread that is not cold, or whose age is not known, never asks. The switch is `ask_before_cold_resume` of the file (Settings, Agents, `Ask before an old Thread`), which the
 //! window tells the Thread through a source (`set_cold_source`), as it does everything else the Thread cannot know.
 
 use super::*;
@@ -21,7 +21,7 @@ const DOT: f32 = 6.0;
 const WORDS_LEAST: f32 = 200.0;
 
 /// What the card says under its title: what the first message of this Thread will do, and what that costs.
-pub(super) const BODY: &str = tr_const!("Your next message reads the whole conversation again, which costs more of your plan than a message does");
+pub(super) const BODY: &str = tr_const!("Your next message reads the whole Thread again, which costs more of your plan than a message does");
 /// The two buttons.
 pub(super) const KEEP: &str = tr_const!("Resume");
 pub(super) const LEAVE: &str = tr_const!("Not now");

@@ -171,7 +171,7 @@ impl SettingsView {
         let mut out = String::new();
         // The figures as the bars say them; where they say what is left the line says so once at its end.
         let percent = |part: &Option<limits::Part>| part.as_ref().map_or_else(|| "-".to_string(), |part| format!("{}%", part.shown_percent()));
-        let left = if limits::showing_left() { " (left)" } else { "" };
+        let left = if limits::showing_left() { " shown-as-left" } else { "" };
         for (name, said) in told_agents() {
             let _ = writeln!(out, "  subscription: {name}: 5h {}, week {}, month {}{left}", percent(&said.five), percent(&said.week), percent(&said.month));
         }
