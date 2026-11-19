@@ -79,7 +79,6 @@ fn the_check_of_an_adapter_asks_the_same_question_of_the_folder_of_an_agent_that
     let w = crate::adapters::Where { home: home.join("adapters"), path: std::ffi::OsString::new() };
     let adapter = crate::adapters::Adapter { name: gemini().key, display: gemini().display_name, package: String::new(), pin: None };
     assert!(!crate::adapters::been_here(&w, &adapter), "a folder that only Antigravity made is not a sign that the person has Gemini CLI");
-    let own = its_sign_in_file(&home);
-    std::fs::write(&own, "{}").unwrap();
+    std::fs::write(its_sign_in_file(&home), "{}").unwrap();
     assert!(crate::adapters::been_here(&w, &adapter), "its own sign-in file is");
 }
