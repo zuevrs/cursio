@@ -1193,6 +1193,8 @@ pub struct ChatView {
     cold_looked: bool,
     cold_ask: Option<cold_ask::ColdAsk>,
     cold_source: Option<cold_ask::ColdSource>,
+    /// What the window last said to a look from a frame (`cold_source`): a look from `sync` reads this and never the window, which `sync` may be called from inside of (`cold_ask.rs`).
+    cold_wanted: Option<bool>,
     /// What the window says of the go-on by hand of the stop at a row, asked while the limit line draws (`resume_at.rs`): none where nothing gave it, which offers nothing.
     resume_source: Option<resume_at::Source>,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
@@ -1901,6 +1903,7 @@ impl ChatView {
             cold_looked: false,
             cold_ask: None,
             cold_source: None,
+            cold_wanted: None,
             resume_source: None,
             arrived: HashMap::new(),
             empty: true,

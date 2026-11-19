@@ -680,8 +680,8 @@ impl ChatView {
         // What was said while the agent was on its way goes in the frame in which it is up, before anything below can return. What a Thread that
         // came before this one left waiting (`Try again`) is taken first, so that it goes the same way.
         self.adopt_pending_words(cx);
-        // The question before a cold resume is decided here, before what waited can go (`cold_ask.rs`).
-        self.cold_look(cx);
+        // The question before a cold resume is decided here, before what waited can go (`cold_ask.rs`), from what the frames last told: the window is not asked from here.
+        self.cold_look(false, cx);
         self.flush_held(cx);
         // The offer of `Continue where it stopped` is for the Thread as it came back, and is put down once a turn runs or a message is said in it.
         self.settle_continue_offer(cx);

@@ -977,6 +977,9 @@ mod capture_door_tests;
 mod proc_rows_client_terminal_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod devin_agent_row_tests;
+// A note that the window puts into a Thread from inside its own update (and a switch of agent) is synced without a read of the window: the question before a cold resume asks the window from a frame only.
+#[cfg(all(test, feature = "offscreen"))]
+mod cold_look_in_update_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
