@@ -77,7 +77,7 @@ fn a_program_that_asks_and_never_reads_is_answered_for_64_kib_and_no_more() {
         // The cap is on what is not read before an answer is made, so the last answer may go over it by its own size.
         assert!(bytes <= MOST + 128, "{what}: the pane holds {bytes} bytes that nobody read");
         assert!(bytes + 128 >= MOST, "{what}: the program was answered up to the cap, and not less ({bytes} bytes)");
-        let questions = rounds * asks * ask.matches(|ch| ch == '\x1b').count();
+        let questions = rounds * asks * ask.matches('\x1b').count();
         assert_eq!(pieces + dropped(&server), questions, "{what}: every answer is given or counted as dropped");
     }
 }
