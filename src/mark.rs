@@ -170,7 +170,7 @@ enum Known {
 /// spelled out, then a long name found in what is written round it (`claude-code`, `ClaudeCode`), then a short one only as a word of
 /// its own (`omp` is in `composer`). It is the one reading of a name: the logo and the colours of a program are told by it both.
 fn known(kind: &str) -> Option<Known> {
-    use crate::vendors::{claude, codex, cursor, dsh, gemini, grok, omp, opencode, pi};
+    use crate::vendors::{claude, codex, cursor, devin, dsh, gemini, grok, omp, opencode, pi};
     const INSIDE: [(&str, Known); 9] = [
         (claude::SPEC.key, Known::Agent(VendorId::Claude)),
         (codex::SPEC.key, Known::Agent(VendorId::Codex)),
@@ -188,7 +188,7 @@ fn known(kind: &str) -> Option<Known> {
         ("kimi", Known::Logo("cursio/logo-kimi.svg")),
         ("goose", Known::Logo("cursio/logo-goose.svg")),
         ("cline", Known::Logo("cursio/logo-cline.svg")),
-        ("devin", Known::Logo("cursio/logo-devin.svg")),
+        (devin::SPEC.key, Known::Agent(VendorId::Devin)),
         ("junie", Known::Logo("cursio/logo-junie.svg")),
         ("trae", Known::Logo("cursio/logo-trae.svg")),
         ("amp", Known::Logo("cursio/logo-amp.svg")),
