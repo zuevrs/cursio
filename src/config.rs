@@ -4894,6 +4894,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Off: it resumes without asking (Settings, Agents, More, "Ask before an old Thread").
 # ask_before_cold_resume = true
 
+# The profile that New Thread starts (Settings, Agents, Profiles, "New Thread starts with"): the name of a [[profile]] below, and
+# with it that profile's agent, model, effort and mode. Left out, or a name that no profile has, a new Thread is the agent that was
+# used last.
+# default_profile = "Review"
+
 # The master switch of remote control: whether a program in a pane may reach into the window at all. On leaves each of the
 # settings it covers as you set it. Off shuts all of them together, whatever they say: no agent may bring a tab to the front
 # (agents_may_focus), no agent may start agents ([orchestration] enabled), and the agent of a Thread is given none of Cursio's

@@ -921,7 +921,7 @@ pub fn rename_in_a_click(base: &Path, product: Product, from: &str, to: &str, no
         if !from.eq_ignore_ascii_case(to) && std::fs::symlink_metadata(&new).is_ok() {
             return Err(format!("{} is there already", new.display()));
         }
-        std::fs::rename(&old, &new).map_err(|e| crate::io_words::cannot("rename", old.display(), &e))?;
+        crate::os_fs::rename_over(&old, &new).map_err(|e| crate::io_words::cannot("rename", old.display(), &e))?;
     }
     let ps = store.products.entry(slug.to_string()).or_default();
     if let Some(stored) = ps.profiles.remove(from) {
@@ -932,7 +932,7 @@ pub fn rename_in_a_click(base: &Path, product: Product, from: &str, to: &str, no
     }
     if let Err(why) = save_store_in_a_click(base, &store) {
         if moves {
-            let _ = std::fs::rename(&new, &old);
+            let _ = crate::os_fs::rename_over(&new, &old);
         }
         return Err(why);
     }
