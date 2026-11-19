@@ -183,11 +183,12 @@ impl Folders {
         }
     }
 
-    /// Whether the agent has been here: its folder is (Claude Code's list of servers is a file beside its folder).
+    /// Whether the agent has been here: its folder is (Claude Code's list of servers is a file beside its folder), and holds a file of the agent's own where its card names some
+    /// (`folder_is_its_own`: Gemini CLI's folder also holds Antigravity's).
     /// Nothing is made for an agent that is not, for a folder of its own would only make it look as if it were.
     pub fn here(&self, agent: Agent) -> bool {
         let spec = agent.spec();
-        self.folder(agent).is_dir()
+        (self.folder(agent).is_dir() && spec.folder_is_its_own(self.folder(agent)))
             || (spec.mcp_config_in_home_root && self.mcp_file(agent).is_file())
             || (spec.parent_dir_marks_presence && self.folder(agent).parent().is_some_and(Path::is_dir))
     }

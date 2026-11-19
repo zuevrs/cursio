@@ -63,6 +63,10 @@ pub struct FirstScreen {
     pub tells_when_it_asks: bool,
     /// Whether its folder is not enough to say it is here: Cursor's is the editor's, which people have without the agent.
     pub needs_its_program: bool,
+    /// What is in its folder that is its own, where another program keeps things in the same folder (Gemini CLI's `~/.gemini` holds Antigravity's `antigravity-cli`): names of
+    /// files or folders inside it that this agent writes and no other program does, taken from what its card says it keeps there. A folder that exists is its home where it holds
+    /// one of them (`VendorSpec::folder_is_its_own`); empty where the folder is the agent's alone, and then a folder that exists is its home.
+    pub home_marks: &'static [&'static str],
     /// Whether it tells Cursio how it is by itself (omp): there is nothing to set up for it, and it stands as `Itself` where its program is or
     /// its folder has been used.
     pub tells_by_itself: bool,
@@ -76,6 +80,7 @@ impl FirstScreen {
         gives: "Shows when it works, waits for you or asks",
         tells_when_it_asks: true,
         needs_its_program: false,
+        home_marks: &[],
         tells_by_itself: false,
         signed_in: SignedIn::NOTHING,
     };
