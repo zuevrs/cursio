@@ -3,19 +3,14 @@
 //! not understood. A scope is a name that the tests make themselves (`--scope`), so that the pane of whoever runs them is never asked.
 
 use super::*;
-use std::sync::atomic::{AtomicU32, Ordering};
 
-/// A project of its own with a file in it, taken away by the operating system's cleaning of the temporary folder. None where there is no git.
+/// A project of its own with a file in it, taken away when the thread of the test ends (`testkit::scratch::fresh`: no system cleans the temporary folder for a test, b2560). None where there is no git.
 fn project(name: &str) -> Option<PathBuf> {
-    static MADE: AtomicU32 = AtomicU32::new(0);
     let Some(git) = crate::disk::git() else {
         println!("SKIPPED: git is not here");
         return None;
     };
-    let dir = std::env::temp_dir().join(format!("cursio-scope-words-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let dir = crate::os_fs::canonical(&dir).unwrap();
+    let dir = crate::os_fs::canonical(crate::testkit::scratch::fresh(&format!("scope-words-{name}"))).unwrap();
     for args in [&["init", "-q"][..], &["config", "core.autocrlf", "false"][..]] {
         let mut command = Command::new(&git);
         command.args(args).current_dir(&dir);
@@ -164,4 +159,13 @@ fn the_exit_codes_are_what_they_were_one_for_what_could_not_be_done_and_two_for_
     assert_eq!(at(&["undo", "7", "--scope", "manual"]), 1, "no such turn");
     assert_eq!(at(&["diff", "--scope", "a/b"]), 2, "a scope that is not a plain word");
     assert_eq!(at(&["diff", "--nonsense"]), 2, "an option that is not understood");
+}
+
+#[test]
+fn the_project_of_a_test_is_gone_when_the_test_is_over_and_not_left_in_the_temporary_folder() {
+    // b2560: the helper made `cursio-scope-words-NAME-PID-N` under the temporary folder and said that the system would clean it up. The system does not (a Windows keeps what is there until
+    // a person clears it, and a Mac until a boot), so each run of the tests left a folder for every test of this file.
+    let made = std::thread::spawn(|| project("goes-with-its-test")).join().unwrap();
+    let Some(made) = made else { return };
+    assert!(!made.exists(), "{} is left in the temporary folder when the test is over", made.display());
 }

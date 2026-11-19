@@ -151,6 +151,9 @@ mod session_picks_tests;
 // What the tests of `session_picks` and of the window's switch lay down in a made-up home (OpenCode's database, its stored picks).
 #[cfg(test)]
 pub(crate) mod session_picks_fixture;
+// What the fixture does with the folders that it makes: they go with the test that asked for them.
+#[cfg(test)]
+mod session_picks_fixture_tests;
 // What the lines of the agents' session files say that a person changed on their screens (omp, pi, Claude Code, Codex).
 #[cfg(test)]
 mod session_picks_lines_tests;
