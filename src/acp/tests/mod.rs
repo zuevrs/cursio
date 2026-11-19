@@ -931,5 +931,10 @@ mod held_by_dsh;
 #[cfg(windows)]
 mod adapter_job;
 // Gemini CLI against the engine, one line at a time (the card's own line and what the two ACP pages and the handshake of 0.68.0 say).
+// Gemini CLI and Grok against the engine, one line at a time (the card's own line and what the pages and the answers to `initialize` of 0.68.0 and 1.0.89 say).
 mod dialect_helpers;
 mod gemini_dialect;
+mod grok_dialect;
+// A real process in the place of Gemini CLI and of Grok, run through a real engine.
+#[cfg(unix)]
+mod gemini_grok_standins;

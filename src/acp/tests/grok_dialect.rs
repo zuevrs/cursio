@@ -1,0 +1,156 @@
+//! Grok against the engine, one line at a time: how it starts, answers, asks, is stopped and signs in, and with which words its model and its level of thinking are
+//! written. The lines are Grok's own as far as anybody has seen them: the answer to `initialize` of Grok 1.0.89 (nothing else was ever asked of it), and for the
+//! shapes of `session/new` and of a permission the recorded wire of an older Grok (1.0.41, a third party's capture). A line that is this file's own assumption has the
+//! word ASSUMED over it. A real turn is owed, and what it has to look at is written in the ledger of owed checks.
+
+use super::dialect_helpers::{ends_turn, footers, ids, methods_since, ready, say, setting, state_of, thread_of, values};
+use super::*;
+use crate::vendors::VendorId;
+use crate::wire::AgentState;
+
+/// A Thread of Grok as the window starts it: the line and the name of its card (the line has the flag that keeps its update check from stalling the start).
+fn grok() -> Options {
+    thread_of(VendorId::Grok)
+}
+
+/// What Grok 1.0.89 answered to `initialize` (asked on 2026-11-18 with `initialize` alone, in a private home): protocol 1, NO `agentInfo`, `loadSession`, a session
+/// list, resume and close, pictures but no audio, the two kinds of tool server, and one way to sign in, `grok.com`, which it names `Grok`.
+pub(super) fn hello(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": {
+        "protocolVersion": 1,
+        "agentCapabilities": {
+            "loadSession": true,
+            "promptCapabilities": {"image": true, "audio": false, "embeddedContext": true},
+            "mcpCapabilities": {"http": true, "sse": true},
+            "sessionCapabilities": {"list": {}, "resume": {}, "close": {}},
+        },
+        "authMethods": [{"id": "grok.com", "name": "Grok"}],
+    }})
+}
+
+/// ASSUMED to hold at 1.0.89: the `session/new` that the recorded wire of Grok 1.0.41 shows, with the model and the level of its thinking as options, no modes,
+/// and the older `models` beside them.
+pub(super) fn session() -> Value {
+    json!({
+        "sessionId": "s1",
+        "models": {"currentModelId": "grok-4.7", "availableModels": [{"modelId": "grok-4.7", "name": "Grok 4.7"}, {"modelId": "grok-4.6", "name": "Grok 4.6"}]},
+        "configOptions": [
+            {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "grok-4.7",
+             "options": [{"value": "grok-4.7", "name": "Grok 4.7"}, {"value": "grok-4.6", "name": "Grok 4.6"}]},
+            {"id": "reasoning_effort", "name": "Reasoning Effort", "category": "thought_level", "type": "select", "currentValue": "high",
+             "options": [{"value": "xhigh", "name": "Extra High"}, {"value": "high", "name": "High"}, {"value": "medium", "name": "Medium"}, {"value": "low", "name": "Low"}]},
+        ],
+    })
+}
+
+/// The four options that the recorded permission of Grok has (1.0.41), with its words.
+pub(super) const ASK: [(&str, &str, &str); 4] = [
+    ("always-allow", "Yes, and don't ask again for bash commands", "allow_always"),
+    ("allow-once", "Yes, proceed", "allow_once"),
+    ("reject-once", "No, and tell Grok what to do differently", "reject_once"),
+    ("reject-always", "No, and don't ask again for this command", "reject_always"),
+];
+
+/// A Thread of Grok that is up: no turn has begun.
+fn up() -> Talk {
+    let mut talk = Talk::new(grok());
+    talk.ev(Ev::Start);
+    talk.hears(hello(1));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": session()}));
+    talk
+}
+
+#[test]
+fn a_thread_of_grok_is_started_with_the_line_of_its_card_has_no_agent_info_and_is_ready_with_the_model_and_the_level_of_its_options() {
+    // The line of the card, with the flag that the headless page gives to a program that drives Grok.
+    assert_eq!(grok().command, ["grok", "--no-auto-update", "agent", "stdio"]);
+    let mut talk = Talk::new(grok());
+    talk.ev(Ev::Start);
+    talk.hears(hello(1));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": session()}));
+    let told = talk.heard();
+    assert!(ready(&told), "{told:?}");
+    let items = settings_told(&told);
+    assert_eq!(ids(&items), ["model", "reasoning_effort"]);
+    let (model, effort) = (setting(&items, "model"), setting(&items, "reasoning_effort"));
+    assert_eq!((model.current.as_str(), values(model)), ("grok-4.7", vec!["grok-4.7", "grok-4.6"]));
+    assert_eq!((effort.category.as_str(), effort.current.as_str(), values(effort)), ("thought_level", "high", vec!["xhigh", "high", "medium", "low"]));
+    // Its handshake: pictures yes.
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Takes { image: true })), "{told:?}");
+}
+
+#[test]
+fn the_model_and_the_level_of_grok_are_asked_for_with_the_option_method() {
+    let mut talk = up();
+    talk.heard();
+    talk.says(chat::Input::Set { id: "reasoning_effort".into(), value: "low".into() });
+    let asked = talk.sent.last().unwrap().clone();
+    assert_eq!(asked["method"], "session/set_config_option");
+    assert_eq!(asked["params"], json!({"sessionId": "s1", "configId": "reasoning_effort", "value": "low"}));
+}
+
+#[test]
+fn a_thread_of_grok_asks_with_the_four_options_of_its_record_and_answers_by_the_one_that_is_chosen() {
+    let mut talk = up();
+    talk.heard();
+    say(&mut talk, "run echo hello");
+    assert_eq!(state_of(&talk), Some(AgentState::Working));
+    talk.update(call("t1", "Execute `echo hello`", "execute", "pending"));
+    talk.hears(permission_request(70, "t1", &ASK));
+    assert_eq!(state_of(&talk), Some(AgentState::Waiting));
+    let told = talk.heard();
+    let (ask, what, _title, offers) = ask_of(&told);
+    assert_eq!(what, chat::AskKind::Permission);
+    assert_eq!(offers.len(), 4, "{offers:?}");
+    let reject = offers.iter().position(|offer| offer.starts_with("No, and tell Grok")).expect("the plain no is offered");
+    talk.says(chat::Input::Answer { ask, choice: Some(reject) });
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 70);
+    assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "reject-once"}));
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(state_of(&talk), Some(AgentState::Done));
+}
+
+#[test]
+fn a_stop_in_a_thread_of_grok_is_session_cancel_before_the_answer_to_the_open_ask_and_the_turn_ends_stopped() {
+    let mut talk = up();
+    talk.heard();
+    say(&mut talk, "run sleep 600");
+    talk.update(call("t1", "Execute `sleep 600`", "execute", "in_progress"));
+    talk.hears(permission_request(70, "t1", &ASK));
+    let mut log = chat::ChatLog::default();
+    super::steer_claude::log_of(talk.heard(), &mut log);
+    let from = talk.sent.len();
+    talk.says(chat::Input::Cancel);
+    assert_eq!(methods_since(&talk, from), ["session/cancel", "(answer)"], "{:?}", talk.sent_methods());
+    assert_eq!(talk.sent[from]["params"], json!({"sessionId": "s1"}));
+    let answer = talk.sent.iter().find(|line| line["id"] == 70 && line.get("result").is_some()).expect("the request was answered");
+    assert_eq!(answer["result"]["outcome"]["outcome"], "cancelled");
+    ends_turn(&mut talk, "cancelled");
+    super::steer_claude::log_of(talk.heard(), &mut log);
+    let ends = footers(&log);
+    assert_eq!(ends.len(), 1, "the turn ends once: {:?}", log.describe());
+    assert!(ends[0].starts_with("footer stopped: cancelled"), "{ends:?}");
+}
+
+#[test]
+fn a_signed_out_grok_is_offered_the_one_way_it_lists_and_signs_in_by_it_with_the_method_id_and_nothing_else() {
+    let mut talk = Talk::new(grok());
+    talk.ev(Ev::Start);
+    talk.hears(hello(1));
+    // ASSUMED: the same `Authentication required` (-32000) as pi's recorded wire; no signed-out Grok was ever asked for a session.
+    talk.hears(wants_signing_in(2));
+    let told = talk.heard();
+    let (ask, what, title, offers) = ask_of(&told);
+    assert_eq!(what, chat::AskKind::Question);
+    assert_eq!(title, "Grok is not signed in");
+    assert_eq!(offers, ["Grok"]);
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    let sent = talk.sent.last().unwrap().clone();
+    // Its headless page gives `authenticate` a `_meta: {headless: true}` for scripts; a Thread is a person's, so it says only the method. What a real Grok does
+    // with that (a browser opening on the Mac, and what it does on a Computer over ssh) is owed to a real sign-in.
+    assert_eq!((sent["method"].as_str(), &sent["params"]), (Some("authenticate"), &json!({"methodId": "grok.com"})));
+    talk.hears(json!({"jsonrpc": "2.0", "id": sent["id"].clone(), "result": {}}));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
+}

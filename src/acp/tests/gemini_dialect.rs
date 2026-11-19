@@ -6,7 +6,7 @@
 //! No agent runs here and no hook is ever fired. Over ACP the real Gemini never runs its `SessionStart` and `Notification` hooks (google-gemini/gemini-cli issue 30129,
 //! seen in 0.66.0), so what a Thread of it shows has to come from ACP alone, and these tests give the engine nothing else.
 
-use super::dialect_helpers::{ends_turn, ids, ready, say, setting, state_of, thread_of, values};
+use super::dialect_helpers::{ends_turn, footers, ids, methods_since, ready, say, setting, state_of, thread_of, values};
 use super::*;
 use crate::chat_options::fixtures;
 use crate::vendors::VendorId;
@@ -125,4 +125,48 @@ fn the_mode_and_the_model_of_gemini_are_asked_for_with_the_older_methods_that_it
     assert_eq!(asked["method"], "session/set_model");
     assert_eq!(asked["params"], json!({"sessionId": "s1", "modelId": "gemini-3-flash-preview"}));
     assert!(!talk.sent_methods().iter().any(|method| method == "session/set_config_option"), "{:?}", talk.sent_methods());
+}
+
+#[test]
+fn a_stop_in_a_thread_of_gemini_is_session_cancel_before_the_answer_to_the_open_ask_and_the_turn_ends_stopped() {
+    let mut talk = up();
+    talk.heard();
+    say(&mut talk, "run sleep 600");
+    talk.update(call("t1", "sleep 600", "execute", "in_progress"));
+    talk.hears(permission_request(70, "t1", &ASK));
+    let mut log = chat::ChatLog::default();
+    super::steer_claude::log_of(talk.heard(), &mut log);
+    let from = talk.sent.len();
+    talk.says(chat::Input::Cancel);
+    // The protocol's order: the word that stops the turn first, then the open request is answered `cancelled`.
+    assert_eq!(methods_since(&talk, from), ["session/cancel", "(answer)"], "{:?}", talk.sent_methods());
+    assert_eq!(talk.sent[from]["params"], json!({"sessionId": "s1"}));
+    let answer = talk.sent.iter().find(|line| line["id"] == 70 && line.get("result").is_some()).expect("the request was answered");
+    assert_eq!(answer["result"]["outcome"]["outcome"], "cancelled");
+    ends_turn(&mut talk, "cancelled");
+    super::steer_claude::log_of(talk.heard(), &mut log);
+    let ends = footers(&log);
+    assert_eq!(ends.len(), 1, "the turn ends once: {:?}", log.describe());
+    assert!(ends[0].starts_with("footer stopped: cancelled"), "{ends:?}");
+}
+
+#[test]
+fn a_signed_out_gemini_is_offered_the_four_ways_it_lists_and_signs_in_by_the_one_that_is_chosen() {
+    let mut talk = Talk::new(gemini());
+    talk.ev(Ev::Start);
+    talk.hears(hello(1));
+    // ASSUMED: a signed-out Gemini answers `session/new` with the protocol's `Authentication required` (-32000), as pi's recorded wire does.
+    talk.hears(wants_signing_in(2));
+    assert_eq!(talk.exit, None);
+    let told = talk.heard();
+    let (ask, what, title, offers) = ask_of(&told);
+    assert_eq!(what, chat::AskKind::Question);
+    assert_eq!(title, "Gemini CLI is not signed in");
+    assert_eq!(offers, ["oauth-personal", "gemini-api-key", "vertex-ai", "gateway"]);
+    talk.says(chat::Input::Answer { ask, choice: Some(1) });
+    let sent = talk.sent.last().unwrap().clone();
+    assert_eq!((sent["method"].as_str(), &sent["params"]), (Some("authenticate"), &json!({"methodId": "gemini-api-key"})));
+    // Signed in, it goes on to the session.
+    talk.hears(json!({"jsonrpc": "2.0", "id": sent["id"].clone(), "result": {}}));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
 }

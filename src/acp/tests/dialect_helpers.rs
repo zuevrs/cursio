@@ -54,3 +54,13 @@ pub(super) fn ids(items: &[chat::Setting]) -> Vec<&str> {
     ids.sort_unstable();
     ids
 }
+
+/// The lines of a window's log that end a turn, as `ChatLog::describe` words them.
+pub(super) fn footers(log: &chat::ChatLog) -> Vec<String> {
+    log.describe().into_iter().filter(|line| line.starts_with("footer")).collect()
+}
+
+/// What the agent was sent from `from` on, by method, where an answer has none.
+pub(super) fn methods_since(talk: &Talk, from: usize) -> Vec<String> {
+    talk.sent[from..].iter().map(|line| line["method"].as_str().unwrap_or("(answer)").to_string()).collect()
+}
