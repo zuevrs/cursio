@@ -1036,7 +1036,7 @@ pub fn stop_processes(shell_pid: u32, pids: &[u32], force: bool) -> Result<(), S
         if let Err(error) = stop(pid as crate::os_process::Pid)
             && pid == target_pid
         {
-            outcome = Err(format!("Process {pid} did not stop: {error}"));
+            outcome = Err(format!("Process {pid} did not stop: {}", crate::io_words::why(&error)));
         }
     }
     outcome

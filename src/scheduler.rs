@@ -791,7 +791,7 @@ impl Live {
             let line = match machine {
                 None => crate::os_socket::Stream::connect(&self.socket)
                     .and_then(Line::over)
-                    .map_err(|error| format!("the session server: {error}"))?,
+                    .map_err(|error| format!("the session server: {}", crate::io_words::why(&error)))?,
                 Some(name) => {
                     let found = control::find_machine(&self.config, name)?;
                     control::connect_to(Some(&found), false)?
@@ -902,7 +902,7 @@ impl Host for Live {
                     match machine.as_deref() {
                         None => crate::os_socket::Stream::connect(&socket)
                             .and_then(Line::over)
-                            .map_err(|error| format!("the session server: {error}")),
+                            .map_err(|error| format!("the session server: {}", crate::io_words::why(&error))),
                         Some(name) => {
                             let found = control::find_machine(&config, name)?;
                             control::connect_to(Some(&found), false)

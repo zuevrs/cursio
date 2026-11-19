@@ -190,7 +190,7 @@ impl Line {
 /// A file's words, or standard input's when it is `-`.
 fn read_text(from: &str) -> Result<String, Told> {
     let read = if from == "-" { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(from) };
-    read.map_err(|error| Told::Usage(format!("cannot read {from}: {error}")))
+    read.map_err(|error| Told::Usage(format!("cannot read {from}: {}", crate::io_words::why_at(std::path::Path::new(from), &error))))
 }
 
 fn plural(count: usize, one: &str) -> String {

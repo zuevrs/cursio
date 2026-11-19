@@ -1160,7 +1160,7 @@ fn install_with(
     });
     let printed = printed
         .unwrap_or_else(|_| Err(io::Error::other("the wait for it failed")))
-        .map_err(|error| format!("cannot wait for {program}: {error}"))?;
+        .map_err(|error| format!("cannot wait for {program}: {}", crate::io_words::why(&error)))?;
     if let Some(patience) = printed.late {
         return Err(late_words(&machine.host, patience));
     }
@@ -1178,7 +1178,7 @@ fn install_with(
         });
     }
     if let Some(Err(error)) = copied {
-        return Err(format!("the copy to {} broke: {error}", machine.host));
+        return Err(format!("the copy to {} broke: {}", machine.host, crate::io_words::why(&error)));
     }
     Ok(format!("{}/cursio", dir.unwrap_or("~/.local/bin")))
 }
@@ -1378,7 +1378,7 @@ impl Ssh for Over {
         let done = self.ended(printed, MOST_EXEC_OUT);
         match copied {
             Ok(()) => done,
-            Err(error) => Err(format!("the copy from {} broke: {error}", self.machine.host)),
+            Err(error) => Err(format!("the copy from {} broke: {}", self.machine.host, crate::io_words::why(&error))),
         }
     }
 }

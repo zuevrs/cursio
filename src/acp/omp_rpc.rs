@@ -3401,7 +3401,7 @@ impl StdioMcpClient {
         for (k, v) in env_pairs {
             cmd.env(k, v);
         }
-        let mut child = cmd.spawn().map_err(|e| format!("failed to spawn MCP server '{command}': {e}"))?;
+        let mut child = cmd.spawn().map_err(|e| format!("failed to spawn MCP server '{command}': {}", crate::io_words::why(&e)))?;
         let stdin = child.stdin.take().ok_or_else(|| "missing MCP stdin".to_string())?;
         let stdout = std::io::BufReader::new(child.stdout.take().ok_or_else(|| "missing MCP stdout".to_string())?);
         let mut client = StdioMcpClient {
