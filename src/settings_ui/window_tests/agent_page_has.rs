@@ -3,7 +3,7 @@
 //! and where they are kept. The window has the files of the agents in a home of the test's own: nothing of this computer's agents is read, written or run.
 
 use super::agent_page::{pick, the_page};
-use super::welcome_settings::narrow;
+use super::agent_list::scrolled_to;
 use super::*;
 use crate::agent_page::Source;
 use crate::vendors::customize::Kind as Thing;
@@ -95,20 +95,22 @@ fn a_line_with_nothing_in_it_says_what_to_do_never_none_and_a_press_opens_custom
     });
     let boxes = pick(cx, handle, "codex");
     let seen = said(cx, &view);
-    // The window is tall enough for the whole page, so that a press at the middle of a line lands on the line and not on what is under the fold.
-    narrow(cx, handle, 1000.0, 2600.0);
     // Where the agent has a place for it the line says where to put one (the lines of Codex's page are the five kinds that it has), and nothing is a number that is 0 or the word None.
     assert!(seen.contains("    has skills: - | Add one in ~/.codex/skills\n"), "{seen}");
     assert!(boxes.has("agent-page-has-skills-says") && !boxes.has("agent-page-has-skills-value"), "{:?}", names(&boxes));
     let lines = has_lines(&seen);
     assert_eq!(lines.len(), 5, "{seen}");
     assert!(lines.iter().all(|line| !line.contains("None") && !line.contains(": 0 ")), "{lines:?}");
-    // A press on a line asks for Customize on that kind and that agent, empty or not.
-    click(cx, handle, "agent-page-has-skills");
-    click(cx, handle, "agent-page-has-hooks");
+    // A press on a line asks for Customize on that kind and that agent, empty or not. The page is taken down to the line first, as a hand would: a press lands on the middle of the
+    // box that was drawn last, and a line under the fold of the window is not under the hand.
+    for line in ["agent-page-has-skills", "agent-page-has-hooks"] {
+        scrolled_to(cx, handle, &view, line);
+        click(cx, handle, line);
+    }
     assert_eq!(*heard.borrow(), [(Thing::Skills, VendorId::Codex), (Thing::Hooks, VendorId::Codex)]);
     // Another agent's page asks for that agent.
     pick(cx, handle, "claude");
+    scrolled_to(cx, handle, &view, "agent-page-has-rules");
     click(cx, handle, "agent-page-has-rules");
     assert_eq!(heard.borrow().last(), Some(&(Thing::Rules, VendorId::Claude)));
 }
