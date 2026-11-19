@@ -107,6 +107,8 @@ mod power_bare_tests;
 mod power_shells_tests;
 #[cfg(test)]
 mod power_bounds_tests;
+#[cfg(test)]
+mod power_names_tests;
 // The screens that the agents really draw (fix203, t1): one table of the captures, and the lint of it. The tests that read the screens come after it.
 #[cfg(test)]
 pub(crate) mod real_screens_tests;
