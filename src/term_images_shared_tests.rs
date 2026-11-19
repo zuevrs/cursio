@@ -129,9 +129,10 @@ fn an_object_that_a_system_rounds_up_to_whole_pages_gives_the_pixels_that_s_and_
     let mut store = ImageStore::new();
     assert_eq!(store.handle_kitty(&naming("a=t,f=24,s=3,v=3,t=s,i=1", name.as_bytes()), 0, 0, 0), Some(1), "{:?}", store.refusal());
     assert_eq!(store.get(1).unwrap().bytes, held);
-    // Mended to the NEW fact (b2687): the pixels are charged with the PNG that the window draws from (both are held), and the rest of the object, which is not held, is not.
+    // Mended to the NEW fact (b2687, then b2812): the pixels are charged with the PNG that the window draws from (both are held) and with the 3 by 3 pixels that it is painted as (4 bytes
+    // each), and the rest of the object, which is not held, is not.
     let png_len = store.get(1).unwrap().png_bytes.len();
-    assert_eq!(store.total_bytes(), held.len() + png_len, "the pixels and the PNG made of them are charged to the store, and the rest of the object is not");
+    assert_eq!(store.total_bytes(), held.len() + png_len + 3 * 3 * 4, "the pixels, the PNG made of them and the pixels that it is painted as are charged to the store, and the rest of the object is not");
 }
 
 #[cfg(unix)]

@@ -1,7 +1,8 @@
 //! Inline terminal images from the Kitty Graphics protocol (`ESC _ G <key=val,...> ; <base64> ST`)
 //! and iTerm2's inline image protocol (`OSC 1337 ; File=... : <base64> ST`).
 //!
-//! Each terminal pane keeps its own bounded store (`MAX_IMAGES` images, `MAX_BYTES` total bytes)
+//! Each terminal pane keeps its own bounded store (`MAX_IMAGES` images, `MAX_BYTES` total bytes: every copy of a picture that
+//! the store holds, as it came, as the PNG that is drawn from and as the pixels that the window decodes it to, is charged)
 //! and evicts the least recently used image (along with its placements) whenever a new image
 //! would exceed either limit.
 
@@ -58,7 +59,8 @@ pub struct StoredImage {
     pub bytes: Vec<u8>,
     /// Valid PNG representation so the window can hand it to GPUI's image decoder synchronously.
     pub png_bytes: Vec<u8>,
-    /// Bytes charged against `MAX_BYTES`.
+    /// Bytes charged against `MAX_BYTES`: the picture as it came (`bytes`), the PNG that the window draws from (`png_bytes`), and the pixels that the window decodes it to when it paints it
+    /// (4 bytes a pixel, at the size that the picture's own head says; `insert_image`).
     pub byte_len: usize,
     last_used: u64,
     #[cfg(feature = "gui")]
@@ -373,7 +375,9 @@ impl ImageStore {
     }
 
     /// Inserts or replaces an image in the store, evicting LRU entries so `len() <= MAX_IMAGES`
-    /// and `total_bytes() <= MAX_BYTES`.
+    /// and `total_bytes() <= MAX_BYTES`. A picture is charged for every copy that the store holds of it: as it came, as the PNG that is drawn from, and as the pixels
+    /// that the window decodes it to when it paints it (4 bytes a pixel). So a raw picture of more than 2.8 million pixels is refused (1920 by 1080 is 2.1 million), and a PNG is
+    /// when its pixels and its own bytes twice are more than the bound.
     pub fn insert_image(
         &mut self,
         id: Option<u32>,
@@ -388,10 +392,22 @@ impl ImageStore {
         if bytes.len() > MAX_BYTES {
             return None;
         }
+        // What the window makes of the picture when it paints it: 4 bytes a pixel, at the size that the bytes themselves say. A PNG's `width` and `height` are what the sender claimed (1 by 1 for
+        // a file of a few kilobytes that is 4000 by 4000), and it is drawn from the file's.
+        let (drawn_width, drawn_height) = match format {
+            PixelFormat::Png => image_dimensions(&bytes).unwrap_or((width, height)),
+            PixelFormat::Rgb | PixelFormat::Rgba => (width, height),
+        };
+        let decoded = (drawn_width as usize).checked_mul(drawn_height as usize)?.checked_mul(4)?;
+        // A picture is held as it came, as the PNG that is drawn from and, once it is painted, as the pixels that the PNG decodes to (charged below): one for which the bytes as they came and
+        // the pixels alone are more than the bound is refused before anything is copied.
+        if bytes.len().checked_add(decoded)? > MAX_BYTES {
+            return None;
+        }
         let png_bytes = match format {
             PixelFormat::Png => {
-                // A PNG is held twice (as it came and as the one that is drawn from), so one of more than half the bound is refused before it is copied.
-                if (width as usize).checked_mul(height as usize)?.checked_mul(4)? > MAX_BYTES || bytes.len().checked_mul(2)? > MAX_BYTES {
+                // A PNG is held twice (as it came and as the one that is drawn from), so one of more than the bound with its pixels is refused before it is copied.
+                if bytes.len().checked_mul(2)?.checked_add(decoded)? > MAX_BYTES {
                     return None;
                 }
                 bytes.clone()
@@ -411,9 +427,10 @@ impl ImageStore {
                 encode_uncompressed_png(width, height, 6, &bytes[..expected])?
             }
         };
-        // The store holds both copies, so both are charged (b2687): `MAX_BYTES` is what a pane may spend on pictures, and a store that was charged for the first alone held up to twice as much as it
-        // said. A picture whose two copies are more than the bound is refused here, before any picture that is held is evicted for it.
-        let byte_len = bytes.len().checked_add(png_bytes.len())?;
+        // The store holds all three, so all three are charged: `MAX_BYTES` is what a pane may spend on pictures. The two bytes' worth first (b2687: a store that was charged for the first alone held up
+        // to twice as much as it said), and the pixels of the painted picture, which the window keeps in its cache for as long as the picture is held, as the third (b2812). A picture whose copies are
+        // more than the bound is refused here, before any picture that is held is evicted for it.
+        let byte_len = bytes.len().checked_add(png_bytes.len())?.checked_add(decoded)?;
         if byte_len > MAX_BYTES {
             return None;
         }
@@ -1854,14 +1871,15 @@ mod tests {
         assert!(store.get(6).is_none());
 
         // Byte cap (32 MiB): two 10 MiB images cannot coexist, for each is held twice (as it came and as the PNG that is drawn from; mended to the NEW fact, b2687, when the charge was the first
-        // copy alone and the test took 20 MiB ones); inserting the second evicts the first.
+        // copy alone and the test took 20 MiB ones); inserting the second evicts the first. The 400 bytes more are the pixels of the 10 by 10 that it is painted as (b2812: the head of these bytes
+        // says no size, so the size that was given is the one that is charged for).
         let mut byte_store = ImageStore::new();
         let ten_mib: usize = 10 * 1024 * 1024;
         byte_store.insert_image(Some(1), PixelFormat::Png, 10, 10, vec![0u8; ten_mib]).unwrap();
-        assert_eq!(byte_store.total_bytes(), 2 * ten_mib);
+        assert_eq!(byte_store.total_bytes(), 2 * ten_mib + 10 * 10 * 4);
         byte_store.insert_image(Some(2), PixelFormat::Png, 10, 10, vec![1u8; ten_mib]).unwrap();
         assert_eq!(byte_store.len(), 1);
-        assert_eq!(byte_store.total_bytes(), 2 * ten_mib);
+        assert_eq!(byte_store.total_bytes(), 2 * ten_mib + 10 * 10 * 4);
         assert!(byte_store.get(1).is_none());
         assert!(byte_store.get(2).is_some());
 
@@ -1936,6 +1954,10 @@ mod shared_tests;
 #[cfg(test)]
 #[path = "term_images_kitty_media_tests.rs"]
 mod kitty_media_tests;
+
+#[cfg(test)]
+#[path = "term_images_decoded_tests.rs"]
+mod decoded_tests;
 
 /// Where the cursor is after a picture on Windows, where a console host sits in front of the pane.
 #[cfg(test)]
