@@ -17,8 +17,14 @@ pub(in crate::settings_ui) const PROFILES: &str = "Profiles";
 /// One line, as the other cards say theirs (build170 p2), in the 394 points that the card leaves beside its button: what a profile is and where it
 /// is listed. The form says its parts, and the search finds the card by `PROFILES_WORDS` (helper, manager, effort, mode ...).
 pub(in crate::settings_ui) const PROFILES_ABOUT: &str = "A named way to start an agent; the + menu lists them";
-pub(in crate::settings_ui) const PROFILES_WORDS: &str =
-    "profiles profile named preset presets way start agent model effort mode when to use helper manager plus menu new thread add remove review plan edit";
+pub(in crate::settings_ui) const PROFILES_WORDS: &str = "profiles profile named preset presets way start agent model effort mode when to use helper manager plus menu new thread add remove review plan edit \
+     default starts with last used permission";
+
+/// The row that ends the card while there is a profile to choose: which of them a new Thread starts with. Its sentence says what is chosen between, and the first word is
+/// the agent that was used last, as a new Thread always was.
+const STARTS_WITH: &str = tr_const!("New Thread starts with");
+const STARTS_WITH_ABOUT: &str = tr_const!("A profile, or the agent used last");
+const LAST_USED: &str = tr_const!("Last used");
 
 /// How a profile stands: it can be started from, or why it cannot.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -184,9 +190,16 @@ impl SettingsView {
     }
 
     /// Remove takes the profile out of the file, and out of the `+` menu at once.
+    /// Where it was the profile that a new Thread starts with, the file's name for it goes too, so that the line does not stay behind to name a profile that someone adds again
+    /// later under the same name.
     pub(in crate::settings_ui) fn profile_remove(&mut self, name: &str, cx: &mut Context<Self>) {
+        let was_default = self.default_profile_named().is_some_and(|profile| profile.name == name);
         self.config.profiles.retain(|profile| profile.name != name);
         self.pick(Pick::ForgetProfile(name.to_string()), cx);
+        if was_default {
+            self.config.default_profile = None;
+            self.pick(Pick::DefaultProfile(String::new()), cx);
+        }
         cx.notify();
     }
 
@@ -255,6 +268,9 @@ impl SettingsView {
         for profile in &self.config.profiles {
             rows.push(self.profile_row(profile, stacked, cx));
         }
+        if !self.config.profiles.is_empty() {
+            rows.push(self.default_profile_row(stacked, cx));
+        }
         if page.adding {
             rows.push(self.profile_form(window, cx));
         }
@@ -301,6 +317,32 @@ impl SettingsView {
         let remove = self.catalogue_button("agents-profile-remove", &slug, "Remove", Kind::Quiet, cx, move |this, _, _, cx| this.profile_remove(&name, cx));
         let row = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(div().flex_none().child(remove));
         div().flex_none().child(named(row, move || format!("agents-profile-row-{slug}")))
+    }
+
+    /// The profile that the file names for a new Thread, as the card keeps it: none where the file names none, and none where no profile has the name (a new Thread
+    /// is the agent used last then, and the row says so).
+    pub(in crate::settings_ui) fn default_profile_named(&self) -> Option<&ProfileConfig> {
+        self.config.default_profile.as_deref().and_then(|name| ProfileConfig::find(&self.config.profiles, name))
+    }
+
+    /// The last row of the card: which profile a new Thread starts with, in a word for each of them, the agent used last first. A press picks the profile by its name, and the
+    /// first word picks none (an empty name takes the key out of the file).
+    fn default_profile_row(&self, stacked: bool, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let mut options: Vec<(SharedString, String)> = vec![(SharedString::from(tr!(LAST_USED)), String::new())];
+        options.extend(self.config.profiles.iter().map(|profile| (SharedString::from(profile.name.clone()), profile.name.clone())));
+        let current = self.default_profile_named().map(|profile| profile.name.clone()).unwrap_or_default();
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(STARTS_WITH)))
+            .child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(STARTS_WITH_ABOUT)), || "agents-default-profile-about".to_string()));
+        let control = self.choices("agents-default-profile", options, current, Pick::DefaultProfile, cx);
+        let row = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(control);
+        div().flex_none().child(named(row, || "agents-default-profile-row".to_string()))
     }
 
     /// Why a profile is grey, in a line: no agent of that name, or the agent is not here and how to put it here.
@@ -397,6 +439,12 @@ impl SettingsView {
                 profile.summary(),
                 profile.when_to_use.as_deref().unwrap_or("-")
             ));
+        }
+        if !self.config.profiles.is_empty() {
+            match self.default_profile_named() {
+                Some(profile) => out.push_str(&format!("  default profile: {}\n", profile.name)),
+                None => out.push_str("  default profile: none (the agent used last)\n"),
+            }
         }
         if page.adding {
             let typed = |field: &Entity<Field>| field.read(cx).text().to_string();
