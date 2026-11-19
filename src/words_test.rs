@@ -1444,7 +1444,8 @@ mod translations {
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2626),
         ("Settings", 1907),
-        ("Thread", 1293),
+        // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292.
+        ("Thread", 1292),
         ("Other window files", 940),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.

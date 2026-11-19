@@ -8,6 +8,8 @@ fn scratch(name: &str) -> PathBuf {
     crate::testkit::scratch::fresh(&format!("pictures-hostile-{name}"))
 }
 
+// Only the test of the namespace of devices, which a Windows has, writes a picture this way (a Unix build said `never used`).
+#[cfg(windows)]
 fn picture_at(path: &Path) {
     std::fs::write(path, crate::term_images::encode_uncompressed_png(30, 30, 6, &[200u8; 30 * 30 * 4]).unwrap()).unwrap();
 }
