@@ -87,7 +87,8 @@ pub(super) fn hex(rgb: u32) -> gpui_kit::Rgba {
 /// What the open card is in this frame, or what is wrong with it: the box with its ground, its corners and its line, standing on the strip, the strip joined to it
 /// and the field under it, with the heights that the design gives (the card, and the whole stack from the top of the card to the bottom of the field). The card is its head
 /// and its rows with the one point at its top that the line keeps for itself (`boxed_card`, as the strip keeps its own): 72, 104 and 124 points of them make the 73, 105 and
-/// 125 of the card, and with the strip's 28 and the field's 44 the stack of the design's table, 145, 177 and 197.
+/// 125 of the card, and with the strip's 27 and the field's 44 the stack of the design's table, 144, 176 and 196. Mended to the new fact (A1013c): the strip is 27 high now, a line
+/// of one point and a row of 26, and the stack was 145, 177 and 197 with the 28 that it was.
 fn the_card_is_one_box_with_the_strip(window: &Window, theme: Theme, boxes: &Boxes, card_high: f32, stack: f32, when: &str) {
     let (Some(&card), Some(&strip), Some(&field)) = (boxes.get("chat-foot-card"), boxes.get("chat-foot-row"), boxes.get("chat-field")) else {
         panic!("{when}: the card, the strip and the field are drawn: {:?}", names_with(boxes, "chat-f"));
@@ -139,7 +140,7 @@ fn the_card_of_one_helper_at_work_is_one_box_with_the_strip_and_the_field(cx: &m
         say(&told, vec![working(4, "builder")]);
         let boxes = frames_with_card(window, cx, &view, AGENTS);
         let theme = view.read(cx).theme;
-        the_card_is_one_box_with_the_strip(window, theme, &boxes, 73.0, 145.0, "one helper at work");
+        the_card_is_one_box_with_the_strip(window, theme, &boxes, 73.0, 144.0, "one helper at work");
     })
     .unwrap();
 }
@@ -153,7 +154,7 @@ fn the_card_of_two_helpers_that_are_done_is_one_box_with_the_strip_and_the_field
         say(&told, vec![done(4, "builder"), done(5, "fixer")]);
         let boxes = frames_with_card(window, cx, &view, AGENTS);
         let theme = view.read(cx).theme;
-        the_card_is_one_box_with_the_strip(window, theme, &boxes, 105.0, 177.0, "two helpers that are done");
+        the_card_is_one_box_with_the_strip(window, theme, &boxes, 105.0, 176.0, "two helpers that are done");
     })
     .unwrap();
 }
@@ -169,7 +170,7 @@ fn the_card_of_a_helper_that_asks_opens_by_itself_as_one_box_with_the_strip_and_
         let boxes = frames_of(window, cx);
         assert_eq!(view.read(cx).foot_open(), Some(AGENTS), "the question of a helper opens the card in the frame in which it comes, and no press was made");
         let theme = view.read(cx).theme;
-        the_card_is_one_box_with_the_strip(window, theme, &boxes, 125.0, 197.0, "one helper that asks");
+        the_card_is_one_box_with_the_strip(window, theme, &boxes, 125.0, 196.0, "one helper that asks");
     })
     .unwrap();
 }
