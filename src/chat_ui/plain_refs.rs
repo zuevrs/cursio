@@ -413,6 +413,6 @@ mod tests {
             assert_eq!(places.hold(&at), held, "{at:?}");
         }
         assert!(!Places::default().hold(&(0..0)), "no place holds nothing");
-        assert!(!Places::of(vec![5..9]).hold(&(0..2)), "a place that begins after it does not");
+        assert!(!Places::of(std::iter::once(5..9).collect()).hold(&(0..2)), "a place that begins after it does not");
     }
 }
