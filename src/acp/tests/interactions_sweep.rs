@@ -666,10 +666,9 @@ fn serve(rig: &mut Rig, answered: &mut HashSet<u64>, restarted: &mut usize) {
         for (id, method) in pending {
             answered.insert(id);
             // The bridge takes back what it asked and does not wait for when its turn ends.
-            if method == "session/prompt" {
-                if let Some(request) = rig.withdraws.take() {
-                    rig.talk.hears(json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": request}}));
-                }
+            let withdrawn = if method == "session/prompt" { rig.withdraws.take() } else { None };
+            if let Some(request) = withdrawn {
+                rig.talk.hears(json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": request}}));
             }
             rig.talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": answer_to(&method)}));
         }
