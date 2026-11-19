@@ -223,10 +223,9 @@ fn send_types_into_a_pane_with_or_without_the_return_and_keys_presses_keys_and_s
     fixture.shows(pane, "GOT [after]");
     let screen = fixture.screen(pane);
     let between = screen.split("GOT [piped crlf]").nth(1).and_then(|rest| rest.split("GOT [after]").next()).expect("the lines in between");
-    // FAULT (filed): `send -` takes a line feed off the end of what is piped in and not a carriage return (`control.rs`, `send`, and the same in
-    // `agent prompt -`), so the CR that a Windows pipe adds stays in the text and is a Return of its own: the program is given an empty line after the
-    // line that was sent. A Mac pipes a line feed alone and gives the line once. When this is mended, this is the line that fails: it says no `GOT []`.
-    assert_eq!(between.matches("GOT []").count(), 1, "the line that nobody typed: {screen}");
+    // `send -` takes the line end off the end of what is piped in, a line feed or a carriage return and a line feed (`control.rs`, `piped_text`, and
+    // the same in `agent prompt -`), so the program is given the line once and no empty line after it. A Unix pipes a line feed alone and gives the same.
+    assert_eq!(between.matches("GOT []").count(), 0, "the line that nobody typed: {screen}");
 
     // Letters of any alphabet are typed as they are.
     let said = fixture.cursio(&["send", &number, "Привет,", "мир"]);

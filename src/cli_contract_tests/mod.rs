@@ -11,6 +11,7 @@ mod hooks_help_tests;
 mod keys_tests;
 mod leaf_help_tests;
 mod os_error_tests;
+mod piped_text_tests;
 mod server_words_tests;
 mod windows_help_tests;
 #[cfg(windows)]
