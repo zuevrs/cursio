@@ -43,7 +43,7 @@ fn the_about_page_is_the_last_of_the_list_so_that_the_place_a_person_kept_is_whe
     // stand one place further (Plugins is the fifteenth, from zero).
     // With both pages (the batch that brought the two together): the list has eighteen slots, Diagnostics is the seventeenth and About the eighteenth, and the page of macOS permissions
     // stands between Computers and Automations, so Plugins is the fifteenth from zero.
-    assert_eq!(Page::ALL.len(), 17);
+    assert_eq!(Page::ALL.len(), 18);
     // The pages that were there before it keep their places among themselves (a place is kept by its number).
     assert_eq!(Page::ALL.iter().position(|page| *page == Page::Plugins), Some(15));
     assert_eq!((Page::About.title(), Page::About.name().as_str()), ("About", "about"));
