@@ -26,7 +26,7 @@ const STAND_IN_WITHIN: Duration = Duration::from_secs(60);
 /// The cards, in the order of the registry. Mended to the new fact (Antigravity, the twelfth card, goes last): the tests below count from the length of this list, so the next card
 /// is a name here and no number in them.
 #[cfg(unix)]
-const THE_CARDS: [&str; 12] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes", "antigravity"];
+const THE_CARDS: [&str; 13] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes", "antigravity", "devin"];
 
 /// A folder of the test's own with a `bin` and a `home` in it.
 #[cfg(unix)]

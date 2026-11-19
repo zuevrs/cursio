@@ -50,7 +50,7 @@ mod tests {
     /// One row for each agent: what its card says, and the single line of why it is so (the recorded handshake or the shipped path).
     /// A fact about a new agent is a row here and a line in its card; a row that no longer matches its card is a decision to look at.
     /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine.
-    const TABLE: [(VendorId, Wake); 12] = [
+    const TABLE: [(VendorId, Wake); 13] = [
         // The Sessions panel resumes Claude Code's Threads through `claude-agent-acp`'s `session/load`; the history is Claude Code's own files.
         (VendorId::Claude, Wake::Load),
         // The registry's `codex-acp` goes back to a thread with `thread/resume`; `codex_bridge` is built for exactly that path.
@@ -74,6 +74,8 @@ mod tests {
         // The `initialize` of a real `agy acp` says `loadSession: true` and lists `load` and `resume`, but no Thread of it has been seen to come back with what was
         // said, so it is not let go of on its word alone (the reason is on its card).
         (VendorId::Antigravity, Wake::Never("")),
+        // Devin's answer to `initialize` says `loadSession` and lists no `resume`, and nobody has gone back to one of its sessions, so no way back is certain.
+        (VendorId::Devin, Wake::Never("")),
     ];
 
     fn same_kind(card: Wake, wanted: Wake) -> bool {
@@ -109,7 +111,7 @@ mod tests {
 
     #[test]
     fn only_a_recorded_or_shipped_way_back_is_certain() {
-        // Claude, Codex, omp, Cursor Agent and OpenCode come back by `session/load`, dsh by `session/resume`; pi, Gemini, Grok and Droid never.
+        // Claude, Codex, omp, Cursor Agent and OpenCode come back by `session/load`, dsh by `session/resume`; pi, Gemini, Grok, Droid and Devin never.
         let back: Vec<_> = VendorId::ALL.into_iter().filter(|id| id.spec().wake.comes_back()).collect();
         assert_eq!(back, [VendorId::Claude, VendorId::Codex, VendorId::Omp, VendorId::Cursor, VendorId::OpenCode, VendorId::Dsh]);
     }

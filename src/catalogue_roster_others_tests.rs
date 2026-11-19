@@ -39,7 +39,7 @@ fn ids_of(roster: &[RosterEntry]) -> Vec<String> {
 /// The cards, in the order of the registry. Mended to the new fact (Antigravity, the twelfth card, goes last): the tests below count from the length of this list, so the next card
 /// is a name here and no number in them.
 #[cfg(unix)]
-const THE_CARDS: [&str; 12] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes", "antigravity"];
+const THE_CARDS: [&str; 13] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes", "antigravity", "devin"];
 
 #[cfg(unix)]
 #[test]

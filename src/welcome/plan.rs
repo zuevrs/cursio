@@ -399,7 +399,8 @@ mod tests {
         use Watching::*;
         // (agent, how it is watched, skill, note, why it gets less)
         // Mended to the new fact: Hermes Agent is the eleventh card, so the table has ten rows, for it is in the plan (it tells Cursio by itself) and Droid, which has nothing for Continue to write, is not (the name of the test keeps the nine that it began with).
-        let table: [(Agent, Watching, bool, bool, Vec<Less>); 11] = [
+        // Mended to the new fact (the card of Devin CLI): Devin is in the plan too (it tells Cursio by itself), so the table has twelve rows.
+        let table: [(Agent, Watching, bool, bool, Vec<Less>); 12] = [
             (Claude, Writes, true, true, vec![]),
             (Codex, Writes, true, true, vec![]),
             (Cursor, Writes, true, true, vec![]),
@@ -419,6 +420,9 @@ mod tests {
             // Antigravity has no hooks of Cursio's (the format of its own is not known) and no folder of skills that a page names: its Thread tells Cursio how it is, and
             // nothing is written for it.
             (Antigravity, Itself, false, false, vec![TellsItself, NoSkillsFolder]),
+            // Devin has no hooks that Cursio sets up (no page that was read says what its hook is told) and no folder of skills that is known, so it is given
+            // less in both ways: told by its Thread alone, and not taught. The card has no name in `named`: it is one card of the registry like any other.
+            (Agent::from(crate::vendors::VendorId::Devin), Itself, false, false, vec![TellsItself, NoSkillsFolder]),
         ];
         let mut seen = Vec::new();
         for (agent, watching, skill, note, less) in table {
@@ -439,7 +443,8 @@ mod tests {
         let rows = all_ready();
         assert!(plan(&rows, false).agents().is_empty() && !plan(&rows, false).note());
         // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): Droid has nothing for Continue to write (no hooks, and it tells nothing of itself), so it is not in the plan, and the nine that were there and the two that tell Cursio by themselves (Hermes Agent and Antigravity) are: eleven of the twelve.
-        assert_eq!(plan(&rows, true).agents().len(), 11, "and on, it is for the eleven that Continue can write for: not for Droid, which has nothing to write");
+        // Mended to the new fact (the card of Devin CLI): Devin tells Cursio by itself too, so it is in the plan: twelve of the thirteen.
+        assert_eq!(plan(&rows, true).agents().len(), 12, "and on, it is for the twelve that Continue can write for: not for Droid, which has nothing to write");
     }
 
     #[test]

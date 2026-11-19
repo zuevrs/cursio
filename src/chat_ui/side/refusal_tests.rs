@@ -61,7 +61,7 @@ macro_rules! one_test_for_each_agent {
         )*
 
         // Mended to the new fact (the card of Droid): ten cards, and the list said nine.
-        const TESTED: [VendorId; 12] = [$(VendorId::$vendor),*];
+        const TESTED: [VendorId; 13] = [$(VendorId::$vendor),*];
     };
 }
 
@@ -79,6 +79,7 @@ one_test_for_each_agent! {
     // Hermes Agent: its card has no way to ask on the side (`side: NO_SIDE`: no page that was read says one), so it is told that, as pi and Grok are.
     hermes_agent_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Hermes has a side false,
     antigravity_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Antigravity has a side false,
+    devin_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Devin has a side false,
 }
 
 #[test]

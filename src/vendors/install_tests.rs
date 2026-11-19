@@ -8,7 +8,7 @@ use super::*;
 /// What each card holds, word for word as the three places showed it before the field was made: the move changed no word and no order. The
 /// label is the word that heads a line on the Agents page, which is the tool that runs it.
 /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. Droid's one line is the installer that its catalogue row already gave.
-const LINES: [(VendorId, &[(&str, &str)]); 12] = [
+const LINES: [(VendorId, &[(&str, &str)]); 13] = [
     (VendorId::Claude, &[("curl", "curl -fsSL https://claude.ai/install.sh | bash"), ("npm", "npm install -g @anthropic-ai/claude-code")]),
     (VendorId::Codex, &[("npm", "npm install -g @openai/codex")]),
     (VendorId::Gemini, &[("npm", "npm install -g @google/gemini-cli"), ("brew", "brew install gemini-cli")]),
@@ -25,6 +25,7 @@ const LINES: [(VendorId, &[(&str, &str)]); 12] = [
     // Antigravity, the twelfth card. Mended to the new fact (the Antigravity pack, item 4): the card holds the installer line that the real program was put on a Mac with
     // (a real probe of 2026-11-18). On Windows that line is not shown, and a sentence names the homepage in its place (`install_words`).
     (VendorId::Antigravity, &[("curl", "curl -fsSL https://antigravity.google/cli/install.sh | bash")]),
+    (VendorId::Devin, &[]),
 ];
 
 fn held(vendor: VendorId) -> Vec<(&'static str, &'static str)> {

@@ -5,7 +5,10 @@
 //! by agent (a `match` that names the cards, a quoted name, a silent `_ =>`) does not have it, and its test is red; the item of the pack that
 //! made the list read the cards turned its test green, and the name of the test says which item that was (`c2_` ... `c8_`).
 //!
-//! These tests ask production code and never start a program: the first screen looks at files and at the places programs are looked for.
+//! Mended to the new fact (the card of Devin): the test card kept the name of the tenth when Devin became the tenth card that every build has, so it is the
+//! eleventh in a build that has it; the counts below are the real cards plus it, and the test card stays last.
+//!
+//! These tests ask production code and never start a program: the first screen looks at files and at the places programs look for.
 
 use super::*;
 use crate::vendors::with_tenth;
@@ -17,9 +20,10 @@ const TENTH_PLACE: &str = "~/.tenth/hooks.json";
 // Mended to the new fact (the card of Droid): every build has ten cards now, so the test card makes eleven; the counts below said nine and ten.
 // Mended to the new fact: Hermes Agent is the eleventh real card, so every build has eleven, and the card of this test, which keeps its name `Tenth`, is the twelfth while the closure runs.
 // Mended to the new fact: Antigravity is the twelfth real card, so every build has twelve and the card of this test is the thirteenth while the closure runs.
+// Mended to the new fact (the card of Devin CLI): Devin is the thirteenth real card, so every build has thirteen and the card of this test is the fourteenth while the closure runs.
 /// The cards that every build has. Mended to the new fact: Antigravity became a real card, so the card of this file's fixture (`Tenth`, which stays
 /// the name of the stand-in that `with_tenth` puts in) is one after the real ones in the lists it is put in. One more real card is a change of this number and of nothing else here.
-const REAL_CARDS: usize = 12;
+const REAL_CARDS: usize = 13;
 
 #[test]
 fn c1_the_registry_has_the_tenth_card_inside_with_tenth_and_only_there() {

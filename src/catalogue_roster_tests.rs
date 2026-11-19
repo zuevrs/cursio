@@ -23,7 +23,7 @@ fn write_exec(dir: &Path, name: &str, body: &str) -> PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
+fn agent_roster_lists_every_card_with_version_form_sign_in_and_models() {
     // Mended to the new fact (the card of Droid): the roster lists every card, ten now; the name of the test says nine.
     let root = temp_roster_dir("full");
     let bin = root.join("bin");
@@ -71,11 +71,12 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
     // Mended to the new fact: Hermes Agent is the eleventh card, so the roster has eleven and it comes last.
     // Mended to the new fact: Antigravity is the twelfth card, so the roster has twelve and it comes last.
-    assert_eq!(roster.len(), 12);
+    // Mended to the new fact: Devin is the thirteenth card, so the roster has thirteen and it comes last.
+    assert_eq!(roster.len(), 13);
     let ids: Vec<&str> = roster.iter().map(|entry| entry.id.as_str()).collect();
     assert_eq!(
         ids,
-        ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes", "antigravity"]
+        ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh", "droid", "hermes", "antigravity", "devin"]
     );
 
     let by_id = |id: &str| roster.iter().find(|entry| entry.id == id).unwrap();
@@ -138,7 +139,7 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
 #[test]
 fn terminal_model_flag_is_present_only_where_the_cli_has_one() {
     use crate::vendors::VendorId::*;
-    for vendor in [Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Grok, Antigravity] {
+    for vendor in [Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Grok, Antigravity, Devin] {
         assert_eq!(terminal_model_flag(vendor), Some("--model"), "{vendor:?}");
     }
     assert_eq!(terminal_model_flag(Dsh), None);

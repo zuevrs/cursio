@@ -1,6 +1,6 @@
 //! The line that is typed into a Terminal to sign in to an agent is ONE field of its card (`fix164`, A2: `VendorSpec::sign_in`). The first screen's
 //! `Sign in`, the Agents page's `Signing in:` line and the account row read that field and no table of their own, as the install lines do (A1). The
-//! words are what the first screen typed before the field was made: this move changed no word for any of the nine agents.
+//! words are what the first screen typed before the field was made: this move changed no word for any of the nine agents that had a card then.
 
 use super::*;
 
@@ -8,7 +8,7 @@ use super::*;
 /// the others ask on their first screen (or have `/login` inside), so what is typed is the agent's own program. Grok's line is mended to a deliberate change
 /// (2026-11-19): its enterprise page names `grok login`, and a command that ends is what brings the first screen back by itself.
 /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. Droid asks on its first screen, so what is typed is its program.
-const LINES: [(VendorId, &str); 12] = [
+const LINES: [(VendorId, &str); 13] = [
     (VendorId::Claude, "claude auth login"),
     (VendorId::Codex, "codex login"),
     (VendorId::Gemini, "gemini"),
@@ -23,6 +23,7 @@ const LINES: [(VendorId, &str); 12] = [
     (VendorId::Hermes, "hermes acp --setup"),
     // Antigravity, the twelfth card: its own program, which asks on its first screen.
     (VendorId::Antigravity, "agy"),
+    (VendorId::Devin, "devin"),
 ];
 
 #[test]

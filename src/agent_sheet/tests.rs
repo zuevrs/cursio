@@ -553,10 +553,11 @@ fn the_cards_of_the_seven_are_whole_and_omp_and_grok_have_no_sheet_of_this_kind(
         // Droid and Hermes Agent. Its sheet reads the keys of `settings.json` that its pages name and writes none, so the generic lines below hold for it as for the seven.
         let Some(sheet) = spec.settings_sheet else {
             // Mended to the new fact (the card of Droid): its card has no sheet (`settings_sheet: None`: its pages name a settings file and three of its keys, and none was made into a sheet), as omp and Grok have none.
-            assert!(matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid | VendorId::Hermes), "{vendor:?} has no sheet");
+            // Devin has none since its card: no page that was read names a file of its settings or the keys in it.
+            assert!(matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid | VendorId::Hermes | VendorId::Devin), "{vendor:?} has no sheet");
             continue;
         };
-        assert!(!matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid | VendorId::Hermes), "{vendor:?} has one");
+        assert!(!matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid | VendorId::Hermes | VendorId::Devin), "{vendor:?} has one");
         assert_eq!(sheet.door, format!("{} settings", spec.display_name), "{vendor:?}");
         match &sheet.file {
             Some(file) => assert!(!file.names.is_empty(), "{vendor:?}"),

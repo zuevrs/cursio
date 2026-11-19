@@ -453,6 +453,8 @@ const META: &[Meta] = &[
     // A card holds its install line (`vendors/antigravity.rs`): the line is shown, copied or typed, never run by Cursio. The name is the card's own, which is the name
     // of its row in `agents.rs` that this is joined by.
     Meta { name: crate::vendors::antigravity::SPEC.display_name, homepage: "https://antigravity.google", install: &[], env: &[], notes: "" },
+    // Devin's name is its card's own and its note stands in `tr_const!`, so that a new card adds no English outside `tr!` (the count in `words_test`).
+    Meta { name: crate::vendors::devin::SPEC.display_name, homepage: "https://docs.devin.ai/cli", install: &[], env: &[], notes: tr_const!("Runs a Thread by itself, with no adapter.") },
     Meta {
         name: "GitHub Copilot",
         homepage: "https://github.com/features/copilot/cli",

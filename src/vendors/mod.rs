@@ -14,6 +14,7 @@ pub mod session_facts;
 pub mod gemini;
 pub mod grok;
 pub mod hermes;
+pub mod devin;
 pub mod omp;
 pub mod opencode;
 pub mod pi;
@@ -235,6 +236,10 @@ mod antigravity_mark_tests;
 // What its card says of a PC: a program of its own, no folder or need that no page names, and the version that `--mode auto` asks for there (`antigravity_windows_tests.rs`).
 #[cfg(test)]
 mod antigravity_windows_tests;
+// The card of Devin CLI, part by part (the checklist of a new agent): the names and the rows that start it, its files and the words of its servers, its first hour, the power of its
+// words, its look and its build for Windows.
+#[cfg(test)]
+mod devin_card_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -259,6 +264,7 @@ pub enum VendorId {
     Droid,
     Hermes,
     Antigravity,
+    Devin,
     /// The card of a test build only (`tenth.rs`): not one of `ALL`, and in `all()` only inside `with_tenth`.
     #[cfg(test)]
     Tenth,
@@ -1499,7 +1505,7 @@ impl VendorSpec {
 
 impl VendorId {
     /// Every vendor in the order of the Settings Agents page (`agents::both_ways`).
-    pub const ALL: [VendorId; 12] = [
+    pub const ALL: [VendorId; 13] = [
         VendorId::Claude,
         VendorId::Codex,
         VendorId::Omp,
@@ -1512,6 +1518,7 @@ impl VendorId {
         VendorId::Droid,
         VendorId::Hermes,
         VendorId::Antigravity,
+        VendorId::Devin,
     ];
 
     /// The static specification for this vendor.
@@ -1529,6 +1536,7 @@ impl VendorId {
             VendorId::Droid => &droid::SPEC,
             VendorId::Hermes => &hermes::SPEC,
             VendorId::Antigravity => &antigravity::SPEC,
+            VendorId::Devin => &devin::SPEC,
             #[cfg(test)]
             VendorId::Tenth => &tenth::SPEC,
         }
@@ -1755,7 +1763,8 @@ mod tests {
         // Mended to the new fact (the card of Droid): ten cards, the test said nine.
         // Mended to the new fact: Hermes Agent is the eleventh card.
         // Mended to the new fact: Antigravity is the twelfth card.
-        assert_eq!(all().len(), 12);
+        // Mended to the new fact (the card of Devin CLI): the thirteenth card, and the line says how many there are now.
+        assert_eq!(all().len(), 13);
         let mut keys = HashSet::new();
         let mut tui_binaries = HashSet::new();
         let mut display_names = HashSet::new();
@@ -1862,6 +1871,7 @@ mod tests {
                 // Mended to the new fact: a card that no list names comes after the ones that are named (Hermes Agent).
                 VendorId::Hermes,
                 VendorId::Antigravity,
+                VendorId::Devin,
             ]
         );
         let welcome_words: Vec<&str> = crate::welcome::Agent::all()
@@ -1871,7 +1881,7 @@ mod tests {
             .collect();
         assert_eq!(
             welcome_words,
-            vec!["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid", "hermes", "agy"]
+            vec!["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid", "hermes", "agy", "devin"]
         );
 
         let vendor_order: Vec<&str> = all().iter().map(|v| v.spec().display_name).collect();
@@ -1890,6 +1900,7 @@ mod tests {
                 "Droid",
                 "Hermes Agent",
                 "Antigravity",
+                "Devin",
             ]
         );
 
@@ -1908,6 +1919,7 @@ mod tests {
                 "dsh",
                 "Gemini CLI",
                 "Cursor Agent",
+                "Devin",
                 "Grok",
                 "Droid",
                 "Hermes Agent",

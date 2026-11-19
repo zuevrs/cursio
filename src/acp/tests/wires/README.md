@@ -46,6 +46,7 @@ Which of the agents of Cursio have a wire here, and why the others have none.
 | Droid | `droid` | none | its answer to `initialize` was read once, with no sign-in, and typed into a test (`src/acp/tests/droid_dialect.rs`); nothing was recorded with the tap, and no signed-in session of it was seen |
 | Hermes Agent | `hermes` | none | no wire of the real program is kept here: its handshake and three turns were looked at once and not scrubbed into a file; the capture under `src/vendors/traces/hermes/` is of a stand-in and is not a recording |
 | Antigravity | `antigravity` | none | its `initialize` was answered by a real `agy acp` and nothing more was asked: no frame of it is kept here, and a turn needs a Google sign-in that only a person can give |
+| Devin | `devin` | none | its handshake was read once and no wire of it is kept here, and a turn needs an account |
 
 ## Record another
 

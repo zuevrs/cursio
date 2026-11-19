@@ -30,6 +30,8 @@ fn every_card_says_how_its_program_is_asked_for_its_version_or_says_none() {
             ("hermes", None),
             // No page that is kept says its program answers `--version`, so none is known and nothing reads its version (the pages' own flags are `--help`-less).
             ("antigravity", None),
+            // Its help lists `devin version` as the same as `devin --version`.
+            ("devin", FLAG),
         ]
     );
 }

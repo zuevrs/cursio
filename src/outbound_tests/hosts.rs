@@ -137,6 +137,8 @@ const HOSTS: &[(&str, &str)] = &[
     ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
     // Mended to the new fact: the card of Hermes Agent names the page of its documentation as its homepage.
     ("hermes-agent.nousresearch.com", "a homepage of the catalogue (`catalogue.rs`): shown, opened by a click, never fetched"),
+    ("cli.devin.ai", "the install line of Devin CLI that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`vendors/devin.rs`; never run by Cursio)"),
+    ("docs.devin.ai", "a homepage of the catalogue (`catalogue.rs`) and, on Windows, the address of Devin's page in the words that say where to look in the place of a line (`vendors/devin.rs`): shown, opened by a click, never fetched"),
     ("aider.chat", "a homepage of the catalogue of agents (`catalogue.rs`): shown, opened by a click"),
     // Mended to a deliberate change (2026-11-19): Grok's row of the catalogue sends a person to the documentation of Grok Build.
     ("docs.x.ai", "a homepage of the catalogue (`catalogue.rs`, Grok's row): the documentation of Grok Build, shown, opened by a click, never fetched"),
