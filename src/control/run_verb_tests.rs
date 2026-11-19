@@ -7,6 +7,8 @@
 
 use super::*;
 #[cfg(unix)]
+use std::io::Read as _;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
 #[cfg(unix)]
 use std::process::Child;
