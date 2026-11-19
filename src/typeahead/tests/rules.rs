@@ -215,3 +215,24 @@ fn on_windows_the_spellings_of_one_folder_are_one_folder_and_on_a_unix_a_letter_
         assert_eq!(choose("make ", &[("make y", 3)], &runs, Some(r"C:\Users\Me\proj\")), said("x", Why::Folder { times: 1 }));
     }
 }
+
+/// b2732: on Windows two spellings of one folder are one (`C:\Work\App` and `c:/work/app`, the capitals of any alphabet, a `\\?\` in front), by the rule that the rest of the program uses
+/// (`os_fs::same_place`); on a Mac they are two folders, as the system tells them.
+#[test]
+fn folders_are_the_same_folder_in_the_spellings_that_windows_does_not_tell_apart_and_two_folders_on_a_mac() {
+    use crate::typeahead::rank::same_folder;
+    for (one, other) in [
+        (r"C:\Work\App", "c:/work/app"),
+        (r"C:\Work\App\", r"c:\WORK\app"),
+        (r"\\?\C:\Work\App", r"C:\Work\App"),
+        ("C:\\\u{420}\u{430}\u{431}\u{43e}\u{442}\u{430}", "c:/\u{440}\u{430}\u{431}\u{43e}\u{442}\u{430}"),
+    ] {
+        assert_eq!(same_folder(one, other), cfg!(windows), "{one} and {other}");
+    }
+    assert!(!same_folder(r"C:\Work\App", r"C:\Work\App2") && !same_folder(r"C:\Work\App", r"D:\Work\App") && !same_folder(r"C:\Work\App", r"C:\Work"));
+    // What decides what is "here" on Windows is the same: a line run in `C:\Work\App` is the folder's where the pane stands in `c:/work/app/`.
+    let runs = [ran("make x", r"C:\Work\App", 1, Some(0))];
+    let elsewhere = choose("make ", &[("make y", 3)], &runs, Some("D:/elsewhere"));
+    let here = choose("make ", &[("make y", 3)], &runs, Some("c:/work/app/"));
+    assert_eq!(here, if cfg!(windows) { said("x", Why::Folder { times: 1 }) } else { elsewhere }, "the pane stands in the folder that the line was run in, on Windows");
+}

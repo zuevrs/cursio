@@ -3164,10 +3164,11 @@ impl Services {
     }
 
     /// Keeps what can be listed: a name of one line (cut to `MOST_SERVICE_NAME` letters, by whole characters of a person's writing), a command of one
-    /// line that is not longer than `MOST_SERVICE_COMMAND`, a folder; the first of two entries of one name for one folder is the one.
+    /// line that is not longer than `MOST_SERVICE_COMMAND`, a folder; the first of two entries of one name for one folder is the one (one folder
+    /// where the system reads the two spellings as one, `os_fs::same_place`: on Windows `C:\Work\App` and `c:/work/app\` are the same).
     fn settle(&mut self) {
         let home = crate::procinfo::home();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen: Vec<(PathBuf, String)> = Vec::new();
         let mut kept = Vec::new();
         for (n, mut entry) in std::mem::take(&mut self.list).into_iter().enumerate() {
             let label = Services::label(n, Some(&entry.name));
@@ -3175,6 +3176,7 @@ impl Services {
             entry.name = crate::graphemes::head(entry.name.trim(), MOST_SERVICE_NAME).trim_end().to_string();
             entry.command = bare(&entry.command);
             entry.project = bare(&entry.project);
+            let lowered = entry.name.to_lowercase();
             let wrong = if entry.name.is_empty() {
                 Some("has no name")
             } else if entry.name.chars().any(char::is_control) {
@@ -3189,9 +3191,10 @@ impl Services {
                 Some("has no project: the folder it is for")
             } else if crate::projects::expand_root(&entry.project, home.as_deref()).is_none() {
                 Some("has a project that is not a whole path, nor one from the home folder (~/app)")
-            } else if !seen.insert((entry.project.trim_end_matches(crate::os_paths::separators()).to_string(), entry.name.to_lowercase())) {
+            } else if seen.iter().any(|(project, name)| *name == lowered && crate::os_fs::same_place(project, std::path::Path::new(&entry.project))) {
                 Some("is a second service of that name for that folder")
             } else {
+                seen.push((PathBuf::from(&entry.project), lowered));
                 None
             };
             match wrong {
