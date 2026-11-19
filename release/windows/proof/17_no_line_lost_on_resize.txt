@@ -2,11 +2,11 @@
 #@ config theme = "dark"
 #@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
 #@ env PROOF_LOG={{OUT}}
-# Proof 17: a MEASURE of the lost line (check 5 of the review of what Windows does that the Mac never sees). ConPTY paints its screen again from the first row on a resize, and the note of
+# Proof 17: no line is lost on a resize (a MEASURE of the lost line until b2372; check 5 of the review of what Windows does that the Mac never sees). ConPTY paints its screen again from the first row on a resize, and the note of
 # `src/os_conpty.rs` says that a pane resized while its program prints can lose a line at the top of its screen (12 of 50 runs of four resizes, 300 numbered lines). Here the window is the whole
 # app: a loop writes the numbers 1 to 250, 12 ms apart, and as soon as it has said GO the window is made 900x600, 1300x760, 700x500 and 1180x760 again, quickly, three times (12 resizes); eight
 # times over, after a control run with the window left alone. After each run the harness reads the screen and the history above it page by page (the wheel moves one row a step, a page is 38 rows,
-# each page is 30 rows above the one before, so that they overlap). `gaps` is not a check: it says how many of the 250 numbers are on no page, and which, for the reader. What is checked is that the
+# each page is 30 rows above the one before, so that they overlap). `nogaps` is a check since b2372 (os_pty::advance scrolls into the history the rows that the console scrolled off before it read the new size; before it every run of 12 resizes lost 1 to 7 of the numbers and this line was a `gaps` measure that never failed): none of the 250 numbers is on no page. Checked besides is that the
 # control has none missing (a page of it counts up by one), that each run came to its end, that the loop saw at least three of the four widths while it printed (its last line says which: WIDTHS,
 # so that the resizes were made DURING the output) and that the window is the size it started with.
 wait 1500
@@ -497,12 +497,12 @@ quit
 #? match i06_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN6\r?$
 #? match i07_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN7\r?$
 #? match i08_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN8\r?$
-#? gaps ctl_p*.txt 1 250 ^(\d+)\s*$
-#? gaps i01_p*.txt 1 250 ^(\d+)\s*$
-#? gaps i02_p*.txt 1 250 ^(\d+)\s*$
-#? gaps i03_p*.txt 1 250 ^(\d+)\s*$
-#? gaps i04_p*.txt 1 250 ^(\d+)\s*$
-#? gaps i05_p*.txt 1 250 ^(\d+)\s*$
-#? gaps i06_p*.txt 1 250 ^(\d+)\s*$
-#? gaps i07_p*.txt 1 250 ^(\d+)\s*$
-#? gaps i08_p*.txt 1 250 ^(\d+)\s*$
+#? nogaps ctl_p*.txt 1 250 ^(\d+)\s*$
+#? nogaps i01_p*.txt 1 250 ^(\d+)\s*$
+#? nogaps i02_p*.txt 1 250 ^(\d+)\s*$
+#? nogaps i03_p*.txt 1 250 ^(\d+)\s*$
+#? nogaps i04_p*.txt 1 250 ^(\d+)\s*$
+#? nogaps i05_p*.txt 1 250 ^(\d+)\s*$
+#? nogaps i06_p*.txt 1 250 ^(\d+)\s*$
+#? nogaps i07_p*.txt 1 250 ^(\d+)\s*$
+#? nogaps i08_p*.txt 1 250 ^(\d+)\s*$

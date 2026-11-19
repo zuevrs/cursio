@@ -31,6 +31,7 @@
        #? seq FILE REGEX         the first group of the regular expression (the whole match when it has none), taken from each place of the file that matches it, is a number,
                                  and the numbers go up by one from the first place to the last (at least two places): none is missing and none is twice
        #? gaps FILES LOW HIGH REGEX   (a measurement: it says how many of the numbers LOW to HIGH, the first group of the regular expression, are on none of the files that the name matches, and which; it never fails)
+       #? nogaps FILES LOW HIGH REGEX   the same count as a check: it passes when none of the numbers LOW to HIGH is on none of the files that the name matches (and there is a file)
        #? exists FILE            the run wrote the file (a `*` in the name stands for the scale that a picture's name has: 2_open@*x.png)
      TEXT and REGEX are the rest of the line. The run ends with `PROOF NAME: N checks, M passed, K failed` and the exit code is 0 only when the scene ended well and none failed.
 
@@ -112,7 +113,7 @@ function Run-One([string]$name) {
     function Say([string]$text) { Write-Host $text; $verdict.Add($text) }
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($line in (Get-Content -LiteralPath $file -Encoding UTF8)) {
-        if ($line -match '^#\?\s+(has|hasnt|match|nomatch|count|seq|gaps|exists|same)\s+(\S+)\s*(.*)$') {
+        if ($line -match '^#\?\s+(has|hasnt|match|nomatch|count|seq|gaps|nogaps|exists|same)\s+(\S+)\s*(.*)$') {
             $one = @{ kind = $Matches[1]; file = $Matches[2]; text = $Matches[3]; line = $line.Trim() }
             if ($one.kind -eq 'gaps') { $notes.Add($one) } else { $checks.Add($one) }
         }
@@ -140,8 +141,8 @@ function Run-One([string]$name) {
     foreach ($check in $checks) {
         $target = Join-Path $results $check.file
         # A picture's name has the window's scale in it (2_side_open@1x.png), which only the run knows: `exists` takes a `*` for it.
-        $have = if ($check.kind -eq 'exists') { @(Get-ChildItem -Path $target -File -ErrorAction SilentlyContinue).Count -gt 0 } else { Test-Path -LiteralPath $target -PathType Leaf }
-        $body = if ($have -and $check.kind -ne 'exists') { Read-Utf8 $target } else { '' }
+        $have = if ($check.kind -eq 'exists' -or $check.kind -eq 'nogaps') { @(Get-ChildItem -Path $target -File -ErrorAction SilentlyContinue).Count -gt 0 } else { Test-Path -LiteralPath $target -PathType Leaf }
+        $body = if ($have -and $check.kind -ne 'exists' -and $check.kind -ne 'nogaps') { Read-Utf8 $target } else { '' }
         $ok = $false
         switch ($check.kind) {
             'exists' { $ok = $have }
@@ -162,6 +163,20 @@ function Run-One([string]$name) {
             }
             'count' {
                 if ($check.text -match '^(\d+)\s+(.*)$') { $ok = $have -and ([regex]::Matches($body, $Matches[2], 'Multiline').Count -eq [int]$Matches[1]) }
+            }
+            'nogaps' {
+                if ($have -and $check.text -match '^(\d+)\s+(\d+)\s+(.*)$') {
+                    $low = [int]$Matches[1]; $high = [int]$Matches[2]; $pattern = $Matches[3]
+                    $seen = New-Object 'System.Collections.Generic.HashSet[int]'
+                    foreach ($page in @(Get-ChildItem -Path $target -File -ErrorAction SilentlyContinue)) {
+                        foreach ($hit in [regex]::Matches((Read-Utf8 $page.FullName), $pattern, 'Multiline')) {
+                            $word = if ($hit.Groups.Count -gt 1) { $hit.Groups[1].Value } else { $hit.Value }
+                            $number = 0
+                            if ([int]::TryParse($word, [ref]$number)) { [void]$seen.Add($number) }
+                        }
+                    }
+                    $ok = @($low..$high | Where-Object { -not $seen.Contains($_) }).Count -eq 0
+                }
             }
         }
         if ($ok) { $passed++ ; Say ('  PASS  ' + $check.line) } else { $failed++ ; Say ('  FAIL  ' + $check.line + $(if ($have) { '' } else { '   (the run wrote no such file)' })) }
