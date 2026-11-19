@@ -5,7 +5,7 @@
 //! which the dialog comes (a mode other than `auto` in `settings.json`, a global config that has done its onboarding and never said it saw the dialog, no folder
 //! settings) and names only what it changes.
 
-use super::auto_nudge::guarded;
+use super::auto_nudge::{guarded, settings_file, shell_safe_word};
 use super::forced_effort::pin_environment_in_test;
 use crate::testkit::home::ThrowawayHome;
 use std::fs;
@@ -14,6 +14,20 @@ use std::path::Path;
 /// The flag for `mode`, as it stands on a line.
 fn flag(mode: &str) -> String {
     format!(r#"--settings '{{"permissions":{{"defaultMode":"{mode}"}}}}'"#)
+}
+
+/// What a line that `flag(mode)` is on is on Windows: the same mode as the file of Cursio's own that holds it, named as one word (`original` when the data folder of the test is at a
+/// path that no word can name, which gives no flag).
+fn on_windows(becomes: &str, original: &str) -> String {
+    let mut line = becomes.to_string();
+    for mode in ["acceptEdits", "plan", "bypassPermissions", "default"] {
+        if line.contains(&flag(mode)) {
+            let file = crate::config::data_dir().join("claude-settings").join(format!("claude-default-mode-{mode}.json"));
+            let Some(word) = shell_safe_word(&file) else { return original.to_string() };
+            line = line.replace(&flag(mode), &format!("--settings {word}"));
+        }
+    }
+    line
 }
 
 /// A `settings.json` of the person's that has `mode` (JSON text: a word with its quotes, or another kind of value) for `permissions.defaultMode`.
@@ -215,8 +229,13 @@ fn a_claude_start_is_given_the_persons_own_mode_in_a_flag_only_where_the_dialog_
     ];
     for row in rows {
         let line = row.typed();
-        // The quotes of the flag are a POSIX shell's and a Windows shell reads them another way, so `guarded` adds none there: every line goes out as it is.
-        let wanted = if cfg!(windows) { row.line.to_string() } else { row.becomes.clone().unwrap_or_else(|| row.line.to_string()) };
+        // MENDED to the new fact (b2819): a Windows shell reads the quotes of the inline flag another way than a POSIX shell, and `guarded` added none there, so every line went out as it
+        // was. It adds the flag there too, with the same mode in a settings file of Cursio's own that the flag names.
+        let wanted = match (&row.becomes, cfg!(windows)) {
+            (None, _) => row.line.to_string(),
+            (Some(becomes), false) => becomes.clone(),
+            (Some(becomes), true) => on_windows(becomes, row.line),
+        };
         assert_eq!(line, wanted, "{}", row.why);
     }
 }
@@ -229,8 +248,58 @@ fn a_line_that_was_given_the_flag_is_not_given_it_again() {
     fs::write(home.path().join(".claude.json"), NEW).unwrap();
     let _environment = pin_environment_in_test(&[]);
     let once = guarded("claude --resume abc-1\r".to_string(), None);
-    // A Windows shell reads the quotes of the flag another way than a POSIX shell, so there the line goes out as it is (`guarded`).
-    let wanted = if cfg!(windows) { "claude --resume abc-1\r".to_string() } else { format!("claude {} --resume abc-1\r", flag("acceptEdits")) };
+    // On Windows the flag names the file of Cursio's own that holds the mode (b2819: the line went out as it was there).
+    let with_flag = format!("claude {} --resume abc-1\r", flag("acceptEdits"));
+    let wanted = if cfg!(windows) { on_windows(&with_flag, "claude --resume abc-1\r") } else { with_flag };
     assert_eq!(once, wanted);
     assert_eq!(guarded(once.clone(), None), once, "the same line again is the same line");
+}
+
+/// A path is ONE word for every shell that a pane may run or it is none: bare when every sign is plain, in double quotes when it has spaces as well, with slashes for backslashes
+/// (a bare backslash is an escape to a POSIX shell); a sign that PowerShell, cmd or a POSIX shell reads for itself gives no word, and so no flag.
+#[test]
+fn a_path_is_one_word_that_every_shell_reads_as_it_stands_or_it_is_none() {
+    let word = |path: &str| shell_safe_word(Path::new(path));
+    assert_eq!(word(r"C:\Users\anna\AppData\Local\cursio\claude-settings\a.json").as_deref(), Some("C:/Users/anna/AppData/Local/cursio/claude-settings/a.json"));
+    assert_eq!(word(r"C:\Users\Anna Smith\AppData\Local\cursio\a.json").as_deref(), Some(r#""C:/Users/Anna Smith/AppData/Local/cursio/a.json""#));
+    assert_eq!(word(r"C:\Users\RZUEV~1\AppData\Local\Temp\a.json").as_deref(), Some("C:/Users/RZUEV~1/AppData/Local/Temp/a.json"), "a short name has a tilde in the middle of it");
+    assert_eq!(word("C:/Users/\u{418}\u{432}\u{430}\u{43d}/a.json").as_deref(), Some("C:/Users/\u{418}\u{432}\u{430}\u{43d}/a.json"), "letters of any alphabet are plain");
+    assert_eq!(word("/home/me/.local/share/cursio/a.json").as_deref(), Some("/home/me/.local/share/cursio/a.json"));
+    for read_for_itself in ["$", "`", "%", "!", "'", "\"", "&", ";", "(", ")", "^", ",", "|", "<", ">", "{", "$(", "*", "?", "#", "@", "=", "\t", "\n"] {
+        let path = format!(r"C:\Users\an{read_for_itself}na\AppData\Local\cursio\a.json");
+        assert_eq!(word(&path), None, "{path:?}");
+    }
+    assert_eq!(word(""), None, "no path is no word");
+}
+
+/// On Windows the flag names a file of Cursio's own with the mode in it; the person's own files are not written, and a file that was changed since is made right again. (A mode that no
+/// other test uses: the data folder of the tests is one for all of them, and they run side by side.)
+#[cfg(windows)]
+#[test]
+fn on_windows_the_flag_names_a_file_of_cursio_that_holds_the_mode_and_nothing_of_the_persons_is_written() {
+    let home = ThrowawayHome::new("auto-nudge-file");
+    let settings = home.path().join(".claude/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let mine = settings_with(r#""dontAsk""#);
+    fs::write(&settings, &mine).unwrap();
+    fs::write(home.path().join(".claude.json"), NEW).unwrap();
+    let _environment = pin_environment_in_test(&[]);
+    let file = settings_file("dontAsk").expect("the data folder of a test can be written");
+    let _ = fs::remove_file(&file);
+    let word = shell_safe_word(&file).expect("the data folder of the test is at a path that one word names");
+    let line = guarded("claude --resume abc-1\r".to_string(), None);
+    assert_eq!(line, format!("claude --settings {word} --resume abc-1\r"));
+    assert!(!line.contains('\''), "no single quote: cmd has none");
+    let text = "{\"permissions\":{\"defaultMode\":\"dontAsk\"}}\n";
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), mine, "the person's own settings are not written");
+    assert_eq!(fs::read_to_string(home.path().join(".claude.json")).unwrap(), NEW, "nor is the global config");
+    // What someone changed in it is made right at the next start, so that the flag always means the mode that was asked for.
+    fs::write(&file, "{}").unwrap();
+    assert_eq!(guarded("claude\r".to_string(), None), format!("claude --settings {word}\r"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    // A line that is not given the flag makes no file.
+    let _ = fs::remove_file(&file);
+    assert_eq!(guarded("codex resume abc-1\r".to_string(), None), "codex resume abc-1\r");
+    assert!(!file.exists());
 }
