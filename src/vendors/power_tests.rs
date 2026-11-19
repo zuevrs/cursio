@@ -415,9 +415,10 @@ fn the_words_of_a_refusal_name_the_manager_and_start_with_the_word_that_the_comm
 #[test]
 fn a_hostile_line_is_read_within_bounds_and_never_panics() {
     // Quotes that never close, a million separators, escapes at the end, deep nesting of shells, a line of one long word. Each wrapper
-    // quotes the line inside it again, so the text grows as it nests: six levels are enough to pass the depth that is read.
+    // quotes the line inside it again, so the text grows as it nests: ten levels (about 90 KB) are enough to pass the depth that is read.
+    // Mended to the NEW fact (b2681): the depth that is read is eight wrappers and not four, so the line that passes it is wrapped ten deep and not six.
     let wrap = |levels: usize| (0..levels).fold(FULL_CLAUDE.to_string(), |inner, _| format!("sh -c '{}'", inner.replace('\'', "'\\''")));
-    let nested = wrap(6);
+    let nested = wrap(10);
     for line in [
         "claude --dangerously-skip-permissions 'never closed".to_string(),
         "claude \"--dangerously-skip-permissions".to_string(),
@@ -434,8 +435,10 @@ fn a_hostile_line_is_read_within_bounds_and_never_panics() {
         let _ = asked_by(&line);
     }
     // Where the line is cut, the part that is read is read: a flag after the cut is not seen, and a start is not refused for what is not read.
-    assert_eq!(asks(&format!("{}claude --dangerously-skip-permissions", " ".repeat(70_000))), Level::Unknown);
+    // Mended to the NEW fact (b2681): a line is read to 256 KiB and not 64 KiB, so the padding that hides the start is longer than 70,000 spaces (`power_bounds_tests.rs`
+    // says that one of 100,000 is read to the start).
+    assert_eq!(asks(&format!("{}claude --dangerously-skip-permissions", " ".repeat(300_000))), Level::Unknown);
     // Nesting beyond the depth that is read stops there, and the line is not a way to make the server spend time.
-    assert_eq!(asked_by(&wrap(4)), Level::Full, "four wrappers are read");
-    assert_ne!(asked_by(&nested), Level::Full, "a start that is wrapped six deep is not read to the end");
+    assert_eq!(asked_by(&wrap(8)), Level::Full, "eight wrappers are read");
+    assert_ne!(asked_by(&nested), Level::Full, "a start that is wrapped ten deep is not read to the end");
 }

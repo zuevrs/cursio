@@ -270,14 +270,52 @@ pub fn power_of(words: &[String], card: &VendorSpec) -> Level {
 
 // ---- reading a line -----------------------------------------------------------------------------------------------------------------------
 
-/// How many levels of `sh -c '...'` are read, and how many commands and words of one line: a line is written by an agent, and the cap must not
-/// be a way to make the server spend time.
-const DEPTH: usize = 4;
-const COMMANDS: usize = 64;
-const WORDS: usize = 512;
-const LINE: usize = 64 * 1024;
-/// How many agents of the cards, and how many scripts, one command is read for: a real line names one or two.
-const PROGRAMS: usize = 8;
+/// What a reading of a line is bounded by (b2681). A start line is written by an agent, so the bounds keep it from making the server spend time, and they are also the places behind
+/// which a start can stand unread: a start behind more than they allow is read as asking for nothing that is known, and nothing refuses it for being cut. So they are wider than any
+/// line that is written to be run, and what a reading spends is bounded in all (`Budget`) and not only along each bound, so that a line made of the worst of each costs no more than
+/// the worst of one. Before b2681 they were 4, 64, 512, 64 KiB and 8, and sixty-five commands that do nothing, a ninth agent or 64 KiB of blanks hid `claude
+/// --dangerously-skip-permissions` from the cap.
+///
+/// What the worst line costs (`power_bounds_tests.rs`, the thread's CPU time in the test build, which is opt-level 0 and several times slower than the app's): 114 ms for 30 commands of
+/// 900 agents each, 21 ms for 80 commands that name a shell 900 times each, and 11 ms or less for each of the others (`eval` and `-c` over and over, 120,000 commands, 120,000 words, one word of 5 MB,
+/// a script handed on eight times at each of seven levels, a line wrapped ten deep). The old reader took 1.2 s at the test build for the shell names alone at the old bounds, for it looked
+/// at each word after a shell name for its script and copied each in lower case. The app's build is several times faster than the test build, so the worst of them is a good deal under
+/// the 50 ms that was asked of it (the app's own build was not timed here); the test holds each line to 400 ms.
+///
+/// `DEPTH` is how many levels of `sh -c '...'` and `eval` are read, `COMMANDS` how many commands are kept, `WORDS` how many words of one command are looked at (the agent is looked for
+/// among them, and so is each option, and its own words are the `WORDS` after it), `LINE` how many characters of a line, and of each script, are cut into words, and `PROGRAMS` how many
+/// agents, and how many scripts, one command is read for: a real line names one or two.
+const DEPTH: usize = 8;
+const COMMANDS: usize = 1024;
+const WORDS: usize = 2048;
+const LINE: usize = 256 * 1024;
+const PROGRAMS: usize = 16;
+/// What one reading may spend in all, over the line and every script that is read out of it: the characters that are cut into words (a script counts when it is made and again when it
+/// is cut, so a line that hands the same text on many times over, as `eval eval eval ...` does, pays for each hand), and the words that are kept (an agent is read against the words
+/// after it, so these are what the reading of agents costs).
+const TEXT: usize = 2 * LINE;
+const KEPT: usize = 16 * 1024;
+/// The words of one command that are kept: the agent is looked for among the first `WORDS` and its options among the `WORDS` after it.
+const HELD: usize = 2 * WORDS;
+
+/// What is left of what one reading may spend (`TEXT`, `COMMANDS`, `KEPT`).
+struct Budget {
+    text: usize,
+    commands: usize,
+    words: usize,
+}
+
+impl Budget {
+    /// A reading that begins with `held` commands already kept (`way_out_of` reads several lines into one list).
+    fn new(held: usize) -> Budget {
+        Budget { text: TEXT, commands: COMMANDS.saturating_sub(held), words: KEPT }
+    }
+
+    /// Whether there is nothing left to read with.
+    fn spent(&self) -> bool {
+        self.text == 0 || self.commands == 0 || self.words == 0
+    }
+}
 
 /// An agent of a card found in a command: what the words after it ask for, the level it is at (its card's floor, raised by them), and whose card
 /// it is (the mode of a Manager is read in that card: `reading_of`).
@@ -405,20 +443,31 @@ fn spell(words: &[String]) -> Spelling {
 }
 
 /// A line as the commands it holds, each as its words with the quotes taken off: the shell's own way to cut a line (`;`, `&&`, `||`, `|`, `&`,
-/// a new line, and the brackets that hold `$( )`), so that `cd src && claude --flag` is two commands and a quoted prompt is one word.
-fn split_line(line: &str) -> Vec<Vec<String>> {
+/// a new line, and the brackets that hold `$( )`), so that `cd src && claude --flag` is two commands and a quoted prompt is one word. What is read is bounded: the first `LINE`
+/// characters, within what `budget` has left (which is charged for them), as many commands as it has left, and `HELD` words of each (the others are cut and not kept).
+fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
     let mut commands: Vec<Vec<String>> = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut open = false;
-    let mut chars = line.chars().take(LINE).peekable();
+    let (end, read) = prefix_of(line, LINE.min(budget.text));
+    budget.text -= read;
+    let limit = budget.commands;
+    let mut chars = line[..end].chars().peekable();
     let end_word = |words: &mut Vec<String>, word: &mut String, open: &mut bool| {
         if *open {
-            words.push(std::mem::take(word));
+            if words.len() < HELD {
+                words.push(std::mem::take(word));
+            } else {
+                word.clear();
+            }
             *open = false;
         }
     };
     while let Some(ch) = chars.next() {
+        if commands.len() >= limit {
+            break;
+        }
         match ch {
             '\'' => {
                 open = true;
@@ -477,49 +526,87 @@ fn split_line(line: &str) -> Vec<Vec<String>> {
         }
     }
     end_word(&mut words, &mut word, &mut open);
-    if !words.is_empty() {
+    if !words.is_empty() && commands.len() < limit {
         commands.push(words);
     }
     commands
 }
 
+/// Where the first `most` characters of `line` end (a byte position, so that the text can be cut there) and how many characters that is: all of the line when it is shorter. One pass over
+/// what is read, and none over what is not (a line is of any size).
+fn prefix_of(line: &str, most: usize) -> (usize, usize) {
+    match line.char_indices().nth(most) {
+        Some((at, _)) => (at, most),
+        None => (line.len(), line.chars().count()),
+    }
+}
+
 /// Whether a word is the option that makes a shell run the next word as its script: `-c`, `-lc`, `-ic` of a Unix shell, `/c` and `/k` of cmd, and
 /// `-Command` of PowerShell with the shorter spellings that it tells apart (`-c`, `-com`), in any case.
 fn is_script_flag(word: &str) -> bool {
-    let lower = word.to_ascii_lowercase();
-    if matches!(lower.as_str(), "/c" | "/k") || lower.strip_prefix('-').is_some_and(|name| !name.is_empty() && "command".starts_with(name)) {
+    // No copy of the word in lower case: this is asked of every word of a command that names a shell.
+    let is_command = |name: &str| !name.is_empty() && name.len() <= "command".len() && "command".as_bytes()[..name.len()].eq_ignore_ascii_case(name.as_bytes());
+    if word.eq_ignore_ascii_case("/c") || word.eq_ignore_ascii_case("/k") || word.strip_prefix('-').is_some_and(is_command) {
         return true;
     }
     word.len() > 1 && word.starts_with('-') && !word.starts_with("--") && word[1..].chars().all(|ch| ch.is_ascii_alphabetic()) && word.contains('c')
 }
 
-/// Every command a line holds, also the ones inside `sh -c '...'` and `eval '...'`, which are lines of their own.
-fn commands_of(line: &str, depth: usize, into: &mut Vec<Vec<String>>) {
-    for words in split_line(line) {
-        if into.len() >= COMMANDS {
+/// The scripts that a command hands on as lines of their own, at most `PROGRAMS` of them: the word after each option that makes a shell run it (`-c`, `/c`, `-Command`), where a shell is
+/// named before the option, and the words after each `eval`, put together. Each word is looked at once, so that a command that names its shell a thousand times costs no more than one
+/// that names it once, and the text of each script is charged to `budget`, which stops the making of scripts when it is spent.
+fn scripts_in(words: &[String], budget: &mut Budget) -> Vec<String> {
+    let mut scripts: Vec<String> = Vec::new();
+    let mut shell = false;
+    for (at, word) in words.iter().enumerate().take(WORDS) {
+        if scripts.len() >= PROGRAMS || budget.text == 0 {
+            break;
+        }
+        let program = crate::os_paths::last_part(word);
+        // `powershell.exe` is the shell that `powershell` is. Every option that takes a script is read: a word that only looks like one
+        // (`-ExecutionPolicy Bypass`) may stand before the real one (`-Command "..."`).
+        if shell && is_script_flag(word) && let Some(script) = words.get(at + 1) {
+            budget.text = budget.text.saturating_sub(script.len());
+            scripts.push(script.clone());
+        }
+        shell |= crate::procinfo::is_shell(super::without_program_extension(program));
+        if program == "eval" && at + 1 < words.len() {
+            let script = words[at + 1..].iter().take(WORDS).map(String::as_str).collect::<Vec<_>>().join(" ");
+            budget.text = budget.text.saturating_sub(script.len());
+            scripts.push(script);
+        }
+    }
+    scripts
+}
+
+/// Every command a line holds, also the ones inside `sh -c '...'` and `eval '...'`, which are lines of their own, added to `into`. The line is read breadth first: its own commands, then the
+/// scripts that they hand on, then theirs, so that what is written at the top is read before anything below it can spend what the reading has (`Budget`).
+fn commands_of(line: &str, into: &mut Vec<Vec<String>>) {
+    let mut budget = Budget::new(into.len());
+    let mut texts: Vec<std::borrow::Cow<str>> = vec![line.into()];
+    for depth in 0..=DEPTH {
+        let mut next: Vec<std::borrow::Cow<str>> = Vec::new();
+        for text in &texts {
+            if budget.spent() {
+                return;
+            }
+            for mut words in split_line(text, &mut budget) {
+                if budget.words == 0 || budget.commands == 0 {
+                    return;
+                }
+                words.truncate(budget.words);
+                budget.words -= words.len();
+                budget.commands -= 1;
+                if depth < DEPTH {
+                    next.extend(scripts_in(&words, &mut budget).into_iter().map(std::borrow::Cow::from));
+                }
+                into.push(words);
+            }
+        }
+        if next.is_empty() {
             return;
         }
-        let mut scripts: Vec<String> = Vec::new();
-        for (at, word) in words.iter().enumerate().take(WORDS) {
-            if scripts.len() >= PROGRAMS {
-                break;
-            }
-            let program = crate::os_paths::last_part(word);
-            // `powershell.exe` is the shell that `powershell` is. Every option that takes a script is read: a word that only looks like one
-            // (`-ExecutionPolicy Bypass`) may stand before the real one (`-Command "..."`).
-            if crate::procinfo::is_shell(super::without_program_extension(program)) {
-                scripts.extend(words[at + 1..].windows(2).take(WORDS).filter(|pair| is_script_flag(&pair[0])).take(PROGRAMS).map(|pair| pair[1].clone()));
-            }
-            if program == "eval" && at + 1 < words.len() {
-                scripts.push(words[at + 1..].iter().take(WORDS).cloned().collect::<Vec<_>>().join(" "));
-            }
-        }
-        into.push(words);
-        if depth < DEPTH {
-            for script in scripts {
-                commands_of(&script, depth + 1, into);
-            }
-        }
+        texts = next;
     }
 }
 
@@ -529,10 +616,10 @@ fn commands_of(line: &str, depth: usize, into: &mut Vec<Vec<String>>) {
 /// as a letter). A line asks for what the higher of the two readings says, so that nothing that the first one finds is lost.
 fn commands_in(line: &str) -> Vec<Vec<String>> {
     let mut commands = Vec::new();
-    commands_of(line, 0, &mut commands);
+    commands_of(line, &mut commands);
     if cfg!(windows) && line.contains(['\\', '`', '^']) {
-        let flat: String = line.chars().filter(|ch| !matches!(ch, '`' | '^')).map(|ch| if ch == '\\' { '/' } else { ch }).collect();
-        commands_of(&flat, 0, &mut commands);
+        let flat: String = line.chars().take(LINE).filter(|ch| !matches!(ch, '`' | '^')).map(|ch| if ch == '\\' { '/' } else { ch }).collect();
+        commands_of(&flat, &mut commands);
     }
     commands
 }
@@ -686,7 +773,7 @@ pub fn with_way_out<'a>(refusal: String, lines: impl IntoIterator<Item = &'a str
 fn way_out_of<'a>(lines: impl IntoIterator<Item = &'a str>, asked: Level) -> Option<&'static str> {
     let mut commands = Vec::new();
     for line in lines {
-        commands_of(line, 0, &mut commands);
+        commands_of(line, &mut commands);
     }
     let found = commands.iter().flat_map(|words| spell(words).found).find(|found| found.bare && found.asked == asked)?;
     found.vendor.spec().power.bare.map(|bare| bare.way_out)
