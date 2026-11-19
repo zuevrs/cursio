@@ -3,9 +3,21 @@
 
 use std::process::Command;
 
+/// The variables that `hermetic` sets for the child itself, in capitals: they are not taken away, and what the shell had in them is not asked about.
+const SET_HERE: [&str; 6] = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"];
+
+/// Whether the variable `name` of the shell is one that a git reads and that stands in front of what a test says on its command line: the identity of an author or of a committer
+/// (`GIT_AUTHOR_NAME` beats `-c user.name=...`, so a test that expects its own author is red in a shell that has it set), the editor, and the entries of the config that the
+/// environment carries (`GIT_CONFIG_KEY_1`, `GIT_CONFIG_PARAMETERS`). The case is read as Windows reads it, where `git_author_name` is the variable `GIT_AUTHOR_NAME`.
+fn is_ambient(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    (name == "GIT_EDITOR" || ["GIT_AUTHOR_", "GIT_COMMITTER_", "GIT_CONFIG_"].iter().any(|prefix| name.starts_with(prefix))) && !SET_HERE.contains(&name.as_str())
+}
+
 /// Makes `command`, a `git` or a program that runs one, read none of the settings of whoever runs the tests: neither their global
-/// files (`~/.gitconfig`, `~/.config/git/config`) nor the system's, and no signing of commits. The identity is the test's to give
-/// (`-c user.name=...`), as it always was.
+/// files (`~/.gitconfig`, `~/.config/git/config`) nor the system's, and no signing of commits; and none of the variables of the shell that stand in front of a `-c`
+/// (`is_ambient`: an identity, an editor, an entry of the config) which the child would take with it. The identity is the test's to give (`-c user.name=...`), as it
+/// always was, and a variable that a test sets on `command`, before this call or after it, is its own and stays.
 pub fn hermetic(command: &mut Command) -> &mut Command {
     command
         .env("GIT_CONFIG_GLOBAL", crate::os_paths::null_device())
@@ -13,7 +25,17 @@ pub fn hermetic(command: &mut Command) -> &mut Command {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_COUNT", "1")
         .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
-        .env("GIT_CONFIG_VALUE_0", "false")
+        .env("GIT_CONFIG_VALUE_0", "false");
+    let set: Vec<String> = command.get_envs().map(|(name, _)| name.to_string_lossy().to_ascii_uppercase()).collect();
+    for (name, _) in std::env::vars_os() {
+        if let Some(text) = name.to_str()
+            && is_ambient(text)
+            && !set.contains(&text.to_ascii_uppercase())
+        {
+            command.env_remove(name);
+        }
+    }
+    command
 }
 
 #[cfg(test)]
@@ -61,6 +83,88 @@ mod tests {
         let said = ran(true, &["config", "--get-all", "commit.gpgsign"]);
         assert_eq!(String::from_utf8_lossy(&said.stdout).trim(), "false");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Variables of the process that a shell may have set for git, put back as they were when the guard goes, a pass or a panic alike.
+    struct Ambient(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+    impl Ambient {
+        fn set(pairs: &[(&'static str, &str)]) -> Ambient {
+            let was = pairs
+                .iter()
+                .map(|(name, value)| {
+                    let before = std::env::var_os(name);
+                    // SAFETY: they are given back before the test ends, and the only readers of these names in this program's tests are the gits that tests start, which
+                    // take them off the child (`hermetic`) or are given an identity of their own.
+                    unsafe { std::env::set_var(name, value) };
+                    (*name, before)
+                })
+                .collect();
+            Ambient(was)
+        }
+    }
+
+    impl Drop for Ambient {
+        fn drop(&mut self) {
+            // SAFETY: the same as in `set`: what was there before is put back.
+            for (name, before) in self.0.drain(..) {
+                match before {
+                    Some(value) => unsafe { std::env::set_var(name, value) },
+                    None => unsafe { std::env::remove_var(name) },
+                }
+            }
+        }
+    }
+
+    /// The author that a commit has and the editor that git would open, through the helper, in a scratch repository: `-c user.name` is Test's, as a test of this program gives it.
+    fn author_and_editor(git: &std::path::Path, work: &std::path::Path) -> (String, String) {
+        let ran = |args: &[&str]| {
+            let mut command = Command::new(git);
+            hermetic(&mut command)
+                .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "init.defaultBranch=main"])
+                .args(args)
+                .current_dir(work)
+                .output()
+                .unwrap()
+        };
+        let said = |output: std::process::Output| {
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        };
+        said(ran(&["init", "-q"]));
+        said(ran(&["commit", "-q", "--allow-empty", "-m", "first"]));
+        let author = said(ran(&["log", "-1", "--format=%an <%ae> and %cn <%ce>"]));
+        // A shell with no terminal (TERM unset or dumb) and no editor of its own has no editor to say, and `git var` ends with nothing and a failure: that is no failure of this look.
+        let editor = String::from_utf8_lossy(&ran(&["var", "GIT_EDITOR"]).stdout).trim().to_string();
+        (author, editor)
+    }
+
+    #[test]
+    fn a_shell_that_has_an_identity_and_an_editor_set_does_not_give_them_to_a_hermetic_git() {
+        let Some(git) = crate::disk::git() else {
+            println!("SKIPPED: git is not here");
+            return;
+        };
+        let scratch = crate::testkit::scratch::Scratch::new("hermetic-ambient");
+        let work = scratch.create().to_path_buf();
+        // What a script or a landing has in its shell: an author and a committer, which beat the `-c user.name` of a command line, and an editor that is not there.
+        let (author, editor) = {
+            let _shell = Ambient::set(&[
+                ("GIT_AUTHOR_NAME", "Ambient Author"),
+                ("GIT_AUTHOR_EMAIL", "author@ambient.invalid"),
+                ("GIT_COMMITTER_NAME", "Ambient Committer"),
+                ("GIT_COMMITTER_EMAIL", "committer@ambient.invalid"),
+                ("GIT_EDITOR", "ambient-editor-that-is-not-there"),
+            ]);
+            author_and_editor(&git, &work)
+        };
+        assert_eq!(author, "Test <test@example.invalid> and Test <test@example.invalid>", "the identity of the shell is not the commit's: the test's own `-c` is");
+        assert!(!editor.contains("ambient-editor"), "the editor of the shell is not the one git would open: {editor}");
+        // The shell's variables are the ones that were there before the test, and the test left none of its own.
+        for name in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_EDITOR"] {
+            let now = std::env::var(name).unwrap_or_default();
+            assert!(!now.to_ascii_lowercase().contains("ambient"), "{name} was left set by the test: {now}");
+        }
     }
 
     /// The full names of tests that make a commit or a tag in a repository that they build, one for each fixture that gave no signing of its own before b988 (the
