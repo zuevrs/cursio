@@ -311,6 +311,10 @@ impl ChatView {
     pub(super) fn find_update(&mut self, scroll: bool, cx: &mut Context<Self>, change: impl FnOnce(&mut find::Find, &[Item])) {
         let (was, was_asked, was_read) = (self.find.item(), self.find.query().to_string(), self.find.options());
         if let Some(log) = self.terminal.read(cx).chat() {
+            // What the rows leave out, the find leaves out, whatever it was told before: a Thread that is made under `Hide calls` or `Show thinking` has a find that was never told, and so has
+            // one whose choice came while it was not caught up (`set_hide_calls`). Said as it is already, these two do nothing.
+            self.find.leave_out_thoughts(self.thought_rows == Thoughts::Off, &log.items);
+            self.find.leave_out_calls(self.hide_calls, &log.items);
             change(&mut self.find, &log.items);
             self.find_told = log.told;
         }
