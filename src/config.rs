@@ -5368,7 +5368,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # what it is about. It is off until you switch it on in Settings, macOS permissions, which also asks macOS to let
 # Cursio record the screen (the one thing it needs). While it is on, Settings does not give its key to another shortcut.
 # `text` (off) takes the words that the window shows along with the picture, for the agent to read: that needs
-# Accessibility as well, and the fields for passwords are left out.
+# Accessibility as well, and the fields for passwords are left out. A short tone says that a picture is made
+# where a sound of [notifications] is on.
 # [capture]
 # enabled = false
 # key = "ctrl-alt-w"
