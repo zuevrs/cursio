@@ -1,0 +1,94 @@
+# Proof 22: the Board with a Manager and its helpers (rows L06 and L16 of the matrix). A stand-in agent is made a Manager by the palette's row (the menu of a pane has no such line since 072aad338), three stand-ins that run in other tabs are put under it with Add to Manager (the menu of their panes), and the Board (the button of the bar) shows the Manager's card with the cards of its helpers beneath it. No helper is started by a command: the session of a Windows window has no socket for `cursio agent start`. What is checked is the text that the run read (the Manager's mark, the four cards, the three answers of the helper that asks) and that the pictures were made; the Board itself is read by eye from board_manager.png: the Manager's card with its count and the helpers' cards beneath it. The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+#@ size 1180 760
+#@ config theme = "dark"
+#@ fixture agents
+wait 1500
+wait_for dump 20000 project>
+type working\n
+wait_for describe 10000 pane 1: claude [seen: working]
+ctl palette
+wait 800
+type Make this agent a Manager
+wait 800
+frame
+frame
+describe {{OUT}}\palette_typed.txt
+render {{OUT}}\palette_manager.png 202020
+key enter
+wait 1000
+frame
+frame
+describe {{OUT}}\describe_manager.txt
+render {{OUT}}\manager_pane.png 202020
+shotr 150 44 420 36 {{OUT}}\manager_head_chips.png
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+type working\n
+wait_for describe 10000 pane 2: claude [seen: working]
+ctlr pane-head-2
+wait 800
+frame
+frame
+ctl pane-menu-manager-adopt
+wait 800
+frame
+frame
+controls {{OUT}}\controls_pick.txt
+render {{OUT}}\adopt_pick.png 202020
+ctl pick-0
+wait 800
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+type asking\n
+wait_for describe 10000 pane 3: claude [seen: asking]
+ctlr pane-head-3
+wait 800
+frame
+frame
+ctl pane-menu-manager-adopt
+wait 800
+frame
+frame
+ctl pick-0
+wait 800
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+type quiet\n
+wait_for describe 10000 pane 4: claude
+ctlr pane-head-4
+wait 800
+frame
+frame
+ctl pane-menu-manager-adopt
+wait 800
+frame
+frame
+ctl pick-0
+wait 800
+dump {{OUT}}\dump.txt
+describe {{OUT}}\describe_helpers.txt
+tabnames {{OUT}}\tabnames.txt
+ctl bar-board
+wait 1500
+frame
+frame
+describe {{OUT}}\describe_board.txt
+controls {{OUT}}\controls_board.txt
+render {{OUT}}\board_manager.png 202020
+scale {{OUT}}\scale.txt
+quit
+#? match describe_manager.txt ^\s+\* pane 1: claude \[manager\]
+#? exists palette_manager@*x.png
+#? exists adopt_pick@*x.png
+#? exists board_manager@*x.png
+#? match controls_board.txt ^overview-card-0:
+#? match controls_board.txt ^overview-card-1:
+#? match controls_board.txt ^overview-card-2:
+#? match controls_board.txt ^overview-card-3:
+#? match controls_board.txt ^board-choose-2-0:
+#? match controls_board.txt ^board-choose-2-1:
+#? match controls_board.txt ^board-choose-2-2:
+#? match tabnames.txt ^tab 3: claude

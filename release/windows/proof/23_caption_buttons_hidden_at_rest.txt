@@ -1,0 +1,26 @@
+# Proof 23: a Windows window hides its three caption buttons at rest where the bar is let to hide its chrome (`chrome_when_list_away = "hover"`, the word of a person's own window since 9c2d94920; a window that a script drives has `always` unless the file says it, so this proof says it): minimize, maximize and close are not among the controls of the window at rest, and the bar's own buttons stand at the right edge. In a window that keeps them (the scenes, with `always`) the controls caption-minimize, caption-maximize and caption-close stand at the top right, 46 x 44 points each (controls.txt of scene 01).
+# What is NOT checked: the pill that brings the three buttons back under the pointer at the top right. A scripted `hover` at the top right edge (hover 1140 4, then 1.5 seconds) brought none in the run that this was written from, so whether the pill comes, and whether the snap layouts open from its maximize button, is for a hand; pointer_top_right.png is the picture of that moment.
+#@ size 1180 760
+#@ config theme = "dark"
+#@ config chrome_when_list_away = "hover"
+wait 1500
+wait_for dump 20000 project>
+frame
+frame
+controls {{OUT}}\controls_rest.txt
+render {{OUT}}\rest.png 202020
+hover 1140 4
+wait 1500
+frame
+frame
+controls {{OUT}}\controls_pointer.txt
+render {{OUT}}\pointer_top_right.png 202020
+scale {{OUT}}\scale.txt
+quit
+#? exists rest@*x.png
+#? exists pointer_top_right@*x.png
+#? hasnt controls_rest.txt caption-minimize
+#? hasnt controls_rest.txt caption-maximize
+#? hasnt controls_rest.txt caption-close
+#? match controls_rest.txt ^bar-more:
+#? match controls_rest.txt ^new-tab:
