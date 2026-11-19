@@ -499,3 +499,5 @@ mod hide_calls_row;
 mod helpers_close_row;
 // The block `Custom instructions` of the fold `More` of the Agents page: one text for every agent, 4,000 letters at most (b2751).
 mod custom_instructions_row;
+// The row `Draw visuals in replies` of the Agents page, behind More: off until it is turned on, with the words that say what it is and that it has no network.
+mod draw_visuals_row;

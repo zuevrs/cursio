@@ -12,6 +12,9 @@ pub mod pick;
 
 #[cfg(target_os = "macos")]
 mod macos;
+/// A container of the window's composition to put a native view in (the way the Browser's own pages get theirs), for the web views of the visuals in a Thread.
+#[cfg(target_os = "macos")]
+pub(crate) use macos::surface::Surface;
 #[cfg(test)]
 mod model_tests;
 #[cfg(test)]

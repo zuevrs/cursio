@@ -1135,7 +1135,7 @@ pub(super) fn shared_block_view(
         // One hairline across the answer, in the ink that a quotation's bar has but fainter: the library's own rule is drawn in a colour that is clear on
         // purpose (`Theme::component_theme`: every stroke of the library would come back with it), so the rule is drawn here.
         SharedBlock::Rule => named(div().w_full().h(px(1.0)).bg(mix(pane(theme), theme.text, 0.2)), move || format!("chat-rule-{id}")).into_any_element(),
-        SharedBlock::Code { lang, code } => match visual::Visual::of_fence(lang) {
+        SharedBlock::Code { lang, code } => match visual::Visual::of_fence_in(lang, view.read_with(cx, |this, _| this.draws_visuals).unwrap_or(false)) {
             Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
             // A formula that is read whole is typeset where its card stood; one that is still being written or is not understood is the card of its source (`math_draw`).
             None if lang.as_str() == "math" && !open_block && math_draw::typesets(code) => math_draw::card(code, id, theme, mono, view, cx),

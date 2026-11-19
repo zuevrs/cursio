@@ -94,7 +94,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (b2782): the rows `Thread width` and `Wrap long lines` are two more rows of this fold, 27 -> 29.
     // Mended to the new fact (b2782): the row `Hide calls` is one more row of this fold, 29 -> 30.
     // Mended to the new fact (b2781): the row Close finished helpers sits in the teach rows of the fold, 30 -> 31.
-    ("Agents", "fold agents", 31, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, and three forms: the Agents page's own item splits it"),
+    // Mended to the new fact (b2760): the row `Draw visuals in replies` (the switch of the visuals that a reply may draw, key `draw_visuals`) is one more row of this fold, 31 -> 32.
+    ("Agents", "fold agents", 32, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, the switch of the visuals, and three forms: the Agents page's own item splits it"),
     // New fact (b2780): the page has one switch of its own, `Show what is left`, which every bar of a plan follows (key `limits_left`). It stands alone under the cards of the plans that it turns and over the Used card.
     ("Subscriptions", "first", 1, "the one switch of the page, alone under the cards of the plans that it turns and with no word over it: the Subscriptions page's own item"),
 ];

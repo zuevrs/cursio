@@ -30,6 +30,10 @@ const ACT: &str = "Start or message other agents only when the user asks.";
 /// (`ask_user_question`, `VendorSpec::lacks_question_tool`): said only where the tool is in the request. Claude Code asks in every mode with its own.
 const ASK: &str = "Outside Plan mode, ask the user with Cursio's ask_user_question tool, not in your reply.";
 
+/// What a reply may draw when the person has turned the visuals on (`draw_visuals`): one page of HTML in a block whose language is `visual`, which the Thread shows in place in a view with no network. It is
+/// said only while the switch is on and only inside the paragraph, so a Thread that does not draw them never mentions the block. Like the rest of the paragraph it has no number, path or sign in it.
+const VISUALS: &str = "To draw a chart, mockup or demo in your reply, write one small page of HTML in a fenced block whose language is visual: it is shown in place with no network, so it must hold everything it needs.";
+
 /// What the agent has of Cursio's tools, at the level that the request carries: none, the tools for looking only, the panes, the browser and the
 /// project, or those and the screen with commits and pushes (the words of `ChatTools`).
 fn tools_words(tools: ChatTools) -> &'static str {
@@ -46,7 +50,14 @@ fn tools_words(tools: ChatTools) -> &'static str {
 ///
 /// Claude Code gets the paragraph of where it is and of what it has. Codex gets the same, and where it has Cursio's tools also how to put a
 /// question to the user. Every other agent gets none: it did not advertise the field when this was written, or its Thread is not worded for yet.
+#[cfg(test)]
 pub(super) fn paragraph(agent: VendorId, tools: ChatTools, question_tool: bool) -> Option<String> {
+    paragraph_with(agent, tools, question_tool, false)
+}
+
+/// `paragraph` for a Thread whose person has turned the visuals on (`visuals`): the same words, and after them the sentence that says what a reply may draw. Only the two agents that have a paragraph
+/// have it, and the visuals bring none to an agent that has not.
+pub(super) fn paragraph_with(agent: VendorId, tools: ChatTools, question_tool: bool, visuals: bool) -> Option<String> {
     let asks_with_ours = match agent {
         VendorId::Claude => false,
         VendorId::Codex => question_tool && tools != ChatTools::None,
@@ -55,6 +66,9 @@ pub(super) fn paragraph(agent: VendorId, tools: ChatTools, question_tool: bool) 
     let mut words = vec![WHERE, tools_words(tools), ACT];
     if asks_with_ours {
         words.push(ASK);
+    }
+    if visuals {
+        words.push(VISUALS);
     }
     Some(words.join(" "))
 }
@@ -78,6 +92,12 @@ pub(super) fn advertised(capabilities: &Value) -> bool {
 pub(super) fn tells_where_by_config() -> bool {
     let (config, _) = crate::config::Config::load();
     config.client_prompt.is_on()
+}
+
+/// Whether the config says that a reply draws visuals (`draw_visuals`: off unless the file says on), as it is now: asked with the one above at each request that begins a session or goes back to one.
+pub(super) fn tells_visuals_by_config() -> bool {
+    let (config, _) = crate::config::Config::load();
+    config.draw_visuals
 }
 
 /// The answer of an engine that nobody told to say where it runs: no. Only `cursio acp` makes an engine that does (`tells_where_by`).

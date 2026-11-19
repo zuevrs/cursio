@@ -667,3 +667,8 @@ mod column_look;
 mod calls_hidden;
 // The card of a request for secrets says where what is typed goes, and that the agent is not shown it (b2752).
 mod secret_to_card;
+// A block whose language is `visual`: code until the switch is on, then a card with its source and the reason; html is code; the switch reaches a Thread that is open.
+mod visual_html_card;
+// A visual that is drawn live, with a stand-in for the web view: its view, its height, the line of what was refused, the page that stops answering, the most views a window keeps.
+#[cfg(target_os = "macos")]
+mod visual_html_live;

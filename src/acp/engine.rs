@@ -847,6 +847,8 @@ pub struct Engine {
     /// The first turn of this engine has been looked at for the note of the person's instructions (`with_instructions_note`): it carried the note, or
     /// the session was gone back to or the field carried the text, so no turn after it does. A first turn that is a command of the agent leaves it unset.
     note_spent: bool,
+    /// Whether the paragraph also says what a reply may draw (the config's `draw_visuals`), asked at the same requests. `cursio acp` sets it (`tells_visuals_by`); an engine that nobody set it for says nothing of it.
+    tells_visuals: fn() -> bool,
     can_image: bool,
     /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
     can_embed: bool,
@@ -1077,6 +1079,7 @@ impl Engine {
             custom_by: super::system_paragraph::no_custom,
             custom: std::sync::OnceLock::new(),
             note_spent: false,
+            tells_visuals: super::system_paragraph::never,
             can_image: false,
             can_embed: false,
             replaying: false,

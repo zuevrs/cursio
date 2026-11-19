@@ -95,6 +95,10 @@ pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore res
 pub(in crate::settings_ui) const ASK_COLD: &str = tr_const!("Ask before an old Thread");
 pub(in crate::settings_ui) const ASK_COLD_ABOUT: &str = tr_const!("Claude Code asks first when you go back to a Thread that was quiet for an hour or more, as its next message costs more");
 pub(in crate::settings_ui) const ASK_COLD_WORDS: &str = "ask question cold resume old idle quiet hour cache expired claude thread conversation cost expensive confirm";
+/// Whether a reply draws the visuals that an agent wrote (`draw_visuals`): the row says what it is and that what it draws has no network.
+pub(in crate::settings_ui) const DRAW_VISUALS: &str = tr_const!("Draw visuals in replies");
+pub(in crate::settings_ui) const DRAW_VISUALS_ABOUT: &str = tr_const!("A chart, mockup or demo that an agent draws in a reply is shown in place, in a view with no network.");
+pub(in crate::settings_ui) const DRAW_VISUALS_WORDS: &str = "visual visuals draw drawn drawing chart charts graph diagram mockup demo html picture reply replies agent thread chat inline web view network sandbox";
 
 /// The three blocks at the end of the fold, by what a search lists them as.
 pub(in crate::settings_ui) const ADD_AGENT: &str = "Add a Thread agent";
@@ -135,6 +139,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
         || config.ask_before_cold_resume != start.ask_before_cold_resume
+        || config.draw_visuals != start.draw_visuals
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
         || config.orchestration.max_children != start.orchestration.max_children
@@ -244,6 +249,9 @@ impl SettingsView {
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         let ask_cold = self.switch("ask-cold-resume", config.ask_before_cold_resume, Pick::AskBeforeColdResume, cx);
         inside.push(self.row(ASK_COLD, ASK_COLD_ABOUT, ASK_COLD_WORDS, ask_cold));
+        // What a reply draws of what an agent wrote as a visual: off, the block stays code.
+        let draw_visuals = self.switch("settings-draw-visuals", config.draw_visuals, Pick::DrawVisuals, cx);
+        inside.push(self.row(tr!(DRAW_VISUALS), tr!(DRAW_VISUALS_ABOUT), DRAW_VISUALS_WORDS, draw_visuals));
         // The form of an agent of your own, which programs are followed, and which the palette starts.
         inside.push(Item::Block { label: ADD_AGENT, words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
         inside.push(Item::Block { label: PROGRAMS, words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });

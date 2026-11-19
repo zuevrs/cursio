@@ -178,3 +178,5 @@ mod thread_backdrops;
 mod tray_own;
 // The choice `Hide calls`: which calls have no row, and how the rows round them are set (`hide_calls`).
 mod calls_hidden;
+// The fence `visual`: a page of HTML only where the switch is on, and what the card says of it that needs no window.
+mod visual_html_fence;

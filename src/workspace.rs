@@ -2919,7 +2919,8 @@ impl Render for Workspace {
             root = root.child(palette.clone());
         }
         match panes {
-            Some(panes) => panes.child(gpui_kit::deferred(root)).children(self.native_sentinel()),
+            // The last children of the window hide the views that no card put in this frame: the Browser's page, and the visuals of the Threads.
+            Some(panes) => panes.child(gpui_kit::deferred(root)).children(self.native_sentinel()).child(crate::chat_ui::visual::sentinel()),
             None => root,
         }
     }

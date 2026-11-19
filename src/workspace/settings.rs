@@ -601,6 +601,15 @@ impl Workspace {
                 }
             }
         }
+        if new.draw_visuals != old.draw_visuals {
+            // A block of a visual in an open Thread turns into the page that it draws, or back into the code it was written as, with no restart.
+            let on = new.draw_visuals;
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_draws_visuals(on, cx));
+                }
+            }
+        }
         if new.model_stars != old.model_stars {
             // A file that was edited by hand (or by another Cursio) is what the lists of models star from the next time they open.
             self.model_stars_pushed(cx);
