@@ -778,6 +778,8 @@ fn verb_of(word: &str) -> &str {
 }
 
 fn main() {
+    // Before anything else is started: a program that Windows will not run is an error that Cursio words, and never a window of the system that waits for a click (b2823).
+    os_exec::fail_with_a_code_and_no_window();
     let args = cli_args();
     // Every command but the window and the server it starts ends quietly, as the commands of a shell do, when what reads its output has gone.
     if !matches!(args.first().map(String::as_str), Some("--daemon") | None) {
