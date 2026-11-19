@@ -582,6 +582,15 @@ impl Git {
         command
     }
 
+    /// Starts `command`, as every other program of the crate is started: a start that the system refuses for a moment (a program that was just written, a
+    /// table of processes or of files that is full for the length of a burst of starts) is made again until a deadline, and only what stays refused is
+    /// said. A bare `spawn` gave up at the first refusal, and a snapshot of a turn that git could not be started for is a snapshot that is never made, which
+    /// is a turn with no way back.
+    fn start(&self, command: &mut Command) -> Result<std::process::Child> {
+        let until = Instant::now() + self.timeout.min(Duration::from_secs(30));
+        crate::catalogue::spawn_until(command, until).map_err(|error| Error::Git(format!("git did not start: {}", crate::io_words::why(&error))))
+    }
+
     /// Runs git with an argument list (never a shell string), nothing to read from a terminal, English messages,
     /// the paths as they are (no quoting), no file-system monitor, and none of the variables that would point git at
     /// another repository than the folder. What it said, when it said it in time.
@@ -592,7 +601,7 @@ impl Git {
         let mut command = self.command(&program, args, input.is_some());
         // Its own group, so that a hook that never ends is ended with the git that was given up on.
         crate::gitops::lead_group(&mut command);
-        let mut child = command.spawn().map_err(|error| Error::Git(format!("git did not start: {}", crate::io_words::why(&error))))?;
+        let mut child = self.start(&mut command)?;
         let following = crate::gitops::follow_group(&child);
         if let Some(bytes) = input
             && let Some(mut stdin) = child.stdin.take()
@@ -643,7 +652,7 @@ impl Git {
         let program = crate::disk::git().ok_or(Error::NoGit)?;
         let mut command = self.command(&program, args, false);
         crate::gitops::lead_group(&mut command);
-        let mut child = command.spawn().map_err(|error| Error::Git(format!("git did not start: {}", crate::io_words::why(&error))))?;
+        let mut child = self.start(&mut command)?;
         let mut out = child.stdout.take().ok_or_else(|| Error::Git("no output".into()))?;
         let err = crate::gitops::drain(Some(child.stderr.take().ok_or_else(|| Error::Git("no output".into()))?), 64 << 10);
         // Read on a thread of its own and not joined, as `say` reads: a hook or a filter that left something running keeps the pipe open for
@@ -3442,3 +3451,5 @@ mod junction_tests;
 mod long_path_tests;
 #[cfg(test)]
 mod link_memory_tests;
+#[cfg(test)]
+mod spawn_tests;

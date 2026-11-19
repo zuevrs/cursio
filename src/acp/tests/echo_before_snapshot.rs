@@ -363,7 +363,10 @@ pub(super) fn over_with_the_end_held(name: &str) -> Option<(Repo, gate::Hold, Ta
     held.reached(1);
     held.release();
     talk.settle();
-    talk.heard();
+    let began = talk.heard();
+    // The end of a turn is made only for a start that was kept. A start that was lost (git that did not start, a folder that was refused) is said here, with what
+    // the window was told, and not as a wait of thirty seconds at the gate for an end that nothing asks for (b2669).
+    assert_eq!(checkpoint::turns(&project.dir, SCOPE).map(|turns| turns.len()).ok(), Some(1), "the start of the turn was not kept, so no end is made: {began:?}");
     project.write("a.txt", "two\n");
     held.close();
     prompt_ends(&mut talk);
