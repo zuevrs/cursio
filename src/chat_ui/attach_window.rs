@@ -48,14 +48,14 @@ pub(super) fn eyes_in_test(eyes: Option<Arc<dyn Eyes>>) {
     EYES_IN_TEST.with(|cell| *cell.borrow_mut() = eyes);
 }
 
-/// What the capture asks of the system: the Mac, or in a test and in a run that a script drives (`CURSIO_SCRIPT`, as the shell's key has it) a screen that is not there
-/// (`window_capture::eyes`): a script never takes a picture of the real screen.
+/// What the capture asks of the system: the Mac, or in a test and in a run that a script drives a screen that is not there (`window_capture::eyes_of_the_run`): a script never takes
+/// a picture of the real screen.
 fn eyes() -> Arc<dyn Eyes> {
     #[cfg(test)]
     if let Some(eyes) = EYES_IN_TEST.with(|cell| cell.borrow().clone()) {
         return eyes;
     }
-    window_capture::eyes(std::env::var_os("CURSIO_SCRIPT").is_some())
+    window_capture::eyes_of_the_run()
 }
 
 /// The windows of other apps that the `+` offers, from front to back, and none at all (`None`) where the capture is off.
