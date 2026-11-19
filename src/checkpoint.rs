@@ -3273,6 +3273,17 @@ fn not_a_turn_words(scope: &str, word: &str, verb: &str, all: &[Checkpoint]) -> 
     format!("`{word}` is not a turn number or a checkpoint of {scope}; its checkpoints are {}", sentence_list(&distinct_labels(all), MOST_NAMED))
 }
 
+/// A path of the project as git spells it (`src/a.txt`), from the one a person typed: with `/` between its names where Windows has `\`, and without the `./` that a
+/// prompt puts in front of a file that it completes (`.\` on Windows). The paths that a checkpoint knows are git's, and a `--force` that names one another way forced nothing.
+fn as_git_path(typed: &str) -> String {
+    let named = crate::os_fs::git_name(Path::new(typed));
+    let mut path: &str = &named;
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest;
+    }
+    path.to_string()
+}
+
 /// `cursio checkpoint ...`.
 pub fn command(args: &[String]) -> i32 {
     let Some((sub, rest)) = args.split_first() else {
@@ -3411,7 +3422,7 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
                 }
                 _ => return Err(Error::Missing("undo wants a turn, or two labels".to_string())),
             };
-            let mut force = cli.force.clone();
+            let mut force: Vec<String> = cli.force.iter().map(|typed| as_git_path(typed)).collect();
             if cli.force_all {
                 force.extend(undo_plan(root, &start, &end, &[])?.conflicts());
             }
@@ -3499,3 +3510,5 @@ mod long_path_tests;
 mod link_memory_tests;
 #[cfg(test)]
 mod spawn_tests;
+#[cfg(test)]
+mod force_spelling_tests;
