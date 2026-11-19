@@ -198,6 +198,16 @@ impl ChatView {
             return false;
         }
         let Some(words) = item.and_then(ClipboardItem::text).filter(|words| is_long(words)) else { return false };
+        self.chip_of_long_words(words, cx).is_none()
+    }
+
+    /// Words that reach the field some other way than by its paste key (the page of a new tab starts the Thread with what was pasted on it): where they are long they are the paste that
+    /// they were, ONE chip over the field, and nothing comes back. Where they are not long, or the Thread is on another computer (which cannot be given a file of this one), they are the
+    /// field's and come back for it to take.
+    pub(super) fn chip_of_long_words(&mut self, words: String, cx: &mut Context<Self>) -> Option<String> {
+        if !self.local || !is_long(&words) {
+            return Some(words);
+        }
         let held: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         if let Some(kept) = self.fold(words, &held, cx)
             && let Some(path) = kept.path.to_str().map(str::to_string)
@@ -207,7 +217,7 @@ impl ChatView {
             self.draft_save_now(cx);
         }
         cx.notify();
-        true
+        None
     }
 
     /// ⌘V in the box that edits an earlier message: a chip where the box holds chips of files already (`msg-edit-file-N-M`), and text where

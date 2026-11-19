@@ -1175,6 +1175,18 @@ impl ChatView {
         true
     }
 
+    /// The words that began a conversation on a page (typed there, or pasted) are in the field of the Thread that results. A long text is the paste that it was: ONE chip over the field,
+    /// as the paste key makes it in the field (`paste_chip`), and not words in it (a text of 20 MB in the field costs a quarter of a second a frame).
+    pub(crate) fn begin_with_words(&mut self, words: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(words) = self.chip_of_long_words(words, cx) {
+            self.composer.update(cx, |input, cx| input.replace(words, window, cx));
+        }
+        self.empty = self.composer.read(cx).value().trim().is_empty();
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+    }
+
     /// A tile was chosen on the page of this Thread. What was typed is in the field before anything else, whichever Thread it ends up in (`replace_pane` carries a draft over).
     /// The agent that this Thread is with already is no change: the page goes, and the keyboard is in the field. Any other choice, and ⌥ for the same one, is the window's.
     fn page_chose(&mut self, id: String, alt: bool, text: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -1189,10 +1201,7 @@ impl ChatView {
         }
         let lit = self.page.as_ref().and_then(|state| state.page.read(cx).lit_id(cx));
         if !text.is_empty() {
-            self.composer.update(cx, |input, cx| input.replace(text, window, cx));
-            self.empty = self.composer.read(cx).value().trim().is_empty();
-            self.draft_edited = true;
-            self.draft_save_now(cx);
+            self.begin_with_words(text, window, cx);
         }
         // The Terminal is never "the agent that this Thread is with": where it is the lit tile, its choice is the window's (a plain shell in the pane). Nor is the Browser.
         if !alt && lit.as_deref() == Some(id.as_str()) && id != agent_list::TERMINAL && id != agent_list::BROWSER {

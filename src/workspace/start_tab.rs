@@ -336,7 +336,7 @@ impl Workspace {
             return;
         }
         if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) {
-            chat.update(cx, |chat, cx| chat.type_text(text, window, cx));
+            chat.update(cx, |chat, cx| chat.begin_with_words(text.to_string(), window, cx));
         }
     }
 }
