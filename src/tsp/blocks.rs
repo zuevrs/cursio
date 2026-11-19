@@ -164,7 +164,7 @@ impl Table {
 /// The cells of a child of a table, when the child is a row: the ids of its children, each a node to draw in its column. A child
 /// that is not a `row`, or is hidden, is not a row of the table.
 pub fn row_cells(surface: &Surface, id: &str) -> Option<Vec<String>> {
-    surface.nodes.get(id).filter(|node| node.kind == "row" && !node.hidden()).map(|node| node.children.clone())
+    surface.nodes.get(id).filter(|node| node.kind == "row" && !node.hidden()).map(|node| node.children.iter().cloned().collect())
 }
 
 /// A choice of a `select`.
@@ -275,7 +275,7 @@ mod tests {
     use serde_json::json;
 
     fn node_of(kind: &str, props: Value) -> SurfaceNode {
-        SurfaceNode { kind: kind.into(), props: props.as_object().cloned().unwrap_or_default(), children: Vec::new(), parent: None, rev: 0 }
+        SurfaceNode { kind: kind.into(), props: props.as_object().cloned().unwrap_or_default(), children: Default::default(), parent: None, rev: 0 }
     }
 
     fn no_rows(_: &str) -> Option<Vec<String>> {
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn a_table_takes_rows_that_are_nodes_after_the_rows_of_its_props_and_without_columns_has_no_head() {
         let mut node = node_of("table", json!({ "rows": [["a", "b"]] }));
-        node.children = vec!["r1".into(), "not-a-row".into(), "r2".into()];
+        node.children = ["r1".to_string(), "not-a-row".to_string(), "r2".to_string()].into();
         let rows = |id: &str| match id {
             "r1" => Some(vec!["c1".to_string(), "c2".to_string(), "c3".to_string()]),
             "r2" => Some(vec!["c4".to_string()]),
