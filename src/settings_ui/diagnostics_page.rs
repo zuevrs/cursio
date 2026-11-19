@@ -30,7 +30,7 @@ const REPORT_TITLE: &str = tr_const!("Report for an issue");
 /// The words of the rows about the agents. The NAMES of the agents are not here: a row of an agent is found by its own name (its title, and its key in `agent_words`), so that three
 /// letters that are the name of one agent (`omp`) do not bring up the rows of every other (`search_ranking`).
 const AGENT_WORDS: &str = "agents agent doctor diagnostics hooks installed silent stale trusted extension version newest newer update out adapter";
-const SERVER_WORDS: &str = "session server running panes folder socket doctor diagnostics kill end started stopped";
+const SERVER_WORDS: &str = "session server running panes folder address connection doctor diagnostics kill end started stopped";
 const LOGS_WORDS: &str = "logs log folder window server file show finder explorer size diagnostics doctor";
 const PLUGIN_WORDS: &str = "plugins plugin doctor status running off needs approval build failed diagnosis diagnostics";
 const AGAIN_WORDS: &str = "look again check refresh reload rescan scan diagnostics doctor";
