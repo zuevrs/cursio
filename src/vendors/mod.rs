@@ -204,6 +204,7 @@ mod grok_tune_tests;
 #[cfg(test)]
 mod gemini_tune_tests;
 // The card of Droid (Factory): what it says of itself, how it is had and signed in to, what its start words let it do, its look and what is said of Windows.
+#[cfg(test)]
 mod droid_card_tests;
 #[cfg(test)]
 mod droid_home_tests;
