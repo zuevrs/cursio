@@ -7133,6 +7133,11 @@ mod verbs_tests;
 #[path = "server_family_tests.rs"]
 mod family_tests;
 
+/// What a pane that is closed leaves in the server that Windows runs (handles, threads, programs), and what a server that is told to stop leaves of its panes.
+#[cfg(all(test, windows))]
+#[path = "server_leak_tests.rs"]
+mod leak_tests;
+
 /// What the hook of an agent tells a pane (`cursio hook`), against a server that Windows runs: the four states, as plain text and with the mark of a UTF-8 file, and a report that is cut off or is no JSON.
 #[cfg(all(test, windows))]
 #[path = "server_hooks_tests.rs"]
