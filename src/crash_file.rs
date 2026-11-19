@@ -38,11 +38,43 @@ pub(crate) fn file_name(unix: i64, process: u32) -> String {
     format!("crash-{date}-{time}-{process}.txt")
 }
 
-/// Writes the file of one crash into `dir`, which is made if it is not there, whole or not at all (`atomic_file::write`), and says where.
+/// How many crash files stay in the logs folder, the newest. A crash file is 4 KB at most and a person who sends one sends the last, so the folder is no place to keep them all: a
+/// program that crashes every time that it starts (from the login item, at every sign-in) would fill it for as long as it is left.
+const FILES_MOST: usize = 20;
+
+/// Whether `name` is one that `file_name` makes: `crash-` and the date, the time and the number of a process, each of its own width of digits, and `.txt`.
+fn is_crash_name(name: &str) -> bool {
+    let Some(stamp) = name.strip_prefix("crash-").and_then(|rest| rest.strip_suffix(".txt")) else { return false };
+    let widths = [4, 2, 2, 6];
+    let mut parts = stamp.splitn(5, '-');
+    let digits = |part: Option<&str>, width: Option<usize>| part.is_some_and(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()) && width.is_none_or(|width| part.len() == width));
+    widths.iter().all(|&width| digits(parts.next(), Some(width))) && digits(parts.next(), None)
+}
+
+/// Takes away the crash files of `dir` beyond the newest `FILES_MOST`, but never `keep`, the file of the crash that is being written. Only a name that `is_crash_name` says is looked at, and
+/// it must be a file (a folder with that name stays, like everything else that is no crash file of this program). The time is in the name, so the names sort as the crashes do. A file that
+/// cannot be taken away stays, and nothing here fails or panics: it runs in the hook of a thread that is already panicking. What comes back is how many went.
+fn cut_old(dir: &Path, keep: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let mut found: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            (is_crash_name(&name) && entry.file_type().is_ok_and(|kind| kind.is_file())).then(|| (name, entry.path()))
+        })
+        .collect();
+    found.sort();
+    let beyond = found.len().saturating_sub(FILES_MOST);
+    found.into_iter().take(beyond).filter(|(_, path)| path != keep && std::fs::remove_file(path).is_ok()).count()
+}
+
+/// Writes the file of one crash into `dir`, which is made if it is not there, whole or not at all (`atomic_file::write`), and says where. The older files beyond the newest
+/// `FILES_MOST` are taken away once this one is on the disk.
 pub(crate) fn write_in(dir: &Path, unix: i64, process: u32, version: &str, build: &str, panic_words: &str) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join(file_name(unix, process));
     atomic_file::write(&path, text(version, build, unix, panic_words).as_bytes(), atomic_file::PRIVATE)?;
+    cut_old(dir, &path);
     Ok(path)
 }
 
@@ -117,6 +149,43 @@ mod tests {
         let text = text("1.2.3", "abc", NOW, "panic in a thread at a/b/c.rs:1:2: first\nsecond\u{7} line");
         assert!(text.contains("\npanic in a thread at a/b/c.rs:1:2: first\n"), "{text}");
         assert!(!text.contains("second"), "{text}");
+    }
+
+    #[test]
+    fn the_folder_keeps_the_newest_crash_files_and_takes_the_older_ones_away_and_nothing_that_is_no_crash_file() {
+        let home = ThrowawayHome::new("crash-file-cut");
+        let logs = home.path().join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        // What is not a crash file of this program stays, however old it looks: the log, a note, names of another shape, and a folder that has the name of one.
+        let others = ["window.log", "crash-notes.txt", "crash-2026-11-05-011012.txt", "crash-2026-11-05-011012-7.txt.bak", "crash-26-11-05-011012-7.txt", "crash-2020-01-01-000000-x.txt"];
+        for other in others {
+            std::fs::write(logs.join(other), "x").unwrap();
+        }
+        std::fs::create_dir(logs.join("crash-2020-01-01-000000-1.txt")).unwrap();
+        // A program that crashes every time it starts: forty crashes, a second apart.
+        for second in 0..40_i64 {
+            write_in(&logs, NOW + second, 100 + second as u32, "0.1.0-alpha.2", "abc1234", "panic in the main thread at a/b.rs:1:2: words").unwrap();
+        }
+        let crashes: Vec<String> = names(&logs).into_iter().filter(|name| is_crash_name(name) && logs.join(name).is_file()).collect();
+        let newest: Vec<String> = (40 - FILES_MOST as i64..40).map(|second| file_name(NOW + second, 100 + second as u32)).collect();
+        assert_eq!(crashes, newest, "the newest {FILES_MOST} stay and the {} before them are gone", 40 - FILES_MOST);
+        for other in others {
+            assert!(logs.join(other).is_file(), "{other} is no crash file of this program and was taken away");
+        }
+        assert!(logs.join("crash-2020-01-01-000000-1.txt").is_dir(), "a folder is not taken away");
+        // The file of the crash that is being written stays whatever its time says: a clock that was put back gives it a name that sorts before all the others.
+        let early = write_in(&logs, NOW - 400 * 86_400, 5, "0.1.0-alpha.2", "abc1234", "panic in the main thread at a/b.rs:1:2: words").unwrap();
+        assert!(early.is_file(), "the file that was just written is the one that a person is sent to");
+    }
+
+    #[test]
+    fn the_names_that_file_name_makes_are_the_ones_that_are_crash_files() {
+        for (unix, process) in [(NOW, 7), (0, 1), (NOW, 4_000_000_000), (253_402_300_799, 0)] {
+            assert!(is_crash_name(&file_name(unix, process)), "{}", file_name(unix, process));
+        }
+        for name in ["", "crash-.txt", "crash-2026-11-05-011012-7.txt ", "Crash-2026-11-05-011012-7.txt", "crash-2026-11-05-011012-7-8.txt", "crash-2026-11-5-011012-7.txt", "crash-2026-11-05-0110-7.txt"] {
+            assert!(!is_crash_name(name), "{name:?}");
+        }
     }
 
     #[test]
