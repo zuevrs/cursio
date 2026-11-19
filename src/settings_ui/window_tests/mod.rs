@@ -481,3 +481,5 @@ mod ask_cold_row;
 mod agents_outdated_gemini;
 // The Diagnostics page: its row in the list, what it says before the look at the computer and after it, the copy of the report, the folder of the logs and the plugins (b2609).
 mod diagnostics;
+// The row `Empty Thread background`: five choices as a chip and a list, and a press on one writes its word (b2636).
+mod thread_background_row;

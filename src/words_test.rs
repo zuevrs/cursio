@@ -1439,9 +1439,11 @@ mod translations {
     /// knows: they are `hostile_fourth_tests.rs`, and no row owes anything for them.
     /// The card of a review that failed says the sentence that the Thread's own failure card says where its table knows the words (`reviewer::run::failed_words`): the bare `it failed` that it said
     /// instead is gone and no bare one takes its place: Thread goes from 1294 to 1293 (the scanner of this file said so).
+    /// The row `Empty Thread background` (b2636) makes its five choices from the list of `chat_ui::backdrops`, whose names are asked for through `tr!`, in place of the two bare words
+    /// `Glyphs` and `Off` of the old track: Settings goes from 1909 to 1907 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2626),
-        ("Settings", 1909),
+        ("Settings", 1907),
         ("Thread", 1293),
         ("Other window files", 940),
         ("Palette", 24),

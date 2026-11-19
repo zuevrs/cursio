@@ -1,5 +1,5 @@
-//! The key `thread_background` (`design30_thread_glyph_field`): what an empty file says, what the file's two words give, that a wrong word costs the key and
-//! not the file, the line of the template where a person finds it, the row of `docs/REFERENCE.md` that tells it and what the settings write for it.
+//! The key `thread_background` (`design30_thread_glyph_field`, and b2636 for the three words after `off`): what an empty file says, what the file's five words give, that a
+//! wrong word costs the key and not the file, the line of the template where a person finds it, the row of `docs/REFERENCE.md` that tells it and what the settings write for it.
 use super::*;
 use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
@@ -24,17 +24,28 @@ fn template_line(key: &str) -> String {
     lines.concat()
 }
 
+/// The five words, in the order of the list that the row of Settings is made from (`chat_ui::backdrops::LIST`, whose own test holds it to this).
+const WORDS: [(&str, ThreadBackground); 5] = [
+    ("glyphs", ThreadBackground::Glyphs),
+    ("off", ThreadBackground::Off),
+    ("aurora", ThreadBackground::Aurora),
+    ("dots", ThreadBackground::Dots),
+    ("dusk", ThreadBackground::Dusk),
+];
+
 #[test]
-fn the_field_is_there_until_the_person_says_off_and_the_two_words_are_read() {
+fn the_field_is_there_until_the_person_says_another_word_and_the_five_words_are_read() {
     use ThreadBackground::*;
     assert_eq!(Config::default().thread_background, Glyphs);
     assert_eq!(Config::parse("").unwrap().thread_background, Glyphs, "an old file that says nothing has the field, as every new one does");
-    for (word, want) in [("glyphs", Glyphs), ("off", Off)] {
+    for (word, want) in WORDS {
         assert_eq!(Config::parse(&format!("thread_background = \"{word}\"")).unwrap().thread_background, want, "{word}");
         assert_eq!(want.word(), word, "the word that is written is the word that is read");
     }
-    assert!(Config::parse("thread_background = \"matrix\"").is_err(), "a word that is neither is refused by the strict reader");
-    assert!(Config::parse("thread_background = false").is_err(), "a switch is not one of the two");
+    // MENDED to the new fact (b2636): the three words after `off` are read, and a word that is none of the five is still refused.
+    assert!(Config::parse("thread_background = \"matrix\"").is_err(), "a word that is none of the five is refused by the strict reader");
+    assert!(Config::parse("thread_background = \"plain\"").is_err(), "`Plain` is the name of the row, the word of the file is `off`");
+    assert!(Config::parse("thread_background = false").is_err(), "a switch is not one of the five");
     assert_eq!(Config::parse(&template_line("thread_background")).unwrap().thread_background, Glyphs, "the template's line is the default");
     let first_table = TEMPLATE.lines().position(|line| line.starts_with("# [")).unwrap();
     let at = TEMPLATE.lines().position(|line| line.starts_with("# thread_background = ")).unwrap();
@@ -53,7 +64,7 @@ fn a_wrong_word_for_thread_background_costs_that_key_and_not_the_file() {
 #[test]
 fn the_pick_of_thread_background_writes_one_key_at_the_top_whatever_the_file_has() {
     let own_agents = "[font]\nsize = 14\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n";
-    for setting in [ThreadBackground::Glyphs, ThreadBackground::Off] {
+    for (_, setting) in WORDS {
         let pick = Pick::ThreadBackground(setting);
         assert_eq!(pick.changes(), [Change::Set { table: "", key: "thread_background", value: Setting::Text(setting.word().to_string()) }]);
         for start in [TEMPLATE, own_agents, ""] {
@@ -72,7 +83,22 @@ fn the_pick_of_thread_background_writes_one_key_at_the_top_whatever_the_file_has
 fn the_reference_tells_thread_background() {
     let start = "| `thread_background` |";
     let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for thread_background");
-    for word in ["`\"glyphs\"`", "`off`", "empty Thread", "first message", "400 ms", "300 points", "20 seconds", "`agent_icons`", "reduced motion"] {
+    for word in [
+        "`\"glyphs\"`",
+        "`off`",
+        "`aurora`",
+        "`dots`",
+        "`dusk`",
+        "Empty Thread background",
+        "empty Thread",
+        "first message",
+        "400 ms",
+        "300 points",
+        "20 seconds",
+        "`agent_icons`",
+        "reduced motion",
+        "none of the five",
+    ] {
         assert!(row.contains(word), "the row of thread_background does not say {word}: {row}");
     }
 }

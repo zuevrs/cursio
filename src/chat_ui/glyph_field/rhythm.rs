@@ -18,7 +18,8 @@
 //! in the layer's own listeners (a press that nothing took, and its release a few points from it), which store where it was and when and ask for one frame
 //! at once, so that the ring begins as the hand lifts; the pointer's going about is only an input (it keeps the field awake and wakes it from its rest) and
 //! makes no ring and asks for no frame (a frame is the Thread's whole render, and a hand reports itself ninety times a second), but for the one that wakes a
-//! field that rests.
+//! field that rests and, where the background of the Thread is one that follows the pointer (`backdrops`: the dot grid), for one a thirtieth of a second after the
+//! last that the pointer asked for (`FOLLOW_A_SECOND`) and for the one in which the pointer leaves the pane (`Heard::follow`).
 //!
 //! The clock is the executor's (`BackgroundExecutor::now`), the same clock that the task's timer sleeps by, so a frame that a task asked for never reads a
 //! time before the one the task was set for. In a scripted run that steps motion by hand (`CURSIO_MOTION=step`) it is the motion clock that `tick` steps
@@ -45,6 +46,8 @@ std::thread_local! {
     /// How many frames the field has asked the window for on this thread: the tests that say that the field asks for nothing read it, since a window
     /// has other reasons for frames (the working line's) that they must not be blamed for.
     pub static ASKED: Cell<u32> = const { Cell::new(0) };
+    /// How many of those the pointer asked for, for a background that follows it (`Heard::follow`): the tests of the dot grid read it.
+    pub static FOLLOWED: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Asks the window for a frame, as the field's: the one place that the field does it from.
@@ -94,6 +97,10 @@ fn tick_at(seconds: f32) -> u32 {
 /// How many times a second the clicks' rings are drawn while any is alive: an edge that travels five hundred points a second moves seventeen between two
 /// frames of thirty a second, a step that the eye does not see, and forty between two of the picture's twelve, which it does.
 pub const FINE_A_SECOND: u32 = 30;
+
+/// How many frames a second the pointer may ask for while a background follows it (`Heard::follow`): a hand reports itself ninety times a second and a frame is the
+/// Thread's whole render, so a thirtieth of a second is what the eye needs of a dot that comes up as the pointer goes near.
+pub const FOLLOW_A_SECOND: u32 = 30;
 
 /// How far a press may go before the release is the end of a drag and not a click, in points: a hand that selects text, or only slides, throws no ring.
 pub const CLICK_SLOP: f32 = 6.0;
@@ -214,6 +221,15 @@ pub struct Heard {
     moving: Cell<bool>,
     /// The pane's size in points, as the last frame that painted the layer had it: what the frame of the field says of whether a ring has left the pane.
     pane: Cell<(f32, f32)>,
+    /// Whether the last frame drew a background that follows the pointer (the dot grid) in a pane that may move: only then does the pointer's going about ask for frames.
+    follows: Cell<bool>,
+    /// Where the pointer is over the pane, in points from its corner, as the last move heard says; none where it is out of the pane or the background does not follow it.
+    pointer: Cell<Option<(f32, f32)>>,
+    /// When the pointer last asked for a frame, which is what keeps it to `FOLLOW_A_SECOND` a second.
+    pointed: Cell<Option<Instant>>,
+    /// The moment that the last frame of a pane that could move drew: a pane that cannot move (the window behind another, the keyboard elsewhere) draws it again, so that a
+    /// picture that drifts (`backdrops`: Aurora) does not jump back to its first moment.
+    kept: Cell<Option<Moment>>,
     /// How many inputs were heard, for the tests that say which of them were.
     #[cfg(test)]
     count: Cell<u32>,
@@ -230,6 +246,10 @@ impl Default for Heard {
             down: Cell::new(None),
             moving: Cell::new(false),
             pane: Cell::new((0.0, 0.0)),
+            follows: Cell::new(false),
+            pointer: Cell::new(None),
+            pointed: Cell::new(None),
+            kept: Cell::new(None),
             #[cfg(test)]
             count: Cell::new(0),
         }
@@ -244,6 +264,49 @@ impl Heard {
     /// Told by the layer's painter whether this frame drew the field.
     pub fn set_drawn(&self, yes: bool) {
         self.drawn.set(yes);
+    }
+
+    /// Told by the layer's painter of a background whether this frame drew one that follows the pointer, in a pane that may move. Where it did not, no pointer is kept.
+    pub fn set_follows(&self, yes: bool) {
+        self.follows.set(yes);
+        if !yes {
+            self.pointer.set(None);
+        }
+    }
+
+    /// Where the pointer is over the pane, in points from its corner: none where it is out of it, or the background does not follow it.
+    pub fn pointer(&self) -> Option<(f32, f32)> {
+        self.pointer.get()
+    }
+
+    /// Keeps the moment that a pane that could move has drawn.
+    pub fn keep(&self, moment: Moment) {
+        self.kept.set(Some(moment));
+    }
+
+    /// The moment that the last frame of a pane that could move drew, since the picture began.
+    pub fn kept(&self) -> Option<Moment> {
+        self.kept.get()
+    }
+
+    /// The pointer went to `at` (points from the pane's corner; none: it is out of the pane) at `now`. True when the frame that shows it must be asked for: the background follows
+    /// the pointer, the pane may move, and a thirtieth of a second has gone since the last frame that the pointer asked for, or the pointer has just gone out of the pane (the frame
+    /// that puts the dots back is not kept waiting). Where a frame is not asked for, the place is kept all the same, and the next frame (a tick's, or an input's) draws it.
+    fn follow(&self, at: Option<(f32, f32)>, now: Instant) -> bool {
+        if !self.follows.get() || !self.moving.get() || !self.drawn.get() {
+            return false;
+        }
+        let ask = match (self.pointer.replace(at), at) {
+            (None, None) => false,
+            (Some(_), None) => true,
+            (_, Some(_)) => self.pointed.get().is_none_or(|last| since(last, now) >= 1.0 / FOLLOW_A_SECOND as f32),
+        };
+        if ask {
+            self.pointed.set(Some(now));
+            #[cfg(test)]
+            FOLLOWED.with(|followed| followed.set(followed.get() + 1));
+        }
+        ask
     }
 
     /// The field's own time at `now`: seconds since it was born, less what it has slept. None before it has come on the screen.
@@ -318,7 +381,16 @@ pub fn listen(window: &mut Window, pane: Bounds<Pixels>, heard: &Rc<Heard>, view
     heard.set_pane((scale::design(f32::from(pane.size.width)), scale::design(f32::from(pane.size.height))));
     let (moved, moved_view) = (heard.clone(), view.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-        if phase.capture() && pane.contains(&event.position) && moved.input(clock(cx)) {
+        if !phase.capture() {
+            return;
+        }
+        let inside = pane.contains(&event.position);
+        let now = clock(cx);
+        // A pointer over the pane is an input; where the background follows it the place is kept too, and a frame is asked for at the pointer's pace (`Heard::follow`).
+        let woke = inside && moved.input(now);
+        let at = inside.then(|| (scale::design(f32::from(event.position.x - pane.origin.x)), scale::design(f32::from(event.position.y - pane.origin.y))));
+        let followed = moved.follow(at, now);
+        if woke || followed {
             let _ = moved_view.update(cx, |_, cx| ask(cx));
         }
     });
@@ -456,6 +528,10 @@ impl Glyphs {
             self.heard.down.set(None);
             self.heard.moving.set(false);
             self.heard.wake_on_input.set(false);
+            self.heard.follows.set(false);
+            self.heard.pointer.set(None);
+            self.heard.pointed.set(None);
+            self.heard.kept.set(None);
             self.asleep = None;
             if soft && shown.fade > 0.0 {
                 self.leaving = Some(Leaving { since: now, shown });
