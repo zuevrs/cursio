@@ -79,7 +79,7 @@ struct Listed<'a> {
 
 impl SettingsView {
     /// Whether the page is what the body of the window shows now: not in a search, and not on the sheet of Customize.
-    fn agent_page_shown(&self, searching: bool) -> bool {
+    pub(in crate::settings_ui) fn agent_page_shown(&self, searching: bool) -> bool {
         self.page == Page::Agents && !self.sheet && !searching
     }
 
