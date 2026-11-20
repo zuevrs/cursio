@@ -932,6 +932,8 @@ impl ChatView {
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
         let frame = self.footer_frame(cx);
+        // Whether the card has a `+` (a Thread on another computer cannot attach): the strip over the one row stands on the axis of the `+` only where there is one.
+        let has_plus = clip.is_some();
         let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), inside, &frame, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
@@ -964,7 +966,10 @@ impl ChatView {
         // The working line and the chips of the row are ONE strip that stands on the field's top edge, the working line first (`foot_chips`): as wide as the field, its
         // bottom edge the field's top edge, with nothing of it over the field's border. It is no part of the flow, so nothing moves when a chip comes or goes, and it
         // stands in the same place whatever it holds.
-        let over = self.foot(asking.is_some(), working, band.is_none(), status, window, cx);
+        // In the one row that has a `+` the first chip of the strip stands on the row's two axes, the middle of the `+` and where the words begin; the stacked card's strip and the strip of a row with no `+` stand
+        // where they stood (his A1037g).
+        let axes = (one_row && has_plus).then(foot_chips::row_axes);
+        let over = self.foot(asking.is_some(), working, band.is_none(), axes, status, window, cx);
         // Where the program ended a band stands in the field's place: a strip that stands on it squares the band's top as it squares the field's, for the two are one block.
         let band = if over.docked && band.is_some() { self.states.update(cx, |states, cx| states.band(true, band_height, cx)) } else { band };
         // The list of what can be named stands 8 points over what is highest over the card, which is the strip: all of it is over the card, so the list clears the
@@ -1124,8 +1129,9 @@ impl ChatView {
                             .flex_col()
                             .children(offers)
                             .child(div().w_full().min_w_0().relative().flex().flex_col().children(over.card).child(field).children(over.line))
-                            // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROW`): one line of 24 right under the card, with the chips in the middle of it.
-                            .child(named(div().w_full().min_w_0().flex_none().h(px(field::FOOT_ROW)).pl(px(field::FOOT_LEFT)).pr(px(field::SIDE_CONTROLS)).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
+                            // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROW`): one line of 24 right under the card, with the chips in the middle of it. It ends where
+                            // the Send ends (A933e): `SIDE_CONTROLS` in, and `SEND_INSET` further in under the one row, whose last control ends there (his A1037g).
+                            .child(named(div().w_full().min_w_0().flex_none().h(px(field::FOOT_ROW)).pl(px(field::FOOT_LEFT)).pr(px(if one_row { field::SIDE_CONTROLS + field::SEND_INSET } else { field::SIDE_CONTROLS })).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )

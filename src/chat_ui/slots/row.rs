@@ -19,7 +19,7 @@ impl Bar {
     }
 
     /// Puts the controls of the one row: the `+` at the left edge, `field::PLUS_INSET` in from it, the controls from the right edge (where the send
-    /// is), and the text between them, as high as the row, with all the room that is left. A Thread that cannot attach has no `+`, and its text stands at
+    /// is), `field::SEND_INSET` in from it, and the text between them, as high as the row, with all the room that is left. A Thread that cannot attach has no `+`, and its text stands at
     /// the left edge. The Tab key visits the controls in the order that they are put in, and the text is put first, as it was when it stood over the
     /// bar: the field, then the `+`, then the chips.
     pub(super) fn place_one_row(
@@ -38,8 +38,8 @@ impl Bar {
         let zero = gpui_kit::px(0.0);
         let left = bounds.origin.x;
         // The `+` is laid out from the left edge and the text begins after it and the gap that follows it; the other controls are laid out from the
-        // right edge, and what is left between them and the text's own edge is the text's.
-        let mut end = left + bounds.size.width;
+        // right edge, the last of them `field::SEND_INSET` in from it (as the `+` is in from the left one, his A1037g), and what is left between them and the text's own edge is the text's.
+        let mut end = left + bounds.size.width - gpui_kit::px(field::SEND_INSET * factor);
         let mut plus = None;
         let mut text_at = left;
         let mut right = Vec::new();

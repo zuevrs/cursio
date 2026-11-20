@@ -347,7 +347,8 @@ pub(super) fn in_the_card(name: &str) -> bool {
 /// ring and the overflow in the foot line under the card (the owner's A910, way C: the model is in the card's row, and the foot line is ONE quiet line of 24 points,
 /// `field::FOOT_ROW`, right under the card, whose chips are 24 high). Every control of the card is as high as the send, and the round ones as wide (the stop is the send's own round
 /// button, with a square in it and no word; the model's chip is as wide as its words, and 28 for its mark alone); each stands in the middle of its row, 8 in from the card's sides
-/// (the `+` of the one row `field::SIDE` in, where the words of every row begin), 4 from the next at the left and at the right, none over another and none out of the card; the card's
+/// (the `+` of the one row `field::SIDE` in, where the words of every row begin, and the last control of the one row `field::SEND_INSET` further in at the right, as far from its edge as the `+`
+/// is from the left one: his A1037g), 4 from the next at the left and at the right, none over another and none out of the card; the card's
 /// row ends with the model, the voice and the send, in that order, and the foot line has the access and the rest of its row at the left, and the ring, which ends it, at the right.
 /// Where the card is the ONE ROW (no higher than 44) the `+` stands at its left, the text begins after it, a gap from it, and the model, the voice and the send stand at the right of the
 /// text, which has the room between (at least `field::TEXT_FLOOR`) and is on the middle of the row (its line raised by its x-height: `chat-words-line` is the box that is centred).
@@ -359,6 +360,9 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     assert_eq!(rows_of(boxes, &in_the_card), 1, "the controls of the card are one row {when}: {in_the_card:?}");
     assert_eq!(rows_of(boxes, &in_the_foot), usize::from(!in_the_foot.is_empty()), "the controls of the foot line are one row {when}: {in_the_foot:?}");
     let one_row = field.3 <= field::ONE_ROW + 0.5;
+    // How far in from the card's right edge the last control of the card's row ends, and the foot line under it with it (the ring ends where the send does, A933e): `SIDE_CONTROLS` in the stacked card, and
+    // `SEND_INSET` more in the one row, where the round button at the right stands as far from its edge as the `+` does from the left one (his A1037g; it was 8 in both).
+    let end_in = if one_row { field::SIDE_CONTROLS + field::SEND_INSET } else { field::SIDE_CONTROLS };
     // The axis is read from the boxes as they were laid out: `probe::all`, which `boxes` is made from, prints whole points, and a box that is 26.49 high (the line of the words and twice its
     // lift) cannot be held to a quarter of a point by it (build305, item 7).
     let raw_middle = |name: &str, shown: (f32, f32, f32, f32)| crate::probe::centre(name).map_or(shown.1 + shown.3 / 2.0, |(_, y)| y);
@@ -384,9 +388,9 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
             }
             assert!((raw_middle(name, *b) - middle).abs() <= 0.25, "{name} is not on the axis of its row {when}: {b:?} {field:?} (its middle {}, the axis {middle})", raw_middle(name, *b));
             // The foot line begins `field::FOOT_LEFT` in from the card's edge, so that the first chip's own padding brings its first visible thing to the axis of the `+` (the owner's A933e);
-            // the card's row and the right end of both are 8 in.
+            // the card's row begins `SIDE_CONTROLS` in, and the right end of both is `end_in` in (his A1037g: 8 in the stacked card, `SEND_INSET` more in the one row).
             let left_in = if std::ptr::eq(row, &foot) { field::FOOT_LEFT } else { field::SIDE_CONTROLS };
-            assert!(b.0 >= field.0 + left_in - 0.5 && b.0 + b.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{name} is not {left_in} in from the left and 8 from the right of the card {when}: {b:?} {field:?}");
+            assert!(b.0 >= field.0 + left_in - 0.5 && b.0 + b.2 <= field.0 + field.2 - end_in + 0.5, "{name} is not {left_in} in from the left and {end_in} from the right of the card {when}: {b:?} {field:?}");
             if let Some((next, n)) = row.get(at + 1) {
                 // The space is read from the bounds as they were laid out: the boxes of `probe::all` are whole points and print a half point to the even number, and the line has
                 // halves in it (a chip is as wide as its words), so two boxes that stand exactly `GAP` apart read 5 apart where the first stands at 142.5 and the second at 235.5.
@@ -405,7 +409,7 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
         assert!((first.0 - (field.0 + field::FOOT_LEFT)).abs() <= 0.5, "{name} begins the foot line {} from the card's edge {when}: {first:?} {field:?}", field::FOOT_LEFT);
     }
     if let Some((name, last)) = foot.last().filter(|(name, _)| right_of_the_foot(name)) {
-        assert!((field.0 + field.2 - field::SIDE_CONTROLS - (last.0 + last.2)).abs() <= 0.5, "{name} ends the foot line 8 from the card's edge {when}: {last:?} {field:?}");
+        assert!((field.0 + field.2 - end_in - (last.0 + last.2)).abs() <= 0.5, "{name} ends the foot line {end_in} from the card's edge {when}: {last:?} {field:?}");
     }
     let (first, last) = (card.first().unwrap().1, card.last().unwrap().1);
     if !one_row {
@@ -432,7 +436,7 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
             assert!(apart >= slots::GAP - 0.5, "{name} is {apart} from the text, and the least is {} {when}: {b:?} {input:?}", slots::GAP);
         }
     }
-    assert!((field.0 + field.2 - field::SIDE_CONTROLS - (last.0 + last.2)).abs() <= 0.5, "the card's row ends 8 from the card's edge {when}: {last:?} {field:?}");
+    assert!((field.0 + field.2 - end_in - (last.0 + last.2)).abs() <= 0.5, "the card's row ends {end_in} from the card's edge {when}: {last:?} {field:?}");
     // Mended to the new fact (the owner's A959, P2): while nothing is written and dictation is on, the round button that ends the row is the microphone in Send's place.
     let mic_in_place = card.last().unwrap().0.as_str() == "chat-voice" && !card.iter().any(|(name, _)| name.as_str() == "chat-send");
     assert!(mic_in_place || matches!(card.last().unwrap().0.as_str(), "chat-send" | "chat-stop"), "the send, or the microphone in its place, ends the card's row {when}: {card:?}");

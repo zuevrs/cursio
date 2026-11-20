@@ -160,3 +160,27 @@ fn in_the_one_row_the_two_round_buttons_are_as_far_from_the_card_as_each_other_a
     .unwrap();
     assert!(faults.is_empty(), "the axes of the one row are not what they are said to be:\n{}", faults.join("\n"));
 }
+
+/// The places that `foot_row::lead` gives the first chip of the strip, read as the strip draws them: its dot's middle is `STRIP_SIDE` and the chip's own `SIDE` in from the card's edge, and then what the
+/// chip is moved in by; its words stand after the dot and the gap that is given it.
+#[test]
+fn the_first_chip_is_given_the_places_that_put_its_dot_and_its_words_on_the_two_axes() {
+    use crate::chat_ui::foot_chips::{STRIP_SIDE, row_axes};
+    use crate::chat_ui::foot_row::{self, Chip, Dot, Kind};
+    let axes = row_axes();
+    assert_eq!((axes.mark, axes.words), (26.0, 48.0), "the middle of the `+`'s disc, and where the words of the field begin");
+    let dotted = Chip { kind: Kind::Busy, text: "Mac is busy".into(), dot: Some(Dot::Waiting), lead: false };
+    let plain = Chip { kind: Kind::Running, text: "Running 2".into(), dot: None, lead: false };
+    let own = STRIP_SIDE + foot_row::SIDE;
+    let on = foot_row::lead(Some(&dotted), axes, STRIP_SIDE);
+    assert!((own + on.before + foot_row::DOT / 2.0 - axes.mark).abs() < 1e-4, "the middle of the dot is on the `+`'s: {on:?}");
+    assert!((own + on.before + foot_row::DOT + on.gap - axes.words).abs() < 1e-4, "its words begin where the field's do: {on:?}");
+    assert!((on.extra() - (on.before + on.gap - 8.0)).abs() < 1e-4, "the room that it takes from the strip is what it was moved in by and the gap it gained: {on:?}");
+    let on = foot_row::lead(Some(&plain), axes, STRIP_SIDE);
+    assert!((own + on.before - axes.words).abs() < 1e-4, "a chip with no dot has its words there: {on:?}");
+    assert!((on.extra() - on.before).abs() < 1e-4, "and takes the room that it was moved in by: {on:?}");
+    // The pill of the folder keeps its own look, and a strip with no chip has nothing to move.
+    let pill = Chip { kind: Kind::Changes, text: "Commit".into(), dot: None, lead: false };
+    assert_eq!(foot_row::lead(Some(&pill), axes, STRIP_SIDE), foot_row::Lead::NONE);
+    assert_eq!(foot_row::lead(None, axes, STRIP_SIDE), foot_row::Lead::NONE);
+}
