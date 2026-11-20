@@ -117,6 +117,7 @@ const WIDE: (f32, f32) = (900.0, 600.0);
 const LOW: (f32, f32) = (560.0, 360.0);
 
 mod keys;
+mod every_agent;
 mod coming_back;
 mod install_lines;
 mod update_line;
