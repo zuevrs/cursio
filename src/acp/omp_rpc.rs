@@ -33,6 +33,7 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// Thinking effort level supported by `omp --mode rpc`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +199,17 @@ fn deserialize_subagent_subscription_level<'de, D: serde::Deserializer<'de>>(des
         },
         _ => Err(serde::de::Error::custom("expected string or boolean for subagent subscription level")),
     }
+}
+
+/// A whole number that a frame of omp gives, read as one; anything else is no number, and the frame is still read (`ExtensionUiRequest::Select`).
+fn count_if_it_is_one<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
+    Ok(Value::deserialize(deserializer)?.as_u64().and_then(|count| usize::try_from(count).ok()))
+}
+
+/// The places that a frame of omp lists, read as the whole numbers among them; a value that is no list names none.
+fn places_that_are_places<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<usize>, D::Error> {
+    let listed = Value::deserialize(deserializer)?;
+    Ok(listed.as_array().into_iter().flatten().filter_map(|place| place.as_u64().and_then(|place| usize::try_from(place).ok())).collect())
 }
 
 /// How much of a message each `message_update` carries (`messageUpdates` of `set_event_filter`, omp 18.4.5). `Full` is what omp writes unless it is
@@ -689,6 +701,13 @@ pub enum ExtensionUiRequest {
         option_details: Vec<ExtensionOptionDetail>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         timeout: Option<u64>,
+        /// omp 19.0.0 asks a choice of MANY as this one `select`, asked again after every pick, and says so with this key and the next: how many rows from
+        /// the first can be ticked (the row after them ends the question) and which of them stand ticked now (`Ticks`). Both are read leniently: a frame whose
+        /// key has a shape that is not known stays a plain `select` that is answered, and never one that cannot be read, which would hold omp's turn.
+        #[serde(rename = "markableCount", default, skip_serializing_if = "Option::is_none", deserialize_with = "count_if_it_is_one")]
+        markable_count: Option<usize>,
+        #[serde(rename = "checkedIndices", default, skip_serializing_if = "Vec::is_empty", deserialize_with = "places_that_are_places")]
+        checked_indices: Vec<usize>,
     },
     #[serde(rename = "confirm")]
     Confirm {
@@ -1526,6 +1545,10 @@ pub fn tool_content(result: &Value) -> Vec<Value> {
 /// Converts an `ExtensionUiRequest` dialog (`select`, `confirm`, `input`, `editor`) into an ACP
 /// `elicitation/create` `Message::Request` so Cursio's `Engine` and `chat_ui` render it natively.
 pub fn extension_ui_to_elicitation(session_id: &str, request_id: Value, req: &ExtensionUiRequest) -> Option<Message> {
+    // A choice of many that omp asks as a list of ticks is the card of an `ask` question of many, made by that mapping and by no second one.
+    if let Some(ticks) = Ticks::of(req) {
+        return ticks.form(session_id, request_id);
+    }
     let (title, prop) = match req {
         ExtensionUiRequest::Select { title, options, option_details, .. } => {
             if options.is_empty() {
@@ -1639,7 +1662,12 @@ pub fn extension_ui_to_elicitation(session_id: &str, request_id: Value, req: &Ex
                         .collect();
                     let one_of: Vec<Value> = entries.iter().map(|(_, entry)| entry.clone()).collect();
                     if multi {
-                        json!({"type": "array", "title": q_text, "items": {"type": "string", "oneOf": one_of}})
+                        let mut s = json!({"type": "array", "title": q_text, "items": {"type": "string", "oneOf": one_of}});
+                        // The labels that stand ticked before anyone has answered: only a list of ticks says so (`Ticks::question`), no frame of omp's own `ask`.
+                        if let Some(ticked) = q.get("ticked").and_then(Value::as_array).filter(|ticked| !ticked.is_empty()) {
+                            s["default"] = Value::Array(ticked.clone());
+                        }
+                        s
                     } else {
                         let mut s = json!({"type": "string", "title": q_text, "oneOf": one_of});
                         if let Some(rec) = q.get("recommended").and_then(Value::as_u64)
@@ -1712,6 +1740,13 @@ pub fn elicitation_reply_to_extension_ui(ext_id: impl Into<String>, req: &Extens
     }
     let content = result.get("content");
     let val = content.and_then(|c| c.get("value"));
+    // A list of ticks is answered by the first pick that makes the card's ticks; the picks after it are made as omp asks for the list again (`Picking`, kept by the bridge).
+    if let Some(ticks) = Ticks::of(req) {
+        return match content.and_then(Value::as_object) {
+            Some(content) => ticks.begin(&ext_id, ticks.wish(content)).0,
+            None => ExtensionUiResponse::cancelled(ext_id),
+        };
+    }
     match req {
         ExtensionUiRequest::Confirm { .. } => {
             let confirmed = val.and_then(Value::as_bool).unwrap_or(false);
@@ -1787,6 +1822,233 @@ fn ask_answers(questions: &[Value], content: &serde_json::Map<String, Value>) ->
         })
         .collect();
     Value::Array(answers)
+}
+
+// ---- a choice of many that omp 19 asks as a list of ticks
+
+/// The text of the row for words of the person's own, which omp puts last among the rows that can be ticked.
+const OMP_OTHER_ROW: &str = "Other (type your own)";
+
+/// The key of the one question that the card of a list of ticks is made of (its words go under `ticks__other`, as an `ask` question's go under its own key).
+const TICKS_KEY: &str = "ticks";
+
+/// A `select` of omp 19.0.0 that is a choice of MANY. omp's `ask` tool puts such a question to a host that did not take the `ask` frame as a `select` that it asks
+/// again after every pick: a pick ticks a row or unticks it, and the list comes back with the new ticks (`checkedIndices`). The rows that can be ticked come first
+/// (`markableCount` of them), the last of them is `Other (type your own)`, which omp follows with an `input` for the words, and the row after them ends the question.
+/// A list that comes back after each pick cannot be put to a person, so the Thread shows ONE card of it with every tick on it (the card of an `ask` question of many),
+/// and the bridge makes the picks of that card one by one (`Picking`). Read from a recorded wire of omp 19.0.0.
+#[derive(Clone, Debug, PartialEq)]
+struct Ticks {
+    title: String,
+    /// Every row as omp worded it: the ones that can be ticked, then the one that ends the question.
+    rows: Vec<String>,
+    /// What a row says besides its words (`optionDetails`), for the rows that say something.
+    notes: Vec<Option<String>>,
+    /// How many rows, from the first, can be ticked: the row at this place ends the question.
+    markable: usize,
+    /// The rows that stand ticked now.
+    checked: BTreeSet<usize>,
+}
+
+/// What a person's card says of a list of ticks: the rows ticked on it and the words they wrote, if they wrote some.
+#[derive(Debug, PartialEq)]
+struct Wish {
+    rows: BTreeSet<usize>,
+    words: Option<String>,
+}
+
+/// The question that omp's title asks: its last paragraph names the list of rows (`Options`, or `(2 selected) Options` once some are ticked) and is no part of it.
+fn question_of_title(title: &str) -> &str {
+    match title.rsplit_once("\n\n") {
+        Some((question, list)) if !question.trim().is_empty() && (list == "Options" || (list.starts_with('(') && list.ends_with(" selected) Options"))) => question,
+        _ => title,
+    }
+}
+
+impl Ticks {
+    /// The list of ticks that `req` is, if it is one: a `select` that says how many of its rows can be ticked, with a row to tick and the row that ends the list
+    /// after the ones that can be. Any other `select` is a choice of one, and is answered as it always was.
+    fn of(req: &ExtensionUiRequest) -> Option<Ticks> {
+        let ExtensionUiRequest::Select { title, options, option_details, markable_count: Some(markable), checked_indices, .. } = req else {
+            return None;
+        };
+        if *markable == 0 || *markable >= options.len() {
+            return None;
+        }
+        let notes = (0..options.len()).map(|row| option_details.get(row).and_then(|detail| detail.description.clone()).filter(|text| !text.is_empty())).collect();
+        let checked = checked_indices.iter().copied().filter(|row| *row < *markable).collect();
+        Some(Ticks { title: title.clone(), rows: options.clone(), notes, markable: *markable, checked })
+    }
+
+    /// The row for the person's own words, where omp's list has it: the last row that can be ticked, worded as omp words it.
+    fn other(&self) -> Option<usize> {
+        let last = self.markable - 1;
+        (self.rows[last] == OMP_OTHER_ROW).then_some(last)
+    }
+
+    /// The question of the card, worded as an `ask` question of many so that the one mapping of such a question makes the card and reads its answer: every row that
+    /// can be ticked but the one for words, and the ones that stand ticked as `ticked`.
+    fn question(&self) -> Value {
+        let other = self.other();
+        let offered: Vec<usize> = (0..self.markable).filter(|row| Some(*row) != other).collect();
+        let options: Vec<Value> = offered
+            .iter()
+            .map(|&row| {
+                let mut option = json!({"label": self.rows[row]});
+                if let Some(note) = &self.notes[row] {
+                    option["description"] = json!(note);
+                }
+                option
+            })
+            .collect();
+        let mut question = json!({"id": TICKS_KEY, "question": question_of_title(&self.title), "options": options, "multi": true});
+        let ticked: Vec<&str> = offered.iter().filter(|&&row| self.checked.contains(&row)).map(|&row| self.rows[row].as_str()).collect();
+        if !ticked.is_empty() {
+            question["ticked"] = json!(ticked);
+        }
+        question
+    }
+
+    /// The form that the card is made of: the mapping of an `ask` question makes it, and where omp's list has no row for words the card has no line for them.
+    fn form(&self, session_id: &str, request_id: Value) -> Option<Message> {
+        let ask = ExtensionUiRequest::Ask { id: String::new(), questions: vec![self.question()], timeout: None };
+        let mut form = extension_ui_to_elicitation(session_id, request_id, &ask)?;
+        if self.other().is_none()
+            && let Message::Request { params, .. } = &mut form
+            && let Some(properties) = params.pointer_mut("/requestedSchema/properties").and_then(Value::as_object_mut)
+        {
+            properties.remove(&format!("{TICKS_KEY}__other"));
+        }
+        Some(form)
+    }
+
+    /// What a person's answer to the card says, read as an `ask` answer is (`ask_answers`): the rows ticked, and the words where omp's list has a row for them.
+    fn wish(&self, content: &serde_json::Map<String, Value>) -> Wish {
+        let other = self.other();
+        let answers = ask_answers(&[self.question()], content);
+        let rows = answers[0]["selectedOptions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter_map(|label| (0..self.markable).find(|&row| Some(row) != other && self.rows[row] == label))
+            .collect();
+        let words = answers[0]["customInput"].as_str().filter(|_| other.is_some()).map(str::to_string);
+        Wish { rows, words }
+    }
+
+    /// The picks that turn the ticks that stand now into the ones on the card, in the order of the rows: one for each row that is to change, and one for the row for
+    /// words where words were written (omp then asks for them).
+    fn picks(&self, wish: &Wish) -> VecDeque<usize> {
+        let other = self.other();
+        (0..self.markable)
+            .filter(|&row| if Some(row) == other { wish.words.is_some() } else { wish.rows.contains(&row) != self.checked.contains(&row) })
+            .collect()
+    }
+
+    /// The first pick for what the card says, answering the frame `id`, and the rest of the picks kept as a `Picking`. With nothing to tick or untick and no words
+    /// the question ends at once, with the row that ends it.
+    fn begin(&self, id: &str, wish: Wish) -> (ExtensionUiResponse, Option<Picking>) {
+        let mut todo = self.picks(&wish);
+        let Some(row) = todo.pop_front() else {
+            return (ExtensionUiResponse::value(id, self.rows[self.markable].clone()), None);
+        };
+        let mut picking = Picking {
+            question: question_of_title(&self.title).to_string(),
+            rows: self.rows[..self.markable].to_vec(),
+            markable: self.markable,
+            other: self.other(),
+            words: wish.words,
+            todo,
+            expected: self.checked.clone(),
+            words_due: false,
+            stopped: false,
+            last: id.to_string(),
+        };
+        let first = picking.pick(row, id);
+        (first, Some(picking))
+    }
+}
+
+/// The picks that are still to be made for a list of ticks that a person has answered as one card. omp asks the list again after each pick, and each time the bridge
+/// makes the next (`Picking::on`) until none is left and the row that ends the question is picked; the row for words is followed by its `input`, answered with the words.
+/// The picking ends with that last pick, with a Stop, with a turn that ends, with an omp that takes its frame back, and with any frame that is not the list as the
+/// picks made it, so that no question the person did not answer is ever answered for them.
+#[derive(Debug)]
+struct Picking {
+    /// What the list asked, to tell it from another question that has the same rows.
+    question: String,
+    /// The rows that can be ticked, as the first list worded them: the row that ends the question is the one of the frame that is answered with it.
+    rows: Vec<String>,
+    markable: usize,
+    other: Option<usize>,
+    words: Option<String>,
+    /// The rows still to pick, in order.
+    todo: VecDeque<usize>,
+    /// The rows that must stand ticked in the list that omp asks next, as the picks made leave them.
+    expected: BTreeSet<usize>,
+    /// The row for words was picked, and omp's `input` for them has not come yet.
+    words_due: bool,
+    /// A Stop was pressed: the list that omp asks next is answered `cancelled`.
+    stopped: bool,
+    /// The id of the frame that was answered last, which an omp that takes that frame back (`cancel`) ends the picking by.
+    last: String,
+}
+
+/// What `Picking::on` makes of a frame that omp asks.
+enum Played {
+    /// The picks go on: this answers the frame.
+    Answer(ExtensionUiResponse),
+    /// The question ends with this answer: the row that ends it, or `cancelled` after a Stop.
+    Last(ExtensionUiResponse),
+    /// The frame is no next frame of this question: the picking is over, and the frame is put to the person like any other.
+    Over,
+}
+
+impl Picking {
+    /// The pick of `row`, which answers the frame `id`.
+    fn pick(&mut self, row: usize, id: &str) -> ExtensionUiResponse {
+        self.last = id.to_string();
+        if Some(row) == self.other {
+            self.words_due = true;
+        } else if !self.expected.remove(&row) {
+            self.expected.insert(row);
+        }
+        ExtensionUiResponse::value(id, self.rows[row].clone())
+    }
+
+    /// The answer to a frame that omp asks while the picks go on: the list again, once it stands as the picks made it and says the same question, or the `input` for the
+    /// words that were picked. After a Stop the list is answered `cancelled`, where it is this question's.
+    fn on(&mut self, req: &ExtensionUiRequest) -> Played {
+        match req {
+            ExtensionUiRequest::Input { id, .. } if self.words_due => {
+                self.words_due = false;
+                if self.stopped {
+                    return Played::Last(ExtensionUiResponse::cancelled(id));
+                }
+                self.last = id.clone();
+                self.expected.extend(self.other);
+                Played::Answer(ExtensionUiResponse::value(id, self.words.clone().unwrap_or_default()))
+            }
+            ExtensionUiRequest::Select { id, title, .. } => {
+                let Some(list) = Ticks::of(req) else { return Played::Over };
+                if list.markable != self.markable || list.rows[..list.markable] != self.rows[..] || question_of_title(title) != self.question {
+                    return Played::Over;
+                }
+                if self.stopped {
+                    return Played::Last(ExtensionUiResponse::cancelled(id));
+                }
+                if self.words_due || list.checked != self.expected {
+                    return Played::Over;
+                }
+                match self.todo.pop_front() {
+                    Some(row) => Played::Answer(self.pick(row, id)),
+                    None => Played::Last(ExtensionUiResponse::value(id, list.rows[list.markable].clone())),
+                }
+            }
+            _ => Played::Over,
+        }
+    }
 }
 
 /// The cancelling of a line of omp's output that asked for something and was not read (fix187 t3): omp holds its turn until an `extension_ui_request` that
@@ -3605,6 +3867,8 @@ pub struct OmpRpcBridge {
     deferred_after_branch: Vec<RpcCommand>,
     pending_goal_acp_id: Option<Value>,
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
+    /// The picks that are still to be made for a list of ticks that a person has answered as one card, as omp asks the list again (`Picking`).
+    picking: Option<Picking>,
     /// The sign-in that a window began and omp has not ended: the page that omp opens belongs to it, and no other is sent behind it (`login_still_waiting`).
     login: Option<SignIn>,
     /// The entry of the session's tree that the open being made is to stand at (`leaf` of a `session/load` into the session omp is in): it is moved to before the messages are read
@@ -3755,6 +4019,7 @@ impl OmpRpcBridge {
             deferred_after_branch: Vec::new(),
             pending_goal_acp_id: None,
             pending_elicit: HashMap::new(),
+            picking: None,
             login: None,
             pending_leaf: None,
             leaf_text: None,
@@ -3778,6 +4043,12 @@ impl OmpRpcBridge {
     /// Number of in-flight interactive extension UI elicitations tracked by the bridge.
     pub fn pending_elicit_count(&self) -> usize {
         self.pending_elicit.len()
+    }
+
+    /// Whether picks are still to be made for a list of ticks that a person answered (`Picking`): none is left once the question has ended.
+    #[cfg(test)]
+    pub fn is_picking(&self) -> bool {
+        self.picking.is_some()
     }
 
     fn alloc_rpc_id(&mut self, cmd_name: &str) -> String {
@@ -4169,6 +4440,7 @@ impl OmpRpcBridge {
                     }
                 }
                 "session/cancel" => {
+                    self.stop_picking();
                     for cmd in translate_acp_to_rpc(&Message::Request { id: id.clone(), method, params }, self.streaming) {
                         self.send_cmd(cmd, &mut to_rpc);
                     }
@@ -4179,6 +4451,7 @@ impl OmpRpcBridge {
             Message::Notice { method, params } => {
                 match method.as_str() {
                     "session/cancel" => {
+                        self.stop_picking();
                         for cmd in translate_acp_to_rpc(&Message::Notice { method, params }, self.streaming) {
                             self.send_cmd(cmd, &mut to_rpc);
                         }
@@ -4326,7 +4599,7 @@ impl OmpRpcBridge {
                     && let Some(req) = self.pending_elicit.remove(&elicit_num)
                 {
                     let ext_resp = match result {
-                        Ok(val) => elicitation_reply_to_extension_ui(req.id(), &req, &val),
+                        Ok(val) => self.answer_dialog(&req, &val),
                         Err(_) => ExtensionUiResponse::cancelled(req.id()),
                     };
                     to_rpc.push(ext_resp.to_json_line());
@@ -4334,6 +4607,44 @@ impl OmpRpcBridge {
             }
         }
         (to_rpc, to_engine)
+    }
+
+    /// What omp is answered for a dialog that the person answered. A list of ticks is answered by its first pick, and the picks after it are kept to be made as omp
+    /// asks the list again (`Picking`); every other dialog is answered at once, as `elicitation_reply_to_extension_ui` says.
+    fn answer_dialog(&mut self, req: &ExtensionUiRequest, result: &Value) -> ExtensionUiResponse {
+        if let Some(ticks) = Ticks::of(req)
+            && result.get("action").and_then(Value::as_str) == Some("accept")
+            && let Some(content) = result.get("content").and_then(Value::as_object)
+        {
+            let (first, picking) = ticks.begin(req.id(), ticks.wish(content));
+            self.picking = picking;
+            return first;
+        }
+        elicitation_reply_to_extension_ui(req.id(), req, result)
+    }
+
+    /// A frame of a list of ticks that a person answered, asked again by omp, or the `input` for the words that were picked: answered with the next pick (`Picking::on`).
+    /// None for a frame that is no part of it, which the picking does not outlive.
+    fn play_picks(&mut self, req: &ExtensionUiRequest) -> Option<ExtensionUiResponse> {
+        let played = self.picking.as_mut()?.on(req);
+        match played {
+            Played::Answer(answer) => Some(answer),
+            Played::Last(answer) => {
+                self.picking = None;
+                Some(answer)
+            }
+            Played::Over => {
+                self.picking = None;
+                None
+            }
+        }
+    }
+
+    /// A Stop: the picks that are left are not made, and the list that omp asks next is answered `cancelled`, so that no frame of it is left waiting.
+    fn stop_picking(&mut self) {
+        if let Some(picking) = self.picking.as_mut() {
+            picking.stopped = true;
+        }
     }
 
     /// Processes a JSON line emitted by `omp --mode rpc` on stdout, returning `(rpc_lines_to_send, acp_messages_for_engine)`.
@@ -4384,6 +4695,7 @@ impl OmpRpcBridge {
                     RpcEvent::AgentStart => self.streaming = true,
                     RpcEvent::AgentEnd { messages } => {
                         self.streaming = false;
+                        self.picking = None;
                         self.cancel_all_host_tools();
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {
@@ -4442,9 +4754,18 @@ impl OmpRpcBridge {
                             self.pending_elicit.remove(&elicit_id);
                             to_engine.push(Message::Notice { method: "$/cancel_request".to_string(), params: json!({"requestId": elicit_id}) });
                         }
+                        // The frame of a list of ticks that the picks were answering is taken back: there is nothing for the picks to go on with.
+                        if self.picking.as_ref().is_some_and(|picking| &picking.last == target_id) {
+                            self.picking = None;
+                        }
                         return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ExtensionUiRequest(req) if req.is_dialog() => {
+                        // Where the person already answered this question as one card of ticks, the frame is the list asked again, and the next pick answers it.
+                        if let Some(pick) = self.play_picks(req) {
+                            to_rpc.push(pick.to_json_line());
+                            return (to_rpc, to_engine, None);
+                        }
                         let elicit_id = self.next_elicit_id;
                         if let Some(msg) = extension_ui_to_elicitation(&self.session_id, Value::from(elicit_id), req) {
                             self.next_elicit_id = self.next_elicit_id.wrapping_add(1);
@@ -4494,6 +4815,7 @@ impl OmpRpcBridge {
                     }
                     RpcEvent::PromptResult { status, error, .. } => {
                         self.streaming = false;
+                        self.picking = None;
                         self.cancel_all_host_tools();
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {
@@ -4523,6 +4845,7 @@ impl OmpRpcBridge {
                     }
                     RpcEvent::SessionSettled { status, .. } => {
                         self.streaming = false;
+                        self.picking = None;
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {
                             let stop_reason = if status.as_deref() == Some("aborted") {
                                 "cancelled"
