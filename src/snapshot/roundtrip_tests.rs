@@ -168,3 +168,16 @@ fn a_saved_cursor_comes_back_where_it_was_and_as_it_was_drawn() {
     ]);
     assert!(found.is_empty(), "\n{}", found.join("\n"));
 }
+
+#[test]
+fn a_link_that_a_program_has_opened_and_not_closed_is_open_still() {
+    // What a program prints next, until it says that the link is over, is the link: also what it prints after a window came back.
+    let found = lost(&[
+        ("a link opened on the screen", 20, 4, "\x1b]8;id=k;https://e.x\x1b\\one", "two"),
+        ("a link opened where the row is full", 10, 4, "\x1b]8;id=k;https://e.x\x1b\\abcdefghij", "two"),
+        ("a link opened after a link was closed", 20, 4, "\x1b]8;;https://a.x\x1b\\one\x1b]8;;\x1b\\ \x1b]8;id=k;https://e.x\x1b\\", "two"),
+        // The alternate screen is entered with the pen of the primary one, link and all: what was drawn on it was drawn with a pen of its own.
+        ("a link left open on the primary screen and closed on the alternate one", 20, 4, "\x1b]8;id=p;https://p.x\x1b\\one\x1b[?1049h\x1b[2J\x1b]8;;\x1b\\abc", "def"),
+    ]);
+    assert!(found.is_empty(), "\n{}", found.join("\n"));
+}
