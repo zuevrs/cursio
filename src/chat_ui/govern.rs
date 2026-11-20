@@ -212,16 +212,17 @@ pub(super) fn folder_in(said: &str, home: Option<&std::path::Path>) -> String {
 /// Whether a file is inside the project that the agent works in: a path from its root, or an absolute one that begins with it, and never
 /// one that climbs out or begins at home.
 fn inside_project(file: &str, cwd: &str) -> bool {
-    let root = cwd.trim_end_matches(crate::os_paths::separators());
-    let rest = match file.strip_prefix(root) {
-        Some(rest) if !root.is_empty() && rest.starts_with(crate::os_paths::separators()) => rest.trim_start_matches(crate::os_paths::separators()),
-        _ => file,
-    };
-    !crate::os_paths::is_rooted(rest) && !from_a_disk(rest) && !rest.starts_with('~') && !rest.split(crate::os_paths::separators()).any(|part| part == "..")
+    let rest = relative(file, cwd);
+    !begins_at_a_disk(rest) && !rest.starts_with('~') && !rest.split(crate::os_paths::separators()).any(|part| part == "..")
 }
 
-/// Whether a path begins at a disk and not at the folder it is read in: on Windows `\Users\me` (the root of the disk that the folder is on) and `D:a.txt` (the folder that the drive is in),
-/// which `is_rooted` does not see, as it takes a drive with its `\`, a share and a `/`. A Unix has neither, and reads a `\` and a `:` as letters of a name.
+/// Whether a path begins at a disk and not at the folder it is read in: a root, and on Windows a drive, a share, `\Users\me` (the root of the disk that the folder is on) and `D:a.txt` (the folder that
+/// the drive is in). A Unix has none of the last, and reads a `\` and a `:` as letters of a name.
+pub(super) fn begins_at_a_disk(path: &str) -> bool {
+    crate::os_paths::is_rooted(path) || from_a_disk(path)
+}
+
+/// What `is_rooted` does not see, as it takes a drive with its `\`, a share and a `/`: the root of a disk without its drive, and a drive without its root (`Path::has_root`, the prefix of a path).
 fn from_a_disk(path: &str) -> bool {
     let path = std::path::Path::new(path);
     path.has_root() || matches!(path.components().next(), Some(std::path::Component::Prefix(_)))
@@ -524,13 +525,14 @@ fn is_plain_folder(name: &str) -> bool {
     matches!(name, "src" | "lib" | "tests" | "test" | "docs" | "app" | "pkg" | "crates" | "internal" | "include" | "bin" | "cmd")
 }
 
-/// `path` as the project knows it: without the folder of the project in front of it.
+/// `path` as the project knows it: without the folder of the project in front of it. On Windows a path that says the folder in another spelling is below it all the same (`c:/Work/App/src/a.rs`, `\\?\C:\work\app\src\a.rs`
+/// for `C:\work\app`, `os_paths::inside`). A path that is not below the folder is as it was written, and so is every path where there is no folder (the empty text, or the root of a Unix), which nothing is
+/// below: `inside_project` and the lines of a turn read what stays whole as outside.
 pub(super) fn relative<'a>(path: &'a str, cwd: &str) -> &'a str {
-    let root = cwd.trim_end_matches(crate::os_paths::separators());
-    match path.strip_prefix(root) {
-        Some(rest) if !root.is_empty() && rest.starts_with(crate::os_paths::separators()) => rest.trim_start_matches(crate::os_paths::separators()),
-        _ => path,
+    if cwd.trim_end_matches(crate::os_paths::separators()).is_empty() {
+        return path;
     }
+    crate::os_paths::inside(path, cwd).map_or(path, |rest| rest.trim_start_matches(crate::os_paths::separators()))
 }
 
 /// Whether the text names this folder as a path, and not only as the beginning of a deeper one: `src/chat_ui/` names `src/chat_ui` and
