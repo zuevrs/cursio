@@ -744,7 +744,7 @@ mod tests {
         // An agent that has no known way is not given a line made up for it (Grok left this list when its card named the package of the registry's entry, 2026-11-19).
         assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Dsh) && *agent != Agent::from(crate::vendors::VendorId::Hermes)), "{lines:?}");
         // What the first screen draws is `get_its`: those lines, and, beside them in the order of the rows, the words of an agent whose card says where to look in the place of a line
-        // (Cursor Agent, Droid and, since the Antigravity pack, the twelfth card, on Windows, with no control to type anything); never a line for it.
+        // (Cursor Agent, Droid, Antigravity and Devin CLI, on Windows, with no control to type anything); never a line for it.
         let its = get_its();
         let with_a_line: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Line(_))).map(|(agent, _)| *agent).collect();
         assert_eq!(with_a_line, known);
@@ -752,8 +752,11 @@ mod tests {
         // Mended to the new fact (the card of Droid): its card says where to look on Windows too, as Cursor Agent's does.
         // Mended to the new fact (the Antigravity pack, item 4): on Windows the twelfth card has words in the place of its line too, and stands after Cursor Agent and Droid in the order of the rows.
         let droid = Agent::of_program("droid").expect("Droid has a card");
-        let words_on_windows: Vec<Agent> =
-            [Agent::Cursor, droid].into_iter().chain(Agent::all().iter().copied().filter(|agent| agent.id() == crate::vendors::VendorId::Antigravity)).collect();
+        // Mended to the new fact (the card of Devin CLI): the installer of its page and its cask are for a Unix shell, so on Windows its card has words in the place of its line too, and stands after Antigravity's.
+        let words_on_windows: Vec<Agent> = [Agent::Cursor, droid]
+            .into_iter()
+            .chain(Agent::all().iter().copied().filter(|agent| matches!(agent.id(), crate::vendors::VendorId::Antigravity | crate::vendors::VendorId::Devin)))
+            .collect();
         assert_eq!(with_words, if cfg!(windows) { words_on_windows } else { Vec::new() });
         assert!(its.iter().all(|(agent, _)| !matches!(*agent, Agent::Dsh)), "{its:?}");
     }
