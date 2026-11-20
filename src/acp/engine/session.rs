@@ -1410,7 +1410,12 @@ impl Engine {
     /// The agent answered a change: what it says is what the settings are, or it did not, and they are what they were.
     pub(super) fn changed(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         let for_side = self.side_wait && self.opts.side.as_ref().is_some_and(|(side_id, side_value)| side_id == id && side_value == value);
-        let taken = result.is_ok();
+        // The list that comes with an answer says what the setting is now (the card of omp says that its answers hold the old value: `hold_if_stale`). A side whose agent lists
+        // another value than the one asked has not got the mode that only reads, whatever else the answer said.
+        let listed_other = for_side
+            && self.vendor().and_then(|card| card.acp_quirks.old_value_in_change_answer()).is_none()
+            && result.as_ref().is_ok_and(|answer| settings_of(answer.get("configOptions")).iter().any(|setting| setting.id == id && setting.current != value));
+        let taken = result.is_ok() && !listed_other;
         self.changed_told(id, before, value, result, out);
         if for_side {
             self.side_wait = false;

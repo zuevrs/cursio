@@ -62,6 +62,7 @@ mod bidi_words;
 mod side;
 // A side with no fork: the session of a review by another agent.
 mod side_fresh;
+mod side_answer_contradicts;
 mod retry_turns;
 mod asleep;
 mod checkpoints_by_folder;
