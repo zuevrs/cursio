@@ -412,10 +412,13 @@ fn sequences(raw: &[u8]) -> Vec<Vec<u8>> {
     found
 }
 
-/// Whether a sequence says more than where to draw (a move, a colour, an erase), which every screen the console paints is full of.
+/// Whether a sequence says more than where to draw (a move, a colour, an erase, the cursor hidden or shown), which every screen the console paints is full of.
 fn interesting(sequence: &[u8]) -> bool {
     if sequence.get(1) != Some(&b'[') {
         return true;
+    }
+    if matches!(sequence, b"\x1b[?25l" | b"\x1b[?25h") {
+        return false;
     }
     let Some((last, parameters)) = sequence[2..].split_last() else { return true };
     parameters.iter().any(|byte| (0x3c..=0x3f).contains(byte) || (0x20..=0x2f).contains(byte)) || b"cnqtuyp~".contains(last)
@@ -580,6 +583,24 @@ fn table(rows: &[(&Case, Measured)], start: &[Vec<u8>]) -> String {
     }
     text.push_str(&format!("\nSaid by the console at its start and at its end, in every row: {}\n", start.iter().map(|sequence| quoted(&shown(sequence))).collect::<Vec<_>>().join(" ")));
     text
+}
+
+/// The console hides the cursor while it paints its screen and shows it again when it is done, once for each paint it makes, and how many paints a row had is a matter of
+/// how busy the machine is: the same row was filtered in one run and garbled, by one more pair of these, in the next. The pair is the console's own and no row writes it, so
+/// a row that has it and nothing else is a row that was filtered.
+#[test]
+fn the_pair_that_hides_the_cursor_and_shows_it_again_is_the_consoles_own_paint_and_no_row_measures_it() {
+    for sequence in [&b"\x1b[?25l"[..], b"\x1b[?25h"] {
+        assert!(!interesting(sequence), "{}", shown(sequence));
+    }
+    // What a row does measure stays measured: other modes, the answers of the console, the keyboard's flags, the title.
+    for sequence in [&b"\x1b[?2026h"[..], b"\x1b[?1049l", b"\x1b[?2026;0$y", b"\x1b[>1u", b"\x1b]0;a title\x07", b"\x1b[?2004h"] {
+        assert!(interesting(sequence), "{}", shown(sequence));
+    }
+    assert!(CASES.iter().all(|case| case.passes.iter().all(|wanted| !wanted.contains("\x1b[?25"))), "a row that wrote the mode of the cursor would not be seen");
+    let ask = CASES.iter().find(|case| case.name == "synchronized update: ask for the mode").expect("the row that asks for the mode");
+    let after_a_paint: Vec<Vec<u8>> = [&b"\x1b[?25l"[..], b"\x1b[?25h"].into_iter().filter(|sequence| interesting(sequence)).map(<[u8]>::to_vec).collect();
+    assert_eq!(got_verdict(ask, &after_a_paint), Some(Verdict::Filtered));
 }
 
 #[test]
