@@ -29,7 +29,7 @@ fn the_count_of_a_cut_line_is_of_what_a_card_shows_and_not_of_the_marks_it_leave
 #[test]
 fn a_commit_whose_subject_holds_the_record_separator_is_the_one_that_touched_the_file() {
     let (new, old) = ("1".repeat(40), "2".repeat(40));
-    let said = format!("\x1e{new}\x1f1111111\x1fSam\x1f300\x1fFix\x1ethe parser\0\na.txt\0\x1e{old}\x1f2222222\x1fLena\x1f200\x1fOlder\0\nb.txt\0");
+    let said = format!("\x1e{new}\x1f1111111\x1fSam<300\x1fFix\x1ethe parser\0\na.txt\0\x1e{old}\x1f2222222\x1fLena<200\x1fOlder\0\nb.txt\0");
     let wanted = vec!["a.txt".to_string(), "b.txt".to_string()];
     let found = last_touched(said.as_bytes(), &wanted);
     assert_eq!(found.get("a.txt").map(|commit| (commit.oid.as_str(), commit.subject.as_str())), Some((new.as_str(), "Fix\u{1e}the parser")));

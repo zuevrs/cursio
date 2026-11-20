@@ -377,7 +377,8 @@ fn read_sides(text: &[u8]) -> Vec<Sides> {
 }
 
 /// What `git log -z --name-only --format=%x1e...` said, as the commit that changed each of `wanted` last (the first to name a file is the
-/// newest). A commit is `RS hash US short US author US time US subject NUL`, then a line break and its paths, each ended by a NUL.
+/// newest). A commit is `RS hash US short US author < time US subject NUL`, then a line break and its paths, each ended by a NUL. The author is followed by a
+/// `<` and not by a US: a person may have put a US in a name, and git's name never has a `<` (it ends where the address begins).
 fn last_touched(said: &[u8], wanted: &[String]) -> HashMap<String, Commit> {
     let mut found = HashMap::new();
     // The names are read as text, a mark in the place of what is not (as each of them was read before the whole was).
@@ -387,8 +388,10 @@ fn last_touched(said: &[u8], wanted: &[String]) -> HashMap<String, Commit> {
     for record in said.split("\0\x1e") {
         let record = record.strip_prefix('\x1e').unwrap_or(record);
         let Some((header, paths)) = record.split_once('\0') else { continue };
-        let fields: Vec<&str> = header.splitn(5, '\x1f').collect();
-        let [oid, short, author, time, subject] = fields.as_slice() else { continue };
+        let mut fields = header.splitn(3, '\x1f');
+        let (Some(oid), Some(short), Some(rest)) = (fields.next(), fields.next(), fields.next()) else { continue };
+        let Some((author, rest)) = rest.split_once('<') else { continue };
+        let Some((time, subject)) = rest.split_once('\x1f') else { continue };
         if !is_oid(oid) {
             continue;
         }
@@ -473,7 +476,7 @@ fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Pr
     let specs: Vec<String> = read.iter().map(|path| format!(":(top,literal){path}")).collect();
     let mut args = vec![
         "log", "-z", "--name-only", "--no-renames", "--no-merges", "--no-color", "--no-show-signature", "--encoding=UTF-8",
-        "--format=%x1e%H%x1f%h%x1f%an%x1f%at%x1f%s", &range, "--",
+        "--format=%x1e%H%x1f%h%x1f%an%x3c%at%x1f%s", &range, "--",
     ];
     args.extend(specs.iter().map(String::as_str));
     if let Ok(ran) = asking.git(&args, &[])
