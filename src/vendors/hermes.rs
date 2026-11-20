@@ -79,9 +79,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // say today, and the replay of that turn (`traces/hermes`) shows what a Thread draws of it.
     acp_quirks: &super::NO_QUIRKS,
     asked_sessions: None,
+    // The mark of Hermes Agent (`assets/logos/hermes.svg`): `hermesagent.svg` of Lobe Icons (MIT) at commit 9752d967494e48d8f83f2808feb2b0207bf70997, which is the portrait that the
+    // project uses as its own icon, with its three paths joined into one (`assets/logos/NOTICE`). The file is in one ink and has no hue of its own, so the card writes no colour for it.
     mark: super::VendorMark {
         ink: super::MarkInk::Mono,
-        source: "no Hermes icon is on this Mac: none was sampled, and no colour is invented (the mark in assets/logos is drawn for Cursio)",
+        source: "Lobe Icons' hermesagent.svg at commit 9752d967494e48d8f83f2808feb2b0207bf70997 (MIT), the portrait that the project uses as its own icon, its three paths joined into one; it has no hue of its own, so none is written",
     },
     settings_sheet: None,
     // Rose, a choice of this table (no icon of Hermes was sampled, see `mark`): a trail of cells that runs to the handle, for a messenger. It is the

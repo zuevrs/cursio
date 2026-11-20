@@ -7,13 +7,14 @@ They are taken as they are from the one-colour set of Lobe Icons (https://github
 
 The permission notice of both is the MIT licence, the text that LICENSE here has with those holders of the copyright in the place of LobeHub.
 
-One more is from neither, and is not a mark of its owner's:
+Two more are from the same set of Lobe Icons, from a later commit of it (9752d967494e48d8f83f2808feb2b0207bf70997), under the same MIT licence (the text in LICENSE here):
 
-- droid.svg: a small robot's head with an antenna and two ears, drawn for this program as an original, to say which agent is Droid (Factory's coding agent, https://factory.ai/product/cli). No mark of Factory's is kept here, so none is copied, and the drawing is not meant to be taken for one.
+- hermes.svg: the mark of Hermes Agent, from `hermesagent.svg` of Lobe Icons at that commit, with its three paths joined into one path and nothing else changed. It is the portrait that the project itself uses as its icon (the icon of its site, https://web-assets.nousresearch.com/marketing/77ef3073032b3925dcbe0c35a034fa15ef149066/assets/hermes-agent/icon.png, and the favicon of its documentation are the same picture).
+- antigravity.svg: the mark of Google's Antigravity CLI, from `antigravity.svg` of Lobe Icons at that commit, its one path kept as it is.
 
-One more is nobody else's: hermes.svg, a winged staff (a staff with three feathers on each side, in one colour) that was drawn for Cursio. It is not the mark of Hermes Agent or of Nous Research, whose own mark was not copied, and it carries no licence but the repository's own.
+One more is from neither, and is not under that licence:
 
-One more is not from there and is no one's mark but Cursio's own: antigravity.svg, a disc held above a bowl, two paths in one colour, drawn for Cursio because Lobe Icons has no mark of Google's Antigravity CLI and Google's own mark is not copied or traced. It says which program runs in a pane and nothing more.
+- droid.svg: the mark of Factory's coding agent, Droid (https://factory.ai/product/cli): the pinwheel of Factory's own favicon (https://factory.ai/favicon.svg, fetched on 2026-11-20), converted: without the square it stands on there, and with its fill made `currentColor`. It is a trademark of Factory and is NOT under the MIT licence of the set above; it is shown only to name the agent.
 
 The colours that the look `colour` of the agent icons draws them in are each program's own and are written in its card (`src/vendors/`, the line `mark`, with where it was taken from). Gemini's is the blue #3186FF, the fill of the first path of gemini.svg in the set of agent marks of Orchestrator.inc's Agent Orchestrator (https://github.com/OrchestratorInc/agent-orchestrator, Apache-2.0, Copyright 2026 Untrivial): only that one number was kept, and gemini.svg here is still the Lobe Icons path in one colour.
 
