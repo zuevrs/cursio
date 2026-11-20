@@ -1,7 +1,7 @@
 //! Time zones, read from the system's own files (TZif) or written as a POSIX rule. A schedule that says "daily 09:00"
 //! means nine o'clock where the person is, and the hour that a clock skips or repeats twice a year must neither make
-//! it run twice nor not at all. No crate is needed for that: the file format is small, and every computer this runs on
-//! (macOS, Linux) keeps the files.
+//! it run twice nor not at all. No crate is needed for that: the file format is small, and a Mac or a Linux keeps the files. A Windows keeps none: a place is
+//! looked up there in the table that Cursio carries (`names`), and the zone of the computer is the rule that its clock follows (`os_time::system_zone`).
 
 use std::path::PathBuf;
 
