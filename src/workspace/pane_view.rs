@@ -361,7 +361,8 @@ pub(super) struct Asks {
 /// What a pane's head draws while the pointer is not on it. The head is a place to take the pane by and to press its buttons on, and it is drawn only
 /// while it is pointed at (fix401); what is not drawn keeps its room, so nothing in the head moves when the pointer comes. The one thing that is
 /// drawn at rest is what asks the person for something, so that no pane that waits for them, failed, is dead, asleep, has lost its computer or has a
-/// problem in its notices is left to a pointer that has not come: its tile with the dot, its name, and the chip or the line that says it.
+/// problem in its notices is left to a pointer that has not come: its tile with the dot, its name, and the chip or the line that says it. A pane that hit
+/// a limit is the exception: nothing is broken, so only its chip stays and the tile and the name are the pointer's, as a pane at work has them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct AtRest {
     /// The tile, which carries the dot, and the name.
@@ -381,11 +382,13 @@ impl AtRest {
     pub(super) fn of(asks: Asks) -> AtRest {
         // A pane that was stopped by the person is not asking, and neither is one that works or finished and was seen: their dots and their chips
         // are said by the tab and the rail, and the head has them with the pointer.
-        let asking_dot = matches!(asks.dot, Some(mark::Status::Needs | mark::Status::Failed | mark::Status::Limit));
-        let asking_chip = matches!(asks.chip, Some(Stand::Needs | Stand::Failed | Stand::Limit | Stand::Link));
+        let asking_dot = matches!(asks.dot, Some(mark::Status::Needs | mark::Status::Failed));
+        let asking_chip = matches!(asks.chip, Some(Stand::Needs | Stand::Failed | Stand::Link));
+        // Nothing is broken at a limit (`mark::Status::Limit`): what stays at rest is the one word that says it, and not the tile and the name (his A1028, the form answer `chip_only`).
+        let at_a_limit = asks.chip == Some(Stand::Limit);
         AtRest {
             who: asks.open || asking_dot || asking_chip || asks.asleep || asks.notices > 0 || asks.ended || asks.switching,
-            state: asks.open || asking_chip,
+            state: asks.open || asking_chip || at_a_limit,
             asleep: asks.open || asks.asleep,
             words: asks.open || asks.ended || asks.switching,
             rest: asks.open,
