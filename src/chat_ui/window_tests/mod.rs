@@ -681,3 +681,5 @@ mod rows_two_levels;
 mod keyed_edge;
 // The box that edits a message as the field's twin: its row of the field's own controls (the `+`, the model's chip that works, the voice, the round arrow), no Cancel, and a press away (his A1037b, A1037f).
 mod edit_box_twin;
+// The chip of the model in the box that edits a message WORKS: a press opens the field's own menu, a choice sets the Thread's model, and the answer is asked of it (his A1037f).
+mod edit_box_chip;
