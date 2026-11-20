@@ -116,6 +116,32 @@ fn a_message_that_is_sent_forgets_the_follow_and_one_that_waits_for_the_turn_doe
     assert!(!again.follows_the_end(true), "a Thread that began again has no turn that was followed");
 }
 
+/// A turn that was heard whole between two frames (the agent answered at once): no frame saw it at work, and what stands after the message says that it ran. A tall answer
+/// is handed to the follow, as it is for one that outgrew the room while the turn worked; one that fits keeps its room, as a turn that ended after it was seen does; and a
+/// message with nothing after it is a turn that has not begun.
+#[test]
+fn a_turn_that_was_heard_whole_between_two_frames_is_judged_as_one_that_ended() {
+    let mut tall = Page::default();
+    tall.begin(5, "the message", S4);
+    // The first frame that draws the message: the answer and the end of the turn are in the conversation (eight items), the last row is not drawn, and it is new.
+    assert!(tall.frame(&frame(None, false, 8)).is_some() && tall.holds(), "a row that came is not yet a row that stays below the box");
+    // The next frame has no end for it again, and it is not new: the answer is taller than the box and goes to the follow.
+    assert_eq!(tall.frame(&frame(None, false, 8)), Some(0.0), "no room under the end");
+    assert_eq!(tall.why(), Some(Why::Over));
+    assert!(!tall.holds() && tall.take_hand_over(), "the page let go and the list is told to go to the end");
+    let mut short = Page::default();
+    short.begin(5, "the message", S4);
+    assert!(short.frame(&frame(Some(TOP + S4 + 40.0 + 60.0), false, 8)).is_some());
+    assert!(short.holds() && short.kept(), "an answer that fits keeps the room that it did not use");
+    assert!(!short.take_hand_over());
+    let mut waiting = Page::default();
+    waiting.begin(5, "the message", S4);
+    for _ in 0..3 {
+        assert!(waiting.frame(&frame(Some(TOP + S4 + 40.0), false, 6)).is_some());
+    }
+    assert!(waiting.holds() && !waiting.kept() && !waiting.take_hand_over(), "a message with nothing after it is a turn that has not begun");
+}
+
 /// `fix219_send_to_top_regressions`: the turn is over before the message has risen to its line (the agent answered at once, or a script's clock does not go by while the
 /// turn is heard). The room is for an answer that grows, and this one is whole: the move had put the list to stand on the message at the end of its time, with a room worked
 /// out from rows that were about to change (the work of the turn folds into one line, the long answer's rows were measured as stubs), and the list slid its top up, took the

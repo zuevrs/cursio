@@ -185,6 +185,9 @@ struct Held {
     blind: u8,
     /// The turn was seen at work.
     worked: bool,
+    /// The turn was over when the page first saw it: it was heard whole between two frames (the agent answered at once), so no frame saw it at work and nothing handed the end of a
+    /// tall answer to the follow while it ran (`frame`).
+    whole: bool,
     /// The turn is over and the room that the answer did not use is kept (see `frame`): the flag that names the message is cleared, the
     /// room goes when the reader scrolls or sends.
     over: bool,
@@ -607,6 +610,7 @@ impl Page {
             landed: false,
             blind: 0,
             worked: false,
+            whole: false,
             over: false,
             end_kept: 0.0,
             room: 0.0,
@@ -787,6 +791,12 @@ impl Page {
             }
             None => held.blind += 1,
         }
+        // The turn was heard whole between two frames (the agent answered at once, or no frame was drawn between the message and its answer): none saw it at work, and the rows
+        // after the message say that it ran and is over. It is judged as a turn that ended after it was seen, but nothing handed the end of a tall answer to the follow while it
+        // ran, so that is done below (`whole`): the reader who sent the message from the end is at the end of the answer, as he is for one that came a frame later.
+        if !frame.working && !held.worked && held.landed && frame.items > held.owner + 1 {
+            (held.worked, held.whole) = (true, true);
+        }
         if frame.working {
             held.worked = true;
             // A turn that goes on (a message that waited has its turn) has a fold of its own to wait for.
@@ -810,6 +820,8 @@ impl Page {
                     Some(end) if end <= frame.bottom + SIGHT => return self.end_to_the_follow(),
                     // The row that ends the turn (its footer) is the last, and has not been drawn: it is looked at in the next frame.
                     None if held.row_came(frame) => {}
+                    // The answer that came whole is taller than the box: nothing handed its end to the follow while the turn ran, and it is handed now.
+                    _ if held.whole => return self.end_to_the_follow(),
                     _ => {
                         self.let_go(Why::Over);
                         return None;

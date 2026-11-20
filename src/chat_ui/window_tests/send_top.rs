@@ -8,6 +8,8 @@
 use super::*;
 use crate::chat::How;
 
+mod markdown;
+
 fn turns(turns: usize) -> Vec<Event> {
     let mut said = Vec::new();
     for n in 0..turns {
