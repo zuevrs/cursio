@@ -247,11 +247,19 @@ pub(crate) fn rfc3339(text: &str) -> Option<i64> {
     let mut parts = clock.split(':');
     let (hour, minute): (i64, i64) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
     let second: i64 = parts.next().map_or(Some(0), |second| second.split('.').next()?.parse().ok())?;
+    // A time has the digits of a time (four for the year, two for each of the rest): a longer number is no time, and its sum below is past what a 64-bit number holds.
+    if !(0..=9999).contains(&year) || ![hour, minute, second].iter().all(|part| (0..=99).contains(part)) {
+        return None;
+    }
     let offset = match zone.chars().next() {
         None | Some('Z' | 'z') => 0,
         Some(sign) => {
             let (hours, minutes) = zone[1..].split_once(':').unwrap_or((&zone[1..], "0"));
-            let seconds = hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60;
+            let (hours, minutes) = (hours.parse::<i64>().ok()?, minutes.parse::<i64>().ok()?);
+            if ![hours, minutes].iter().all(|part| (0..=99).contains(part)) {
+                return None;
+            }
+            let seconds = hours * 3600 + minutes * 60;
             if sign == '-' { -seconds } else { seconds }
         }
     };
