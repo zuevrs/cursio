@@ -7,6 +7,7 @@
 //! Every callback of the system lands in `Wire`, which does nothing but turn it into an `Event` for the window: no window code runs inside WebKit's calls. What a page may be taken to
 //! is decided by `model::navigation`, never here.
 
+use super::dialogs::{self, Kind, Words};
 use super::model::{self, Caps, Change, Navigation, Place, Refusal, TabId};
 use super::{Event, Events, Go, Holder, Host, KeyFacts};
 use block2::{DynBlock, RcBlock};
@@ -20,11 +21,15 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_void};
 use std::path::Path;
 use std::ptr::{NonNull, null_mut};
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// What the decision handlers of WebKit are given: `WKNavigationActionPolicy` and `WKNavigationResponsePolicy` are both these.
 const CANCEL: isize = 0;
 const ALLOW: isize = 1;
+
+/// What a sheet ends with when nobody chose (`NSModalResponseCancel`), and what a page's dialog is answered with when no sheet could be shown.
+const NO_ANSWER: isize = 0;
 
 /// The name of the world that the pick's script runs in, and of the handler that it talks through: a page's own scripts are in another world and can neither see them nor answer.
 const WORLD: &str = "cursio-pick";
@@ -120,6 +125,43 @@ fn view_of(window: &Window) -> Option<Retained<AnyObject>> {
 fn window_of(view: &AnyObject) -> Option<Retained<AnyObject>> {
     // SAFETY: `window` is the view's own.
     unsafe { msg_send![view, window] }
+}
+
+/// The window that a page's dialog stands on: the one the page's view is in while the page is shown. A tab that is not in front is hidden (its view is not taken out), and a view
+/// that is in no window has nothing to put a sheet on: the page of either is answered at once, as a cancel.
+fn sheet_parent(view: &AnyObject) -> Option<Retained<AnyObject>> {
+    let window = window_of(view)?;
+    // SAFETY: `isHiddenOrHasHiddenAncestor` is the view's own.
+    let hidden: Bool = unsafe { msg_send![view, isHiddenOrHasHiddenAncestor] };
+    (!hidden.as_bool()).then_some(window)
+}
+
+/// The host of the frame that asked, as a sheet is titled by it. Nothing for a page that has none (a page made of the browser's own text).
+fn asking_host(frame: &AnyObject) -> String {
+    // SAFETY: the object is a `WKFrameInfo`; `securityOrigin` is its own and `host` is the origin's.
+    let origin: Option<Retained<AnyObject>> = unsafe { msg_send![frame, securityOrigin] };
+    let host: Option<Retained<AnyObject>> = origin.as_deref().and_then(|origin| unsafe { msg_send![origin, host] });
+    host.as_deref().map(text_of).unwrap_or_default()
+}
+
+/// A line to type in, as wide as the words of a sheet, that starts with `start`: what a page's `prompt` is answered in.
+fn text_field(start: &str) -> Option<Retained<AnyObject>> {
+    let nstextfield = class(c"NSTextField").ok()?;
+    // SAFETY: `alloc` and `initWithFrame:` are NSTextField's own, given a frame; `setStringValue:` is given a string.
+    unsafe {
+        let allocated: Allocated<AnyObject> = msg_send![nstextfield, alloc];
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(300.0, 24.0));
+        let field: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame];
+        let _: () = msg_send![&*field, setStringValue: &*ns(start)];
+        Some(field)
+    }
+}
+
+/// What a text field holds.
+fn typed_in(field: &AnyObject) -> String {
+    // SAFETY: `stringValue` is the field's own and answers an `NSString`.
+    let value: Option<Retained<AnyObject>> = unsafe { msg_send![field, stringValue] };
+    value.as_deref().map(text_of).unwrap_or_default()
 }
 
 /// What the first responder of a window is, as far as the pages are concerned.
@@ -304,10 +346,18 @@ struct Last {
     forward: bool,
 }
 
+/// A sheet that a page's dialog put on the window, kept so that it can be ended with the page: the window it stands on, and the sheet's own window (an alert's panel, or the file panel).
+struct Sheet {
+    parent: Retained<AnyObject>,
+    sheet: Retained<AnyObject>,
+}
+
 struct Wires {
     events: Arc<Events>,
     tab: TabId,
     last: RefCell<Last>,
+    /// The sheets of this page's dialogs that stand on the window now. Shared with the end of each sheet, which may come after the wire itself is gone.
+    sheets: Rc<RefCell<Vec<Sheet>>>,
 }
 
 define_class!(
@@ -370,6 +420,48 @@ define_class!(
             None
         }
 
+        /// The page called `alert`: a sheet of the window says it, and the page goes on when the person has pressed OK. Nothing is blocked: the sheet is the window's and the page waits.
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn alert(&self, view: &AnyObject, message: &NSString, frame: &AnyObject, done: &DynBlock<dyn Fn()>) {
+            let done = done.copy();
+            let words = dialogs::sheet(Kind::Alert, &asking_host(frame), &message.to_string());
+            self.ask(sheet_parent(view), &words, None, move |_, _| done.call(()));
+        }
+
+        /// The page called `confirm`: OK says yes, and Cancel (or a sheet that was ended some other way) says no.
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn confirm(&self, view: &AnyObject, message: &NSString, frame: &AnyObject, done: &DynBlock<dyn Fn(Bool)>) {
+            let done = done.copy();
+            let words = dialogs::sheet(Kind::Confirm, &asking_host(frame), &message.to_string());
+            self.ask(sheet_parent(view), &words, None, move |response, _| done.call((Bool::new(dialogs::said_yes(response)),)));
+        }
+
+        /// The page called `prompt`: a sheet with a line that starts with what the page offered. OK gives the page what was typed, and Cancel gives it `null`.
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn prompt(&self, view: &AnyObject, question: &NSString, offered: Option<&NSString>, frame: &AnyObject, done: &DynBlock<dyn Fn(*mut AnyObject)>) {
+            let done = done.copy();
+            let words = dialogs::sheet(Kind::Prompt, &asking_host(frame), &question.to_string());
+            let start = dialogs::field_start(&offered.map(|offered| offered.to_string()).unwrap_or_default());
+            self.ask(sheet_parent(view), &words, Some(&start), move |response, typed| match dialogs::prompt_answer(response, typed) {
+                Some(answer) => {
+                    let answer = ns(&answer);
+                    done.call((Retained::as_ptr(&answer) as *mut AnyObject,));
+                }
+                None => done.call((null_mut(),)),
+            });
+        }
+
+        /// A page asked for files (`<input type=file>`): a file panel stands on the window, with many files when the page says so, and the page is given none when the person cancels.
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn open_panel(&self, view: &AnyObject, parameters: &AnyObject, _frame: &AnyObject, done: &DynBlock<dyn Fn(*mut AnyObject)>) {
+            let done = done.copy();
+            // SAFETY: the object is a `WKOpenPanelParameters`; both are BOOLs of its own (`allowsDirectories` is there from macOS 10.14).
+            let (many, folders): (Bool, Bool) = unsafe { (msg_send![parameters, allowsMultipleSelection], msg_send![parameters, allowsDirectories]) };
+            self.choose(sheet_parent(view), many.as_bool(), folders.as_bool(), move |urls| {
+                done.call((urls.as_deref().map_or(null_mut(), |urls| urls as *const AnyObject as *mut AnyObject),));
+            });
+        }
+
         /// What the script of the pick said.
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn said(&self, _controller: &AnyObject, message: &AnyObject) {
@@ -387,13 +479,105 @@ define_class!(
 
 impl Wire {
     fn new(events: Arc<Events>, tab: TabId) -> Retained<Wire> {
-        let this = Wire::alloc().set_ivars(Wires { events, tab, last: RefCell::new(Last::default()) });
+        let this = Wire::alloc().set_ivars(Wires { events, tab, last: RefCell::new(Last::default()), sheets: Rc::default() });
         // SAFETY: `NSObject`'s `init` is its designated initializer.
         unsafe { msg_send![super(this), init] }
     }
 
     fn push(&self, change: Change) {
         self.ivars().events.push(Event::Page { tab: self.ivars().tab, change });
+    }
+
+    /// What a page's dialog is shown in: a sheet of `parent` that says `words`, with a line to type in where `offered` says what it starts with. `answered` is told which button ended
+    /// it and what the line holds. Nothing is blocked (the sheet is the window's, and the page waits for it), and a page is answered exactly once: also at once, as a cancel, where there
+    /// is no window to stand on, because a page that is never answered stays stopped for good.
+    fn ask(&self, parent: Option<Retained<AnyObject>>, words: &Words, offered: Option<&str>, answered: impl Fn(isize, String) + 'static) {
+        let answered: Rc<dyn Fn(isize, String)> = Rc::new(answered);
+        let shown = parent.is_some_and(|parent| self.begin_alert(&parent, words, offered, answered.clone()));
+        if !shown {
+            answered(NO_ANSWER, String::new());
+        }
+    }
+
+    /// The same for a page's file chooser: `chosen` is given the files that were taken, and nothing when the person cancelled or there is no window to stand on.
+    fn choose(&self, parent: Option<Retained<AnyObject>>, many: bool, folders: bool, chosen: impl Fn(Option<Retained<AnyObject>>) + 'static) {
+        let chosen: Rc<dyn Fn(Option<Retained<AnyObject>>)> = Rc::new(chosen);
+        let shown = parent.is_some_and(|parent| self.begin_panel(&parent, many, folders, chosen.clone()));
+        if !shown {
+            chosen(None);
+        }
+    }
+
+    /// Puts the alert on `parent`. False when the system made none.
+    fn begin_alert(&self, parent: &Retained<AnyObject>, words: &Words, offered: Option<&str>, answered: Rc<dyn Fn(isize, String)>) -> bool {
+        let Ok(nsalert) = class(c"NSAlert") else { return false };
+        // SAFETY: `new` is NSObject's own and the messages are NSAlert's, NSWindow's and NSTextField's, given strings, views and a block (which the alert copies), on the main thread
+        // where WebKit calls its delegate.
+        unsafe {
+            let Some(alert): Option<Retained<AnyObject>> = msg_send![nsalert, new] else { return false };
+            let _: () = msg_send![&*alert, setMessageText: &*ns(&words.title)];
+            let _: () = msg_send![&*alert, setInformativeText: &*ns(&words.message)];
+            for button in &words.buttons {
+                let _: Option<Retained<AnyObject>> = msg_send![&*alert, addButtonWithTitle: &*ns(button)];
+            }
+            let field = offered.and_then(text_field);
+            if let Some(field) = &field {
+                let _: () = msg_send![&*alert, setAccessoryView: &**field];
+            }
+            let Some(window): Option<Retained<AnyObject>> = msg_send![&*alert, window] else { return false };
+            if let Some(field) = &field {
+                let _: () = msg_send![&*window, setInitialFirstResponder: &**field];
+            }
+            let key = Retained::as_ptr(&window) as usize;
+            let kept = self.ivars().sheets.clone();
+            let spent = Cell::new(false);
+            let done = RcBlock::new(move |response: isize| {
+                if spent.replace(true) {
+                    return;
+                }
+                kept.borrow_mut().retain(|sheet| Retained::as_ptr(&sheet.sheet) as usize != key);
+                answered(response, field.as_deref().map(typed_in).unwrap_or_default());
+            });
+            self.ivars().sheets.borrow_mut().push(Sheet { parent: parent.clone(), sheet: window.clone() });
+            let _: () = msg_send![&*alert, beginSheetModalForWindow: &**parent, completionHandler: &*done];
+        }
+        true
+    }
+
+    /// Puts the file panel on `parent`. False when the system made none.
+    fn begin_panel(&self, parent: &Retained<AnyObject>, many: bool, folders: bool, chosen: Rc<dyn Fn(Option<Retained<AnyObject>>)>) -> bool {
+        let Ok(nsopenpanel) = class(c"NSOpenPanel") else { return false };
+        // SAFETY: `openPanel` answers a panel; the setters take a BOOL, and `beginSheetModalForWindow:completionHandler:` a window and a block, which it copies; on the main thread.
+        unsafe {
+            let Some(panel): Option<Retained<AnyObject>> = msg_send![nsopenpanel, openPanel] else { return false };
+            let _: () = msg_send![&*panel, setAllowsMultipleSelection: Bool::new(many)];
+            let _: () = msg_send![&*panel, setCanChooseDirectories: Bool::new(folders)];
+            let _: () = msg_send![&*panel, setCanChooseFiles: Bool::YES];
+            let key = Retained::as_ptr(&panel) as usize;
+            let kept = self.ivars().sheets.clone();
+            let spent = Cell::new(false);
+            let taken = panel.clone();
+            let done = RcBlock::new(move |response: isize| {
+                if spent.replace(true) {
+                    return;
+                }
+                kept.borrow_mut().retain(|sheet| Retained::as_ptr(&sheet.sheet) as usize != key);
+                let urls: Option<Retained<AnyObject>> = if dialogs::chose_files(response) { msg_send![&*taken, URLs] } else { None };
+                chosen(urls);
+            });
+            self.ivars().sheets.borrow_mut().push(Sheet { parent: parent.clone(), sheet: panel.clone() });
+            let _: () = msg_send![&*panel, beginSheetModalForWindow: &**parent, completionHandler: &*done];
+        }
+        true
+    }
+
+    /// Ends the sheets that this page's dialogs put on the window (the tab was closed, or the window is going): each page that waited is answered as if the person had cancelled.
+    fn end_sheets(&self) {
+        let kept: Vec<Sheet> = self.ivars().sheets.borrow_mut().drain(..).collect();
+        for Sheet { parent, sheet } in kept {
+            // SAFETY: `endSheet:returnCode:` is the window's own, given the sheet's window and a code; the sheet's completion block runs.
+            let _: () = unsafe { msg_send![&*parent, endSheet: &*sheet, returnCode: NO_ANSWER] };
+        }
     }
 
     /// Reads what a web view is and tells what changed since the last time.
@@ -783,6 +967,8 @@ impl Page {
 
     /// Lets go of a tab's web view in the order that the system wants: the watching ends before the object does.
     fn release(&self, tab: &Tab) {
+        // A page that waits for a dialog or a file is answered before its view goes: a page that is never answered stays stopped, and the web view complains of it.
+        tab.wire.end_sheets();
         // The keyboard may be in the page that is taken out: it is given back first, or the window itself would have it.
         self.give_back_from(&tab.web);
         // SAFETY: undoing what `make` did, on the same objects.
@@ -1040,3 +1226,6 @@ mod tests {
         assert_eq!(Responder::Elsewhere.holder(), Holder::Window);
     }
 }
+
+#[cfg(test)]
+mod dialog_tests;

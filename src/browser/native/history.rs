@@ -28,10 +28,16 @@ pub struct History {
     visits: Vec<Visit>,
 }
 
-/// A title on one line, within its limit, without the characters that turn a line round (`wire::without_turning`).
+/// A line of somebody else's text on one line and within `most` letters, without the characters that turn a line round (`wire::without_turning`): a page's title, an address
+/// as a row of the address field says it, the host that a dialog is titled by.
+pub(super) fn one_line(text: &str, most: usize) -> String {
+    let flat: String = crate::wire::without_turning(text).chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
+    graphemes::head(flat.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), most).to_string()
+}
+
+/// A title on one line, within its limit.
 fn tidy(title: &str) -> String {
-    let one_line: String = crate::wire::without_turning(title).chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
-    graphemes::head(one_line.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), MOST_TITLE).to_string()
+    one_line(title, MOST_TITLE)
 }
 
 impl History {
