@@ -267,7 +267,10 @@ impl Options {
     /// told to start `cursio mcp` with.
     pub fn words(&self) -> Vec<String> {
         let mut words = Vec::new();
-        if self.groups != Options::default().groups {
+        if self.groups.is_empty() {
+            // No tools at all is a word of its own: no words are the tools that are given when none are asked for.
+            words.extend(["--scope".to_string(), "none".to_string()]);
+        } else if self.groups != Options::default().groups {
             words.extend(self.groups.iter().map(|group| group.option().to_string()));
         }
         if self.read_only {
@@ -3902,6 +3905,9 @@ mod listing_tests;
 /// The tool that asks the person for a secret and writes it to the project's dotenv file: what it lists, refuses, answers and never says (b2752).
 #[cfg(test)]
 mod secret_tests;
+/// The words that `Options::words` gives back for the options that were asked for.
+#[cfg(test)]
+mod scope_words_tests;
 
 /// What the Model Context Protocol requires of the words of a server, as a table that the tests run over every answer (fix135 s5).
 #[cfg(test)]
