@@ -33,6 +33,28 @@ fn what_git_said_of_the_commits_is_read_as_their_hash_their_subject_and_the_file
 }
 
 #[test]
+fn a_commit_whose_subject_holds_the_unit_separator_is_read_whole_with_the_others() {
+    let said = "\x1eaaaa\x1faa\x1fFix\x1fthe parser\n\n3\t1\tsrc/a.rs\n\x1ebbbb\x1fbb\x1fPlain\n\n1\t0\tb.rs\n";
+    let made = parse_made(said);
+    assert_eq!(
+        made.iter().map(|commit| (commit.oid.as_str(), commit.subject.as_str(), commit.files)).collect::<Vec<_>>(),
+        [("aaaa", "Fix\u{1f}the parser", 1), ("bbbb", "Plain", 1)]
+    );
+}
+
+#[test]
+fn a_turn_whose_only_commit_has_the_unit_separator_in_its_subject_made_that_commit() {
+    let Some(place) = Place::new("turn_separator") else { return };
+    let repo = place.repo("r");
+    place.write(&repo, "a.txt", "one\n");
+    let base = place.save(&repo, "Start");
+    place.write(&repo, "a.txt", "two\n");
+    place.save(&repo, "Fix\u{1f}the parser");
+    let turn = made_since(&repo, &base).unwrap().expect("a commit was made");
+    assert_eq!(turn.commits.iter().map(|commit| commit.subject.as_str()).collect::<Vec<_>>(), ["Fix\u{1f}the parser"]);
+}
+
+#[test]
 fn the_commits_of_a_turn_are_listed_with_what_they_changed_and_a_checkout_or_a_reset_says_nothing() {
     let Some(place) = Place::new("turn_made") else { return };
     let repo = place.repo("r");
