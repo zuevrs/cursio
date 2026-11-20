@@ -4734,6 +4734,10 @@ sleep 30
             session.input(5, b"b");
         }
         assert_eq!(lists(&server.heard_within(Duration::from_millis(300))), 0);
+        // One that is nine seconds old is not old yet: a key typed now does not ask again (it is every ten seconds, and not every nine).
+        lock(&session.shared.feel.trip).at = Some(Instant::now().checked_sub(Duration::from_secs(9)).unwrap());
+        session.input(5, b"9");
+        assert_eq!(lists(&server.heard_within(Duration::from_millis(300))), 0, "nine seconds is not ten");
         // One that is more than ten seconds old is taken again at the next key, and the new one counts for a third of the answer.
         let old = Instant::now().checked_sub(Duration::from_secs(11)).unwrap();
         lock(&session.shared.feel.trip).at = Some(old);
