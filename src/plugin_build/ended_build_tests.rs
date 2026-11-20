@@ -14,7 +14,11 @@ fn build_of(windows: &str, unix: &str) -> Vec<String> {
     }
 }
 
-/// The most that a build of these tests may take before it is told that it waited for what it should not have: they hold a program for twelve seconds.
+/// How long the program that a build of these tests leaves, or waits for, lives: twelve seconds.
+const PROGRAM_LIVES: Duration = Duration::from_secs(12);
+
+/// The most that a build of these tests may take before it is told that it waited for what it should not have. A slow machine stretches it, but never up to the life of the program
+/// that tells a build that waited for it from one that did not (`slack_below`).
 const WAITED_TOO_LONG: Duration = Duration::from_secs(8);
 
 #[test]
@@ -28,8 +32,9 @@ fn a_build_that_ends_while_a_program_it_started_still_holds_its_pipes_is_not_wai
     let started = Instant::now();
     let built = build_plugin_dir("demo", &plugin_dir, &scratch.path().join("data"), Some(&words), None, &budgets).expect("the build runs");
     let took = started.elapsed();
+    let bound = crate::testkit::slack_below(WAITED_TOO_LONG, PROGRAM_LIVES);
     assert!(built.status.ok && !built.timed_out && built.exit_code == 0, "the build itself ended well: {}", built.stdout_summary);
-    assert!(took < WAITED_TOO_LONG, "the build was waited on for the program that it left, {took:?}");
+    assert!(took < bound, "the build was waited on for the program that it left, {took:?}");
 }
 
 #[test]
@@ -43,6 +48,7 @@ fn a_build_that_is_ended_at_its_budget_takes_what_it_started_with_it() {
     let started = Instant::now();
     let built = build_plugin_dir("demo", &plugin_dir, &scratch.path().join("data"), Some(&words), None, &budgets).expect("the build runs");
     let took = started.elapsed();
+    let bound = crate::testkit::slack_below(WAITED_TOO_LONG, PROGRAM_LIVES);
     assert!(built.timed_out && built.exit_code == 124, "the build was ended at its budget: {}", built.stdout_summary);
-    assert!(took < WAITED_TOO_LONG, "the program that the build had started lived on, and the build was waited on for it, {took:?}");
+    assert!(took < bound, "the program that the build had started lived on, and the build was waited on for it, {took:?}");
 }
