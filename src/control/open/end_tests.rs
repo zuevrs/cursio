@@ -27,7 +27,7 @@ fn each_shell_is_typed_the_line_it_reads_for_wait_and_for_close() {
         assert_eq!(typed_to_end(Path::new(shell), &words, Ending::Wait), Ok("cmd /c echo \"a b\" & exit\r".to_string()), "{shell}");
         assert_eq!(
             typed_to_end(Path::new(shell), &words, Ending::Close),
-            Ok("cmd /c echo \"a b\" & if errorlevel 1 (call set c=%^errorlevel%& echo.& call echo [ended with code %^c%: press Return to close this tab]& set /p \"x=\"& call exit %^c%) & exit\r"
+            Ok("cmd /c echo \"a b\" & if errorlevel 1 (call set c=%^errorlevel%& echo.& call echo [ended with code %^c%: press Return to close this tab]& set /p \"x=\"& call exit %^c%) else exit\r"
                 .to_string()),
             "{shell}"
         );

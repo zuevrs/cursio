@@ -455,9 +455,10 @@ fn typed_for_sh(line: &str, ending: Ending) -> String {
 /// What is typed after the line of a `cmd` tab for `--close`: `cmd` has no `$?` and no `read`, and reads `%errorlevel%` where a line is read and not where it is
 /// run, so the code is written `%^errorlevel%` and `call` reads it when it runs (`call set` keeps it, for `call` itself leaves 0 in `errorlevel`, which is why
 /// `if errorlevel 1` stands first). A program that failed says how, waits for Return (`set /p`) and ends the shell with its code (`call exit`); one that went
-/// well ends it with its 0. No space stands before an `&` that follows the code, or it is part of the code.
+/// well ends it with its 0, by the `else`: an `& exit` after the block is read by `cmd` as a part of the `if`, and a good run is skipped past it. No space stands
+/// before an `&` that follows the code, or it is part of the code.
 #[cfg(any(windows, test))]
-const CMD_CLOSE: &str = r#"& if errorlevel 1 (call set c=%^errorlevel%& echo.& call echo [ended with code %^c%: press Return to close this tab]& set /p "x="& call exit %^c%) & exit"#;
+const CMD_CLOSE: &str = r#"& if errorlevel 1 (call set c=%^errorlevel%& echo.& call echo [ended with code %^c%: press Return to close this tab]& set /p "x="& call exit %^c%) else exit"#;
 
 /// What is typed after the line of a PowerShell tab for `--close`, once `POWERSHELL_CODE` has read how the line went: the same as `CLOSE_END` says for `sh`.
 #[cfg(any(windows, test))]
