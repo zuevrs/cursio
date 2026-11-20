@@ -1038,3 +1038,5 @@ mod deep_paths_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod read_json_tests;
+#[cfg(test)]
+mod library_link_tests;
