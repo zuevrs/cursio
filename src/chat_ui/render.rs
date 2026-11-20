@@ -946,7 +946,7 @@ impl ChatView {
         let sticky = self.sticky_card(cx);
         let history_rail = history_rail::draw(self, has_todos, cx);
         let selection = self.selection_menu(window, cx);
-        // What asks the user something is one card over the field, and nothing else stands there while it is open: not the line on the card's edge (the
+        // What asks the user something is one card over the field, and nothing else stands there while it is open: not the strip docked on the card's top edge (the
         // working line, and the chips of the plan, the agents that run, what waits in the queue, what is offered to the message, the changes, the branch
         // and the server: `foot_chips`).
         let asking = self.ask_dock(window, cx);

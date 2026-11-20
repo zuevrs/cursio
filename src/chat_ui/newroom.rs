@@ -157,8 +157,8 @@ pub(super) struct OpenMenu {
     limit: Option<f32>,
 }
 
-/// Whether a list `list` tall reaches up over the head of the pane: it stands 8 points (and the `lift` of the working line that is over
-/// the card's edge) over `anchor`, the top of what the field stands on, which is `anchor` points under the top of the pane (the head is
+/// Whether a list `list` tall reaches up over the head of the pane: it stands 8 points (and the `lift` of the strip that is docked on
+/// the card's top edge) over `anchor`, the top of what the field stands on, which is `anchor` points under the top of the pane (the head is
 /// over that top, so a list that begins above it is over the head).
 pub(super) fn covers_head(anchor: f32, lift: f32, list: f32) -> bool {
     anchor - (S2 + lift) - list < 0.0
@@ -301,7 +301,7 @@ struct Marks {
     height: Cell<Option<f32>>,
     /// Whether that frame had the point of `pad_for` under the block.
     padded: Cell<bool>,
-    /// How high the gap over the card was in that frame, in real points (the 8 points and the lift of the strip on the card's edge): what the block grows by when a strip comes
+    /// How high the gap over the card was in that frame, in real points (the 8 points and the lift of the strip docked on the card's top edge): what the block grows by when a strip comes
     /// or goes is the change of it (`pad_for`).
     gap: Cell<f32>,
     /// The top of what the list of offers stands on: the card of the field and what is docked over it.
@@ -316,9 +316,9 @@ struct Marks {
     /// the place the card is going to, and not by one that it passes.
     slid: Cell<f32>,
     /// Where the top of the composer was drawn in the last frame in which it stood at the foot of the pane (the top of what is docked over the field,
-    /// or of the field itself; in the window, in real points), and how far the pill on the card's top edge reaches over it, in points of the design;
+    /// or of the field itself; in the window, in real points), and how high the strip docked on the card's top edge stands over it (`lift`), in points of the design;
     /// none when that frame had the field in the middle (see `ChatView::field_room`). It is the drawn place and not the one the list ends at: the
-    /// working line takes some of the field's room under the card, and what stands there is not the composer's own.
+    /// strip docked on the card's top edge takes some of the room over the card, and what stands there is not the composer's own.
     foot: Cell<Option<(f32, f32)>>,
     /// How high the row over the field is when it is whole, in real points, as the last frame that drew it measured it: from the top of its first line of parts to the foot of its last
     /// (`row_listener`). A pane that is too low squeezes the row's box and the parts are laid out whole all the same, so this is what the row needs, not what it was given. None until a
@@ -371,8 +371,8 @@ fn row_stands(pane: Option<f32>, row: Option<f32>, card: Option<f32>, gap: f32) 
     }
 }
 
-/// `row_stands` for what the last frames measured of this Thread's pane and of its block. `lift` is how far the pill on the card's top edge reaches over the card, which is how much the
-/// gap over the card is higher than the `S2` that it always has.
+/// `row_stands` for what the last frames measured of this Thread's pane and of its block. `lift` is how high the strip docked on the card's top edge stands over the card (none where
+/// there is no strip), which is how much the gap over the card is higher than the `S2` that it always has.
 fn row_stands_now(rest: &super::rest::Marks, marks: &Marks, lift: f32) -> bool {
     let pane = rest.pane_bottom().zip(marks.top.get()).map(|(foot, top)| foot - top);
     row_stands(pane, marks.row_high.get(), marks.card_high.get(), crate::scale::lens(S2 + lift))
@@ -716,14 +716,14 @@ impl ChatView {
     }
 
     /// What the composer says of itself when its children are laid out: where its top is drawn, and nothing where the field stands in the middle
-    /// (see `field_room`). `lift` is how far the pill on the card's top edge reaches over the composer.
+    /// (see `field_room`). `lift` is how high the strip docked on the card's top edge stands over the composer.
     pub(super) fn foot_listener(&self, middle: bool, lift: f32) -> impl Fn(Vec<gpui_kit::Bounds<gpui_kit::Pixels>>, &mut Window, &mut App) + 'static {
         let marks = self.placing.marks.clone();
         move |bounds, _, _| marks.foot.set(if middle { None } else { bounds.first().map(|bounds| (f32::from(bounds.origin.y), lift)) })
     }
 
     /// How much room the Thread keeps at the foot of its pane, from the Thread's own foot up to the top of what is drawn there: the field, what is
-    /// docked over it and the pill that reaches over the field's top edge, with what stands under them, in points of the design. None while the
+    /// docked over it and the strip that is docked on its top edge, with what stands under them, in points of the design. None while the
     /// field stands in the middle of the pane (an empty Thread) and before the first frame. The window asks it to put a note over the field and not
     /// over its buttons. Both ends are read where they were drawn, in the window, so that nothing between them has to be known.
     pub fn field_room(&self) -> Option<f32> {
@@ -905,8 +905,8 @@ impl ChatView {
     }
 
     /// The row over the field: the folder and the branch, where it runs, and the agent. It is a row that wraps (in a pane as narrow as the
-    /// phone's the agent is on a second line) and stands left under the edge of the field. The gap under it, 8 points over the field or over the line that stands
-    /// on the card's top edge (the chips, fix206), where there is one, is the block's own (`in_the_middle`): it gives way where the pane is too low for the block, and
+    /// phone's the agent is on a second line) and stands left under the edge of the field. The gap under it, 8 points over the field or over the strip that is docked
+    /// on the card's top edge (the working line and the chips), where there is one, is the block's own (`in_the_middle`): it gives way where the pane is too low for the block, and
     /// the row itself gives way after it, last of what the block holds (`GIVES_LAST`, b1893). Where the pane is lower than the row, that gap and the card together the block
     /// does not hold the row at all (`row_stands`, fix435): a row is whole or it is not there, and it is never drawn with its lower half behind the card.
     ///
@@ -1020,7 +1020,7 @@ impl ChatView {
         marks.padded.set(pad);
         marks.gap.set(gap);
         // The gaps of the block are children of their own that give way: in a pane lower than the block the block shrinks, and what it gives is, in this order, the 8 points
-        // under the card (they are the composer's padding, which no eye sees), the 8 over the card down to the `lift` of the line on its edge, and then the row over the field
+        // under the card (they are the composer's padding, which no eye sees), the 8 over the card down to the `lift` of the strip docked on its edge, and then the row over the field
         // (`GIVES_FIRST`, `GIVES_THEN`, `GIVES_LAST`). Where the block fits nothing moves; where it did not, the foot of the card was drawn past the pane's foot, where the
         // card of the Thread clips it (b1893: three Threads of one tab have a body of 103 points, and the row and the card alone are 104).
         let gap_over = div().h(px(S2 + lift)).min_h(px(lift)).flex_shrink(GIVES_THEN);
