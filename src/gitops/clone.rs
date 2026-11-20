@@ -635,3 +635,5 @@ fn read_lines(mut stream: impl Read, lines: &mpsc::Sender<String>) {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod unmake_tests;
