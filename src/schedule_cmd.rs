@@ -404,3 +404,5 @@ mod text_folding_tests;
 mod words_tests;
 #[cfg(test)]
 mod agent_word_tests;
+#[cfg(test)]
+mod hostile_times_tests;

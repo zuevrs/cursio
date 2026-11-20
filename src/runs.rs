@@ -110,8 +110,15 @@ pub fn path() -> PathBuf {
     crate::config::data_dir().join("schedule-history.jsonl")
 }
 
+/// Whether a time of the history is one that a clock and a calendar hold: from 1970 to the last second of the year 9999. The history is read in one place, here, and a
+/// line with a time that is not one is a damaged line (a file that was edited by hand or cut and joined): `schedule_cmd`, `schedule_words` and `zone` add to a time, take
+/// the difference of two and write them as dates, and a number as large as `i64` holds wraps or panics there.
+fn is_a_time(at: i64) -> bool {
+    (0..=crate::asked::LAST_SECOND as i64).contains(&at)
+}
+
 /// The runs in a history file, oldest first: each run as its last line says, the newest 500. A line that cannot be
-/// read is passed over, and a file that is not there is no history.
+/// read is passed over (a line that has a time that no clock holds, `is_a_time`, is one), and a file that is not there is no history.
 pub fn load(path: &Path) -> Vec<Run> {
     let Ok(meta) = std::fs::metadata(path) else {
         return Vec::new();
@@ -126,7 +133,7 @@ pub fn load(path: &Path) -> Vec<Run> {
     // Where each run stands, by its id: a file that was not tidied holds a line for each thing that changed in each of thousands of runs, and a
     // look through the runs for every line is the square of that (a file of 10 MB took a second).
     let mut places: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
-    for run in text.lines().filter_map(|line| serde_json::from_str::<Run>(line).ok()) {
+    for run in text.lines().filter_map(|line| serde_json::from_str::<Run>(line).ok()).filter(|run| is_a_time(run.started) && run.finished.is_none_or(is_a_time)) {
         match places.get(&run.id) {
             Some(&at) => runs[at] = run,
             None => {
@@ -277,6 +284,8 @@ pub fn with_read(history: &[Run], ids: &[u64]) -> Vec<Run> {
 mod files_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod instants_tests;
 
 #[cfg(test)]
 mod tests {
