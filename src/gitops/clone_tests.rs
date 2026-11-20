@@ -67,7 +67,6 @@ fn an_address_that_is_a_repository_is_read_whole_and_named() {
     assert_eq!(address("https://gitlab.com/group/project").unwrap().shown(), "project");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_address_that_could_be_an_option_a_program_or_a_walk_out_of_the_folder_is_refused() {
     let hostile: &[&str] = &[
