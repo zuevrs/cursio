@@ -623,7 +623,7 @@ pub(super) fn run_in_tab(rest: &[String]) -> Done {
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
     let mut panes = tab_launches(vec![args.words.clone()], here(), caller, machine());
-    let ending = (wait || close).then(|| if wait { Ending::Wait } else { Ending::Close });
+    let ending = (wait || close).then_some(if wait { Ending::Wait } else { Ending::Close });
     if let Some(ending) = ending {
         let typed = typed_to_end_in_the_tab(&args.words, ending)?;
         for pane in &mut panes {
