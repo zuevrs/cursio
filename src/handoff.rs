@@ -1542,7 +1542,6 @@ mod tests {
         dir
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_brief_is_written_privately_under_a_name_with_the_time_and_the_agents_and_the_oldest_of_fifty_go() {
         #[cfg(unix)]
@@ -1551,8 +1550,12 @@ mod tests {
         let path = save(&dir, "Claude Code", "Codex", "# brief\n", 1_791_900_000).unwrap();
         assert_eq!(path.file_name().unwrap().to_str().unwrap(), "20261013T140000Z-claude-code-to-codex.md");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "# brief\n");
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        // A mode is a Unix's: a Windows has none to read back.
+        #[cfg(unix)]
+        {
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        }
         // The same second, the same two agents: another file, and nothing is written over.
         let again = save(&dir, "Claude Code", "Codex", "# other\n", 1_791_900_000).unwrap();
         assert_ne!(path, again);
