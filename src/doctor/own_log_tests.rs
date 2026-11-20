@@ -95,7 +95,6 @@ fn scratch_missing(scratch: &Scratch) -> PathBuf {
     scratch.path().join("not-there")
 }
 
-#[cfg(unix)]
 #[test]
 fn only_the_newest_log_is_read_and_a_file_that_is_no_log_or_is_a_link_is_not() {
     let scratch = Scratch::new("doctor-own-log-newest");
@@ -106,14 +105,16 @@ fn only_the_newest_log_is_read_and_a_file_that_is_no_log_or_is_a_link_is_not() {
     put(&folder, "notes.txt", &[r#"{"notes": true}"#], 1);
     let (state, _) = own_log_state(facts(), "opencode", std::slice::from_ref(&folder));
     assert_eq!(state, serde_json::json!({"file": true, "lines": 2, "known": 2}), "the newest log, whatever its neighbours");
-    // A link that is named like a log and points at a real one is left alone, as the engine leaves it.
+    // A link that is named like a log and points at a real one is left alone, as the engine leaves it (a Windows account that may not make a
+    // link to a file has none to leave).
     let other = Scratch::new("doctor-own-log-target");
     let target = put(&made(&other), "target.log", &[KEYED], 1);
     let only_link = Scratch::new("doctor-own-log-link");
     let linked = made(&only_link);
-    crate::os_fs::symlink(&target, linked.join("opencode.log")).unwrap();
-    let (state, _) = own_log_state(facts(), "opencode", &[linked]);
-    assert_eq!(state["file"], false, "a link is no log of the agent's own");
+    if crate::os_fs::symlink(&target, linked.join("opencode.log")).is_ok() {
+        let (state, _) = own_log_state(facts(), "opencode", &[linked]);
+        assert_eq!(state["file"], false, "a link is no log of the agent's own");
+    }
 }
 
 #[test]
