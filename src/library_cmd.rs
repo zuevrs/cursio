@@ -830,12 +830,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg(unix)]
     #[test]
-    fn prompt_file_must_be_a_regular_file_within_the_limit() {
-        use std::ffi::CString;
-        #[cfg(unix)]
-        use std::os::unix::fs::OpenOptionsExt as _;
+    fn a_prompt_file_over_the_limit_or_that_is_a_folder_is_refused_on_every_system() {
         let (home, folders, library) = fixture("file-cap");
         let big = home.join("big.md");
         // Trailing newlines exceed MAX_PROMPT on disk even though trim_end_matches would shrink them if read whole.
@@ -843,7 +839,21 @@ mod tests {
         let (code, _, err) = run(&library, &folders, &format!("add prompt big --file '{}'", big.display()));
         assert_eq!(code, 1, "{err}");
         assert!(err.contains("too large") || err.contains("64 KB"), "{err}");
+        // A folder is no file to read a prompt from, and nothing is added for it.
+        let (code, _, err) = run(&library, &folders, &format!("add prompt folder --file '{}'", home.display()));
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("regular file"), "{err}");
+        assert!(library.prompts().items.is_empty(), "no prompt was added");
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
+    #[cfg(unix)]
+    #[test]
+    fn prompt_file_must_not_block_on_a_fifo() {
+        use std::ffi::CString;
+        #[cfg(unix)]
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let (home, folders, library) = fixture("file-fifo");
         let fifo = home.join("pipe.md");
         let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
