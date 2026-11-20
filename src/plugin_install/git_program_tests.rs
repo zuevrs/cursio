@@ -4,16 +4,13 @@
 //! bare name `git`, which the system looks up on the PATH of whatever started Cursio: a folder of it that is not named from the root
 //! (`.`, `bin`) is a folder of the child's own place, and a file called `git` there would run. Now the git is the one that
 //! `disk::git` found, run by its way from the root, and where none is found nothing is run. The stand-ins here are programs of the
-//! test's own folder; no real git is started and no environment variable is set.
+//! test's own folder (a shell script on a Unix, a batch file on Windows, which is what the program of a package manager is there); no real git is started and no environment variable is set.
 
-#[cfg(unix)]
 use super::*;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
 
-#[cfg(unix)]
 const WITHIN: Duration = Duration::from_secs(30);
 
 /// A program called `git` that leaves a file named `mark` behind it and prints the PATH it was given, or `none` where it was given
@@ -23,7 +20,15 @@ fn stand_in_git(folder: &Path, mark: &Path) -> PathBuf {
     stage::executable(&folder.join("git"), format!("#!/bin/sh\necho started > '{}'\n/usr/bin/printenv PATH || printf none\n", mark.display()))
 }
 
-#[cfg(unix)]
+/// The same on Windows, as a batch file: `if defined` is what tells a PATH that was given from one that was not (the system makes none up for a child that has none).
+#[cfg(windows)]
+fn stand_in_git(folder: &Path, mark: &Path) -> PathBuf {
+    let program = folder.join("git.cmd");
+    let text = format!("@echo off\r\necho started> \"{}\"\r\nif defined PATH goto given\r\necho none\r\ngoto :eof\r\n:given\r\necho %PATH%\r\n", mark.display());
+    std::fs::write(&program, text).unwrap();
+    program
+}
+
 #[test]
 fn when_no_git_is_found_nothing_is_started_and_a_git_of_the_path_is_not_looked_for() {
     let scratch = Scratch::new("git-door-none");
@@ -36,7 +41,6 @@ fn when_no_git_is_found_nothing_is_started_and_a_git_of_the_path_is_not_looked_f
     assert!(!mark.exists(), "a program called git on the PATH was started although no git was found");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_git_in_the_folder_it_runs_in_is_not_found_by_a_dot_in_the_path() {
     let scratch = Scratch::new("git-door-dot");
@@ -49,7 +53,6 @@ fn a_git_in_the_folder_it_runs_in_is_not_found_by_a_dot_in_the_path() {
     assert!(!mark.exists(), "the program in the project's own folder was started through a relative entry of the PATH");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_git_that_was_found_is_run_by_its_way_whatever_the_path_holds() {
     let scratch = Scratch::new("git-door-found");
@@ -65,18 +68,21 @@ fn the_git_that_was_found_is_run_by_its_way_whatever_the_path_holds() {
     assert!(!planted_mark.exists(), "a git of the PATH ran in its place");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_path_that_git_is_given_has_the_folders_named_from_the_root_only() {
     let scratch = Scratch::new("git-door-path");
     let folder = scratch.create();
     let git = stand_in_git(folder, &folder.join("started"));
-    let path = "bin:/usr/bin::.:/opt/homebrew/bin:node_modules/.bin";
+    // A relative entry, an empty one, a `.`, and on Windows an entry that has a root and no drive (`\Windows`) are dropped; the ones named from the root (from a drive) stay, in their order.
+    let (path, kept) = if cfg!(windows) {
+        (r"bin;C:\Windows;;.;D:\tools;node_modules\.bin;\Windows", r"C:\Windows;D:\tools")
+    } else {
+        ("bin:/usr/bin::.:/opt/homebrew/bin:node_modules/.bin", "/usr/bin:/opt/homebrew/bin")
+    };
     let told = run_git_with(Some(git), Some(path.into()), &["--version"], Some(folder), WITHIN).unwrap();
-    assert_eq!(told.trim(), "/usr/bin:/opt/homebrew/bin", "git starts programs by name (ssh, a helper) and a relative folder is the project's own");
+    assert_eq!(told.trim(), kept, "git starts programs by name (ssh, a helper) and a relative folder is the project's own");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_process_with_no_path_gives_git_no_path_made_up() {
     let scratch = Scratch::new("git-door-nopath");
