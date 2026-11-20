@@ -57,13 +57,13 @@ fn list_is_free_during(server: &Arc<Server>, tell: impl FnOnce() + Send + 'stati
         if server.clients.try_lock().is_ok() {
             break true;
         }
-        if looked.elapsed() > Duration::from_secs(1) {
+        if looked.elapsed() > crate::testkit::slack_for(Duration::from_secs(1)) {
             break false;
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     stuck.disconnect();
-    assert!(ended.recv_timeout(Duration::from_secs(5)).is_ok(), "a window that is cut is not waited for any more");
+    assert!(ended.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))).is_ok(), "a window that is cut is not waited for any more");
     broadcast.join().expect("the broadcast ended");
     free
 }

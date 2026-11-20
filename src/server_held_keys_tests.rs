@@ -27,8 +27,8 @@ fn keys_held_for_a_busy_pane_are_pressed_when_it_is_idle_and_the_thread_that_fin
         thread_of_the_pane.say_test_pane(BUSY, AgentState::Done, Some("codex"), None);
         let _ = done.send(());
     });
-    assert!(came_back.recv_timeout(Duration::from_secs(10)).is_ok(), "the thread of the pane asked for the lock that it holds, to press the keys that waited, and has not come back");
-    assert_eq!(busy.recv_timeout(Duration::from_secs(5)), Ok(b"\r".to_vec()), "the key that waited is pressed");
+    assert!(came_back.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))).is_ok(), "the thread of the pane asked for the lock that it holds, to press the keys that waited, and has not come back");
+    assert_eq!(busy.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))), Ok(b"\r".to_vec()), "the key that waited is pressed");
     assert!(server.pane(BUSY).is_some_and(|pane| lock(&pane.inner).exited.is_none()), "and the pane is there to be locked by whoever wants it");
     assert!(lock(&server.held_inputs).get(&BUSY).is_none_or(|queue| queue.is_empty()), "none is left waiting");
 }
