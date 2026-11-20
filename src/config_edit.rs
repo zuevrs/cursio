@@ -2110,6 +2110,13 @@ mod tests {
         assert_eq!(apply(SAMPLE, &[]).unwrap(), SAMPLE);
         let same = apply(SAMPLE, &[Change::Set { table: "font", key: "family", value: Setting::Text("Menlo".into()) }]).unwrap();
         assert_eq!(same, SAMPLE);
+        // The keys of the sample that have a comment on their line: a value written over itself is where the comment would go, and it stays, with the blanks before it.
+        let same = apply(
+            SAMPLE,
+            &[Change::Set { table: "", key: "theme", value: Setting::Text("dark".into()) }, Change::Set { table: "font", key: "size", value: Setting::Int(14) }],
+        )
+        .unwrap();
+        assert_eq!(same, SAMPLE, "a value that is as it was keeps the comment of its line");
     }
 
     fn folder(name: &str) -> std::path::PathBuf {
