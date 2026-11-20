@@ -3927,7 +3927,10 @@ impl OmpRpcBridge {
             return None;
         }
         let here = crate::os_fs::canonical(cwd).unwrap_or_else(|_| std::path::PathBuf::from(cwd));
-        (of_folder != crate::vendors::omp::project_folder(&here)).then_some(SESSION_OF_ANOTHER_FOLDER)
+        // The letters of the name are told apart by their case on a Unix and not on Windows, as the list of sessions has it (`after_name`): a folder that a terminal
+        // made under `c:\work\app` is the folder of `C:\Work\App`.
+        let own = crate::vendors::omp::project_folder(&here);
+        (crate::vendors::after_name(of_folder, &own) != Some("")).then_some(SESSION_OF_ANOTHER_FOLDER)
     }
 
     /// The session that omp is to be asked about before it is switched to `target`: the id in the name of a file `<time>_<id>.jsonl`, when omp is not in that
