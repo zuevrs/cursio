@@ -2,8 +2,9 @@
 //!
 //! A scene is DATA ONLY. Its layers are pictures that lie in the plugin's own folder, from the back to the front, each with how deep it lies; the window moves them a little with the
 //! pointer and draws them itself, and no program of the plugin runs for it. So a plugin may have no `run`: it is then only data, and the manifest may hold nothing else that a program
-//! would have to answer. What the manifest says is checked here in the words of its other tables (`line N: ...`); the pictures themselves are looked at when the window reads them
-//! (`plugin_scenes`), not when the manifest is read.
+//! would have to answer. The one setting that the window answers itself is `parallax` (b2700): how far the layers follow the pointer, a choice among the four steps of `plugin_scenes::Follow`
+//! that the plugin may narrow to some of them, kept in the person's own file; a data-only plugin may declare it and no other. What the manifest says is checked here in the words of its other
+//! tables (`line N: ...`); the pictures themselves are looked at when the window reads them (`plugin_scenes`), not when the manifest is read.
 //!
 //! A manifest that has the table names, in `engines.cursio`, the Cursio that first reads it (`BACKGROUNDS_SINCE`). A Cursio that does not know the table would ignore the scenes of a plugin
 //! that has a program and fail to read one that has none, so its turn-on refuses the plugin by the lowest build the manifest names (`needs::turn_on_refusal`), in words that say which
@@ -11,6 +12,7 @@
 //! `backgrounds_tests`.
 
 use super::*;
+use crate::plugin_scenes::Follow;
 
 /// Whether `name` is a plain name for a scene: one to `MAX_BACKGROUND_NAME` letters once the blanks at its ends are taken off, and no control character and no mark that shows nothing
 /// among them. The name stands in the list of Settings in the plugin's own words.
@@ -117,6 +119,27 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
             }
         }
     }
+    check_follow(manifest, raw)
+}
+
+/// What the manifest of a plugin that gives scenes says for the setting that the window answers itself, `parallax` (b2700): a choice, whose every choice is one of the steps of
+/// `plugin_scenes::Follow` and each of them once (a plugin may offer some of the four). Another kind, or a word the window has no step for, would be a setting that nothing answers.
+fn check_follow(manifest: &PluginManifest, raw: &str) -> Result<(), String> {
+    let Some(spec) = manifest.settings.iter().find(|spec| spec.key == Follow::SETTING) else { return Ok(()) };
+    let line = line_of(raw, &format!("\"{}\"", Follow::SETTING));
+    let steps = Follow::ALL.map(Follow::word).join(", ");
+    if spec.kind != SettingKind::Choice {
+        return Err(format!("line {line}: setting `{}` of a plugin that gives scenes is how far the layers follow the pointer, and the window reads it itself: it must be `kind = \"choice\"`", spec.key));
+    }
+    let mut seen = HashSet::new();
+    for choice in &spec.choices {
+        if Follow::from_word(choice).is_none() {
+            return Err(format!("line {line}: setting `{}` has the choice `{}`, which is no step: the choices are some of {steps}", spec.key, shown(choice, 40)));
+        }
+        if !seen.insert(choice.as_str()) {
+            return Err(format!("line {line}: setting `{}` has the choice `{choice}` more than once: each step is offered once", spec.key));
+        }
+    }
     Ok(())
 }
 
@@ -128,7 +151,8 @@ fn what_a_program_answers(manifest: &PluginManifest) -> Vec<&'static str> {
         ("rail", !manifest.rail.is_empty()),
         ("panels", !manifest.panels.is_empty()),
         ("fences", !manifest.fences.is_empty()),
-        ("settings", !manifest.settings.is_empty()),
+        // The window answers `parallax` itself (`check_follow`), so a plugin that holds that alone is still data only.
+        ("settings", manifest.settings.iter().any(|spec| spec.key != Follow::SETTING)),
         ("pane_actions", !manifest.pane_actions.is_empty()),
         ("composer_actions", !manifest.composer_actions.is_empty()),
         ("openers", !manifest.openers.is_empty()),

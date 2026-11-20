@@ -610,6 +610,9 @@ pub enum Pick {
     MostWorking(Option<u32>),
     /// Whether a reply draws the visuals that an agent wrote as a `visual` block (`draw_visuals`: off unless the file says on).
     DrawVisuals(bool),
+    /// How far the layers of the scenes that the plugin `plugin` gives follow the pointer (`parallax` in `[plugin.ID]`, b2700): this computer's own file, in the plugin's own table where the plugin's other
+    /// settings are, and nothing of the plugin is asked.
+    SceneFollow { plugin: String, follow: crate::plugin_scenes::Follow },
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1017,6 +1020,11 @@ impl Pick {
             Pick::MostWorking(Some(most)) => one("", "max_working_threads", Setting::Int(i64::from(*most))),
             Pick::MostWorking(None) => vec![Change::Unset { table: "", key: "max_working_threads" }],
             Pick::DrawVisuals(on) => one("", "draw_visuals", Setting::Bool(*on)),
+            Pick::SceneFollow { plugin, follow } => vec![Change::SetPluginSetting {
+                id: plugin.clone(),
+                key: crate::plugin_scenes::Follow::SETTING.to_string(),
+                value: Setting::Text(follow.word().to_string()),
+            }],
         }
     }
 

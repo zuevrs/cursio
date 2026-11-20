@@ -2,7 +2,6 @@
 //! monospace font discovery, fallback font list, live terminal font preview, and shell history file location.
 
 use super::*;
-use crate::chat_ui::backdrops;
 use crate::workspace::sidebar_swipe::{Heard, Verdict, last_heard};
 
 /// What each of the cursor's rows says under its title, and the words a search for it goes by: the page and its search read the same ones.
@@ -343,13 +342,8 @@ impl SettingsView {
         // What stands behind the room of an empty Thread: the field of letters that moves while the person is there, the plain ground, or a picture of code (`backdrops::all` is the one
         // list the choices are made from, so a background that is added to it is one more word of the chip: five are a chip and a list under it, `controls::select`). A scene whose plugin
         // is off is not in the list, and the chip shows what the Thread draws instead, while the file keeps the key it has (`backdrops::shown`).
-        let thread_background = self.choices(
-            "thread-background",
-            backdrops::all().iter().map(|entry| (entry.label(), entry.setting())).collect(),
-            backdrops::shown(&config.thread_background),
-            Pick::ThreadBackground,
-            cx,
-        );
+        // Where a plugin gives a scene each name of the list has a preview before it (`scene_rows.rs`).
+        let thread_background = self.thread_background_control(cx);
         // How far the words of the window stand from what is behind them (`text_contrast`, b2025): every look as it is, or its three steps of words taken further towards white (a dark look) or black.
         let text_contrast = self.segments(
             "text-contrast",
@@ -529,6 +523,12 @@ impl SettingsView {
         if !pair.is_empty() {
             let at = items.iter().position(|item| matches!(item, Item::Heading("Icons"))).unwrap_or(items.len());
             items.splice(at..at, std::iter::once(Item::Heading("Light and dark looks")).chain(pair));
+        }
+        // While the background is the scene of a plugin that offers steps for how far its layers follow the pointer, the row of the steps stands right under the row of the background (`scene_rows.rs`).
+        let follow = self.scene_follow_items(cx);
+        if !follow.is_empty() {
+            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Empty Thread background")).map_or(items.len(), |row| row + 1);
+            items.splice(at..at, follow);
         }
         items
     }
