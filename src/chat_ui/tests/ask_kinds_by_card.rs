@@ -297,7 +297,11 @@ static ROWS: [Row; 13] = [
             unseen(),
             unseen(),
             unseen(),
-            unseen(),
+            // The one link that was ever seen asked for by a card's agent: the owner's own sign-in to Droid.
+            tested_by(
+                &[(ASKS_OF_THE_ENGINE, "a_link_that_the_agent_asks_to_open_is_shown_and_opened_when_the_user_says_yes_and_not_before")],
+                "seen by the owner on 2026-11-20: its `device-pairing` login asked to open a link and the Thread showed `Open auth.factory.ai in your browser?`; the test gives the engine the standard frame of a link and not one recorded from Droid",
+            ),
             unseen(),
         ],
     },
@@ -354,7 +358,7 @@ static ROWS: [Row; 13] = [
 
 /// How many cells say `not seen` at the time of this study, of a hundred and thirty. It only goes DOWN: a cell that is found out takes the number down with it, and a card that is added
 /// with a row of cells that nobody has looked at is the reason for a line, and not for a number that goes up.
-const MOST_NOT_SEEN: usize = 82;
+const MOST_NOT_SEEN: usize = 81;
 
 /// How many cells say `untested`. The same: it only goes down.
 const MOST_UNTESTED: usize = 1;
@@ -486,7 +490,7 @@ fn markdown(rows: &[Row], cards: &[VendorId]) -> String {
                 }
                 Cell::Untested(why) => format!("untested {}", mark(&mut notes, (*why).to_string())),
                 Cell::Never { why, file, .. } => format!("never {}", mark(&mut notes, format!("{why} (`{file}`)"))),
-                Cell::NotSeen(note) if note.is_empty() => "not seen".to_string(),
+                Cell::NotSeen("") => "not seen".to_string(),
                 Cell::NotSeen(note) => format!("not seen {}", mark(&mut notes, (*note).to_string())),
             });
         }
