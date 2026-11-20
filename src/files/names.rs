@@ -39,11 +39,17 @@ fn cannot_hold(found: char) -> String {
     .to_string()
 }
 
-/// The device that Windows keeps `part` for, in capitals: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9`, in any case and with any ending after a dot
-/// (`nul.txt` is the device too).
+/// The device that Windows keeps `part` for, in capitals: `CON`, `PRN`, `AUX`, `NUL`, the console's own two (`CONIN$`, `CONOUT$`), `COM0` to `COM9` and `LPT0` to `LPT9`, and
+/// `COM` and `LPT` with a superscript one, two or three (`COM\u{b9}`, which the system reads as a port as it reads `COM1`), in any case and with any ending after a dot (`nul.txt`
+/// is the device too).
 fn device(part: &str) -> Option<String> {
     let stem = part.split('.').next().unwrap_or(part).trim_end().to_ascii_uppercase();
-    let numbered = |digits: Option<&str>| digits.is_some_and(|digits| matches!(digits.as_bytes(), [b'1'..=b'9']));
-    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered(stem.strip_prefix("COM")) || numbered(stem.strip_prefix("LPT"));
+    let numbered = |digits: Option<&str>| {
+        digits.is_some_and(|digits| {
+            let mut letters = digits.chars();
+            matches!((letters.next(), letters.next()), (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None))
+        })
+    };
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered(stem.strip_prefix("COM")) || numbered(stem.strip_prefix("LPT"));
     device.then_some(stem)
 }

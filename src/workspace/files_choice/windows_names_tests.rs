@@ -14,6 +14,8 @@ fn a_name_that_windows_keeps_from_a_name_is_refused_with_the_reason_and_is_a_nam
         ("docs/a:b", "a name cannot hold a colon here"),
         ("src/nul", "NUL is a name that Windows keeps for a device"),
         ("COM1.txt", "COM1 is a name that Windows keeps for a device"),
+        // MENDED to the new fact: `COM0` stood in the names that are made as they were (below); the system keeps it for a port as it keeps `COM1` (`files::names::device`).
+        ("COM0", "COM0 is a name that Windows keeps for a device"),
         ("what?.md", "a name cannot hold a question mark here"),
         ("report.", "a name cannot end with a dot or a blank here"),
     ] {
@@ -40,7 +42,7 @@ fn a_folder_is_refused_in_the_same_words_with_its_own_word_and_a_device_in_a_fol
 
 #[test]
 fn a_name_that_is_a_name_on_windows_too_is_made_as_it_was() {
-    for typed in ["console", "com10.md", "nullable", "aux2.txt", "COM0", "my.nul", "notes - v2.md"] {
+    for typed in ["console", "com10.md", "nullable", "aux2.txt", "my.nul", "notes - v2.md"] {
         assert!(new_path(root(), typed, Make::File).is_ok(), "{typed:?}");
     }
 }

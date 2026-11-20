@@ -30,14 +30,15 @@ fn windows_says_in_one_sentence_why_a_name_cannot_be_used() {
         ("com9.log", Some("COM9 is a name that Windows keeps for a device")),
         ("LPT1", Some("LPT1 is a name that Windows keeps for a device")),
         ("lpt9.x", Some("LPT9 is a name that Windows keeps for a device")),
+        // MENDED to the new fact: `COM0` and `LPT0` stood among the names below (`None`); the system keeps them for a port as it keeps `COM1` and `LPT1`.
+        ("COM0", Some("COM0 is a name that Windows keeps for a device")),
+        ("LPT0", Some("LPT0 is a name that Windows keeps for a device")),
         // A dot or a blank at the end is dropped.
         ("report.", Some(AT_THE_END)),
         ("docs ", Some(AT_THE_END)),
         ("...", Some(AT_THE_END)),
         // What is a name there: near misses of a device, and what a name usually is.
-        ("COM0", None),
         ("COM10", None),
-        ("LPT0", None),
         ("com", None),
         ("CONSOLE", None),
         ("nullable", None),
@@ -55,9 +56,37 @@ fn windows_says_in_one_sentence_why_a_name_cannot_be_used() {
     }
 }
 
+fn kept_for_a_device(device: &str) -> Option<String> {
+    Some(format!("{device} is a name that Windows keeps for a device"))
+}
+
+#[test]
+fn com0_and_lpt0_are_ports_as_com1_and_lpt1_are() {
+    for (part, device) in [("COM0", "COM0"), ("com0", "COM0"), ("Com0.log", "COM0"), ("LPT0", "LPT0"), ("lpt0.x", "LPT0")] {
+        assert_eq!(why_not_on(true, part), kept_for_a_device(device), "{part:?}");
+    }
+}
+
+#[test]
+fn the_superscript_digits_of_com_and_lpt_are_ports_too() {
+    for (part, device) in [("COM\u{b9}", "COM\u{b9}"), ("com\u{b2}", "COM\u{b2}"), ("Com\u{b3}.txt", "COM\u{b3}"), ("LPT\u{b9}", "LPT\u{b9}"), ("lpt\u{b2}.x", "LPT\u{b2}"), ("LPT\u{b3}", "LPT\u{b3}")] {
+        assert_eq!(why_not_on(true, part), kept_for_a_device(device), "{part:?}");
+    }
+}
+
+#[test]
+fn the_two_names_of_the_console_are_devices_in_any_case_and_only_with_their_dollar_sign() {
+    for (part, device) in [("CONIN$", "CONIN$"), ("conin$", "CONIN$"), ("CONOUT$", "CONOUT$"), ("Conout$.txt", "CONOUT$")] {
+        assert_eq!(why_not_on(true, part), kept_for_a_device(device), "{part:?}");
+    }
+    for part in ["CONIN", "CONOUT", "conin.txt", "my.conin$"] {
+        assert_eq!(why_not_on(true, part), None, "{part:?}");
+    }
+}
+
 #[test]
 fn a_mac_or_a_linux_says_nothing_of_any_name() {
-    for part in ["notes: v2.md", "a<b", "a|b", "what?", "*", "NUL", "nul.txt", "COM1", "lpt9", "report.", "docs ", "..."] {
+    for part in ["notes: v2.md", "a<b", "a|b", "what?", "*", "NUL", "nul.txt", "COM1", "lpt9", "COM0", "com\u{b9}", "CONIN$", "report.", "docs ", "..."] {
         assert_eq!(why_not_on(false, part), None, "{part:?}");
         // And the one that asks this computer says what the one that is told which computer it is says of it.
         assert_eq!(why_not(part), why_not_on(cfg!(windows), part), "{part:?}");
