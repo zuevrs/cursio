@@ -79,6 +79,11 @@ fn a_pid_file_that_lies_or_is_damaged_is_not_one() {
     for text in bad {
         assert_eq!(marker_of(text, None), None, "{text:?}");
     }
+    // The numbers of a program end where those of a pid do (`i32::MAX`): the last of them is a program, the one after it is not, and the first is one.
+    let with_pid = |pid: i64| marker_of(&format!(r#"{{"pid": {pid}, "sessionId": "s-1"}}"#), None);
+    assert_eq!(with_pid(i64::from(i32::MAX)).map(|marker| marker.pid), Some(i64::from(i32::MAX)));
+    assert_eq!(with_pid(i64::from(i32::MAX) + 1), None);
+    assert_eq!(with_pid(1).map(|marker| marker.pid), Some(1));
     // A time that no clock holds is no start, and a folder that is not whole is none: the marker is still one.
     for started in ["-5", "0", "\"yesterday\"", "99999999999999999999", "null"] {
         let text = format!(r#"{{"pid": 7, "sessionId": "s-1", "cwd": "relative/dir", "startedAt": {started}}}"#);
