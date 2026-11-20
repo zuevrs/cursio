@@ -217,10 +217,16 @@ fn table_control(inputs: &Inputs, part: Part, word: StartWord, said: Option<&str
 /// holds at the key says which is lit; a word that the card only NAMES, or one that it does not know, is shown by the chip and lights none, as the sheet of the Thread shows
 /// it, and is never offered.
 fn file_control(part: Part, id: &'static str, inputs: &Inputs) -> Option<Control> {
+    file_control_of(&key_of, part, id, inputs)
+}
+
+/// `file_control` with the lookup of a card's keys given: a test hands every card the keys of Codex's card, which no other card has today, to see that this guard, and not the lack of keys, is what
+/// leaves the file of every other agent alone (`starts_file_guard_tests`, b3012).
+pub(super) fn file_control_of(find: &dyn Fn(VendorId, &str) -> Option<&'static SettingKey>, part: Part, id: &'static str, inputs: &Inputs) -> Option<Control> {
     if inputs.card != WRITES_FILE_OF {
         return None;
     }
-    let key = key_of(inputs.card, id)?;
+    let key = find(inputs.card, id)?;
     let KeyKind::Pick(pick) = key.kind else { return None };
     let setting = fact(inputs.file, id);
     let held = setting.map_or(Held::Unset, |setting| setting.held);

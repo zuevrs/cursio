@@ -13,6 +13,7 @@
 //! to its foot and a thin light along its top edge: the owner's A949h, "the background is simple"; the glow that stood behind the composer for a day is out, his
 //! A998b) which, unlike the letters, is the same in a frame that moves and in one that stands still.
 
+use super::process_slot::Slot;
 use crate::config::ThreadBackground;
 
 /// The field's life as arithmetic.
@@ -34,29 +35,27 @@ mod legibility_tests;
 /// It is kept as the setting itself, the word of one of the five or the key of a plugin's scene, and NOT as a place in the list of `backdrops`: that list grows and shrinks as plugins are
 /// turned on and off (b2695), and a place in it would then point at another background. A slot that was never set holds the field of glyphs.
 #[cfg(not(test))]
-static BACKGROUND: std::sync::RwLock<Option<ThreadBackground>> = std::sync::RwLock::new(None);
+static BACKGROUND: Slot<Option<ThreadBackground>> = Slot::new(None);
 
 #[cfg(test)]
 std::thread_local! {
-    static BACKGROUND: std::cell::RefCell<Option<ThreadBackground>> = const { std::cell::RefCell::new(None) };
+    static BACKGROUND: Slot<Option<ThreadBackground>> = const { Slot::new(None) };
 }
 
 /// Tells the Threads what the setting says now (the setting itself or a borrow of it).
 pub fn set_background(setting: impl std::borrow::Borrow<ThreadBackground>) {
     let setting = setting.borrow().clone();
     #[cfg(not(test))]
-    if let Ok(mut slot) = BACKGROUND.write() {
-        *slot = Some(setting);
-    }
+    BACKGROUND.set(Some(setting));
     #[cfg(test)]
-    BACKGROUND.with(|slot| *slot.borrow_mut() = Some(setting));
+    BACKGROUND.with(|slot| slot.set(Some(setting)));
 }
 
 /// What the setting says.
 pub fn background() -> ThreadBackground {
     #[cfg(not(test))]
-    let held = BACKGROUND.read().ok().and_then(|slot| slot.clone());
+    let held = BACKGROUND.get();
     #[cfg(test)]
-    let held = BACKGROUND.with(|slot| slot.borrow().clone());
+    let held = BACKGROUND.with(Slot::get);
     held.unwrap_or_default()
 }

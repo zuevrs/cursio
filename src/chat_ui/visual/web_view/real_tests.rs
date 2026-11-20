@@ -284,6 +284,7 @@ const ASKED: &str = "CURSIO_REAL_VIEW";
 #[test]
 fn the_real_web_view_refuses_what_a_hostile_visual_asks_for_and_the_window_goes_on() {
     if std::env::var_os(ASKED).is_none() {
+        println!("SKIPPED: {ASKED} is not set, so no real web view was opened and nothing was checked");
         return;
     }
     let program = std::env::current_exe().expect("the path of this program");

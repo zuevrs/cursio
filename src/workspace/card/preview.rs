@@ -229,6 +229,7 @@ impl Preview {
     fn go_to_line(&mut self) {
         let Some(line) = self.line.take() else { return };
         let markdown = match self.file() {
+            // Lines are from 1, so line 0 and one past the end pick nothing: this is the one guard (`at_line` keeps what was named as it came, b3012).
             Shown::Text { rows, page, .. } if line >= 1 && line <= rows.len() => page.is_some(),
             _ => return,
         };

@@ -27,7 +27,8 @@ impl Workspace {
     fn preview_open_picking(&mut self, path: &Path, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.preview_open(path, window, cx);
         match self.files.card.preview.as_mut().filter(|preview| preview.path == path) {
-            Some(preview) => preview.line = line.filter(|line| *line >= 1),
+            // What a path or a search named is kept as it came: line 0 is no line, and `Preview::go_to_line` is the one place that says so (it picks from 1).
+            Some(preview) => preview.line = line,
             None => self.say_here("That file is not in the project that the Files panel shows".to_string(), true, cx),
         }
     }
