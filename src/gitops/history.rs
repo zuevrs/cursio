@@ -23,7 +23,10 @@ const FORMAT: &str = "--format=%x1e%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f";
 /// git quotes a name that has a quote or a line break in it).
 pub(super) fn parse(said: &str, asked: &str) -> Vec<FileCommit> {
     let mut found = Vec::new();
-    for record in said.split('\x1e') {
+    // A record begins with the mark, after the line break that ends the one before (the first, at the start of the text): a subject has no line break,
+    // so a mark in one begins nothing.
+    for record in said.split("\n\x1e") {
+        let record = record.strip_prefix('\x1e').unwrap_or(record);
         let mut fields = record.trim_start_matches('\n').splitn(5, '\x1f');
         let (Some(oid), Some(short), Some(author), Some(time), Some(rest)) = (fields.next(), fields.next(), fields.next(), fields.next(), fields.next()) else {
             continue;
