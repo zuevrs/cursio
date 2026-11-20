@@ -8,7 +8,7 @@
 //! to the row itself where it does not. Everything here is a plain number in the points that the scroller lays its children out in (the
 //! window's, with the scroll taken out), so that the frame's own numbers can be set against each other and a test can say what is meant.
 
-use super::{SettingsView, probe};
+use super::{Page, SettingsView, probe};
 use gpui_kit::{AnyElement, Bounds, IntoElement as _, Pixels, Styled as _, point};
 
 /// How far under the top of the page's window a row is put when the page is taken to it, in the points of the chrome (`controls::XL`; the
@@ -106,6 +106,15 @@ impl SettingsView {
             .size_full()
             .into_any_element(),
         )
+    }
+
+    /// The rows over the row that is lit on `page` changed their height after the page was taken to it, so the two turns that were made went by the page as it was: they are made
+    /// again, for as long as the row stays lit. The four frames of an agent's page are blocks of no height until its files are read, a moment after the page is drawn, and then they
+    /// take everything under them down by their own height (`agent_page_got`).
+    pub(super) fn lit_row_moved(&self, page: Page) {
+        if let Some(flash) = self.flash.as_ref().filter(|flash| flash.page == page) {
+            flash.scrolled.set(0);
+        }
     }
 
     /// Takes the page to the row that was gone to. `at` is the child of the page that holds it (a group of rows is one child) and `stood`

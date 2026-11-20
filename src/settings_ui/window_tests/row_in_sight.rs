@@ -89,3 +89,24 @@ fn a_row_that_a_search_went_to_is_in_sight_when_the_words_of_the_agents_page_com
     assert!(inside(switch, body), "so is its switch, which a person presses: {switch:?} in {body:?}");
     assert!(boxes.has("settings-lit"), "and the row is lit still: {:?}", boxes.0.keys().collect::<Vec<_>>());
 }
+
+/// A person who presses another agent of the list while the row that a search went to is still lit has left that row: the words of the agent that come in after the press are no
+/// reason to take the page down to it again, and the page stays at the top that the press gave it.
+#[gpui_kit::test]
+fn a_press_on_another_agent_leaves_the_row_that_a_search_went_to_and_the_words_that_come_in_do_not_take_the_page_back_to_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    super::welcome_settings::narrow(cx, handle, 1180.0, 800.0);
+    gone_to(cx, handle, &view, "search the words of threads", "agents/Search the words of Threads");
+    let boxes = super::agent_page::pick(cx, handle, "codex");
+    assert!(boxes.has("agent-page-row-codex"), "the agent is in the list: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    let titles: Vec<&str> = crate::welcome::Agent::all().iter().map(|agent| agent.title()).collect();
+    let agents = super::agent_list::entries_named(&titles).into_iter().map(|entry| (entry, crate::catalogue::State::Ready)).collect();
+    let home = super::agent_list::home_of("words-come-in-after-a-press");
+    std::fs::create_dir_all(home.join("project")).unwrap();
+    super::agent_list::put_in(cx, handle, &view, agents, &home);
+    drawn(cx, handle);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("agent-page-frame-cursio"), "the frames of the agent that was pressed are in the page now: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    let top = cx.update(|cx| f32::from(view.read(cx).scroll.offset().y));
+    assert!(top.abs() < 0.5, "the page is at its top, where the press put it: {top}");
+}
