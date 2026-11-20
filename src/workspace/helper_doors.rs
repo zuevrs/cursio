@@ -13,7 +13,7 @@ pub(super) const PARENT_BASE: f32 = 30.0;
 /// What the button `To tab` takes: its padding at both ends, the picture, the gap and the two words.
 pub(super) const TO_TAB_WIDTH: f32 = 68.0;
 /// The words of the button, and of the line of the pane's menu that takes its place.
-pub(super) const TO_TAB_WORDS: &str = "To tab";
+pub(super) const TO_TAB_WORDS: &str = tr_const!("To tab");
 
 /// What the head of a pane has for the pane that began it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ impl Workspace {
                 .active(move |style| style.bg(quiet.pressed))
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)
-                .tooltip(widgets::tip_of(format!("Began by {name}"), Some("A press goes to it"), theme))
+                .tooltip(widgets::tip_of(tr_f!("Began by {name}", name = name), Some(tr!("A press goes to it")), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.go_to_manager(manager, window, cx);
@@ -103,13 +103,13 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text_dim)
-                .when(!menu_open, |button| button.tooltip(widgets::tip("Break pane out to a tab", Some("It is listed under its Manager's row"), None, theme)))
+                .when(!menu_open, |button| button.tooltip(widgets::tip(tr!("Break pane out to a tab"), Some(tr!("It is listed under its Manager's row")), None, theme)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.break_pane_out(id, window, cx);
                 }))
                 .child(glyph(assets::OPEN, controls::ICON_SMALL, theme.text_dim))
-                .child(TO_TAB_WORDS),
+                .child(tr!(TO_TAB_WORDS)),
             move || format!("pane-to-tab-{id}"),
         )
         .into_any_element()

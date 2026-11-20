@@ -38,10 +38,10 @@ pub enum Kind {
 impl Kind {
     pub fn word(self) -> &'static str {
         match self {
-            Kind::Permission => "Permission",
-            Kind::Question => "Question",
-            Kind::Plan => "Plan",
-            Kind::SignIn => "Sign-in",
+            Kind::Permission => tr!("Permission"),
+            Kind::Question => tr!("Question"),
+            Kind::Plan => tr!("Plan"),
+            Kind::SignIn => tr!("Sign-in"),
         }
     }
 
@@ -327,11 +327,12 @@ pub enum Place {
 }
 
 impl Place {
+    /// The place as the line of the Thread that tells where an ask was answered names it (`(from the rail)`): a phrase of its own, asked of the language.
     pub fn words(self) -> &'static str {
         match self {
             #[cfg(test)]
-            Place::Chat => "the thread",
-            Place::Rail => "the rail",
+            Place::Chat => tr!("the thread"),
+            Place::Rail => tr!("the rail"),
         }
     }
 }
@@ -402,10 +403,15 @@ pub enum Refused {
 impl Refused {
     pub fn words(&self) -> String {
         match self {
-            Refused::Already { by, label } => format!("Already answered from {}: {label}", by.words()),
-            Refused::Gone => "That is not asked any more".to_string(),
-            Refused::NoSuchOffer => "That is not one of the choices".to_string(),
-            Refused::NoWords => "Nothing to say".to_string(),
+            // One whole sentence for each place that an answer can come from.
+            Refused::Already { by, label } => match by {
+                #[cfg(test)]
+                Place::Chat => tr_f!("Already answered from the thread: {label}", label = label),
+                Place::Rail => tr_f!("Already answered from the rail: {label}", label = label),
+            },
+            Refused::Gone => tr!("That is not asked any more").to_string(),
+            Refused::NoSuchOffer => tr!("That is not one of the choices").to_string(),
+            Refused::NoWords => tr!("Nothing to say").to_string(),
         }
     }
 }
@@ -566,7 +572,7 @@ impl Queue {
             Pick::Option(at) => match waiting.options.get(*at) {
                 Some(choice) => choice.label.clone(),
                 // A source that does not know its offers (the list is read from the pane's screen as the answer is typed).
-                None if waiting.options.is_empty() => format!("option {}", at + 1),
+                None if waiting.options.is_empty() => tr_f!("option {}", at + 1),
                 None => return Err(Refused::NoSuchOffer),
             },
             Pick::Text(text) if text.trim().is_empty() => return Err(Refused::NoWords),

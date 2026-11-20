@@ -25,14 +25,14 @@ impl Shell {
     /// one's own words) is not the end of the ask: the ask stays in the queue until the choice that sends it.
     pub(super) fn answer_menu(&mut self, key: &rail::Key, option: usize, label: Option<&str>, cx: &mut Context<Self>) -> Typed {
         let Some(workspace) = self.workspace_of(&key.0) else {
-            return Typed::Refused("Not sent: that computer is not open".to_string());
+            return Typed::Refused(tr!("Not sent: that computer is not open").to_string());
         };
         let answer = match workspace.read(cx).answer_keys(key.1, option, label, cx) {
             Ok(answer) => answer,
             Err(unsent) => return Typed::Refused(unsent.words().to_string()),
         };
         if !answer.stays_open && !self.take_ask(key, option, cx) {
-            let words = self.asks_refused.as_ref().map_or_else(|| "Not sent".to_string(), |refused| refused.words());
+            let words = self.asks_refused.as_ref().map_or_else(|| tr!("Not sent").to_string(), |refused| refused.words());
             return Typed::Refused(words);
         }
         let stays_open = answer.stays_open;
@@ -94,7 +94,7 @@ impl Shell {
             .rail_entries(cx)
             .iter()
             .find(|agent| agent.key == key)
-            .map_or_else(|| "the agent".to_string(), |agent| agent.title().to_string());
+            .map_or_else(|| tr!("the agent").to_string(), |agent| agent.title().to_string());
         self.hold_answer(&key, option, label.to_string(), title, window, cx);
         // While it is held, the card says what is about to be sent, in the rail's words for it.
         if let Some(held) = self.rail_pending.as_ref().filter(|held| held.key == key && held.is_held()) {

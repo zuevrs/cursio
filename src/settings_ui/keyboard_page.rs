@@ -34,20 +34,20 @@ pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'sta
     let mut all: Vec<_> = Group::ALL
         .into_iter()
         .flat_map(|group| ROWS.iter().filter(move |row| row.group == group))
-        .map(|row| (row.title(), if row.rebindable { String::new() } else { FIXED.to_string() }, KEY_WORDS, None))
+        .map(|row| (row.title(), if row.rebindable { String::new() } else { tr!(FIXED).to_string() }, KEY_WORDS, None))
         .collect();
-    all.insert(0, (PRESET_TITLE, String::new(), PRESET_WORDS, None));
-    all.insert(1, (PREFIX_TITLE, PREFIX_OFF.to_string(), PREFIX_WORDS, None));
-    all.push((RESTORE_TITLE, "Every command has the keys Cursio gives it".to_string(), "keyboard shortcuts reset defaults restore undo all keys", None));
+    all.insert(0, (tr!(PRESET_TITLE), String::new(), PRESET_WORDS, None));
+    all.insert(1, (tr!(PREFIX_TITLE), tr!(PREFIX_OFF).to_string(), PREFIX_WORDS, None));
+    all.push((tr!(RESTORE_TITLE), tr!("Every command has the keys Cursio gives it").to_string(), "keyboard shortcuts reset defaults restore undo all keys", None));
     all
 }
 
 /// The row of the prefix, the key that starts a chain as tmux's ⌃B does, and what it says while no prefix is set. Its id is what a recording of it
 /// is called, so that its probe names are the ones of a command's (`key-record-prefix`).
-const PREFIX_TITLE: &str = "Prefix";
+const PREFIX_TITLE: &str = tr_const!("Prefix");
 const PREFIX_ID: &str = "prefix";
 const PREFIX_WORDS: &str = "keyboard shortcuts prefix tmux chain chains leader second key two keys";
-const PREFIX_OFF: &str = "Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does";
+const PREFIX_OFF: &str = tr_const!("Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does");
 
 /// What a recording says under the row: the keys, or a modifier tapped twice, and with `over` that Backspace takes the key away. A modifier is named as the keys of the system say it
 /// (`Tap::glyph`: a Mac's four glyphs, and on a PC the words on its caps), and on a PC the Windows key is not among them: the system keeps it and a tap of it never reaches the page.
@@ -59,16 +59,19 @@ fn recording_words(over: bool) -> String {
 pub(super) fn recording_words_as(pc: bool, over: bool) -> String {
     let named: Vec<String> = Tap::ALL.into_iter().filter(|tap| !(pc && *tap == Tap::Cmd)).map(|tap| tap.glyph_as(pc)).collect();
     let Some((last, first)) = named.split_last() else { return String::new() };
-    let taps = format!("{} or {last}", first.join(", "));
-    let away = if over { ", Backspace takes this key away" } else { "" };
-    format!("Press the keys you want, or tap {taps} twice. Esc leaves it as it is{away}")
+    let taps = tr_f!("{} or {last}", first.join(", "), last = last);
+    if over {
+        tr_f!("Press the keys you want, or tap {taps} twice. Esc leaves it as it is, Backspace takes this key away", taps = taps)
+    } else {
+        tr_f!("Press the keys you want, or tap {taps} twice. Esc leaves it as it is", taps = taps)
+    }
 }
 
 /// What a command says under its name when its keys cannot be changed here.
-const FIXED: &str = "Fixed: this key is not changed here";
+const FIXED: &str = tr_const!("Fixed: this key is not changed here");
 
 /// The row that puts every command's keys back.
-const RESTORE_TITLE: &str = "Restore all defaults";
+const RESTORE_TITLE: &str = tr_const!("Restore all defaults");
 
 /// A key that was recorded and is waiting to be put on a command that another one has: the page asks first.
 #[derive(Clone, Debug)]
@@ -153,20 +156,20 @@ impl SettingsView {
         let page = &self.keys_page;
         let theme = &self.theme;
         if let Some(pending) = page.pending.as_ref().filter(|pending| pending.id == row.id) {
-            let other = row_of(pending.other).map_or("another command", |other| other.title());
+            let other = row_of(pending.other).map_or(tr!("another command"), |other| other.title());
             let keys = pending.token.glyphs_after(chains::prefix_of(&self.config.keys).as_ref());
-            return Some((SharedString::from(format!("{keys} is used by {other}")), theme.warn));
+            return Some((SharedString::from(tr_f!("{keys} is used by {other}", keys = keys, other = other)), theme.warn));
         }
         if let Some(recording) = page.recording.filter(|recording| recording.id == row.id) {
             return Some(match page.refused {
                 Some(why) => (SharedString::from(why), theme.danger),
-                None if recording.chain => (SharedString::from("Now the key that comes after the prefix. Esc leaves it as it is"), theme.text),
+                None if recording.chain => (SharedString::from(tr!("Now the key that comes after the prefix. Esc leaves it as it is")), theme.text),
                 None if recording.at.is_some() => (SharedString::from(recording_words(true)), theme.text),
                 None => (SharedString::from(recording_words(false)), theme.text),
             });
         }
         if !row.rebindable {
-            return Some((SharedString::from(FIXED), theme.text_dim));
+            return Some((SharedString::from(tr!(FIXED)), theme.text_dim));
         }
         // At rest a row says what its keys do that is not plain: a key that waits for a longer one, or a sequence (k4 of `build184`).
         page.notes
@@ -195,7 +198,7 @@ impl SettingsView {
             });
         }
         if tokens.is_empty() && recording.is_none_or(|recording| recording.at.is_some()) {
-            cluster = cluster.child(div().flex_none().text_size(px(12.5)).text_color(theme.text_faint).child("No key"));
+            cluster = cluster.child(div().flex_none().text_size(px(12.5)).text_color(theme.text_faint).child(tr!("No key")));
         }
         if recording.is_some_and(|recording| recording.at.is_none()) {
             cluster = cluster.child(self.key_recording_well(id, cx));
@@ -206,7 +209,7 @@ impl SettingsView {
         }
         if recording.is_some_and(|recording| recording.at.is_some()) {
             cluster = cluster.child(named(
-                widgets::button(SharedString::from(format!("key-remove-{id}")), "Remove", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_remove_recorded(cx))),
+                widgets::button(SharedString::from(format!("key-remove-{id}")), tr!("Remove"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_remove_recorded(cx))),
                 move || format!("key-remove-{id}"),
             ));
         }
@@ -214,18 +217,18 @@ impl SettingsView {
             let can_replace = row_of(pending.other).is_some_and(|other| other.rebindable);
             if can_replace {
                 cluster = cluster.child(named(
-                    widgets::button(SharedString::from(format!("key-replace-{id}")), "Replace", Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_replace(cx))),
+                    widgets::button(SharedString::from(format!("key-replace-{id}")), tr!("Replace"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_replace(cx))),
                     move || format!("key-replace-{id}"),
                 ));
             }
             cluster = cluster.child(named(
-                widgets::button(SharedString::from(format!("key-cancel-{id}")), "Cancel", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_cancel(cx))),
+                widgets::button(SharedString::from(format!("key-cancel-{id}")), tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_cancel(cx))),
                 move || format!("key-cancel-{id}"),
             ));
         }
         if edit::is_changed(row, &self.config.keys) && recording.is_none() && pending.is_none() {
             cluster = cluster.child(named(
-                widgets::button(SharedString::from(format!("key-reset-{id}")), "Reset", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_reset(id, cx))),
+                widgets::button(SharedString::from(format!("key-reset-{id}")), tr!("Reset"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_reset(id, cx))),
                 move || format!("key-reset-{id}"),
             ));
         }
@@ -260,7 +263,7 @@ impl SettingsView {
             // The modifier's cap twice: two taps.
             Token::Double(_) => card_keys(&token.glyphs(), &theme),
             Token::Chain(chord) => {
-                let prefix = chains::prefix_of(&self.config.keys).map_or_else(|| "Prefix".to_string(), |prefix| prefix.glyphs());
+                let prefix = chains::prefix_of(&self.config.keys).map_or_else(|| tr!("Prefix").to_string(), |prefix| prefix.glyphs());
                 div()
                     .flex_none()
                     .flex()
@@ -286,7 +289,7 @@ impl SettingsView {
             .text_color(theme.text)
             .cursor_pointer()
             .relative()
-            .child("Press the keys\u{2026}")
+            .child(tr!("Press the keys\u{2026}"))
             .children(self.bring_mark(&format!("key-recording-{id}")))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_stop(cx)));
         named(well, move || format!("key-recording-{id}")).into_any_element()
@@ -336,12 +339,12 @@ impl SettingsView {
             || self.config.keys.rows.keys().any(|id| !id.starts_with(crate::keymap::send::PREFIX) && !id.starts_with(crate::config_edit::KEY_MODE_PREFIX))
             || self.config.keys.prefix.is_some();
         items.push(self.row(
-            RESTORE_TITLE,
-            "Every command has the keys Cursio gives it",
+            tr!(RESTORE_TITLE),
+            tr!("Every command has the keys Cursio gives it"),
             "keyboard shortcuts reset defaults restore undo all keys",
             div().when(changed, |holder| {
                 holder.child(named(
-                    widgets::button("key-restore-all", "Restore", Kind::Secondary, self.theme)
+                    widgets::button("key-restore-all", tr!("Restore"), Kind::Secondary, self.theme)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_restore_all(cx))),
                     || "key-restore-all".to_string(),
                 ))
@@ -545,7 +548,7 @@ impl SettingsView {
             key => {
                 let chord = Chord::new(mods, key);
                 if Chord::parse(&chord.unparse()).as_ref() != Some(&chord) {
-                    self.keys_page.refused = Some("That key cannot be used for a shortcut");
+                    self.keys_page.refused = Some(tr!("That key cannot be used for a shortcut"));
                     cx.notify();
                     return true;
                 }
@@ -688,7 +691,7 @@ impl SettingsView {
 // ---- presets --------------------------------------------------------------------------------------------------------------------------------
 
 /// What the block of presets is called, and the words that find it besides.
-const PRESET_TITLE: &str = "Preset";
+const PRESET_TITLE: &str = tr_const!("Preset");
 const PRESET_WORDS: &str = "keyboard shortcuts preset presets ghostty kitty tmux zellij herdr terminal keys another terminal apply back to cursio import moving in config file";
 
 /// How many lines of what changes are drawn before the rest is counted.
@@ -698,17 +701,17 @@ impl SettingsView {
     /// The presets: the keys of another terminal, looked at before they are applied. They stand before the groups of commands, under the card of
     /// the keys that work from anywhere and over `In the window` (`shortcut_items`), because they choose all the keys of the groups at once.
     pub(super) fn key_preset_item(&self, cx: &mut Context<Self>) -> Item {
-        Item::Block { label: PRESET_TITLE, words: PRESET_WORDS, body: self.key_preset_block(cx).into_any_element() }
+        Item::Block { label: tr!(PRESET_TITLE), words: PRESET_WORDS, body: self.key_preset_block(cx).into_any_element() }
     }
 
     /// What is said over the choices: whose keys these are now.
     fn key_preset_about(&self) -> &'static str {
         match presets::current(&self.config.keys) {
             Some(now) if now.id == "cursio" => {
-                "Start from the keys of another terminal. What changes is shown before anything is written. The keys in an old terminal's own file come with Settings, Appearance, Import"
+                tr!("Start from the keys of another terminal. What changes is shown before anything is written. The keys in an old terminal's own file come with Settings, Appearance, Import")
             }
-            Some(_) => "These are the keys of the preset that is lit. Another preset adds its keys to them",
-            None => "These are your own keys. A preset adds its keys to them, and takes none away",
+            Some(_) => tr!("These are the keys of the preset that is lit. Another preset adds its keys to them"),
+            None => tr!("These are your own keys. A preset adds its keys to them, and takes none away"),
         }
     }
 
@@ -722,7 +725,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(PRESET_TITLE, self.key_preset_about()))
+            .child(self.block_title(tr!(PRESET_TITLE), self.key_preset_about()))
             .child(self.key_preset_bar(lit.map(|preset| preset.id), cx));
         if let Some(preset) = looked_at {
             block = block.child(self.key_preset_preview(preset, cx));
@@ -778,12 +781,12 @@ impl SettingsView {
             .child(named(div().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(plan.summary())), || "key-preset-summary".to_string()));
         card = card.children(lines.into_iter().take(PRESET_LINES).map(text));
         if more > 0 {
-            card = card.child(text(format!("and {more} more")));
+            card = card.child(text(tr_f!("and {more} more", more = more)));
         }
         if !plan.restore {
-            card = card.child(text(format!("Keys from {}", preset.source)));
+            card = card.child(text(tr_f!("Keys from {}", preset.source)));
         }
-        let apply = if plan.restore { "Back to Cursio" } else { "Apply" };
+        let apply = if plan.restore { tr!("Back to Cursio") } else { tr!("Apply") };
         let buttons = div()
             .flex()
             .flex_wrap()
@@ -796,7 +799,7 @@ impl SettingsView {
                 ))
             })
             .child(named(
-                widgets::button("key-preset-cancel", if plan.moves.is_empty() && plan.prefix == PrefixMove::Keep { "Close" } else { "Cancel" }, Kind::Quiet, theme)
+                widgets::button("key-preset-cancel", if plan.moves.is_empty() && plan.prefix == PrefixMove::Keep { tr!("Close") } else { tr!("Cancel") }, Kind::Quiet, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_cancel_preset(cx))),
                 || "key-preset-cancel".to_string(),
             ));
@@ -844,10 +847,10 @@ impl SettingsView {
 fn shell_meaning(prefix: &Chord) -> Option<&'static str> {
     let plain = prefix.mods == Mods { ctrl: true, ..Mods::NONE };
     match (plain, prefix.key.as_str()) {
-        (true, "b") => Some("back one character"),
-        (true, "a") => Some("the start of the line"),
-        (true, "e") => Some("the end of the line"),
-        (true, "f") => Some("forward one character"),
+        (true, "b") => Some(tr!("back one character")),
+        (true, "a") => Some(tr!("the start of the line")),
+        (true, "e") => Some(tr!("the end of the line")),
+        (true, "f") => Some(tr!("forward one character")),
         _ => None,
     }
 }
@@ -856,7 +859,7 @@ impl SettingsView {
     /// The row of the prefix: the key that starts a chain of two, as tmux's does, and what it costs.
     fn key_prefix_row(&self, cx: &mut Context<Self>) -> Item {
         let detail = Some(self.key_prefix_detail());
-        let item = self.row_told(PREFIX_TITLE, detail, PREFIX_WORDS, self.key_prefix_control(cx));
+        let item = self.row_told(tr!(PREFIX_TITLE), detail, PREFIX_WORDS, self.key_prefix_control(cx));
         self.key_pointed(PREFIX_ID, item, cx)
     }
 
@@ -866,18 +869,18 @@ impl SettingsView {
         if self.keys_page.recording.is_some_and(|recording| recording.id == PREFIX_ID) {
             return match self.keys_page.refused {
                 Some(why) => (SharedString::from(why), theme.danger),
-                None => (SharedString::from("Press the key that starts a chain. Esc leaves it as it is, Backspace turns the prefix off"), theme.text),
+                None => (SharedString::from(tr!("Press the key that starts a chain. Esc leaves it as it is, Backspace turns the prefix off")), theme.text),
             };
         }
         match chains::prefix_of(&self.config.keys) {
-            None => (SharedString::from(PREFIX_OFF), theme.text_dim),
+            None => (SharedString::from(tr!(PREFIX_OFF)), theme.text_dim),
             Some(prefix) => {
                 let keys = prefix.glyphs();
                 let lost = match shell_meaning(&prefix) {
-                    Some(meaning) => format!("a shell in a pane no longer gets it ({keys} means {meaning} there)"),
-                    None => "a program in a pane no longer gets it".to_string(),
+                    Some(meaning) => tr_f!("a shell in a pane no longer gets it ({keys} means {meaning} there)", keys = keys, meaning = meaning),
+                    None => tr!("a program in a pane no longer gets it").to_string(),
                 };
-                let words = format!("Press {keys}, then the key of a command within a second and a half. While it is the prefix, {lost}: press it twice to send it");
+                let words = tr_f!("Press {keys}, then the key of a command within a second and a half. While it is the prefix, {lost}: press it twice to send it", keys = keys, lost = lost);
                 (SharedString::from(words), theme.warn)
             }
         }
@@ -893,7 +896,7 @@ impl SettingsView {
         cluster = match (&prefix, recording) {
             (_, Some(_)) => cluster.child(self.key_recording_well(id, cx)),
             (Some(prefix), None) => cluster.child(self.key_chip(id, 0, &Token::Chord(prefix.clone()), cx)),
-            (None, None) => cluster.child(div().flex_none().text_size(px(12.5)).text_color(theme.text_faint).child("None")),
+            (None, None) => cluster.child(div().flex_none().text_size(px(12.5)).text_color(theme.text_faint).child(tr!("None"))),
         };
         if prefix.is_none() && recording.is_none() {
             let shown = self.key_plus_shown(id, cx);
@@ -901,13 +904,13 @@ impl SettingsView {
         }
         if prefix.is_some() && recording.is_some() {
             cluster = cluster.child(named(
-                widgets::button(SharedString::from(format!("key-remove-{id}")), "Remove", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_remove_recorded(cx))),
+                widgets::button(SharedString::from(format!("key-remove-{id}")), tr!("Remove"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_remove_recorded(cx))),
                 move || format!("key-remove-{id}"),
             ));
         }
         if prefix.is_some() && recording.is_none() {
             cluster = cluster.child(named(
-                widgets::button(SharedString::from(format!("key-reset-{id}")), "Reset", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_reset(id, cx))),
+                widgets::button(SharedString::from(format!("key-reset-{id}")), tr!("Reset"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_reset(id, cx))),
                 move || format!("key-reset-{id}"),
             ));
         }
@@ -919,35 +922,35 @@ impl SettingsView {
 
 /// The word over the first card of the page: the keys that work while another app is in front (`design51`, his A835). Where the system has none of
 /// them (Windows) the rows keep their names and say so, and the word still says what they are.
-pub(super) const FIRST_CARD: &str = "From any app";
+pub(super) const FIRST_CARD: &str = tr_const!("From any app");
 
 /// The two lists under the commands, read-only: the key modes and the programs that keys run, as the file writes them (`[[key_mode]]`, `[[key_run]]`). A
 /// person changes them in the file; the page says what each is in words, so that a key that does something is never found by pressing it.
-const KEY_MODES_TITLE: &str = "Key modes";
+const KEY_MODES_TITLE: &str = tr_const!("Key modes");
 const KEY_MODES_WORDS: &str = "keyboard key modes mode vim tmux overlay temporary keys leave escape";
-const KEY_MODES_ABOUT: &str = "Sets of keys that are on for a while. They are written in the config file as [[key_mode]], and turned on by a key or by the palette's Key mode line";
-const KEY_RUNS_TITLE: &str = "Keys that run a program";
+const KEY_MODES_ABOUT: &str = tr_const!("Sets of keys that are on for a while. They are written in the config file as [[key_mode]], and turned on by a key or by the palette's Key mode line");
+const KEY_RUNS_TITLE: &str = tr_const!("Keys that run a program");
 const KEY_RUNS_WORDS: &str = "keyboard key run script program command shell background folder";
-const KEY_RUNS_ABOUT: &str = "Programs of your own that a key runs. They are written in the config file as [[key_run]], and the first run of each asks once";
+const KEY_RUNS_ABOUT: &str = tr_const!("Programs of your own that a key runs. They are written in the config file as [[key_run]], and the first run of each asks once");
 
 /// What a search is given of the two lists, for the ones the file has.
 pub(super) fn extra_entries(keys: &crate::config::KeysConfig) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
     let mut all = Vec::new();
     if !crate::keymap::modes::Modes::of(keys).is_empty() {
-        all.push((KEY_MODES_TITLE, String::new(), KEY_MODES_WORDS, None));
+        all.push((tr!(KEY_MODES_TITLE), String::new(), KEY_MODES_WORDS, None));
     }
     if !crate::keymap::scripts::Scripts::of(keys).is_empty() {
-        all.push((KEY_RUNS_TITLE, String::new(), KEY_RUNS_WORDS, None));
+        all.push((tr!(KEY_RUNS_TITLE), String::new(), KEY_RUNS_WORDS, None));
     }
     all
 }
 
 /// What a mode is, in words: what its keys do, how it ends, and, when it says so, that it takes keys where an agent is typed to too.
 pub(super) fn mode_words(mode: &crate::keymap::modes::Mode) -> String {
-    let keys = if mode.keys.is_empty() { "It has no key that works".to_string() } else { mode.lines().join(", ") };
+    let keys = if mode.keys.is_empty() { tr!("It has no key that works").to_string() } else { mode.lines().join(", ") };
     let mut words = format!("{keys}. {}", mode.ending_words());
     if mode.takes_input {
-        words.push_str(". It takes keys where an agent is typed to too");
+        words.push_str(&format!(". {}", tr!("It takes keys where an agent is typed to too")));
     }
     words
 }
@@ -955,7 +958,7 @@ pub(super) fn mode_words(mode: &crate::keymap::modes::Mode) -> String {
 /// What a program that a key runs is, in words: what it runs and where, and the folder when the file names one.
 pub(super) fn script_words(script: &crate::keymap::scripts::Script) -> String {
     match &script.cwd {
-        Some(folder) => format!("{} (in the folder {folder})", script.says()),
+        Some(folder) => tr_f!("{} (in the folder {folder})", script.says(), folder = folder),
         None => script.says(),
     }
 }
@@ -966,15 +969,15 @@ impl SettingsView {
         let mut items = Vec::new();
         let modes = crate::keymap::modes::Modes::of(&self.config.keys);
         if !modes.is_empty() {
-            items.push(Item::Heading(KEY_MODES_TITLE));
-            items.push(Item::About(KEY_MODES_ABOUT));
-            items.push(Item::Block { label: KEY_MODES_TITLE, words: KEY_MODES_WORDS, body: self.key_modes_card(&modes).into_any_element() });
+            items.push(Item::Heading(tr!(KEY_MODES_TITLE)));
+            items.push(Item::About(tr!(KEY_MODES_ABOUT)));
+            items.push(Item::Block { label: tr!(KEY_MODES_TITLE), words: KEY_MODES_WORDS, body: self.key_modes_card(&modes).into_any_element() });
         }
         let scripts = crate::keymap::scripts::Scripts::of(&self.config.keys);
         if !scripts.is_empty() {
-            items.push(Item::Heading(KEY_RUNS_TITLE));
-            items.push(Item::About(KEY_RUNS_ABOUT));
-            items.push(Item::Block { label: KEY_RUNS_TITLE, words: KEY_RUNS_WORDS, body: self.key_runs_card(&scripts).into_any_element() });
+            items.push(Item::Heading(tr!(KEY_RUNS_TITLE)));
+            items.push(Item::About(tr!(KEY_RUNS_ABOUT)));
+            items.push(Item::Block { label: tr!(KEY_RUNS_TITLE), words: KEY_RUNS_WORDS, body: self.key_runs_card(&scripts).into_any_element() });
         }
         items
     }
@@ -1027,7 +1030,7 @@ impl SettingsView {
             .flat_map(|(_, _, words)| words.iter().filter_map(|word| Chord::parse(word)).map(|chord| chord.glyphs()).collect::<Vec<_>>())
             .collect();
         if glyphs.is_empty() {
-            return div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child("From the palette");
+            return div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(tr!("From the palette"));
         }
         div().flex_none().flex().items_center().gap(px(controls::XS)).children(glyphs.iter().map(|glyphs| card_keys(glyphs, &theme)))
     }
