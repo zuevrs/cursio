@@ -2406,6 +2406,8 @@ mod tests {
         // What the pull request held when it was read (`headRefOid`), and a commit that it did not.
         const HELD: &str = "1111111111111111111111111111111111111111";
         const NEW: &str = "2222222222222222222222222222222222222222";
+        // A commit that has letters in it, to be written in small letters and in capitals.
+        const LETTERS: &str = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
         let pull = |state, head_sha: &str| Pr {
             number: 12,
             state,
@@ -2438,6 +2440,11 @@ mod tests {
         // What is not known is not guessed: no commit that it held (a reading with none), or no commit of the branch.
         assert_eq!(menu(Some(pull(PrState::Merged, "")), Some(NEW)).0, only_the_old);
         assert_eq!(menu(Some(pull(PrState::Merged, HELD)), None).0, only_the_old);
+        // The same commit is the same in whatever case it is written: a branch that is at what the pull request held has nothing new, if one of them is in capitals.
+        let capitals = LETTERS.to_uppercase();
+        for state in [PrState::Merged, PrState::Closed] {
+            assert_eq!(menu(Some(pull(state, LETTERS)), Some(capitals.as_str())).0, only_the_old, "{state:?}, the commit it held in capitals");
+        }
         // The old one is shown as what it was, with how it ended at the end of its line; the new one can be chosen when nothing is going on.
         for (state, word) in [(PrState::Merged, "merged"), (PrState::Closed, "closed")] {
             let (_, lines) = menu(Some(pull(state, HELD)), Some(NEW));
