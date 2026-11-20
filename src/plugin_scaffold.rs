@@ -508,6 +508,11 @@ pub fn scaffold_plugin(
             "invalid plugin id `{id}`: must be 1..=40 lowercase ASCII letters, digits, or hyphens (`[a-z0-9][a-z0-9-]{{0,39}}`)"
         ));
     }
+    // `plugins\nul` is the device of that name and no folder: the plugin was never made, and what was said of it was `failed to create ...\nul\src: it is not there`. The words
+    // are those of the install, which refuses the same ids for the same reason (the rule of the id is not widened for it: a catalog that lists one is still a catalog).
+    if cfg!(windows) && crate::os_fs::names_a_device(id) {
+        return Err(format!("plugin id `{id}` is a name that Windows keeps for a device, so no folder can be called that there"));
+    }
     let dir = plugins_dir.join(id);
     if dir.exists() {
         return Err(format!(
@@ -669,4 +674,9 @@ mod attrs_tests;
 #[cfg(test)]
 #[path = "plugin_scaffold_toml_tests.rs"]
 mod toml_tests;
+
+// What of an id that Windows keeps for a device is made.
+#[cfg(test)]
+#[path = "plugin_scaffold_device_tests.rs"]
+mod device_tests;
 
