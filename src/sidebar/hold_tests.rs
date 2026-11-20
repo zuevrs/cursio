@@ -42,3 +42,17 @@ fn a_row_that_was_not_there_when_the_pointer_came_takes_its_place_by_what_it_say
     assert_eq!(drawn_by(&now, urgency), [2, 1, 0], "read now, what asks is first and what finished comes before what works");
     assert_eq!(drawn_by(&now, rank), [2, 0, 1], "the tabs that were there keep the places they had, the new one takes its own");
 }
+
+#[test]
+fn a_row_that_was_not_there_is_ranked_by_what_it_says_and_not_by_the_first_place_or_the_last_for_being_new() {
+    use crate::workspace::hold_still::Hold;
+    // Tab 1 asks and tab 2 works when the pointer comes, and tab 0 is new, and has finished: what finished comes between what asks and what works.
+    let before = [agent(1, Look::Waiting), agent(2, Look::Working)];
+    let hold = Hold::<(usize, u64)>::default();
+    assert!(hold.pointer(true));
+    hold.follow(|| before.iter().map(|row| ((0, row.tab), urgency(row))).collect());
+    let rank = |row: &Row| hold.rank(&(0, row.tab), urgency(row));
+    let now = [agent(0, Look::Done), agent(1, Look::Waiting), agent(2, Look::Working)];
+    assert_eq!(drawn_by(&now, rank), [1, 0, 2], "the new tab that finished is not put first (with what asks, and before it by its place) nor last");
+    assert_eq!(rank(&now[0]), urgency(&now[0]), "the rank of a row that was not held is the one that it has now");
+}
