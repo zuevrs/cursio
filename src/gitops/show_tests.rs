@@ -230,6 +230,22 @@ fn a_file_is_offered_at_head_and_at_its_last_ten_commits_the_newest_first_and_a_
 }
 
 #[test]
+fn a_commit_whose_subject_holds_a_mark_of_the_log_is_offered_with_its_subject_whole() {
+    let Some(place) = Place::new("show_marks") else { return };
+    let repo = place.repo("p");
+    for (number, subject) in ["Fix\u{1f}the parser", "Fix\u{1e}the loader", "Plain"].iter().enumerate() {
+        place.write(&repo, "a.txt", &format!("version {number}\n"));
+        place.save(&repo, subject);
+    }
+    let found = revisions_of(&repo, "a.txt").unwrap();
+    let details: Vec<&str> = found[1..].iter().map(|revision| revision.detail.as_str()).collect();
+    assert_eq!(details, ["Plain", "Fix\u{1e}the loader", "Fix\u{1f}the parser"], "{found:?}");
+    for (ix, revision) in found[1..].iter().enumerate() {
+        assert_eq!(text_at(&repo, &revision.rev, "a.txt"), format!("version {}\n", 2 - ix));
+    }
+}
+
+#[test]
 fn the_branch_a_project_grows_from_is_offered_when_it_is_not_where_the_project_is() {
     let Some(place) = Place::new("show_base") else { return };
     let repo = busy(&place, 2);
