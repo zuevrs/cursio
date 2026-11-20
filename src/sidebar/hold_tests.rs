@@ -33,4 +33,8 @@ fn a_row_that_was_not_there_when_the_pointer_came_takes_its_place_by_what_it_say
     let now = [agent(0, Look::Working), agent(1, Look::Working), agent(2, Look::Waiting)];
     let rank = |row: &Row| held.get(row.place).copied().unwrap_or_else(|| urgency(row));
     assert_eq!(drawn_by(&now, rank), [2, 0, 1], "a new tab that asks is not held back by a list it was not in");
+    // The tabs that were there stand as they stood while the new one is put by what it says: tab 1 finished unseen, which read now would put it before tab 0.
+    let now = [agent(0, Look::Working), agent(1, Look::Done), agent(2, Look::Waiting)];
+    assert_eq!(drawn_by(&now, urgency), [2, 1, 0], "read now, what asks is first and what finished comes before what works");
+    assert_eq!(drawn_by(&now, rank), [2, 0, 1], "the tabs that were there keep the places they had, the new one takes its own");
 }
