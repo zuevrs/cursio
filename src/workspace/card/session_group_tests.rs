@@ -65,7 +65,8 @@ fn the_open_group_grows_in_place_with_no_card_beside_the_column_and_shut_it_is_o
     }
     assert!(!all.contains_key("session-earlier-12"), "twelve rows and `Show 8 more` under them, as the panel lists");
     assert!(all.contains_key("side-earlier-count"), "the heading still says how many there are");
-    for gone in ["sessions-project", "session-new", "session-scope", "session-hidden"] {
+    // MENDED to the new fact (his A1028, rule 8): the head of the panel ends in `sessions-close` where the plus (`session-new`) stood, so it is the cross that is not drawn with the panel.
+    for gone in ["sessions-project", "sessions-close", "session-scope", "session-hidden"] {
         assert!(!all.contains_key(gone), "{gone} is not drawn: no panel beside the column, no row of the other place, no foot of the archived ones");
     }
     assert!(all.keys().all(|name| !name.starts_with("sessions-running")), "no group `Running` is drawn: {:?}", all.keys().collect::<Vec<_>>());

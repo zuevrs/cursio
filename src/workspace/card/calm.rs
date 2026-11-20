@@ -64,24 +64,6 @@ pub(super) fn meta_words(words: impl Into<SharedString>, ink: Hsla) -> gpui_kit:
     div().max_w(px(META_MOST)).truncate().text_size(px(11.5)).text_color(ink).child(words.into()).into_any_element()
 }
 
-/// The one thing to do in the head of a panel: an icon button filled with the primary tone.
-pub(in crate::workspace) fn primary_icon(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
-    let primary = design::primary(&theme);
-    div()
-        .id(id)
-        .size(px(controls::ICON_BUTTON))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(design::R_SMALL))
-        .cursor_pointer()
-        .bg(primary.fill)
-        .hover(move |style| style.bg(primary.hover))
-        .active(move |style| style.bg(primary.pressed))
-        .child(glyph(icon, controls::ICON, primary.ink))
-}
-
 /// The one text button of a panel's foot: filled with the primary tone, a control tall. It takes the room it is given (`flex_1`).
 /// When it cannot be pressed it is dim and does nothing; its tooltip says why.
 pub(in crate::workspace) fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>, enabled: bool, theme: Theme) -> Stateful<gpui_kit::Div> {

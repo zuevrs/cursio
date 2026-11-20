@@ -1456,8 +1456,9 @@ mod translations {
     /// button `Use the one Cursio finds` says), and no bare one takes its place: Workspace goes from 2623 to 2622 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         // Lowered by 1 where the four agent cards met the Q8 and Q9 batches (settle_batch_1118q9, the scanner of this file said so): 2624 to 2623; and by 1 more with the line of a browser that is not there
-        // (`pack_cards_text_walls_1119`, his A1013d): 2622.
-        ("Workspace", 2622),
+        // (`pack_cards_text_walls_1119`, his A1013d): 2622; and by 1 more with the tip `New Thread` that the plus of the Sessions head wore, gone with the plus (`fix_sessions_head_close_1120`, his A1028,
+        // the cross that takes its place has its tip through `tr!`): 2621.
+        ("Workspace", 2621),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         ("Settings", 1851),
