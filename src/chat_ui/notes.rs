@@ -272,11 +272,12 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
 
 /// The note of a change of a setting as an event of the Thread (the owner's A933b: `Thinking set to Default.` stood among the words of the Thread as a stray grey sentence): a hairline,
 /// the short words (`setting_notes::drawn`, `Thinking: Default`) in the middle of the line, a hairline. The words are as wide as they measure and the hairlines share the rest
-/// evenly, so the words are in the middle; they are set by the library as every note's words are, so a drag selects them, in `text_faint` and the size of the other notes. The line
+/// evenly, so the words are in the middle; they are set by the library as every note's words are, so a drag selects them, in the ink and the size of the other notes (`ink_of`: since b2898 the quiet ink,
+/// the one that `Continued with omp` is in; the faintest ink it was drawn in made the two notes of one role two greys, and on the Glass the faintest is a step under the quiet one). The line
 /// is `chat-note-rule-{ix}` and the words are `chat-note-{ix}`.
 fn event_rule(ix: usize, short: &str, theme: Theme, window: &Window, view: &WeakEntity<ChatView>) -> AnyElement {
     let hairline = || div().flex_1().min_w_0().child(design::divider(&theme, Tone::Ground));
-    let ink = theme.text_faint;
+    let ink = ink_of(false, theme);
     let words = div()
         .flex_initial()
         .min_w_0()
@@ -491,6 +492,17 @@ mod tests {
             assert_ne!(ink_of(false, theme), theme.text, "and is not the ink of the answer");
             assert_ne!(ink_of(false, theme), ink_of(true, theme));
         }
+    }
+
+    /// One role, one ink (b2898, the owner's A1023): the note of a change of a setting (`Thinking: Xhigh`, in the middle of a hairline) is drawn in the very ink of every other note (`Continued with omp`), which is the
+    /// quiet one; it was the faintest, and the two notes of one kind stood in two greys. A window test cannot read the colour of a word (GPUI keeps it), so the body of `event_rule` is read.
+    #[test]
+    fn the_note_of_a_change_of_a_setting_is_in_the_ink_of_every_other_note() {
+        let source = include_str!("notes.rs");
+        let from = source.find("fn event_rule(").expect("the note of a change of a setting");
+        let body = &source[from..from + source[from..].find("\n}\n").expect("the end of it")];
+        assert!(body.contains("ink_of(false, theme)"), "the note of a change of a setting takes the ink of the notes:\n{body}");
+        assert!(!body.contains("text_faint"), "and not the faintest, which is the ink of what is only there:\n{body}");
     }
 
     #[test]
