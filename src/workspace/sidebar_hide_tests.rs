@@ -875,6 +875,21 @@ fn the_drawer_is_solid_and_the_colour_that_the_list_shows_in_the_glass_and_in_cl
     }
 }
 
+/// His window is the dark look on the glass of macOS 26: in his picture of 2026-11-19 the list's tone, the Thread's pane and the gaps between the panes read 40 of 255 and the drawer read 57 (his words
+/// of 2026-11-20, «у нее цвет другой при наведении. не такой как при ручном раскрытии»): the drawer was laid over a middle grey, and the desktop under his window is darker. Pure arithmetic over the look as
+/// that glass makes it (the offscreen build never wears it, so the platform is named): the drawer reads the list's 40, within a level, and is solid.
+#[test]
+fn the_drawer_on_the_glass_of_macos_26_reads_the_forty_of_255_that_his_list_and_pane_show() {
+    use crate::glass_style::{Platform, Strength};
+    let scheme = crate::theme::schemes::find("dark").expect("the dark look is in the catalogue");
+    let glass = crate::theme::Theme::from_scheme(scheme).glassy_on(Platform::MacTinted, Strength::Calm);
+    assert!(glass.tint_counted, "the glass of macOS 26 is the one whose tint the system lays");
+    let drawer = super::sidebar_hide::drawer_ground(&glass);
+    let level = (drawer.to_rgb().r * 255.0).round() as i32;
+    assert!((drawer.a - 1.0).abs() < f32::EPSILON, "the drawer is solid, the panes do not show through it: {drawer:?}");
+    assert!((level - 40).abs() <= 1, "the drawer reads {level} of 255 where his list and pane read 40 (it read 57 over a middle grey)");
+}
+
 #[gpui_kit::test]
 fn with_the_setting_off_nothing_is_heard_and_no_button_or_mark_is_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Never);
