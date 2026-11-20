@@ -6,14 +6,12 @@
 //! What it is NOT: no network of Cursio's own (it is Codex that asks its account), no credential read or kept here (Codex reads its own), nothing written to disk, nothing started
 //! until a person presses the sign, and no other agent (Claude Code tells its limits to its status line and has nothing to ask, OpenCode tells none, and omp's way is later).
 //! Never in a test: a build for a test cannot start `codex` at all (`ask` there answers what the test said, or that Codex is not installed), and the conversation itself, `talk`,
-//! is a plain function of lines and a writer, so it is tested without a program; `run` is tried with a stand-in that is a few lines of `sh`.
+//! is a plain function of lines and a writer, so it is tested without a program; `run` is tried with a stand-in that is a few lines of `sh` (of PowerShell on Windows).
 
 use super::{Limits, parse_codex_rate_limits_read};
 use serde_json::{Value, json};
 use std::io::Write;
-// What `run` and `Launch` use: they are built where the question is asked, and for the tests of `run`, which start a stand-in of `sh` and are for Unix, so a build
-// for a test on Windows has none of them (nor `MOST_PRINTED`).
-#[cfg(any(not(test), unix))]
+// What `run` and `Launch` use: they are built where the question is asked, and for the tests of `run`, which start a stand-in (a few lines of `sh`, or of PowerShell).
 use std::{
     io::{BufRead as _, BufReader, Read as _},
     path::PathBuf,
@@ -28,9 +26,7 @@ use std::time::{Duration, Instant};
 /// (A build for a test starts no program, and its tests of `run` say their own time.)
 #[cfg(not(test))]
 const WITHIN: Duration = Duration::from_secs(15);
-/// How much of what the server prints is read: its answer is a kilobyte or two, and what comes before it (notices) is short. Only `run` reads it, and it is built
-/// where `run` is.
-#[cfg(any(not(test), unix))]
+/// How much of what the server prints is read: its answer is a kilobyte or two, and what comes before it (notices) is short.
 const MOST_PRINTED: u64 = 256 * 1024;
 /// How long what went wrong is said after it: the card says it where its age stands, and it is not for ever (a person who signed in meanwhile presses again).
 const FAILURE_STAYS: Duration = Duration::from_secs(30);
@@ -250,10 +246,8 @@ pub(crate) fn answer_in_test(outcome: Result<Limits, Failure>) -> Answering {
     Answering { before }
 }
 
-// `Launch` and `run` are built where a program is really started: by `ask`, which a build for a test does not use (it answers what the test said), and by the tests of
-// `run`, which start a stand-in of `sh` and are for Unix. A build for a test on Windows has neither of them, and nothing else uses them.
+// `Launch` and `run` are used by `ask`, which a build for a test does not use (it answers what the test said), and by the tests of `run`, which start a stand-in.
 /// A program and its words.
-#[cfg(any(not(test), unix))]
 #[derive(Clone, Debug)]
 pub(crate) struct Launch {
     pub program: PathBuf,
@@ -261,7 +255,6 @@ pub(crate) struct Launch {
 }
 
 /// Starts the program with no terminal and in a group of its own, talks to it (`talk`) and ends it with what it started, whatever the answer was. Gives up after `within`.
-#[cfg(any(not(test), unix))]
 pub(crate) fn run(launch: &Launch, within: Duration, now: i64) -> Result<Limits, Failure> {
     let deadline = Instant::now() + within;
     let mut command = crate::os_exec::command(&launch.program);
@@ -500,6 +493,52 @@ mod tests {
         let missing = Launch { program: PathBuf::from("/nonexistent/codex"), args: vec!["app-server".to_string()] };
         assert_eq!(run(&missing, Duration::from_secs(5), NOW), Err(Failure::NotInstalled));
         let quiet = Launch { program: PathBuf::from("/bin/sh"), args: vec!["-c".to_string(), "sleep 30".to_string()] };
+        let began = Instant::now();
+        assert_eq!(run(&quiet, Duration::from_millis(400), NOW), Err(Failure::Silent));
+        assert!(began.elapsed() < Duration::from_secs(10), "it gave up when its time was out, and did not wait for the program");
+    }
+
+    /// The stand-in of the tests above as a few lines of PowerShell, which every Windows has: it reads each line it is told and answers the two it knows.
+    #[cfg(windows)]
+    fn stand_in_on_windows(answer: &str) -> Launch {
+        let script = format!(
+            "$in = [Console]::In; while (($line = $in.ReadLine()) -ne $null) {{ if ($line.Contains('\"method\":\"initialize\"')) {{ [Console]::Out.WriteLine('{INITIALIZED}'); [Console]::Out.Flush() }} elseif ($line.Contains('\"method\":\"account/rateLimits/read\"')) {{ [Console]::Out.WriteLine('{answer}'); [Console]::Out.Flush(); exit 0 }} }}",
+        );
+        let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"].into_iter().map(String::from).chain([script]).collect();
+        Launch { program: root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"), args }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_program_that_answers_is_asked_and_ended() {
+        let told = run(&stand_in_on_windows(LIMITS), crate::testkit::slack_for(Duration::from_secs(30)), NOW).expect("the stand-in answers");
+        assert_eq!(told.five_hour.map(|window| window.used), Some(42.0));
+        assert_eq!(told.week.map(|window| window.used), Some(15.0));
+    }
+
+    /// What an install of Codex by npm leaves in the PATH on Windows is a batch file (`codex.cmd`) that starts the real program, and it is that file that `on_path` finds: it is asked
+    /// as a program is, and what it started is ended with it.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_batch_file_that_starts_the_server_is_asked_and_ended() {
+        let dir = crate::testkit::scratch::Scratch::new("codex_ask_batch");
+        let stand_in = stand_in_on_windows(LIMITS);
+        let [.., script] = &stand_in.args[..] else { unreachable!("the stand-in has its script") };
+        let line = format!("@\"{}\" -NoLogo -NoProfile -NonInteractive -Command \"{}\"\r\n", stand_in.program.display(), script.replace('"', "\\\""));
+        let shim = dir.create().join("codex.cmd");
+        std::fs::write(&shim, line).unwrap();
+        let told = run(&Launch { program: shim, args: vec!["app-server".to_string()] }, crate::testkit::slack_for(Duration::from_secs(30)), NOW).expect("the batch file's server answers");
+        assert_eq!(told.five_hour.map(|window| window.used), Some(42.0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_program_that_is_not_there_is_not_installed_and_one_that_says_nothing_is_given_up_on() {
+        let missing = Launch { program: PathBuf::from(r"C:\nonexistent\codex.exe"), args: vec!["app-server".to_string()] };
+        assert_eq!(run(&missing, Duration::from_secs(5), NOW), Err(Failure::NotInstalled));
+        // `cmd` starts `ping`, which says a line a second for thirty seconds and holds the pipe: the program that was started is not the one that is left.
+        let quiet = Launch { program: crate::os_shell::cmd_program(), args: ["/c", "ping", "-n", "31", "127.0.0.1"].map(String::from).to_vec() };
         let began = Instant::now();
         assert_eq!(run(&quiet, Duration::from_millis(400), NOW), Err(Failure::Silent));
         assert!(began.elapsed() < Duration::from_secs(10), "it gave up when its time was out, and did not wait for the program");
