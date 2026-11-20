@@ -141,6 +141,7 @@ pub fn parse(output: &str) -> Vec<Candidate> {
                 ordered,
             })
         })
+        .filter_map(sanitize_candidate)
         .collect()
 }
 
@@ -1845,6 +1846,8 @@ fn unescaped(word: &str) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod offered_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]
