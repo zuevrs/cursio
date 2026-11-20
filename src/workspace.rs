@@ -678,6 +678,9 @@ mod sidebar_hide;
 // The same drawer at the left edge for a list that a hand put away, with `tabs_hide` at `never` (his A964b).
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_edge_away_tests;
+// The same drawer on the Glass: it lays no fill, the layer under its strip is cut away, and the strip reads what the list reads over any desktop (his A1037c).
+#[cfg(all(test, feature = "offscreen"))]
+mod sidebar_hide_glass_tests;
 // The door of the `+` button: a right press on it ends with Customize view, under the other kind of new tab (`build129`, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod plus_door_tests;
@@ -2842,17 +2845,28 @@ impl Render for Workspace {
         layer.extend(self.drop_preview(window));
         // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.
         layer.extend(self.render_park(area, window, cx));
-        root = self.slide_layer(root, layer, (f32::from(viewport.width), f32::from(viewport.height)));
+        // The list that hides has its drawer over the panes. On the Glass the drawer lays no fill of its own (`drawer_fill`): what lies under its strip is cut away instead, so that the strip is the window's ground, which is
+        // what the list shows (`layer_beside_drawer`). It is told here, after the panes are made, because a native page of the Browser keeps the drawer's fill and may have been made by them.
+        let leaving = self.sidebar_leaving();
+        let drawer = drawer.filter(|_| edges.list() <= 0.0 && leaving.is_none());
+        let drawer_fill = self.drawer_fill();
+        let design_size = (f32::from(viewport.width), f32::from(viewport.height));
+        root = match drawer {
+            Some((out, width)) if drawer_fill.is_none() => self.layer_beside_drawer(root, layer, width, out, design_size, window.viewport_size()),
+            _ => self.slide_layer(root, layer, design_size),
+        };
         // While the person's own pages in the Browser are the system's view, everything laid over the panes below is one layer drawn with `deferred`: the window's composition puts
         // the view between the panes and that layer, so a menu, a sheet or the palette is over the page and not under it. With the pictures nothing is changed.
         let (mut root, panes) = if self.native_active() { (div().absolute().top_0().left_0().size_full(), Some(root)) } else { (root, None) };
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
-        let leaving = self.sidebar_leaving();
         if edges.list() > 0.0 || leaving.is_some() {
             root = root.child(self.render_sidebar(leaving.unwrap_or(edges.list()), window, cx));
         } else if let Some((out, width)) = drawer {
             // The list that hides: its drawer is over the panes, which do not move for it.
-            root = root.child(self.render_drawer(width, out, window, cx));
+            if drawer_fill.is_none() {
+                root = root.child(self.render_drawer_cast(width, out));
+            }
+            root = root.child(self.render_drawer(width, out, drawer_fill, window, cx));
         } else if let Some(mark) = self.render_hide_mark(window, cx) {
             // No drawer and a tab that needs the person: a thin mark at the left edge says so.
             root = root.child(mark);
