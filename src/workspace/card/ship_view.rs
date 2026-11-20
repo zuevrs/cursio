@@ -2445,6 +2445,11 @@ mod tests {
         for state in [PrState::Merged, PrState::Closed] {
             assert_eq!(menu(Some(pull(state, LETTERS)), Some(capitals.as_str())).0, only_the_old, "{state:?}, the commit it held in capitals");
         }
+        // A tip that is an empty word is no commit either: it is not a commit that the pull request did not hold, whichever way the pull request ended.
+        for state in [PrState::Merged, PrState::Closed] {
+            assert_eq!(menu(Some(pull(state, HELD)), Some("")).0, only_the_old, "{state:?}, and the branch has a tip with nothing in it");
+            assert_eq!(PullRequest::of(Some(&pull(state, HELD)), true, Some("")), PullRequest::Made("12".to_string()), "{state:?}");
+        }
         // The old one is shown as what it was, with how it ended at the end of its line; the new one can be chosen when nothing is going on.
         for (state, word) in [(PrState::Merged, "merged"), (PrState::Closed, "closed")] {
             let (_, lines) = menu(Some(pull(state, HELD)), Some(NEW));
