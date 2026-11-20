@@ -43,6 +43,7 @@ fn the_keyed_edge_reads_55_to_70_of_255_in_the_dark_looks_of_cursio_where_the_ri
     for (name, theme) in [("Dark", Theme::new(Appearance::Dark)), ("Dark, glass", Theme::new(Appearance::Dark).glassy())] {
         let ground = theme.field_ground();
         let (rest, keyed, ring) = (grey(theme.outline_of(ground)), grey(keyed_edge_of(&theme, ground, false)), grey(theme.focus));
+        eprintln!("{name}: the resting edge {rest:.1}, the keyed edge {keyed:.1} and the ring that was there {ring:.1} of 255");
         assert!((55.0..=70.0).contains(&keyed), "{name}: the keyed edge reads {keyed:.1} of 255 (the resting edge {rest:.1}, the ring {ring:.1})");
         assert!(keyed > rest + 4.0 && keyed < rest + 20.0, "{name}: one step over the resting edge: {rest:.1} then {keyed:.1}");
         assert!(ring > 140.0, "{name}: the ring that is no longer the field's edge reads {ring:.1}: the pin means something");
@@ -58,6 +59,7 @@ fn the_keyed_edge_reads_between_1_12_and_2_to_1_on_the_field_in_the_light_looks(
         let ground = theme.field_ground();
         let keyed = keyed_edge_of(&theme, ground, false);
         let read = contrast(keyed, ground);
+        eprintln!("{name}: the resting edge reads {:.3} and the keyed edge {read:.3} to 1 on the field's fill", contrast(theme.outline_of(ground), ground));
         assert!((1.12..=2.0).contains(&read), "{name}: the keyed edge reads {read:.3} to 1 on the field's fill");
         assert!(luminance(keyed) < luminance(theme.outline_of(ground)), "{name}: one step the other way, darker than the resting edge");
     }

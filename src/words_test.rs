@@ -1467,7 +1467,9 @@ mod translations {
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).
         // Lowered by 5 more with the one `webp_size` (b2812): the five byte strings of the duplicate in `chat_ui/pictures.rs` (`RIFF`, `WEBP`, `VP8L`, `VP8 `, `VP8X`) went out with it, and the reader that is
         // left is the image store's, which is no window file: 1233 to 1228 (settle_h_1120 met this row over `agent_page_retire`; the scanner of this file said so).
-        ("Thread", 1228),
+        // Lowered by 4 with the box that edits a message as the twin of the field (`fix_thread_fields_edge_edit_box_1120`, his A1037b): its `Cancel` pill (the text, the tip and the `Esc` of the tip)
+        // and its `Send` pill are gone, and the one row of the field's own controls that stands in their place has its tips through `tr!` (`Attach files`, `Dictate`) or from `send_ways`: 1228 to 1224.
+        ("Thread", 1224),
         // Lowered by 1 where the sheet of an agent's settings left (`agent_page_retire`): one bare text of a window file that is not Settings, Thread or Workspace went with it (the scanner of this file
         // said so); 941 to 940.
         ("Other window files", 940),
