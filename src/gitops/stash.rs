@@ -58,8 +58,9 @@ fn branch_of(message: &str) -> Option<String> {
 pub(super) fn stashes_in(said: &str) -> Vec<Stash> {
     let mut found = Vec::new();
     for record in said.split('\x1e') {
-        let fields: Vec<&str> = record.trim_start_matches('\n').split('\x1f').collect();
-        let [oid, time, message] = fields.as_slice() else { continue };
+        // The words are the person's and may hold the mark that ends a field: they are all that is left of the record after the other two.
+        let mut fields = record.trim_start_matches('\n').splitn(3, '\x1f');
+        let (Some(oid), Some(time), Some(message)) = (fields.next(), fields.next(), fields.next()) else { continue };
         if oid.is_empty() {
             continue;
         }
@@ -193,3 +194,6 @@ pub fn drop(root: &Path, which: &str, yes: bool) -> Result<Stash, Error> {
 pub fn told(stash: &Stash) -> String {
     format!("stash {} ({}) {}", stash.index, stash.short, one_line(&stash.title()))
 }
+
+#[cfg(test)]
+mod hostile_tests;
