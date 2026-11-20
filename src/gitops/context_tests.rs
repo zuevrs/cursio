@@ -438,6 +438,19 @@ fn what_is_not_a_whole_text_diff_is_refused_and_a_head_that_does_not_add_up_offe
 }
 
 #[test]
+fn a_head_at_the_largest_number_offers_nothing_and_has_no_number_added_to_it() {
+    let max = usize::MAX;
+    let of = |heads: &[String]| diff::Diff { hunks: heads.iter().map(|head| diff::Hunk { head: head.clone(), lines: Vec::new() }).collect(), binary: false };
+    // The end of a piece is where it starts and how long it is: a start with no room left for the length has no end.
+    assert!(context::gaps(&of(&[format!("@@ -{max},2 +{max},2 @@")]), None).is_none());
+    assert!(context::gaps(&of(&["@@ -1,2 +1,2 @@".to_string(), format!("@@ -{max},2 +{max},2 @@")]), None).is_none());
+    assert!(context::gaps(&of(&[format!("@@ -{max},2 +{max},2 @@"), "@@ -1,2 +1,2 @@".to_string()]), Some(10)).is_none());
+    // A piece with no line begins after the line that git names, and no line comes after the largest number.
+    assert!(context::gaps(&of(&[format!("@@ -{max},0 +{max},0 @@")]), None).is_none());
+    assert_eq!(Wide::read(&format!("@@ -{max},0 +{max},0 @@\n")), Err(Why::Unreadable));
+}
+
+#[test]
 fn the_pieces_and_the_opened_stretches_make_the_file_line_by_line_for_changes_of_every_shape() {
     let Some(place) = Place::new("ctx_shapes") else { return };
     let repo = repo_with(&place, "p", 60);
