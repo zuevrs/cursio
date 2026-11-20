@@ -749,7 +749,16 @@ impl Engine {
         self.titled = title;
     }
 
-    pub(super) fn show(&mut self, draw: Draw, out: &mut Vec<Out>) {
+    pub(super) fn show(&mut self, mut draw: Draw, out: &mut Vec<Out>) {
+        // The title of a call is the command that the agent ran, and a command can be as long as a message: it is told as far as a window takes it
+        // (what is longer than one piece of words is cut, with an ellipsis), as a window drops an event of more than `osc::REPORT_LIMIT` bytes whole.
+        if let Draw::Began { title, .. } | Draw::Info { title, .. } | Draw::Ended { title, .. } = &mut draw
+            && too_long(title)
+        {
+            let kept = crate::graphemes::head_bytes(title, piece_at(title)).len();
+            title.truncate(kept);
+            title.push('\u{2026}');
+        }
         if self.compacting && !self.is_replaying() && matches!(draw, Draw::Said { .. }) {
             return;
         }
