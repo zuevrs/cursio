@@ -26,7 +26,6 @@ fn is_super_user() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
-#[cfg(unix)]
 fn active(base: &Path, product: Product) -> Option<String> {
     list_in(base, Some(product), 1_000).into_iter().find(|info| info.active).map(|info| info.profile)
 }
@@ -82,5 +81,27 @@ fn the_note_of_a_rate_limit_does_not_say_that_a_profile_was_switched_to_when_the
     assert_eq!(outcome.note(), "Rate limit reached on profile work; could not save the change: permission was denied");
     assert_eq!(active(&base, Product::Claude).as_deref(), Some("work"), "the next start is on the profile it was on");
     drop(put_right);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The same where the accounts cannot make a folder that nobody may write in: the file of the accounts is marked read-only, which it is read through and which a write
+/// that puts a new file in its place is refused by.
+#[cfg(windows)]
+#[test]
+fn the_note_of_a_rate_limit_does_not_say_that_a_profile_was_switched_to_when_the_store_is_marked_read_only() {
+    let base = kit::folder("accounts-refused-note-read-only");
+    add_in(&base, Product::Claude, "work", 100).unwrap();
+    add_in(&base, Product::Claude, "team", 100).unwrap();
+    set_auto_rotate_in(&base, Some(Product::Claude), true).unwrap();
+    crate::os_fs::set_mode(&state_file(&base), 0o444).unwrap();
+    assert_eq!(active(&base, Product::Claude).as_deref(), Some("work"));
+
+    let outcome = on_rate_limit_in(&base, Product::Claude, "HTTP 429: rate_limit_error", 101).unwrap();
+    assert_eq!(outcome.exhausted_profile, "work");
+    assert!(outcome.next_profile.is_none() && outcome.handoff_env.is_none(), "a profile that was not switched to was handed over: {outcome:?}");
+    assert!(!outcome.auto_rotated, "the Thread was told that the active profile was rotated");
+    assert!(outcome.note().starts_with("Rate limit reached on profile work; could not save the change: "), "{}", outcome.note());
+    assert_eq!(active(&base, Product::Claude).as_deref(), Some("work"), "the next start is on the profile it was on");
+    let _ = crate::os_fs::set_mode(&state_file(&base), 0o644);
     let _ = std::fs::remove_dir_all(&base);
 }
