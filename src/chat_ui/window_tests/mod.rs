@@ -398,6 +398,7 @@ mod refused_open_note;
 mod thought_line;
 mod calls_grouped;
 mod govern_folder;
+mod govern_path;
 mod foot_undo;
 mod running_card;
 mod tray;
