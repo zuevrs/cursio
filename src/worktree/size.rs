@@ -5,8 +5,9 @@
 //!
 //! The measuring is bounded and gentle: it stops after `MOST_TIME` or `MOST_ENTRIES` and then says `at least`; it counts a link as the link and
 //! never goes into it (a link inside `target` that points at the person's home would otherwise be counted, or cleared); it does not cross onto
-//! another disk; and a file with two names is counted once. It is meant to be run away from the window's thread: `measure` takes as long as it takes
-//! up to its bounds, and nothing in the window waits for it.
+//! another disk; and a file with two names is counted once, where the system gives a file a number of its own to tell its names by (a Windows file
+//! has none here, and each of its names is counted). It is meant to be run away from the window's thread: `measure` takes as long as it takes up to
+//! its bounds, and nothing in the window waits for it.
 //!
 //! What `clear_build` removes is only what a build makes again: the folders of `BUILD_OUTPUT` at the top of the Worktree (`target`, `.next`), and
 //! only one that git ignores and that holds no file git tracks. `node_modules` and `.venv` are NOT in the list: a reinstall costs time and the network.
@@ -133,7 +134,8 @@ fn used(meta: &Metadata) -> u64 {
 }
 
 /// The bytes under `top` (not `top` itself) and the entries that were looked at, with what is in `skip` left out. Links are counted as links and
-/// not entered, a folder on another disk (`device`) is not entered, and a file that has another name already counted is not counted again.
+/// not entered, a folder on another disk (`device`) is not entered, and a file that has another name already counted is not counted again (where the
+/// system gives a file a number of its own: a Windows file has none here, so `dev`, `ino` and `nlink` of it say nothing and every name is counted).
 fn walk(top: &Path, skip: &[PathBuf], device: u64, budget: &mut Budget, names: &mut HashSet<(u64, u64)>) -> u64 {
     let mut bytes = 0u64;
     let mut folders = vec![top.to_path_buf()];
