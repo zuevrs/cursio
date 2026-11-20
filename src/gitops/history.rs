@@ -68,4 +68,4 @@ pub fn file_log(root: &Path, path: &str, n: usize) -> Result<Vec<FileCommit>, Er
 }
 
 #[cfg(test)]
-mod signed_tests;
+pub(super) mod signed_tests;

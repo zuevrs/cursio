@@ -14,7 +14,7 @@ fn slashed(path: &Path) -> String {
 /// Sets `log.showSignature` in the repository at `repo`, with a stand-in for `gpg` that says a signature is good and leaves a mark in a file each time git runs it, and
 /// signs the commit that HEAD is on: the same tree, parents, person and words, with a signature header, so that the commits made after it are on a signed one. What it gives
 /// back is that file: it is there once git has run the stand-in.
-fn sign_the_tip(repo: &Path) -> PathBuf {
+pub(in crate::gitops) fn sign_the_tip(repo: &Path) -> PathBuf {
     let inside = repo.join(".git");
     let ran = inside.join("stand-in-gpg-ran");
     let program = inside.join("stand-in-gpg");
@@ -33,8 +33,10 @@ fn sign_the_tip(repo: &Path) -> PathBuf {
     let signed = format!("{head}\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n AAAA\n -----END PGP SIGNATURE-----\n\n{words}\n");
     let oid = say(&["hash-object", "-t", "commit", "-w", "--stdin"], Some(signed.as_bytes()));
     say(&["update-ref", "HEAD", &oid], None);
-    // The stand-in has to be one that git runs and prints, or a test that goes on from here could not fail: what it says is in the log now.
-    let log = say(&["log", "-1", "--format=%s"], None);
+    // The stand-in has to be one that git runs and prints, or a test that goes on from here could not fail: what it says is in the log now. Asked as the person's own git
+    // would be, without the settings that every call of `git` here carries (`log.showSignature=false`, b3057: they are what keeps it out of what is read).
+    let own = disk::git().expect("a git to ask");
+    let log = run(&own, repo, &["log", "-1", "--format=%s"], &[], None, Duration::from_secs(60)).unwrap().out().trim_end().to_string();
     assert!(log.contains("Good signature"), "git prints what the stand-in says of the signature into the log: {log:?}");
     let _ = std::fs::remove_file(&ran);
     ran

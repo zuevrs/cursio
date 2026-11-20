@@ -31,8 +31,11 @@ fn long_names(count: usize) -> Vec<String> {
 
 #[test]
 fn every_group_of_paths_makes_a_command_line_that_the_system_can_start_with_the_longest_call_that_takes_one() {
-    // The longest of the calls that take a group: the commit of chosen paths, with what stands before them.
-    let before = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "user.useConfigOnly=true", "commit", "-F", "-", "--only", "--"];
+    // The longest of the calls that take a group: the commit of chosen paths, with what stands before them (the two settings of the log that every call of git has stand there too, b3057).
+    let before = [
+        "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "log.showSignature=false", "-c", "i18n.logOutputEncoding=UTF-8", "-c", "user.useConfigOnly=true", "commit", "-F",
+        "-", "--only", "--",
+    ];
     for count in [1, 200, 4_000, 20_000] {
         let paths = mixed_names(count);
         let groups = specs(&paths).unwrap();

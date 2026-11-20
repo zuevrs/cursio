@@ -167,6 +167,9 @@ pub use history::{FileCommit, file_log};
 pub mod turn;
 #[cfg(test)]
 mod turn_tests;
+/// What a person's own git configuration and environment put into what is read through the shared wrapper: a signature's check, another encoding, the lines of `GIT_TRACE`.
+#[cfg(test)]
+mod config_leak_tests;
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
@@ -930,7 +933,18 @@ fn git(root: &Path, args: &[&str], patience: Duration, looking: bool, input: Opt
     // A test can ask for more than a call is given (`tests::Place::new`): a machine that is busy is not what ends it.
     #[cfg(test)]
     let patience = patience.max(tests::patience());
-    let mut all = vec!["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"];
+    // What a person's own git configuration says of how a log is written is theirs and no part of what this reads: the check of a signature that `log.showSignature` has
+    // git print into the words of a commit, and an encoding of the log other than UTF-8 (`i18n.logOutputEncoding`) that makes the words of a commit unreadable here.
+    let mut all = vec![
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.quotepath=off",
+        "-c",
+        "log.showSignature=false",
+        "-c",
+        "i18n.logOutputEncoding=UTF-8",
+    ];
     if looking {
         all.insert(0, "--no-optional-locks");
     }
@@ -2416,6 +2430,16 @@ mod tests {
                 let mut env = env.borrow_mut();
                 env.retain(|(key, _)| key != "PATH");
                 env.push(("PATH".to_string(), Some(path.to_string())));
+            });
+        }
+
+        /// A variable that the programs of this test are run with, as the shell of a person would have set it (`GIT_TRACE`, `GH_REPO`, the name of an author): it is
+        /// theirs, and a program of this crate that must not be moved by it takes it away itself.
+        pub(super) fn env_is(&self, key: &str, value: &str) {
+            ENV.with(|env| {
+                let mut env = env.borrow_mut();
+                env.retain(|(name, _)| name != key);
+                env.push((key.to_string(), Some(value.to_string())));
             });
         }
 

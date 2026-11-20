@@ -80,8 +80,9 @@ fn commit_of(root: &Path, rev: &str) -> Result<Option<Oid>, Error> {
         let oid = ran.out().trim().to_string();
         return Ok((!oid.is_empty() && oid.chars().all(|ch| ch.is_ascii_hexdigit())).then_some(oid));
     }
-    // `--quiet` says nothing and exits with 1 for a name that is no commit; anything else is git refusing the folder or the call.
-    if ran.code == Some(1) && ran.stderr.is_empty() { Ok(None) } else { Err(failure(&ran)) }
+    // `--quiet` exits with 1 for a name that is no commit; anything else is git refusing the folder or the call. Only the code is read: what git writes besides (a trace that
+    // the person has asked of it with `GIT_TRACE`) is no part of the answer.
+    if ran.code == Some(1) { Ok(None) } else { Err(failure(&ran)) }
 }
 
 /// What a tree has at a path, as `git ls-tree -l` tells it: what kind of thing it is, and the size of a file.
