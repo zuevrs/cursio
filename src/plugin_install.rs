@@ -201,8 +201,8 @@ use headless_rank::goto::{Cand as RankCand, rank as rank_cands};
 pub struct InstallOutcome {
     pub id: String,
     pub manifest: PluginManifest,
-    // Read only by the tests that are for a Unix.
-    #[cfg(all(test, unix))]
+    // Read only by the tests.
+    #[cfg(test)]
     pub source: PluginSource,
     pub summary_text: String,
 }
@@ -1088,7 +1088,7 @@ pub fn install_plugin(
     Ok(InstallOutcome {
         id: manifest.id.clone(),
         manifest,
-        #[cfg(all(test, unix))]
+        #[cfg(test)]
         source: source_record,
         summary_text,
     })
@@ -1883,7 +1883,6 @@ mod text_folding_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::plugin_host::read_source_record;
     use std::sync::atomic::AtomicUsize;
 
@@ -1972,7 +1971,6 @@ title = "Ping"
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn install_from_local_bare_repo_and_from_folder_writes_source_json_and_keeps_off() {
         let root = make_temp_dir("install_ok");
@@ -2005,7 +2003,6 @@ title = "Ping"
         let _ = fs::remove_dir_all(&root);
     }
 
-    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn install_refuses_bad_manifest_id_mismatch_dotdot_outward_symlink_too_big_id_exists_and_pane_build() {
         let root = make_temp_dir("install_refusals");
@@ -2043,9 +2040,26 @@ title = "Ping"
         fs::write(symlink_folder.join("plugin.toml"), valid_manifest_toml("sym-plug", "Sym")).unwrap();
         fs::write(symlink_folder.join("run.sh"), "#!/bin/sh\n").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&outside_file, symlink_folder.join("leak.txt")).unwrap();
-        let err = install_plugin(&symlink_folder.to_string_lossy(), None, false, &opts).unwrap_err();
-        assert!(err.contains("symlink") && err.contains("outside"), "got: {err}");
+        {
+            std::os::unix::fs::symlink(&outside_file, symlink_folder.join("leak.txt")).unwrap();
+            let err = install_plugin(&symlink_folder.to_string_lossy(), None, false, &opts).unwrap_err();
+            assert!(err.contains("symlink") && err.contains("outside"), "got: {err}");
+        }
+        // Windows does not copy a link (copy_tree leaves it out), so there is nothing to refuse: what the link led to is not taken in, and the folder is installed without it.
+        // The link is a junction, which is the one that an account that may not make a symbolic link can make.
+        #[cfg(windows)]
+        {
+            let outside_folder = root.join("outside-folder");
+            fs::create_dir_all(&outside_folder).unwrap();
+            fs::write(outside_folder.join("secret.txt"), "secret").unwrap();
+            crate::os_fs::link_folder(&outside_folder, &symlink_folder.join("leak")).unwrap();
+            let installed = install_plugin(&symlink_folder.to_string_lossy(), None, false, &opts).unwrap();
+            assert_eq!(installed.id, "sym-plug");
+            let copy = opts.plugins_dir.join("sym-plug");
+            assert!(copy.join("plugin.toml").is_file());
+            assert!(fs::symlink_metadata(copy.join("leak")).is_err(), "the link was copied");
+            assert!(outside_folder.join("secret.txt").is_file(), "what the link led to is as it was");
+        }
 
         // 5. Too big (exceeds file or total cap).
         let big_folder = root.join("big-plug");
@@ -2154,7 +2168,6 @@ title = "Ping"
         let _ = fs::remove_dir_all(&root);
     }
 
-    #[cfg(unix)]
     #[test]
     fn update_snapshots_rotates_three_outdated_detects_behind_and_rollback_restores() {
         let root = make_temp_dir("update_rotates");
