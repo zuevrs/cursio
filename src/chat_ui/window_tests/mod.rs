@@ -674,3 +674,5 @@ mod visual_html_card;
 mod visual_html_live;
 // A finished helper of Claude Code has the chip `Transcript` as omp's has, and what it reads of the helper's file stands in the card (b2854).
 mod claude_helper_chip;
+// A choice of many that omp 19.0.0 asks as a list of ticks is one card of the Thread: the ticked offer opens ticked, a row for words, one button that sends all of it.
+mod ask_omp_ticks;
