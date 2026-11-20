@@ -6736,21 +6736,45 @@ pub fn run_daemon() -> std::io::Result<()> {
             .ok();
     }
 
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else {
-            continue;
-        };
-        // Only the user who started the server may talk to it: a socket is a shell.
-        if !crate::peer::same_user(&stream) {
-            continue;
-        }
-        let server = server.clone();
-        std::thread::Builder::new()
-            .name("client reads".into())
-            .spawn(move || server.serve(stream))
-            .ok();
-    }
+    serve_connections(
+        listener.incoming(),
+        |stream| {
+            // Only the user who started the server may talk to it: a socket is a shell.
+            if !crate::peer::same_user(&stream) {
+                return;
+            }
+            let server = server.clone();
+            std::thread::Builder::new()
+                .name("client reads".into())
+                .spawn(move || server.serve(stream))
+                .ok();
+        },
+        std::thread::sleep,
+    );
     Ok(())
+}
+
+/// How long the loop that takes connections rests after the `failures`-th accept in a row that failed: an accept that fails because the system has
+/// no descriptor to give (too many files open) fails again at once, and a loop that does not rest is a whole processor spent on it.
+fn accept_pause(failures: u32) -> Duration {
+    Duration::from_millis(20u64 << failures.min(6)).min(Duration::from_secs(1))
+}
+
+/// Takes the connections of `incoming` one after the other and gives each to `serve`; `rest` is how a failed accept waits before the next.
+fn serve_connections(incoming: impl Iterator<Item = std::io::Result<UnixStream>>, mut serve: impl FnMut(UnixStream), mut rest: impl FnMut(Duration)) {
+    let mut failures = 0u32;
+    for stream in incoming {
+        match stream {
+            Ok(stream) => {
+                failures = 0;
+                serve(stream);
+            }
+            Err(_) => {
+                rest(accept_pause(failures));
+                failures = failures.saturating_add(1);
+            }
+        }
+    }
 }
 
 // ---- the window's side of starting one ---------------------------------------
@@ -7316,6 +7340,11 @@ mod maker_lock_tests;
 #[cfg(test)]
 #[path = "server_join_gap_tests.rs"]
 mod join_gap_tests;
+
+/// The loop of the standalone server that takes connections rests after an accept that failed.
+#[cfg(test)]
+#[path = "server_accept_tests.rs"]
+mod accept_tests;
 /// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
 #[cfg(test)]
 #[path = "server_held_keys_tests.rs"]
