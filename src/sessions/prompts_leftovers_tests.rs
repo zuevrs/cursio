@@ -64,8 +64,11 @@ fn a_folder_of_a_hundred_thousand_session_files_gives_the_prompts_of_its_newest_
         std::fs::write(&path, format!("{}\n", user(&format!("prompt of file {n}"), Some(json!(THEN + (200 - n) * 1000))))).unwrap();
         crate::os_fs::set_modified(&path, later - Duration::from_secs(n)).unwrap();
     }
+    // The damage is worth the bytes of the paths that the reader lists: it holds each of the 100,200 until it has the newest, and a path is as long as the folder of its scratch is
+    // deep (the temp folder of the machine, which on Windows has the name of its user in it), so the size is what the paths come to here and not a number that one machine made.
+    let paths = 100_200 * (folder.as_os_str().len() as u64 + 1 + "f000000.jsonl".len() as u64);
     let mut matrix = Matrix::new("prompts big folder");
-    matrix.cell("100,000 session files in one folder", 0, || {
+    matrix.cell("100,000 session files in one folder", paths, || {
         let found = omp_prompts(home, MOST_PROMPTS);
         // One file is read for each of the newest 150: what the folder holds beyond them is only counted by its times.
         let wanted: Vec<String> = (0..150).map(|n| format!("prompt of file {n}")).collect();
