@@ -55,25 +55,27 @@ fn a_press_on_his_message_opens_the_box_that_edits_it_in_its_own_place_and_what_
         click_named(window, cx, "msg-box-3");
         assert_eq!(the_edit_of(&view, cx), Some((3, "second".to_string(), "second".len())), "a press opens the message, the caret at the end of its words");
         let open = frames_of(window, cx);
-        for name in ["msg-edit-box-3", "msg-edit-send-3", "msg-edit-cancel-3", "msg-box-0", "msg-box-6"] {
+        for name in ["msg-edit-box-3", "msg-edit-send-3", "msg-edit-attach-3", "msg-box-0", "msg-box-6"] {
             assert!(open.contains_key(name), "missing {name} in {:?}", open.keys().collect::<Vec<_>>());
         }
+        // His A1037b: no Cancel (Escape closes the box, and so does a press away from it, `edit_box_twin`).
+        assert!(!open.contains_key("msg-edit-cancel-3"), "the box has no Cancel any more: {:?}", open.keys().filter(|name| name.starts_with("msg-edit")).collect::<Vec<_>>());
         assert!(!open.contains_key("msg-box-3"), "the box that edits stands where the card stood, not beside it");
         let edit = open["msg-edit-box-3"];
         assert!((edit.0 - card.0).abs() <= 1.5 && (edit.2 - card.2).abs() <= 1.5, "as wide as the card was, and where it stood: {edit:?} for {card:?}");
         assert!((edit.1 - card.1).abs() <= 1.5, "it begins at the top that the card had: {edit:?} for {card:?}");
-        // The words stand where they stood: the box is the card and one row of buttons more, for the text area's own padding is let out over
+        // The words stand where they stood: the box is the card and one row of the field's controls more, for the text area's own padding is let out over
         // the box's (else the words would drop by it, and a box of one line would be sixteen points higher).
-        assert!(((edit.3 - card.3) - (PILL + S2)).abs() <= 3.0, "the box is the card and the row of buttons under its words: {edit:?} for {card:?}");
-        let (send, cancel) = (open["msg-edit-send-3"], open["msg-edit-cancel-3"]);
-        for button in [send, cancel] {
+        assert!(((edit.3 - card.3) - (slots::HEIGHT + S2)).abs() <= 3.0, "the box is the card and the row of controls under its words: {edit:?} for {card:?}");
+        let (attach, send) = (open["msg-edit-attach-3"], open["msg-edit-send-3"]);
+        for control in [attach, send] {
             assert!(
-                button.0 >= edit.0 && button.0 + button.2 <= edit.0 + edit.2 + 1.0 && button.1 >= edit.1 && button.1 + button.3 <= edit.1 + edit.3 + 1.0,
-                "the buttons are inside the box: {button:?} in {edit:?}"
+                control.0 >= edit.0 && control.0 + control.2 <= edit.0 + edit.2 + 1.0 && control.1 >= edit.1 && control.1 + control.3 <= edit.1 + edit.3 + 1.0,
+                "the controls are inside the box: {control:?} in {edit:?}"
             );
         }
-        assert!(send.0 > cancel.0 && send.1 > edit.1 + edit.3 / 2.0, "Cancel and then Send, at the bottom right: {cancel:?} {send:?} in {edit:?}");
-        assert!(edit.0 + edit.2 - (send.0 + send.2) < 2.0 * S4, "Send is at the right edge of the box: {send:?} in {edit:?}");
+        assert!(send.0 > attach.0 && attach.1 > edit.1 + edit.3 / 2.0 && send.1 > edit.1 + edit.3 / 2.0, "the `+` at the left and the arrow at the right, in the bottom row: {attach:?} {send:?} in {edit:?}");
+        assert!((edit.0 + edit.2 - (send.0 + send.2) - field::SIDE_CONTROLS).abs() <= 1.0, "the arrow stands where the field's does, at the right edge of the box: {send:?} in {edit:?}");
         assert_eq!(view.read(cx).draft(cx), "half a thought", "what was written under the conversation is not touched");
         assert!(!open.contains_key("msg-edit-note-3"), "there is no quiet line under the box: {:?}", open.get("msg-edit-note-3"));
         // Another is opened by the way in, not by a press: the first one is as he said it again.
@@ -218,7 +220,7 @@ fn his_message_is_not_edited_while_the_agent_works_and_a_long_one_then_folds_as_
 }
 
 #[gpui_kit::test]
-fn escape_and_cancel_close_the_box_and_what_was_written_in_it_is_gone(cx: &mut TestAppContext) {
+fn escape_closes_the_box_which_has_no_cancel_and_what_was_written_in_it_stays_as_its_edit_draft_unless_it_was_emptied_on_purpose(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -245,9 +247,11 @@ fn escape_and_cancel_close_the_box_and_what_was_written_in_it_is_gone(cx: &mut T
             let field = view.editing.as_ref().expect("open").field.clone();
             field.update(cx, |input, cx| input.set_value("", window, cx));
         });
-        let _ = frames_of(window, cx);
-        click_named(window, cx, "msg-edit-cancel-3");
-        assert_eq!(the_edit_of(&view, cx), None, "Cancel closes it too");
+        let open = frames_of(window, cx);
+        // His A1037b: the box has no Cancel, Escape is the one way out with the keyboard (and a press away, with the pointer: `edit_box_twin`).
+        assert!(!open.contains_key("msg-edit-cancel-3"), "there is no Cancel: {:?}", open.keys().filter(|name| name.starts_with("msg-edit")).collect::<Vec<_>>());
+        window.press("escape", cx);
+        assert_eq!(the_edit_of(&view, cx), None, "Escape closes it again");
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 9);
         let _ = frames_of(window, cx);
         click_named(window, cx, "msg-box-3");

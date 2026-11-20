@@ -40,7 +40,7 @@ impl RenderOnce for TippedChip {
 /// How the chip of the model is made: whole; without how much it thinks (the stacked bar's old way of saying less, `slots::plan_with_bare`); with its mark and its level
 /// only; with its mark alone (the card's row, `slots::one_row`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Chip {
+pub(super) enum Chip {
     Whole,
     NoLevel,
     Level,
@@ -232,7 +232,7 @@ impl ChatView {
     /// (`form`: the card asks for the chip with less where the room is short, `Chip`). What it opens is for `model_menu::opens` to
     /// say: nothing (a label), the one list that the agent has to show, or the first menu with a row for each of the parts.
     #[allow(clippy::too_many_arguments)]
-    fn model_chip(
+    pub(super) fn model_chip(
         &self,
         cx: &mut Context<Self>,
         control: &chat_options::ModelControl,

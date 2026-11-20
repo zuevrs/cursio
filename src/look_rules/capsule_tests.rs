@@ -48,7 +48,9 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // the microphone in its place, as Cursor's), so the `+` and Send have two round things each now: the box (the shape of the keyboard's ring) and the disc, which for the `+` stands behind the button.
     ("src/chat_ui/render.rs", "icon 5, count 1", "the round arrow to the end, the plus (its button and its disc) and the Send button (its box and its disc) are round with an icon only, and the count on the arrow's corner says a count"),
     ("src/chat_ui/rich.rs", "dot 1", "the ring of a pending step, 7 points"),
-    ("src/chat_ui/rows.rs", "dot 1", "the ring of a pending step, 7 points"),
+    // Mended to the new fact (his A1037b): the box that edits his message ends in the field's own row, so its `+` and its round arrow are round with an icon only, each a click box with a smaller disc drawn
+    // in it as the field's are (the `+` box and disc, the Send box and disc).
+    ("src/chat_ui/rows.rs", "dot 1, icon 4", "the ring of a pending step, 7 points; the `+` (its box and its disc) and the round arrow (its box and its disc) of the box that edits a message, icon only, as the field's"),
     ("src/chat_ui/side/card.rs", "icon 1", "the round Send and Stop button at the end of the side's field (one button that is the one or the other), icon only, as the Thread's"),
     ("src/chat_ui/slots.rs", "icon 1", "the round overflow button of the composer's bar, icon only"),
     // Mended to the new fact (his A964e): the Stop is a click box of 28 with a smaller disc drawn in it, as Send is: the box (the shape of the keyboard's ring) and the disc.

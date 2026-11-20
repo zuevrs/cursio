@@ -1063,7 +1063,7 @@ fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
 /// message (`msg-fold-N` is the message); where the pane lets the desktop through (every plain look and the glass) the cut is at the whole third line and `Show more` stands
 /// under it in the card (`msg-fold-N` is that button, which opens the message in its place and says `Show less` then).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> AnyElement {
+pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &mut App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
     let sender = crate::control::untagged(text);
     let text = sender.as_ref().map_or(text, |sender| sender.words);
@@ -1075,7 +1075,9 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .ok()
         .flatten();
     if let Some(editing) = editing {
-        return edit_row(ix, item, editing, theme, view, cx);
+        // The chip of the model in its row of controls is the field's own, made by the Thread, which keeps what its menu needs (`ChatView::edit_model_chip`).
+        let model = view.update(cx, |this, cx| this.edit_model_chip(cx)).ok().flatten();
+        return edit_row(ix, item, editing, model, theme, view, cx);
     }
     // The first prompt of a helper's Thread, which another agent sent: the line that says whose helper it is, and the brief as a card of the Thread's one card.
     if let Some(sender) = sender.as_ref()
@@ -1308,13 +1310,25 @@ pub(super) fn press_and_release(event: &ClickEvent) -> ((f32, f32), (f32, f32)) 
 pub(super) const EDIT_PAD_X: f32 = 10.0;
 pub(super) const EDIT_PAD_Y: f32 = 8.0;
 
-/// His message while it is edited where it stands (`ChatView::open_edit`): in the place and the width of the box that it was, on the box's
-/// own tone with no frame of its own, its words a text area that grows to ten rows and scrolls after them, the files that go along as
-/// chips above the words (each with the `x` that takes it off), and at the bottom right, inside the box, Cancel (Esc) and Send (Return;
-/// Shift and Return begin a new line). Where the files of the turns after it were kept, the question about them is under the box (see
-/// `revert_bar`). A script knows the box as `msg-edit-box-N`, the
-/// buttons as `msg-edit-send-N` and `msg-edit-cancel-N`, and a chip as `msg-edit-file-N-M`.
-pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>, bool, bool), theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+/// His message while it is edited where it stands (`ChatView::open_edit`): in the place and the width of the box that it was, as the TWIN of the field under the
+/// conversation (his A1037b): the field's own fill, corner (`design::R_FIELD`) and resting edge, and while the keyboard is in its words the field's own keyed edge
+/// (`composer_border_colors`: one function makes both, so they cannot differ), its words a text area that grows to ten rows and scrolls after them where the words
+/// stood in the message, the files that go along as chips above the words (each with the `x` that takes it off), and under the words ONE row of the field's own
+/// controls: the `+` that adds files to this message, the chip of the model that the answer will be asked of (`model`: the field's own chip and menu; none where the
+/// agent says nothing of its model), the voice where the field has it, and at the right the round arrow that says it again (Return; Shift and Return begin a new line),
+/// muted while there is nothing to say. There is no Cancel: Escape closes the box, and so does a press away from it where its words are as the message was said
+/// (`ChatView::edit_left_by_a_press`). Where the files of the turns after it were kept, the question about them is under the box (see `revert_bar`). A script knows the box as
+/// `msg-edit-box-N`, its edge while the keyboard is in it as `msg-edit-ring-N`, its controls as `msg-edit-attach-N`, `msg-edit-model-N`, `msg-edit-voice-N` and
+/// `msg-edit-send-N`, and a chip as `msg-edit-file-N-M`.
+pub(super) fn edit_row(
+    ix: usize,
+    item: &Item,
+    editing: (Entity<TextareaState>, Vec<String>, bool, bool),
+    model: Option<AnyElement>,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+    cx: &App,
+) -> AnyElement {
     let (field, files, keyed, has_words) = editing;
     let facts = strip_facts(ix, item, view, cx);
     let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
@@ -1361,64 +1375,125 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
         window.prevent_default();
         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
     };
-    let cancel = {
-        let on = view.clone();
+    // The controls under the words are the field's own, one row (his A1037b, his picture 2): the `+`, the chip of the model, the voice and the round arrow. Each is a stop of the Tab
+    // key as the field's are, and none takes the keyboard from the words when it is pressed.
+    let stop_of = |name: String| view.read_with(cx, |this, cx| this.stop_handle(&name, cx)).unwrap_or_else(|_| cx.focus_handle());
+    let signs = field::working::signs(theme, false);
+    let local = view.read_with(cx, |this, _| this.local).unwrap_or(false);
+    // The `+` adds files to this message, where the field can attach (a Thread on this computer): the disc of the field's `+` (`attach_fills`, `field::PLUS_CIRCLE`) in a box of
+    // `slots::HEIGHT`, with the same picture, and a press asks for the files with the system's own dialog (`ChatView::edit_pick_files`).
+    let attach = local.then(|| {
+        let (on, group) = (view.clone(), SharedString::from(format!("msg-edit-attach-group-{ix}")));
+        let fills = attach_fills(&theme);
+        let disc = div()
+            .id(("msg-edit-attach-circle", ix))
+            .flex_none()
+            .size(px(field::PLUS_CIRCLE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(fills.fill)
+            .group_hover(group.clone(), move |style| style.bg(fills.hover))
+            .group_active(group.clone(), move |style| style.bg(fills.pressed))
+            .child(glyph(assets::PLUS, crate::controls::ICON, signs.0));
+        let button = div()
+            .id(("msg-edit-attach", ix))
+            .group(group)
+            .relative()
+            .size(px(slots::HEIGHT))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, keep_words)
+            .child(disc)
+            .role(gpui_kit::Role::Button)
+            .aria_label(tr!("Attach files"));
+        let button = crate::controls::key_stop(button, &stop_of(format!("msg-edit-attach-{ix}")), format!("msg-edit-attach-{ix}"), &theme)
+            .tooltip(widgets::tip(tr!("Attach files"), None, None, theme))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                on.update(cx, |this, cx| this.edit_pick_files(cx)).ok();
+            });
+        named(div().flex_none().size(px(slots::HEIGHT)).child(button), move || format!("msg-edit-attach-{ix}"))
+    });
+    // The chip of the model is the field's own, and what it opens is the field's own menu: a choice there sets the model of the Thread, and the answer is asked of it. It stands next to the
+    // `+` and may be cut with an ellipsis where the room is short (`chip_words`), and never pushes the arrow out of the box.
+    let model = model.map(|chip| named(div().min_w_0().flex().items_center().child(chip), move || format!("msg-edit-model-{ix}")));
+    // The voice where the field has it (dictation is on), and nowhere else; what it hears is typed where the keyboard is, which is in the words.
+    let voice = dictation_is_on().then(|| {
         named(
-            div()
-                .id(("msg-edit-cancel", ix))
-                .flex_none()
-                .h(px(PILL))
-                .px(px(S2))
-                .flex()
-                .items_center()
-                .rounded(px(design::R_SMALL))
-                .text_size(px(THREAD_META))
-                .text_color(dim(theme))
-                .cursor_pointer()
-                .hover(move |style| style.bg(theme.pill_hover).text_color(theme.text))
-                .tooltip(widgets::tip("Cancel", None, Some("Esc".to_string()), theme))
-                .on_mouse_down(MouseButton::Left, keep_words)
-                .on_click(move |_: &ClickEvent, window, cx| {
-                    on.update(cx, |this, cx| this.close_edit(Some(window), cx)).ok();
-                })
-                .child("Cancel"),
-            move || format!("msg-edit-cancel-{ix}"),
+            round_button(("msg-edit-voice", ix), assets::MIC, Theme { text_dim: signs.1, ..theme }, slots::HEIGHT)
+                .stop(format!("msg-edit-voice-{ix}"))
+                .tooltip(widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme))
+                .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate)),
+            move || format!("msg-edit-voice-{ix}"),
         )
-    };
+    });
+    // The round arrow that says the words again, the field's own Send (`send_colours`, `field::SEND_CIRCLE` in a box of `SEND`): lit with something to say, muted with nothing (a press on
+    // the muted one does nothing, and says why in its tip as the field's arrow does: the keys and the reason are `send_ways`', so what the settings choose for them is what it says here).
+    let Ok(facts) = view.read_with(cx, |this, cx| this.send_facts(cx)) else { return div().into_any_element() };
     let send = {
-        let (on, fills) = (view.clone(), design::primary(&theme));
-        // The keys that the tip names are the ones that send here as in the field under the conversation (`Send a message with` in the settings).
-        let send_with = view.read_with(cx, |this, _| this.send_choice().with).unwrap_or_default();
-        named(
-            div()
-                .id(("msg-edit-send", ix))
-                .flex_none()
-                .h(px(PILL))
-                .px(px(S3))
-                .flex()
-                .items_center()
-                .rounded(px(design::R_SMALL))
-                .text_size(px(THREAD_META))
-                .font_weight(FontWeight::MEDIUM)
-                .bg(fills.fill)
-                .text_color(fills.ink)
-                // With nothing in the box there is nothing to say again: the button is muted, as Send is under the field.
-                .when(!has_words, |this| this.opacity(0.45))
-                .when(has_words, |this| {
-                    this.cursor_pointer()
-                        .hover(move |style| style.bg(fills.hover))
-                        .active(move |style| style.bg(fills.pressed))
-                        .tooltip(widgets::tip_rows(send_ways::idle_rows(send_with), theme))
-                        .on_mouse_down(MouseButton::Left, keep_words)
-                        .on_click(move |_: &ClickEvent, window, cx| {
-                            on.update(cx, |this, cx| this.send_edit(window, cx)).ok();
-                        })
+        let (on, group) = (view.clone(), SharedString::from(format!("msg-edit-send-group-{ix}")));
+        let colours = send_colours(theme, has_words, false);
+        let (tip, ways) = (send_ways::tip(facts), send_ways::ways(facts));
+        let rows: Vec<widgets::TipRow> = tip.rows.into_iter().map(|(words, key)| (SharedString::from(words), key.map(SharedString::from))).collect();
+        let circle = div()
+            .id(("msg-edit-send-circle", ix))
+            .flex_none()
+            .size(px(field::SEND_CIRCLE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(colours.fill)
+            .group_hover(group.clone(), move |style| style.bg(colours.hover))
+            .group_active(group.clone(), move |style| style.bg(colours.press))
+            .child(glyph(assets::SEND, crate::controls::ICON, colours.text));
+        let button = div()
+            .id(("msg-edit-send", ix))
+            .group(group)
+            .relative()
+            .size(px(SEND))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .when(has_words, |this| this.cursor_pointer())
+            .on_mouse_down(MouseButton::Left, keep_words)
+            .child(circle)
+            .role(gpui_kit::Role::Button)
+            .aria_label(ways.plain.word());
+        let button = crate::controls::key_stop(button, &stop_of(format!("msg-edit-send-stop-{ix}")), format!("msg-edit-send-{ix}"), &theme)
+            .tooltip(widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), theme))
+            .when(has_words, |this| {
+                this.on_click(move |_: &ClickEvent, window, cx| {
+                    on.update(cx, |this, cx| this.send_edit(window, cx)).ok();
                 })
-                .child("Send"),
-            move || format!("msg-edit-send-{ix}"),
-        )
+            });
+        named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || format!("msg-edit-send-{ix}"))
     };
-    let (on_escape, on_paste, on_paste_as_text) = (view.clone(), view.clone(), view.clone());
+    // The row is the field's bar: the controls stand `field::SIDE_CONTROLS` from the box's edge, as they do in the field's stacked card (the words stand `S3` in, and the row is let out
+    // over that padding by the difference), the model next to the `+` and the voice and the arrow at the right.
+    let controls = div()
+        .flex()
+        .items_center()
+        .gap(px(S1))
+        .mx(px(-(S3 - field::SIDE_CONTROLS)))
+        .children(attach)
+        .children(model)
+        .child(div().flex_1().min_w_0())
+        .children(voice)
+        .child(send);
+    // The edge of the field's card: an overlay of its own that takes no room, as the field's is, in the field's own resting edge, and one step firmer while the keyboard is in the words
+    // (`composer_border_colors`); known by name only then, so that a script can see that the keyboard has the box.
+    let (rest, keyed_edge) = composer_border_colors(ModeTone::Quiet, theme);
+    let edge = div().absolute().top_0().left_0().size_full().rounded(px(design::R_FIELD)).border_1().border_color(if keyed { keyed_edge } else { rest });
+    let edge = if keyed { named(edge, move || format!("msg-edit-ring-{ix}")) } else { edge };
+    let (on_escape, on_paste, on_paste_as_text, on_released, on_away) = (view.clone(), view.clone(), view.clone(), view.clone(), view.clone());
     let card = div()
         .id(("msg-edit", ix))
         .relative()
@@ -1428,15 +1503,27 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
         .flex()
         .flex_col()
         .gap(px(S2))
-        .rounded(px(design::R_CONTROL))
-        // The box has the tone and the edge that his message has; the ring takes the edge's place while the keyboard is in its words.
-        .bg(user_box::ground(&theme))
-        .edged(user_box::edge(&theme))
-        .when(keyed, move |this| this.shadow(design::focus_ring(&theme)))
+        .rounded(px(design::R_FIELD))
+        // The box is the field's twin: the field's own fill and corner, and its edge, which is the overlay below (the field's resting edge, and one step firmer while the keyboard is in
+        // the words), where it was the tone and the edge of his message and the ring of 3 : 1 while the keyboard was in it.
+        .bg(field_ground(theme))
         // Escape closes the box and stops there: it is not the stop of the agent.
         .capture_action(move |_: &Escape, window, cx| {
             on_escape.update(cx, |this, cx| this.close_edit(Some(window), cx)).ok();
             cx.stop_propagation();
+        })
+        // A press away from the box leaves it where its words are as they were said, and not where they were changed (there is no Cancel): the press is noted where it begins
+        // (a press inside is not one), and acts where it is let go, after what it pressed has had its say (`ChatView::edit_left_by_a_press`).
+        .capture_any_mouse_down(|_: &gpui_kit::MouseDownEvent, _, _| super::view_edit::press_began_away(false))
+        .on_mouse_down_out(move |event: &gpui_kit::MouseDownEvent, _, cx| {
+            if event.button == MouseButton::Left {
+                // This listener runs before the menu's own (a menu is drawn after the card): a press that finds a menu of the footer open is the one that shuts it, and is the menu's.
+                let menu = on_away.read_with(&*cx, |this, _| this.placing.menu).unwrap_or(false);
+                super::view_edit::press_began_away(!menu);
+            }
+        })
+        .on_mouse_up_out(MouseButton::Left, move |_: &gpui_kit::MouseUpEvent, window, cx| {
+            on_released.update(cx, |this, cx| this.edit_left_by_a_press(window, cx)).ok();
         })
         // A long paste is a chip here only where the box holds chips of files already (`paste_chip`), and ⇧⌘V is always text. The flag of
         // ⇧⌘V is taken first, so that it never waits for another paste.
@@ -1457,14 +1544,17 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
         // by as much, so that the words stand where they stood in the card and do not move when the box opens. Its line is the prose's, as the
         // card's was: left to itself the text area sets a line of about 20, and a message of several lines would stand a few points higher on
         // each line than it stood in the card (the line was 22 at the classic numbers and 24 at the glass ones, so the gap had grown).
-        .child(
+        .child(named(
             div()
                 .min_w_0()
                 .mx(px(-EDIT_PAD_X))
                 .my(px(-EDIT_PAD_Y))
                 .child(Textarea::new(&field).appearance(false).bordered(false).text_size(px(PROSE)).line_height(px(PROSE_LINE_DRAWN))),
-        )
-        .child(div().w_full().flex().items_center().justify_end().gap(px(S1)).child(cancel).child(send));
+            // The place of the text area, which its own padding (`EDIT_PAD_X` across, `EDIT_PAD_Y` down) puts the words in from: a script and the pin of where the words stand read it.
+            move || format!("msg-edit-words-{ix}"),
+        ))
+        .child(controls)
+        .child(edge);
     div()
         .w_full()
         .flex()
