@@ -917,10 +917,16 @@ fn complete_env_vars(prefix: &str, braced: bool, home: &Path) -> Vec<Candidate> 
     arrange(out)
 }
 
+/// The word with a backslash before each mark that a shell reads as more than a letter (a space, a quote, a redirection, a pattern, a brace, a history word),
+/// so that what is typed for a name is read back as that name. A `#`, a `~` and a `=` mean something only at the start of a word.
 fn escape_shell_word(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        if matches!(ch, ' ' | '\'' | '"' | '\\' | '(' | ')' | '&' | ';' | '|' | '$' | '`') {
+    for (at, ch) in raw.chars().enumerate() {
+        let reads_as_more = matches!(
+            ch,
+            ' ' | '\'' | '"' | '\\' | '(' | ')' | '&' | ';' | '|' | '$' | '`' | '<' | '>' | '*' | '?' | '[' | ']' | '{' | '}' | '!' | '^'
+        ) || (at == 0 && matches!(ch, '#' | '~' | '='));
+        if reads_as_more {
             out.push('\\');
         }
         out.push(ch);

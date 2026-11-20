@@ -3,6 +3,7 @@
 //! as the input is long.
 
 use super::*;
+use crate::testkit::odd::Odd;
 
 fn words_of(list: &[Candidate]) -> Vec<&str> {
     list.iter().map(|candidate| candidate.word.as_str()).collect()
@@ -17,4 +18,39 @@ fn what_the_script_says_has_no_control_character_in_a_word_and_none_in_a_note() 
     let found = parse(said);
     assert_eq!(words_of(&found), ["ok", "noted"], "a name with an escape or a carriage return in it is not offered");
     assert_eq!(found[1].note, "made [31mred");
+}
+
+#[test]
+fn a_name_is_quoted_against_everything_that_a_shell_reads_as_more_than_the_name() {
+    for (name, quoted) in [
+        ("file[1].txt", "file\\[1\\].txt"),
+        ("*", "\\*"),
+        ("what?", "what\\?"),
+        ("a>b", "a\\>b"),
+        ("a<b", "a\\<b"),
+        ("{a,b}", "\\{a,b\\}"),
+        ("!!", "\\!\\!"),
+        ("a^b", "a\\^b"),
+        ("#note", "\\#note"),
+        ("~user", "\\~user"),
+        ("=cmd", "\\=cmd"),
+        ("two words", "two\\ words"),
+        // What is only a letter in the middle of a word is left as it is.
+        ("a=b", "a=b"),
+        ("file.txt~", "file.txt~"),
+        ("a#b", "a#b"),
+        ("100%", "100%"),
+        ("plain-name_1.txt", "plain-name_1.txt"),
+    ] {
+        assert_eq!(escape_shell_word(name), quoted, "{name}");
+        assert_eq!(unescaped(&escape_shell_word(name)), name, "{name} comes back as it was");
+    }
+}
+
+#[test]
+fn a_file_whose_name_has_the_marks_that_a_shell_reads_is_offered_with_each_one_quoted() {
+    let odd = Odd::new("complete-awkward");
+    odd.awkward(odd.path(), "x");
+    let offered = complete_in_process_with(odd.path(), "ls a", None, Some(odd.path()), Some(""));
+    assert_eq!(words_of(&offered), ["a\\ \\[1\\]\\ #2\\ %3\\ \\&\\ \\^4\\ \\!5\\ \\$6\\ \\`7.txt"]);
 }
