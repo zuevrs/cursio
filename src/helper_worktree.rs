@@ -12,6 +12,10 @@
 //!
 //! The Worktree starts from the commit that is checked out (`HEAD`): what is not committed in the Folder is not in it, and the answer says
 //! how many files that is. The names are a Task's (`worktree::name`) and its branch is `cursio/<name>`.
+//!
+//! The sentences here are the command line's own answers (`agent start`, `spawn`, `worktree new`): an agent reads them, and the first word of a refusal,
+//! `refused:`, is what makes the command end with the code of a refusal. They are written in English whatever language the window speaks, and are
+//! not asked of `i18n`.
 
 use crate::config::Config;
 use crate::vendors::power::{self, Level};

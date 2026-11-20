@@ -63,12 +63,12 @@ fn state_chip(look: Look, said: &'static str, theme: &Theme) -> gpui_kit::Div {
 fn run_row(ix: usize, row: &Row, key: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
     let n = ix + 1;
     let run = row.run;
-    let open = named(small(("inbox-open", ix), assets::OPEN, "Open", theme), || format!("inbox-open-{n}")).on_click({
+    let open = named(small(("inbox-open", ix), assets::OPEN, tr!("Open"), theme), || format!("inbox-open-{n}")).on_click({
         let (pill, key) = (pill.clone(), key.clone());
         move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::OpenRun(key.clone(), run), cx)
     });
     let read = row.can_be_read().then(|| {
-        named(small(("inbox-read", ix), assets::CHECK, "Mark read", theme), || format!("inbox-read-{n}")).on_click({
+        named(small(("inbox-read", ix), assets::CHECK, tr!("Mark read"), theme), || format!("inbox-read-{n}")).on_click({
             let (pill, key) = (pill.clone(), key.clone());
             move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::ReadRun(key.clone(), run), cx)
         })
@@ -158,7 +158,7 @@ impl CardView {
                             .line_height(px(20.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text)
-                            .child("Automations"),
+                            .child(tr!("Automations")),
                     )
                     .child(
                         div()
@@ -171,7 +171,7 @@ impl CardView {
             )
             .when(readable > 0, |this| {
                 this.child(
-                    named(action("inbox-read-all", assets::CHECK, "Mark all read", theme), || "inbox-read-all".to_string()).on_click({
+                    named(action("inbox-read-all", assets::CHECK, tr!("Mark all read"), theme), || "inbox-read-all".to_string()).on_click({
                         let (pill, key) = (pill.clone(), key.clone());
                         move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::ReadAllRuns(key.clone()), cx)
                     }),
@@ -199,14 +199,14 @@ impl CardView {
                         .text_size(px(11.0))
                         .line_height(px(MORE as f32))
                         .text_color(theme.text_faint)
-                        .child(SharedString::from(format!("and {hidden} more"))),
+                        .child(SharedString::from(tr_f!("and {hidden} more", hidden = hidden))),
                 )
             });
 
         let hint = if super::card_can_clear(card) {
-            "enter open the newest \u{b7} e mark all read \u{b7} esc"
+            tr!("enter open the newest \u{b7} e mark all read \u{b7} esc")
         } else {
-            "enter open the newest \u{b7} esc"
+            tr!("enter open the newest \u{b7} esc")
         };
         let footer = div()
             .h(px(FOOTER as f32))

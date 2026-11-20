@@ -265,7 +265,7 @@ impl ChatView {
         // A place to answer for each pane that asks and has no offers to press, and none for a pane that does not ask or has some.
         self.family.fields.retain(|pane, _| bar.kids.iter().any(|kin| kin.pane == *pane && kin.look == Look::Waiting && kin.offers.is_none()));
         for kin in bar.kids.iter().filter(|kin| kin.look == Look::Waiting && kin.offers.is_none()) {
-            self.family.fields.entry(kin.pane).or_insert_with(|| cx.new(|cx| Field::new("Answer\u{2026}", theme, 12.5, window, cx)));
+            self.family.fields.entry(kin.pane).or_insert_with(|| cx.new(|cx| Field::new(tr!("Answer\u{2026}"), theme, 12.5, window, cx)));
         }
         let open = !self.family.shut && !bar.kids.is_empty();
         if !open {
@@ -430,8 +430,8 @@ const CLOSE_DONE_AT: f32 = 380.0;
 /// does; pointed at, it says how many and that they are kept. A press on it is not a press on the head, which would shut the list.
 fn close_done_button(done: Vec<u32>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let press = view.clone();
-    let tip = if done.len() == 1 { "Close 1 done. It stays on the Board, with Bring back.".to_string() } else { format!("Close {} done. They stay on the Board, with Bring back.", done.len()) };
-    let word = widgets::button("chat-family-close-done", "Close done", widgets::Kind::Quiet, theme)
+    let tip = tr_n!(done.len(), "Close {n} done. It stays on the Board, with Bring back.", "Close {n} done. They stay on the Board, with Bring back.");
+    let word = widgets::button("chat-family-close-done", tr!("Close done"), widgets::Kind::Quiet, theme)
         .px(px(anatomy::GAP))
         .text_size(px(anatomy::SUB))
         .text_color(dim(theme))
@@ -449,13 +449,13 @@ fn close_done_button(done: Vec<u32>, theme: Theme, view: &WeakEntity<ChatView>) 
 /// helper's work can be looked at and shipped (nothing new is drawn: it is the door the bar's button of the window has). Same recipe as the other words of the head.
 fn review_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let press = view.clone();
-    let word = widgets::button("chat-family-review", "Review", widgets::Kind::Quiet, theme)
+    let word = widgets::button("chat-family-review", tr!("Review"), widgets::Kind::Quiet, theme)
         .px(px(anatomy::GAP))
         .text_size(px(anatomy::SUB))
         .text_color(theme.text)
         .tab_stop(false)
         .my(px(-(anatomy::ROW - anatomy::HEAD_LINE) / 2.0))
-        .tooltip("Review the work. Opens the Board with these agents in front.")
+        .tooltip(tr!("Review the work. Opens the Board with these agents in front."))
         .on_click(move |_: &ClickEvent, _, cx| {
             cx.stop_propagation();
             press.update(cx, |_, cx| cx.emit(ChatEvent::FamilyReview)).ok();
@@ -700,7 +700,7 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
             .child(controls::field_well(&theme, state).child(div().flex_1().min_w_0().child(field)));
         let well = named(well, move || names(pane)[4].clone());
         // accent: press — the Send word button of the bar of the panes a thread started
-        let button = word_button("chat-family-answer", pane, "Send", legible(theme.accent, theme), theme, move |window, cx| {
+        let button = word_button("chat-family-answer", pane, tr!("Send"), legible(theme.accent, theme), theme, move |window, cx| {
             send.update(cx, |this, cx| this.family_answer(pane, window, cx)).ok();
         });
         div().w_full().flex().items_center().gap(px(anatomy::GAP)).child(well).child(button)
