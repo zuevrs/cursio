@@ -230,7 +230,8 @@ pub fn entries_in(files: &[String], dir: &str) -> Vec<Entry> {
 /// The files that a search by name finds, the closest first: a file with exactly that name, one whose name begins with
 /// it, one that has it in its name, then one that has it anywhere in its path (shorter paths before longer).
 pub fn search<'a>(files: &'a [String], query: &str) -> Vec<&'a String> {
-    let wanted = crate::fold::lower(query.trim());
+    // The listing has `/` between names; a part of a path that a person on Windows gives has `\` (`src\mcp\`) and is the same part.
+    let wanted = crate::fold::lower(&crate::os_paths::with_slashes(query.trim()));
     let mut hits: Vec<(u8, usize, &String)> = files
         .iter()
         .filter_map(|path| {
@@ -1225,6 +1226,8 @@ mod junction_tests;
 mod page_cut_tests;
 #[cfg(test)]
 mod process_number_tests;
+#[cfg(all(test, windows))]
+mod search_windows_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
