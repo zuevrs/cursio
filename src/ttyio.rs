@@ -830,6 +830,10 @@ impl Choice {
 
     /// A row is chosen: it is the answer, or it is marked, or unmarked, when it is a list to mark in.
     fn choose(&mut self, at: usize) -> Option<Picked> {
+        // A row that is not there (a list that has none, a cursor that was put past the last) is not chosen: it names nothing for the one that asked to answer.
+        if at >= self.options.len() {
+            return None;
+        }
         match &mut self.asks {
             Asks::Some(marks) if at < marks.len() => {
                 marks[at] = !marks[at];
