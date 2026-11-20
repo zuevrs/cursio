@@ -84,7 +84,8 @@ fn its_quirks_are_the_usual_ones_until_a_saved_trace_shows_another_wording() {
     let source = include_str!("droid.rs");
     assert!(!source.contains("impl VendorAcpQuirks") && !source.contains("impl super::VendorAcpQuirks"), "the card keeps the default quirks");
     assert!(source.contains("acp_quirks: &super::NO_QUIRKS"));
-    assert!(droid().asked_sessions.is_none());
+    // Mended to the new fact (the door of Droid): it lists what Droid says when it is asked, as Gemini CLI does, and the quirks are still the usual ones. This line said that it had no `asked_sessions`.
+    assert!(droid().asked_sessions.is_some());
 }
 
 #[test]
@@ -100,10 +101,13 @@ fn what_it_keeps_of_the_seven_kinds_of_customize_is_unknown_and_never_none() {
 }
 
 #[test]
-fn it_has_no_sessions_and_no_hooks_of_its_own_to_read_or_write_until_a_look_finds_them() {
+fn it_reads_no_session_file_and_has_no_hooks_of_its_own_to_read_or_write_until_a_look_finds_them() {
     let spec = droid();
-    assert!(spec.sessions.is_none() && spec.asked_sessions.is_none() && !spec.keeps_local_session_files, "where its session files are is unknown");
-    assert!(crate::sessions::Product::try_from(by_key("droid").unwrap()).is_err(), "so it is no product to go back to");
+    // Mended to the new fact (the door of Droid): Cursio still reads no session file of it (`sessions` is None and `keeps_local_session_files` is false), but it lists what Droid says when it is asked
+    // (`asked_sessions`), so it is a product to go back to. The pin said that where its session files are was unknown, and that it was no product.
+    assert!(spec.sessions.is_none() && !spec.keeps_local_session_files, "Cursio reads no session file of it");
+    assert!(spec.asked_sessions.is_some(), "what it lists is what it says when it is asked");
+    assert_eq!(crate::sessions::Product::try_from(by_key("droid").unwrap()), Ok(crate::sessions::Product::Droid), "so it is a product to go back to");
     assert!(spec.hooks.is_none() && !spec.mcp_install, "its pages name the events of its hooks and no file that holds a person's own");
     // What it would be given by `cursio hooks` is nothing: the command does not know it, and changes no file.
     assert_eq!(crate::install::command("install", &["droid".to_string()]), 2);

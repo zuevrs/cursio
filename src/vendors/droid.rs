@@ -2,7 +2,9 @@
 //!
 //! Every fact here is from a page that Factory publishes for `droid exec`, from the entry for Droid in the Agent Client Protocol registry, or from the one
 //! real `initialize` of Droid 1.14.0 that was recorded (no sign-in, no session). What none of them says is `None`, empty or `Unknown` on its own line
-//! and is never guessed: where Droid keeps its sessions, how its hooks are written and the words of its tool results are the three that matter most.
+//! and is never guessed: how its hooks are written and the words of its tool results are the two that matter most. Where it keeps its sessions is known now
+//! (`~/.factory/sessions/<folder>/<id>.jsonl`, one UUID for each) and Cursio still reads none of those files: it goes back to a session by its id and asks Droid for
+//! its list (`asked_sessions`), as it asks Gemini CLI.
 
 use super::effort_look::DEFAULT_EFFORT_LOOK;
 use super::{VendorId, VendorSpec};
@@ -28,6 +30,22 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// How Droid lists its sessions: it keeps them where only it reads them, and says what it has when it is asked (ACP `session/list`, whose answer `asked`
+/// keeps). Its own files are `~/.factory/sessions/<the folder with each / turned into ->/<id>.jsonl`, and nothing of Cursio reads one.
+pub struct DroidAsked;
+
+pub static ASKED: DroidAsked = DroidAsked;
+
+impl super::VendorAskedStore for DroidAsked {
+    fn sessions(&self, roots: &[std::path::PathBuf], dir: &std::path::Path, reach: crate::sessions::Reach<'_>) -> Vec<crate::sessions::Past> {
+        crate::asked::sessions_in(crate::sessions::Product::Droid, dir, roots, reach)
+    }
+
+    fn has_content(&self, dir: &std::path::Path, who: &str, cwd: &std::path::Path, id: &str) -> bool {
+        crate::asked::has_content(dir, who, cwd, id)
+    }
+}
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Droid,
     key: "droid",
@@ -43,14 +61,16 @@ pub const SPEC: VendorSpec = VendorSpec {
     default_acp_command: Some("droid exec --output-format acp-daemon"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
-    // Factory's page documents `droid exec [prompt]` only: how the interactive `droid` takes a first prompt is on no saved page.
-    initial_prompt_flag: None,
+    // Factory's page of the command line shows `droid "query"`: the screen started with a first prompt, which is a plain word after the program and no flag (`agents::first_words_flag`
+    // says the same). `droid exec [prompt]` is the one-shot run and is not the screen.
+    initial_prompt_flag: Some(""),
     // No page names a variable that moves its folder.
     config_env_var: None,
     config_env_vars: &[],
     // Its settings are `~/.factory/settings.json` (the page of custom models).
     default_home_rel: ".factory",
-    // Where its session files are is not on any saved page: nothing is read from disk.
+    // Its session files are `~/.factory/sessions/<the folder with each / turned into ->/<id>.jsonl` (the name is the id of the session; its first line is `{"type":"session_start","id":...,"cwd":...}`,
+    // and a line for each message follows; seen in the run of a real Droid), and nothing of Cursio reads one: no reader of that file is written. So this stays false, as it must while `sessions` is None.
     keeps_local_session_files: false,
     link_keeps_address: true,
     elicit_other_suffix: None,
@@ -79,11 +99,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // that settings carry them, and show no entry and no file that holds a person's own. Nothing is written for it until one real look shows
     // them: its Thread is told what it does over ACP alone.
     hooks: None,
-    // Unknown: where its session files are. `session/list` is advertised by its `initialize` and nobody has seen an answer.
+    // None: Cursio reads no session file of Droid, though where they are is known (`keeps_local_session_files`). What it lists is what Droid says when it is asked
+    // (`asked_sessions`): `session/list` is advertised by its `initialize` (`sessionCapabilities` has `close`, `fork`, `list` and `resume`).
     sessions: None,
     // No saved trace of a turn shows a wording that differs from the usual one.
     acp_quirks: &super::NO_QUIRKS,
-    asked_sessions: None,
+    // Its sessions are the ones it says it has when it is asked, as Gemini CLI's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
+    asked_sessions: Some(&ASKED),
     // Factory's own mark, converted (`assets/logos/droid.svg`): the pinwheel of its favicon (https://factory.ai/favicon.svg, fetched on 2026-11-20), without the square it stands
     // on there and with its fill made `currentColor`. It is Factory's trademark and is shown only to name the agent (`assets/logos/NOTICE`). The file is one path in one ink and
     // has no hue of its own, so the card writes no colour for it, and the tile gives it the ink of the row it stands in.
@@ -123,7 +145,18 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // `-m` is the flag of `droid exec`; no saved page shows it on `droid`.
     terminal_model_flag: None,
-    session: super::session_facts::SessionFacts::NONE,
+    // `droid --resume <id>` (alias `-r`) goes back to a session in its own screen and `droid --fork <id>` forks one (Factory's page of the command line, 2026-11-20); in its screen `/sessions`
+    // lists and resumes and `/fork` prints a `droid --resume <id>` line. The id is one: the id that `session/new` gives, the id of the pane, the name of the session's file and the `id` on its first line
+    // are the same UUID (seen), so the id that a Thread keeps is the one the screen takes. NOT seen: `droid --resume` of such an id on a real Droid opening the same conversation; that is owed to one
+    // run of the real program. `-r` is `--reasoning-effort` in `droid exec`, so it is not typed anywhere here, and `--skip-permissions-unsafe` is never put in a line.
+    session: super::session_facts::SessionFacts {
+        resume_words: &["droid", "--resume"],
+        format: None,
+        fork: super::session_facts::ForkOnScreen::ResumeFlag(&["--fork", "{id}"]),
+        native_source: None,
+        wire: "droid",
+        in_a_thread: super::session_facts::InAThread::Never,
+    },
     mcp_install: false,
     extension: None,
     hook_words: super::hook_words::HookWords::NONE,
