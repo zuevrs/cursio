@@ -59,6 +59,12 @@ pub struct QuickEntryView {
     picked: Option<Target>,
     /// The list under the card, and the row of it that is lit.
     list: Option<usize>,
+    /// How far the list is scrolled: it is a box no taller than `quick_entry::LIST_MOST`, and the row that is lit is kept in its sight (`keep_lit_in_sight`).
+    list_scroll: gpui_kit::ScrollHandle,
+    /// The row that the list was last scrolled to show, so that a list that the person scrolled by hand is let be until the light moves.
+    list_followed: Option<usize>,
+    /// Whether the frame before had the list in it: a box that is asked to scroll before it has been drawn once drops the ask.
+    list_drawn: bool,
     /// One line the shell said when it could not send.
     note: Option<String>,
     placeholder: String,
@@ -117,6 +123,9 @@ impl QuickEntryView {
             project: None,
             picked: None,
             list: None,
+            list_scroll: gpui_kit::ScrollHandle::new(),
+            list_followed: None,
+            list_drawn: false,
             note: None,
             placeholder,
             chips: Chips::default(),
@@ -359,6 +368,32 @@ impl QuickEntryView {
             cx.notify();
         } else {
             self.open_list(cx);
+        }
+    }
+
+    /// Which child of the box of the list the row `lit` is: a group that has rows has its heading first, and the heading is a child of the box as well. The very first row is
+    /// taken with the heading over it, so that the head of the list is seen with the name of its group. None for a place that the list has no row at.
+    fn child_of(&self, lit: usize) -> Option<usize> {
+        let groups = self.groups();
+        let (mut before, mut headings) = (0, 0);
+        for group in [&groups.waiting, &groups.running, &groups.fresh] {
+            if group.is_empty() {
+                continue;
+            }
+            headings += 1;
+            if lit < before + group.len() {
+                return Some(if lit == 0 { 0 } else { lit + headings });
+            }
+            before += group.len();
+        }
+        None
+    }
+
+    /// Scrolls the list the least that shows the row that is lit whole: with more agents than the box has room for, the row that the list opened on or that a key moved to
+    /// would be lit below its edge, a choice that nobody can see and that Return picks all the same.
+    fn keep_lit_in_sight(&self, lit: usize) {
+        if let Some(child) = self.child_of(lit) {
+            self.list_scroll.scroll_to_item(child);
         }
     }
 
@@ -726,6 +761,7 @@ impl QuickEntryView {
             .w_full()
             .max_h(px(quick_entry::LIST_MOST as f32))
             .overflow_y_scroll()
+            .track_scroll(&self.list_scroll)
             .elevated(&theme, design::CARD)
             .p_0()
             .pb(px(design::HALF))
@@ -749,7 +785,22 @@ fn quiet_tile(path: &'static str, size: f32, theme: Theme) -> AnyElement {
 }
 
 impl Render for QuickEntryView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The row that is lit is brought into the sight of the list once the list has been drawn: a box that is asked to scroll before its first frame drops the ask, so the
+        // first frame of a list that was just opened asks for the next one.
+        match self.list {
+            Some(lit) if self.list_followed != Some(lit) => {
+                if self.list_drawn {
+                    self.keep_lit_in_sight(lit);
+                    self.list_followed = Some(lit);
+                } else {
+                    window.request_animation_frame();
+                }
+            }
+            Some(_) => {}
+            None => self.list_followed = None,
+        }
+        self.list_drawn = self.list.is_some();
         let theme = self.theme;
         let target = self.target();
         // What is written decides how tall the field is: one line to five, as the text has lines.
@@ -870,3 +921,6 @@ mod tests {
         assert_eq!(FRAME_TIP, crate::palette::Command::PointAtScreen.title());
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod list_follow_tests;
