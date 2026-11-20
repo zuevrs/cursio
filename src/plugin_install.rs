@@ -252,6 +252,16 @@ pub fn is_strict_install_id(id: &str) -> bool {
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
 
+/// A plugin lives in the folder of its id, and Windows keeps `aux`, `con`, `nul`, `prn`, `com1` to `com9` and `lpt1` to `lpt9` for devices: a folder of such a name is no folder
+/// there (making one says that it was made, and nothing is in it), so a plugin of that id is refused where it is staged, in words, before anything is moved. The rule of the
+/// id (`is_strict_install_id`) is not widened for it: a catalog that lists such a plugin is still a catalog. `windows` says the system, so that every system runs the rule.
+fn refuse_a_device_id(id: &str, windows: bool) -> Result<(), String> {
+    if windows && crate::os_fs::names_a_device(id) {
+        return Err(format!("line 1: id `{id}` is a name that Windows keeps for a device, so no folder can be called that there"));
+    }
+    Ok(())
+}
+
 /// What tells a folder of an address or a path from the one before it: `/` in a git address and on every system, and `\` too in a path of Windows.
 const FOLDER_SEPARATORS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
 
@@ -746,7 +756,7 @@ fn lexical_normalize(path: &Path) -> PathBuf {
 /// - no symlink pointing outside the plugin root,
 /// - total size <= `max_total_bytes` (50 MiB) and single file <= `max_file_bytes` (20 MiB),
 /// - `plugin.toml` parses with `parse_manifest` (line-numbered error on failure),
-/// - `manifest.id` matches `[a-z0-9][a-z0-9-]{0,39}` and matches `expected_folder` when known,
+/// - `manifest.id` matches `[a-z0-9][a-z0-9-]{0,39}` (and, on Windows, is no name that it keeps for a device) and matches `expected_folder` when known,
 /// - `manifest.protocol <= PROTOCOL_VERSION`.
 pub fn validate_staged_plugin(
     staging_dir: &Path,
@@ -779,6 +789,7 @@ pub fn validate_staged_plugin(
             manifest.id
         ));
     }
+    refuse_a_device_id(&manifest.id, cfg!(windows))?;
     if manifest.protocol == 0 || manifest.protocol > PROTOCOL_VERSION {
         return Err(format!(
             "line 1: unsupported protocol {} (this Cursio supports protocol <= {})",
@@ -2086,6 +2097,32 @@ title = "Ping"
         let err = install_plugin(&dup_repo.to_string_lossy(), None, true, &pane_opts).unwrap_err();
         assert!(err.contains("--build") && err.contains("pane"), "got: {err}");
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// `aux` is a good id by the rule of the install (`[a-z0-9][a-z0-9-]{0,39}`) and a repository of that name (`someone/aux`) is a good address, but the folder that the
+    /// plugin would live in is `plugins\aux`, and Windows keeps that name for a device: a folder made there is none, whatever the call says. A staged plugin with such an id
+    /// is refused on Windows, in words, before anything is moved; a Mac and a Linux keep taking it.
+    #[test]
+    fn a_staged_plugin_whose_id_is_a_name_that_windows_keeps_for_a_device_is_refused_there_in_words() {
+        let root = make_temp_dir("staged_device_id");
+        for id in ["aux", "con", "nul", "prn", "com1", "lpt9"] {
+            let staged = root.join(format!("staged-{id}"));
+            fs::create_dir_all(&staged).unwrap();
+            fs::write(staged.join("plugin.toml"), valid_manifest_toml(id, "Device")).unwrap();
+            fs::write(staged.join("run.sh"), "#!/bin/sh\nexit 0\n").unwrap();
+            let told = validate_staged_plugin(&staged, Some(id), MAX_TOTAL_BYTES, MAX_SINGLE_FILE_BYTES);
+            if cfg!(windows) {
+                let said = told.expect_err("the name of a device is no name of a folder on Windows");
+                assert!(said.contains(&format!("`{id}`")) && said.contains("name that Windows keeps for a device"), "{said}");
+            } else {
+                assert_eq!(told.unwrap().id, id);
+            }
+        }
+        // The rule itself, for every system: only Windows keeps the names, and a name that only begins with one is no device.
+        for (id, windows, refused) in [("aux", true, true), ("aux", false, false), ("com1", true, true), ("lpt9", true, true), ("auxiliary", true, false), ("aux-tools", true, false), ("com10", true, false)] {
+            assert_eq!(refuse_a_device_id(id, windows).is_err(), refused, "{id} on windows={windows}");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 
