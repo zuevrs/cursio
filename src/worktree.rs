@@ -751,6 +751,12 @@ fn cannot_make(complaint: &str, under_claude: bool) -> String {
 /// `git worktree add -b`: the folder, on a branch of its own that begins where the base is. No network: the base is
 /// what the repository has. The task is marked as Cursio's. A folder that git could not complete is left by git as
 /// it found it.
+///
+/// Git's parallel checkout (`-c checkout.workers=-1`, a thread for each logical core) was measured for this very call and is NOT given (b2987, 2026-11-20). Git 2.50.1 on a Mac with ten cores, a scratch clone
+/// of this repository's `main` (5,580 tracked files), ten runs of each turn about, the folder and the branch gone and `git worktree prune` run before every run, the page cache warm and the machine busy
+/// (a load of 6 to 8): the median of `git worktree add -b` was 0.887 s as it is run here (0.758 to 1.177) and 0.613 s with the flag (0.528 to 0.727), a saving of 0.27 s, at 2.25 s of processor time against
+/// 0.83 s. A saving of a quarter of a second does not pay for nearly three times the processor time, so the call stays as it is; a repository with many more files than this one is the case to measure
+/// again before the flag is added.
 pub fn create(plan: &Plan) -> Result<Created, String> {
     // Git is given the folder in the spelling it takes: the long one of Windows (`\\?\C:\...`) that a folder that was read from the disk has is
     // taken by it for a remote, or it cannot make the folders under it.
