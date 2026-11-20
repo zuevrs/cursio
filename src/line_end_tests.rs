@@ -6,6 +6,8 @@
 //! LF for every `.rs` file; this walks `src/` and fails on the first file that has a CR LF in it, with how many lines and where.
 //!
 //! The table of pardons is empty and stays so: a file that must keep a CR LF in its text writes it as `\r\n`, which is no line end.
+//!
+//! The file that says it, `.gitattributes`, says one more thing that a test holds: the four lists of test modules are merged by union (the last test below).
 
 use std::path::{Path, PathBuf};
 
@@ -124,4 +126,33 @@ fn the_pages_and_the_scripts_are_given_back_with_lf_as_the_source_is_and_the_rec
     assert_eq!((value("src/main.rs", "text"), value("src/main.rs", "eol")), ("set", "lf"));
     assert_eq!(value("release/windows/cursio.cmd", "eol"), "unspecified", "a launcher of Windows keeps the line ends that the system gives a text file");
     assert_eq!(value("src/vendors/real_screens/codex-0.166.0_70x30.raw", "text"), "unset", "a recorded screen is bytes, and git never converts it");
+}
+
+/// The four lists of test modules: each is a file that holds a `mod` line for every file of tests beside it. Two changes that each add a line next to the other's make git stop with a conflict
+/// that is no conflict (neither touched the other's line) and cost a merge by hand, at every second landing of a busy day. With `merge=union` git keeps both sides of such a hunk. A union is
+/// wrong for a hunk that EDITS one line on both sides (both new lines stay), which the compiler finds as a module that is declared twice, so only these plain lists are named. The lines are in the
+/// tracked `.gitattributes` and not in one checkout's `.git/info/attributes`, so that a clone and every other checkout of the repository have them too: this reads the file, and not what git
+/// says, because git also reads that private file and would answer the same with the tracked line gone.
+const LISTS_OF_TEST_MODULES: [&str; 4] =
+    ["src/chat_ui/window_tests/mod.rs", "src/chat_ui/tests/mod.rs", "src/settings_ui/tests/mod.rs", "src/settings_ui/window_tests/mod.rs"];
+
+#[test]
+fn the_four_lists_of_test_modules_are_merged_by_union_in_the_tracked_gitattributes() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let written = std::fs::read_to_string(root.join(".gitattributes")).expect(".gitattributes");
+    let rules: Vec<&str> = written.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
+    let mut faults = Vec::new();
+    for list in LISTS_OF_TEST_MODULES {
+        if !rules.contains(&format!("{list} merge=union").as_str()) {
+            faults.push(format!(".gitattributes has no line `{list} merge=union`"));
+        }
+        if !root.join(list).is_file() {
+            faults.push(format!("{list} is not a file any more: the line has to follow the list to its new place"));
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "two changes that each add a `mod` line to one of the lists of test modules conflict where they should not, unless .gitattributes says `merge=union` for the list:\n{}",
+        faults.join("\n")
+    );
 }
