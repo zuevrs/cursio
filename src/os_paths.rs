@@ -299,10 +299,14 @@ pub fn looks_like_a_path(word: &str) -> bool {
 /// begins the text (`C:\work\a.rs:42`, `\\?\C:\work\a.rs:42`) is passed over; a Unix has no drive, and its first colon is the one.
 pub fn position_colon(text: &str) -> Option<usize> {
     #[cfg(windows)]
-    let drive = drive_len(text);
+    {
+        let drive = drive_len(text);
+        text[drive..].find(':').map(|at| at + drive)
+    }
     #[cfg(not(windows))]
-    let drive = 0;
-    text[drive..].find(':').map(|at| at + drive)
+    {
+        text.find(':')
+    }
 }
 
 /// How many bytes at the beginning of `text` are a drive of Windows that a separator follows: 2 for `C:\work` and `d:/work`, 6 for `\\?\C:\work`, and none for any other text: a letter and a colon with no separator after
