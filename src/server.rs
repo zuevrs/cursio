@@ -2720,10 +2720,14 @@ impl Server {
     }
 
     fn prune_tabs(&self) {
-        let panes = lock(&self.panes);
+        // Each pane is asked by itself whether it runs (`is_running`), with no list held: a pane's lock is waited for, and a thread that has one asks for the list of panes.
+        let mut named: Vec<u32> = lock(&self.tabs).iter().flat_map(|group| group.panes.iter().copied()).collect();
+        named.sort_unstable();
+        named.dedup();
+        let gone: Vec<u32> = named.into_iter().filter(|id| !self.is_running(*id)).collect();
         let mut tabs = lock(&self.tabs);
         for group in tabs.iter_mut() {
-            group.panes.retain(|id| panes.get(id).is_some_and(|p| lock(&p.inner).exited.is_none()));
+            group.panes.retain(|id| !gone.contains(id));
         }
         tabs.retain(|group| !group.panes.is_empty());
     }
@@ -6648,9 +6652,9 @@ pub fn run_daemon() -> std::io::Result<()> {
                 let mut idle = 0;
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
-                    let live = lock(&server.panes)
-                        .values()
-                        .any(|pane| lock(&pane.inner).exited.is_none());
+                    // The panes are copied first: a pane's lock is waited for, and the list is not held meanwhile.
+                    let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
+                    let live = panes.iter().any(|pane| lock(&pane.inner).exited.is_none());
                     let empty = !live && lock(&server.clients).is_empty() && !crate::scheduler::keeps_server();
                     idle = if empty { idle + 1 } else { 0 };
                     if idle >= 5 {
@@ -7235,6 +7239,11 @@ mod slow_window_tests;
 #[cfg(test)]
 #[path = "server_held_keys_tests.rs"]
 mod held_keys_tests;
+
+/// The lists of panes and of tabs are not held while the lock of a pane is waited for: a thread that has a pane's lock asks for the list of panes, and the two would wait for each other.
+#[cfg(test)]
+#[path = "server_lock_order_tests.rs"]
+mod lock_order_tests;
 
 /// What a Manager's agent is told of a helper that is closed, whose program ends, or that is lost, each in one line with the cause (`research60` I08).
 #[path = "server_ends.rs"]
