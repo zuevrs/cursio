@@ -523,6 +523,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[test]
+    fn an_oversized_skill_or_prompt_and_a_skill_file_that_is_a_folder_are_left_out_and_told_on_every_system() {
+        let home = home("caps");
+        let folders = Folders::under(&home);
+        let library = Library::at(home.join("lib"));
+        // The `SKILL.md` of a skill that is a folder is no regular file (the next test has a pipe there, which a Windows has none of).
+        std::fs::create_dir_all(home.join(".claude/skills/piped/SKILL.md")).unwrap();
+        put(&home.join(".claude/skills/huge/SKILL.md"), &format!("---\nname: huge\n---\n{}", "x".repeat(library::MAX_SKILL_BYTES as usize + 10)));
+        put(&home.join(".claude/commands/big-prompt.md"), &"y".repeat(library::MAX_PROMPT + 10));
+        let offer = scan(Agent::Claude, &folders, &library);
+        assert!(offer.skills.is_empty(), "{:?}", offer.skills);
+        assert!(offer.prompts.is_empty(), "{:?}", offer.prompts);
+        assert!(offer.notes.iter().any(|note| note.contains("piped") && note.contains("is not a regular file")), "{:?}", offer.notes);
+        assert!(offer.notes.iter().any(|note| note.contains("huge") && note.contains("too large")), "{:?}", offer.notes);
+        assert!(offer.notes.iter().any(|note| note.contains("big-prompt") && note.contains("too large")), "{:?}", offer.notes);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_fifo_in_a_skill_folder_is_skipped_and_an_oversized_file_is_refused() {
