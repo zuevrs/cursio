@@ -119,7 +119,8 @@ pub struct Line {
 /// The lines of a list of panes in the order they are shown: each family under its head, the families in the order of what is most
 /// pressing in them (what asks, then what failed, as `Look::urgency` says; two alike as they were), and under a head the panes
 /// that ask first. The panes of a head that is not `here` are not listed unless they are `here` themselves, and then each stands
-/// alone. The panes under a head are left out of the list when they are folded (`folded`).
+/// alone. The panes under a head are left out of the list when they are folded (`folded`). Only the tests ask for it: the window asks `lines_by`, with the ranks that it holds.
+#[cfg(test)]
 pub fn lines(panes: &[Pane]) -> Vec<Line> {
     lines_by(panes, |at| panes[at].look.urgency())
 }
