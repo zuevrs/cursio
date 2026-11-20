@@ -33,7 +33,6 @@ fn the_switch_of_the_active_profile_is_a_click_in_the_window_and_does_not_wait_f
     let _ = std::fs::remove_dir_all(&base);
 }
 
-#[cfg(unix)]
 #[test]
 fn what_is_written_off_the_windows_thread_waits_for_the_disk_once_each_time() {
     let base = kit::folder("accounts-background");
@@ -49,7 +48,8 @@ fn what_is_written_off_the_windows_thread_waits_for_the_disk_once_each_time() {
     set_status_in(&base, Product::Claude, "work", QuotaStatus::Ok, 104).unwrap();
     assert_eq!(syncs(|| drop(on_rate_limit_in(&base, Product::Claude, "HTTP 429: rate_limit_error", 105))), 1, "the note with the rotation");
     assert_eq!(active(&base, Product::Claude).as_deref(), Some("work"), "the rotation switched");
-    // Written whole, and for the person alone, as it was.
+    // Written whole, and for the person alone, as it was (a mode is a Unix's: a Windows has none to read back).
+    #[cfg(unix)]
     assert_eq!(std::fs::metadata(state_file(&base)).unwrap().permissions().mode() & 0o777, 0o600);
     assert!(serde_json::from_slice::<serde_json::Value>(&std::fs::read(state_file(&base)).unwrap()).is_ok());
     let _ = std::fs::remove_dir_all(&base);
