@@ -71,6 +71,7 @@ fn the_mode_row_under_claudes_box_gives_the_mode_in_the_words_the_thread_has_for
     let typed = "  ⏸ plan mode on (shift+tab to cycle)";
     assert_eq!(read(Product::Claude, &claude("", &["❯ half typed words"], typed)).mode, pick("plan"));
     assert_eq!(read(Product::Claude, &format!("{}\n  2 background tasks\n", claude("", &["❯"], typed))).mode, pick("plan"));
+    assert_eq!(read(Product::Claude, &format!("{}\n  2 background tasks\n  press down to manage them\n", claude("", &["❯"], typed))).mode, pick("plan"), "the room is for two rows under it");
     // The words are the choices of the Thread's own list: laid over a Thread that held another mode they name its `auto`, `default`, `acceptEdits` and `plan`.
     let held = [option("mode", "mode", "default", &["default", "acceptEdits", "plan", "auto"])];
     for (row, id) in MODES {
