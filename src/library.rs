@@ -1364,13 +1364,20 @@ impl Library {
     }
 
     /// Puts a finished folder in as the skill `name`: beside the others under a temporary name first, so that what is
-    /// there is whole or not changed.
+    /// there is whole or not changed. A folder that could not be put in is taken away, for nothing else would.
     fn place_skill(&self, name: &str, staged: &Path, replace: bool) -> Result<(), String> {
+        let placed = self.swap_in_skill(name, staged, replace);
+        if placed.is_err() {
+            let _ = std::fs::remove_dir_all(staged);
+        }
+        placed
+    }
+
+    fn swap_in_skill(&self, name: &str, staged: &Path, replace: bool) -> Result<(), String> {
         let target = self.skill_dir(name);
         let io = |error: std::io::Error| format!("cannot put {name} in the library: {}", crate::io_words::why(&error));
         if target.exists() {
             if !replace {
-                let _ = std::fs::remove_dir_all(staged);
                 return Err(format!("there is a skill called {name} already"));
             }
             let old = self.skills_dir().join(format!(".old-{name}-{}", std::process::id()));
@@ -1857,6 +1864,8 @@ mod name_tabs_tests;
 mod older_skill_tests;
 #[cfg(test)]
 mod sandbox_note_tests;
+#[cfg(test)]
+mod staging_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
