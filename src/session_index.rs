@@ -105,6 +105,11 @@ fn is_mark(letter: char) -> bool {
     ('\u{300}'..='\u{36f}').contains(&letter)
 }
 
+/// Whether a letter is a part of the word it stands in: a letter or a digit, or an accent that is written apart from its letter (`tokens` takes both so).
+fn in_word(letter: char) -> bool {
+    letter.is_alphanumeric() || is_mark(letter)
+}
+
 /// Kana and Han are written with no spaces between words: each is a word of its own, so that two letters of a name are found in it.
 fn is_run_free(letter: char) -> bool {
     matches!(letter, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
@@ -709,10 +714,9 @@ fn excerpt(text: &str, words: &Words) -> (String, Vec<usize>) {
         ellipsis_before = false;
     } else if ellipsis_before {
         // The cut fell inside a word: that word is let go of.
-        let torn = before[..before.len() - left.len()].chars().next_back().is_some_and(char::is_alphanumeric)
-            && left.chars().next().is_some_and(char::is_alphanumeric);
+        let torn = before[..before.len() - left.len()].chars().next_back().is_some_and(in_word) && left.chars().next().is_some_and(in_word);
         if torn {
-            left = &left[left.find(|letter: char| !letter.is_alphanumeric()).unwrap_or(left.len())..];
+            left = &left[left.find(|letter: char| !in_word(letter)).unwrap_or(left.len())..];
         }
     }
     // What comes after it.
@@ -722,9 +726,9 @@ fn excerpt(text: &str, words: &Words) -> (String, Vec<usize>) {
         right = &right[..end];
         ellipsis_after = false;
     } else if ellipsis_after {
-        let torn = behind[right.len()..].chars().next().is_some_and(char::is_alphanumeric) && right.chars().next_back().is_some_and(char::is_alphanumeric);
+        let torn = behind[right.len()..].chars().next().is_some_and(in_word) && right.chars().next_back().is_some_and(in_word);
         if torn {
-            right = &right[..right.rfind(|letter: char| !letter.is_alphanumeric()).unwrap_or(0)];
+            right = &right[..right.rfind(|letter: char| !in_word(letter)).unwrap_or(0)];
         }
     }
     let mut line = String::new();
@@ -1055,3 +1059,6 @@ mod lock_tests;
 
 #[cfg(test)]
 mod mark_tests;
+
+#[cfg(test)]
+mod cut_tests;
