@@ -310,10 +310,11 @@ fn read_the_head(cx: &mut TestAppContext, width: f32, panes: &[PaneId], card_ope
     }
 }
 
-/// In a narrow head the door gives way first: with three panes side by side at 700 points, or the card of Files open beside the pane at 560, the head has no room for the door above what it
-/// cannot do without (`head_row::HEAD_LEAST`), and has none; it keeps the window's door, its `...` and its cross, and the window's menu has the line then. Wherever the door is drawn the name
-/// of a Thread's head is drawn too, and the door and the line are the two ways to one thing: exactly one is there. (Two panes at 560 points are not a scene: the first card is under what its head
-/// needs there, with or without the door, which is the layout's own.)
+/// The door gives way first in a head that has not the room for it, and the head keeps what it cannot do without: its name, the window's door, its `...` and its cross. The scenes are windows
+/// the layout makes, and the first card of those is never narrower than the layout's own least, so at 1180, 700 and 560 points (one pane, three at 700, the card of Files open) every head
+/// has the room: the window draws the door exactly where `files_door_fits` says, the door and the line `Files and changes` are the two ways to one thing (exactly one is there), and
+/// wherever the door is drawn the name of a Thread's head is drawn too. A head that has not the room (`head_row::HEAD_LEAST` beyond the two doors) is asked of the frames of a window of
+/// 700 and of 560 points (`doors_taken`, which `render_pane` asks of the card's own width): it keeps the window's door and has not the Files door.
 #[gpui_kit::test]
 fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots_and_the_windows_door(cx: &mut TestAppContext) {
     let scenes: [(f32, &[PaneId], bool); 8] = [
@@ -336,6 +337,7 @@ fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots
         assert!(head.window_door && head.dots && head.close, "{what}: {head:?}");
         // The door and the line are the two ways to one thing: exactly one is there.
         assert_ne!(head.door, head.line, "{what}: the door is drawn or the window's menu has the line, never both and never neither: {head:?}");
+        assert_eq!(head.door, super::one_row::files_door_fits(head.card - head.corner), "{what}: the door is drawn where the head has the room for it: {head:?}");
         if head.door {
             // With the door and the window's door out of the room, the head keeps its name.
             let fit = header_fit_with(head.card - head.corner - 2.0 * super::one_row::DOOR_ROOM, thread, 0);
@@ -343,16 +345,23 @@ fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots
         }
         told.push((what, head.door));
     }
-    let door = |what: &str| told.iter().find(|(name, _)| name.starts_with(what)).map(|(_, door)| *door).unwrap_or_else(|| panic!("{what}: {told:?}"));
-    // The heads with all the room have it: one pane or two at 1180, the card of Files beside the pane at 1180, one pane at 700 and at 560.
-    for what in ["1180 points, 1 panes, card of Files away", "1180 points, 2 panes", "1180 points, 1 panes, card of Files open", "700 points, 1 panes, card of Files away", "560 points, 1 panes, card of Files away"] {
-        assert!(door(what), "{what}: the head has the room for the door: {told:?}");
-    }
-    // The narrow ones do not.
-    for what in ["700 points, 3 panes", "560 points, 1 panes, card of Files open"] {
-        assert!(!door(what), "{what}: the head has no room for the door above what it cannot do without: {told:?}");
+    // The heads these windows have all have the room, so all of them have the door.
+    assert!(told.iter().all(|(_, door)| *door), "the heads the layout makes at these widths have the room for the door: {told:?}");
+    // A head that has the least beyond the two doors has both; one that has a point less gives the Files door up and keeps the window's: in the frame of a window of 700 points and of 560.
+    for width in [700.0, 560.0] {
+        let (_guard, handle, workspace) = open(cx, width, &[100], &HIS_HIDDEN, true);
+        boxes(cx, handle);
+        let (kept, given_up) = cx.update(|cx| {
+            let ws = workspace.read(cx);
+            let corner = ws.corner_taken(ws.corner_of_pane(100));
+            let least = super::head_row::HEAD_LEAST + 2.0 * super::one_row::DOOR_ROOM;
+            (ws.doors_taken(100, corner + least), ws.doors_taken(100, corner + least - 1.0))
+        });
+        assert_eq!(kept, (2.0 * super::one_row::DOOR_ROOM, true), "{width} points: a head that keeps its least beyond the two doors has both");
+        assert_eq!(given_up, (super::one_row::DOOR_ROOM, false), "{width} points: a head with a point less gives the Files door up and keeps the window's");
     }
 }
+
 /// A person who hid the button of the bar has no door in the head: it is the window's menu that has the line (the calm set that has it away is the same: `Hidden::has`).
 #[gpui_kit::test]
 fn with_files_hidden_by_the_person_the_head_has_no_door_and_the_windows_menu_has_the_line_that_opens_the_card(cx: &mut TestAppContext) {
