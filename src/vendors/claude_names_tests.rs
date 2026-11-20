@@ -217,6 +217,10 @@ fn a_name_and_no_plain_first_message_is_no_row_in_any_of_them() {
 fn a_name_is_one_line_of_words_cut_whole_at_the_length_of_a_title() {
     // What a file says is shown in cards and menus, so no control character or turning mark of it reaches them.
     assert_eq!(shown(&[user("x"), ai_title("Fix\u{1b}[31m the\nfooter\t\u{202e}now")]), named("Fix [31m the footer now"));
+    // Every mark that turns text round is taken out, and not the one of the sample alone.
+    for mark in ['\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'] {
+        assert_eq!(shown(&[user("x"), ai_title(&format!("read{mark}this"))]), named("read this"), "U+{:04X}", u32::from(mark));
+    }
     // Longer than a title: the cut leaves a family that it falls in out whole and says that it is a cut, as the first words do.
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
     let long = format!("{}{family} and then some more words after it", "a".repeat(88));
