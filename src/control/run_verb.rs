@@ -280,7 +280,7 @@ fn line_for_the_pane(words: &[String], marks: &Marks) -> Result<(String, String)
 /// The dialect of the program that the server says a pane runs: what its name says where it is PowerShell or `cmd`, a POSIX shell where it is the name of
 /// one (`bash`, `zsh`), and none for any other program, which says nothing of what the pane reads.
 #[cfg(any(windows, test))]
-fn dialect_told_by(program: &str) -> Option<Dialect> {
+pub(super) fn dialect_told_by(program: &str) -> Option<Dialect> {
     match dialect_of(Path::new(program)) {
         Dialect::Posix => crate::procinfo::is_shell(program).then_some(Dialect::Posix),
         other => Some(other),
@@ -456,12 +456,17 @@ impl Panes for Server<'_> {
         let _ = self.line.call(&Request::Close { pane });
     }
 
-    /// The pane's own program (`PaneInfo::pid`, the pid of the program the pane started) by its name among the programs that run.
     #[cfg(windows)]
     fn program(&mut self, pane: u32) -> Option<String> {
-        let told = panes_of(self.line).ok()?.into_iter().find(|info| info.id == pane)?;
-        crate::procinfo::program_list().into_iter().find(|(pid, _, _)| *pid == told.pid).map(|(_, _, name)| name)
+        program_of_pane(self.line, pane)
     }
+}
+
+/// The pane's own program (`PaneInfo::pid`, the pid of the program the pane started) by its name among the programs that run. What `cursio run` and `cursio -e` ask of the server to know the shell of a pane.
+#[cfg(windows)]
+pub(super) fn program_of_pane(line: &mut Line, pane: u32) -> Option<String> {
+    let told = panes_of(line).ok()?.into_iter().find(|info| info.id == pane)?;
+    crate::procinfo::program_list().into_iter().find(|(pid, _, _)| *pid == told.pid).map(|(_, _, name)| name)
 }
 
 /// `cursio run`.
