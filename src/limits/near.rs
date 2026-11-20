@@ -107,7 +107,7 @@ impl Told {
 
     /// Whether this window of this agent has not been told: no end is kept for it, or the one that is kept is another window's.
     pub fn is_new(&self, agent: &str, near: &Near) -> bool {
-        self.ends.get(&Self::key(agent, near.span)).is_none_or(|end| (near.resets_at - end).abs() > SAME_WINDOW)
+        self.ends.get(&Self::key(agent, near.span)).is_none_or(|end| near.resets_at.abs_diff(*end) > SAME_WINDOW.unsigned_abs())
     }
 
     /// Keeps that this window was told, in the file when there is one. A file that cannot be written is no harm: the window is not told again while this window is open.
@@ -252,6 +252,19 @@ mod tests {
         assert!(!Told::open(Some(&inside)).is_new("claude", &five), "the folder was made for it");
         broken.remember("claude", &five);
         assert!(!Told::open(Some(&dir)).is_new("claude", &five), "and a broken file is written over");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_end_in_the_file_that_no_clock_gives_is_no_window_that_was_told_and_is_no_sum_past_what_a_number_holds() {
+        // The file is in the data folder, where a program or a person may have put anything that is a number: an end at either edge of what a number holds is the
+        // end of no window, and the distance to it is no number that can be taken.
+        let dir = folder("edges");
+        let five = first(&told(Some((85.0, 3600)), None, NOW));
+        for end in [i64::MIN, i64::MIN + 1, -NOW, i64::MAX] {
+            std::fs::write(dir.join(FILE), format!(r#"{{"claude:five": {end}}}"#)).unwrap();
+            assert!(Told::open(Some(&dir)).is_new("claude", &five), "an end of {end} was taken for the window that ends at {}", five.resets_at);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
