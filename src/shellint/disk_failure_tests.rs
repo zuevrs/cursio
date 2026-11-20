@@ -41,6 +41,19 @@ fn the_scratch_folder_of_a_program_that_was_cut_off_is_taken_away_at_the_next_in
     let _ = std::fs::remove_dir_all(&base);
 }
 
+#[test]
+fn each_script_is_written_whole_and_waits_for_the_disk_once_before_the_folder_is_put_in_place() {
+    let base = kit::folder("shellint-synced");
+    let before = kit::synced_here();
+    let dir = install_in(&base).unwrap();
+    assert_eq!(kit::synced_here() - before, FILES.len(), "each script is on the disk once, and no other write waited");
+    assert!(complete(&dir), "the scripts are whole");
+    // A folder that is whole is left as it is: nothing is written again, so nothing waits.
+    install_in(&base).unwrap();
+    assert_eq!(kit::synced_here() - before, FILES.len());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_size_limit_that_cuts_a_script_leaves_no_folder_of_scripts_and_no_scratch_folder() {
