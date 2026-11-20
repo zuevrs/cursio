@@ -24,7 +24,7 @@ pub use cli::command;
 /// How long a local `omp config` call may take before it is killed.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The most bytes of `stderr` kept in `Error::Failed`.
+/// The most bytes of `stderr` kept in `Error::Failed`, cut between whole clusters.
 const MOST_STDERR: usize = 400;
 
 /// The most bytes read from `omp config` standard output or error pipes.
@@ -615,9 +615,16 @@ fn tail_stderr(stderr: &str) -> String {
     if trimmed.len() <= MOST_STDERR {
         return trimmed;
     }
-    let start = trimmed.len() - MOST_STDERR;
-    let boundary = trimmed.ceil_char_boundary(start);
-    let slice = &trimmed[boundary..];
+    // The last `MOST_STDERR` bytes, begun where a cluster begins; a cluster that goes on to the end cannot be kept whole, and a message with nothing in
+    // it says nothing, so it is begun at a char.
+    let mut start = trimmed.len() - MOST_STDERR;
+    while !crate::graphemes::is_edge(&trimmed, start) {
+        start += 1;
+    }
+    if start == trimmed.len() {
+        start = trimmed.ceil_char_boundary(trimmed.len() - MOST_STDERR);
+    }
+    let slice = &trimmed[start..];
     match slice.find('\n') {
         Some(nl) if nl + 1 < slice.len() => slice[nl + 1..].trim().to_string(),
         _ => slice.trim().to_string(),
@@ -736,6 +743,8 @@ fn parse_saved(stdout: &str) -> Result<Saved, Error> {
 mod hostile_tests;
 #[cfg(test)]
 mod escapes_tests;
+#[cfg(test)]
+mod cut_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
