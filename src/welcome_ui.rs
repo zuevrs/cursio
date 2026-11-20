@@ -128,6 +128,26 @@ const FOOT_LEADING: f32 = 14.5;
 /// How big the mark of an agent is.
 const MARK: f32 = 36.0;
 
+/// The least a mark is drawn when the row of them is made to fit, and how far apart they stand then (the usual gap is `controls::SM + 2`).
+const MARK_LEAST: f32 = 24.0;
+const MARK_GAP: f32 = 6.0;
+
+/// The size of the marks and the gap between them, for `count` agents in a card `card` points wide: `MARK` and the usual gap while they all stand
+/// in one row (nine agents did, and so do eleven), and where they would not, the least gap and the size that puts them all in the row, down to
+/// `MARK_LEAST`. A second row of marks is 46 points taken from the first view, which in the least window is the switch, "What exactly?" and
+/// Continue with one or two lines to sign in (`fix14_welcome_small`): thirteen agents went on to a second row of three marks, and the
+/// switch, "What exactly?" and Continue went under the fold.
+fn marks_fit(count: usize, card: f32) -> (f32, f32) {
+    // The card has `controls::XL` of padding at each side of the body, and a point of border.
+    let room = card - 2.0 * controls::XL - 2.0;
+    let count = count.max(1) as f32;
+    let usual = controls::SM + 2.0;
+    if count * MARK + (count - 1.0) * usual <= room {
+        return (MARK, usual);
+    }
+    (((room - (count - 1.0) * MARK_GAP) / count).floor().clamp(MARK_LEAST, MARK), MARK_GAP)
+}
+
 /// The mark of one agent, `size` points square, as the first screen draws it and as the rows of Settings, Agents do: its logo on a tile of
 /// its own colour, and one dot at the corner that says how it stands (green when it is ready, amber for one step, a sign-in or an update, red when
 /// its Check failed). An agent that is not installed is a quiet tile with its logo faint and a grey dot. `None` is no dot yet: the
@@ -702,26 +722,20 @@ impl WelcomeView {
 
     // ---- the pieces ----------------------------------------------------------
 
-    /// The mark of one agent: its logo on a tile of its own colour, and one dot at the corner that says how it stands. An agent that is
-    /// not installed is a quiet tile with its logo faint and a grey dot. While the programs are asked there is no dot yet. A failure shows
-    /// as a red dot.
-    fn mark(&self, row: &Row) -> AnyElement {
+    /// The mark of one agent, `size` points square: its logo on a tile of its own colour, and one dot at the corner that says how it stands. An
+    /// agent that is not installed is a quiet tile with its logo faint and a grey dot. While the programs are asked there is no dot yet. A
+    /// failure shows as a red dot.
+    fn mark(&self, row: &Row, size: f32) -> AnyElement {
         let title = row.agent.title();
         let slug = probe::slug(title, String::new);
         let failed = self.failed.iter().any(|(agent, _)| *agent == row.agent);
         let stand = if failed { Some(Stand::Failed) } else { (!self.asking).then(|| Dot::of_row(row).stand()) };
-        named(agent_tile(self.theme, title, MARK, stand), move || format!("welcome-mark-{slug}")).into_any_element()
+        named(agent_tile(self.theme, title, size, stand), move || format!("welcome-mark-{slug}")).into_any_element()
     }
 
-    /// The row of marks, one for each agent that Cursio knows.
-    fn marks(&self) -> Div {
-        div()
-            .flex_none()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(controls::SM + 2.0))
-            .children(self.rows.iter().map(|row| self.mark(row)))
+    /// The row of marks, one for each agent that Cursio knows, `size` points each and `gap` apart (`marks_fit` says both).
+    fn marks(&self, size: f32, gap: f32) -> Div {
+        div().flex_none().flex().flex_wrap().items_center().gap(px(gap)).children(self.rows.iter().map(|row| self.mark(row, size)))
     }
 
     /// A gap of the screen: the first number in a short window (under `SHORT`), where one or two lines that ask to sign in have to leave the
@@ -1017,7 +1031,10 @@ impl Render for WelcomeView {
         let on_folders = self.folders.on_page();
 
         // The body, piece by piece: the child that "What exactly?" is, is remembered, for where the body goes when the table opens.
-        let mut parts: Vec<AnyElement> = vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks()).into_any_element()];
+        // The marks stand in one row of the card, which is `WIDTH` wide and no wider than 94 % of the window.
+        let (mark, mark_gap) = marks_fit(self.rows.len(), WIDTH.min(0.94 * f32::from(viewport.width)));
+        let mut parts: Vec<AnyElement> =
+            vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks(mark, mark_gap)).into_any_element()];
         if !settled {
             parts.push(self.line(tr!(LOOKING)).text_color(theme.text_dim).into_any_element());
         } else if none {
