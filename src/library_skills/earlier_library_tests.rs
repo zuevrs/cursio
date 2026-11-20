@@ -2,15 +2,13 @@
 //! library's copy without a question, one whose copy is still there is another Cursio's and stays, and one that is not shaped like a library's skill is the person's own and stays.
 //! Every link here is made in a folder of the test's own; no agent's real folder is looked at.
 
-// Every test of this file makes a link, which needs a Unix, so what they use is a Unix's too: Windows would count it unused.
-#[cfg(unix)]
+// The links of these tests are symbolic links, which a Unix gives and an account of Windows may be refused, so the tests that make one (and what only they use) are a Unix's: Windows would
+// count them unused. `earlier_junction_tests` runs each of them on Windows with the link that an account is given there. The test of the names makes no link, and runs on every system.
 use super::*;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 /// This window's library with the built-in skill made in it, the folders of the agents under a home of the test's own (Claude Code is here, its folder of skills is made), and the
 /// scratch folder, where the libraries of other windows are put.
-#[cfg(unix)]
 fn world(name: &str) -> (Scratch, Library, Folders, PathBuf) {
     let root = Scratch::new(name);
     root.create();
@@ -143,11 +141,11 @@ fn a_link_of_this_librarys_own_that_does_not_lead_to_the_skill_is_a_fault_and_no
     assert!(matches!(&removal.steps[..], [Step::Unlink { .. }]), "{:?}", removal.steps);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_name_that_no_skill_can_have_and_a_skill_the_library_does_not_have_are_faults() {
     let (_root, library, folders, _dir) = world("earlier-faults");
-    for name in ["../escape", "no-such-skill"] {
+    // A name of the other kind of path (`..\escape`), and the names that Windows keeps for devices (a skill of such a name is a fault there, and one that the library does not have elsewhere).
+    for name in ["../escape", r"..\escape", "no-such-skill", "aux", "nul"] {
         let plan = skills_plan(&library, Agent::Claude, &folders, &[name.to_string()], false);
         assert!(matches!(&plan.steps[..], [Step::Refuse { cause: Refusal::Fault, .. }]), "{name}: {:?}", plan.steps);
         assert!(!plan.left_alone(), "{name}");
