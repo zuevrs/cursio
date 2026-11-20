@@ -1379,7 +1379,6 @@ mod tests {
 
     /// What the twins say on Windows. They are compiled on Windows only, so this runs on the real PC and not on the Mac that wrote it.
     #[cfg(windows)]
-    #[cfg(unix)]
     #[test]
     fn on_windows_a_file_made_private_stays_where_it_is_and_the_call_succeeds_with_no_change() {
         let root = Scratch::new("os-fs-windows");
