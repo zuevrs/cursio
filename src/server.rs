@@ -7345,6 +7345,11 @@ mod join_gap_tests;
 #[cfg(test)]
 #[path = "server_accept_tests.rs"]
 mod accept_tests;
+
+/// The thread that times the looks of the stop-watches holds its server for a wait of a second at the most, so one that nobody else holds is let go of.
+#[cfg(test)]
+#[path = "server_stop_timer_tests.rs"]
+mod stop_timer_tests;
 /// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
 #[cfg(test)]
 #[path = "server_held_keys_tests.rs"]
@@ -7778,8 +7783,12 @@ pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration
     }
 }
 
-/// Waits on `Server::stop_wake` for the earliest trailing stop-watch deadline across all panes,
-/// sleeping with no timeout whenever no pane has a pending trailing look.
+/// The longest that the thread of the stop-watch timer waits with the server in its hand (`run_stop_timer`).
+const TIMER_HOLDS: Duration = Duration::from_secs(1);
+
+/// Waits on `Server::stop_wake` for the earliest trailing stop-watch deadline across all panes, in waits of `TIMER_HOLDS` at the most
+/// (also when no pane has a pending trailing look). The server is held for a wait and let go of between two, so one that nobody else holds is
+/// dropped, and this thread ends: a wait with no end held it for as long, and a server that a window made for itself was never let go of.
 fn run_stop_timer(server: std::sync::Weak<Server>) {
     loop {
         let Some(server) = server.upgrade() else {
@@ -7791,11 +7800,11 @@ fn run_stop_timer(server: std::sync::Weak<Server>) {
             let earliest = timer.due.values().copied().min();
             match earliest {
                 None => {
-                    drop(server.stop_wake.wait(timer));
+                    drop(server.stop_wake.wait_timeout(timer, TIMER_HOLDS));
                     continue;
                 }
                 Some(at) if at > now => {
-                    drop(server.stop_wake.wait_timeout(timer, at - now));
+                    drop(server.stop_wake.wait_timeout(timer, (at - now).min(TIMER_HOLDS)));
                     continue;
                 }
                 Some(_) => {
