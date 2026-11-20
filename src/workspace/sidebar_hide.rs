@@ -144,17 +144,25 @@ fn view_of(window: &Window) -> View {
 /// The grey of the desktop that the glass's numbers are measured over (`glass_style`: the tint over a middle grey reads 85 to 88 of 255 where a Mac's glass reads 88).
 const DESKTOP_GREY: f32 = 0.5;
 
+/// The same for a DARK look on the glass of macOS 26, which the system tints itself (`Theme::tint_counted`; a light look is not asked to move: there is no picture of it). Laid over a middle grey the
+/// drawer read 57 of 255 in his picture of 2026-11-19, where the list, the Thread's pane and the gaps between the panes read 40 (the pane paints nothing and is the list's own tone,
+/// `Theme::card_on_ground`): the desktop under his window is darker than a middle grey. 0.31 is the grey that the list's 40 comes from, the sidebar's fill (47 per cent of its tone) over the
+/// system's tint (34 per cent) over that grey: 39.7 of 255.
+const DESKTOP_GREY_TINTED: f32 = 0.31;
+
 /// What the drawer is filled with: the colour that the list shows. The list paints nothing of its own, the window's ground is under it (`Theme::window_ground`): the sidebar's tone,
 /// solid, in Classic, and on the Glass the sidebar's fill at the glass's alpha, with the system's glass and the desktop showing through. The drawer lies over the panes, so it has to
 /// be solid: where the ground is solid that is the ground itself, and on the Glass it is the same fill laid over what the glass shows behind it, one flat colour (the glass's tint over
-/// a middle grey desktop). It was the look's `Ground` tone at alpha 1, which is a darker tone than the list's (12 of 255 against 40 in his two pictures of 2026-11-19).
+/// the grey desktop that the platform's numbers were measured over). It was the look's `Ground` tone at alpha 1, which is a darker tone than the list's (12 of 255 against 40 in his two
+/// pictures of 2026-11-19), and then, over a middle grey on the glass of macOS 26, a lighter one (57 against 40 in his picture of 2026-11-19).
 pub(super) fn drawer_ground(theme: &Theme) -> Hsla {
     let ground = theme.window_ground();
     if ground.a >= 1.0 {
         return ground;
     }
     let [r, g, b, a] = theme.tint;
-    let glass = crate::theme::over(gpui_kit::Rgba { r, g, b, a }.into(), gpui_kit::Rgba { r: DESKTOP_GREY, g: DESKTOP_GREY, b: DESKTOP_GREY, a: 1.0 }.into());
+    let grey = if theme.tint_counted && theme.appearance == crate::theme::Appearance::Dark { DESKTOP_GREY_TINTED } else { DESKTOP_GREY };
+    let glass = crate::theme::over(gpui_kit::Rgba { r, g, b, a }.into(), gpui_kit::Rgba { r: grey, g: grey, b: grey, a: 1.0 }.into());
     Hsla { a: 1.0, ..crate::theme::over(ground, glass) }
 }
 
