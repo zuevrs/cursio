@@ -1,4 +1,17 @@
 use super::*;
+use std::cell::Cell;
+
+thread_local! {
+    /// Whether the press of the left button that is down now began away from the box that edits a message: its release away from the box is what leaves the box
+    /// (`ChatView::edit_left_by_a_press`), and a drag that began in the box's own words and ends outside it is the selection of words and leaves nothing. A window is
+    /// one thread, so one flag is enough; it is put down by every box that opens and every box that closes.
+    static PRESS_BEGAN_AWAY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The press of the left button that has just gone down began away from the box that edits a message (`away`), or inside it (the box says it when it is drawn: `edit_row`).
+pub(super) fn press_began_away(away: bool) {
+    PRESS_BEGAN_AWAY.with(|began| began.set(away));
+}
 
 impl ChatView {
     // ---- what is done with a message (see `chat_msgs`) ----
@@ -362,6 +375,7 @@ impl ChatView {
             _ => {}
         });
         field.update(cx, |input, cx| input.focus(window, cx));
+        press_began_away(false);
         self.editing = Some(Edit { ix, field, files, keyed: false, _listening: listening });
         if self.edit_drafts.contains_key(&ix) {
             self.draft_save_now(cx);
@@ -376,6 +390,7 @@ impl ChatView {
     /// the field under the conversation.
     pub(super) fn close_edit(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         self.sync_open_edit_draft(cx);
+        press_began_away(false);
         let Some(edit) = self.editing.take() else { return };
         self.draft_save_now(cx);
         if self.revert_ask.as_ref().is_some_and(|ask| ask.ix == edit.ix && ask.then == Then::Send) {
@@ -416,6 +431,95 @@ impl ChatView {
         self.sync_open_edit_draft(cx);
         self.draft_save_now(cx);
         self.remeasure_message(ix, cx);
+        cx.notify();
+    }
+
+    /// Whether the words and the files in the box are as that message was said: nothing in it was changed. A box that is not open is not unchanged.
+    pub(super) fn edit_is_unchanged(&self, cx: &App) -> bool {
+        let Some(edit) = &self.editing else { return false };
+        let words = edit.field.read(cx).value().to_string();
+        self.terminal.read(cx).chat().and_then(|log| log.said_at(edit.ix)).is_some_and(|(orig_text, orig_files)| words == orig_text && edit.files == orig_files)
+    }
+
+    /// A press that began away from the box that edits a message was let go away from it. The box has no Cancel (his A1037b), so a press away is how it is left with the
+    /// pointer: where its words and its files are as the message was said, the box is let go of; where they were changed it stays, for a stray press must not take what was
+    /// written out of sight (Escape closes it either way, and what was changed stays as that message's edit draft). It does nothing for a press that began in the box (a drag
+    /// along its words that ends outside it is a selection), for a press on the menu of the model's chip (the menu is the box's own), nor while the question about the files
+    /// stands under the box (its buttons are the answer). Where the keyboard was in the box's words it goes back to the field under the conversation, as Escape does; a press
+    /// that took it elsewhere is not undone.
+    pub(super) fn edit_left_by_a_press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !PRESS_BEGAN_AWAY.with(|began| began.replace(false)) {
+            return;
+        }
+        let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) else { return };
+        let asked = self.revert_ask.as_ref().is_some_and(|ask| ask.ix == ix) || self.revert_confirm.as_ref().is_some_and(|(at, _, _)| *at == ix);
+        if self.placing.menu || asked || !self.edit_is_unchanged(cx) {
+            return;
+        }
+        let in_words = self.editing.as_ref().is_some_and(|edit| gpui_kit::Focusable::focus_handle(&edit.field, cx).is_focused(window));
+        self.close_edit(in_words.then_some(window), cx);
+    }
+
+    /// The chip of the model for the box that edits a message (his A1037b): the field's own chip, made by the same function with the same menu (`model_chip`), so what a press on it
+    /// opens and what a choice there sets are the field's own (the model of the Thread, with the words that the field has for an agent that cannot change it in a Thread that has begun),
+    /// and the field's chip says the same name afterwards. It is the model that the answer will be asked of, since the words are said again to the Thread's agent as it is now. None where
+    /// the agent says nothing of its model; an agent with no other model shows its name with no caret and no menu, as the field's chip does.
+    pub(super) fn edit_model_chip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let frame = self.footer_frame(cx);
+        let control = frame.setup.footer.model.as_ref()?;
+        let (live, view) = (self.card_theme.clone(), cx.entity().downgrade());
+        let at = frame.setup.settings.iter().position(|setting| setting.id == control.id).unwrap_or(frame.setup.settings.len());
+        // The place and the list are told as the field's own call tells them (`model_entry`), so that a menu from this chip is told from the foot line's.
+        self.placing_model(at);
+        self.model_list_seen(cx, control);
+        Some(self.model_chip(cx, control, at, super::view_hunks::Chip::Whole, &frame.extras, &live, &view))
+    }
+
+    /// The `+` of the box: the system's own dialog asks which files are to go along with the message that is edited, as the `+` of the field asks for the next one (`pick_files`).
+    /// What is picked is put on the box by `edit_attach`.
+    pub(super) fn edit_pick_files(&mut self, cx: &mut Context<Self>) {
+        let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) else { return };
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Attach".into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await {
+                this.update(cx, |this, cx| this.edit_attach(ix, &paths, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Files that go along with the message in the box: the rules of the field's own (`attach`): only files, each once, not so many (`MOST_FILES`), and nothing that the agent cannot be
+    /// given (a file over the most that goes with a message, a picture where the agent takes none: a line says so). They are put on the box and never on the field under the
+    /// conversation, and only while the box is still the one that asked: a box that was closed since, or another message's, takes none.
+    pub(crate) fn edit_attach(&mut self, ix: usize, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if !self.local || !self.editing.as_ref().is_some_and(|edit| edit.ix == ix) {
+            return;
+        }
+        let (who, no_images) = self.terminal.read(cx).chat().map_or((String::new(), false), |log| (log.who.clone(), log.no_images));
+        let mut added = false;
+        for path in paths {
+            let (Some(text), Ok(meta)) = (path.to_str(), std::fs::metadata(path)) else { continue };
+            if !meta.is_file() {
+                continue;
+            }
+            let name = path.file_name().map_or_else(|| text.to_string(), |name| name.to_string_lossy().into_owned());
+            if let Some(words) = refusal_words(&name, meta.len(), no_images && is_picture(path), &who) {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                continue;
+            }
+            let Some(edit) = self.editing.as_mut() else { return };
+            // The elements that were picked on a page are not files of the project: they have a most of their own (`annotation_chip`).
+            let held = edit.files.iter().filter(|held| !crate::browser::annotate::is_file(held, &chat::context_dir())).count();
+            if held < MOST_FILES && !edit.files.iter().any(|file| file == text) {
+                edit.files.push(text.to_string());
+                added = true;
+            }
+        }
+        if added {
+            self.sync_open_edit_draft(cx);
+            self.draft_save_now(cx);
+            self.remeasure_message(ix, cx);
+        }
         cx.notify();
     }
 

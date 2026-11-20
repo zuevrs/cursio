@@ -60,13 +60,14 @@ pub(super) fn dictation_off_in_test(off: bool) {
     DICTATION_OFF_IN_TEST.with(|cell| cell.set(off));
 }
 
-/// The key of dictation as its tip says it (`dictation_settings`).
-fn dictation_key_words() -> Option<String> {
+/// The key of dictation as its tip says it (`dictation_settings`); the box that edits a message says it too (`edit_row`).
+pub(super) fn dictation_key_words() -> Option<String> {
     dictation_settings().1
 }
 
-/// Whether dictation is on in the settings: the microphone is offered in Send's place while nothing is written (`ChatView::draw`).
-fn dictation_is_on() -> bool {
+/// Whether dictation is on in the settings: the microphone is offered in Send's place while nothing is written (`ChatView::draw`), and in the controls of the box that edits a message
+/// (`edit_row`).
+pub(super) fn dictation_is_on() -> bool {
     dictation_settings().0
 }
 
@@ -981,13 +982,15 @@ impl ChatView {
         let middle = self.field_stands(wants_middle, lift) == newroom::Stand::Middle;
         let offers = self.offers_list(lift, cx);
         // The composer is one card, as thin as Cursor's: its fill and the edge of the design, with no tint of the mode. While the keyboard
-        // has the field, a ring of one point in the text's colour takes the edge's place, and fades in and out. It is an overlay of its own,
-        // so that it takes no room: nothing inside the card moves for the edge, the ring, nor the outline of a file dragged over it.
+        // has the field, its edge is one step firmer (`design::keyed_edge`, never a ring and never the 3 : 1 of `Theme::focus`: the caret says
+        // the rest), and it fades in and out. It is an overlay of its own, so that it takes no room: nothing inside the card moves for the
+        // edge, the keyed edge, nor the outline of a file dragged over it.
         let ringed = field::ring_shown(self.focus.is_focused(window), window.last_input_was_keyboard());
         if ringed != self.ring.0 {
             self.ring = (ringed, self.ring.1 + 1);
         }
-        // The box that edits his message has its ring while the keyboard is in its words (the rows are drawn after this, and read it).
+        // The box that edits his message has its keyed edge (the composer's own, `composer_border_colors`) while the keyboard is in its words
+        // (the rows are drawn after this, and read it).
         let in_words = self.editing.as_ref().is_some_and(|edit| gpui_kit::Focusable::focus_handle(&edit.field, cx).is_focused(window));
         if let Some(edit) = self.editing.as_mut() {
             edit.keyed = in_words;

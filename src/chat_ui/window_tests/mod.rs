@@ -677,3 +677,7 @@ mod scene_paint;
 mod one_row_axes;
 // The rows of work in two levels as Cursor's are: the verb in the quiet ink, the thing in the faint one, a word space between them, and the chevron right after the words of a row (his A1038a).
 mod rows_two_levels;
+// The edge of the field and of the box that edits a message while the keyboard is in them, as the window paints it: the resting edge one step firmer, one point wide, the same line in both, never the ring (his A1037a, A1037b).
+mod keyed_edge;
+// The box that edits a message as the field's twin: its row of the field's own controls (the `+`, the model's chip that works, the voice, the round arrow), no Cancel, and a press away (his A1037b, A1037f).
+mod edit_box_twin;
