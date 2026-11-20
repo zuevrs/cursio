@@ -2738,6 +2738,24 @@ impl Server {
         infos
     }
 
+    /// What a window that was welcomed with the panes `told` (the numbers that were there when its welcome was made) is told when it has been put among the windows: the panes that
+    /// were seated since, as news of them, and those that ended since, as gone. A window is welcomed first (its first word is its welcome) and registered after, and `tell_everyone`
+    /// tells the windows that are registered. What a window is told twice (it was registered when the news came) is what it already holds, which it takes no further notice of.
+    fn tell_what_changed_since(&self, client: &Client, told: &[u32]) {
+        let mut panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
+        panes.sort_by_key(|pane| pane.id);
+        for pane in &panes {
+            if !told.contains(&pane.id) {
+                client.reply(&Reply::Appeared(pane.info()));
+            }
+        }
+        for &id in told {
+            if !panes.iter().any(|pane| pane.id == id) {
+                client.reply(&Reply::Gone { pane: id });
+            }
+        }
+    }
+
     fn prune_tabs(&self) {
         // Each pane is asked by itself whether it runs (`is_running`), with no list held: a pane's lock is waited for, and a thread that has one asks for the list of panes.
         let mut named: Vec<u32> = lock(&self.tabs).iter().flat_map(|group| group.panes.iter().copied()).collect();
@@ -5778,11 +5796,13 @@ impl Server {
             tabs,
             lag: Arc::new(Lag::default()),
         });
+        let welcomed = self.infos();
+        let told: Vec<u32> = welcomed.iter().map(|info| info.id).collect();
         client.reply(&Reply::Welcome {
             version: wire::VERSION,
             server_id: self.id,
             pid: std::process::id(),
-            panes: self.infos(),
+            panes: welcomed,
             chat_tokens: true,
             parent_panes: self.parent_panes_list(),
             plugins: true,
@@ -5793,6 +5813,8 @@ impl Server {
             build: Some(crate::BUILD.to_string()),
         });
         lock(&self.clients).push(client.clone());
+        // What was seated or ended while the welcome was made and the window was put among the windows was told to the windows that were there, and not to this one.
+        self.tell_what_changed_since(&client, &told);
         let (lag, mine, server) = (client.lag.clone(), Arc::downgrade(&client), Arc::downgrade(self));
         std::thread::Builder::new()
             .name("client writes".into())
@@ -7289,6 +7311,11 @@ mod surfaces_free_tests;
 #[cfg(test)]
 #[path = "server_maker_lock_tests.rs"]
 mod maker_lock_tests;
+
+/// A window that joins is told of the panes that were seated or ended between its welcome and its registration among the windows.
+#[cfg(test)]
+#[path = "server_join_gap_tests.rs"]
+mod join_gap_tests;
 /// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
 #[cfg(test)]
 #[path = "server_held_keys_tests.rs"]
