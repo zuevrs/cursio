@@ -477,6 +477,9 @@ mod one_row;
 // A Windows window has no one row (its bar is its caption: `one_row::one_row_allowed`), so what these read is a Mac's and a Linux's.
 #[cfg(all(test, feature = "offscreen", not(windows)))]
 mod one_row_tests;
+// The button of Files and Changes in the first head of a window in one row, which has no bar to draw it (his A1027i).
+#[cfg(all(test, feature = "offscreen"))]
+mod files_door_one_row_tests;
 // Choosing several tabs at once and closing them together (`build96`, t3).
 mod tab_select;
 #[cfg(all(test, feature = "offscreen"))]
@@ -995,9 +998,6 @@ mod limit_ahead_window_tests;
 mod hold_still;
 #[cfg(all(test, feature = "offscreen"))]
 mod list_hold_tests;
-// The button of Files and Changes in the first head of a window in one row, which has no bar to draw it (his A1027i).
-#[cfg(all(test, feature = "offscreen"))]
-mod files_door_one_row_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
