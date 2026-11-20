@@ -290,11 +290,11 @@ fn codex_text(key: &str, before: Option<&str>, changes: &[Change]) -> Result<Str
 fn read_agent_file(path: &Path) -> Result<Option<String>, String> {
     match std::fs::metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot be read ({})", crate::io_words::why(&error))),
+        Err(error) => return Err(format!("cannot be read ({})", crate::io_words::why_at(path, &error))),
         Ok(meta) if meta.len() > MOST => return Err(format!("is bigger than {} MB: left alone", MOST >> 20)),
         Ok(_) => {}
     }
-    crate::os_fs::read_text(path).map(Some).map_err(|error| format!("cannot be read ({})", crate::io_words::why(&error)))
+    crate::os_fs::read_text(path).map(Some).map_err(|error| format!("cannot be read ({})", crate::io_words::why_at(path, &error)))
 }
 
 fn resolved(path: &Path) -> PathBuf {
@@ -303,7 +303,7 @@ fn resolved(path: &Path) -> PathBuf {
 
 /// Writes `bytes` over `target` whole or not at all, with `mode` from its first byte.
 fn replace_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
-    let io = |error: std::io::Error| crate::io_words::cannot("write", shown(target), &error);
+    let io = |error: std::io::Error| format!("cannot write {}: {}", shown(target), crate::io_words::why_at(target, &error));
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(io)?;
     }
@@ -855,7 +855,6 @@ mod tests {
         items.iter().map(|item| item.to_string()).collect()
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_agents_file_that_cannot_be_read_or_written_says_why_in_plain_words() {
         let dir = home("why");
