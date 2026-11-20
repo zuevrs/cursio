@@ -138,6 +138,15 @@ fn the_tooltip_is_the_first_line_of_the_reason_cut_where_it_is_long() {
 }
 
 #[test]
+fn the_tooltip_never_ends_inside_a_flag_a_family_an_accent_or_a_key_cap() {
+    // The provider's words are cut by the count of letters at the 160th: a cluster that stands over it is kept whole where it fits and left out where it does not.
+    crate::testkit::hostile::each_cluster_at_the_cut(160, " and then some", |what, line, kept| {
+        let why = notice(1, 10, 30000, line).why().expect("a reason");
+        assert_eq!(why, format!("{kept}\u{2026}"), "{what}");
+    });
+}
+
+#[test]
 fn what_omp_says_when_the_retries_end_is_no_notice_and_stays_a_note() {
     for (line, expected) in [
         (r#"{"type":"auto_retry_end","success":true,"attempt":2}"#, "Retry #2 succeeded"),
