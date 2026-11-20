@@ -3582,9 +3582,12 @@ impl Server {
         if caller == InputCaller::Agent
             && let Some(by) = from
             && !matches!(decision, InputDecision::Refuse(_))
-            && !target.is_agent(&lock(&target.inner), &config::Config::load().0)
         {
-            lock(&target.inner).typed_by_agent = Some(self.hands_of(by).unwrap_or(by));
+            // Read before the pane's lock is taken: the read can wait, and the pane stands behind its lock for as long as it does.
+            let config = config::Config::load().0;
+            if !target.is_agent(&lock(&target.inner), &config) {
+                lock(&target.inner).typed_by_agent = Some(self.hands_of(by).unwrap_or(by));
+            }
         }
         if decision == InputDecision::HoldUntilIdle {
             let mut guard = lock(&self.held_inputs);
@@ -7195,6 +7198,11 @@ mod helper_unstarted_tests;
 #[cfg(test)]
 #[path = "server_relay_hands_tests.rs"]
 mod relay_hands_tests;
+
+/// The settings are read before a pane's lock is taken and never inside it: the typing guard read them as an argument of a call that held the guard of the pane's lock.
+#[cfg(test)]
+#[path = "server_config_lock_tests.rs"]
+mod config_lock_tests;
 
 /// What a Manager's agent is told of a helper that is closed, whose program ends, or that is lost, each in one line with the cause (`research60` I08).
 #[path = "server_ends.rs"]
