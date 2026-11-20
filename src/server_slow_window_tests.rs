@@ -33,6 +33,9 @@ fn stuck_window(server: &Server) -> (Arc<Client>, mpsc::Receiver<Frame>) {
     (client, queue)
 }
 
+/// A place that tells the windows: its name, and what makes it tell them.
+type Site = (&'static str, fn(Arc<Server>));
+
 /// The server's end of the plugins, as the plugin host calls it.
 fn plugins(server: &Arc<Server>) -> ServerPluginBackend {
     ServerPluginBackend { server: Arc::downgrade(server) }
@@ -68,7 +71,7 @@ fn list_is_free_during(server: &Arc<Server>, tell: impl FnOnce() + Send + 'stati
 #[test]
 fn what_is_told_to_every_window_is_told_without_the_list_of_windows_held_while_a_window_that_takes_nothing_is_waited_for() {
     // `banner` is the one that always copied the list into a `Vec` of its own first, and it is here to show that a list that is free is seen as free.
-    let sites: [(&str, fn(Arc<Server>)); 9] = [
+    let sites: [Site; 9] = [
         ("tell_everyone", |server| server.tell_everyone(&Reply::Gone { pane: PANE })),
         ("tell_outside", |server| server.tell_outside()),
         ("show_tab", |server| {
