@@ -63,3 +63,29 @@ fn where_the_page_goes_to_the_head_of_the_group_alone_the_row_is_under_the_fold(
     assert!(lit.y >= body.bottom(), "the light is under the fold: {lit:?} {body:?}");
     assert!(lit.h < 80.0, "it is the row's: {lit:?}");
 }
+
+/// The row that `search_threads_gui.sh` goes to and presses (the switch of `Search the words of Threads`), in the window that it opens (1180 by 800). The page of an agent has the
+/// words of its four frames a moment after the page is drawn (the look at the computer is back, then its files are read, both out of the way of the window), and until then each
+/// frame is a block of no height: the two turns of the page to the row are made on those first frames, and the frames that come in over the row take it down by their own height, so
+/// the row that was in sight was under the fold when the page had come to rest, with its light on it, where nobody looked.
+#[gpui_kit::test]
+fn a_row_that_a_search_went_to_is_in_sight_when_the_words_of_the_agents_page_come_in_over_it_after_the_page_was_taken_to_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    super::welcome_settings::narrow(cx, handle, 1180.0, 800.0);
+    let boxes = gone_to(cx, handle, &view, "search the words of threads", "agents/Search the words of Threads");
+    let (body, switch) = (boxes.at("settings-body"), boxes.at("search-threads"));
+    assert!(inside(switch, body), "the page has come to the row (or the words that come in after prove nothing): {switch:?} in {body:?}");
+    // What the window has a moment later: the agents as the computer has them, and the files of the one that is picked, read.
+    let titles: Vec<&str> = crate::welcome::Agent::all().iter().map(|agent| agent.title()).collect();
+    let agents = super::agent_list::entries_named(&titles).into_iter().map(|entry| (entry, crate::catalogue::State::Ready)).collect();
+    let home = super::agent_list::home_of("words-come-in-over-the-lit-row");
+    std::fs::create_dir_all(home.join("project")).unwrap();
+    super::agent_list::put_in(cx, handle, &view, agents, &home);
+    drawn(cx, handle);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("agent-page-frame-cursio") && boxes.has("agent-page-frame-has"), "the frames of the agent are in the page now: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    let (body, title, switch) = (boxes.at("settings-body"), boxes.at("settings-row-search-the-words-of-threads"), boxes.at("search-threads"));
+    assert!(inside(title, body), "the row's title is inside the page's window: {title:?} in {body:?}");
+    assert!(inside(switch, body), "so is its switch, which a person presses: {switch:?} in {body:?}");
+    assert!(boxes.has("settings-lit"), "and the row is lit still: {:?}", boxes.0.keys().collect::<Vec<_>>());
+}
