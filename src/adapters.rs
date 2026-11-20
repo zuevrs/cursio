@@ -582,6 +582,11 @@ struct Lock {
 
 impl Lock {
     fn take(home: &Path, name: &str, progress: &mut dyn FnMut(Duration)) -> Result<Lock, Failed> {
+        Lock::take_within(home, name, progress, LOCK_WAIT)
+    }
+
+    /// As `take`, and given up on after `wait` (a test gives a short one).
+    fn take_within(home: &Path, name: &str, progress: &mut dyn FnMut(Duration), wait: Duration) -> Result<Lock, Failed> {
         let path = pointer(home, name, "lock");
         let (begun, mut told) = (Instant::now(), Instant::now());
         loop {
@@ -592,10 +597,14 @@ impl Lock {
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     if Lock::is_stale(&path) {
-                        let _ = fs::remove_file(&path);
-                        continue;
+                        // A stale lock that cannot be taken away (another program has it open) is waited for like any other: to ask again at once would never end.
+                        match fs::remove_file(&path) {
+                            Ok(()) => continue,
+                            Err(gone) if gone.kind() == io::ErrorKind::NotFound => continue,
+                            Err(_) => {}
+                        }
                     }
-                    if begun.elapsed() > LOCK_WAIT {
+                    if begun.elapsed() > wait {
                         return Err(Failed("another start is still installing it".into()));
                     }
                     if told.elapsed() >= TELL_EVERY {
@@ -1338,3 +1347,7 @@ mod warm_tests;
 #[cfg(test)]
 #[path = "adapters_pin_tests.rs"]
 mod pin_tests;
+
+#[cfg(test)]
+#[path = "adapters_lock_tests.rs"]
+mod lock_tests;
