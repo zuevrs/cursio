@@ -261,7 +261,8 @@ fn expand(text: &str, env: &Env) -> Option<String> {
     let mut out = String::new();
     let mut rest = text;
     if let Some(after) = rest.strip_prefix('~') {
-        if !(after.is_empty() || after.starts_with('/')) {
+        // The slash that parts the names of a place on this system: on Windows a person types `~\history.txt` as well (`os_paths::tilde_below`).
+        if !(after.is_empty() || after.starts_with(crate::os_paths::separators())) {
             // `~someone` is somebody else's.
             return None;
         }
