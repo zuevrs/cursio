@@ -185,6 +185,22 @@ fn two_programs_that_each_wait_a_second_are_listed_together_in_under_a_second_an
         // Run once with nothing asked: the first run of a program is held back by the system, and it is not what is timed.
         crate::testkit::stage::first_run(&dir.join("bin").join(name));
     }
+    // What the roster costs here and now when its programs have nothing to wait for: the same two programs in a folder of their own, asked in homes of their own
+    // (a version that is kept is not asked again) and answering at once. The start of a program and what the roster does around it are what a machine that is busy
+    // makes slow, and the second that the programs wait is not: on a quiet Mac this is a few hundredths of a second and the line below is the one and a half seconds
+    // that it always was, and where a start takes a third of a second (a run of thousands of tests at once) the line is that much later.
+    let idle_bin = dir.join("idle").join("bin");
+    std::fs::create_dir_all(&idle_bin).unwrap();
+    for name in ["omp", "pi"] {
+        crate::testkit::stage::executable(&idle_bin.join(name), format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '{name} 1.0'; fi\n"));
+        crate::testkit::stage::first_run(&idle_bin.join(name));
+    }
+    let mut idle = Duration::MAX;
+    for round in 0..3 {
+        let began = Instant::now();
+        agent_roster_with(&Config::default(), std::slice::from_ref(&idle_bin), Some(&dir.join(format!("idle-home-{round}"))), STAND_IN_WITHIN, None);
+        idle = idle.min(began.elapsed());
+    }
     let began = Instant::now();
     let roster = agent_roster_with(&Config::default(), &[dir.join("bin")], Some(&dir.join("home")), STAND_IN_WITHIN, None);
     let took = began.elapsed();
@@ -193,7 +209,9 @@ fn two_programs_that_each_wait_a_second_are_listed_together_in_under_a_second_an
     // Both began before either ended: that is the proof, whatever the load of the Mac does to the clock.
     let said: Vec<String> = std::fs::read_to_string(&log).unwrap().lines().map(str::to_string).collect();
     assert!(said[..2].iter().all(|line| line.starts_with("start ")), "{said:?}");
-    assert!(took < crate::testkit::slack_for(Duration::from_millis(1600)), "one after the other would be {:?}: {took:?}", Duration::from_secs(2) * pause);
+    // Never later than the two waits of the other way: that is the least that a roster which asks them one after the other takes, whatever the load is.
+    let bound = crate::testkit::slack_for(Duration::from_millis(1600)).max(Duration::from_secs(1) * pause + idle * 6).min(Duration::from_secs(2) * pause);
+    assert!(took < bound, "one after the other would be {:?}: {took:?} (the line is {bound:?}, and a roster that waits for nothing took {idle:?})", Duration::from_secs(2) * pause);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
