@@ -123,13 +123,36 @@ pub(super) fn thought_words(thinking: bool, took: Option<Duration>, title: Optio
             None => "Thinking".to_string(),
         };
     }
-    let time = took.filter(|took| *took >= BRIEFLY).map(|took| crate::elapsed::took_secs(took.as_secs().max(1)));
+    let time = thought_time(took);
     match (title, time, took) {
         (Some(title), Some(time), _) => format!("{title} {time}"),
         (Some(title), None, _) => title.to_string(),
         (None, Some(time), _) => format!("Thought {time}"),
         (None, None, Some(_)) => "Thought briefly".to_string(),
         (None, None, None) => "Thought".to_string(),
+    }
+}
+
+/// How long a thought took, as the time that its row says: none for one that took less than `BRIEFLY` and for one whose time is not known.
+fn thought_time(took: Option<Duration>) -> Option<String> {
+    took.filter(|took| *took >= BRIEFLY).map(|took| crate::elapsed::took_secs(took.as_secs().max(1)))
+}
+
+/// The words of `thought_words` in the two levels that the row sets them in, as a row of a tool sets its verb and what the verb was done to: what the thought is doing or is
+/// called (`Thinking`, `Thought`, or its title) and, after it, what it took (`4s`, `briefly`) or, while it is at work, the title that it gave itself (`· Mapping the loader`).
+/// They are cut from the words that `thought_words` says, so that the row and the live line can never say two things.
+pub(super) fn thought_parts(thinking: bool, took: Option<Duration>, title: Option<&str>) -> (String, Option<String>) {
+    let words = thought_words(thinking, took, title);
+    // Where the second level begins: after the first word of a thought at work that has a title and of one with no title that is over, and where the time begins
+    // in the words of a thought that has both a title and a time, which is their last.
+    let from = match (thinking, title, thought_time(took), took) {
+        (true, Some(_), _, _) | (false, None, Some(_), _) | (false, None, None, Some(_)) => words.find(' ').map(|space| space + 1),
+        (false, Some(_), Some(time), _) => words.len().checked_sub(time.len()),
+        _ => None,
+    };
+    match from {
+        Some(at) => (words[..at].trim_end().to_string(), Some(words[at..].to_string())),
+        None => (words, None),
     }
 }
 
@@ -1500,12 +1523,26 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         })
         .unwrap_or((false, None, false, None));
     let toggle = view.clone();
-    let words = thought_words(thinking, took, turn::thought_title(text).as_deref());
-    let label: AnyElement = if thinking && widgets::moves() {
-        widgets::Shimmer::new(words).id(("thought-shimmer", ix)).into_any_element()
+    // The words are in two levels, as the line of a tool has its verb and what it was done to: what the thought is doing or is called, in the quiet ink of the line and
+    // swept while it is at work, and after it, one word space away, what it took or the title that it gave itself, one step quieter (`rich::thing_ink`).
+    let (lead, then) = thought_parts(thinking, took, turn::thought_title(text).as_deref());
+    let thing = rich::thing_ink(theme);
+    #[cfg(test)]
+    crate::agent_row::note_inks(&format!("chat-thinking-label-verb-{ix}"), dim, None);
+    let lead: AnyElement = if thinking && widgets::moves() {
+        widgets::Shimmer::new(lead).id(("thought-shimmer", ix)).into_any_element()
     } else {
-        SharedString::from(words).into_any_element()
+        SharedString::from(lead).into_any_element()
     };
+    // What gives way when the line is narrower than its words is the title (at work, where the words that lead are one, `Thinking`) and the title again once it is over (the time
+    // after it stays whole); it gives way with an ellipsis at its end.
+    let verb_part = named(div().min_w_0().truncate().when(thinking, |this| this.flex_none()).child(lead), move || format!("chat-thinking-label-verb-{ix}"));
+    let thing_part = then.map(|then| {
+        #[cfg(test)]
+        crate::agent_row::note_inks(&format!("chat-thinking-label-thing-{ix}"), thing, None);
+        named(div().min_w_0().truncate().when(!thinking, |this| this.flex_none()).text_color(thing).child(SharedString::from(then)), move || format!("chat-thinking-label-thing-{ix}"))
+    });
+    let label: AnyElement = named(div().min_w_0().flex().items_center().gap(px(S1)).overflow_hidden().child(verb_part).children(thing_part), move || format!("chat-thinking-label-{ix}")).into_any_element();
     let show_body = more && (open || moving.is_some());
     if !more {
         forget_named(&format!("chat-thought-chevron-{ix}"));
@@ -1516,8 +1553,8 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
     }
     // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`). No fill at rest:
     // the tone of the pane taken a step towards the text when it is pointed at.
-    // The line is as wide as the rows of the tools, with its chevron at the end of it as theirs are, and the chevron is as theirs: in the line all the time and drawn
-    // only while the pointer is on the line or the thought is open (b2487, `rich::line_chevron`).
+    // The line is as wide as the rows of the tools, with its chevron right after its words as theirs are (one word space, `S1`, from the last of them; at the end of the line
+    // where the words fill it), and the chevron is as theirs: in the line all the time and drawn only while the pointer is on the line or the thought is open (b2487, `rich::line_chevron`).
     let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("thought-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
     let header = rich::OnLine::new(("thought-hover", ix), move |pointed, layer, window, cx| {
         let pointed = pointed || rich::keyboard_on(&stop, window);
@@ -1531,7 +1568,8 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             .my(px(-1.0))
             .flex()
             .items_center()
-            .gap(px(S2))
+            // The words and the chevron after them are one word space apart, as they are in the line of a run.
+            .gap(px(S1))
             // The words stand where the words of the prose and of every other row do (b2486): no picture is before them and nothing sets them in, so the room round
             // them is the `S2` that the line hangs out by to the left.
             .px(px(S2))
@@ -1540,9 +1578,9 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             .text_size(px(THREAD_ROW))
             .text_color(dim)
             .child(layer)
-            // The words are named `chat-thinking-label-N` and not `chat-thought-label-N`: the layout lint of the scripts takes every `chat-thought-` box that ends in a number
-            // for a row of the list, and this one stands inside its row.
-            .child(named(div().flex_1().min_w_0().truncate().child(label), move || format!("chat-thinking-label-{ix}")))
+            // The words are named `chat-thinking-label-N` and not `chat-thought-label-N` (nor are their parts `chat-thought-…`): the layout lint of the scripts takes every
+            // `chat-thought-` box that ends in a number for a row of the list, and these stand inside their row.
+            .child(label)
             .when(more, |this| {
                 let line = this
                     .cursor_pointer()
@@ -1553,8 +1591,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
                         toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
                     });
                 crate::controls::key_stop(line, &stop, format!("thought-open-{ix}"), &theme)
-            })
-            .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
+            });
         named(header, move || format!("chat-thought-{ix}")).into_any_element()
     });
     // The gap between the line and its body is the top of the body, so that it goes with the body when the body folds.
@@ -1571,7 +1608,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
                     .style(prose_style(theme))
                     .markdown_block_parser(pictures::parse_block)
                     .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme, &pictures_door))
-                    .text_color(dim)
+                    .text_color(thing)
                     .on_link_click(move |url, event, window, cx| {
                         if !link_menu::asked(&links_door, url, event, window, cx) { view_links::follow(&links_door, url, cx) }
                     })
@@ -1601,11 +1638,14 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
                     .child(last_el)
                     .into_any_element()
             };
+            // What the thought said is the quietest ink of the words (`rich::thing_ink`), a step under the line that it opens from.
+            #[cfg(test)]
+            crate::agent_row::note_inks(&format!("chat-thinking-label-text-{ix}"), thing, None);
             let content = div()
                 .pt(px(S1))
                 // The words of the body stand where the words of the line above them do: at the edge of the prose, as the second line of a tool does (`rich::frame`).
                 .text_size(px(CODE))
-                .text_color(dim)
+                .text_color(thing)
                 .line_height(relative(PROSE_LINE))
                 // A text view that has a style of its own no longer takes the colour of what it sits in, so it is told.
                 .child(pieces);
@@ -1783,19 +1823,21 @@ impl ChatView {
     }
 }
 
-/// The inks of the words of a batch line (b2488; Cursor's `ToolCallLine`): the ACTION is the secondary ink, a step brighter than the details; the DETAILS are
-/// the quiet ink of the Thread's words (`dim`), which is the quietest that words may be set in (the faint ink of the theme is for marks, never for words: a
-/// word must read at 4.5 to 1); the stat of the edits is the green of a change that was made and the red of one that was taken away.
+/// The inks of the words of a batch line (b2488; Cursor's `ToolCallLine`), in the two levels of every row of work: the ACTION is the verb's own ink (`dim`, the quiet ink of
+/// the Thread's words, as `rich::verb_el` has it) and the DETAILS, what it was done to and how long it took, are one step quieter (`rich::thing_ink`, the third grey, which
+/// the theme holds to 4.5 to 1 on the pane); the stat of the edits is the green of a change that was made and the red of one that was taken away. A line that begins with
+/// what is told of the turn as it is (`head`) has no verb and no thing, and is in the verb's ink.
 pub(super) struct LineInks {
     pub(super) action: gpui_kit::Hsla,
     pub(super) details: gpui_kit::Hsla,
+    pub(super) head: gpui_kit::Hsla,
     pub(super) plus: gpui_kit::Hsla,
     pub(super) minus: gpui_kit::Hsla,
 }
 
 pub(super) fn line_inks(theme: Theme) -> LineInks {
-    let details = dim(theme);
-    LineInks { action: mix(details, theme.text, 0.5), details, plus: green(theme), minus: red(theme) }
+    let verb = dim(theme);
+    LineInks { action: verb, details: rich::thing_ink(theme), head: verb, plus: green(theme), minus: red(theme) }
 }
 
 /// The words of a batch line as Cursor sets them (b2488, b2489): the action, then the details, then the stat of the edits, each in its own ink and the stat
@@ -1816,7 +1858,9 @@ fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, 
     };
     let mut line = div().flex().items_center().min_w_0().gap(px(S1));
     if phrase.head.is_some() {
-        line = line.child(count(phrase.words(), inks.details, "chat-run-words", "chat-runwords"));
+        #[cfg(test)]
+        crate::agent_row::note_inks(&format!("chat-runhead-{ix}"), inks.head, None);
+        line = line.child(count(phrase.words(), inks.head, "chat-run-words", "chat-runwords"));
     } else {
         if !phrase.action.is_empty() {
             let verb: AnyElement = if sweeps && widgets::moves() {
@@ -1824,10 +1868,14 @@ fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, 
             } else {
                 SharedString::from(phrase.action.clone()).into_any_element()
             };
+            #[cfg(test)]
+            crate::agent_row::note_inks(&format!("chat-runverb-{ix}"), inks.action, None);
             let verb = named(div().flex_none().text_color(inks.action).child(verb), move || format!("chat-runverb-{ix}"));
             line = line.child(if sweeps { named(verb, move || format!("chat-runverb-{ix}-at-work")).into_any_element() } else { verb.into_any_element() });
         }
         if !phrase.details.is_empty() {
+            #[cfg(test)]
+            crate::agent_row::note_inks(&format!("chat-rundetails-{ix}"), inks.details, None);
             line = line.child(count(phrase.details.clone(), inks.details, "chat-run-words", "chat-runwords"));
         }
     }
@@ -1838,6 +1886,8 @@ fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, 
         line = line.child(div().flex_none().child(count(minus, inks.minus, "chat-run-minus", "chat-runminus")));
     }
     if let Some(took) = &phrase.took {
+        #[cfg(test)]
+        crate::agent_row::note_inks(&format!("chat-runtook-{ix}"), inks.details, None);
         line = line.child(named(div().flex_none().text_color(inks.details).child(SharedString::from(format!("\u{b7} {took}"))), move || format!("chat-runtook-{ix}")));
     }
     line.into_any_element()
