@@ -75,6 +75,12 @@ pub(super) struct Typing {
 /// first. A piece that waits longer is refused, and the agent sends it again.
 const WAIT: Duration = Duration::from_secs(30);
 
+/// What a piece is told when it waited out `WAIT`: the way that is the agent's is to send it again once the other call has its answer. A builder of its own, so that the table of the
+/// refusals' words (`server_refusal_words_tests.rs`) has a row for it.
+pub(super) fn still_being_written(pane: u32) -> String {
+    format!("refused: a piece is still being written into pane {pane} by another call; send this one again when that call has its answer")
+}
+
 /// The panes that a piece of an agent is being written into, each by the address of its `Pane` (a pane's number is its server's own, and a program can hold more than one server).
 static WRITING: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// Told whenever one of them is all written.
@@ -100,7 +106,7 @@ impl Writing {
         while busy.contains(&key) {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(format!("refused: a piece is still being written into pane {} by another call; send this one again when that call has its answer", pane.id));
+                return Err(still_being_written(pane.id));
             }
             busy = WRITTEN.wait_timeout(busy, left).unwrap_or_else(PoisonError::into_inner).0;
         }
