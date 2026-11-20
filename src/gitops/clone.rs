@@ -99,7 +99,13 @@ pub fn address(text: &str) -> Result<Address, String> {
 /// A repository that is a folder, or a `file://` address of one, on this computer: what a script may clone (the window opens addresses on the
 /// web only). The folder is there, its path is whole, and its name is a plain word that can be the new folder's own. Gives the way in and the name.
 pub fn local(text: &str) -> Option<(Source, String)> {
-    let path = Path::new(scheme(text, "file://").unwrap_or(text));
+    let named = scheme(text, "file://").unwrap_or(text);
+    // Where a path has a drive the address writes a slash before it (`file:///C:/dir`): that slash is the address's own, and no part of the path.
+    let named = match named.as_bytes() {
+        [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &named[1..],
+        _ => named,
+    };
+    let path = Path::new(named);
     if !path.is_absolute() || !path.is_dir() {
         return None;
     }
