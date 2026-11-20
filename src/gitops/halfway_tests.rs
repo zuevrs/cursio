@@ -198,7 +198,6 @@ fn the_command_that_is_shown_leaves_a_folder_that_nothing_was_changed_in_as_the_
     assert_eq!(place.git(&repo, &["status", "--porcelain"]), "", "git's own picture of the folder is the old branch's again");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_command_that_is_shown_refuses_and_changes_nothing_where_the_persons_change_is_in_its_way() {
     let Some(place) = Place::new("halfway-back-refuses") else { return };
