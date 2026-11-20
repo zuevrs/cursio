@@ -164,10 +164,6 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Devin, "hooks", Kind::Owed, "it runs hooks, and no page that was read says which events it has or what a hook is told, so Cursio sets none up"),
     (VendorId::Antigravity, "hooks", Kind::Owed, "`/hooks` lists script hooks and nothing names their file or their words, so its notices come over ACP alone"),
     (VendorId::Hermes, "sessions", Kind::Owed, "where its sessions are written and in what shape is not known, so no list of its past sessions is read"),
-    (VendorId::Grok, "sessions", Kind::Owed, "its `initialize` says `list` and `resume` and nobody has read an answer to `session/list`, so the card has no reader of its sessions"),
-    (VendorId::Droid, "sessions", Kind::Owed, "where its session files are is unknown, and `session/list` is advertised by its `initialize` and nobody has seen an answer"),
-    (VendorId::Devin, "sessions", Kind::Owed, "its `initialize` says `list` and nobody has seen an answer to it, so the card has no reader of its sessions"),
-    (VendorId::Antigravity, "sessions", Kind::Owed, "where its sessions are kept and how they are read is not on any page: it has no reader of its own sessions yet"),
     (VendorId::Hermes, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason"),
     (VendorId::Grok, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason (its settings file is `~/.grok/config.toml`, named on its enterprise page)"),
     (VendorId::Droid, "settings_sheet", Kind::Owed, "no sheet is written for it yet: its settings are `~/.factory/settings.json` (the page of custom models) and nothing reads that file for a sheet"),
@@ -178,6 +174,7 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Devin, "update_feed", Kind::Owed, "no page says where Devin tells its newest version (the registry lists 3000.14.30821, which is not a feed)"),
     (VendorId::Antigravity, "update_feed", Kind::Owed, "no saved page says where it tells its newest version"),
     (VendorId::Codex, "question_tool", Kind::ByDesign, "it has `request_user_input` in its Plan mode only, so Cursio gives it its own `ask_user_question` for every other mode"),
+    (VendorId::Cursor, "question_tool", Kind::ByDesign, "its own `AskQuestion` is not in its ACP toolset (a real turn of 2026-11-20 said so in both modes), so Cursio gives it its own `ask_user_question` at the address of `--tools all`"),
     (VendorId::Dsh, "question_tool", Kind::ByDesign, "its ACP profile has no tool that asks the person: a call of `ask_user_question` ended in `unknown tool`, so Cursio gives it its own"),
     (VendorId::Hermes, "install", Kind::Owed, "its own page gives no line, and the one a third party gives is a `curl | bash` that Windows would refuse"),
     (VendorId::Dsh, "install", Kind::Owed, "no way is known to be right for dsh: the first screen never showed one"),
@@ -185,7 +182,7 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 
 /// How many cells are owed (`Kind::Owed`) at the time of this sweep. It only goes DOWN: a line that is mended takes this number down with it, and a line that is added is a card that was
 /// added with a hole that nobody has said is owed. Mend the number, never raise it.
-const MOST_OWED: usize = 25;
+const MOST_OWED: usize = 21;
 
 /// What the card says in one cell, and, where it says nothing, why.
 struct Cell {
