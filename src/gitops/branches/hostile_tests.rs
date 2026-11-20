@@ -1,7 +1,9 @@
-//! The lines that `cursio git branches` prints hold the subject of a commit, which is a stranger's words: a mark in it that a terminal acts on (a colour,
-//! a title, a clearing of the screen) is not carried to the terminal, and the subject stays the one line it is printed in.
+//! The subject of a commit is a stranger's words. The lines that `cursio git branches` prints hold it: a mark in it that a terminal acts on (a colour,
+//! a title, a clearing of the screen) is not carried to the terminal, and the subject stays the one line it is printed in. The list of branches is
+//! written with a mark between its fields, and a subject that holds that mark leaves its branch in the list.
 
 use super::*;
+use crate::gitops::tests::Place;
 
 fn offered(subject: &str) -> Cleanup {
     let branch = Candidate { name: "fix-login".to_string(), oid: "a".repeat(40), subject: subject.to_string(), time: 1_700_000_000, merged: true, gone: false, upstream: None };
@@ -17,6 +19,20 @@ fn the_subject_of_a_branch_is_one_line_with_nothing_in_it_that_a_terminal_acts_o
         assert!(line.starts_with("fix-login  (merged)  "), "{line:?}");
         assert!(!line.chars().any(char::is_control), "{subject:?} reached the terminal as it is: {line:?}");
     }
+}
+
+#[test]
+fn a_branch_whose_last_commit_has_the_unit_separator_in_its_subject_is_listed_like_the_others() {
+    let Some(place) = Place::new("branches_separator") else { return };
+    let repo = place.repo("p");
+    place.write(&repo, "a.txt", "one\n");
+    place.save(&repo, "Start");
+    place.write(&repo, "a.txt", "two\n");
+    place.save(&repo, "Fix\u{1f}the parser");
+    place.git(&repo, &["branch", "side"]);
+    let found = cleanup(&repo).unwrap();
+    assert_eq!(found.default.as_deref(), Some("main"), "the default branch is there, whatever its last commit says");
+    assert_eq!(found.candidates.iter().map(|branch| (branch.name.as_str(), branch.subject.as_str())).collect::<Vec<_>>(), [("side", "Fix\u{1f}the parser")]);
 }
 
 #[test]

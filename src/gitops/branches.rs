@@ -126,12 +126,17 @@ fn locals(root: &Path) -> Result<Vec<Local>, Error> {
     let ran = git_ok(root, &["for-each-ref", "--sort=-committerdate", format, "refs/heads"], QUICK, true, None)?;
     let mut found = Vec::new();
     for record in ran.out().split('\x1e') {
-        let fields: Vec<&str> = record.trim_start_matches('\n').split('\x1f').collect();
-        let [head, full, upstream, tracked, oid, time, subject] = fields.as_slice() else { continue };
+        // The subject is a commit's words and may hold the mark that ends a field: it is all that is left of the record after the other six.
+        let mut fields = record.trim_start_matches('\n').splitn(7, '\x1f');
+        let (Some(head), Some(full), Some(upstream), Some(tracked), Some(oid), Some(time), Some(subject)) =
+            (fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
         let Some(name) = full.strip_prefix("refs/heads/") else { continue };
         found.push(Local {
             name: name.to_string(),
-            current: *head == "*",
+            current: head == "*",
             upstream: Some(upstream.to_string()).filter(|upstream| !upstream.is_empty()),
             gone: tracked.split(',').any(|part| part.trim() == "gone"),
             oid: oid.to_string(),
