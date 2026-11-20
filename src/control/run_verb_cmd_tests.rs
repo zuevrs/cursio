@@ -146,6 +146,8 @@ fn the_cap_on_helpers_reads_the_command_through_the_line_of_cmd() {
     for line in ["claude --dangerously-skip-permissions", "codex --full-auto", "cd src && claude --dangerously-skip-permissions"] {
         assert_eq!(power::asked_by_all([typed(line).as_str()]), power::asked_by_all([line]), "{line}");
         assert_ne!(power::asked_by_all([line]), power::asked_by_all(["ls"]), "{line} asks for something");
+        // The level is read through the text, and it reads the same through a text that only echoes the line: the line has to stand in it as a command of its own, as it is run.
+        assert!(typed(line).contains(&format!("& {line} & ")), "{line} is not run by what is typed: {}", typed(line));
     }
     for line in ["dir /b", "cargo test", "claude", "echo --dangerously-skip-permissions"] {
         assert_eq!(power::asked_by_all([typed(line).as_str()]), power::asked_by_all([line]), "{line}");
