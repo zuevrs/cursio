@@ -840,6 +840,7 @@ fn crowd_matrix(product: Product) {
     lab.put_good(product);
     let folder = lab.folder_of(product);
     let old = lab.now.checked_sub(100 * HOUR).unwrap();
+    let making = std::time::Instant::now();
     for n in 0..100_000 {
         let name = match product {
             Product::Claude => format!("junk-{n}.jsonl"),
@@ -849,6 +850,9 @@ fn crowd_matrix(product: Product) {
         let file = File::create(folder.join(name)).unwrap_or_else(|error| panic!("the file {n}: {error}"));
         file.set_modified(old).unwrap();
     }
+    // The two halves of what this test costs are told apart: the making of the files, which is the file system's and is no part of what is judged (on a quiet Mac
+    // about 8 s here and 8 s more to take the folder away, for 100,000 of them), and the scan, which is the cell's own line (about 2 s).
+    eprintln!("MATRIX {} crowd: 100,000 files made in {:?}", product.key(), making.elapsed());
     // What the names of 100,000 files cost the one that lists them: some 150 bytes of path for each.
     matrix.cell("100,000 files in the folder of the project, older than the sessions", 100_000 * 150, || {
         let first = lab.path_of(product, "good-a");
