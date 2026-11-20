@@ -484,7 +484,9 @@ pub fn sections_in(scope: Option<&std::path::Path>, rows: &[Row], activity: bool
 /// The list with what needs the person first (`eye_group = "needs_you"`, `build129` t4, b677): the same machines, projects and rows as `sections`
 /// made, with the rows of each group in the one order of agents (`activity::rank`, which `Look::urgency` says for a look: what asks, what failed,
 /// what finished unseen, what works, the rest) and the tabs of one state in the order they had. A project whose most pressing row is more pressing
-/// than another's stands before it, the pinned group stays first and a machine keeps its place: nothing is added, dropped or renamed.
+/// than another's stands before it, the pinned group stays first and a machine keeps its place: nothing is added, dropped or renamed. Only the tests ask for it: the window asks
+/// `by_need_ranked`, with the ranks that it holds.
+#[cfg(test)]
 pub fn by_need(rows: &[Row], sections: Vec<Section>) -> Vec<Section> {
     by_need_ranked(rows, sections, urgency)
 }
