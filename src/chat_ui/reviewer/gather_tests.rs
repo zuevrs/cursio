@@ -105,3 +105,27 @@ fn a_turn_with_no_checkpoint_is_read_from_its_rows_and_only_from_its_own_turn() 
     // A turn that was told again from a session ends at its last row, and is read the same way.
     assert_eq!(turn_of_rows(&rows[..3], 2, cwd).files, ["src/lexer.rs"]);
 }
+
+/// The paths of a turn that the system spells in more than one way are told from the folder of the Thread whichever way the agent wrote the two (`/` for `\`, the other case of a name, a drive
+/// in a small letter), one outside the folder is told whole, and a header names a file with `/` as git does: `a/src/lexer.rs`, and never `a/src\lexer.rs` or `a/C:\...`. A Unix has its own cases: two `/`
+/// between two names, and a path outside that begins with `/`, which has no `a/` and no `b/`.
+#[test]
+fn a_turn_of_paths_that_windows_spells_in_other_ways_is_told_from_its_folder_and_headed_with_slashes() {
+    let (cwd, first, second, outside, files) = if cfg!(windows) {
+        (r"C:\work\proj", r"C:\work\proj\src\lexer.rs", "c:/WORK/proj/src/parser.rs", r"D:\other\notes.md", [r"src\lexer.rs", "src/parser.rs", r"D:\other\notes.md"])
+    } else {
+        ("/work/proj", "/work/proj/src/lexer.rs", "/work/proj//src/parser.rs", "/opt/other/notes.md", ["src/lexer.rs", "src/parser.rs", "/opt/other/notes.md"])
+    };
+    let rows = vec![
+        user("fix it"),
+        edit(first, vec![Detail::Added("one".into())]),
+        edit(second, vec![Detail::Added("two".into())]),
+        edit(outside, vec![Detail::Added("three".into())]),
+        footer(),
+    ];
+    let turn = turn_of_rows(&rows, 4, cwd);
+    assert_eq!(turn.files, files);
+    let headed = |name: &str, added: &str| format!("diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n+{added}\n");
+    let whole = if cfg!(windows) { "D:/other/notes.md" } else { "/opt/other/notes.md" };
+    assert_eq!(turn.diff, format!("{}{}--- {whole}\n+++ {whole}\n+three\n", headed("src/lexer.rs", "one"), headed("src/parser.rs", "two")));
+}
