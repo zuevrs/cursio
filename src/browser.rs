@@ -789,6 +789,16 @@ fn add_note(notes: &mut Vec<String>, note: String) {
     }
 }
 
+/// What `text` tells of a page: the words of it, cut to `max` characters, with the count of what was left out.
+fn page_text(raw: &str, max: usize) -> String {
+    let count = raw.chars().count();
+    if count > max {
+        let kept = crate::graphemes::head(raw, max);
+        return format!("{kept}\n\u{2026} ({} more characters; see them with --max)", count - kept.chars().count());
+    }
+    raw.to_string()
+}
+
 /// The roles that something can be done with.
 const USED: [&str; 24] = [
     "link",
@@ -2174,12 +2184,7 @@ impl Host {
     fn text(&self, max: usize) -> Result<String, String> {
         let (_, session) = self.tab()?;
         let value = self.evaluate(&session, "document.body ? document.body.innerText : ''")?;
-        let text = value.as_str().unwrap_or("").to_string();
-        if text.chars().count() > max {
-            let kept: String = text.chars().take(max).collect();
-            return Ok(format!("{kept}\n\u{2026} ({} more characters; see them with --max)", text.chars().count() - max));
-        }
-        Ok(text)
+        Ok(page_text(value.as_str().unwrap_or(""), max))
     }
 
     fn eval(&self, js: &str) -> Result<String, String> {
