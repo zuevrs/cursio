@@ -149,15 +149,20 @@ pub fn revisions_of(root: &Path, path: &str) -> Result<Vec<Revision>, Error> {
     let count = format!("-n{MOST_REVISIONS}");
     let ran = git(
         root,
-        &["log", &count, "--no-color", "--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1e", "--", &spec(&path)?],
+        &["log", &count, "--no-color", "--format=%H%x1f%s%x1e", "--", &spec(&path)?],
         QUICK,
         true,
         None,
     )?;
     if ran.ok() {
-        for commit in parse_log(&ran.out()) {
-            let name = commit.oid.chars().take(7).collect::<String>();
-            found.push(Revision { rev: commit.oid, name, detail: crate::graphemes::head(&commit.subject, 80).to_string() });
+        // A commit ends with the mark and the line break that git writes after it: a subject has no line break, so a mark in one ends nothing, and the
+        // subject is what follows the hash, so a 0x1f in it stays.
+        let said = ran.out();
+        for record in said.split_inclusive("\x1e\n") {
+            let record = record.strip_suffix("\x1e\n").or_else(|| record.strip_suffix('\x1e')).unwrap_or(record);
+            let Some((oid, subject)) = record.split_once('\x1f') else { continue };
+            let name = oid.chars().take(7).collect::<String>();
+            found.push(Revision { rev: oid.to_string(), name, detail: crate::graphemes::head(subject, 80).to_string() });
         }
     }
     Ok(found)
