@@ -36,6 +36,8 @@ mod same_name_tests;
 mod windows_names_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(test)]
+mod unread_status_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
 /// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
@@ -1510,19 +1512,29 @@ pub struct State {
     pub alone: usize,
     /// All that the branch has, the base has.
     pub merged: bool,
+    /// What is not committed in the folder was NOT read: git was asked for the status and it did not come back whole (it timed out, refused the folder,
+    /// found its index broken or could not be run), so `changed` and `files` say nothing and an empty list is no "none". A folder that is gone is not
+    /// unread: it has nothing in it to lose.
+    pub unread: bool,
 }
 
+/// What is said of a status that was not read (`State::unread`), in the one set of words that the sheet, the clean-up and the command tell it in.
+pub(crate) const UNREAD: &str = tr_const!("its changes could not be checked");
+
 impl State {
-    /// Work that archiving would lose, or leave hanging on a branch that nobody knows of.
+    /// Work that archiving would lose, or leave hanging on a branch that nobody knows of. A status that was not read is a risk: what is in the folder
+    /// is not known, and not knowing is no reason to take it away.
     pub fn at_risk(&self) -> bool {
-        self.changed > 0 || self.alone > 0
+        self.unread || self.changed > 0 || self.alone > 0
     }
 
-    /// What it is, in words.
+    /// What it is, in words. A status that was not read is told where the files with changes would be.
     pub fn words(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         let many = |count: usize, one: &str, more: &str| format!("{count} {}", if count == 1 { one } else { more });
-        if self.changed > 0 {
+        if self.unread {
+            parts.push(tr!(UNREAD).to_string());
+        } else if self.changed > 0 {
             parts.push(many(self.changed, "file with changes", "files with changes"));
         }
         if self.alone > 0 {
@@ -1583,20 +1595,22 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
     } else {
         "--untracked-files=normal"
     };
-    let changes: Vec<String> = if entry.path.exists() {
-        run(&entry.path, &["status", "--porcelain=v1", "-z", untracked], GIT_QUICK)
-            .ok()
-            .filter(|said| said.ok)
-            .map(|said| {
+    // A status that does not come back whole (git timed out, refused the folder, found its index broken or could not be run) is not "no changes": it is
+    // one that was not read, and what is decided on it (a removal with `--force` for a merged task, a clean-up) must not read it as a clean folder.
+    let (changes, unread): (Vec<String>, bool) = if entry.path.exists() {
+        match run(&entry.path, &["status", "--porcelain=v1", "-z", untracked], GIT_QUICK) {
+            Ok(said) if said.ok => (
                 disk::parse_status(said.out.as_bytes())
                     .into_iter()
                     .filter(|change| !copied_as_given(entry, &change.path))
                     .map(|change| change.path)
-                    .collect()
-            })
-            .unwrap_or_default()
+                    .collect(),
+                false,
+            ),
+            _ => (Vec::new(), true),
+        }
     } else {
-        Vec::new()
+        (Vec::new(), false)
     };
     let changed = changes.len();
     let files: Vec<String> = changes.into_iter().take(MOST_NAMED).collect();
@@ -1604,7 +1618,7 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
     let ahead = count(&["rev-list", "--count", &range]);
     let alone = count(&["rev-list", "--count", &tip, "--not", &base, "--remotes"]);
     let merged = yes(&main.path, &["merge-base", "--is-ancestor", &tip, &base]);
-    State { branch: entry.branch.clone(), base, changed, files, ahead, alone, merged }
+    State { branch: entry.branch.clone(), base, changed, files, ahead, alone, merged, unread }
 }
 
 /// A path made whole when its end is not there any more: what is there of it is made so, and the rest follows.
@@ -1798,7 +1812,8 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
         return kept(state, "it is locked: unlock it with git first".to_string());
     }
     if state.at_risk() && mode != Mode::Force {
-        let why = format!("it has {}", state.words());
+        // "it has 3 files with changes" is a sentence; a status that was not read has no "it has": its words are a clause of their own.
+        let why = if state.unread { state.words() } else { format!("it has {}", state.words()) };
         return kept(state, why);
     }
     // What is asked of git here is only what git itself allows: without `--force` it refuses what has changes.

@@ -256,8 +256,15 @@ impl Workspace {
                 .spawn(async move {
                     // The programs of the panes were told to end when the panes were closed: git is asked when they have, or when they will not.
                     worktree::wait_gone(&running, PANES_END_WITHIN);
-                    if looked_again && worktree::archive(&from, &from, Mode::Check)?.state.changed > 0 {
-                        return Err("files in it changed since the question was asked: look at it again".to_string());
+                    if looked_again {
+                        let again = worktree::archive(&from, &from, Mode::Check)?.state;
+                        // The same question as the first look: a status that fails again is not a folder with nothing in it.
+                        if again.unread {
+                            return Err(tr_f!("{why}: look at it again", why = tr!(worktree::UNREAD)));
+                        }
+                        if again.changed > 0 {
+                            return Err("files in it changed since the question was asked: look at it again".to_string());
+                        }
                     }
                     worktree::archive(&from, &from, mode)
                 })
