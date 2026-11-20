@@ -1,31 +1,60 @@
-//! The line that a plugin has typed into a pane that it makes (`panes.spawn`, `agents.start`) ends with the Return, as every line that is typed does (`say_bytes`).
+//! The line that a plugin has typed into a pane that it makes (`panes.spawn`, `agents.start`) is typed with the Return, as every line that is typed is (`say_bytes`), and is judged as
+//! the lines that it was given.
 //!
-//! The console of Windows reads an `\n` as Ctrl+Enter: the shell there keeps the line, typed and not run, and the pane that the plugin made sits at its prompt with the
-//! command on it (looked at in a pane of `cmd`: `echo` and an `\n` shows the line and no answer, `echo` and an `\r` runs it). A shell on a Unix takes either end.
+//! The console of Windows reads an `\n` as Ctrl+Enter: the shell there keeps the line, typed and not run, and the pane that the plugin made sits at its prompt with the command on it
+//! (looked at in a pane of `cmd`: `echo` and an `\n` shows the line and no answer, `echo` and an `\r` runs it). A shell on a Unix takes either end. So the line is typed with an `\r` for
+//! every line end; but the cap on what a plugin may start reads an `\n` as the end of a command and an `\r` as a blank, so a line that was made with the `\r` in it was read as one command:
+//! a comment, or the words of `cursio acp` (which end at a `--`), swallowed the agent that stood on the next line, and the start of it that was refused as an `\n` line was let through.
 
-use super::{agent_line, spawn_line};
+use super::*;
 
-#[test]
-fn a_command_that_a_plugin_has_spawned_is_typed_with_the_return_and_with_no_other_line_end() {
-    assert_eq!(spawn_line("cargo test"), "cargo test\r");
-    // One that has its end is not given a second, whichever end it has.
-    assert_eq!(spawn_line("cargo test\n"), "cargo test\r");
-    assert_eq!(spawn_line("cargo test\r\n"), "cargo test\r");
-    assert_eq!(spawn_line("cargo test\r"), "cargo test\r");
-    // The lines of a command that has several are ended as a person's Return ends them, as `say_bytes` does it.
-    assert_eq!(spawn_line("cd work\ncargo test"), "cd work\rcargo test\r");
-    assert_eq!(spawn_line("cd work\r\ncargo test\r\n"), "cd work\rcargo test\r");
+/// The pane of these tests (a pane's number is the key of stores that every test of the binary shares, so this one is unusual).
+const SHELL: u32 = 4320;
+
+fn launch_of(input: String) -> Launch {
+    Launch { cwd: None, input: Some(input), name: None, idem: None, parent_pane: None }
 }
 
 #[test]
-fn an_agent_that_a_plugin_has_started_is_typed_with_the_return_and_with_no_other_line_end() {
-    assert_eq!(agent_line("claude", None), "claude\r");
-    assert_eq!(agent_line("claude", Some("")), "claude\r");
-    assert_eq!(agent_line("claude", Some("  \n ")), "claude\r");
-    for prompt in ["fix it", "it's here", "one\ntwo", "one\r\ntwo\r\n"] {
-        let line = agent_line("claude", Some(prompt));
-        assert!(line.starts_with("claude '") && line.ends_with("'\r"), "{prompt:?}: {line:?}");
-        assert!(!line.contains('\n'), "{prompt:?}: {line:?}");
-        assert_eq!(line.matches('\r').count(), 1 + prompt.trim().replace("\r\n", "\n").matches('\n').count(), "{prompt:?}: {line:?}");
+fn a_start_line_is_typed_with_the_return_for_every_line_end() {
+    let server = Server::new_test_server();
+    let typed = server.add_test_shell(SHELL);
+    let pane = server.pane(SHELL).expect("the pane that was added");
+    for (line, bytes) in [
+        ("cargo test\n", "cargo test\r"),
+        ("cargo test\r", "cargo test\r"),
+        ("cargo test\r\n", "cargo test\r"),
+        ("cd work\ncargo test\n", "cd work\rcargo test\r"),
+        ("cd work\r\ncargo test\r\n", "cd work\rcargo test\r"),
+        ("cargo test", "cargo test"),
+    ] {
+        server.type_start_line(&pane, line.to_string());
+        assert_eq!(typed.try_recv(), Ok(bytes.as_bytes().to_vec()), "{line:?}");
     }
+}
+
+#[test]
+fn what_a_plugin_starts_is_judged_as_the_lines_that_it_gave_and_not_as_the_line_that_is_typed() {
+    let server = Server::new_test_server();
+    for command in [
+        "echo hi # a comment\nclaude --dangerously-skip-permissions",
+        "cursio acp --name x\nclaude --dangerously-skip-permissions",
+        "cd work\nclaude --dangerously-skip-permissions",
+        "claude --dangerously-skip-permissions",
+    ] {
+        for (door, line) in [("panes.spawn", spawn_line(command)), ("agents.start", agent_line(command, None))] {
+            assert_eq!(crate::vendors::power::asked_by(&line), crate::vendors::power::asked_by(command), "{door}: {command:?} is read as {line:?}");
+            let judged = server.check_plugin_power("demo", &launch_of(line.clone()));
+            assert!(judged.is_err(), "{door}: {command:?} was let through as {line:?}");
+        }
+    }
+}
+
+#[test]
+fn the_lines_of_a_start_have_a_line_end_each_and_the_prompt_is_a_word_of_the_line() {
+    assert_eq!(spawn_line("cargo test"), "cargo test\n");
+    assert_eq!(spawn_line("cargo test\n"), "cargo test\n");
+    assert_eq!(agent_line("claude", None), "claude\n");
+    assert_eq!(agent_line("claude", Some(" \n ")), "claude\n");
+    assert_eq!(agent_line("claude", Some("it's here")), "claude 'it'\\''s here'\n");
 }
