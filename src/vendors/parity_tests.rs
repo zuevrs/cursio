@@ -157,7 +157,7 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Antigravity, "effort", Kind::Owed, "no page lists the efforts of its models (`--effort` is `low` to `max`, and which model takes which is not said)"),
     (VendorId::Hermes, "power", Kind::Owed, "its permission choice is an option of the session and no saved word of a start line changes it, so no word is named"),
     (VendorId::Grok, "power", Kind::Owed, "no help of Grok was seen on a real machine, so no start word is known to change what it may do and a flag is not guessed"),
-    (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so no word and no floor are known (its card says `NO_POWER`)"),
+    (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so its card has no floor and no start word (it keeps two rows for the modes a newer dsh may send, and only `plan` is known to be read-only)"),
     (VendorId::Omp, "hooks", Kind::ByDesign, "it speaks Warp's protocol by itself: there is nothing to install and its Thread is told by the agent"),
     (VendorId::Hermes, "hooks", Kind::Owed, "what its Thread says comes over its protocol, and nothing of its own screen is told to Cursio"),
     (VendorId::Droid, "hooks", Kind::Owed, "its pages name the events of its hooks but show no file that holds a person's own, so nothing is written for it until one real look shows them"),
@@ -232,7 +232,12 @@ fn cells(id: VendorId) -> Vec<Cell> {
         None => Cell::empty(&format!("`{}`: no row", spec.sign_in), ""),
     };
     let effort = if spec.effort_look == DEFAULT_EFFORT_LOOK { typed(id, "effort", "default") } else { Cell::has("own look") };
-    let power = if spec.power.is_known() { Cell::has(format!("{} words, {} modes", spec.power.words.len(), spec.power.mode_power.len())) } else { typed(id, "power", "none") };
+    let power = if spec.power.is_known() {
+        // The floor is a part of what a card knows (pi has no word and no mode and still says it is always at the top), so it is said in the cell.
+        Cell::has(format!("floor {:?}, {} words, {} modes", spec.power.floor, spec.power.words.len(), spec.power.mode_power.len()))
+    } else {
+        typed(id, "power", "none")
+    };
     let hooks = if spec.hooks.is_some() { Cell::has("yes") } else { typed(id, "hooks", "none") };
     let sessions = match (spec.sessions.is_some(), spec.asked_sessions.is_some()) {
         (true, false) => Cell::has("files"),
