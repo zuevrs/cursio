@@ -5,6 +5,10 @@
 use super::*;
 use crate::testkit::hostile;
 
+fn words(line: &[&str]) -> Vec<String> {
+    line.iter().map(|word| word.to_string()).collect()
+}
+
 #[test]
 fn a_page_that_raises_a_dialog_in_a_loop_leaves_a_few_notes_and_not_a_million() {
     let mut notes = Vec::new();
@@ -82,6 +86,16 @@ fn a_picture_of_the_whole_page_is_not_asked_for_at_the_size_that_a_page_says() {
     assert_eq!((plain["width"].as_f64(), plain["height"].as_f64()), (Some(1280.0), Some(3000.0)));
     assert_eq!(full_clip(&json!({"cssContentSize": {}})).map(|clip| clip["width"].as_f64()), Some(Some(1280.0)));
     assert!(full_clip(&json!({})).is_none());
+}
+
+#[test]
+fn a_profile_with_no_name_is_refused_and_does_not_make_the_folder_of_all_the_browsers_the_profile() {
+    for none in ["", "  ", "\t"] {
+        assert_eq!(plan(&words(&["--profile", none, "status"])).expect_err("no name"), "--profile wants a name", "{none:?}");
+    }
+    assert_eq!(plan(&words(&["-p", "", "status"])).expect_err("no name"), "--profile wants a name");
+    assert_eq!(plan(&words(&["--profile", "work", "status"])).expect("planned").profile, "work");
+    assert_eq!(plan(&words(&["status"])).expect("planned").profile, DEFAULT_PROFILE);
 }
 
 #[test]

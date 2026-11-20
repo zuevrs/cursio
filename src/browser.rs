@@ -2701,7 +2701,13 @@ pub fn plan(args: &[String]) -> Result<Plan, String> {
                 break;
             }
             "--host" => host = true,
-            "--profile" | "-p" => profile = value("--profile")?,
+            // No name would make the folder of every profile this one's (`data_for` joins the name onto it).
+            "--profile" | "-p" => {
+                profile = value("--profile")?;
+                if profile.trim().is_empty() {
+                    return Err("--profile wants a name".to_string());
+                }
+            }
             "--headed" => headed = true,
             "--idle" => {
                 idle = value("--idle")?
