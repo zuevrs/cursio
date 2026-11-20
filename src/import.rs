@@ -1288,6 +1288,12 @@ fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
     })
 }
 
+/// A word of the file as the report says it: a space where a control character is. The words are another program's, and the report is printed to a
+/// terminal: a line break in one (Lua says `\n` in a string) would cut its row in two, and an escape would be acted on there (a title set, a screen cleared).
+fn plain(text: &str) -> String {
+    text.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect()
+}
+
 /// The words of `cursio import --from X`.
 pub fn report(imported: &Imported, path: &Path) -> String {
     let mut out = format!("{} ({})\n", imported.source.title(), crate::install::shown(path));
@@ -1297,23 +1303,23 @@ pub fn report(imported: &Imported, path: &Path) -> String {
     } else {
         out.push_str("  comes along:\n");
         for (label, value) in comes {
-            out.push_str(&format!("    {label:<15} {value}\n"));
+            out.push_str(&format!("    {label:<15} {}\n", plain(&value)));
         }
     }
     if !imported.skipped.is_empty() || !imported.keybinds_note.is_empty() {
         out.push_str("  does not come along:\n");
         for skipped in &imported.skipped {
-            out.push_str(&format!("    {}: {}\n", skipped.what, skipped.why));
+            out.push_str(&format!("    {}: {}\n", plain(&skipped.what), plain(&skipped.why)));
         }
         for note in &imported.keybinds_note {
-            out.push_str(&format!("    {note}\n"));
+            out.push_str(&format!("    {}\n", plain(note)));
         }
     }
     for note in &imported.notes {
-        out.push_str(&format!("  note: {note}\n"));
+        out.push_str(&format!("  note: {}\n", plain(note)));
     }
     for warning in &imported.warnings {
-        out.push_str(&format!("  warning: {warning}\n"));
+        out.push_str(&format!("  warning: {}\n", plain(warning)));
     }
     out
 }
@@ -1771,6 +1777,8 @@ mod scheme_id_tests;
 mod name_cut_tests;
 #[cfg(test)]
 mod look_file_tests;
+#[cfg(test)]
+mod report_text_tests;
 #[cfg(test)]
 mod cursor_tests;
 #[cfg(test)]
