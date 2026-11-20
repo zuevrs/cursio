@@ -7912,7 +7912,6 @@ mod tests {
         assert_eq!((on.chat_tools, on.chat_tools()), (Some(ChatTools::Panes), ChatTools::Panes));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_child_that_an_agent_starts_has_no_tools() {
         let fresh = Config::default();
