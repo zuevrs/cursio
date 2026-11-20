@@ -152,3 +152,19 @@ fn the_command_line_gives_the_history_of_a_file_with_the_name_it_had_and_the_log
         assert_eq!(code, 2, "{words:?}: {err}");
     }
 }
+#[test]
+fn a_subject_that_holds_the_record_separator_is_the_subject_and_the_commit_after_it_is_still_read() {
+    let said = "\x1eaaaa\x1fa\x1fAnn\x1f5\x1fFix\x1ethe parser\x1f\nsrc/b.rs\n\n\x1ebbbb\x1fb\x1fBob\x1f6\x1fPlain\x1f\nsrc/b.rs\n\n";
+    let found = history::parse(said, "x");
+    assert_eq!((subjects(&found), paths(&found)), (vec!["Fix\u{1e}the parser", "Plain"], vec!["src/b.rs", "src/b.rs"]));
+}
+
+#[test]
+fn a_commit_with_the_record_separator_in_its_subject_is_listed_with_its_subject_and_the_name_of_the_file() {
+    let Some(place) = Place::new("history_record_mark") else { return };
+    let repo = place.repo("p");
+    place.write(&repo, "a.txt", "one\n");
+    place.save(&repo, "Fix\u{1e}the parser");
+    let found = file_log(&repo, "a.txt", 50).unwrap();
+    assert_eq!((subjects(&found), paths(&found)), (vec!["Fix\u{1e}the parser"], vec!["a.txt"]));
+}
