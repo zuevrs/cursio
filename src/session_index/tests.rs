@@ -378,6 +378,9 @@ fn two_words_said_in_different_messages_are_no_hit() {
 fn a_word_nobody_said_finds_nothing() {
     assert!(the_things().search(&words("zebra"), 8).hits.is_empty());
     assert!(the_things().search(&words("cache zebra"), 8).hits.is_empty());
+    // Nothing is nothing: no hit, and no Threads said to be there beyond the ones that are shown.
+    assert_eq!(the_things().search(&words("zebra"), 8).more, 0);
+    assert_eq!(the_things().search(&words("cache zebra"), 8).more, 0);
 }
 
 #[test]
