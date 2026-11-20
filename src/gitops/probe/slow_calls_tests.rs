@@ -125,7 +125,7 @@ fn the_calls_that_are_left_are_given_twice_what_the_first_took_to_what_one_call_
     let mut mac = asking(far, DEADLINE);
     mac.allow_for(Duration::from_millis(5), USUAL_CALLS);
     assert_eq!(mac.until, far + DEADLINE, "a machine where a call takes a few milliseconds is given what the question had");
-    // Three calls are given twice what the first took, from the call: 0.45 s a call (the laptop of b1904) is 2.7 s, and a call that took longer than `MOST_ONE_CALL` counts for that much.
+    // Three calls are given twice what the first took, from the call: 0.45 s a call (a slow laptop) is 2.7 s, and a call that took longer than `MOST_ONE_CALL` counts for that much.
     for (took, counts_for) in [(Duration::from_millis(450), Duration::from_millis(450)), (Duration::from_secs(1), MOST_ONE_CALL), (Duration::from_secs(5), MOST_ONE_CALL)] {
         let wanted = counts_for * (USUAL_CALLS * MARGIN);
         let mut slow = asking(Instant::now(), DEADLINE);
