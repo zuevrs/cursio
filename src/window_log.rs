@@ -137,6 +137,19 @@ fn keep_newer_half(path: &Path, most: usize) -> std::io::Result<()> {
     atomic_file::write(path, &bytes[start..], atomic_file::PRIVATE)
 }
 
+/// The end of the file at `path` as text, from the start of a line: at most `most` bytes of it, all of a file that holds no more, and none where it is not there or is no text. The
+/// file is not read whole (it may be whatever a person pointed the link at), as `keep_newer_half` has it.
+fn tail_text(path: &Path, most: usize) -> Option<String> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let skip = file.metadata().ok()?.len().saturating_sub(most as u64);
+    file.seek(SeekFrom::Start(skip)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(most as u64).read_to_end(&mut bytes).ok()?;
+    // What was cut at the front is the end of a line: it goes with it.
+    let start = if skip > 0 { bytes.iter().position(|byte| *byte == b'\n').map_or(bytes.len(), |at| at + 1) } else { 0 };
+    String::from_utf8(bytes.split_off(start)).ok()
+}
+
 /// Adds a whole line to the file at `path`: the older half goes first where the line would take it past `MOST`. The file is made for the person
 /// alone where it is not there, and a link is followed.
 pub(crate) fn add(path: &Path, line: &str) -> std::io::Result<()> {
@@ -271,7 +284,7 @@ fn panic_words(info: &std::panic::PanicHookInfo<'_>) -> String {
 /// written before the program's own report of it goes on to say what it said before.
 pub fn start() {
     let path = WRITES_TO.get_or_init(path).clone();
-    if std::fs::read_to_string(&path).is_ok_and(|log| last_run_never_ended(&log)) {
+    if tail_text(&path, MOST).is_some_and(|log| last_run_never_ended(&log)) {
         note("the run before this one did not say that it ended: it was killed, lost its power or crashed");
     }
     note(&start_words(env!("CARGO_PKG_VERSION"), crate::BUILD, system_version().as_deref(), std::process::id()));
@@ -510,3 +523,6 @@ mod tests {
 
 #[cfg(test)]
 mod within_tests;
+
+#[cfg(test)]
+mod tail_tests;
