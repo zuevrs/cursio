@@ -102,6 +102,29 @@ pub(super) fn chip_ink(theme: Theme, lit: bool) -> gpui_kit::Hsla {
     if lit { theme.text } else { dim(theme) }
 }
 
+/// What the chips were told to wear in the frames drawn since `forget_chips`, by their names: the ink of the words at rest, the ink under the pointer and the fill at rest. The test
+/// platform draws no picture and GPUI keeps the colour of a word to itself, so what a window test can read of a chip's words is what `count_chip` handed over (b2898; as the icons of
+/// `controls` do: `pictures_drawn`).
+#[cfg(test)]
+pub(super) type Drawn = std::collections::BTreeMap<String, (gpui_kit::Hsla, gpui_kit::Hsla, Option<gpui_kit::Hsla>)>;
+
+#[cfg(test)]
+thread_local! {
+    static CHIPS: std::cell::RefCell<Drawn> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// The chips drawn since `forget_chips`, for a test.
+#[cfg(test)]
+pub(super) fn chips_drawn() -> Drawn {
+    CHIPS.with(|chips| chips.borrow().clone())
+}
+
+/// Forgets what the chips were told, so that a test reads only the frames it draws next.
+#[cfg(test)]
+pub(super) fn forget_chips() {
+    CHIPS.with(|chips| chips.borrow_mut().clear());
+}
+
 /// The place of the strip: ONE box that stands on the field's top edge, as wide as the field and `STRIP` high, so that its bottom edge is the field's top edge. It is
 /// absolute, so it takes no room from the field or from the Thread.
 fn spot() -> Div {
@@ -363,6 +386,9 @@ impl ChatView {
         let theme = self.theme;
         let kind = chip.kind;
         let dot = chip.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), 7.0)));
+        let (rest_ink, pointed_ink) = (chip_ink(theme, open), chip_ink(theme, true));
+        #[cfg(test)]
+        CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (rest_ink, pointed_ink, chip_fill(&theme, open))));
         let chip = div()
             .id(("chat-foot-chip", kind as usize))
             .relative()
@@ -374,11 +400,11 @@ impl ChatView {
             .gap(px(S2))
             .rounded(px(design::R_SMALL))
             .when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill))
-            .hover(move |style| style.bg(chip_wash(&theme, open)).text_color(chip_ink(theme, true)))
+            .hover(move |style| style.bg(chip_wash(&theme, open)).text_color(pointed_ink))
             .pressed_tone(&theme, Tone::Raised)
             .cursor_pointer()
             .text_size(px(foot_row::LABEL))
-            .text_color(chip_ink(theme, open))
+            .text_color(rest_ink)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match kind {
                 Kind::Side => {
                     this.foot_close(cx);
