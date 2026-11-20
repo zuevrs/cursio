@@ -85,7 +85,9 @@ fn unescape(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let Some(end) = rest.find(';').filter(|end| *end <= 10) else {
+        // The `;` that closes an entity is one of its first eleven bytes (`&#x10FFFF;` is ten). To look for it past them is to read the rest of the text again
+        // for each `&` of a text that is made of them.
+        let Some(end) = rest.bytes().take(11).position(|byte| byte == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -726,6 +728,8 @@ pub fn parse_terminal(xml: &str, decode: &dyn Fn(&[u8]) -> Option<String>) -> Re
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod entity_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
