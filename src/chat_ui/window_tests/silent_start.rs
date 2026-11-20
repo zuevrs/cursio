@@ -88,7 +88,7 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
         ("Codex", WITH_A_DOOR, 20),
         ("Cursor Agent", WITH_A_DOOR, 20),
         ("omp", WITH_A_DOOR, 45),
-        ("Grok", WITHOUT_ONE, 20),
+        ("Grok", WITH_A_DOOR, 20),
         ("dsh", WITHOUT_ONE, 20),
         ("A program of its own", WITHOUT_ONE, 20),
     ] {

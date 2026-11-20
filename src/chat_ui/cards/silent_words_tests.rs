@@ -52,13 +52,19 @@ fn a_program_on_the_disk_has_no_clause_and_nor_has_a_pane_with_no_command() {
 
 #[test]
 fn a_launcher_whose_agent_has_no_screen_names_the_download_and_no_door() {
-    let grok = pane("Grok", "npx -y grok-acp");
-    assert_eq!(silent_words("Grok", Some(&grok), true), "It has not answered yet. npx may still be downloading it.");
+    // An agent that no card knows has no screen to name. Grok was the one that had none, until its card gave it the door to its own screen (81a15745e).
+    let alone = pane("A program of its own", "npx -y its-agent --acp");
+    assert_eq!(silent_words("A program of its own", Some(&alone), true), "It has not answered yet. npx may still be downloading it.");
     let own = pane("A program of its own", "uvx its-agent --acp");
     assert_eq!(silent_words("A program of its own", Some(&own), false), "It has not answered yet. uvx may still be downloading it.");
     // The same agent with a program on the disk says what it said before this clause.
-    let disk = pane("Grok", "/opt/agents/grok-acp");
-    assert_eq!(silent_words("Grok", Some(&disk), true), ASKED);
+    let disk = pane("A program of its own", "/opt/agents/its-agent");
+    assert_eq!(silent_words("A program of its own", Some(&disk), true), ASKED);
+    // Grok has its screen now, and is told the door as the agents that had one before it.
+    let grok = pane("Grok", "npx -y grok-acp");
+    assert_eq!(silent_words("Grok", Some(&grok), true), format!("{ASKED} npx may still be downloading it. {DOOR}"));
+    let on_disk = pane("Grok", "/opt/agents/grok-acp");
+    assert_eq!(silent_words("Grok", Some(&on_disk), true), format!("{ASKED} {DOOR}"));
 }
 
 #[test]

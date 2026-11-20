@@ -49,7 +49,7 @@ fn a_busy_mac_gets_one_clause_before_the_door_and_after_the_download() {
     let npx = pane("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp");
     assert_eq!(silent_words("Claude Code", Some(&npx), true), format!("{ASKED} npx may still be downloading it. The Mac is busy (load 16). {DOOR}"));
     // An agent that has no Terminal of its own to name has the clause and no door.
-    assert_eq!(silent_words("Grok", None, true), format!("{ASKED} The Mac is busy (load 16)."));
+    assert_eq!(silent_words("A program of its own", None, true), format!("{ASKED} The Mac is busy (load 16)."));
 }
 
 #[test]
