@@ -72,6 +72,9 @@ fn scenes_written_as_an_array_of_inline_tables_are_read_the_same() {
     let array = parsed(&with_run(&format!("{inline}{}", engines())));
     let tables = parsed(&with_run(&format!("{}{DAWN}", engines())));
     assert_eq!(array.backgrounds, tables.backgrounds);
+    // Both are the scene that was written: two manifests that read as no scene at all are the same too.
+    assert_eq!(array.backgrounds.len(), 1, "the scene is read");
+    assert_eq!(array.backgrounds[0].layers.len(), 2, "with both of its layers");
 }
 
 #[test]
