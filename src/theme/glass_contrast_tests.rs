@@ -6,6 +6,9 @@
 //! line round a control 3 to 1. The number of pairs that were read is a number of this file (`PAIRS_PER_SCHEME`) and is said in the report, so a
 //! surface or a colour that is dropped from the loop is seen as a change of a number and not as a test that still passes.
 //!
+//! Mended to the new fact (b2898, the owner's A1024, W1): the QUIET words (`text_dim`, `text_faint`) are read on a typical desktop (`TYPICAL_DESKTOP`) at their own floors (4.6 and 4.5 to 1) and over the two worst
+//! desktops only at a mark's 3 to 1 (`QUIET_WORST_LEAST`); every other colour is asked what it was asked.
+//!
 //! Increase contrast is read as the two functions that it changes (`design::edge_step`, `line_step`): the line round a control is never fainter
 //! than the firm edge, so the system's switch has nothing to add to it, and the hairline of a panel is firmer than it was.
 
@@ -13,13 +16,13 @@ use super::*;
 use crate::design;
 use crate::glass_style::{Alphas, Platform, Strength};
 
-/// The colours that a surface of the Glass is read with, each with the least it must read: the words, the quiet and the quieter words, the three
+/// The colours that a surface of the Glass is read with over a WORST desktop, each with the least it must read: the words, the quiet and the quieter words (a mark's 3 to 1 there, `QUIET_WORST_LEAST`), the three
 /// words of a state, the two dots of one, the ring of the keyboard and the line round a control.
 fn asked(glass: &Theme, pane: bool) -> [(&'static str, Hsla, f32); 10] {
     [
         ("text", glass.text, if pane { 7.0 } else { 4.5 }),
-        ("dim words", glass.text_dim, DIM_LEAST),
-        ("faint words", glass.text_faint, FAINT_LEAST),
+        ("dim words", glass.text_dim, QUIET_WORST_LEAST),
+        ("faint words", glass.text_faint, QUIET_WORST_LEAST),
         ("warn words", glass.warn, 4.5),
         ("ok words", glass.ok, 4.5),
         ("danger words", glass.danger, 4.5),
@@ -33,11 +36,12 @@ fn asked(glass: &Theme, pane: bool) -> [(&'static str, Hsla, f32); 10] {
 /// What one surface asks of one colour: a hair under the number, as the rounding of the sRGB bytes allows.
 const SLACK: f32 = 0.01;
 
-/// How many pairs are read for one scheme: two strengths, two desktops, the surfaces of `glass_surfaces`, the ten colours of `asked` on each.
+/// How many pairs are read for one scheme: two strengths; over each of two worst desktops the surfaces of `glass_surfaces` and the ten colours of `asked` on each, and over a typical desktop the same surfaces and the two
+/// quiet words (`quiet_over_a_typical_desktop`).
 /// The surfaces are the pane, the sidebar, a panel, a well on the pane, a well on a panel, the chosen choice in either track, and the four steps
 /// of a panel and of a well on the pane and on the panel (hover, picked, pressed and the quiet button's own press).
 const SURFACES: usize = 7 + 2 * 2 * 4;
-const PAIRS_PER_SCHEME: usize = 2 * 2 * SURFACES * 10;
+const PAIRS_PER_SCHEME: usize = 2 * (2 * SURFACES * 10 + SURFACES * 2);
 
 /// Reads every pair of one glass, a colour on a surface of `glass_surfaces`, over the two worst desktops as the hold reads them (`Theme::held_desktop`: a dark look's under the tint that the system lays
 /// over the blur, where the glass has `tint_counted`), and puts a line in `under` for each that reads under its number. `name` is the look and the strength, for the lines. Returns how many pairs it read.
@@ -59,6 +63,16 @@ fn read_the_pairs(glass: &Theme, name: &str, under: &mut Vec<String>) -> usize {
                 }
                 pairs += 1;
             }
+        }
+    }
+    // The quiet words are read at their own floors over a typical desktop, on every surface of the glass as the hold reads it there.
+    for (n, surface) in glass.glass_surfaces(glass.held_desktop(typical_desktop())).into_iter().enumerate() {
+        for (what, colour, least) in [("dim words", glass.text_dim, DIM_LEAST), ("faint words", glass.text_faint, FAINT_LEAST)] {
+            let read = contrast(over(colour, surface), surface);
+            if read < least - SLACK {
+                under.push(format!("{name}: {what} on surface {n} over a typical desktop reads {read:.2} to 1, under the {least}"));
+            }
+            pairs += 1;
         }
     }
     pairs
@@ -129,7 +143,8 @@ fn the_quiet_button_and_the_chosen_choice_read_their_words_in_every_state_on_the
     for scheme in schemes::all() {
         let glass = Theme::from_scheme(scheme).glassy_with(Strength::Calm);
         let quiet = design::quiet(&glass);
-        for (desktop_name, desktop) in [("white", white()), ("black", black())] {
+        // Over a typical desktop too (b2898): the words of a choice that is not chosen are the quiet ones, which are read there at their own floor and over the worst two at a mark's 3 to 1.
+        for (desktop_name, desktop) in [("white", white()), ("black", black()), ("a typical desktop", typical_desktop())] {
             // The pane as the screen has it, its card on the window's ground (`fix412`; it was the card over the bare desktop).
             let pane = glass.pane_over(desktop);
             let panel = over(glass.glass_fills.panel, desktop);
@@ -148,12 +163,13 @@ fn the_quiet_button_and_the_chosen_choice_read_their_words_in_every_state_on_the
                 assert!(read >= 4.5 - SLACK, "{}: the chosen choice on {under_name} over {desktop_name} reads {read:.2} to 1", scheme.name);
                 // The ones that are not chosen are the dim words on the well.
                 let read = contrast(over(glass.text_dim, well), well);
-                assert!(read >= 4.5 - SLACK, "{}: a choice that is not chosen on {under_name} over {desktop_name} reads {read:.2} to 1", scheme.name);
+                let least = if desktop == typical_desktop() { 4.5 } else { QUIET_WORST_LEAST };
+                assert!(read >= least - SLACK, "{}: a choice that is not chosen on {under_name} over {desktop_name} reads {read:.2} to 1, under the {least}", scheme.name);
                 pairs += 2;
             }
         }
     }
-    assert_eq!(pairs, schemes::all().len() * 2 * 2 * (3 + 2), "pairs read: {pairs}");
+    assert_eq!(pairs, schemes::all().len() * 3 * 2 * (3 + 2), "pairs read: {pairs}");
 }
 
 #[test]

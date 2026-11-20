@@ -33,8 +33,9 @@ fn the_glass_of_windows_reads_on_every_surface_over_both_desktops_in_every_schem
                 let text_least = if n == 0 { 7.0_f32.min(contrast(end, surface)).max(4.5) } else { 4.5 };
                 for (what, colour, least) in [
                     ("text", glass.text, text_least),
-                    ("dim words", glass.text_dim, DIM_LEAST),
-                    ("faint words", glass.text_faint, FAINT_LEAST),
+                    // Mended to the new fact (b2898, the owner's A1024, W1): over the worst two desktops the quiet words keep a mark's 3 to 1; their own floors are read over a typical one, below.
+                    ("dim words", glass.text_dim, QUIET_WORST_LEAST),
+                    ("faint words", glass.text_faint, QUIET_WORST_LEAST),
                     ("warn words", glass.warn, 4.5),
                     ("ok words", glass.ok, 4.5),
                     ("danger words", glass.danger, 4.5),
@@ -51,9 +52,19 @@ fn the_glass_of_windows_reads_on_every_surface_over_both_desktops_in_every_schem
                 }
             }
         }
+        // The quiet words at their own floors over a typical desktop, as the hold reads it there.
+        for (n, surface) in glass.glass_surfaces(glass.held_desktop(typical_desktop())).into_iter().enumerate() {
+            for (what, colour, least) in [("dim words", glass.text_dim, DIM_LEAST), ("faint words", glass.text_faint, FAINT_LEAST)] {
+                let read = contrast(over(colour, surface), surface);
+                if read < least - SLACK {
+                    under.push(format!("{}: {what} on surface {n} over a typical desktop reads {read:.2} to 1, under the {least}", scheme.name));
+                }
+                pairs += 1;
+            }
+        }
     }
     assert!(under.is_empty(), "{} of {pairs} pairs of the Glass on Windows read under their number:\n{}", under.len(), under.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
-    assert_eq!(pairs, schemes::all().len() * 2 * (7 + 2 * 2 * 4) * 10, "pairs read: {pairs}");
+    assert_eq!(pairs, schemes::all().len() * (2 * (7 + 2 * 2 * 4) * 10 + (7 + 2 * 2 * 4) * 2), "pairs read: {pairs}");
 }
 
 #[test]

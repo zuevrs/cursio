@@ -17,7 +17,8 @@ const HIGHER_MIX: f32 = 0.5;
 /// text's own colour and the quiet words are made of, this is the enhanced level of WCAG (7 : 1) and then some, so that the three steps still stand apart above it.
 pub const HIGHER_TEXT_LEAST: f32 = 12.0;
 
-/// The least that the quiet words read at `higher` (`normal`: 4.6, a press included).
+/// The least that the quiet words read at `higher` (`normal`: 4.6, a press included; on the Glass 4.6 over a typical desktop and a mark's 3 over the worst one, since the owner's A1024: `higher` is not moved by
+/// that, it reads this on every surface over the worst desktop as it always did, so the strict reading is the one that keeps a white desktop).
 pub const HIGHER_DIM_LEAST: f32 = 9.0;
 
 /// The least that the faintest words read at `higher` (`normal`: 4.5). It is the enhanced level of WCAG, which is asked of words of any size; the faintest are held to

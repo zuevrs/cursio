@@ -565,7 +565,7 @@ impl Theme {
 
     /// The same look for the material that the system draws behind the window (Windows, `backdrop.rs`). Mica is a ground that the look does not choose, so a Classic look
     /// is read on both ends of the grey it can be (`mica_surfaces`) and is moved there only where its words, marks and ring do not already read: a look that reads on
-    /// Mica as it is, is not changed. The Glass is read on a white and a black desktop already, which are further apart than any Mica.
+    /// Mica as it is, is not changed. The Glass is read on a white and a black desktop already (its quiet words on a typical one, `TYPICAL_DESKTOP`), which are further apart than any Mica.
     pub fn on(self, backdrop: Backdrop) -> Theme {
         if backdrop == Backdrop::Mica && !self.glass && self.backdrop != Backdrop::Mica {
             return self.held_on_mica();
@@ -619,9 +619,11 @@ impl Theme {
 
     /// The same look with the desktop meant to show through: the fills of the pane cards and of the strip at the top take an alpha (a dark
     /// card keeps 0.82 of itself, or 0.62 on the glass of macOS 26 that the system tints itself; a light one 0.72), and so do the sidebar, the panels beside the panes and the wells and raised tones of the
-    /// controls (`glass_style::Alphas`, `GlassFills`). The words, the marks of a state, the ring of the keyboard and the line round a
+    /// controls (`glass_style::Alphas`, `GlassFills`). The main words, the marks of a state, the ring of the keyboard and the line round a
     /// control are held to the worst desktop there could be behind (white behind a dark look, black behind a light one) on EVERY one of those
-    /// surfaces (`glass_surfaces`), as far as is needed: a look that was readable already is not changed.
+    /// surfaces (`glass_surfaces`), as far as is needed: a look that was readable already is not changed. The QUIET words (`text_dim`,
+    /// `text_faint`) are held to a typical desktop instead (`TYPICAL_DESKTOP`, the owner's A1024) and keep only a mark's 3 : 1 over the worst
+    /// one (`QUIET_WORST_LEAST`), so that the three greys of the words are three on the glass as they are on a solid look.
     pub fn glassy_with(self, strength: crate::glass_style::Strength) -> Theme {
         self.glassy_on(crate::glass_style::Platform::here(), strength)
     }
@@ -633,7 +635,7 @@ impl Theme {
         self.glassy_held(alphas, platform.counts_the_tint())
     }
 
-    /// The hold itself, at the alphas of a table: the Glass of this look with those fills, and every word, mark and line moved only as far as it takes to read on the worst desktop (`glassy_with` says how).
+    /// The hold itself, at the alphas of a table: the Glass of this look with those fills, and every word, mark and line moved only as far as it takes to read on the worst desktop, the quiet words on a typical one (`glassy_with` says how).
     /// `counts_the_tint` says whether the system lays the window's tint over the blur (macOS 26's glass), so that a dark look's worst desktop is read under it (`held_desktop`). It is also the way for a test to
     /// ask what a pair of numbers costs, with the tint counted and without it.
     pub fn glassy_held(self, alphas: crate::glass_style::Alphas, counts_the_tint: bool) -> Theme {
@@ -692,10 +694,24 @@ impl Theme {
         // worst desktops (`picked_pill_over`).
         let pill = [white(), black()].map(|desktop| theme.picked_pill_over(desktop));
         let held: Vec<Hsla> = surfaces.iter().copied().chain(pill).collect();
-        theme.text_faint = fit(self.text_faint, &held, FAINT_LEAST);
-        theme.text_dim = apart(fit(self.text_dim, &held, DIM_LEAST), theme.text_faint, &held);
-        // The picture of a button of the frame at rest is the quiet ink at 70 per cent, held to 3 : 1 on the glass's own grounds over both desktops.
-        theme.chrome_rest = chrome_rest_of(theme.text_dim, &theme.chrome_grounds());
+        // THE QUIET WORDS (the owner's A1024, W1) are read on a TYPICAL desktop (`TYPICAL_DESKTOP`) and not on the worst one as the main words are: held to a white desktop they stood a hair under the text itself and the
+        // window had one ink of words where Cursor has three. On a desktop lighter than the typical one they read less, and never under `QUIET_WORST_LEAST` on any surface over either worst desktop nor on the grounds of
+        // the frame's buttons (the ring that turns is drawn in them and the picture of a button at rest is made of them).
+        let typical = typical_desktop();
+        let calm: Vec<Hsla> = theme.glass_surfaces(theme.held_desktop(typical)).into_iter().chain([theme.picked_pill_over(typical)]).collect();
+        let grounds = theme.chrome_grounds();
+        let worst: Vec<Hsla> = held.iter().chain(&grounds).copied().collect();
+        let both: Vec<Hsla> = calm.iter().chain(&worst).copied().collect();
+        let faint = fit(fit(self.text_faint, &calm, FAINT_LEAST), &worst, QUIET_WORST_LEAST);
+        let mut dim = fit(apart(fit(self.text_dim, &calm, DIM_LEAST), faint, &calm), &worst, QUIET_WORST_LEAST);
+        // The picture of a button of the frame at rest is the quiet ink at 70 per cent, held to 3 : 1 on the glass's own grounds over both desktops: where the quiet ink reads only that much there, 70 per cent of it cannot,
+        // and the picture would be the quiet ink whole (the one a hover brings back), so the quiet ink is made a step more of itself until the picture can be fainter.
+        while dim.a < 1.0 && chrome_rest_of(dim, &grounds).a >= dim.a - 1e-6 {
+            dim.a = (dim.a + 0.02).min(1.0);
+        }
+        theme.text_faint = faint;
+        theme.text_dim = apart(dim, faint, &both);
+        theme.chrome_rest = chrome_rest_of(theme.text_dim, &grounds);
         // The ring of the keyboard is held to its 3 : 1 on the worst desktop as well: it is the one cue of which field has the keyboard.
         theme.focus = fit(self.focus, &surfaces, FOCUS_LEAST);
         // How an agent stands is told by the same colours as on a solid look, moved only as far as the glass needs: words to 4.5 : 1, dots to 3 : 1.
@@ -713,7 +729,7 @@ impl Theme {
 
     /// The middle of the picked tab's pill as the screen has it over `desktop` (a bare one: `held_desktop` is asked here): the pill's fill half way down, over the bar as the pill's own shadow has darkened it.
     /// It is thin on the glass, and the quiet words of a sidebar's row stand on it, so it is one of the surfaces they are held to.
-    fn picked_pill_over(&self, desktop: Hsla) -> Hsla {
+    pub fn picked_pill_over(&self, desktop: Hsla) -> Hsla {
         let look = crate::design::picked_look(self);
         let bar = over(self.bar, self.held_desktop(desktop));
         let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
@@ -1011,6 +1027,25 @@ pub const FAINT_LEAST: f32 = 4.5;
 
 /// The least that the quiet words read on any surface, a press of the pointer included.
 const DIM_LEAST: f32 = 4.6;
+
+/// The grey of the desktop that the quiet words of the Glass are read on (`glassy_held`), as a level of 255 (30 per cent): the owner's decision of 2026-11-19 (A1024, W1). The main words, the marks of a state, the ring of the
+/// keyboard and the line round a control are held to the WORST desktop that could be behind the window (white behind a dark look, black behind a light one) and keep that. The quiet words are not: held to a white
+/// desktop they stood a hair under the text itself (Cursio Dark on the glass of macOS 26 read 0.99 and 0.89 of the answer's ink, where Cursor's second and third inks stand at 0.73 to 0.76 and 0.58 to 0.67), so the window had
+/// one ink of words where Cursor has three (b2898). 77 is where the desktops that a Mac ships stand: of the 30 wallpapers that macOS ships, nine in ten of the dark variants are no lighter than 75 on average and nine in ten of the
+/// light variants no darker than 79 (the luma of the encoded bytes, which is what the blur of the glass averages: the dark ones have a mean of 47, the light ones of 137; `wallpaper_levels.py` of b2898 on the system's own thumbnails).
+/// So the quiet words read their floors (`DIM_LEAST`, `FAINT_LEAST`) on the end of the range that nine in ten of the pictures made for the look reach (the lightest for a dark look, the darkest for a light one: 77
+/// stands between the two numbers), and on a desktop worse than that (a white one behind a dark look is the cost that was accepted) they read less, never under `QUIET_WORST_LEAST`.
+pub const TYPICAL_DESKTOP: u8 = 77;
+
+/// The typical desktop (`TYPICAL_DESKTOP`) as a colour.
+pub fn typical_desktop() -> Hsla {
+    to_hsla(Rgb { r: TYPICAL_DESKTOP, g: TYPICAL_DESKTOP, b: TYPICAL_DESKTOP })
+}
+
+/// The least that the quiet words (`text_dim`, `text_faint`) of the Glass read on any surface over the WORST desktop and on the grounds of the frame's buttons: 3 to 1, what WCAG 1.4.11 asks of a mark. The ring that turns
+/// (`Theme::working`) is drawn in the quiet ink and the picture of a button of the frame at rest is made of it (`chrome_rest_of`), so the quiet words do not go under what a mark is asked even where the desktop is worse
+/// than the one they are read on.
+pub const QUIET_WORST_LEAST: f32 = 3.0;
 
 /// The faintest words while a surface is being pressed: the press is a moment and no one reads a caption through it, so these
 /// are held to the 3 : 1 that a mark is, and every other state to `FAINT_LEAST`.
@@ -1571,9 +1606,9 @@ mod light_grounds_tests;
 #[cfg(test)]
 mod text_contrast_tests;
 
-// The three greys of the words, in numbers, over the pane as the screen has it (b2898).
+// The three greys of the words, in numbers, over the pane as the screen has it (b2898). Its aim (`DIM_AIM`, `FAINT_AIM`) is read by the pin of every look (`look_rules`) and by the window test of the Files chip.
 #[cfg(test)]
-mod ink_ladder_tests;
+pub(crate) mod ink_ladder_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1792,6 +1827,12 @@ mod tests {
         };
         let (text, dim, faint) =
             (("text", theme.text, 4.5), ("text_dim", theme.text_dim, 4.5), ("text_faint", theme.text_faint, FAINT_LEAST));
+        // Mended to the new fact (b2898, the owner's A1024): on the Glass the quiet words are read on a typical desktop (below) and over the worst two keep only a mark's 3 to 1.
+        let quiet = if theme.glass {
+            [("text_dim", theme.text_dim, QUIET_WORST_LEAST), ("text_faint", theme.text_faint, QUIET_WORST_LEAST)]
+        } else {
+            [dim, faint]
+        };
         let behind: Vec<(String, Hsla)> = if theme.glass {
             [("white", white()), ("black", black())]
                 .iter()
@@ -1804,7 +1845,10 @@ mod tests {
             let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
             on(format!("the top of what is picked{at}"), &[text], over(look.top, bar));
             on(format!("the foot of what is picked{at}"), &[text], over(look.bottom, bar));
-            on(format!("the middle of what is picked{at}"), &[text, dim, faint], over(mix(look.top, look.bottom, 0.5), shaded));
+            on(format!("the middle of what is picked{at}"), &[text, quiet[0], quiet[1]], over(mix(look.top, look.bottom, 0.5), shaded));
+        }
+        if theme.glass {
+            on("the middle of what is picked on the glass over a typical desktop".to_string(), &[dim, faint], theme.picked_pill_over(typical_desktop()));
         }
         pairs
     }
@@ -1913,9 +1957,13 @@ mod tests {
                 let ground = theme.pane_over(desktop);
                 let name = scheme.name;
                 assert!(reads(theme.text, ground) >= 4.5, "{name}: text on {desktop:?}: {}", reads(theme.text, ground));
-                assert!(reads(theme.text_dim, ground) >= 4.5, "{name}: dim on {desktop:?}: {}", reads(theme.text_dim, ground));
-                assert!(reads(theme.text_faint, ground) >= FAINT_LEAST, "{name}: faint on {desktop:?}: {}", reads(theme.text_faint, ground));
+                // Mended to the new fact (b2898, the owner's A1024, W1): the quiet words keep a mark's 3 to 1 over the worst desktops, and read their own floors over a typical one.
+                assert!(reads(theme.text_dim, ground) >= QUIET_WORST_LEAST - 0.01, "{name}: dim on {desktop:?}: {}", reads(theme.text_dim, ground));
+                assert!(reads(theme.text_faint, ground) >= QUIET_WORST_LEAST - 0.01, "{name}: faint on {desktop:?}: {}", reads(theme.text_faint, ground));
             }
+            let typical = theme.pane_over(theme.held_desktop(typical_desktop()));
+            assert!(reads(theme.text_dim, typical) >= 4.5, "{}: dim on a typical desktop: {}", scheme.name, reads(theme.text_dim, typical));
+            assert!(reads(theme.text_faint, typical) >= FAINT_LEAST - 0.01, "{}: faint on a typical desktop: {}", scheme.name, reads(theme.text_faint, typical));
         }
     }
 

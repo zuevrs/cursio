@@ -1373,8 +1373,10 @@ mod tests {
                     // The words that stand in the middle of the pill (the quiet ones of a sidebar's row) stand on what is painted there:
                     // the fill half way down, over the bar as the shadow has darkened it. The floors are those of a picked thing.
                     let middle = over(mix(look.top, look.bottom, 0.5), shaded);
+                    // Mended to the new fact (b2898, the owner's A1024, W1): on the glass the quiet words keep a mark's 3 to 1 over the worst two desktops (their own floors are read over a typical one, below).
+                    let (dim_least, faint_least) = if theme.glass { (crate::theme::QUIET_WORST_LEAST, crate::theme::QUIET_WORST_LEAST) } else { (DIM, FAINT_IN_A_STATE) };
                     for (words, colour, least) in
-                        [("title", theme.text, TEXT_IN_A_STATE), ("dim words", theme.text_dim, DIM), ("faint words", theme.text_faint, FAINT_IN_A_STATE)]
+                        [("title", theme.text, TEXT_IN_A_STATE), ("dim words", theme.text_dim, dim_least), ("faint words", theme.text_faint, faint_least)]
                     {
                         let got = reads(colour, middle);
                         assert!(got >= least, "{name} over {behind}: the {words} in the middle of the pill are {got:.2} (least {least})");
@@ -1394,6 +1396,15 @@ mod tests {
                             "{name}: the pill is {:.3} and {:.3} from the grey", against(look.top), against(look.bottom)
                         ),
                         (false, true) => {}
+                    }
+                }
+
+                // The quiet words in the middle of the pill on the glass over a typical desktop read their own floors (b2898): the pill, and the bar it stands on as the pill's shadow darkens it.
+                if theme.glass {
+                    let middle = theme.picked_pill_over(crate::theme::typical_desktop());
+                    for (words, colour, least) in [("dim words", theme.text_dim, DIM), ("faint words", theme.text_faint, FAINT_IN_A_STATE)] {
+                        let got = reads(colour, middle);
+                        assert!(got >= least - 0.01, "{name} over a typical desktop: the {words} in the middle of the pill are {got:.2} (least {least})");
                     }
                 }
 

@@ -49,10 +49,12 @@ fn floor_decides(theme: &Theme) -> bool {
     theme.chrome_rest.a >= theme.text_dim.a - 1e-6
 }
 
-/// The looks where the 3 to 1 needed more than 70 per cent of the quiet ink, and so the picture at rest is not 70 per cent of it. A look
-/// that joins or leaves this list changes what its buttons look like at rest: say so over the line. One Light as glass: the quiet ink is the
-/// whole text colour there, 70 per cent of it reads under 3 to 1 on the sidebar over one of the two desktops, and 72 per cent reads 3.05.
-const FLOOR_RAISES: &[&str] = &["One Light (glass)"];
+/// The looks that are not the Glass where the 3 to 1 needed more than 70 per cent of the quiet ink, and so the picture at rest is not 70 per cent of it. A look
+/// that joins or leaves this list changes what its buttons look like at rest: say so over the line. MENDED TO THE NEW FACT (b2898, the owner's A1024, W1): "One Light (glass)" left it,
+/// and the Glass looks are not listed any more. On the Glass the quiet ink is held to a mark's 3 to 1 over the worst two desktops and no more (`QUIET_WORST_LEAST`), which is the very floor that the picture at rest is held
+/// to on the frame's grounds, so there 70 per cent of the quiet ink reads under it in nearly every look and the picture is the least that reads it: that is the rule of the Glass now and not a fact of a look. A Glass look is held to
+/// the rule below (never fewer than 70 per cent, never more than it takes) and to being fainter than the quiet ink where the quiet ink has room (`Theme::glassy_held` makes it so).
+const FLOOR_RAISES: &[&str] = &[];
 
 /// The looks where the 3 to 1 needed ALL of the quiet ink: the picture at rest is the picture that is pointed at.
 const FLOOR_EQUALS_FULL: &[&str] = &[];
@@ -109,10 +111,12 @@ fn the_picture_at_rest_is_70_per_cent_of_the_quiet_ink_or_the_least_that_reads_3
             wrong.push(format!("{name}: {:.3} of the ink is less than the 70 per cent, {seventy:.3}", rest.a));
             continue;
         }
-        if floor_decides(&theme) {
-            equal.push(name.clone());
-        } else {
-            raised.push(name.clone());
+        if !theme.glass {
+            if floor_decides(&theme) {
+                equal.push(name.clone());
+            } else {
+                raised.push(name.clone());
+            }
         }
         // No more than it takes: one step less (the step of `firm`, 0.02) would be under 3 to 1 on some ground.
         let one_less = Hsla { a: rest.a - 0.02, ..rest };
