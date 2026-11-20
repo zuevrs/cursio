@@ -166,13 +166,7 @@ pub fn install_in(base: &Path) -> io::Result<PathBuf> {
         // Each script whole and on the disk before the folder is moved into place (`atomic_file`): a folder that the system took for whole is whole to its last letter.
         crate::atomic_file::write(&target, as_written(text).as_bytes(), crate::atomic_file::Mode::Usual)
     });
-    let moved = written.and_then(|()| {
-        if dir.exists() {
-            // A folder that is not whole is not to be read.
-            std::fs::remove_dir_all(&dir)?;
-        }
-        crate::os_fs::rename_over(&scratch, &dir)
-    });
+    let moved = written.and_then(|()| put_in_place(&scratch, &dir));
     match moved {
         Ok(()) => Ok(dir),
         // Another process put it there first.
@@ -185,6 +179,19 @@ pub fn install_in(base: &Path) -> io::Result<PathBuf> {
             Err(error)
         }
     }
+}
+
+/// Moves the folder of scripts that was written at `scratch` to its place, `dir`: an error (`AlreadyExists`) where a whole folder is there, which stays.
+fn put_in_place(scratch: &Path, dir: &Path) -> io::Result<()> {
+    if dir.exists() {
+        // Whole, it was put there by another program that started at the same moment, and the shells of that program read it: it is not taken out from under them.
+        if complete(dir) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        // A folder that is not whole is not to be read.
+        std::fs::remove_dir_all(dir)?;
+    }
+    crate::os_fs::rename_over(scratch, dir)
 }
 
 /// The scripts in Cursio's state folder, written once for as long as this program runs. `None` when they could not be
@@ -562,6 +569,9 @@ mod tests {
 
 #[cfg(test)]
 mod disk_failure_tests;
+
+#[cfg(test)]
+mod race_tests;
 
 #[cfg(test)]
 mod hooks_tests;
