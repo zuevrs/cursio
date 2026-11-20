@@ -4060,7 +4060,7 @@ impl Server {
     /// Both go under the lock of the hold, so that no key slips in between, and a key that comes after goes on behind them.
     fn type_start_line(&self, pane: &Pane, line: String) {
         let mut early = lock(&self.early);
-        pane.write(line.into_bytes());
+        pane.write(start_bytes(&line));
         if let Some(keys) = early.remove(&pane.id) {
             pane.write(keys);
         }
@@ -6281,16 +6281,16 @@ fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     }
 }
 
-/// `text` as a line that is typed into a pane: every line end in it is the Return (`\r`), as `say_bytes` makes it, and the last line has one. A console of Windows reads an
-/// `\n` as Ctrl+Enter, and the shell there keeps the line, typed and not run; a shell on a Unix takes either.
-fn typed_with_return(text: &str) -> String {
-    let text = text.replace("\r\n", "\r").replace('\n', "\r");
-    if text.ends_with('\r') { text } else { format!("{text}\r") }
+/// The bytes that type the start line `line` into a pane: every line end in it is the Return (`\r`), as `say_bytes` makes it. A console of Windows reads an `\n` as Ctrl+Enter, and the
+/// shell there keeps the line, typed and not run; a shell on a Unix takes either. The line is made, and judged (`check_plugin_power` reads an `\n` as the end of a command and an `\r`
+/// as a blank, so a line that has a comment in it and an agent after the comment is read whole), with its line ends as they were given, and it is changed only here, where it is typed.
+fn start_bytes(line: &str) -> Vec<u8> {
+    line.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
 }
 
-/// The line that a plugin's `panes.spawn` has typed into the pane it makes: its `command`, ended as a typed line is.
+/// The line that a plugin's `panes.spawn` has typed into the pane it makes: its `command`, and a line end after it.
 fn spawn_line(command: &str) -> String {
-    typed_with_return(command)
+    if command.ends_with('\n') { command.to_string() } else { format!("{command}\n") }
 }
 
 /// The line that a plugin's `agents.start` has typed into the pane it makes: the `command` of the agent, and the prompt as a word of it when there is one.
@@ -6298,9 +6298,9 @@ fn agent_line(command: &str, prompt: Option<&str>) -> String {
     match prompt.map(str::trim).filter(|p| !p.is_empty()) {
         Some(p) => {
             let escaped = p.replace('\'', "'\\''");
-            typed_with_return(&format!("{command} '{escaped}'"))
+            format!("{command} '{escaped}'\n")
         }
-        None => typed_with_return(command),
+        None => format!("{command}\n"),
     }
 }
 
