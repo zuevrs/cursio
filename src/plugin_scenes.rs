@@ -438,3 +438,7 @@ mod follow_tests;
 #[cfg(test)]
 #[path = "plugin_scenes_pixels_tests.rs"]
 mod pixel_tests;
+
+#[cfg(all(test, windows))]
+#[path = "plugin_scenes_junction_tests.rs"]
+mod junction_tests;
