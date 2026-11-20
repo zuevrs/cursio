@@ -38,9 +38,13 @@ fn a_line_that_is_piped_in_is_read_past_the_mark_and_keeps_its_line_end() {
 #[test]
 fn every_reader_of_piped_text_takes_the_mark_off_through_the_call_that_does() {
     let source = |file: &str| std::fs::read_to_string(format!("{}/src/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap_or_else(|error| panic!("{file}: {error}"));
-    for (file, whole, lines) in [("control.rs", 2, 0), ("library_cmd.rs", 1, 0), ("screen.rs", 1, 0), ("plugin_cmd.rs", 0, 2), ("completions.rs", 0, 1)] {
+    // Mended to the new fact (2026-11-20): `control.rs` read the standard input at two places, one for `send` and one for `agent prompt`, and it reads it at ONE now, the helper `piped_text`
+    // that takes the Windows line end off the end of the text too (`30439cf4d`), which both verbs call; the mark is still taken off at every reader, so the count of the calls of
+    // `read_piped` is one and the count of the verbs that go through the helper (below) is the two that it was.
+    for (file, whole, lines) in [("control.rs", 1, 0), ("library_cmd.rs", 1, 0), ("screen.rs", 1, 0), ("plugin_cmd.rs", 0, 2), ("completions.rs", 0, 1)] {
         let text = source(file);
         assert_eq!(text.matches("os_fs::read_piped(").count(), whole, "{file}: the places that read a whole text from the standard input");
         assert_eq!(text.matches("os_fs::read_piped_line(").count(), lines, "{file}: the places that read a line from it");
     }
+    assert_eq!(source("control.rs").matches("piped_text(std::io::stdin())").count(), 2, "control.rs: `send` and `agent prompt` read the standard input through the one helper that takes the mark off");
 }
