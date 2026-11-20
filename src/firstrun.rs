@@ -320,13 +320,31 @@ pub fn sign_in_line(agent: Agent) -> String {
 /// (`shell::sign_in_back`), and this says so. For the agents with no command to sign in the program is the agent itself, which goes on
 /// after the person has signed in, so it is when they leave it that the screen comes back.
 pub fn sign_in_note(agent: Agent) -> &'static str {
-    match agent {
-        Agent::Pi | Agent::Omp => "Type /login in it. This card comes back when it ends.",
-        // An agent whose line to sign in is its program alone (Gemini CLI, dsh, Droid): its first screen asks. Read from the card, so a card that is added
-        // with such a line is told the same. Grok is not one since 2026-11-19: its card has `grok login`, so it is the arm below.
-        _ if agent.spec().sign_in == agent.spec().tui_binary => "It asks how to sign in on its first screen. This card comes back when it ends.",
-        _ => "Go through it there: this card comes back when it is done.",
-    }
+    own_sign_in_note(agent).unwrap_or_else(|| tr!("Go through it there: this card comes back when it is done."))
+}
+
+/// The line that a card has of its own for `sign_in_note`: what its card or a saved page says its sign-in does where a person goes through it in a pane, and, where nobody has seen how it
+/// goes, that. None for a card that has no line yet, which `sign_in_note` then gives the general words that are true of any command that ends and say nothing of this one. Every card
+/// of `VendorId::ALL` has one (`a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note`), so a card that is added is told to write its own and does not fall into the general words
+/// unseen (until 2026-11-20 four of the newest cards were told by a rule that read their line, or by the general words, and nothing said that their way had not been looked at).
+fn own_sign_in_note(agent: Agent) -> Option<&'static str> {
+    use crate::vendors::VendorId;
+    Some(match agent.id() {
+        // pi and omp sign in inside the program: `/login` lists the providers (pi 1.5.2's own source, omp's own screen).
+        VendorId::Pi | VendorId::Omp => tr!("Type /login in it. This card comes back when it ends."),
+        // Gemini CLI, dsh, Droid and Antigravity are typed as their program alone, and the program asks on its first screen (Antigravity says so in its own words: "Authenticate once with an
+        // interactive `agy` session first"; Droid's card says its first screen asks, which no page confirms). The program goes on after the sign-in, so the card comes back when the person leaves it.
+        VendorId::Gemini | VendorId::Dsh | VendorId::Droid | VendorId::Antigravity => tr!("It asks how to sign in on its first screen. This card comes back when it ends."),
+        // Grok's enterprise page says `grok login` opens the browser, and Devin's page says its login does; both are commands that end, which is what brings the card back.
+        VendorId::Grok | VendorId::Devin => tr!("It opens a page in your browser to sign in. This card comes back when it is done."),
+        // `hermes acp --setup` is the terminal way that Hermes Agent's own handshake names: it sets up the provider, and a person whose model comes through a router gives the router's address in it.
+        VendorId::Hermes => tr!("It sets up its provider there: answer what it asks. This card comes back when it is done."),
+        // Claude Code, Codex, Cursor Agent and OpenCode have a command that ends, and nothing says how it asks: no login of them was ever seen in a Thread, only their handshakes (`acp/auth.rs`).
+        VendorId::Claude | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode => {
+            tr!("Go through what it asks there; Cursio has not seen this sign-in yet. This card comes back when it is done.")
+        }
+        _ => return None,
+    })
 }
 
 // ---- when no agent is here ----------------------------------------------------------------------------------------------
@@ -473,6 +491,61 @@ mod tests {
         // Mended to the new fact (the Antigravity card, item 4): the twelfth card holds the installer line that its program was put on a Mac with, so two have none (dsh and Hermes Agent;
         // Grok left the list on 2026-11-19); on Windows Antigravity is counted in `no_line_there` with Cursor Agent, for it says where to look in the place of a line.
         assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_line_there);
+    }
+
+    /// The cards that are left with the general words of `sign_in_note` on purpose, each with its reason: none is. A card that is added falls into the general words, which are true of any command
+    /// that ends and say nothing of how this one signs in, and `a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note` fails for it until it has a line in `own_sign_in_note` or a line here.
+    const NO_NOTE: &[(crate::vendors::VendorId, &str)] = &[];
+
+    /// The cards among `cards` that would be told the general words and have no reason to be.
+    fn left_with_the_general_words(cards: &[crate::vendors::VendorId]) -> Vec<crate::vendors::VendorId> {
+        cards.iter().copied().filter(|&card| own_sign_in_note(Agent::from(card)).is_none() && !NO_NOTE.iter().any(|(listed, _)| *listed == card)).collect()
+    }
+
+    #[test]
+    fn a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note() {
+        let without = left_with_the_general_words(&crate::vendors::VendorId::ALL);
+        assert!(
+            without.is_empty(),
+            "{without:?} fall into the general words of `sign_in_note`: give each a line of its own in `own_sign_in_note` (what its card or a saved page says its sign-in does, or that nobody has seen it), or list it in NO_NOTE with the reason"
+        );
+        for (card, why) in NO_NOTE {
+            assert!(own_sign_in_note(Agent::from(*card)).is_none(), "{card:?} has a line of its own now: take it out of NO_NOTE");
+            assert!(why.trim().len() > 20, "{card:?}: a card that keeps the general words says why in words");
+        }
+        // Every card's note says that the card comes back, and none of them sends the person to the palette.
+        for card in crate::vendors::VendorId::ALL {
+            let note = sign_in_note(Agent::from(card));
+            assert!(note.contains("comes back") && !note.contains("palette"), "{card:?}: {note}");
+        }
+    }
+
+    #[test]
+    fn a_card_that_is_added_without_a_note_of_its_own_is_found() {
+        crate::vendors::with_tenth(|| {
+            assert_eq!(left_with_the_general_words(crate::vendors::all()), [crate::vendors::VendorId::Tenth], "the stand-in card has no line of its own, and no other card is without one");
+        });
+    }
+
+    #[test]
+    fn what_each_way_of_signing_in_says_is_what_the_card_and_its_pages_say() {
+        use crate::vendors::VendorId;
+        let note = |card: VendorId| sign_in_note(Agent::from(card));
+        // A command that ends brings the first screen back by itself, so its card says `done`; a program that goes on after the sign-in says `ends`, for it is when the person leaves it.
+        for card in VendorId::ALL {
+            let ends_by_itself = card.spec().sign_in != card.spec().tui_binary;
+            assert_eq!(note(card).ends_with("when it is done."), ends_by_itself, "{card:?}: {}", note(card));
+            assert_eq!(note(card).ends_with("when it ends."), !ends_by_itself, "{card:?}: {}", note(card));
+        }
+        // The two that say what a page says the browser does.
+        assert_eq!(note(VendorId::Grok), "It opens a page in your browser to sign in. This card comes back when it is done.");
+        assert_eq!(note(VendorId::Devin), note(VendorId::Grok));
+        // The four whose sign-in nobody has seen say so, in words, and are not given the general words.
+        for card in [VendorId::Claude, VendorId::Codex, VendorId::Cursor, VendorId::OpenCode] {
+            assert!(note(card).contains("has not seen this sign-in yet"), "{card:?}: {}", note(card));
+        }
+        // Hermes Agent's terminal way sets up a provider; it is no browser page and no first screen.
+        assert!(note(VendorId::Hermes).starts_with("It sets up its provider there"), "{}", note(VendorId::Hermes));
     }
 
     #[test]

@@ -49,8 +49,13 @@ use crate::welcome::Agent;
 fn grok_is_signed_in_to_with_the_command_that_its_enterprise_page_names_and_the_first_screen_types_it() {
     assert_eq!(grok().sign_in, "grok login");
     assert_eq!(crate::firstrun::sign_in_line(Agent::Grok), "grok login");
-    // A command that ends brings the first screen back by itself, as it does after Codex's `codex login`: it is not Grok's own first screen that asks how.
-    assert_eq!(crate::firstrun::sign_in_note(Agent::Grok), crate::firstrun::sign_in_note(Agent::Codex));
+    // A command that ends brings the first screen back by itself, as it does after Codex's `codex login`: it is not Grok's own first screen that asks how. Mended to the new fact (every card has a
+    // line of its own in `firstrun::own_sign_in_note`): Grok's note is no longer word for word Codex's, because it says what the enterprise page says the command does (it opens the browser), and
+    // Codex's says that nobody has seen its sign-in; what this pin was for stays: both say the card comes back when the command is done, and neither sends the person to a first screen.
+    let (grok, codex) = (crate::firstrun::sign_in_note(Agent::Grok), crate::firstrun::sign_in_note(Agent::Codex));
+    assert!(grok.ends_with("when it is done.") && codex.ends_with("when it is done."), "{grok} / {codex}");
+    assert!(!grok.contains("first screen") && !codex.contains("first screen"), "{grok} / {codex}");
+    assert!(grok.contains("opens a page in your browser"), "{grok}");
 }
 
 #[test]
