@@ -455,8 +455,14 @@ pub fn profile_dir_in(base: &Path, product: Product, profile: &str) -> PathBuf {
     base.join(product_slug(product)).join(profile)
 }
 
-/// Validates a profile name: non-empty ASCII letters, digits, `-`, `_`, or `.` (never `.` or `..`).
+/// Validates a profile name: non-empty ASCII letters, digits, `-`, `_`, or `.` (never `.` or `..`), and on Windows not one that the system reads as another folder.
 pub fn valid_profile_name(profile: &str) -> Result<&str, String> {
+    valid_profile_name_on(profile, cfg!(windows))
+}
+
+/// `valid_profile_name` as it is on Windows or not, so that the rule of Windows is tested where the tests run: the system drops the dots at the end of a name (`...` is the folder
+/// of the agent that holds every account, and `work.` is the folder `work`) and keeps the name of a device (`NUL`, `COM1`, also with an ending: `NUL.x`) for the device.
+fn valid_profile_name_on(profile: &str, windows: bool) -> Result<&str, String> {
     let trimmed = profile.trim();
     if trimmed.is_empty() {
         return Err("a profile name cannot be empty".to_string());
@@ -469,7 +475,17 @@ pub fn valid_profile_name(profile: &str) -> Result<&str, String> {
             "`{trimmed}` is not a valid profile name: use letters, digits, `-`, `_` or `.`"
         ));
     }
+    if windows && (trimmed.ends_with('.') || names_a_device(trimmed)) {
+        return Err(format!("`{trimmed}` is not a valid profile name: Windows reads a name that ends with a dot as the folder without it, and the name of a device (`NUL`, `COM1`) as no folder"));
+    }
     Ok(trimmed)
+}
+
+/// Whether `name` is one that Windows keeps for a device, in any case and with any ending.
+fn names_a_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    let numbered = |word: &str| stem.strip_prefix(word).is_some_and(|number| number.len() == 1 && number.bytes().all(|digit| digit.is_ascii_digit()));
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -1646,6 +1662,9 @@ mod reset_clock_tests;
 // Renaming and removing an account of the Agents page.
 #[cfg(test)]
 mod rename_remove_tests;
+// Names that a system reads as another folder.
+#[cfg(test)]
+mod names_tests;
 
 #[cfg(test)]
 mod tests {
