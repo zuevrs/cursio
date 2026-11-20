@@ -439,6 +439,20 @@ fn the_command_line_clones_a_folder_on_this_computer_and_says_where_it_went() {
 }
 
 #[test]
+fn the_command_line_clones_from_the_file_address_that_git_writes_with_the_slashes_of_a_drive_and_all() {
+    let Some(place) = Place::new("clone-cli-file-address") else { return };
+    let (remote, _) = remote_of(&place);
+    // `file:///C:/dir/remote.git` where a path has a drive (the slash after `file://` is the address's own and no part of the path), and
+    // `file:///tmp/dir/remote.git` where it has none (there the second slash is the path's root, and stays).
+    let slashes = remote.display().to_string().replace('\\', "/");
+    let url = format!("file:///{}", slashes.trim_start_matches('/'));
+    let dest = place.dir.join("from-file-address");
+    let (code, out, err) = super::cli::answer(&["clone".to_string(), "--json".to_string(), url, dest.display().to_string()]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert!(dest.join("README.md").is_file());
+}
+
+#[test]
 fn the_command_line_never_takes_an_address_for_an_option() {
     let Some(place) = Place::new("clone-cli-hostile") else { return };
     let proof = place.dir.join("PROOF");
