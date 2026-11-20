@@ -726,8 +726,9 @@ use super::*;
             let field = field_ground(theme);
             check("text on the field", theme.text, field, READABLE);
             check("quiet words on the field", dim(theme), field, READABLE);
-            // The ring of the keyboard round it: drawn, so only seen, and `Theme::focus` is held to that.
-            check("the ring of the keyboard on the field", theme.focus, field, 3.0);
+            // The ring of the keyboard that Tab puts round a control (`Theme::focus`): drawn, so only seen, and the token is held to that. The writing field of the Thread does not
+            // draw it any more (his A1037a, 2026-11-20): its keyboard edge is the outline one step firmer (`design::keyed_edge`), and only Increase Contrast takes that to 3 : 1.
+            check("the ring of the keyboard (`Theme::focus`) on the field's fill", theme.focus, field, 3.0);
             // What is written on the card of a question, on a row of it that is picked, and on the key that is its letter; and on the
             // chips under the field.
             let card = over(ask_card::ground(theme), ground);

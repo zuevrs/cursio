@@ -13,10 +13,11 @@
 //! panel or a card, and full for a pill, which says a state or a count and never holds a choice or a label that is a control (`look_rules/capsule_tests.rs`
 //! keeps the table of those that are left). Controls re-export these (`controls::XS`, `controls::RADIUS`).
 //!
-//! Strokes. Only four are allowed anywhere: the ring of the control that has the keyboard (`focus_ring`), a divider of one
-//! point between two groups of one surface when space cannot do it (`divider`), the line round the focused pane
-//! (`Theme::pane_focus`), and, since the owner's word of 2026-10-18 (law 1, amended), the edge of one point round a card, a field
-//! and a floating thing, and round no other box (`edge`). A shadow is the one colour that is see-through, being a shadow.
+//! Strokes. Only four are allowed anywhere: the ring of the control that has the keyboard (`focus_ring`: the writing fields of a
+//! Thread are the one place that has none, they say where the keyboard is by the caret and by ONE step of their own edge,
+//! `keyed_edge`), a divider of one point between two groups of one surface when space cannot do it (`divider`), the line round the
+//! focused pane (`Theme::pane_focus`), and, since the owner's word of 2026-10-18 (law 1, amended), the edge of one point round a card,
+//! a field and a floating thing, and round no other box (`edge`). A shadow is the one colour that is see-through, being a shadow.
 
 use crate::scale::px;
 use crate::theme::{
@@ -536,6 +537,33 @@ pub fn edge_of(surface: Hsla, text: Hsla) -> Hsla {
 /// own fill and not against what the box stands on: a card whose fill is one step from its sheet has a line that reads on its own side.
 pub fn edge_on(theme: &Theme, fill: Hsla) -> Hsla {
     edge_of(fill, theme.text)
+}
+
+/// How much further towards the text the edge of a writing field of a Thread goes while the keyboard is in it: one step of a line (`LINE_STEP`, 6 per cent).
+/// It is the way that is built, way A of his A1037a: the field keeps its one-point edge and the edge is firmer by that one step, about 62 of 255 on the glass of a Dark look
+/// where the resting edge reads 50 and Cursor's own box reads 58, and a line darker than the pane by one step in a Light look; the caret says the rest. Way B (a quiet ring that
+/// reads 3 : 1 on the field's own fill, about 112 of 255) is NOT wanted, and it would be a change of this number alone, with the pins of `chat_ui::window_tests::keyed_edge`.
+pub const KEYED_EDGE_STEP: f32 = LINE_STEP;
+
+/// The edge of a writing field of a Thread (the composer, the box that edits a message) while the keyboard is in it: its resting edge (`Theme::outline_of` the field's own fill)
+/// taken `KEYED_EDGE_STEP` further towards the text, ONE point wide and one solid colour (law 3), where `Theme::focus` laid in a ring of two points was the brightest line of the
+/// window (164 of 255 against the 50 of every card). The ring of 3 : 1 stays for everything else that Tab reaches (`focus_ring`); a person whose system asks for Increase
+/// contrast has the firm edge on the field (`keyed_edge_of`).
+pub fn keyed_edge(theme: &Theme, fill: Hsla) -> Hsla {
+    keyed_edge_of(theme, fill, crate::access::increase_contrast())
+}
+
+/// `keyed_edge` with what the system asked of contrast told by the caller (`firm`), so that a test reads both without touching what the system said. Plain: the resting edge one
+/// `KEYED_EDGE_STEP` further. Firm: the firm edge (`EDGE_STEP_FIRM`) of the field's own fill, and as far on as it takes to read `FOCUS_LEAST` to 1 on that fill, which is the 3 : 1 that
+/// WCAG 1.4.11 asks of what says where the keyboard is.
+pub fn keyed_edge_of(theme: &Theme, fill: Hsla, firm: bool) -> Hsla {
+    let text = Hsla { a: 1.0, ..theme.text };
+    if firm {
+        let fill = Hsla { a: 1.0, ..fill };
+        let from = (EDGE_STEP_FIRM * 100.0).round() as u32;
+        return (from..=100).map(|share| mix(fill, text, share as f32 / 100.0)).find(|edge| contrast(*edge, fill) >= crate::theme::FOCUS_LEAST).unwrap_or(text);
+    }
+    mix(theme.outline_of(fill), text, KEYED_EDGE_STEP)
 }
 
 /// The colour of the edge of a box filled with this tone: what `line` is to a divider. On the Glass the edge of a well is its rim, the text's colour
@@ -1570,3 +1598,5 @@ pub(crate) mod frame_check;
 mod frame_sites_tests;
 #[cfg(test)]
 mod top_row_tests;
+#[cfg(test)]
+mod keyed_edge_tests;
