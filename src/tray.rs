@@ -59,7 +59,8 @@ pub(crate) trait Shelf {
     fn delete(&mut self);
 }
 
-/// The icon, and whether it is on the bar. It is taken off once, whoever asks and however often, and an icon that was never put there is not taken off.
+/// The icon, and whether it is on the bar: put there, and not taken off since (a new bar that refused it is asked again, so it still is). It is taken off once, whoever asks and however
+/// often, and an icon that was never put there is not taken off.
 pub(crate) struct Icon<S: Shelf> {
     shelf: S,
     up: bool,
@@ -80,10 +81,11 @@ impl<S: Shelf> Icon<S> {
     }
 
     /// Explorer made the bar anew (the program that draws it was ended and started again, which it is when it crashes or when a person restarts it), and the new bar has none of the
-    /// icons: ours goes back where it was. An icon that was not on the bar is not put there by it.
+    /// icons: ours goes back where it was. An icon that was not on the bar is not put there by it. A new bar that is not ready for the icon yet and says no is no reason to forget it: the icon is
+    /// still this program's, asked for again at the next word of the bar and taken off at the end.
     pub(crate) fn taskbar_made_again(&mut self) {
         if self.up {
-            self.up = self.shelf.add().is_ok();
+            let _ = self.shelf.add();
         }
     }
 
@@ -531,6 +533,9 @@ mod native {
         }
     }
 }
+
+#[cfg(test)]
+mod rebuild_tests;
 
 #[cfg(test)]
 mod tests {
