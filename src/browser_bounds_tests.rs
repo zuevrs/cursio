@@ -143,6 +143,19 @@ fn a_picture_of_the_whole_page_is_not_asked_for_at_the_size_that_a_page_says() {
 }
 
 #[test]
+fn a_host_that_ends_before_it_answers_is_told_so_and_not_as_a_garbled_answer() {
+    for nothing in ["", "  \n", "\n"] {
+        let said = crate::io_words::why(&answer_of(nothing).expect_err("no answer"));
+        assert!(said.contains("ended") && !said.contains("garbled"), "{nothing:?} is said as {said:?}");
+    }
+    // What was said is what comes back, and a line that is not an answer is a garbled one.
+    let answer = answer_of("{\"ok\":true,\"text\":\"here\"}\n").expect("an answer");
+    assert!(answer.ok && answer.text == "here");
+    let said = crate::io_words::why(&answer_of("not json").expect_err("garbled"));
+    assert!(said.starts_with("a garbled answer"), "{said}");
+}
+
+#[test]
 fn a_profile_with_no_name_is_refused_and_does_not_make_the_folder_of_all_the_browsers_the_profile() {
     for none in ["", "  ", "\t"] {
         assert_eq!(plan(&words(&["--profile", none, "status"])).expect_err("no name"), "--profile wants a name", "{none:?}");
