@@ -56,4 +56,14 @@ fn the_colours_of_a_line_of_code_are_on_the_edges_of_its_letters_in_every_langua
             }
         }
     }
+    // A tab is four spaces, so a colour that ends at the byte where a tab stands ends before its spaces, and one that begins after it begins after them: the places are exact, not only on edges.
+    let spans = [
+        highlight::Span { range: 0..3, kind: highlight::Kind::Keyword },
+        highlight::Span { range: 4..5, kind: highlight::Kind::Number },
+        highlight::Span { range: 6..10, kind: highlight::Kind::Comment },
+    ];
+    let line = code_line("let\tx\t// c", &spans, &palette);
+    assert_eq!(&*line.text, "let    x    // c");
+    let runs: Vec<std::ops::Range<usize>> = line.runs.iter().map(|(range, _)| range.clone()).collect();
+    assert_eq!(runs, [0..3, 7..8, 12..16], "the letters `let`, `x` and `// c` are under the colours, and no space of a tab is");
 }
