@@ -104,6 +104,7 @@ mod tests {
             if let Wake::Never(why) = card {
                 assert!(why.len() > 20, "{}: a reason in words, not a mark ({why:?})", id.spec().display_name);
                 assert!(!why.ends_with('.'), "{}: the reason is a clause, as the other cards write theirs", id.spec().display_name);
+                assert_eq!(card.why_not(), Some(why), "{}: the reason that is asked for is the one that the card holds", id.spec().display_name);
             }
             assert_eq!(card.comes_back(), card.why_not().is_none());
         }
