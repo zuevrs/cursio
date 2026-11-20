@@ -125,7 +125,7 @@ const CODEX_BOTH_WAYS: &[Test] = &[
 const CURSIOS_TOOL_ONE: &[Test] = &[(TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call")];
 const CURSIOS_TOOL_ONE_AND_LIST: &[Test] = &[
     (TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call"),
-    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_and_codex_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
+    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_and_cursor_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
 ];
 const CURSIOS_TOOL_SET: &[Test] = &[(TOOL_ASK, "a_set_of_questions_is_paged_and_answered_as_one_set_with_the_persons_own_words")];
 const OMP_ASKS: &[Test] = &[
@@ -140,6 +140,13 @@ const OMP_CONFIRMS: &[Test] = &[
 const OMP_LINE: &[Test] = &[(OMP_FORM_KINDS, "a_line_of_text_that_has_more_or_fewer_letters_than_the_agent_said_is_asked_again_and_the_words_are_not_in_the_note")];
 const PI_DIALOG: &[Test] = &[(DIALECTS, "opencode_apply_patch_files_diff_task_subagent_and_pi_startup_notify_and_extension_ui_work")];
 const CURSOR_QUESTIONS: &[Test] = &[(DIALECTS, "cursors_questions_are_asked_one_after_the_other_and_answered_together")];
+/// Cursor asks with its own questions when its adapter sends them, and, where its card says it has no question tool of its own (`lacks_question_tool`), with Cursio's, at the address that `--tools all` gives it.
+const CURSOR_BOTH_WAYS: &[Test] = &[
+    (DIALECTS, "cursors_questions_are_asked_one_after_the_other_and_answered_together"),
+    (TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call"),
+    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_and_cursor_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
+    (TOOL_LISTS, "cursor_reaches_every_tool_of_its_level_through_the_address_and_the_two_that_ask_the_person_come_last"),
+];
 const CURSOR_TICKS: &[Test] = &[(DIALECTS, "cursor_ask_question_supports_multi_select_title_step_and_todo_merge_and_raw_output_summaries")];
 const CURSOR_OWN_WORDS: &[Test] = &[(DIALECTS, "a_question_of_cursor_has_the_row_for_words_of_the_users_own_and_what_is_written_goes_as_freeform_text")];
 
@@ -215,7 +222,7 @@ static ROWS: [Row; 13] = [
         card: VendorId::Cursor,
         cells: [
             tested(&[(ASK_PATHS, "cursor_agent_says_which_file_it_asks_to_read_edit_and_delete")]),
-            tested(CURSOR_QUESTIONS),
+            tested_by(CURSOR_BOTH_WAYS, "its own `AskQuestion` is not in its ACP toolset, so Cursio's tool at the address of `--tools all` is the way (src/vendors/cursor.rs)"),
             tested(&[(DIALECTS, "cursors_plan_is_shown_and_accepted_or_not")]),
             tested(CURSOR_QUESTIONS),
             tested(CURSOR_TICKS),
