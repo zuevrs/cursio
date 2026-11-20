@@ -123,7 +123,8 @@ fn keep(now: &mut Shared, bytes: &[u8], limit: usize) {
 
 /// The text of what a command printed, as much as the limit allows, and whether any was left out. The cut never lands inside a character: what a
 /// character would have lost of its front is dropped whole, and a character that is not whole yet at the end of what is read (the command is still
-/// printing) waits for its last bytes.
+/// printing) waits for its last bytes. A line that is not UTF-8 is read in the OEM code page of the computer, where it has one (`cli::line_text`): that is
+/// what a program of Windows prints on a console.
 fn text_of(now: &Shared, limit: usize) -> (String, bool) {
     let mut start = now.bytes.len().saturating_sub(limit);
     if start > 0 || now.cut {
@@ -135,7 +136,12 @@ fn text_of(now: &Shared, limit: usize) -> (String, bool) {
     let text = match std::str::from_utf8(tail) {
         Ok(text) => text.to_string(),
         Err(error) if error.error_len().is_none() && now.exit.is_none() => String::from_utf8_lossy(&tail[..error.valid_up_to()]).into_owned(),
-        Err(_) => String::from_utf8_lossy(tail).into_owned(),
+        // Nothing but a letter cut at the very end is wrong here (the command has ended): it is one replacement character.
+        Err(error) if error.error_len().is_none() => String::from_utf8_lossy(tail).into_owned(),
+        Err(_) => {
+            let page = crate::acp::cli::oem_page();
+            tail.split_inclusive(|byte| *byte == b'\n').map(|line| crate::acp::cli::line_text(line, page)).collect()
+        }
     };
     (text, now.cut || start > 0)
 }
@@ -595,6 +601,27 @@ mod tests {
         assert!(now.cut, "some of the front was let go of");
         let (text, cut) = text_of(&now, limit);
         assert!(cut && text.len() <= limit && text.ends_with("011999\n"), "{text:?}");
+    }
+
+    /// The sentence of a Russian Windows, and the bytes of the OEM code page 866 that a program of Windows prints it in on a console.
+    const RUSSIAN: &str = "Системе не удается найти указанный путь.";
+    const IN_866: &[u8] = b"\x91\xa8\xe1\xe2\xa5\xac\xa5 \xad\xa5 \xe3\xa4\xa0\xa5\xe2\xe1\xef \xad\xa0\xa9\xe2\xa8 \xe3\xaa\xa0\xa7\xa0\xad\xad\xeb\xa9 \xaf\xe3\xe2\xec.";
+
+    #[test]
+    fn a_line_that_is_not_utf8_is_read_in_the_code_page_of_the_computer_and_a_line_that_is_utf8_is_as_it_was_said() {
+        let now = kept(&[IN_866, b"\r\n", RUSSIAN.as_bytes(), b"\n"], 1000);
+        let (text, cut) = text_of(&now, 1000);
+        assert!(!cut);
+        let page = crate::acp::cli::oem_page();
+        if page == Some(866) {
+            assert_eq!(text, format!("{RUSSIAN}\r\n{RUSSIAN}\n"));
+        }
+        if page.is_none() {
+            // Where there is no such page (not Windows) what is not UTF-8 is a replacement character, as it was.
+            assert_eq!(text, format!("{}\r\n{RUSSIAN}\n", String::from_utf8_lossy(IN_866)));
+        } else {
+            assert!(!text.contains('\u{fffd}'), "letters that UTF-8 has no place for came out as replacement characters: {text:?}");
+        }
     }
 
     #[test]
