@@ -1012,6 +1012,9 @@ mod sessions_close_tests;
 // The door between a Thread and the agent's own screen, by the id of a session, for the agents that are asked what they have (Droid first), and the Sessions panel that lists what they said.
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_agents_door_tests;
+// The head of a pane at rest is one rule for every card: a Thread of each card of the registry is walked through one table of states.
+#[cfg(all(test, feature = "offscreen"))]
+mod head_at_rest_cards_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
