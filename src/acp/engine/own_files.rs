@@ -61,6 +61,11 @@ fn own_file_in(path: &str, folder: &Path) -> Option<PathBuf> {
     if !path.is_absolute() || path.components().any(|part| matches!(part, Component::ParentDir)) {
         return None;
     }
+    // The path is a word of the agent's: a share or a device of Windows that the folder is not on is not asked of the disk, which would be the network, with the name of the person. The folder may be
+    // on a share itself (a profile that is kept on one), and what is below it is the folder's own.
+    if crate::os_fs::is_far_from(path, Some(folder)) {
+        return None;
+    }
     // The folder is looked at as it is named, never through a link: a folder that is a link is a way out of it.
     let own = std::fs::symlink_metadata(folder).ok()?;
     if !crate::os_fs::is_own_private_folder(&own) {
@@ -146,5 +151,28 @@ impl Engine {
         }
         let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&format!("{words} (Cursio's own file)")));
         self.line(out, Block::Tool, &shown);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The path of a read is a word of the agent's, and a path that leaves the disks of this computer (a share, a device: `os_fs::is_far`) is not asked of the disk, which would be the network with the
+    /// name of the person. The test names the folder's own file by the spelling of a device (`\\.\C:\...`), which the disk answers for with no network, so it shows whether the disk was asked.
+    #[cfg(windows)]
+    #[test]
+    fn a_path_that_leaves_the_disks_of_this_computer_is_not_asked_of_the_disk() {
+        let folder = crate::testkit::scratch::fresh("own-files-far");
+        let file = folder.join("paste-1.txt");
+        std::fs::write(&file, "line 1\n").unwrap();
+        let (by_drive, by_device) = (file.to_string_lossy().into_owned(), format!(r"\\.\{}", file.display()));
+        assert!(crate::os_fs::is_far(Path::new(&by_device)) && !crate::os_fs::is_far(&file), "the spellings are what the test takes them for: {by_device}");
+        assert!(own_file_in(&by_drive, &folder).is_some(), "the file by the name of its drive is the folder's own");
+        assert_eq!(own_file_in(&by_device, &folder), None, "the same file by the spelling of a device is not asked of the disk");
+        // A folder that is named so itself (a profile kept on a share) has what is below it asked, and what is not below it is not.
+        let (home, other) = (PathBuf::from(format!(r"\\.\{}", folder.display())), PathBuf::from(format!(r"\\.\{}", folder.join("other").display())));
+        assert!(own_file_in(&by_device, &home).is_some(), "a file below the folder is the folder's own, by whichever name the folder has");
+        assert_eq!(own_file_in(&by_device, &other), None, "a file that is not below it is not asked of the disk");
     }
 }
