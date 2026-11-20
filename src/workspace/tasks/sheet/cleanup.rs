@@ -22,6 +22,10 @@ const KIND_ROW: f32 = 26.0;
 /// What the card keeps of its height besides the list at the most: its head, its lines, the line of what is left alone and its foot.
 const AROUND: f32 = 220.0;
 
+/// How long after the second question is put a press is no answer to it: a double click, or an Enter that is pressed twice, comes as the second of two presses a
+/// finger makes in a moment, and the person has not read the question that the first of them put. Escape and the left button are never held back.
+const QUIET: std::time::Duration = std::time::Duration::from_millis(400);
+
 /// The sheet: what git offered, what is ticked, and how far it has come.
 pub(in crate::workspace) struct CleanSheet {
     /// Where git is asked, and the Computer's name for the line that Undo is on (none: this Mac).
@@ -37,6 +41,8 @@ pub(in crate::workspace) struct CleanSheet {
     /// The row that the keys are on.
     cursor: usize,
     stage: Stage,
+    /// When the second question was put: a press that comes within `QUIET` of it is the press that asked it, and is no answer to it.
+    asked_at: Option<std::time::Instant>,
     problem: Option<String>,
     pub(in crate::workspace::tasks) focus: FocusHandle,
     scroll: ScrollHandle,
@@ -95,6 +101,7 @@ impl Workspace {
             ticked: BTreeSet::new(),
             cursor: 0,
             stage: Stage::Pick,
+            asked_at: None,
             problem: None,
             focus,
             scroll: ScrollHandle::new(),
@@ -177,6 +184,8 @@ impl Workspace {
         let Some(Ok(found)) = &sheet.found else { return };
         let force = match sheet.stage {
             Stage::Working => return,
+            // The press right behind the one that asked the question is that press again, and no yes.
+            Stage::Sure if sheet.asked_at.is_some_and(|at| at.elapsed() < QUIET) => return,
             Stage::Sure => true,
             Stage::Pick => {
                 if model::ticked_names(found, &sheet.ticked).is_empty() {
@@ -184,6 +193,7 @@ impl Workspace {
                 }
                 if !model::unmerged_ticks(found, &sheet.ticked).is_empty() {
                     sheet.stage = Stage::Sure;
+                    sheet.asked_at = Some(std::time::Instant::now());
                     sheet.problem = None;
                     cx.notify();
                     return;
@@ -204,6 +214,14 @@ impl Workspace {
             return;
         }
         self.close_task(window, cx);
+    }
+
+    /// For a test: the second question was put just now (its quiet moment begins), or a good while ago (it is over). A test does not wait for the clock.
+    #[cfg(test)]
+    pub(in crate::workspace::tasks) fn cleanup_asked(&mut self, just_now: bool) {
+        if let Some(Dialog::Cleanup(sheet)) = &mut self.task {
+            sheet.asked_at = just_now.then(std::time::Instant::now);
+        }
     }
 
     /// Asks git to delete the ticked branches (`force` is the yes of the second question), away from the window. Git decides again, for each
