@@ -1249,6 +1249,8 @@ impl Workspace {
 }
 
 #[cfg(test)]
+mod language_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::gitops::{Check, Checks, Mergeable};
