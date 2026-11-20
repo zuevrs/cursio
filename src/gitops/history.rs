@@ -24,12 +24,12 @@ const FORMAT: &str = "--format=%x1e%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f";
 pub(super) fn parse(said: &str, asked: &str) -> Vec<FileCommit> {
     let mut found = Vec::new();
     for record in said.split('\x1e') {
-        let mut fields = record.trim_start_matches('\n').splitn(6, '\x1f');
-        let (Some(oid), Some(short), Some(author), Some(time), Some(subject), Some(names)) =
-            (fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
-        else {
+        let mut fields = record.trim_start_matches('\n').splitn(5, '\x1f');
+        let (Some(oid), Some(short), Some(author), Some(time), Some(rest)) = (fields.next(), fields.next(), fields.next(), fields.next(), fields.next()) else {
             continue;
         };
+        // The names of the files are last and have no 0x1f in them, so a subject that has one keeps it.
+        let Some((subject, names)) = rest.rsplit_once('\x1f') else { continue };
         let named = names.lines().map(str::trim).find(|line| !line.is_empty()).filter(|line| !line.starts_with('"'));
         found.push(FileCommit {
             commit: Commit { oid: oid.to_string(), short: short.to_string(), subject: subject.to_string(), author: author.to_string(), time: time.parse().unwrap_or(0) },

@@ -75,6 +75,23 @@ fn what_git_said_is_read_into_commits_and_a_name_that_is_not_read_is_the_name_th
 }
 
 #[test]
+fn a_subject_that_holds_the_unit_separator_is_the_subject_and_the_name_is_still_the_name_of_the_file() {
+    let said = "\x1eaaaa\x1fa\x1fAnn\x1f5\x1fFix\x1fthe parser\x1f\nsrc/b.rs\n\n\x1ebbbb\x1fb\x1fBob\x1f6\x1fPlain\x1f\nsrc/b.rs\n\n";
+    let found = history::parse(said, "asked.rs");
+    assert_eq!((subjects(&found), paths(&found)), (vec!["Fix\u{1f}the parser", "Plain"], vec!["src/b.rs", "src/b.rs"]));
+}
+
+#[test]
+fn a_commit_with_the_unit_separator_in_its_subject_is_listed_with_its_subject_and_the_name_of_the_file() {
+    let Some(place) = Place::new("history_separator") else { return };
+    let repo = place.repo("p");
+    place.write(&repo, "a.txt", "one\n");
+    place.save(&repo, "Fix\u{1f}the parser");
+    let found = file_log(&repo, "a.txt", 50).unwrap();
+    assert_eq!((subjects(&found), paths(&found)), (vec!["Fix\u{1f}the parser"], vec!["a.txt"]));
+}
+
+#[test]
 fn a_project_with_no_commit_has_no_history_and_a_folder_that_is_no_repository_says_so() {
     let Some(place) = Place::new("history_empty") else { return };
     let repo = place.repo("empty");
