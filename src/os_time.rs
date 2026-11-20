@@ -253,17 +253,30 @@ pub fn posix_rule(rule: &ClockRule) -> String {
     format!("STD{standard}DST{},{},{}", west(rule.bias + rule.daylight_bias), day(rule.daylight_date), day(rule.standard_date))
 }
 
+/// The weekday and the week of the month that a change of the clock is said by, for the day that a `SYSTEMTIME` of the rule of a zone gives. Windows writes the day in one of two ways: with a year of
+/// 0 it is the `day`th `weekday` of the month (week 5 is the last one), and with a year in it it is that date itself, `day` being the day of the month and the weekday not read: the way of a zone
+/// whose changes are not on the same day of the same week every year (Morocco's, which follow Ramadan). A date is told here as the `week`th `weekday` of its month that it is, which is how the
+/// rule that `zone::Zone::posix` reads says a day, and so what it makes of a zone is right for the year that Windows gave the dates for.
+#[cfg(any(windows, test))]
+fn weekday_and_week(year: u16, month: u16, weekday: u16, day: u16) -> (u16, u16) {
+    if year == 0 {
+        return (weekday, day);
+    }
+    let days = crate::zone::days_from_civil(i64::from(year), i64::from(month), i64::from(day));
+    // The 1st to the 7th is the first of its weekday in the month, the 8th to the 14th the second, and so on: the 29th to the 31st is the fifth, which is the last one.
+    (u16::try_from(crate::zone::weekday(days)).unwrap_or_default(), day.saturating_sub(1) / 7 + 1)
+}
+
 /// What the clock of this computer follows: the key name of its zone (`Russian Standard Time`) and its rule, as Windows says them. None when
 /// Windows does not say.
 #[cfg(windows)]
 pub fn system_zone() -> Option<(String, ClockRule)> {
     /// A `SYSTEMTIME`: a date and a time of day in eight 16-bit parts. In the rule of a zone it is the day of a change.
-    // The year is not read (a rule of a zone names the day of a change by month, week and weekday) and is still part of the layout that Windows fills in:
-    // its name begins with `_`, so that no `allow(dead_code)` is wanted (`dead_rules`).
+    // The year is 0 for a day that is said by month, week and weekday, and is the year of the date for a day that is said as a date (`weekday_and_week`).
     #[repr(C)]
     #[derive(Clone, Copy)]
     struct SystemTime {
-        _year: u16,
+        year: u16,
         month: u16,
         weekday: u16,
         day: u16,
@@ -303,7 +316,10 @@ pub fn system_zone() -> Option<(String, ClockRule)> {
     }
     let end = info.key_name.iter().position(|unit| *unit == 0).unwrap_or(info.key_name.len());
     let key = String::from_utf16_lossy(&info.key_name[..end]);
-    let change = |at: SystemTime| Change { month: at.month, weekday: at.weekday, week: at.day, hour: at.hour, minute: at.minute, second: at.second, millis: at.millis };
+    let change = |at: SystemTime| {
+        let (weekday, week) = weekday_and_week(at.year, at.month, at.weekday, at.day);
+        Change { month: at.month, weekday, week, hour: at.hour, minute: at.minute, second: at.second, millis: at.millis }
+    };
     let mut rule = ClockRule {
         bias: info.bias,
         standard_bias: info.standard_bias,
@@ -360,6 +376,9 @@ pub fn thread_cpu_ms() -> f64 {
     let ticks = |time: FileTime| ((u64::from(time.high) << 32) | u64::from(time.low)) as f64;
     (ticks(kernel) + ticks(user)) / 10_000.0
 }
+
+#[cfg(test)]
+mod absolute_dates_tests;
 
 #[cfg(test)]
 mod tests {
