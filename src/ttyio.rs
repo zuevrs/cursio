@@ -339,11 +339,10 @@ fn escape(bytes: &[u8]) -> Step {
             // use; the rest (a reply to a question of the terminal's) is
             // let go of.
             let body = &bytes[2..];
-            let end = body
-                .iter()
-                .position(|&byte| byte == 0x07)
-                .map(|at| (at, at + 1))
-                .or_else(|| find(body, b"\x1b\\").map(|at| (at, at + 2)));
+            // Whichever of the two ends comes first is the end: a command that the string terminator ended is not ended again by a bell that was typed after it.
+            let bell = body.iter().position(|&byte| byte == 0x07).map(|at| (at, at + 1));
+            let terminator = find(body, b"\x1b\\").map(|at| (at, at + 2));
+            let end = [bell, terminator].into_iter().flatten().min_by_key(|(at, _)| *at);
             match end {
                 Some((at, used)) => {
                     let command = String::from_utf8_lossy(&body[..at]);
@@ -864,6 +863,8 @@ impl Choice {
     }
 }
 
+#[cfg(test)]
+mod edges_tests;
 #[cfg(test)]
 mod return_tests;
 
