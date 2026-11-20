@@ -264,6 +264,10 @@ impl Decoder {
 
     /// Nothing more came, so a lone Escape was the Escape key.
     pub fn quiet(&mut self) -> Vec<Key> {
+        // A pause in a paste is a slow paste: the Escape that it holds is the start of the end of it or the text's own, and what comes next says which.
+        if self.paste.is_some() {
+            return Vec::new();
+        }
         if self.pending == b"\x1b" {
             self.pending.clear();
             return vec![Key::Esc];
