@@ -29,10 +29,44 @@ pub const BUILD_TOOLCHAIN_ENV_VARS: &[&str] = &[
     "DEVELOPER_DIR",
 ];
 
+/// Environment variables that a toolchain on Windows cannot start without, passed on to a build when the process has them (a Unix has none of
+/// these names): the system's own places (`SystemRoot`, `SystemDrive`, `windir`, `ComSpec`, `PATHEXT`), where temporary files go (`TEMP` and
+/// `TMP`: the linker writes its files in the Windows folder when it is given neither, and an account without the rights to that folder gets
+/// `LNK1104`), the profile and the folders of the account that cargo and rustup find their homes by, the places of the program files that the
+/// search for a compiler starts from, and what a Visual Studio prompt gives the linker (`INCLUDE`, `LIB`, `LIBPATH`: without `LIB` it cannot
+/// find `kernel32.lib`). None of them is a secret.
+#[cfg(windows)]
+pub const BUILD_WINDOWS_ENV_VARS: &[&str] = &[
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "INCLUDE",
+    "LIB",
+    "LIBPATH",
+];
+
+/// A Unix has none of the names that `BUILD_WINDOWS_ENV_VARS` lists on Windows.
+#[cfg(not(windows))]
+pub const BUILD_WINDOWS_ENV_VARS: &[&str] = &[];
+
 /// Builds the scrubbed environment for `cursio plugin build`.
 ///
 /// Includes the base scrubbed plugin environment of slice 1 plus `CARGO_HOME`, `RUSTUP_HOME`,
-/// `RUSTUP_TOOLCHAIN`, `TMPDIR`, `SDKROOT`, and `DEVELOPER_DIR` when set, prepends `~/.cargo/bin`
+/// `RUSTUP_TOOLCHAIN`, `TMPDIR`, `SDKROOT`, and `DEVELOPER_DIR` when set (and on Windows the names of
+/// `BUILD_WINDOWS_ENV_VARS`), prepends `~/.cargo/bin`
 /// to `PATH`, and sets `CARGO_TARGET_DIR` to `<plugin_dir>/target`. Never includes `CURSIO_PANE`
 /// or any secret credential (`*_API_KEY`, `*_TOKEN`, `*_SECRET`, `ANTHROPIC_*`, `OPENAI_*`,
 /// `CURSOR_*`, `CLAUDE_*`).
@@ -44,7 +78,7 @@ pub fn build_env(
     let mut env = plugin_host::build_plugin_env(plugin_id, Path::new(""), &[], &lookup);
     env.remove("CURSIO_SOCK");
 
-    for &key in BUILD_TOOLCHAIN_ENV_VARS {
+    for &key in BUILD_TOOLCHAIN_ENV_VARS.iter().chain(BUILD_WINDOWS_ENV_VARS) {
         if let Some(val) = lookup(key)
             && !val.is_empty()
         {
@@ -779,6 +813,10 @@ pub fn run_dev_loop(
 
 #[cfg(test)]
 mod status_tests;
+
+// What a build is given of the environment on Windows.
+#[cfg(test)]
+mod env_tests;
 
 // How the log of a build is cut when it is over its bound.
 #[cfg(test)]
