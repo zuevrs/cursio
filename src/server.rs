@@ -997,21 +997,14 @@ pub(crate) fn clean_report_excerpt(raw: &str) -> String {
     if redacted.chars().count() <= REPORT_MAX_CHARS {
         return redacted;
     }
-    let byte_limit = redacted
-        .char_indices()
-        .nth(REPORT_MAX_CHARS)
-        .map_or(redacted.len(), |(idx, _)| idx);
-    let prefix = &redacted[..byte_limit];
+    // Both cuts end where a cluster of letters ends (`graphemes::head`): a flag, a family of emoji or a letter with its accents is whole or gone.
+    let prefix = crate::graphemes::head(&redacted, REPORT_MAX_CHARS);
     if let Some(nl) = prefix.rfind('\n')
         && nl > 0
     {
         return prefix[..nl].trim_end().to_string();
     }
-    let cut_limit = redacted
-        .char_indices()
-        .nth(REPORT_MAX_CHARS.saturating_sub(1))
-        .map_or(redacted.len(), |(idx, _)| idx);
-    format!("{}\u{2026}", redacted[..cut_limit].trim_end())
+    format!("{}\u{2026}", crate::graphemes::head(&redacted, REPORT_MAX_CHARS.saturating_sub(1)).trim_end())
 }
 
 /// Where a child works, in the words a `[cursio]` report names it, when that is not the folder of the pane it reports to: the home folder
@@ -7245,6 +7238,11 @@ mod lock_order_tests;
 #[cfg(test)]
 #[path = "server_size_bounds_tests.rs"]
 mod size_bounds_tests;
+
+/// What a report tells of a helper's words is cut where a cluster of letters ends: a flag, a family of emoji or a letter with its accents is whole or gone, and never torn by the limit.
+#[cfg(test)]
+#[path = "server_report_cut_tests.rs"]
+mod report_cut_tests;
 
 /// What a Manager's agent is told of a helper that is closed, whose program ends, or that is lost, each in one line with the cause (`research60` I08).
 #[path = "server_ends.rs"]
