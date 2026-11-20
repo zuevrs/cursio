@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 /// What a list keeps while the pointer is on it: the rank that each of its rows had when the pointer came.
-pub(super) struct Hold<K> {
+pub(crate) struct Hold<K> {
     /// The pointer is on the list (told by its `on_hover`).
     pointed: Cell<bool>,
     /// What each row ranked when the pointer came, for as long as it stays on the list; none while it is away.
@@ -31,7 +31,7 @@ impl<K> Default for Hold<K> {
 
 impl<K: Hash + Eq> Hold<K> {
     /// The pointer came onto the list or left it. True where that is news: the window draws again, which is when the ranks are taken or let go.
-    pub(super) fn pointer(&self, on: bool) -> bool {
+    pub(crate) fn pointer(&self, on: bool) -> bool {
         self.pointed.replace(on) != on
     }
 
@@ -43,7 +43,7 @@ impl<K: Hash + Eq> Hold<K> {
 
     /// The list is being drawn. With the pointer on it and nothing held yet, `now` is asked for the ranks that its rows have, and they are held; with the pointer away, what was held
     /// is let go, so that this frame puts the rows in the order they are in. `now` is not asked in any other frame.
-    pub(super) fn follow(&self, now: impl FnOnce() -> Vec<(K, u8)>) {
+    pub(crate) fn follow(&self, now: impl FnOnce() -> Vec<(K, u8)>) {
         let on = self.pointed.get();
         let holds = self.held.borrow().is_some();
         if on && !holds {
@@ -55,7 +55,7 @@ impl<K: Hash + Eq> Hold<K> {
     }
 
     /// The rank that orders the row of `key`: the one it had when the pointer came, or `live` where the list is not held or the row was not there.
-    pub(super) fn rank(&self, key: &K, live: u8) -> u8 {
+    pub(crate) fn rank(&self, key: &K, live: u8) -> u8 {
         self.held.borrow().as_ref().and_then(|held| held.get(key).copied()).unwrap_or(live)
     }
 
