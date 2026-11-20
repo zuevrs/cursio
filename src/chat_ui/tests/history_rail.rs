@@ -171,6 +171,10 @@ fn a_message_before_the_first_row_that_is_drawn_is_above_it() {
     // The list is far down: the first row that was drawn is item 14, and the message at item 15 begins at the line.
     let rows: Vec<(usize, f32, f32)> = (14..24).map(|ix| (ix, 20.0 + 60.0 * (ix - 14) as f32, 80.0 + 60.0 * (ix - 14) as f32)).collect();
     assert_eq!(reading_at(&marks, 0, &rows, 100.0, false), Some(3));
+    // A message whose own row is the first one drawn is not before it: it is the one read once the line reaches its top (20), and not while its row is still under the line.
+    let marks = vec![0, 5, 10, 14, 25];
+    assert_eq!(reading_at(&marks, 0, &rows, 10.0, false), Some(2), "the row of the message at item 14 begins under the line: the person is still at the message above it");
+    assert_eq!(reading_at(&marks, 0, &rows, 20.0, false), Some(3), "and at it from the line that reaches its top");
 }
 
 #[test]
