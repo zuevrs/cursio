@@ -420,6 +420,8 @@ fn tab_opens_a_tab_of_panes_lists_it_and_ends_it_and_says_that_no_window_was_tol
     let json = fixture.cursio(&["tab", "ls", "--json"]);
     let tabs: serde_json::Value = serde_json::from_str(&json.out).expect("JSON");
     assert_eq!((tabs[0]["tab"].as_u64(), tabs[0]["panes"].as_array().map(Vec::len)), (Some(u64::from(tab)), Some(2)), "{json:?}");
+    // The tab says the folder that its panes began in, as `ps` does for a pane: the look at the panes finds none on Windows and leaves the one they have (`folder_to_tell`, src/server.rs).
+    assert_eq!(tabs[0]["folder"].as_str(), Some(home.as_str()), "{json:?}");
 
     // NEEDS A WINDOW: the tab comes to the front in a window; with none open the verb says that none was told, and nothing moves.
     let go = fixture.cursio(&["tab", "go", &tab.to_string()]);
