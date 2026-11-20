@@ -274,7 +274,8 @@ fn paint<T: EventListener>(term: &Term<T>, with_history: bool) -> Vec<u8> {
     };
 
     let mut painter = Painter::new();
-    painter.raw(b"\x1b[0m\x1b[H");
+    // Plain and with no link open: what a pen that came before was left with (the primary screen's, on the way to the alternate one) is not what these rows are drawn with.
+    painter.raw(b"\x1b[0m\x1b]8;;\x1b\\\x1b[H");
     for line in first..rows {
         let wrapped = paint_row(&mut painter, &grid[Line(line)], columns);
         if line < rows - 1 && !wrapped {
@@ -291,10 +292,9 @@ fn paint<T: EventListener>(term: &Term<T>, with_history: bool) -> Vec<u8> {
         painter.text(&format!("\x1b[{};{}H\x1b7", saved.point.line.0 + 1, saved.point.column.0 + 1));
     }
     put_cursor(&mut painter, grid);
-    // What is printed next is drawn the way the program last chose.
+    // What is printed next is drawn the way the program last chose, and is a link if the program opened one and has not closed it.
     let template = grid.cursor.template.clone();
     painter.dress(&template);
-    painter.close_link();
     painter.out
 }
 
