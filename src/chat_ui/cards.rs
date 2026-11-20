@@ -951,9 +951,10 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
                 .next()
                 .unwrap_or_default()
                 .trim_matches(|c: char| matches!(c, '`' | '\'' | '"' | ',' | ';'));
-            let clean = token.split(':').next().unwrap_or(token).trim();
+            // A place in the file after its name (`:12`, `:12:3`) is left out: the first colon that is not the one of a drive (`C:\proj\a.rs:12`).
+            let clean = token[..crate::os_paths::position_colon(token).unwrap_or(token.len())].trim();
             if !clean.is_empty()
-                && (clean.contains('.') || clean.contains('/'))
+                && (clean.contains('.') || crate::os_paths::looks_like_a_path(clean))
                 && !is_agents_own(clean, &own_folder)
                 && !asked.contains(&clean)
                 && !files.iter().any(|existing| same_file(existing, clean))

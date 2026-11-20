@@ -287,6 +287,35 @@ pub fn name_of(text: &str) -> &str {
     last_part(text.trim_end_matches(separators()))
 }
 
+/// Whether a word that stands among words (the first word of a title, of a command, a line that a search printed) looks like a place: it has a separator in it, which is all that a place says
+/// that a name does not. `src/a.rs`, `./run`, `../x` and `/etc/hosts` are places on every system; on Windows so are `src\a.rs`, `.\run`, `..\x`, `\Users` and `\\host\share`, and `C:\work`, whose drive is
+/// followed by one. A name with none in it (`Cargo.toml`, `agent_start`) is not one here, and an address (`https://x.org/a`) has them and is told from a place by the caller, which knows what it takes the
+/// word for. A `\` is a letter of a name on a Unix.
+pub fn looks_like_a_path(word: &str) -> bool {
+    word.contains(separators())
+}
+
+/// Where the colon stands that ends a place in a text that says a place in a file (`a.rs:42`, `src\a.rs:42:7`): the first one that is not the colon of a drive. On Windows the colon of the drive that
+/// begins the text (`C:\work\a.rs:42`, `\\?\C:\work\a.rs:42`) is passed over; a Unix has no drive, and its first colon is the one.
+pub fn position_colon(text: &str) -> Option<usize> {
+    #[cfg(windows)]
+    let drive = drive_len(text);
+    #[cfg(not(windows))]
+    let drive = 0;
+    text[drive..].find(':').map(|at| at + drive)
+}
+
+/// How many bytes at the beginning of `text` are a drive of Windows that a separator follows: 2 for `C:\work` and `d:/work`, 6 for `\\?\C:\work`, and none for any other text: a letter and a colon with no separator after
+/// them are not told from a file of one letter with a line after it (`a:12`), and that colon is the first one.
+#[cfg(any(windows, test))]
+fn drive_len(text: &str) -> usize {
+    let (skipped, rest) = text.strip_prefix(r"\\?\").map_or((0, text), |rest| (4, rest));
+    match rest.as_bytes() {
+        [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic() => skipped + 2,
+        _ => 0,
+    }
+}
+
 /// Whether a place that is written as text starts at a root: `/` on a Unix, and on Windows also a drive (`C:\`, `C:/`) or a share
 /// (`\\host\share`). A text with a `/` in front is rooted on Windows as well, for the place that a computer far away tells of.
 pub fn is_rooted(text: &str) -> bool {
