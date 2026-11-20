@@ -185,6 +185,19 @@ fn a_wait_with_nothing_to_wait_for_says_how_long_it_waited_and_not_how_long_it_w
     assert_eq!(plain_wait(u64::MAX).1, "waited 60 seconds");
 }
 
+#[test]
+fn the_host_does_not_stay_in_the_folder_that_the_command_was_run_in() {
+    // The host stays after the command is over. A process that is in a folder keeps a Windows from taking that folder away (the checkout of a Task that is archived)
+    // for as long as the host lives, so it starts in the folder of its own profile.
+    let folder = std::env::temp_dir().join("cursio-browser-host-folder");
+    let command = host_command(PathBuf::from("cursio"), "work", 30.0, true, &folder);
+    assert_eq!(command.get_current_dir(), Some(folder.as_path()));
+    let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    assert_eq!(args, ["browser", "--host", "--profile", "work", "--idle", "30", "--headed"]);
+    let quiet = host_command(PathBuf::from("cursio"), "default", 1.5, false, &folder);
+    assert_eq!(quiet.get_args().count(), 6, "no `--headed` unless it was asked for");
+}
+
 #[cfg(windows)]
 #[test]
 fn a_picture_that_cannot_replace_a_file_that_another_program_has_open_says_that() {

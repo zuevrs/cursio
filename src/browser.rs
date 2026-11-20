@@ -2855,6 +2855,18 @@ fn answer_of(reply: &str) -> std::io::Result<Answer> {
     serde_json::from_str(reply).map_err(|error| std::io::Error::other(format!("a garbled answer: {error}")))
 }
 
+/// The command that runs the process that has the browser. It stays in `folder`, the profile's own: a process that stands in a folder keeps Windows from taking that folder
+/// away, and the host outlives the command, so the folder that the command was run in (an agent's checkout, which it may then archive) must not be the one.
+fn host_command(exe: PathBuf, profile: &str, idle: f64, headed: bool, folder: &Path) -> std::process::Command {
+    let mut command = crate::os_exec::command(exe);
+    command.current_dir(folder);
+    command.args(["browser", "--host", "--profile", profile, "--idle", &idle.to_string()]);
+    if headed {
+        command.arg("--headed");
+    }
+    command
+}
+
 /// How long a command waits for the browser to answer, once it was started: the longest an agent is left with nothing said.
 const START_WITHIN: Duration = Duration::from_secs(60);
 
@@ -2877,11 +2889,7 @@ fn ensure_within(profile: &str, headed: bool, idle: f64, within: Duration) -> Re
     let log = dir.join("host.log");
     let log_file = std::fs::File::create(&log).map_err(|error| format!("{}: {}", log.display(), crate::io_words::why_at(&log, &error)))?;
     let exe = std::env::current_exe().map_err(|error| crate::io_words::cannot("find", "this program", &error))?;
-    let mut command = crate::os_exec::command(exe);
-    command.args(["browser", "--host", "--profile", profile, "--idle", &idle.to_string()]);
-    if headed {
-        command.arg("--headed");
-    }
+    let mut command = host_command(exe, profile, idle, headed, &dir);
     command
         .stdin(Stdio::null())
         .stdout(log_file.try_clone().map_err(|error| format!("{}: {}", log.display(), crate::io_words::why(&error)))?)
