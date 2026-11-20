@@ -75,7 +75,7 @@ fn what_the_merge_says_is_a_tree_and_then_the_paths_that_clash() {
 #[test]
 fn the_commit_that_changed_a_file_last_is_the_first_that_names_it() {
     let (new, old) = ("1".repeat(40), "2".repeat(40));
-    let said = format!("\x1e{new}\x1f1111111\x1fSam\x1f300\x1fNewer\0\na.txt\0b.txt\0\x1e{old}\x1f2222222\x1fLena\x1f200\x1fOlder\0\nb.txt\0c.txt\0other.txt\0");
+    let said = format!("\x1e{new}\x1f1111111\x1fSam<300\x1fNewer\0\na.txt\0b.txt\0\x1e{old}\x1f2222222\x1fLena<200\x1fOlder\0\nb.txt\0c.txt\0other.txt\0");
     let wanted = ["a.txt", "b.txt", "c.txt", "d.txt"].map(String::from);
     let found = last_touched(said.as_bytes(), &wanted);
     assert_eq!(found["a.txt"].subject, "Newer");
@@ -336,6 +336,25 @@ fn each_file_is_named_after_the_commit_of_the_base_that_touched_it_last() {
     assert_eq!(by_of(&found, "a.txt").map(|commit| (commit.oid, commit.author)), Some((first.clone(), "Sam".to_string())));
     assert_eq!(by_of(&found, "b.txt").map(|commit| (commit.oid, commit.author)), Some((second.clone(), "Kim".to_string())));
     assert_eq!(by_of(&found, "c.txt").map(|commit| commit.oid), Some(second.clone()), "the newest of the two that changed it");
+}
+
+#[test]
+fn a_unit_separator_in_the_name_of_the_author_is_part_of_the_name_that_a_conflict_is_told_with() {
+    let Some(place) = Place::new("probe_author_mark") else { return };
+    let repo = place.repo("p");
+    place.write(&repo, "a.txt", "one\ntwo\nthree\n");
+    save_at(&place, &repo, "Sam", 1_000, "Start");
+    place.git(&repo, &["checkout", "-q", "-b", "feat"]);
+    place.write(&repo, "a.txt", "one\nTWO branch\nthree\n");
+    save_at(&place, &repo, "Lena", 2_000, "On the branch");
+    place.git(&repo, &["checkout", "-q", "main"]);
+    place.write(&repo, "a.txt", "one\nTWO main\nthree\n");
+    // A name with a time between two marks: what follows the name is not what a stranger's name says.
+    let name = "Mo\u{1f}1700000000\u{1f}Kay";
+    let main = save_at(&place, &repo, name, 3_000, "On main");
+    place.git(&repo, &["checkout", "-q", "feat"]);
+    let by = by_of(&probe(&repo, "main").unwrap(), "a.txt").expect("main changed the file");
+    assert_eq!((by.oid.as_str(), by.author.as_str(), by.subject.as_str(), by.time), (main.as_str(), name, "On main", 3_000));
 }
 
 #[test]
