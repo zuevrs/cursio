@@ -104,7 +104,8 @@ pub fn save_build_status(data_dir: &Path, id: &str, status: &BuildStatus) {
     let _ = fs::create_dir_all(&dir);
     let path = build_status_path(data_dir, id);
     if let Ok(bytes) = serde_json::to_vec_pretty(status) {
-        let _ = fs::write(path, bytes);
+        // Whole or not at all, and through a link at the path (`atomic_file`): the next start reads what a build came to from this file.
+        let _ = crate::atomic_file::write(&path, &bytes, crate::atomic_file::Mode::Usual);
     }
 }
 
@@ -773,6 +774,9 @@ pub fn run_dev_loop(
     Ok(0)
 }
 
+
+#[cfg(test)]
+mod status_tests;
 
 #[cfg(test)]
 mod tests {
