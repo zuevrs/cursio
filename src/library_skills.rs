@@ -564,7 +564,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg(unix)]
     #[test]
     fn what_is_there_that_is_not_cursios_is_never_overwritten_or_taken_away() {
         let (home, folders, library) = fixture("foreign");
@@ -572,10 +571,10 @@ mod tests {
         // A folder of the person's, with the name of a skill of the library.
         std::fs::create_dir_all(dir.join("pdf")).unwrap();
         std::fs::write(dir.join("pdf/SKILL.md"), "mine\n").unwrap();
-        // A link of the person's to somewhere else.
-        let elsewhere = home.join("dotfiles/notes");
+        // A link of the person's to somewhere else (as this account may make one: a symbolic link, or where a Windows account may not, a junction).
+        let elsewhere = home.join("dotfiles").join("notes");
         std::fs::create_dir_all(&elsewhere).unwrap();
-        crate::os_fs::symlink(&elsewhere, dir.join("notes")).unwrap();
+        crate::os_fs::link_folder(&elsewhere, &dir.join("notes")).unwrap();
 
         assert!(matches!(state_in(&library, &dir, "pdf"), State::Different(why) if why.contains("folder of its own")));
         assert!(matches!(state_in(&library, &dir, "notes"), State::Different(why) if why.contains("somewhere else")));
