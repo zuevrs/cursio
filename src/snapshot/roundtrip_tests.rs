@@ -38,7 +38,17 @@ fn differs(a: &Term<Quiet>, b: &Term<Quiet>) -> Option<String> {
         for column in 0..ga.columns() {
             let (x, y) = (&ga[Line(line)][Column(column)], &gb[Line(line)][Column(column)]);
             let blank = |cell: &Cell| cell.c == ' ' || cell.c == '\t';
-            if blank(x) && blank(y) && x.bg == y.bg && x.flags == y.flags {
+            // That a row wrapped into a row with nothing in it is not drawn again (no cell of the row below says it): the line end that stands for it is the same to the eye.
+            let nothing_below = |line: i32| {
+                let below = &ga[Line(line + 1)];
+                !below[Column(ga.columns() - 1)].flags.contains(Flags::WRAPLINE) && (0..ga.columns()).all(|at| matches!(below[Column(at)].c, ' ' | '\t') && below[Column(at)].bg == PLAIN_BG)
+            };
+            let mut flags = (x.flags, y.flags);
+            if column + 1 == ga.columns() && line + 1 < ga.screen_lines() as i32 && nothing_below(line) {
+                flags.0.remove(Flags::WRAPLINE);
+                flags.1.remove(Flags::WRAPLINE);
+            }
+            if blank(x) && blank(y) && x.bg == y.bg && flags.0 == flags.1 {
                 continue;
             }
             let at = format!("at {line},{column}");
@@ -48,8 +58,8 @@ fn differs(a: &Term<Quiet>, b: &Term<Quiet>) -> Option<String> {
             if x.fg != y.fg || x.bg != y.bg {
                 return Some(format!("colours {:?} {:?} / {:?} {:?} {at}", x.fg, x.bg, y.fg, y.bg));
             }
-            if x.flags != y.flags {
-                return Some(format!("flags {:?} / {:?} {at}", x.flags, y.flags));
+            if flags.0 != flags.1 {
+                return Some(format!("flags {:?} / {:?} {at}", flags.0, flags.1));
             }
             if x.zerowidth().unwrap_or(&[]) != y.zerowidth().unwrap_or(&[]) {
                 return Some(format!("marks {:?} / {:?} {at}", x.zerowidth(), y.zerowidth()));
@@ -180,4 +190,41 @@ fn a_link_that_a_program_has_opened_and_not_closed_is_open_still() {
         ("a link left open on the primary screen and closed on the alternate one", 20, 4, "\x1b]8;id=p;https://p.x\x1b\\one\x1b[?1049h\x1b[2J\x1b]8;;\x1b\\abc", "def"),
     ]);
     assert!(found.is_empty(), "\n{}", found.join("\n"));
+}
+
+#[test]
+fn a_row_that_wrapped_into_a_row_with_nothing_in_it_leaves_the_rows_under_it_where_they_were() {
+    // A line as wide as the screen and a space after it: the space is on the row below, which has nothing in it to draw. The rows under that row stay under it, and the cursor is on the row it was on.
+    let found = lost(&[
+        ("a full row and a space, on a screen with room", 6, 5, "xxxxxx \r\nB\r\nC", "!"),
+        ("the same, with the screen full", 6, 4, "xxxxxx \r\nB\r\nC\r\nD\r\nE", "!"),
+        // Nothing is typed after this one: what a letter on the erased row would show is that the row above it is no longer said to go on there, which is nothing to the eye.
+        ("the row under a wrapped one erased, at the bottom of a screen that is full", 6, 4, "xxxxxxxxxxxxxxxxxxxxxxxxx\x1b[2K", ""),
+        ("two such rows one after the other", 6, 6, "xxxxxx \r\nyyyyyy \r\nB", "!"),
+    ]);
+    assert!(found.is_empty(), "\n{}", found.join("\n"));
+}
+
+#[test]
+fn a_row_that_wrapped_into_a_row_with_something_in_it_is_still_one_line_with_it() {
+    // What stays as it was: no line end between the two rows of a line, so that what is drawn again wraps where it wrapped.
+    let found = lost(&[
+        ("a line of two rows", 6, 4, "abcdefgh\r\nB", "!"),
+        ("a line that goes on in blanks with a colour", 6, 4, "abcdef\x1b[44m  \x1b[0m\r\nB", "!"),
+        ("a line of three rows, the middle one all spaces", 6, 5, "abcdef      gh\r\nB", "!"),
+    ]);
+    assert!(found.is_empty(), "\n{}", found.join("\n"));
+}
+
+#[test]
+fn what_is_kept_of_the_scrollback_has_the_row_with_nothing_in_it_that_a_wrapped_row_went_on_in() {
+    let mut term = terminal(6, 5);
+    feed(&mut term, b"xxxxxx \r\nB\r\nC");
+    let (bytes, rows) = scrollback(&term, 100).unwrap();
+    assert_eq!(String::from_utf8(bytes.clone()).unwrap(), "xxxxxx\r\n\r\nB\r\nC");
+    assert_eq!(rows, 4);
+    let mut fresh = terminal(6, 5);
+    feed(&mut fresh, &bytes);
+    let rows_of = |term: &Term<Quiet>| (0..5).map(|line| row_text_of(term.grid(), line)).collect::<Vec<_>>();
+    assert_eq!(rows_of(&fresh), rows_of(&term));
 }
