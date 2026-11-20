@@ -32,6 +32,22 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// How Grok lists its sessions: Cursio reads no file of Grok's (the file format is not known), and Grok says what it has when it is asked (ACP `session/list`, which its `initialize` lists
+/// among its session capabilities as Gemini CLI's and Droid's do, and whose answer `asked` keeps).
+pub struct GrokAsked;
+
+pub static ASKED: GrokAsked = GrokAsked;
+
+impl super::VendorAskedStore for GrokAsked {
+    fn sessions(&self, roots: &[PathBuf], dir: &Path, reach: crate::sessions::Reach<'_>) -> Vec<crate::sessions::Past> {
+        crate::asked::sessions_in(crate::sessions::Product::Grok, dir, roots, reach)
+    }
+
+    fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool {
+        crate::asked::has_content(dir, who, cwd, id)
+    }
+}
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Grok,
     key: "grok",
@@ -51,7 +67,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     default_home_rel: ".grok",
     // Grok saves every conversation under `~/.grok/sessions/`, keyed by the working folder, the same for its own screen, headless and ACP (its sessions page): `grok sessions
     // list|search|delete`, `grok export` and `grok import` are its commands for them, and `--resume [ID]`, `-c`, `-s UUID` and `--fork-session` go back to one. Nothing of Cursio reads
-    // those files: unknown: the file format; a sample file of one real turn is owed. So this is false, as it must be while `sessions` is None.
+    // those files: unknown: the file format; a sample file of one real turn is owed. So this is false, as it must be while `sessions` is None; what it lists is what Grok says when it is asked
+    // (`asked_sessions`).
     keeps_local_session_files: false,
     link_keeps_address: true,
     elicit_other_suffix: None,
@@ -74,7 +91,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     hooks: Some(&HOOKS),
     sessions: None,
     acp_quirks: &super::NO_QUIRKS,
-    asked_sessions: None,
+    // Its sessions are the ones it says it has when it is asked, as Gemini CLI's and Droid's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
+    asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
         ink: super::MarkInk::Mono,
         source: "no xAI icon is on this Mac (Grok Bot.app is another product): not sampled, and no colour is invented",
@@ -124,9 +142,18 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
-    // `grok --resume [ID]` goes back to a session in its own screen and `--fork-session` copies one (its sessions page), but whether the id that a Thread's `session/new` gives is what `--resume`
-    // takes has not been seen, so the switch to its own screen starts a new Grok session and no words are written here (Seen, not mended).
-    session: super::session_facts::SessionFacts::NONE,
+    // `grok --resume <id>` goes back to a session in its own screen (its sessions page: every conversation is saved under `~/.grok/sessions/` and it is the same for its screen, headless and ACP). NOT seen:
+    // that the id that a Thread's `session/new` gives is the id that `--resume` takes, and `grok --resume` of such an id on a real Grok opening the same conversation; that is owed to one run of the real
+    // program. `-s/--session-id` names a NEW session and is never typed, and `-c` takes the last one, which is not the one of this Thread. `--fork-session` is on the page and its page does not show it WITH
+    // `--resume`, so no words fork a session in its screen (`fork: No`) until one real run says so.
+    session: super::session_facts::SessionFacts {
+        resume_words: &["grok", "--resume"],
+        format: None,
+        fork: super::session_facts::ForkOnScreen::No,
+        native_source: None,
+        wire: "grok",
+        in_a_thread: super::session_facts::InAThread::Never,
+    },
     mcp_install: false,
     extension: None,
     hook_words: super::hook_words::HookWords { runs_hook_command: true, ..super::hook_words::HookWords::NONE },

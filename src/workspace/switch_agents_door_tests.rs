@@ -74,6 +74,14 @@ const DOORS: &[Door] = &[
         session: "c4b1e7a2-8d39-4f56-a0c8-6e1d2f3b4a59",
         said: [("d5c2f8b3-9e4a-4067-b1d9-7f2e3a4c5b6a", "Fix the build"), ("e6d3a9c4-af5b-4178-82ea-803f4b5d6c7b", "Add a retry to the upload")],
     },
+    Door {
+        product: Product::Grok,
+        program: "grok",
+        resume: "grok --resume",
+        wire: "grok",
+        session: "f7e4bad5-b06c-4289-93fb-914a5c6e7d8c",
+        said: [("08f5cbe6-c17d-439a-a40c-a25b6d7f8e9d", "Fix the build"), ("19a6dcf7-d28e-44ab-b51d-b36c7e809fae", "Add a retry to the upload")],
+    },
 ];
 
 /// A window with one tab and one pane in it, `pane`, that is `is`, at the session of the door. Nothing of it is started.

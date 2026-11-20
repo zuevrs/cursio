@@ -530,7 +530,9 @@ fn what_starts_a_helper_again_is_the_sessions_panel_line_or_the_cause_why_there_
     assert_eq!(kin(Who { session: None, ..who("a") }).way_back(), Err(NoWay::Session));
     assert_eq!(kin(Who { agent: None, ..who("a") }).way_back(), Err(NoWay::Agent));
     assert_eq!(kin(Who { agent: Some("Aider"), ..who("a") }).way_back(), Err(NoWay::Agent), "no card knows it");
-    assert_eq!(kin(Who { agent: Some("Grok"), ..who("a") }).way_back(), Err(NoWay::Resume), "its card has no way back to a session");
+    // Mended to the new fact (the door of Grok): Grok goes back to a session in its own screen now, so the card with no way back that this line named is Hermes Agent's, whose door is owed to a real probe (`vendors::screen_door_tests`).
+    assert_eq!(kin(Who { agent: Some("Grok"), ..who("a") }).way_back(), Ok("grok --resume 11111111-aaaa\r".to_string()));
+    assert_eq!(kin(Who { agent: Some("Hermes"), ..who("a") }).way_back(), Err(NoWay::Resume), "its card has no way back to a session");
     // An id that is an option is dropped at the door, so there is no session to go back to.
     assert_eq!(kin(Who { session: Some("--dangerously-skip-permissions"), ..who("a") }).way_back(), Err(NoWay::Session));
     // An entry that is still remembered has its agent's name for a row; one that no card knows has what it called itself.
