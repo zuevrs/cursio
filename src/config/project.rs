@@ -414,9 +414,16 @@ impl Projects {
         let mut best: Option<(usize, &Entry)> = None;
         for entry in &self.entries {
             let id = identity(&entry.folder);
-            let holds = places.iter().zip(&ids).any(|(place, seen)| crate::os_fs::same_place(place, &entry.folder) || (id.is_some() && *seen == id));
+            // Where the disk gives no identity (Windows), a table written with a link to the project (a junction, a symbolic link) is the
+            // project's by where the link leads, as the places of the pane are (they are `real` above).
+            let leads_to = crate::os_fs::canonical(&entry.folder).ok();
+            let holds = places.iter().zip(&ids).any(|(place, seen)| {
+                crate::os_fs::same_place(place, &entry.folder)
+                    || leads_to.as_deref().is_some_and(|real| crate::os_fs::same_place(place, real))
+                    || (id.is_some() && *seen == id)
+            });
             // Of two that hold, the deeper folder is the nearer one, as the disk has it; of two as deep, the first of the file's names.
-            let depth = crate::os_fs::canonical(&entry.folder).unwrap_or_else(|_| entry.folder.clone()).components().count();
+            let depth = leads_to.as_deref().unwrap_or(&entry.folder).components().count();
             if holds && best.is_none_or(|(deepest, _)| depth > deepest) {
                 best = Some((depth, entry));
             }

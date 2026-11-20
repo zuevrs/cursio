@@ -158,15 +158,15 @@ fn a_file_with_a_bad_table_keeps_every_other_key() {
     assert!(Config::parse(&format!("glass = \"maybe\"\n[projects.\"{}\"]\nchat_tools = \"read\"\n", written(&good))).is_err());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_folder_is_the_same_folder_through_a_link_a_slash_a_dot_dot_and_the_other_case_of_its_name() {
     let base = place("proj-spelled");
     let real = base.join("Real");
     std::fs::create_dir_all(real.join("src")).unwrap();
     let link = base.join("link");
-    crate::os_fs::symlink(&real, &link).unwrap();
-    let table = |key: &str| parsed(&format!("[projects.\"{key}\"]\ncheckpoints = false\n"));
+    // A link to a folder as this system makes it for an account with no right to make a symbolic one (a junction on Windows).
+    crate::os_fs::link_folder(&real, &link).unwrap();
+    let table = |key: &str| parsed(&format!("[projects.\"{}\"]\ncheckpoints = false\n", written(Path::new(key))));
     let holds = |config: &Config, dir: &Path| !config.for_folder(dir).checkpoints_in_chats();
     // The key is the link, the pane is in the folder it points at, and the other way round.
     let by_link = table(&said(&link));
