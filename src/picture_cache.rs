@@ -50,10 +50,16 @@ impl Held {
     }
 }
 
+/// How many mended copies are remembered by the pixels they were made from (`Pictures::made`).
+const MOST_MADE: usize = 16;
+
 /// The pictures held for the whole app, the one drawn longest ago first. A frame that draws a picture moves it to the end.
 #[derive(Default)]
 pub struct Pictures {
     held: Vec<Held>,
+    /// The mended copies that were made lately, each by a number made of the pixels of the picture it was made from (`fingerprint`), the oldest first: none where the picture had nothing to mend.
+    /// A copy is remembered weakly, so it is only found while some entry of `held` still has it, and this keeps no pixels alive.
+    made: Vec<(u64, Option<std::sync::Weak<RenderImage>>)>,
 }
 
 impl Global for Pictures {}
@@ -101,7 +107,7 @@ impl Pictures {
         held.drawn = now;
         let picture = match held.item.use_image(window) {
             Some(Ok(image)) if layer => {
-                let mended = held.mended.get_or_insert_with(|| bled(&image).map(Arc::new));
+                let mended = held.mended.get_or_insert_with(|| self.mended_of(&image));
                 Some(Ok(mended.clone().unwrap_or(image)))
             }
             other => other,
@@ -109,6 +115,28 @@ impl Pictures {
         self.held.push(held);
         self.let_go(ROOM, window, cx);
         picture
+    }
+
+    /// The mended copy of `image` (`bled`), made once for the pictures that have the same pixels and are held together (b2966): a second scene whose layer is the very same picture under another
+    /// file name is drawn from the copy that the first made and pays nothing for it, where it had to run the whole mending again on the thread that draws. The two entries then hold one
+    /// copy, so the bound of the cache counts it twice, which only lets pictures go a little sooner.
+    fn mended_of(&mut self, image: &RenderImage) -> Option<Arc<RenderImage>> {
+        let key = fingerprint(image);
+        if let Some((_, copy)) = self.made.iter().find(|(known, _)| *known == key) {
+            // A picture that had nothing to mend has nothing to give; a copy that nothing holds any more is made again.
+            match copy.as_ref().map(std::sync::Weak::upgrade) {
+                None => return None,
+                Some(Some(copy)) => return Some(copy),
+                Some(None) => {}
+            }
+        }
+        let copy = bled(image).map(Arc::new);
+        self.made.retain(|(known, kept)| *known != key && kept.as_ref().is_none_or(|kept| kept.strong_count() > 0));
+        if self.made.len() >= MOST_MADE {
+            self.made.remove(0);
+        }
+        self.made.push((key, copy.as_ref().map(Arc::downgrade)));
+        copy
     }
 
     /// Lets the pictures that are over the bound go, and gives their textures back to every window: GPUI keeps a texture until it is
@@ -189,6 +217,27 @@ fn picture_of(path: &Path, layer: bool, window: &mut Window, cx: &mut App) -> Pi
 
 // ---- the edge of a layer ---------------------------------------------------------------------------------------
 
+/// A number made of everything that `bled` reads of a picture: how many frames it has, the size of each and every byte of its pixels. Two pictures that have the same pixels have the same number, and
+/// two that have not have another one but for a chance of one in a very great number, which would draw a layer with the edge of another (nothing is lost by it but the look of one edge). It is
+/// not made to be safe against a person who works at it: a plugin can only do that to its own pictures.
+fn fingerprint(image: &RenderImage) -> u64 {
+    const SPREAD: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut state = image.frame_count() as u64;
+    let mut take = |word: u64| state = (state.rotate_left(5) ^ word).wrapping_mul(SPREAD);
+    for frame in 0..image.frame_count() {
+        let size = image.size(frame);
+        take((u64::from(size.width.0.unsigned_abs()) << 32) | u64::from(size.height.0.unsigned_abs()));
+        let (words, rest) = image.as_bytes(frame).unwrap_or_default().as_chunks::<8>();
+        for word in words {
+            take(u64::from_le_bytes(*word));
+        }
+        for &byte in rest {
+            take(u64::from(byte));
+        }
+    }
+    state
+}
+
 /// A copy of `image` with its edge mended for drawing, or none when it has no edge to mend (a photograph, a sky: every texel can be seen, or none).
 ///
 /// GPUI hands the pixels to the graphics card as they were decoded (the colour not multiplied by the alpha) and the card filters between texels, so where a picture is drawn larger or smaller than
@@ -263,3 +312,6 @@ mod window_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod bleed_window_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod same_layer_tests;

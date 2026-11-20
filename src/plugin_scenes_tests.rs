@@ -10,21 +10,23 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::time::Instant;
 
+// The starts of the three kinds of picture, each with a header that says 1 by 1: a layer is held to the size that its header says (`read_layer`), so a file that only starts like a picture is no layer.
 fn png() -> Vec<u8> {
-    let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    bytes.extend_from_slice(&[0; 16]);
+    let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+    bytes.extend_from_slice(b"IHDR");
+    bytes.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 1]);
     bytes
 }
 
 fn jpeg() -> Vec<u8> {
-    vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, b'J', b'F', b'I', b'F', 0, 1, 0, 0]
+    vec![0xFF, 0xD8, 0xFF, 0xC0, 0, 0x0B, 8, 0, 1, 0, 1, 1, 1, 0x11, 0]
 }
 
 fn webp() -> Vec<u8> {
     let mut bytes = b"RIFF".to_vec();
-    bytes.extend_from_slice(&[24, 0, 0, 0]);
-    bytes.extend_from_slice(b"WEBPVP8 ");
-    bytes.extend_from_slice(&[0; 16]);
+    bytes.extend_from_slice(&[22, 0, 0, 0]);
+    bytes.extend_from_slice(b"WEBPVP8X");
+    bytes.extend_from_slice(&[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     bytes
 }
 

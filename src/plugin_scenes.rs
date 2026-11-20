@@ -10,6 +10,8 @@ use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id};
 use crate::plugin_proto::{
     MAX_BACKGROUND_LAYERS, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, SettingKind,
 };
+use crate::plugin_proto::picture::MOST_PIXELS;
+use crate::term_images::{MAX_IMAGE_DIM, image_dimensions};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -262,7 +264,8 @@ fn held(value: f32, low: f32, high: f32) -> f32 {
 }
 
 /// One layer, looked at: the path is written as a manifest's must be, and the file is a plain file that lies inside `root` once every link is followed, of at most `MAX_PICTURE_BYTES`,
-/// and starts as a PNG, a JPEG or a WebP does. The file is not read beyond its first twelve bytes here.
+/// starts as a PNG, a JPEG or a WebP does, and says in its head a size of at most `MOST_PIXELS` (b2966): the window decodes what a file says, four bytes for each pixel, and a few dozen bytes can say a hundred thousand
+/// pixels on a side, which the bytes' own bound does not see. It is the bound and the reading of a picture that a plugin's process sends (`plugin_proto::picture`). The file is read once, whole, which its weight bounds.
 fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, String> {
     let shown = crate::program_status::shown(&layer.picture, 60);
     if let Some(problem) = crate::plugin_host::backgrounds::picture_path_problem(&layer.picture) {
@@ -280,11 +283,16 @@ fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, 
     if meta.len() > MAX_PICTURE_BYTES {
         return Err(format!("picture `{shown}` is {} bytes (at most {} MiB allowed)", meta.len(), mib(MAX_PICTURE_BYTES)));
     }
-    let mut start = Vec::new();
+    let mut bytes = Vec::new();
     std::fs::File::open(&real)
-        .and_then(|file| file.take(12).read_to_end(&mut start))
+        .and_then(|file| file.take(MAX_PICTURE_BYTES).read_to_end(&mut bytes))
         .map_err(|error| format!("picture `{shown}` cannot be read: {}", crate::io_words::why_at(&real, &error)))?;
-    let format = sniff(&start).ok_or_else(|| format!("picture `{shown}` is not a PNG, JPEG or WebP picture (the start of the file says it is something else)"))?;
+    let format = sniff(&bytes).ok_or_else(|| format!("picture `{shown}` is not a PNG, JPEG or WebP picture (the start of the file says it is something else)"))?;
+    let (width, height) =
+        image_dimensions(&bytes).ok_or_else(|| format!("picture `{shown}` has a size that cannot be read (cut short, damaged, or more than {MAX_IMAGE_DIM} pixels on a side)"))?;
+    if u64::from(width) * u64::from(height) > MOST_PIXELS {
+        return Err(format!("picture `{shown}` is {width} by {height} pixels (at most {MOST_PIXELS} allowed)"));
+    }
     Ok(SceneLayer { file: real, depth: held(layer.depth, 0.0, MAX_LAYER_DEPTH), bytes: meta.len(), format })
 }
 
@@ -426,3 +434,7 @@ mod tests;
 #[cfg(test)]
 #[path = "plugin_scenes_follow_tests.rs"]
 mod follow_tests;
+
+#[cfg(test)]
+#[path = "plugin_scenes_pixels_tests.rs"]
+mod pixel_tests;

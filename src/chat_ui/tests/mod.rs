@@ -186,3 +186,5 @@ mod thread_scene_entries;
 mod scene_paint_plan;
 // What each card can ask of the person, kind by kind: a row for every card, and a test that fails for a card that has none.
 mod ask_kinds_by_card;
+// What the row of the background calls each entry: a scene says its plugin only where two entries would read alike (b2966).
+mod thread_backdrop_labels;
