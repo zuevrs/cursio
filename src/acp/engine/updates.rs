@@ -295,15 +295,17 @@ impl Engine {
                     .or_else(|| text(update, "name"))
                     .or_else(|| text(update, "taskType"))
                     .or_else(|| text(update, "type"))
-                    .map(str::to_string);
+                    .map(|name| cut(name, 200));
                 let parent = text(update, "parentToolCallId")
                     .or_else(|| text(update, "toolCallId").filter(|tc| *tc != id))
                     .map(str::to_string);
+                // The roster is one event with every helper in it, and a window drops one of more than `osc::REPORT_LIMIT` bytes whole: what a helper
+                // is called (above) and what it was sent to do are cut as the readers of a record of one cut them (`plan::snapshot_of`: 200 letters, 2,000).
                 let sub = plan::Subagent {
                     id: id.clone(),
                     agent: agent.clone().unwrap_or_else(|| "subagent".to_string()),
-                    description: title.clone(),
-                    task: title.clone(),
+                    description: cut(&title, MOST_STEP),
+                    task: cut(&title, MOST_STEP),
                     status: plan::AgentStatus::Running,
                     parent_call: parent.clone(),
                     // It runs apart from the turn that began it and goes on when the turn is over: the window stops a helper that is not told to be one of those
@@ -378,7 +380,7 @@ impl Engine {
                     .or_else(|| text(update, "agentType"))
                     .or_else(|| text(update, "agent"))
                     .or_else(|| text(update, "name"))
-                    .map(str::to_string)
+                    .map(|name| cut(name, 200))
                     .or(known_agent);
                 let done = matches!(status, "completed" | "done" | "failed" | "cancelled" | "canceled" | "stopped" | "error");
                 let agent_status = match status {
@@ -395,8 +397,8 @@ impl Engine {
                 let sub = plan::Subagent {
                     id: id.clone(),
                     agent: agent.clone().unwrap_or_else(|| "subagent".to_string()),
-                    description: title.clone(),
-                    task: title.clone(),
+                    description: cut(&title, MOST_STEP),
+                    task: cut(&title, MOST_STEP),
                     status: agent_status,
                     detached: task,
                     ..plan::Subagent::default()
