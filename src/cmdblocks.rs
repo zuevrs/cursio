@@ -1971,6 +1971,20 @@ mod tests {
         assert_eq!(blocks.next_prompt(Line(-(4 * count) - 1)), Some(Line(-(4 * count))));
         // 40,000 lookups and the build of all of it, a debug build or a loaded machine included, in a moment.
         assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "{:?}", started.elapsed());
+        // And a list four times as long, with four times the lookups: sixteen times the work for a list that is walked from its start for each one (the lookups above take seconds that
+        // way, these take half a minute), and the time that is allowed is the same.
+        let count = 40_000;
+        let found: Vec<Mark> = (0..count).map(|n| mark(-(4 * count) + 4 * n + 1)).collect();
+        let started = std::time::Instant::now();
+        let blocks = Blocks::build(&rows, &found);
+        for n in 0..count {
+            let first = -(4 * count) + 4 * n;
+            for offset in 0..3 {
+                assert_eq!(blocks.block_at(Line(first + offset)).map(|block| block.prompt_line), Some(Line(first)), "{n} +{offset}");
+            }
+            assert!(blocks.block_at(Line(first + 3)).is_none(), "{n} +3");
+        }
+        assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "{:?} for 160,000 lookups in a list of {count}", started.elapsed());
     }
 
     #[test]
