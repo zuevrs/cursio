@@ -530,11 +530,23 @@ pub enum Environment {
     Other,
 }
 
+/// The program of a command line: its first word, or where that opens with a quote, what is inside the quotes (`"C:\Program Files\Microsoft VS Code\bin\code.cmd" --wait`:
+/// a folder with a space in its name is how Windows and a Mac keep their programs). A quote that is never closed makes no program of what follows it.
+fn program_of(line: &str) -> &str {
+    let line = line.trim_start();
+    if let Some(quote) = line.chars().next().filter(|first| matches!(first, '"' | '\''))
+        && let Some((inside, _)) = line[1..].split_once(quote)
+    {
+        return inside;
+    }
+    line.split_whitespace().next().unwrap_or("")
+}
+
 /// `environment`, with the variables given: the first of the two that is not blank says.
 pub fn environment_in(var: impl Fn(&str) -> Option<String>) -> Environment {
     for name in ["VISUAL", "EDITOR"] {
         let Some(text) = var(name).filter(|text| !text.trim().is_empty()) else { continue };
-        let program = crate::os_paths::last_part(text.split_whitespace().next().unwrap_or("")).to_ascii_lowercase();
+        let program = crate::os_paths::last_part(program_of(&text)).to_ascii_lowercase();
         let program = program.strip_suffix(".exe").or_else(|| program.strip_suffix(".cmd")).unwrap_or(&program);
         return Editor::from_word(program).map_or(Environment::Other, |editor| Environment::Is(editor, name));
     }
@@ -820,6 +832,8 @@ fn spawn(program: &Path, args: &[OsString]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod auto_tests;
+#[cfg(test)]
+mod environment_tests;
 #[cfg(all(test, unix))]
 mod find_tests;
 #[cfg(test)]
