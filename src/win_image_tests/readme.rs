@@ -42,13 +42,24 @@ fn the_readme_of_the_folder_says_what_a_clean_pc_needs_in_the_words_the_program_
         "[target.x86_64-pc-windows-msvc]",
         "`dumpbin /dependents`",
         "`VCRUNTIME140.dll`",
-        "### WebView2: not needed, not read",
+        // Mended to the new fact (WebView2 is bound in for a later page): the section was `### WebView2: not needed, not read` and said that no pane of Cursio uses it. It says now that a
+        // build with the feature `native-browser` carries the binding, names its three crates and the one thing that takes them in, and that nothing calls it and nothing reads the registry
+        // yet. The lines about the key stand as they were: the later page is to read that very key.
+        "### WebView2: a binding for a later page, not called, not read",
+        "A build with the feature `native-browser` carries a binding for WebView2",
+        "`webview2-com` (the binding)",
+        "`webview2-com-sys` (the declarations of its calls",
+        "`webview2-com-macros` (the macros that make its callbacks)",
+        "Nothing calls the binding yet and nothing reads the registry for WebView2",
+        "Cursio installs nothing for WebView2",
         "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        "The page that is to use WebView2 will read the key",
         "the value `pv`",
         "`HKEY_CURRENT_USER\\Software\\Microsoft\\EdgeUpdate\\Clients\\{...}`",
     ] {
         assert!(text.contains(needle), "{FOLDER_README} does not say `{needle}`");
     }
+    assert!(!text.contains("No pane of Cursio uses WebView2 now"), "{FOLDER_README} still promises that no pane uses WebView2, and the binding is in the build of the native page");
     // The sentence it quotes is the one the program says at start and in `cursio doctor`, and the address is the one of the worktree's sentence.
     assert!(text.contains(&crate::win_git::missing_words()), "the README quotes the words of a missing git:\n{}", crate::win_git::missing_words());
     assert!(text.contains(crate::win_git::GET_IT));
@@ -83,6 +94,8 @@ fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is
         "`server.log`",
         "`crash-<date>-<time>-<number>.txt`",
         "never a path of yours",
+        // Mended to the new fact (WebView2 is bound in for a later page): the step said `no WebView2` and nothing more; it says now that the build of the native page carries a binding that nothing calls.
+        "no WebView2: a build with the feature `native-browser` carries a binding for WebView2 that nothing calls yet, and Cursio installs nothing for it",
         // Mended to the new fact: the link is written from `docs/`, so it climbs one folder (it was `(release/windows/README.md)` in the README).
         "[release/windows/README.md](../release/windows/README.md)",
     ] {

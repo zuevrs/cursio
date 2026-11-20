@@ -1,5 +1,6 @@
-//! The facts of a clean PC that a file or a flag holds (`build183`, t5): the C runtime is linked in for the Windows target alone, and no source
-//! file reads the registry for WebView2, which nothing in Cursio uses (the README of the folder says so, and `readme.rs` holds what it says).
+//! The facts of a clean PC that a file or a flag holds (`build183`, t5): the C runtime is linked in for the Windows target alone, and WebView2, the web view that Windows has of its own,
+//! is named only by the Windows page of the Browser and is a dependency of a Windows build with the native page and of nothing else (the README of the folder says what its crates are
+//! for, and `readme.rs` holds what it says).
 
 use super::{read, unix};
 use std::path::{Path, PathBuf};
@@ -30,8 +31,20 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// The one place of the sources that may name WebView2, its crates (`webview2_com`) or the key by which a runtime is known: the files of the Windows page of the Browser. They are told by
+/// where they stand (`src/browser/native/windows.rs`, `src/browser/native/windows/...`), so that the page can be as many files as it needs. `relative` is a path from the repository's root.
+fn is_the_windows_page(relative: &Path) -> bool {
+    relative.to_string_lossy().replace('\\', "/").starts_with("src/browser/native/windows")
+}
+
+/// The packages of the binding that `Cargo.lock` may hold, as the README of `release/windows` names them. A fourth `webview2` package is a new door: it is read first, said there, and added here.
+const THE_BINDING: [&str; 3] = ["webview2-com", "webview2-com-macros", "webview2-com-sys"];
+
+/// Mended to the new fact (WebView2 is bound in for the Windows page of the Browser): the test said that no source names WebView2 or its key and that no `webview2` package is in the lock, because
+/// nothing in Cursio used it. The page is to use it now, so the rule is where it may be named (the files of the Windows page and nowhere else) and that the lock holds only the three packages of
+/// the binding, each said in the README of the folder with what it is for.
 #[test]
-fn no_source_file_reads_the_registry_for_webview2_which_nothing_in_cursio_uses() {
+fn only_the_windows_page_of_the_browser_names_webview2_or_its_key_and_the_readme_says_what_the_crates_in_the_lock_are_for() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
@@ -39,14 +52,63 @@ fn no_source_file_reads_the_registry_for_webview2_which_nothing_in_cursio_uses()
     // The two files that hold the key's name to say what it is are not sources that read it.
     let own = [root.join("src/win_image_tests/clean_pc.rs"), root.join("src/win_image_tests/readme.rs")];
     for file in files.iter().filter(|file| !own.contains(file)) {
+        let relative = file.strip_prefix(&root).unwrap_or(file);
+        if is_the_windows_page(relative) {
+            continue;
+        }
         let text = std::fs::read_to_string(file).unwrap_or_default();
         for needle in ["WebView2", "webview2", "EdgeUpdate", "F3017226-FE2A-4295-8BDF-00C3A9A7E4C5"] {
-            assert!(!text.contains(needle), "{} names {needle}: the README of release/windows says that nothing reads it", file.display());
+            assert!(!text.contains(needle), "{} names {needle}: only the files of src/browser/native/windows* may, and the README of release/windows says what the crates are for", relative.display());
         }
     }
-    // Nor does a crate of the tree bring one in by name.
-    let lock = read("Cargo.lock").to_lowercase();
-    assert!(!lock.contains("name = \"webview2"), "a webview2 crate is in Cargo.lock: the README of release/windows has to say what it is for");
+    // The lock may hold the binding, and only it, and the README has the part that says what each package is for.
+    let lock = unix(&read("Cargo.lock"));
+    let held: Vec<&str> = lock.lines().filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"')).filter(|name| name.to_lowercase().starts_with("webview2")).collect();
+    let readme = unix(&read("release/windows/README.md"));
+    let part = readme.split("\n### WebView2:").nth(1).and_then(|rest| rest.split("\n#").next()).expect("the README of release/windows has a part on WebView2");
+    for name in held {
+        assert!(THE_BINDING.contains(&name), "Cargo.lock holds `{name}`, a webview2 package that the README of release/windows does not name: read what it is for, say so there, and add it to THE_BINDING");
+        assert!(part.contains(&format!("`{name}`")), "Cargo.lock holds `{name}` and the part of the README of release/windows on WebView2 does not say what it is for");
+    }
+}
+
+#[test]
+fn the_windows_page_is_told_by_where_it_stands_and_by_nothing_else() {
+    for page in ["src/browser/native/windows.rs", "src/browser/native/windows/page.rs", "src/browser/native/windows_page.rs", "src\\browser\\native\\windows\\page.rs"] {
+        assert!(is_the_windows_page(Path::new(page)), "{page} is a file of the Windows page");
+    }
+    for other in ["src/browser/native/macos.rs", "src/browser/native.rs", "src/browser/windows.rs", "src/win_install/windows.rs", "src/browser/native/mac_windows.rs", "tests/browser/native/windows.rs"] {
+        assert!(!is_the_windows_page(Path::new(other)), "{other} is not a file of the Windows page");
+    }
+}
+
+/// The binding for WebView2 is a dependency of a Windows build that has the feature of the native page, and of nothing else: it stands in the table of Windows, it is optional, and only that
+/// feature turns it on. So the graph of a Mac, of a headless server and of a Windows build without the feature has none of it (`cargo tree --target ...` shows no `webview2` there).
+#[test]
+fn the_binding_for_webview2_is_a_dependency_of_windows_only_and_only_the_feature_of_the_native_page_turns_it_on() {
+    let manifest: toml::Table = toml::from_str(&unix(&read("Cargo.toml"))).expect("Cargo.toml is TOML");
+    let table = |value: Option<&toml::Value>| value.and_then(toml::Value::as_table).cloned().unwrap_or_default();
+    let kinds = ["dependencies", "dev-dependencies", "build-dependencies"];
+    // No table that every system reads names it, and of the tables of one system only the dependencies of Windows do.
+    for kind in kinds {
+        assert!(!table(manifest.get(kind)).contains_key("webview2-com"), "[{kind}] names webview2-com, and then a Mac and a headless server have it too");
+    }
+    let systems = table(manifest.get("target"));
+    for (system, tables) in &systems {
+        for kind in kinds {
+            let named = table(tables.get(kind)).contains_key("webview2-com");
+            assert_eq!(named, system == "cfg(windows)" && kind == "dependencies", "webview2-com is named, or is not, in [target.'{system}'.{kind}]: only [target.'cfg(windows)'.dependencies] has it");
+        }
+    }
+    let windows = table(systems.get("cfg(windows)").and_then(|tables| tables.get("dependencies")));
+    let binding = windows.get("webview2-com").and_then(toml::Value::as_table).expect("the dependencies of Windows have webview2-com with its settings in a table");
+    assert_eq!(binding.get("optional").and_then(toml::Value::as_bool), Some(true), "webview2-com is not optional: a Windows build without the native page would have it");
+    assert_eq!(binding.get("version").and_then(toml::Value::as_str), Some("=0.39.1"), "webview2-com is not at the exact version that the lock and the vendored copy hold");
+    // Only the feature of the native page turns it on.
+    for (feature, list) in &table(manifest.get("features")) {
+        let turns_on = list.as_array().is_some_and(|items| items.iter().any(|item| item.as_str().is_some_and(|name| name.contains("webview2"))));
+        assert_eq!(turns_on, feature == "native-browser", "the feature `{feature}` turns webview2-com on, or it does not: only `native-browser` does");
+    }
 }
 
 #[test]
