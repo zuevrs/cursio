@@ -6,6 +6,24 @@ use super::*;
 use crate::testkit::hostile;
 
 #[test]
+fn a_page_that_raises_a_dialog_in_a_loop_leaves_a_few_notes_and_not_a_million() {
+    let mut notes = Vec::new();
+    for turn in 0..100_000 {
+        add_note(&mut notes, format!("an alert dialog said \"{turn}\", and was accepted"));
+    }
+    assert!(notes.len() <= MOST_NOTES + 1, "{} notes are kept for the next answer", notes.len());
+    assert_eq!(notes[0], "an alert dialog said \"0\", and was accepted", "the first are the ones that are told");
+    assert_eq!(notes.last().map(String::as_str), Some(MORE_NOTES), "and the last says that there were more");
+    // As many as are let through are all kept, with nothing said of more.
+    let mut few = Vec::new();
+    for turn in 0..MOST_NOTES {
+        add_note(&mut few, turn.to_string());
+    }
+    assert_eq!(few.len(), MOST_NOTES);
+    assert!(few.iter().all(|note| note != MORE_NOTES));
+}
+
+#[test]
 fn the_address_of_a_page_is_told_up_to_a_bound_in_a_snapshot_and_in_the_tabs() {
     let long = format!("data:text/html,{}", "x".repeat(3_000_000));
     let page = outline(&[], "A page", &long, 12_000);

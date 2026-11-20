@@ -774,6 +774,21 @@ fn shown_address(url: &str) -> String {
     shorten(&squash(url), MOST_ADDRESS)
 }
 
+/// The most notes that are kept for the next answer. A page that raises a dialog or opens a file chooser in a loop makes one for each turn of it.
+const MOST_NOTES: usize = 20;
+
+/// The note that stands for the ones that were not kept.
+const MORE_NOTES: &str = "more happened than is told here";
+
+/// Keeps `note` for the next answer.
+fn add_note(notes: &mut Vec<String>, note: String) {
+    if notes.len() < MOST_NOTES {
+        notes.push(note);
+    } else if notes.len() == MOST_NOTES {
+        notes.push(MORE_NOTES.to_string());
+    }
+}
+
 /// The roles that something can be done with.
 const USED: [&str; 24] = [
     "link",
@@ -1649,9 +1664,10 @@ impl Host {
         });
         let mut state = lock(&self.state);
         if let Some((tab, title, url)) = attached {
-            state
-                .notes
-                .push(format!("a new tab opened, and is the one used now: \"{}\" {}", shorten(&squash(&title), 80), shown_address(&url)));
+            add_note(
+                &mut state.notes,
+                format!("a new tab opened, and is the one used now: \"{}\" {}", shorten(&squash(&title), 80), shown_address(&url)),
+            );
             state.tab = Some(tab);
             state.refs.clear();
         }
@@ -2423,7 +2439,7 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
                 let _ = watcher
                     .cdp
                     .call(event.session.as_deref(), "Page.handleFileChooser", json!({"action": "cancel"}));
-                lock(&watcher.state).notes.push("a file chooser opened, and was dismissed".to_string());
+                add_note(&mut lock(&watcher.state).notes, "a file chooser opened, and was dismissed".to_string());
                 continue;
             }
             if event.method != "Page.javascriptDialogOpening" {
@@ -2440,11 +2456,10 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
                 "beforeunload" => "a leave-this-page".to_string(),
                 other => format!("a {other}"),
             };
-            lock(&watcher.state).notes.push(format!(
-                "{what} dialog said \"{}\", and was {}",
-                shorten(&squash(&said), 120),
-                if accept { "accepted" } else { "dismissed" }
-            ));
+            add_note(
+                &mut lock(&watcher.state).notes,
+                format!("{what} dialog said \"{}\", and was {}", shorten(&squash(&said), 120), if accept { "accepted" } else { "dismissed" }),
+            );
         }
     });
     host.tab()?;
