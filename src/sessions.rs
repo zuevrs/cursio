@@ -230,13 +230,13 @@ fn shell_word(word: &str) -> String {
 
 crate::vendors::views::card_view! {
     /// The agents that keep sessions that can be gone back to: every card that says where its sessions are, in files of its own or as the agent
-    /// says when it is asked (ACP `session/list`, see `asked`). Cursor Agent, OpenCode, Gemini CLI, dsh, Droid and Devin keep theirs where only they can read
+    /// says when it is asked (ACP `session/list`, see `asked`). Cursor Agent, OpenCode, Gemini CLI, dsh, Droid, Devin and Grok keep theirs where only they can read
     /// them, so none is listed from a file and a row goes back to the session in the agent's own screen or as a Thread; dsh's screen is the
     /// profile `tui` (`dsh --profile tui --resume <id>`), which exists only where the person made it (`has_screen`). pi is the agent that omp is a
     /// fork of: its sessions live under `$PI_CODING_AGENT_DIR/sessions/--<path-with-dashes>--/<timestamp>_<uuid>.jsonl`, starting with a
     /// `{"type":"session","version":3,"id":...,"timestamp":...,"cwd":...}` header on line 1 (verified against a real Pi 0.73.1 session,
     /// `src/sessions/pi_0.73.1_real_session.jsonl`; see `omp_head` for what else is verified and what has not been seen in a real file).
-    Product { Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Dsh, Droid, Devin }
+    Product { Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Dsh, Droid, Devin, Grok }
 }
 
 impl TryFrom<crate::vendors::VendorId> for Product {
