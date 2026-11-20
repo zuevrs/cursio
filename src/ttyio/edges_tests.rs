@@ -31,3 +31,17 @@ fn a_pause_in_a_paste_after_an_escape_is_not_the_escape_key() {
     assert_eq!(decoder.feed(b"\x1b"), []);
     assert_eq!(decoder.quiet(), [Key::Esc]);
 }
+
+#[test]
+fn a_list_with_no_row_to_choose_answers_nothing() {
+    let mut empty = Choice::new("Which?".into(), Vec::new());
+    assert_eq!(empty.apply(&Key::Enter), None, "Return where there is no row answers no row");
+    assert_eq!(empty.apply(&Key::Char('1')), None);
+    assert_eq!(empty.apply(&Key::Esc), Some(Picked::Dismissed), "and Escape still lets go");
+    // A cursor that stands past the last row names no row either.
+    let mut past = Choice::new("Which?".into(), vec!["A".into(), "B".into()]);
+    past.cursor = 7;
+    assert_eq!(past.apply(&Key::Enter), None);
+    past.cursor = 1;
+    assert_eq!(past.apply(&Key::Enter), Some(Picked::Option(1)));
+}
