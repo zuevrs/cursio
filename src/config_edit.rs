@@ -2412,13 +2412,15 @@ mod tests {
         assert!(text.contains("size = 13.5\n"), "{text}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_device_or_a_folder_is_not_written_over() {
-        for path in ["/dev/null", "/tmp"] {
-            let error = save_in(Path::new(path), &[set_bool("terminal", "visual_bell", false)]).unwrap_err();
-            assert!(error.contains("is not a file"), "{error}");
-        }
+        // A folder and the null device, by the names that this system has for them.
+        let (device, folder): (std::path::PathBuf, std::path::PathBuf) = if cfg!(windows) { ("NUL".into(), std::env::temp_dir()) } else { ("/dev/null".into(), "/tmp".into()) };
+        let error = save_in(&folder, &[set_bool("terminal", "visual_bell", false)]).unwrap_err();
+        assert!(error.contains("is not a file"), "{error}");
+        // Windows takes the null device for a file (its attributes are a file's) and fails to write it, in the system's words; a Unix says it is not a file. Both leave it as it is.
+        let error = save_in(&device, &[set_bool("terminal", "visual_bell", false)]).unwrap_err();
+        assert!(error.contains(if cfg!(windows) { "nothing was changed" } else { "is not a file" }), "{error}");
     }
 
     #[cfg(unix)]
