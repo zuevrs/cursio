@@ -21,7 +21,7 @@ fn look_named(name: &str) -> SchemeFile {
 
 /// What a WezTerm file with a scheme of its own makes of it: the scheme is named `lua`, as the Lua text of a string has it.
 fn wezterm_look(lua: &str) -> Imported {
-    let ansi = vec!["'#203040'"; 8].join(", ");
+    let ansi = ["'#203040'"; 8].join(", ");
     let text = format!(
         "local config = {{}}\nconfig.color_scheme = '{lua}'\n\
          config.color_schemes = {{ ['{lua}'] = {{ foreground = '#e0e0e0', background = '#101010', ansi = {{ {ansi} }}, brights = {{ {ansi} }} }} }}\n\
