@@ -63,7 +63,7 @@ fn the_page_has_no_other_call_that_writes_makes_moves_or_starts() {
     ] {
         for (number, line) in text.lines().enumerate() {
             let code = line.split("//").next().unwrap_or_default();
-            for writer in ["fs::write(", "File::create", "create_dir", "OpenOptions", "remove_file(", "remove_dir", "fs::rename(", "fs::copy(", "Command::new(", "toml_edit", "to_writer("] {
+            for writer in ["fs::write(", "File::create", "create_dir", "OpenOptions", "remove_file(", "remove_dir", "fs::rename(", "fs::copy(", "Command::new(", "toml_edit", "to_writer(", "atomic_file::write"] {
                 assert!(!code.contains(writer), "{path}:{}: {writer}: the page of an agent writes its files only through `agent_sheet::write`: {}", number + 1, line.trim());
             }
         }
