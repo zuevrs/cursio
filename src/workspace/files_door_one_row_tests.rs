@@ -311,8 +311,9 @@ fn read_the_head(cx: &mut TestAppContext, width: f32, panes: &[PaneId], card_ope
 }
 
 /// The door gives way first in a head that has not the room for it, and the head keeps what it cannot do without: its name, the window's door, its `...` and its cross. The scenes are windows
-/// the layout makes, and the first card of those is never narrower than the layout's own least, so at 1180, 700 and 560 points (one pane, three at 700, the card of Files open) every head
-/// has the room: the window draws the door exactly where `files_door_fits` says, the door and the line `Files and changes` are the two ways to one thing (exactly one is there), and
+/// the layout makes, and the first card of those is never narrower than the layout's own least, so at 1180, 700 and 560 points a head of one or two panes (the card of Files open or away) has the room,
+/// and the head of one of three panes at 700 points has it only where the corner leaves it (a Mac's corner takes 131 of its 336 points, so there the door gives way and the window's menu has the
+/// line; the first run on a Mac showed that "every head has the room" had only been read on Windows): the window draws the door exactly where `files_door_fits` says, the door and the line `Files and changes` are the two ways to one thing (exactly one is there), and
 /// wherever the door is drawn the name of a Thread's head is drawn too. A head that has not the room (`head_row::HEAD_LEAST` beyond the two doors) is asked of the frames of a window of
 /// 700 and of 560 points (`doors_taken`, which `render_pane` asks of the card's own width): it keeps the window's door and has not the Files door.
 #[gpui_kit::test]
@@ -345,8 +346,13 @@ fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots
         }
         told.push((what, head.door));
     }
-    // The heads these windows have all have the room, so all of them have the door.
-    assert!(told.iter().all(|(_, door)| *door), "the heads the layout makes at these widths have the room for the door: {told:?}");
+    // A head of one or two panes has the room for the door at every width of the table. The head of one of three panes at 700 points is a third of the window: whether its card keeps the room
+    // beyond the corner depends on the corner (a Mac's takes 131 of its 336 points, a Windows window's is smaller), and what it has is already asserted above for each scene (the door where
+    // `files_door_fits` says, the line where it is not), so no claim is made about that one scene beyond the rule.
+    assert!(
+        told.iter().zip(scenes).all(|((_, door), (_, panes, _))| panes.len() > 2 || *door),
+        "a head of one or two panes has the room for the door at every width of the table: {told:?}"
+    );
     // A head that has the least beyond the two doors has both; one that has a point less gives the Files door up and keeps the window's: in the frame of a window of 700 points and of 560.
     for width in [700.0, 560.0] {
         let (_guard, handle, workspace) = open(cx, width, &[100], &HIS_HIDDEN, true);
