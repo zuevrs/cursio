@@ -462,12 +462,8 @@ fn ask(dir: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: Optio
 /// What the command says, when it has said it or the time to answer is up.
 fn output_of(mut command: Command) -> Result<Vec<u8>, String> {
     let mut child = command.spawn().map_err(|problem| crate::io_words::why(&problem))?;
-    let mut out = child.stdout.take().ok_or("no output")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = out.read_to_end(&mut bytes);
-        bytes
-    });
+    let out = child.stdout.take().ok_or("no output")?;
+    let reader = std::thread::spawn(move || read_at_most(out, MOST_OUTPUT));
     let deadline = Instant::now() + patience();
     loop {
         match child.try_wait() {
@@ -481,6 +477,20 @@ fn output_of(mut command: Command) -> Result<Vec<u8>, String> {
         }
     }
     Ok(reader.join().unwrap_or_default())
+}
+
+/// The most that is read of what a shell that is asked says.
+const MOST_OUTPUT: u64 = 8 << 20;
+
+/// What a shell said, from its output: nothing when it said more than `most` bytes (a shell that goes on talking is not read to its end, and what
+/// is cut off in the middle of a line is no answer).
+fn read_at_most(source: impl Read, most: u64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let _ = source.take(most.saturating_add(1)).read_to_end(&mut bytes);
+    if bytes.len() as u64 > most {
+        bytes.clear();
+    }
+    bytes
 }
 
 /// What fish would complete `line` with, in `dir`, by the fish at `shell` and a
@@ -1759,12 +1769,8 @@ fn ask_for_aliases(shell: &Path, home: Option<&Path>) -> Option<Vec<(String, Str
         command.env("HOME", home).env_remove("ZDOTDIR");
     }
     let mut child = command.spawn().ok()?;
-    let mut out = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = out.read_to_end(&mut bytes);
-        bytes
-    });
+    let out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || read_at_most(out, MOST_OUTPUT));
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
         match child.try_wait() {

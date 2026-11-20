@@ -81,3 +81,13 @@ fn a_link_among_the_refs_of_a_repository_is_not_walked_into() {
     let found = git_refs_in(odd.path());
     assert_eq!(words_of(&found), ["main"]);
 }
+
+#[test]
+fn a_shell_that_goes_on_talking_is_not_read_to_the_end_of_what_it_says() {
+    // More than is read is no answer. The stream is finite here (64 MB), so that a read without a bound ends too.
+    assert!(read_at_most(std::io::repeat(b'x').take(64 << 20), MOST_OUTPUT).is_empty());
+    assert_eq!(read_at_most(&b"words\n"[..], MOST_OUTPUT), b"words\n");
+    let exact = vec![b'y'; 1000];
+    assert_eq!(read_at_most(&exact[..], 1000), exact);
+    assert!(read_at_most(&vec![b'z'; 1001][..], 1000).is_empty());
+}
