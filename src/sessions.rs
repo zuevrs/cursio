@@ -236,7 +236,7 @@ crate::vendors::views::card_view! {
     /// fork of: its sessions live under `$PI_CODING_AGENT_DIR/sessions/--<path-with-dashes>--/<timestamp>_<uuid>.jsonl`, starting with a
     /// `{"type":"session","version":3,"id":...,"timestamp":...,"cwd":...}` header on line 1 (verified against a real Pi 0.73.1 session,
     /// `src/sessions/pi_0.73.1_real_session.jsonl`; see `omp_head` for what else is verified and what has not been seen in a real file).
-    Product { Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Dsh }
+    Product { Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Dsh, Droid }
 }
 
 impl TryFrom<crate::vendors::VendorId> for Product {

@@ -286,6 +286,8 @@ fn each_card_says_how_what_runs_is_read_and_the_agent_whose_list_needs_a_server_
             ("claude", Some(Way::Files)),
             ("codex", Some(Way::Files)),
             ("cursor-agent", Some(Way::Command)),
+            // Mended to the new fact (the door of Droid): Droid is a product now, and its card has no reader: its sessions are asked of it, and no list of what runs is read.
+            ("droid", None),
             ("dsh", Some(Way::Files)),
             // Gemini CLI keeps no list of what runs and has no server to ask: a card with no reader (this pin first left it out, and `Product::all` does name it).
             ("gemini", None),

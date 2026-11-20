@@ -263,6 +263,9 @@ mod windows_wsl_tests;
 // Gemini CLI's folder holds Antigravity's (`~/.gemini/antigravity-cli`), so a folder is its home only where it holds a file of its own (b2804).
 #[cfg(test)]
 mod gemini_home_tests;
+// What the cards say of their agents' own screens, read across all of them at once (the first message on the command line).
+#[cfg(test)]
+mod screen_door_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -2367,11 +2370,13 @@ mod tests {
                 assert!(models.is_empty(), "{vendor:?}");
                 assert!(recap.is_none(), "{vendor:?}");
             }
+            // Mended to the new fact (the door of Droid between its Thread and its own screen): Droid says what it has when it is asked, so its card has `asked_sessions`
+            // beside Cursor Agent, OpenCode, Gemini CLI and dsh. The pin named four.
             assert_eq!(
                 spec.asked_sessions.is_some(),
                 matches!(
                     vendor,
-                    VendorId::Cursor | VendorId::OpenCode | VendorId::Gemini | VendorId::Dsh
+                    VendorId::Cursor | VendorId::OpenCode | VendorId::Gemini | VendorId::Dsh | VendorId::Droid
                 ),
                 "{vendor:?} asked_sessions presence"
             );

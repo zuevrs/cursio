@@ -60,6 +60,8 @@ fn the_other_agents_keep_the_words_of_their_screens() {
         (Product::Cursor, format!("cursor-agent --resume {ID}"), "cursor-agent"),
         (Product::OpenCode, format!("opencode --session {ID}"), "opencode"),
         (Product::Gemini, format!("gemini --resume {ID}"), "gemini"),
+        // Mended to the new fact (the door of Droid between its Thread and its own screen): Droid is a product now, and its screen keeps its words as the others' do.
+        (Product::Droid, format!("droid --resume {ID}"), "droid"),
     ];
     assert_eq!(table.len(), Product::all().len() - 1, "every agent but dsh is in the table");
     for (product, resume, new) in table {
