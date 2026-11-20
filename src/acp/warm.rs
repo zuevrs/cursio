@@ -623,6 +623,12 @@ mod unix {
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 end_adapter(pid, &held);
+                // How the adapter ended is told before the socket is shut: the thread that waits for it says so after its last words, with a pause of its own, and a
+                // socket shut at once loses it, so the Thread heard an end with no code where a cold start hears the adapter's own.
+                let until = Instant::now() + LAST_WORDS * 2;
+                while ended.lock().unwrap_or_else(|e| e.into_inner()).is_none() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 return ending(code::TAKER_LEFT);
             }
             std::thread::sleep(Duration::from_millis(25));
