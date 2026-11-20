@@ -170,6 +170,9 @@ mod turn_tests;
 /// What a person's own git configuration and environment put into what is read through the shared wrapper: a signature's check, another encoding, the lines of `GIT_TRACE`.
 #[cfg(test)]
 mod config_leak_tests;
+/// The listings that only read (`log`, `branches`) take a person's words, which may hold the characters that their formats end a field and a record with.
+#[cfg(test)]
+mod framing_tests;
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
@@ -1985,9 +1988,19 @@ fn track(said: &str) -> (usize, usize) {
 /// What `git for-each-ref` said, in the format that `branches` asks for.
 pub fn parse_branches(said: &str) -> Vec<BranchRef> {
     let mut found = Vec::new();
-    for record in said.split('\x1e') {
-        let fields: Vec<&str> = record.trim_start_matches('\n').split('\x1f').collect();
-        let [head, full, short, upstream, tracked, oid, time, subject] = fields.as_slice() else { continue };
+    // A record ends with the mark and a line break, which git writes after every one: a subject has no line break, so a mark in one ends nothing. A list that was
+    // cut may end on the mark alone.
+    for record in said.split_inclusive("\x1e\n") {
+        // The end of the record is the mark and the line break; a mark before it is the subject's own.
+        let record = record.strip_suffix("\x1e\n").or_else(|| record.strip_suffix('\x1e')).unwrap_or(record);
+        // The subject is a commit's words and may hold the mark that ends a field: it is all that is left of the record after the other seven (the name of a ref
+        // has none: git refuses a control character in one).
+        let mut fields = record.trim_start_matches('\n').splitn(8, '\x1f');
+        let (Some(head), Some(full), Some(short), Some(upstream), Some(tracked), Some(oid), Some(time), Some(subject)) =
+            (fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
         // The one that a remote's `HEAD` points at is not a branch of its own.
         if full.ends_with("/HEAD") {
             continue;
@@ -1995,7 +2008,7 @@ pub fn parse_branches(said: &str) -> Vec<BranchRef> {
         let (ahead, behind) = track(tracked);
         found.push(BranchRef {
             name: short.to_string(),
-            current: *head == "*",
+            current: head == "*",
             remote: full.starts_with("refs/remotes/"),
             upstream: Some(upstream.to_string()).filter(|upstream| !upstream.is_empty()),
             ahead,
@@ -2088,9 +2101,14 @@ pub struct Commit {
 /// What `git log` said, in the format that `log` asks for.
 pub fn parse_log(said: &str) -> Vec<Commit> {
     let mut found = Vec::new();
-    for record in said.split('\x1e') {
-        let fields: Vec<&str> = record.trim_start_matches('\n').split('\x1f').collect();
-        let [oid, short, author, time, subject] = fields.as_slice() else { continue };
+    // A record ends with the mark and a line break, which git writes after every one: a subject and a name have no line break, so a mark in one ends nothing. A log
+    // that was cut may end on the mark alone.
+    for record in said.split_inclusive("\x1e\n") {
+        // The end of the record is the mark and the line break; a mark before it is the words' own.
+        let record = record.strip_suffix("\x1e\n").or_else(|| record.strip_suffix('\x1e')).unwrap_or(record);
+        let Some((oid, rest)) = record.trim_start_matches('\n').split_once('\x1f') else { continue };
+        let Some((short, rest)) = rest.split_once('\x1f') else { continue };
+        let Some((author, time, subject)) = author_time_subject(rest) else { continue };
         found.push(Commit {
             oid: oid.to_string(),
             short: short.to_string(),
@@ -2102,13 +2120,32 @@ pub fn parse_log(said: &str) -> Vec<Commit> {
     found
 }
 
+/// The author, the time and the subject of a record of `log`, from what stands after the short hash. The author is followed by a `<` and not by the mark that ends a field: a
+/// person may have put that mark in a name, and git's name never has a `<` (it ends where the address begins). The subject is last, so a mark in it stays. A record that
+/// the older way wrote (the three apart by the mark, which is how the tests of other parts write one) is read as it was.
+fn author_time_subject(rest: &str) -> Option<(&str, &str, &str)> {
+    let a_time = |time: &str| {
+        let digits = time.strip_prefix('-').unwrap_or(time);
+        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    if let Some((author, after)) = rest.split_once('<')
+        && let Some((time, subject)) = after.split_once('\x1f')
+        && a_time(time)
+    {
+        return Some((author, time, subject));
+    }
+    let mut fields = rest.splitn(3, '\x1f');
+    Some((fields.next()?, fields.next()?, fields.next()?))
+}
+
 /// The most commits that `log` gives.
 const MOST_LOG: usize = 500;
 
 /// The last `n` commits of the branch, the newest first. A branch with no commits has none.
 pub fn log(root: &Path, n: usize) -> Result<Vec<Commit>, Error> {
     let count = format!("-n{}", n.clamp(1, MOST_LOG));
-    let ran = git(root, &["log", &count, "--no-color", "--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1e"], QUICK, true, None)?;
+    // The author is followed by a `<` and not by a 0x1f (`author_time_subject`).
+    let ran = git(root, &["log", &count, "--no-color", "--format=%H%x1f%h%x1f%an%x3c%at%x1f%s%x1e"], QUICK, true, None)?;
     if !ran.ok() {
         // `fatal: your current branch 'main' does not have any commits yet`.
         return if ran.said().contains("does not have any commits yet") { Ok(Vec::new()) } else { Err(failure(&ran)) };

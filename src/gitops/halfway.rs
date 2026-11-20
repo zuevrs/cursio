@@ -99,3 +99,6 @@ pub fn words(old: &str, new: &str) -> String {
 pub fn way_back(old: &str, new: &str) -> String {
     format!("git read-tree -m -u {} {}", crate::handoff::shell_word(new), crate::handoff::shell_word(old))
 }
+
+#[cfg(test)]
+mod tip_tests;
