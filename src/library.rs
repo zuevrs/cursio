@@ -818,6 +818,9 @@ pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
             copy_tree(&entry.path(), &target)?;
         } else if kind.is_file() && name != ".DS_Store" {
             std::fs::copy(entry.path(), &target).map_err(|error| crate::io_words::cannot("copy", entry.path().display(), &error))?;
+            // Windows copies the read-only mark with the file, and a file with the mark is not written again (the library puts its own words in the copy of a SKILL.md): the copy is the library's.
+            #[cfg(windows)]
+            let _ = crate::os_fs::set_mode(&target, 0o644);
         }
     }
     Ok(())
