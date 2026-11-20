@@ -480,13 +480,15 @@ impl Line {
             }
             Key::Backspace if self.cursor > 0 => {
                 self.recall = None;
-                self.cursor -= 1;
-                self.text.remove(self.cursor);
+                let start = self.cluster_before(self.cursor);
+                self.text.drain(start..self.cursor);
+                self.cursor = start;
                 Edit::Changed
             }
             Key::Delete | Key::Ctrl('d') if self.cursor < self.text.len() => {
                 self.recall = None;
-                self.text.remove(self.cursor);
+                let end = self.cluster_after(self.cursor);
+                self.text.drain(self.cursor..end);
                 Edit::Changed
             }
             Key::Ctrl('d') if self.text.is_empty() => Edit::End,
@@ -501,11 +503,11 @@ impl Line {
                 }
             }
             Key::Left | Key::Ctrl('b') if self.cursor > 0 => {
-                self.cursor -= 1;
+                self.cursor = self.cluster_before(self.cursor);
                 Edit::Changed
             }
             Key::Right | Key::Ctrl('f') if self.cursor < self.text.len() => {
-                self.cursor += 1;
+                self.cursor = self.cluster_after(self.cursor);
                 Edit::Changed
             }
             Key::Home | Key::Ctrl('a') if self.cursor > 0 => {
@@ -561,6 +563,37 @@ impl Line {
             self.text.insert(self.cursor + offset, *ch);
         }
         self.cursor += chars.len();
+    }
+
+    /// Where the cluster that ends at `at` begins, in chars. A letter with its accents, an emoji with its skin or the parts that are joined to it, a flag,
+    /// are each one place for the cursor and one thing for a key to take back, as each is one thing to the person who typed it (`graphemes`: nothing that a
+    /// person reads is torn).
+    fn cluster_before(&self, at: usize) -> usize {
+        use unicode_segmentation::UnicodeSegmentation as _;
+        let text: String = self.text.iter().collect();
+        let mut start = 0;
+        for cluster in text.graphemes(true) {
+            let end = start + cluster.chars().count();
+            if at <= end {
+                return start;
+            }
+            start = end;
+        }
+        at.saturating_sub(1)
+    }
+
+    /// Where the cluster that `at` is in ends, in chars: the end of the line when `at` is past the last of them.
+    fn cluster_after(&self, at: usize) -> usize {
+        use unicode_segmentation::UnicodeSegmentation as _;
+        let text: String = self.text.iter().collect();
+        let mut end = 0;
+        for cluster in text.graphemes(true) {
+            end += cluster.chars().count();
+            if at < end {
+                return end;
+            }
+        }
+        self.text.len()
     }
 
     fn word_start(&self) -> usize {
@@ -873,6 +906,8 @@ impl Choice {
 
 #[cfg(test)]
 mod edges_tests;
+#[cfg(test)]
+mod cluster_edit_tests;
 #[cfg(test)]
 mod return_tests;
 
