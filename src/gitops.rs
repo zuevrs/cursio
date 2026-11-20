@@ -731,15 +731,18 @@ fn drain_by_thread(source: Option<impl Read + Send + 'static>, most: usize) -> D
 
 /// Takes from a command the variables that would point git at another repository than the folder it is run in: a shell
 /// that keeps the bare repository of its dotfiles in `GIT_DIR`, or a hook that started this program, has them, and `git -C`
-/// does not override them. Without this, `discard` and `commit` of a project would act on that other one.
+/// does not override them. Without this, `discard` and `commit` of a project would act on that other one. `gh` has two of its
+/// own: a shell of a person who works on one repository all day has `GH_REPO` in it, and every pull request that `gh` is asked
+/// for in another folder would be that repository's; `GH_HOST` sends what `gh` asks outside a repository (a clone, the check of a login)
+/// to another host than github.com, which is the one that these calls are for.
 pub(crate) fn forget_repository(command: &mut Command) {
     for variable in REPOSITORY_VARIABLES {
         command.env_remove(variable);
     }
 }
 
-/// The variables that point git at another repository, or at other objects, than the folder it is run in.
-const REPOSITORY_VARIABLES: [&str; 9] = [
+/// The variables that point git, or `gh`, at another repository, other objects or another host than the folder it is run in.
+const REPOSITORY_VARIABLES: [&str; 11] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -749,6 +752,8 @@ const REPOSITORY_VARIABLES: [&str; 9] = [
     "GIT_PREFIX",
     "GIT_NAMESPACE",
     "GIT_QUARANTINE_PATH",
+    "GH_REPO",
+    "GH_HOST",
 ];
 
 /// Runs a program in a folder and says what it said. The program gets no terminal (it is the leader of a session of

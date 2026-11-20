@@ -902,6 +902,9 @@ mod hostile_tests;
 mod ssh_alias_tests;
 
 #[cfg(test)]
+mod repo_env_tests;
+
+#[cfg(test)]
 mod tests {
     #[cfg(unix)]
     use super::super::tests::Place;
