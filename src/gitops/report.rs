@@ -392,8 +392,7 @@ fn said(text: Option<&str>) -> String {
     let clean = inert(text.unwrap_or_default());
     let clean = clean.trim();
     if clean.chars().count() > MOST_NOTE_CHARS {
-        let kept: String = clean.chars().take(MOST_NOTE_CHARS).collect();
-        return format!("{}\u{2026}", kept.trim_end());
+        return format!("{}\u{2026}", crate::graphemes::head(clean, MOST_NOTE_CHARS).trim_end());
     }
     clean.to_string()
 }
@@ -1065,3 +1064,6 @@ mod tests {
         assert_eq!(pr_review_comments(&place.dir.join("not-here")), Err(Error::NotARepo));
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;
