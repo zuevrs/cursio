@@ -336,6 +336,14 @@ impl Workspace {
             || self.sidebar.one_row.head_row.borrow().as_ref().is_some_and(|row| row.top.iter().any(|(pane, _)| *pane == id))
     }
 
+    /// What the corner takes from the room of the head that wears it (`corner_room`), in this frame: nothing for a head that wears none.
+    pub(super) fn corner_taken(&self, corner: Option<Corner>) -> f32 {
+        corner.map_or(0.0, |corner| {
+            let head = design::pane_head();
+            corner_room(corner.pad, head.left, self.corner_button_count(), head.gap)
+        })
+    }
+
     /// How many buttons the corner draws: the way back for the list, and the new tab's plus unless the person hid it. None where the corner draws none at rest (`OneRow::hover`): they are
     /// the pill's then, and its room is the corner's padding.
     pub(super) fn corner_button_count(&self) -> usize {
