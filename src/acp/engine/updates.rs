@@ -407,12 +407,16 @@ impl Engine {
                 }
                 if done && !task {
                     let ok = !matches!(status, "failed" | "error");
-                    let details = summary
-                        .into_iter()
-                        .flat_map(str::lines)
-                        .filter(|line| !line.trim().is_empty())
-                        .map(|line| Detail::Output(cut(line, MOST_LINE)))
-                        .collect();
+                    // What a card shows of what a tool printed is its first lines and its last, and how many are between (`transcript::cap`): all of a
+                    // summary was an event of any size, and a window drops one of more than `osc::REPORT_LIMIT` bytes whole, so the row never ended.
+                    let details = super::super::transcript::cap(
+                        summary
+                            .into_iter()
+                            .flat_map(str::lines)
+                            .filter(|line| !line.trim().is_empty())
+                            .map(|line| Detail::Output(cut(line, MOST_LINE)))
+                            .collect(),
+                    );
                     self.show(Draw::Ended { id: id.clone(), title: title.clone(), ok, details, printed: None }, out);
                 }
                 let note = crate::wire::SubagentNote {
