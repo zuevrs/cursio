@@ -150,6 +150,13 @@ pub fn run() {
             async {}
         })
         .detach();
+        // The ssh of a port forward is a program of its own that holds a port of this computer: it is let go of whichever way Cursio ends (the window's close
+        // button and the system's Quit as well as the menu's), where the menu's Quit alone told the forwards to end and went on to quit at once.
+        cx.on_app_quit(|_| {
+            crate::forward::stop_all();
+            async {}
+        })
+        .detach();
         // The end of the window, and the Mac's sleep and wake, are told to the window's own log. The sleep handler only records: the platform gives the
         // process a short time before it suspends.
         if !scripted {

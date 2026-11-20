@@ -695,10 +695,24 @@ pub fn stop_machine(machine: &str) {
     }
 }
 
-/// Ends every forward there is: the program is quitting, and an ssh that is left would hold its port for nobody.
+/// How long the program waits at its end for the forwards to let go of their ssh (`stop_all`): a supervisor looks every `LOOK`, so this is far more than it takes.
+const LET_GO_WITHIN: Duration = Duration::from_millis(1500);
+
+/// Ends every forward there is: the program is quitting, and an ssh that is left would hold its port for nobody. It comes back when each ssh was ended and waited
+/// for (`State::Ended` is said after `reap`) or after `LET_GO_WITHIN`: the program ends with the call, and what is not ended by then outlives it.
 pub fn stop_all() {
-    for run in runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter() {
+    let all = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    end_and_wait(&all, LET_GO_WITHIN);
+}
+
+/// Asks each of `list` to end, and waits until each says that it has, or until `within` is over.
+fn end_and_wait(list: &[Arc<Run>], within: Duration) {
+    for run in list {
         run.end();
+    }
+    let until = Instant::now() + within;
+    while list.iter().any(|run| run.state() != State::Ended) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -753,6 +767,8 @@ pub fn describe(machine: &str) -> String {
 mod cannot_listen_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod stop_all_tests;
 
 #[cfg(test)]
 mod tests {
