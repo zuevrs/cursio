@@ -141,7 +141,9 @@ fn row_text(row: &Row) -> String {
         Row::Agent(words) => ("Agent", words),
         Row::Edited(path) => ("Edited", path),
     };
-    let words = cut_whole(words, ROW_MOST);
+    // Every kind of line break is one `\n` first, so that a break that `lines` does not know (a lone `\r`, a vertical tab, U+2028) cannot begin a line of its own that has no indent.
+    let words = words.replace("\r\n", "\n").replace(['\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'], "\n");
+    let words = cut_whole(&words, ROW_MOST);
     let mut lines = words.lines();
     let mut out = format!("{label}: {}", lines.next().unwrap_or("").trim_end());
     for line in lines {
@@ -212,3 +214,5 @@ pub fn read(root: &Path, own: Option<&str>, id: &str, tail: Option<usize>) -> Re
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod breaks_tests;
