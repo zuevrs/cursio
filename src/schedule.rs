@@ -607,11 +607,13 @@ pub fn glob_matches(glob: &str, path: &str) -> bool {
     Held { glob: glob.as_bytes(), path, failed: Vec::new() }.names(0, 0, 0)
 }
 
-/// The folder to look in for the files a glob names: what is before its first wildcard, up to the last slash.
+/// The folder to look in for the files a glob names: what is before its first wildcard, up to the last slash. On Windows a glob that begins at the
+/// root of a drive (`D:/*.csv`) is looked for in the root, `D:/`: `D:` is the folder that a program of that drive is in.
 pub fn glob_folder(glob: &str) -> &str {
     let wild = glob.find(['*', '?']).unwrap_or(glob.len());
     match glob[..wild].rfind('/') {
         Some(0) => "/",
+        Some(2) if cfg!(windows) && matches!(glob.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic()) => &glob[..3],
         Some(slash) => &glob[..slash],
         None => "",
     }
@@ -621,6 +623,8 @@ pub fn glob_folder(glob: &str) -> &str {
 mod hostile_tests;
 #[cfg(test)]
 mod glob_chars_tests;
+#[cfg(test)]
+mod drive_root_tests;
 #[cfg(test)]
 mod step_tests;
 #[cfg(test)]
