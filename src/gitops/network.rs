@@ -33,7 +33,7 @@ impl Unreachable {
             Unreachable::Server { status } => format!("GitHub did not answer (error {status}); try again in a moment"),
             Unreachable::RateLimit { wait_secs: Some(secs) } => {
                 // A whole minute at least: a wait that is told shorter than it is sends a person back to a limit that is still there.
-                let secs = if *secs >= 60 { secs.div_ceil(60) * 60 } else { *secs };
+                let secs = if *secs >= 60 { secs.div_ceil(60).saturating_mul(60) } else { *secs };
                 format!("GitHub's rate limit is reached; try again in {}", crate::elapsed::span_fine(secs))
             }
             Unreachable::RateLimit { wait_secs: None } => "GitHub's rate limit is reached; try again later".to_string(),
@@ -226,3 +226,6 @@ fn git_transport(line: &str) -> Option<Unreachable> {
             .any(|word| rest.ends_with(word));
     (rest.starts_with("could not resolve hostname") || down).then_some(Unreachable::Network)
 }
+
+#[cfg(test)]
+mod huge_waits_tests;
