@@ -22,9 +22,10 @@ pub(crate) struct Place {
 
 impl Drop for Place {
     fn drop(&mut self) {
-        // Windows lets go of the lock of a file when it is closed too, but when it does depends on what it has to spare: a place that is let go of
-        // is free for the next try at once.
-        #[cfg(windows)]
+        // A place that is let go of is free for the next try at once, so the lock is let go of by name and not by the close of the file. Windows lets go of
+        // a lock when its file is closed too, but when it does depends on what it has to spare; and a lock of a Unix is the open file's, kept for as long as
+        // any copy of it is open: a program that another thread of the process starts has one until its `exec`, so a place that was closed was still held for
+        // those milliseconds, and the turn that asked next was told that every place was taken by a turn that had ended.
         os_socket::unlock(&self._file);
     }
 }
@@ -79,7 +80,6 @@ pub(crate) fn take(dir: &Path, limit: u32, beyond: bool) -> Asked {
         };
         match os_socket::try_lock(&held) {
             Lock::Busy => working += 1,
-            #[cfg(windows)]
             Lock::Taken => os_socket::unlock(&held),
             _ => {}
         }
@@ -130,6 +130,10 @@ impl Places {
         }
     }
 }
+
+// A place that is let go of is free for the next turn at once, whoever forks meanwhile.
+#[cfg(test)]
+mod fork_tests;
 
 #[cfg(test)]
 mod tests {
