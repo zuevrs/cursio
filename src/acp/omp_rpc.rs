@@ -2172,9 +2172,8 @@ impl RetryNotice {
     /// The first line of the provider's reason, for the tooltip of the line; none when it gave no words.
     pub fn why(&self) -> Option<String> {
         let first = self.reason.lines().map(str::trim).find(|line| !line.is_empty())?;
-        let mut chars = first.chars();
-        let kept: String = chars.by_ref().take(RETRY_WHY_CHARS).collect();
-        Some(if chars.next().is_some() { format!("{kept}\u{2026}") } else { kept })
+        let kept = crate::graphemes::head(first, RETRY_WHY_CHARS);
+        Some(if kept.len() < first.len() { format!("{kept}\u{2026}") } else { kept.to_string() })
     }
 }
 
