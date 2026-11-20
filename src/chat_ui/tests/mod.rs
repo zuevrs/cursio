@@ -184,3 +184,5 @@ mod visual_html_fence;
 mod thread_scene_entries;
 // The painter of a plugin's scene without a window: the spring, where a layer lies, the colours that are read of a picture, and that the words stay legible over the lightest and the darkest scene (b2699).
 mod scene_paint_plan;
+// What each card can ask of the person, kind by kind: a row for every card, and a test that fails for a card that has none.
+mod ask_kinds_by_card;
