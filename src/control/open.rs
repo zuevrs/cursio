@@ -526,10 +526,49 @@ trait Tabs {
     fn program(&mut self, pane: u32) -> Option<String>;
 }
 
-/// Opens the tab whose panes were typed for the dialect `guessed`.
+/// Opens the tab whose panes (`spec`) were typed for the dialect `guessed`, and sets it right where the server says that the program of the tab reads another, as `run_verb::started` does for the pane of a run:
+/// this command and the server work out the shell of a tab each in its own environment (`SHELL` may be set in the one and not in the other), and a line of one shell typed into another runs nothing and is
+/// waited for for ever. A program that the server does not name, or names and is no shell, leaves the tab as it was opened. For another dialect the tab is closed (a shell takes a moment to be ready for its first
+/// line, and the server is asked at once) and opened again, once, with the line of `words` spelt for it. The server judges that tab as it judged the first: the cap on helpers reads the line typed.
 #[cfg(any(windows, test))]
-fn opened_for_its_shell(tabs: &mut impl Tabs, spec: TabSpec, _words: &[String], _ending: Ending, _guessed: crate::os_shell::Dialect) -> Result<(u32, Vec<PaneInfo>), String> {
-    tabs.open(spec)
+fn opened_for_its_shell(tabs: &mut impl Tabs, spec: TabSpec, words: &[String], ending: Ending, guessed: crate::os_shell::Dialect) -> Result<(u32, Vec<PaneInfo>), String> {
+    let (tab, opened) = tabs.open(spec.clone())?;
+    let Some(told) = opened.first().and_then(|first| tabs.program(first.id)).as_deref().and_then(super::run_verb::dialect_told_by).filter(|told| *told != guessed) else {
+        return Ok((tab, opened));
+    };
+    for pane in &opened {
+        tabs.close(pane.id);
+    }
+    let typed = typed_for_dialect(told, words, ending)?;
+    let panes = spec.panes.into_iter().map(|launch| Launch { input: Some(typed.clone()), ..launch }).collect();
+    tabs.open(TabSpec { panes, ..spec })
+}
+
+#[cfg(windows)]
+impl Tabs for Line {
+    fn open(&mut self, spec: TabSpec) -> Result<(u32, Vec<PaneInfo>), String> {
+        open_tab(self, spec).map(|(tab, _, panes)| (tab, panes))
+    }
+
+    fn close(&mut self, pane: u32) {
+        let _ = self.call(&Request::Close { pane });
+    }
+
+    fn program(&mut self, pane: u32) -> Option<String> {
+        super::run_verb::program_of_pane(self, pane)
+    }
+}
+
+/// Opens the tab of `-e`. Where this computer is a Windows and the tab is its own, a tab for `--wait` or `--close` was typed for the shell that this command takes it to have (`typed_to_end_in_the_tab`), and it is set
+/// right where the server says that its program reads another dialect (`opened_for_its_shell`). Anywhere else the tab is opened as it was made.
+fn open_tab_for_its_shell(line: &mut Line, spec: TabSpec, words: &[String], ending: Option<Ending>) -> Result<(u32, Vec<PaneInfo>), String> {
+    #[cfg(windows)]
+    if let (Some(ending), None) = (ending, machine()) {
+        let guessed = crate::os_shell::dialect_of(Path::new(&crate::pty::user_shell()));
+        return opened_for_its_shell(line, spec, words, ending, guessed);
+    }
+    let _ = (words, ending);
+    open_tab(line, spec).map(|(tab, _, panes)| (tab, panes))
 }
 
 /// The name of the tab: the program (after any `NAME=value` that comes first), and the plain words that follow it, up to three. `tidy_name`
@@ -584,8 +623,9 @@ pub(super) fn run_in_tab(rest: &[String]) -> Done {
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
     let mut panes = tab_launches(vec![args.words.clone()], here(), caller, machine());
-    if wait || close {
-        let typed = typed_to_end_in_the_tab(&args.words, if wait { Ending::Wait } else { Ending::Close })?;
+    let ending = (wait || close).then(|| if wait { Ending::Wait } else { Ending::Close });
+    if let Some(ending) = ending {
+        let typed = typed_to_end_in_the_tab(&args.words, ending)?;
         for pane in &mut panes {
             pane.input = Some(typed.clone());
         }
@@ -593,7 +633,7 @@ pub(super) fn run_in_tab(rest: &[String]) -> Done {
     check_machine_power(caller, &panes.iter().filter_map(|pane| pane.input.as_deref()).collect::<Vec<_>>())?;
     let mut line = connect(true)?;
     let spec = TabSpec { name, layout: None, panes, focus: false, idem: None, ratio: None };
-    let (tab, _, opened) = open_tab(&mut line, spec)?;
+    let (tab, opened) = open_tab_for_its_shell(&mut line, spec, &args.words, ending)?;
     let pane_ids: Vec<u32> = opened.iter().map(|info| info.id).collect();
     let Some(&pane) = pane_ids.first() else {
         return Err(format!("the server opened tab {tab} with no pane in it"));
