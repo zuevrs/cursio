@@ -471,9 +471,15 @@ const POWERSHELL_CLOSE: &str =
 /// them, and a control character in the line is refused, as there: the console would read it as a key.
 #[cfg(any(windows, test))]
 fn typed_to_end(shell: &Path, words: &[String], ending: Ending) -> Result<String, String> {
+    typed_for_dialect(crate::os_shell::dialect_of(shell), words, ending)
+}
+
+/// The same for a shell that reads `dialect`, which is all that is taken of a shell here (`typed_to_end`), and all that the server can say of the one that a tab has (`opened_for_its_shell`).
+#[cfg(any(windows, test))]
+fn typed_for_dialect(dialect: crate::os_shell::Dialect, words: &[String], ending: Ending) -> Result<String, String> {
     use super::run_verb::{cmd_command_line, control_refused, powershell_command_line};
-    use crate::os_shell::{Dialect, POWERSHELL_CODE, dialect_of};
-    match dialect_of(shell) {
+    use crate::os_shell::{Dialect, POWERSHELL_CODE};
+    match dialect {
         Dialect::Posix => Ok(typed_for_sh(&command_line(words), ending)),
         Dialect::Cmd => {
             let line = cmd_command_line(words);
@@ -507,6 +513,23 @@ fn typed_to_end_in_the_tab(words: &[String], ending: Ending) -> Result<String, S
         return typed_to_end(Path::new(&crate::pty::user_shell()), words, ending);
     }
     Ok(typed_for_sh(&command_line(words), ending))
+}
+
+/// What `-e --wait` and `-e --close` ask of the session server for a tab, as `cursio run` asks it for a pane (`run_verb::Panes`).
+#[cfg(any(windows, test))]
+trait Tabs {
+    /// Opens the tab and says its number and its panes.
+    fn open(&mut self, spec: TabSpec) -> Result<(u32, Vec<PaneInfo>), String>;
+    /// Closes the pane. What the server says to it does not matter: the tab is opened again.
+    fn close(&mut self, pane: u32);
+    /// The name of the program that the pane runs (`pwsh`, `cmd`, `bash`), where the server can say it: only on a Windows, and not of a pane that is gone.
+    fn program(&mut self, pane: u32) -> Option<String>;
+}
+
+/// Opens the tab whose panes were typed for the dialect `guessed`.
+#[cfg(any(windows, test))]
+fn opened_for_its_shell(tabs: &mut impl Tabs, spec: TabSpec, _words: &[String], _ending: Ending, _guessed: crate::os_shell::Dialect) -> Result<(u32, Vec<PaneInfo>), String> {
+    tabs.open(spec)
 }
 
 /// The name of the tab: the program (after any `NAME=value` that comes first), and the plain words that follow it, up to three. `tidy_name`

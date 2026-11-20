@@ -6,6 +6,7 @@
 //! nothing on the input, so a Return that is never pressed reads as the end of it. No session server, no pane and no agent.
 
 use super::*;
+use crate::os_shell::Dialect;
 
 fn said(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
@@ -79,6 +80,76 @@ fn the_cap_on_helpers_reads_the_command_through_the_lines_of_cmd_and_of_powershe
         }
     }
     assert_ne!(power::asked_by_all(["claude --dangerously-skip-permissions"]), power::asked_by_all(["ls"]));
+}
+
+// ---- the shell that the tab has -------------------------------------------------------------------------------------------------------------
+
+/// The session server as `-e` has it for a tab: it records what it is asked to open and to close, and says what the program of every pane is. The panes of
+/// the first tab are numbered 10 and up, those of the second 20 and up.
+struct TabServer {
+    program: &'static str,
+    opened: Vec<TabSpec>,
+    closed: Vec<u32>,
+    asked: usize,
+}
+
+impl Tabs for TabServer {
+    fn open(&mut self, spec: TabSpec) -> Result<(u32, Vec<PaneInfo>), String> {
+        let panes = (0..spec.panes.len() as u32).map(|at| crate::wire::pane_info_for_test((self.opened.len() as u32 + 1) * 10 + at)).collect();
+        self.opened.push(spec);
+        Ok((self.opened.len() as u32, panes))
+    }
+
+    fn close(&mut self, pane: u32) {
+        self.closed.push(pane);
+    }
+
+    fn program(&mut self, _: u32) -> Option<String> {
+        self.asked += 1;
+        Some(self.program.to_string())
+    }
+}
+
+#[test]
+fn a_tab_whose_shell_reads_another_dialect_than_the_one_it_was_typed_for_is_closed_and_opened_again_with_the_line_of_that_one() {
+    let words = said(&["cmd", "/c", "echo", "a b"]);
+    for ending in [Ending::Wait, Ending::Close] {
+        for (guessed, program, told) in [
+            // A tab of `cmd` that was typed for PowerShell and a tab of PowerShell that was typed for `cmd`: this command works out the shell of the tab in its own
+            // environment, and the server in its own.
+            (Dialect::PowerShell, "cmd", Some(Dialect::Cmd)),
+            (Dialect::Cmd, "pwsh", Some(Dialect::PowerShell)),
+            (Dialect::Cmd, "powershell", Some(Dialect::PowerShell)),
+            // A tab that reads what it was typed, and a program that is no shell, are left as they were opened.
+            (Dialect::PowerShell, "pwsh", None),
+            (Dialect::Cmd, "cmd", None),
+            (Dialect::PowerShell, "node", None),
+        ] {
+            let typed = typed_for_dialect(guessed, &words, ending).expect("a line that can be typed");
+            let spec = TabSpec { name: Some("echo".into()), panes: vec![Launch { input: Some(typed.clone()), ..Launch::default() }], ..TabSpec::default() };
+            let mut server = TabServer { program, opened: Vec::new(), closed: Vec::new(), asked: 0 };
+            let (tab, panes) = opened_for_its_shell(&mut server, spec.clone(), &words, ending, guessed).expect("the tab opens");
+            let ids: Vec<u32> = panes.iter().map(|pane| pane.id).collect();
+            let what = format!("{ending:?}: {guessed:?} -> {program}");
+            let Some(told) = told else {
+                assert_eq!((tab, ids), (1, vec![10]), "{what}");
+                assert_eq!(server.opened, vec![spec], "{what}");
+                assert!(server.closed.is_empty(), "{what}");
+                assert_eq!(server.asked, 1, "{what}");
+                continue;
+            };
+            // The first tab has the line that was guessed, and is closed; the second is the same tab with the line spelt for the program that its pane has.
+            let again = typed_for_dialect(told, &words, ending).expect("a line that can be typed");
+            assert_ne!(again, typed, "{what}");
+            assert_eq!(server.opened.len(), 2, "{what}");
+            assert_eq!(server.opened[0], spec, "{what}");
+            assert_eq!(server.opened[1], TabSpec { panes: vec![Launch { input: Some(again), ..Launch::default() }], ..spec }, "{what}");
+            assert_eq!(server.closed, vec![10], "{what}");
+            assert_eq!((tab, ids), (2, vec![20]), "{what}");
+            // The second tab is not asked about again: one correction, and the command goes on.
+            assert_eq!(server.asked, 1, "{what}");
+        }
+    }
 }
 
 // ---- the lines run by the real shells --------------------------------------------------------------------------------------------------------
