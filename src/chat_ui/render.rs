@@ -164,6 +164,9 @@ fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut
         // Where the capture of a window is on, the window behind Cursio and the others are offered under them (b2604, d).
         #[cfg(not(all(windows, not(test))))]
         let menu = attach_window::rows(menu, &view, window, cx);
+        // A PC's build offers no other window to attach (the eyes of that capture are the Mac's), so the rows are not added and nothing here uses `window`.
+        #[cfg(all(windows, not(test)))]
+        let _ = window;
         menu.min_w(px(PLUS_LIST_LEAST))
     }
 }
