@@ -145,6 +145,22 @@ const SHEET: SettingsSheet = SettingsSheet {
     note: None,
 };
 
+/// How Antigravity lists its sessions: Cursio reads no file of its (where it keeps them is on no page), and it says what it has when it is asked (ACP `session/list`, which its real
+/// `initialize` of 1.5.11 lists among its session capabilities as Gemini CLI's and Droid's do, and whose answer `asked` keeps).
+pub struct AntigravityAsked;
+
+pub static ASKED: AntigravityAsked = AntigravityAsked;
+
+impl super::VendorAskedStore for AntigravityAsked {
+    fn sessions(&self, roots: &[std::path::PathBuf], dir: &std::path::Path, reach: crate::sessions::Reach<'_>) -> Vec<crate::sessions::Past> {
+        crate::asked::sessions_in(crate::sessions::Product::Antigravity, dir, roots, reach)
+    }
+
+    fn has_content(&self, dir: &std::path::Path, who: &str, cwd: &std::path::Path, id: &str) -> bool {
+        crate::asked::has_content(dir, who, cwd, id)
+    }
+}
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Antigravity,
     key: "antigravity",
@@ -194,7 +210,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: None,
     // No recorded turn of it exists yet, so no way of wording its tool results is known to differ from the common one.
     acp_quirks: &super::NO_QUIRKS,
-    asked_sessions: None,
+    // Its sessions are the ones it says it has when it is asked, as Gemini CLI's and Droid's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
+    asked_sessions: Some(&ASKED),
     // The mark of Google's Antigravity CLI (`assets/logos/antigravity.svg`): `antigravity.svg` of Lobe Icons (MIT) at commit 9752d967494e48d8f83f2808feb2b0207bf70997, its one path kept
     // as it is (`assets/logos/NOTICE`). The file is in one ink and has no hue of its own, so the card writes no colour for it.
     mark: super::VendorMark {
@@ -231,7 +248,17 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
-    session: super::session_facts::SessionFacts::NONE,
+    // `agy --conversation <id>` resumes a conversation by its id in its own screen, and `-c` goes to the last one (its CLI commands page, saved 2026-11-18). NOT seen: that the id that a Thread's `session/new`
+    // gives is the id that `--conversation` takes (its page says nothing of the two being one), and `agy --conversation` of such an id on a real Antigravity opening the same conversation; that is owed
+    // to one run of the real program. No words fork a conversation in its screen: no page names any, and its real `initialize` lists `additionalDirectories`, `close`, `list`, `load` and `resume`, and no `fork`.
+    session: super::session_facts::SessionFacts {
+        resume_words: &["agy", "--conversation"],
+        format: None,
+        fork: super::session_facts::ForkOnScreen::No,
+        native_source: None,
+        wire: "antigravity",
+        in_a_thread: super::session_facts::InAThread::Never,
+    },
     mcp_install: false,
     extension: None,
     hook_words: super::hook_words::HookWords::NONE,

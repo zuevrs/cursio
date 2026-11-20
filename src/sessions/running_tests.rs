@@ -283,6 +283,8 @@ fn each_card_says_how_what_runs_is_read_and_the_agent_whose_list_needs_a_server_
     assert_eq!(
         ways,
         [
+            // Mended to the new fact (the door of Antigravity): Antigravity is a product now (its program, `agy`, is its key), and its card has no reader: where it keeps what runs is not known.
+            ("agy", None),
             ("claude", Some(Way::Files)),
             ("codex", Some(Way::Files)),
             ("cursor-agent", Some(Way::Command)),

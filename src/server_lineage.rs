@@ -92,8 +92,8 @@ fn value_after<'a>(words: &'a [String], flag: &str) -> Option<&'a str> {
 }
 
 /// What a line that starts a pane says of its agent. A Thread's line names it (`acp --name "Claude Code"`); another line's first word is the
-/// agent's program (not a word with an `=`: that is a variable put before it). The session is what follows `--resume`, `--session` or the
-/// word `resume` (Codex), and only an id that can be typed there (`sessions::valid_session_id`): anything else is not one. A line that is
+/// agent's program (not a word with an `=`: that is a variable put before it). The session is what follows `--resume`, `--session`,
+/// `--conversation` (Antigravity) or the word `resume` (Codex), and only an id that can be typed there (`sessions::valid_session_id`): anything else is not one. A line that is
 /// no agent's says nothing.
 pub(super) fn start_of(line: &str) -> Start {
     let words = words_of(line);
@@ -108,7 +108,7 @@ pub(super) fn start_of(line: &str) -> Start {
             .and_then(|word| crate::vendors::by_binary(word))
             .map(|vendor| vendor.spec().key.to_string()),
     };
-    let session = ["--resume", "--session", "resume"]
+    let session = ["--resume", "--session", "--conversation", "resume"]
         .iter()
         .find_map(|flag| value_after(own, flag))
         .filter(|id| crate::lineage::keeps_session(id))

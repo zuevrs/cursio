@@ -78,6 +78,14 @@ fn every_agents_own_way_back_is_read_back_into_the_same_agent_and_session() {
 }
 
 #[test]
+fn the_flag_of_antigravitys_screen_is_read_back_as_the_session_and_an_option_after_it_is_no_id() {
+    // Its screen is typed `agy --conversation <id>` (`Product::resume`), and the session of a pane that was started so is that id; the agent is named by its card's key.
+    let start = server_lineage::start_of("agy --conversation 9a1b2c3d-4e5f\r");
+    assert_eq!((start.agent.as_deref().and_then(crate::vendors::by_key), start.session.as_deref()), (Some(crate::vendors::VendorId::Antigravity), Some("9a1b2c3d-4e5f")));
+    assert_eq!(server_lineage::start_of("agy --conversation --model m\r").session, None, "an option is not an id");
+}
+
+#[test]
 fn a_line_that_is_no_agents_says_nothing_and_a_session_is_only_one_that_can_be_typed() {
     let start = |line: &str| server_lineage::start_of(line);
     let said = |agent: Option<&str>, session: Option<&str>| server_lineage::Start { agent: agent.map(str::to_string), session: session.map(str::to_string) };

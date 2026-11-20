@@ -34,7 +34,8 @@ fn what_no_page_names_gets_no_place_and_every_kind_of_the_customize_view_says_it
     assert!(card.mcp_project_discovery_rels.is_empty() && card.mcp_home_discovery_rels.is_empty());
     assert!(card.skills_subdir.is_none() && card.no_skills_reason.is_none(), "it has skills (`/skills`) but no page names their folder");
     assert!(card.prompt_folders.is_empty() && card.own_places.is_empty());
-    assert!(card.sessions.is_none() && card.hooks.is_none() && card.asked_sessions.is_none(), "where it keeps its sessions and how its hooks are worded are on no page");
+    // Mended to the new fact (the door of Antigravity): it lists what Antigravity says when it is asked (`asked_sessions`, as Gemini CLI's and Droid's are); this line said it had none. Where it keeps its sessions and how its hooks are worded are still on no page.
+    assert!(card.sessions.is_none() && card.hooks.is_none() && card.asked_sessions.is_some(), "where it keeps its sessions and how its hooks are worded are on no page");
     let custom = &card.customize;
     for (kind, cell) in [
         ("skills", &custom.skills),
