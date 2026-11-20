@@ -8,7 +8,7 @@
 //! permission, so a line that asks for full access is above it and the same line is let through for a Manager that has full access.
 
 use super::power_cap::set_test_words;
-use super::typed_line::{Line, Typed};
+use super::typed_line::{Line, Typed, Writing};
 use super::*;
 use crate::plugin_proto::{ERR_REFUSED, HostCall};
 
@@ -329,4 +329,56 @@ fn the_keys_of_a_line_editor_make_the_line_that_they_make() {
     assert_eq!(goes_on("a \\\\", "b"), ["b"], "two backslashes are one, and escape nothing");
     assert_eq!(goes_on("a 'x'", "b"), ["b"]);
     assert_eq!(goes_on("a \"x", "b"), ["a \"x\nb", "a \"x\nb\n"], "a quote that stays open is read as it was at the Return and as it stands");
+}
+
+// ---- pieces that overlap ------------------------------------------------------------------------------------------------------------------------------------------
+
+/// What the shell of the pane was given, as the chunks that were written to it in the order that they were written, until none comes for a while.
+fn written(seat: &Seat) -> Vec<Vec<u8>> {
+    std::iter::from_fn(|| seat.shell.recv_timeout(Duration::from_millis(700)).ok()).collect()
+}
+
+/// The lines that a shell holds once it is given `chunks`: the bytes are the keys of a line editor, which `Line` follows, and each line is what the cap reads as a start.
+fn held_by_the_shell(chunks: &[Vec<u8>]) -> Vec<String> {
+    let bytes = chunks.concat();
+    Line::default().typing(0, &Typed::Text { text: &String::from_utf8_lossy(&bytes), enter: false }).reads
+}
+
+#[test]
+fn a_piece_that_comes_while_the_return_of_the_one_before_is_still_to_be_written_waits_for_it() {
+    let seat = seat(SAFE);
+    // `cod` and its Return, which is written a moment after the text, and at once the rest of a start. Read one after the other, `cod` is a line that the Return ended and the rest is a line of
+    // its own; written as they were asked, the shell was given `cod`, the rest, and then the Return: `codex -s danger-full-access`, which no reading had seen.
+    assert_eq!(send(&seat, "cod", true), None);
+    assert_eq!(send(&seat, "ex -s danger-full-access", false), None, "the rest is a line of its own, once the Return is written");
+    let chunks = written(&seat);
+    assert_eq!(chunks, [b"cod".to_vec(), b"\r".to_vec(), b"ex -s danger-full-access".to_vec()], "written in the order that they were read");
+    assert_eq!(held_by_the_shell(&chunks), ["cod", "ex -s danger-full-access"]);
+}
+
+#[test]
+fn a_piece_that_comes_while_the_keys_of_the_one_before_are_still_being_pressed_waits_for_them() {
+    let seat = seat(SAFE);
+    // `Right` moves nothing in an empty line and the `s` comes a key gap later: the rest of a start that is sent in between was written before that `s`, so that the shell held
+    // `codex -s danger-full-access` where the line that was read was `scodex -s danger-full-acces`.
+    assert_eq!(press(&seat, &names(&["right", "s"])), None);
+    assert_eq!(send(&seat, NEARLY, false), None, "after the `s`, the rest is read as `scodex -s danger-full-acces`, which is no start");
+    let chunks = written(&seat);
+    assert_eq!(held_by_the_shell(&chunks), ["scodex -s danger-full-acces"], "what the shell holds is what was read");
+}
+
+#[test]
+fn a_piece_that_waits_too_long_is_refused_and_a_refused_piece_gives_the_right_to_write_back() {
+    let seat = seat(SAFE);
+    let pane = seat.server.pane(SHELL).expect("the shell");
+    let first = Writing::begin(&pane).expect("nothing is being written");
+    let told = Writing::begin_within(&pane, Duration::from_millis(80)).expect_err("a piece is being written");
+    assert!(told.starts_with("refused: a piece is still being written into pane "), "{told}");
+    drop(first);
+    assert!(Writing::begin_within(&pane, Duration::from_millis(80)).is_ok(), "free again once the first is dropped");
+    // A start that is refused takes nothing with it: the next piece is not made to wait for it.
+    let began = Instant::now();
+    assert_eq!(send(&seat, DANGER, false), Some(refusal()));
+    assert_eq!(send(&seat, "echo hi", false), None, "the refused piece gave the right back");
+    assert!(began.elapsed() < Duration::from_secs(10), "and did not make the next one wait");
 }

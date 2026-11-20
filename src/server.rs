@@ -2191,11 +2191,10 @@ impl Server {
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
-                if let Some(typing) = typing {
-                    self.keep_typing(typing);
-                }
+                let writing = typing.and_then(|typing| self.keep_typing(typing));
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &text, enter, move |res| {
+                    drop(writing);
                     let _ = tx.send(res);
                 });
                 match rx.recv_timeout(Duration::from_secs(2)) {
@@ -2216,11 +2215,10 @@ impl Server {
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
-                if let Some(typing) = typing {
-                    self.keep_typing(typing);
-                }
+                let writing = typing.and_then(|typing| self.keep_typing(typing));
                 let (tx, rx) = mpsc::channel();
                 self.press(pane, keys, move |res| {
+                    drop(writing);
                     let _ = tx.send(res);
                 });
                 match rx.recv_timeout(Duration::from_secs(2)) {
@@ -2316,11 +2314,10 @@ impl Server {
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
-                if let Some(typing) = typing {
-                    self.keep_typing(typing);
-                }
+                let writing = typing.and_then(|typing| self.keep_typing(typing));
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &text, true, move |res| {
+                    drop(writing);
                     let _ = tx.send(res);
                 });
                 match rx.recv_timeout(Duration::from_secs(2)) {
@@ -2410,11 +2407,10 @@ impl Server {
                 if let Err(msg) = self.gate_plugin_input(pane, true) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
-                if let Some(typing) = typing {
-                    self.keep_typing(typing);
-                }
+                let writing = typing.and_then(|typing| self.keep_typing(typing));
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &response, true, move |res| {
+                    drop(writing);
                     let _ = tx.send(res);
                 });
                 match rx.recv_timeout(Duration::from_secs(2)) {
@@ -5119,7 +5115,13 @@ impl Server {
     fn handle(self: &Arc<Self>, client: &Arc<Client>, request: Request) -> bool {
         // What an agent types into a plain shell in pieces is read as the line that the pieces make with the ones before them, and kept for the next only once it is let through
         // (`typed_line`).
-        let mut typing = self.typing_of(&request);
+        let mut typing = match self.typing_of(&request) {
+            Ok(typing) => typing,
+            Err(message) => {
+                client.reply(&Reply::Error { pane: None, message });
+                return true;
+            }
+        };
         let verdict = match (&typing, &request) {
             (Some(typing), Request::Say { from, .. } | Request::Keys { from, .. }) => {
                 let line = Request::Say { pane: typing.pane, text: typing.text(), enter: false, from: *from, when_idle: false, force: false };
@@ -5195,11 +5197,10 @@ impl Server {
                         client.reply(&Reply::Ok);
                     }
                     InputDecision::Send => {
-                        if let Some(typing) = typing.take() {
-                            self.keep_typing(typing);
-                        }
+                        let writing = typing.take().and_then(|typing| self.keep_typing(typing));
                         let client = client.clone();
                         self.say(pane, &text, enter, move |result| {
+                            drop(writing);
                             match result {
                                 Ok(()) => client.reply(&Reply::Ok),
                                 Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
@@ -5248,14 +5249,13 @@ impl Server {
                         client.reply(&Reply::Ok);
                     }
                     InputDecision::Send => {
-                        if let Some(typing) = typing.take() {
-                            self.keep_typing(typing);
-                        }
+                        let writing = typing.take().and_then(|typing| self.keep_typing(typing));
                         let client = client.clone();
                         if let Some(pane) = self.pane(pane) {
                             self.after_input(&pane);
                         }
                         self.press(pane, keys, move |result| {
+                            drop(writing);
                             match result {
                                 Ok(()) => client.reply(&Reply::Ok),
                                 Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),

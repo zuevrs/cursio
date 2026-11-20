@@ -214,7 +214,7 @@ impl Server {
     /// pieces is read as the line that the pieces make (`typed_line`), so the answer is the line that is left in the pane when it is let through, for the caller to keep once the
     /// typing itself is let through. Text for an agent is a prompt and is let through as before, and so is a pane that is not there (the call says so itself): there is no line to keep.
     pub(super) fn check_plugin_typing(&self, plugin: &str, target: u32, input: &typed_line::Typed) -> Result<Option<typed_line::Typing>, String> {
-        let Some(typing) = self.typing_into(target, input) else {
+        let Some(typing) = self.typing_into(target, input)? else {
             return Ok(None);
         };
         let asked = power::asked_by_all(typing.reads.iter().map(String::as_str)).join(typing.floor());
