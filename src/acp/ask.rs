@@ -200,7 +200,7 @@ impl Ask {
     }
 
     /// The answer that allows just this.
-    fn allowing(&self) -> Option<usize> {
+    pub(super) fn allowing(&self) -> Option<usize> {
         [Way::AllowOnce, Way::AllowAlways]
             .iter()
             .find_map(|way| self.offers.iter().position(|offer| offer.way == *way))

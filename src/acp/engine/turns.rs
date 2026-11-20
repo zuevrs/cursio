@@ -1412,11 +1412,7 @@ fn pasted_ask_choice(pending: &Pending, raw: &str) -> Option<usize> {
     match &pending.what {
         What::Permission => {
             if yes {
-                return pending
-                    .ask
-                    .offers
-                    .iter()
-                    .position(|offer| matches!(offer.way, Way::AllowOnce | Way::AllowAlways));
+                return pending.ask.allowing();
             }
             if no {
                 return pending.ask.rejecting();
@@ -2053,6 +2049,39 @@ mod tests {
         out.clear();
         engine.key(Key::Esc, &mut out);
         assert!(engine.cancelling.is_some());
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
+    }
+
+    /// A pasted `yes` answers a permission with the offer that allows just this, as `--approve all` does (`Ask::allowing`), wherever the agent lists it: an
+    /// agent that lists `Always Allow` first (Claude Code's adapter does) is not answered with the grant that stays for good by a word that meant this once. Where
+    /// the only offer that allows is the one for good, it is that one; a pasted `no` takes the refusal of this one before the refusal for good.
+    #[test]
+    fn a_pasted_yes_allows_once_wherever_the_agent_lists_that_offer() {
+        let mut opts = parse_args(&["pi".to_string()], true, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        let mut out = Vec::new();
+        engine.start(&mut out);
+        engine.session_ready(json!({"sessionId": "s-yes"}), &mut out);
+        let offer = |id: &str, name: &str, kind: &str| json!({"optionId": id, "name": name, "kind": kind});
+        let cases = [
+            ("yes", vec![offer("always", "Always Allow", "allow_always"), offer("once", "Allow", "allow_once"), offer("deny", "Reject", "reject_once")], "once"),
+            ("allow", vec![offer("always", "Always Allow", "allow_always"), offer("once", "Allow", "allow_once"), offer("deny", "Reject", "reject_once")], "once"),
+            ("yes", vec![offer("always", "Always Allow", "allow_always"), offer("deny", "Reject", "reject_once")], "always"),
+            ("no", vec![offer("never", "Always Reject", "reject_always"), offer("deny", "Reject", "reject_once"), offer("once", "Allow", "allow_once")], "deny"),
+        ];
+        for (at, (pasted, options, taken)) in cases.into_iter().enumerate() {
+            out.clear();
+            engine.permission(json!(90 + at), &json!({"toolCall": {"toolCallId": format!("tc-yes-{at}"), "title": "Read Cargo.toml"}, "options": options}), &mut out);
+            assert_eq!(engine.asks.len(), 1, "case {at}: the permission is put to the person");
+            out.clear();
+            engine.key(Key::Paste(pasted.into()), &mut out);
+            assert!(engine.asks.is_empty(), "case {at}: a pasted {pasted} settles the ask");
+            assert!(
+                out.iter().any(|o| matches!(o, Out::Agent(line) if line.contains(&format!("\"optionId\":\"{taken}\"")))),
+                "case {at}: a pasted {pasted} is answered with the offer {taken}"
+            );
+        }
         crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
     }
 
