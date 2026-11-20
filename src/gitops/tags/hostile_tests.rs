@@ -26,7 +26,7 @@ fn a_tag_that_is_made_with_a_unit_separator_in_its_words_is_the_tag_that_comes_b
     let made = tag_new(&repo, "v1", Some(&format!("Release{US}one"))).unwrap();
     assert_eq!((made.name.as_str(), made.annotated), ("v1", true));
     assert_eq!(made.subject, format!("Release{US}one"));
-    assert_eq!(tags(&repo).unwrap(), [made.clone()]);
+    assert_eq!(tags(&repo).unwrap(), std::slice::from_ref(&made));
     assert_eq!(tag_delete(&repo, "v1", true).unwrap(), made);
     assert_eq!(tags(&repo).unwrap(), []);
 }
