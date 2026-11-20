@@ -13,6 +13,7 @@ mod dead_ends;
 mod hostile;
 mod device_rows;
 mod dialects;
+mod windows_exit_codes;
 mod options;
 mod models_odd_turn;
 mod omp_host_tools;
