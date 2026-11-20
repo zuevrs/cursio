@@ -135,11 +135,16 @@ fn the_card_finds_the_file_of_the_helper_that_a_call_began_and_never_one_it_did_
         let error = claude_helper_record(&claude_home, session, launch).expect_err("no file for this one");
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{session:?} {launch:?}");
     }
-    // A file that names no call, or is not JSON, is not a helper of anyone's; a name that is not an agent's is no file of one.
-    std::fs::write(home.folder().join("agent-a3.meta.json"), "{\"agentType\": \"Explore\"}").unwrap();
-    std::fs::write(home.folder().join("agent-a4.meta.json"), "{ not json").unwrap();
-    std::fs::write(home.folder().join("notes.meta.json"), json!({"toolUseId": "toolu_notes"}).to_string()).unwrap();
-    assert!(claude_helper_record(&claude_home, "s1", "toolu_notes").is_err());
+    // A file that names no call, or is not JSON, is not a helper of anyone's; a name that is not an agent's is no file of one. Each has the file of its words beside it, so that
+    // one that was taken for a helper's is found: with no such file the lookup would end in the words of a file that is not there, as it does for one that was passed over.
+    for (agent, meta) in [("agent-a3", "{\"agentType\": \"Explore\"}"), ("agent-a4", "{ not json"), ("notes", "{\"toolUseId\": \"toolu_notes\"}")] {
+        std::fs::write(home.folder().join(format!("{agent}.meta.json")), meta).unwrap();
+        std::fs::write(home.folder().join(format!("{agent}.jsonl")), user(json!("brief")) + "\n").unwrap();
+    }
+    for launch in ["toolu_notes", "toolu_nobody"] {
+        let error = claude_helper_record(&claude_home, "s1", launch).expect_err("no file is the helper of a call that none of them names");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{launch}");
+    }
     assert_eq!(claude_helper_record(&claude_home, "s1", CALL).unwrap(), home.folder().join("agent-a2.jsonl"));
 }
 
