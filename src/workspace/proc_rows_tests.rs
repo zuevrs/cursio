@@ -341,3 +341,35 @@ fn a_row_says_how_it_stands_in_the_same_words_everywhere() {
         ["Running", "Done", "Asked to stop", "Still running"]
     );
 }
+
+/// A folder of Windows that is longer than a row keeps (`FOLDER_LONGEST`), with a name that fits.
+const DEEP_FOLDER: &str = r"C:\work\projects\some\very\deeply\nested\place\worktree-name";
+
+/// A folder that a row says is cut between its folders where it is a path of Windows, with the name that it ends in whole; a Unix cuts it as a word is cut.
+fn is_cut_with_its_name_whole(folder: Option<&str>) -> bool {
+    let folder = folder.expect("a folder");
+    folder.chars().count() < DEEP_FOLDER.chars().count() && (!cfg!(windows) || folder.ends_with("\\\u{2026}\\worktree-name"))
+}
+
+#[test]
+fn the_folder_of_a_row_of_the_window_sample_is_cut_with_the_name_it_ends_in_whole() {
+    let mut served = proc(201, 100, 40, &["node", "server.js"]);
+    served.cwd = Some(DEEP_FOLDER.to_string());
+    let rows = rows_of(&[served], &facts());
+    assert_eq!(names(&rows), ["node server.js"]);
+    assert!(is_cut_with_its_name_whole(rows[0].folder.as_deref()), "{:?}", rows[0].folder);
+}
+
+#[test]
+fn the_folder_of_a_program_that_a_thread_left_running_is_cut_with_the_name_it_ends_in_whole() {
+    let left = crate::running::Left {
+        pid: 201,
+        name: "node server.js".to_string(),
+        folder: Some(DEEP_FOLDER.to_string()),
+        since: 0,
+        tail: Vec::new(),
+        stop: crate::running::StopState::Running,
+    };
+    let row = ProcRow::of_left(&left, Some("/Users/me"));
+    assert!(is_cut_with_its_name_whole(row.folder.as_deref()), "{:?}", row.folder);
+}
