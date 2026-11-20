@@ -89,6 +89,27 @@ fn a_log_that_is_read_for_what_a_turn_made_is_not_made_to_check_the_signature_of
     assert!(!ran.exists(), "git has not been made to run gpg for a log that has no use for what it says");
 }
 
+#[test]
+fn a_signed_commit_is_a_row_of_the_graph_with_its_own_hash_and_words_and_so_is_the_one_before_it() {
+    use crate::gitops::graph::{graph, is_oid};
+    let Some(place) = Place::new("graph_signed") else { return };
+    let repo = place.repo("p");
+    place.write(&repo, "a.txt", "base\n");
+    place.save(&repo, "Base");
+    place.git(&repo, &["checkout", "-q", "-b", "feat"]);
+    place.write(&repo, "b.txt", "b\n");
+    place.save(&repo, "Add b");
+    let ran = sign_the_tip(&repo);
+    place.write(&repo, "c.txt", "c\n");
+    place.save(&repo, "Add c");
+
+    let found = graph(&repo, "main").unwrap();
+    let rows: Vec<&str> = found.rows.iter().take(2).map(|row| row.commit.subject.as_str()).collect();
+    assert_eq!(rows, ["Add c", "Add b"], "{:?}", found.rows);
+    assert!(found.rows.iter().all(|row| is_oid(&row.commit.oid)), "{:?}", found.rows);
+    assert!(!ran.exists(), "git has not been made to run gpg for a log that has no use for what it says");
+}
+
 #[cfg(feature = "gui")]
 #[test]
 fn the_check_of_a_signature_that_git_prints_into_the_log_is_no_part_of_a_revision_offered_for_a_file() {
