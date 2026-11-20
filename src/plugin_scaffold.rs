@@ -52,10 +52,29 @@ pub fn title_from_id(id: &str) -> String {
         .join(" ")
 }
 
+/// `text` as what stands between the quotes of a TOML string: the quote and the backslash escaped, and each control character written as an
+/// escape too. A string of TOML ends at the end of its line and holds no other control character (a person's shell can hand a line break to
+/// `--description`, and an agent's text can hold the byte of an escape sequence), so a text that was only quoted made a manifest that no reader read.
+fn toml_basic(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ch if ch.is_control() => out.push_str(&format!("\\u{:04X}", u32::from(ch))),
+            ch => out.push(ch),
+        }
+    }
+    out
+}
+
 /// Renders the starter `plugin.toml` manifest for plugin `id`.
 pub fn render_plugin_toml(id: &str, description: &str) -> String {
     let name = title_from_id(id);
-    let escaped_desc = description.replace('\\', "\\\\").replace('"', "\\\"");
+    let escaped_desc = toml_basic(description);
     format!(
         r#"id = "{id}"
 name = "{name}"
@@ -645,4 +664,9 @@ mod edition_tests;
 #[cfg(test)]
 #[path = "plugin_scaffold_attrs_tests.rs"]
 mod attrs_tests;
+
+// What of a description is written in the manifest.
+#[cfg(test)]
+#[path = "plugin_scaffold_toml_tests.rs"]
+mod toml_tests;
 
