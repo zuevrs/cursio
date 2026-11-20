@@ -22,10 +22,13 @@ fn the_zoom_is_said_as_a_percent_of_the_real_level() {
 }
 
 #[test]
-fn a_file_that_says_nothing_gets_the_default_and_the_default_is_the_pictures_until_the_page_was_looked_at() {
-    assert_eq!(DEFAULT_VIEW, BrowserView::Mirror);
-    assert_eq!(resolve(None, FULL), BrowserView::Mirror);
-    assert_eq!(resolve(None, Caps::default()), BrowserView::Mirror);
+fn a_file_that_says_nothing_gets_the_system_page_where_the_system_can_show_it_and_the_pictures_where_it_cannot() {
+    assert_eq!(DEFAULT_VIEW, BrowserView::Native);
+    assert_eq!(resolve(None, FULL), BrowserView::Native);
+    assert_eq!(resolve(None, Caps::default()), BrowserView::Mirror, "a system that cannot show it keeps the pictures");
+    assert_eq!(resolve(None, Caps { composition: false, ..FULL }), BrowserView::Mirror, "a build with no layers in the window keeps the pictures");
+    assert_eq!(resolve(None, Caps { persistent_store: false, ..FULL }), BrowserView::Mirror, "a system with no login that stays keeps the pictures");
+    assert_eq!(resolve(Some(BrowserView::Mirror), FULL), BrowserView::Mirror, "and a file can still ask for them");
 }
 
 #[test]

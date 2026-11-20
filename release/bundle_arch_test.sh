@@ -87,7 +87,7 @@ run() {
     mkdir -p "$target/release"
     cp "$standin/arm64" "$target/release/cursio"
     rc=0
-    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX -u CURSIO_RELEASE_REPO -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_PROFILE_RELEASE_STRIP -u CARGO_HOME \
+    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX -u CURSIO_RELEASE_REPO -u CURSIO_NATIVE_BROWSER -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_PROFILE_RELEASE_STRIP -u CARGO_HOME \
         PATH="$tmp/bin:$PATH" CARGO_TARGET_DIR="$target" CALLS="$calls" ENVS="$envs" STANDIN="$standin" LIBS="$tmp/libs-$runs" \
         INSTALLED="x86_64-apple-darwin" CURSIO_DEV_KEYCHAIN="$tmp/no-keychain" CURSIO_LINUX=0 "$@" sh "$bundle" 2>&1) || rc=$?
     calls=$(cat "$calls")
@@ -119,18 +119,23 @@ app_cpu() {
 }
 
 run
-expect "nothing said: cargo is run as it always was, with no --target" "$rc $calls" "0 build --release"
+# The app is built with the feature that shows the Browser's own pages (`native-browser`), which is what `browser_view` is where the file says nothing; the words below are the old ones
+# with that feature added, and CURSIO_NATIVE_BROWSER=0 is the way to the old words.
+expect "nothing said: cargo is run with the feature of the native page, and with no --target" "$rc $calls" "0 build --release --features native-browser"
+run CURSIO_NATIVE_BROWSER=0
+expect "CURSIO_NATIVE_BROWSER=0: cargo is run as it was before the native page was the default" "$rc $calls" "0 build --release"
+run
 expect "nothing said: the app has the program of target/release" "$(app_cpu)" arm64
 run MADE_HOST=x86_64
-expect "nothing said on an Intel Mac: its own build is bundled and nothing is checked" "$rc $calls $(app_cpu)" "0 build --release x86_64"
+expect "nothing said on an Intel Mac: its own build is bundled and nothing is checked" "$rc $calls $(app_cpu)" "0 build --release --features native-browser x86_64"
 run CURSIO_MAC_ARCH=
-expect "an empty CURSIO_MAC_ARCH says nothing" "$rc $calls $(app_cpu)" "0 build --release arm64"
+expect "an empty CURSIO_MAC_ARCH says nothing" "$rc $calls $(app_cpu)" "0 build --release --features native-browser arm64"
 
 run CURSIO_MAC_ARCH=arm64
-expect "arm64: the same cargo, the program of target/release" "$rc $calls $(app_cpu)" "0 build --release arm64"
+expect "arm64: the same cargo, the program of target/release" "$rc $calls $(app_cpu)" "0 build --release --features native-browser arm64"
 run CURSIO_MAC_ARCH=x86_64
 expect "x86_64: cargo is given the Intel target, and the app has the program of that target, not the arm64 one that lay in target/release" \
-    "$rc $calls $(app_cpu)" "0 build --release --target x86_64-apple-darwin x86_64"
+    "$rc $calls $(app_cpu)" "0 build --release --features native-browser --target x86_64-apple-darwin x86_64"
 
 run CURSIO_MAC_ARCH=x86_64 MADE_X86=arm64
 expect "x86_64 asked, an arm64 program made: refused" "$rc" 1
@@ -160,6 +165,7 @@ intel_app="$target/Cursio.app"
 intel_linux=$(printf '%s\n' "$calls" | grep unknown-linux-musl | sed "s|$target|TARGET|")
 expect "the programs for Linux are built with the same words for both CPUs" "$intel_linux" "$arm_linux"
 expect "the programs for Linux are two" "$(printf '%s\n' "$arm_linux" | grep -c .)" 2
+expect "the programs for Linux are built without the native page: they have no window" "$(printf '%s\n' "$arm_linux" | grep -c native-browser || true)" 0
 expect "both apps carry both programs for Linux" "$(ls "$intel_app/Contents/Resources/remote" | tr '\n' ' ')|$(ls "$arm_app/Contents/Resources/remote" | tr '\n' ' ')" \
     "cursio-linux-aarch64 cursio-linux-x86_64 |cursio-linux-aarch64 cursio-linux-x86_64 "
 expect "Resources are the same in both apps" "$(diff -r "$intel_app/Contents/Resources" "$arm_app/Contents/Resources" >/dev/null && echo same || echo different)" same
@@ -184,14 +190,14 @@ expect "an empty CURSIO_RELEASE_REPO is no release: no flag, no strip" "$envs $(
 
 run CURSIO_RELEASE_REPO=owner/name
 expect "a release: cargo is given the remap of the cargo home, one flag" "$rc $envs" "0 $home_flag STRIP=unset"
-expect "a release: cargo is started as it was (the same words)" "$calls" "build --release"
+expect "a release: cargo is started with the same words as any build" "$calls" "build --release --features native-browser"
 expect "a release: the program in the app names no folder of the builder" "$(says "$(app_program)")" "names no folder"
 expect "a release: the program that cargo made is as it was, which is how the check above can fail" "$(says "$(cargo_made)")" "names the builder's folder"
 expect "a release: the program in the app is still arm64" "$(app_cpu)" arm64
 expect "a release: the app is signed after the strip" "$(codesign --verify --deep --strict "$target/Cursio.app" 2>&1 && echo signed)" signed
 run CURSIO_RELEASE_REPO=owner/name CURSIO_MAC_ARCH=x86_64
 expect "a release for Intel: the flag, the Intel target, and an Intel program with no folder of the builder" "$rc $envs $calls $(app_cpu) $(says "$(app_program)")" \
-    "0 $home_flag STRIP=unset build --release --target x86_64-apple-darwin x86_64 names no folder"
+    "0 $home_flag STRIP=unset build --release --features native-browser --target x86_64-apple-darwin x86_64 names no folder"
 run CURSIO_RELEASE_REPO=owner/name CARGO_HOME=/somewhere/cargo
 expect "a release: the flag names the cargo home that the build uses" "$envs" "RUSTFLAGS=--remap-path-prefix=/somewhere/cargo=/cargo STRIP=unset"
 

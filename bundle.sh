@@ -47,7 +47,14 @@ else
     fi
     program="$target/$cargo_target/release/cursio"
 fi
-cargo build --release ${cargo_target:+--target "$cargo_target"}
+# The Browser's own pages are drawn by the system's web view, which is what `browser_view` is where the file says nothing (src/browser/native/model.rs), and only a program built with
+# the feature `native-browser` can show it: the feature gives the window the layer that a view is put in between its content and its menus (Cargo.toml). So the app is built with it.
+# CURSIO_NATIVE_BROWSER=0 leaves it out, and the Browser then draws pictures. The programs for Linux below have no window and are built as they were.
+features=""
+if [ "${CURSIO_NATIVE_BROWSER:-1}" != "0" ]; then
+    features="--features native-browser"
+fi
+cargo build --release $features ${cargo_target:+--target "$cargo_target"}
 if [ -n "$arch" ] && [ "$(lipo -archs "$program" 2>/dev/null)" != "$arch" ]; then
     echo "bundle.sh: the program is $(lipo -archs "$program" 2>/dev/null || echo 'not there'), and CURSIO_MAC_ARCH says $arch" >&2
     exit 1
