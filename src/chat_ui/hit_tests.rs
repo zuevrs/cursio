@@ -38,6 +38,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-head-*", "the mark and name of the agent over its turn (`chat-head-ROW-AGENT`, 20 high): words to read, so that a script can tell who said a turn"),
     // Added with the lines that wait being taken by hand (build316 item 7, b2065): the sign is a drawing, the whole line (`queue-line-N`) is what the hand takes.
     ("chat-queue-grip-*", "the sign at the head of a line that waits (the arrow, and the grip in its place while the pointer is on the line), 16 across: a picture of what the line is, and the whole line takes the drag"),
+    // Added with the axes of the one row (his A1037g): the first chip of the strip names its dot and its words, so that a test reads where they stand over the `+` and the words of the field.
+    ("chat-foot-first-*", "the dot and the words inside the first chip of the strip over the field (chat-foot-chip-*, 24 high), which takes the press"),
 ];
 
 /// A press and a let-go at a point of the window.

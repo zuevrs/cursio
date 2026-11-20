@@ -673,3 +673,5 @@ mod claude_helper_chip;
 mod ask_omp_ticks;
 // A plugin's scene in a window: its layers from the plugin's own folder under the room, the spring, the still picture, the dissolve and the narrow pane (b2699).
 mod scene_paint;
+// The one row's two round buttons stand as far from the card's two edges as each other, and the strip over the field begins on the row's two axes; the stacked card keeps its eight (his A1037g).
+mod one_row_axes;
