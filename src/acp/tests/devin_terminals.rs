@@ -14,7 +14,9 @@
 use super::*;
 #[cfg(unix)]
 use crate::os_process;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::sync::mpsc::{self, Receiver};
 
 /// What `devin acp` answered to `initialize`, field for field: protocol 1, the agent `affogato` titled `Devin Agent`, `loadSession`, the session capabilities
@@ -38,22 +40,22 @@ fn devin_command() -> Vec<String> {
     crate::vendors::VendorId::Devin.spec().default_acp_command.expect("a card with a command to start it").split_whitespace().map(str::to_string).collect()
 }
 
+#[cfg(unix)]
 fn slack() -> Duration {
     crate::testkit::slack_for(Duration::from_secs(10))
 }
 
 /// A Thread of Devin as `cursio acp --client-terminal -- devin acp` begins it, in a folder that is there, up to the point where it can be asked something, and the way for the
-/// engine to be woken when a command ends (as the program's loop does).
+/// engine to be woken when a command ends (as the program's loop does). Only the tests that run `sh` use it, so it is for the systems that have one.
+#[cfg(unix)]
 struct Thread {
     talk: Talk,
     wake: Receiver<Ev>,
-    #[cfg(unix)]
     folder: Scratch,
-    #[cfg(not(unix))]
-    _folder: Scratch,
     next: u64,
 }
 
+#[cfg(unix)]
 impl Thread {
     fn new() -> Thread {
         let folder = Scratch::new("devin-terminals");
@@ -67,7 +69,7 @@ impl Thread {
         talk.hears(devin_initialize());
         assert_eq!(talk.sent[1]["method"], "session/new");
         talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
-        Thread { talk, wake, #[cfg(unix)] folder, #[cfg(not(unix))] _folder: folder, next: 0 }
+        Thread { talk, wake, folder, next: 0 }
     }
 
     /// One request of the agent, as its client sends it.
