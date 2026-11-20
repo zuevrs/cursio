@@ -375,7 +375,9 @@ pub fn build_plugin_dir(
         combined.push_str(&out_text);
     }
     if combined.len() > MAX_BUILD_LOG_BYTES {
-        combined.truncate(MAX_BUILD_LOG_BYTES);
+        // Before the letter that the bound falls in: `truncate` at a byte inside a letter panics, and by now the build is over and its status is not written.
+        let whole = crate::graphemes::head_bytes(&combined, MAX_BUILD_LOG_BYTES).len();
+        combined.truncate(whole);
     }
     let _ = fs::write(&log_path, &combined);
 
@@ -777,6 +779,11 @@ pub fn run_dev_loop(
 
 #[cfg(test)]
 mod status_tests;
+
+// How the log of a build is cut when it is over its bound.
+#[cfg(test)]
+mod log_cut_tests;
+
 
 #[cfg(test)]
 mod tests {
