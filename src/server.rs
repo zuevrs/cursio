@@ -1963,12 +1963,14 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
 
     fn broadcast_panel(&self, plugin: String, panel: String, news: crate::tsp::Native) {
         if let Some(server) = self.server.upgrade() {
-            // Kept and told under one lock, so that a window that joins at the same moment is told what is newest and not an older
-            // one after it (see `serve`).
-            let mut surfaces = lock(&server.plugin_surfaces);
-            surfaces.kept.insert((plugin.clone(), panel.clone()), news.clone());
-            let frame = Arc::new(wire::control(&Reply::PluginSurface { plugin, panel, news }));
-            let windows = lock(&server.clients).clone();
+            // Kept, and the windows that are there counted, under one lock, so that a window that joins at the same moment is told what is
+            // newest and not an older one after it (see `serve`); the frame is sent with the lock let go of, for a window that takes nothing is
+            // waited for by it, and the lock is what the answers to the fences and the opens stand behind.
+            let (frame, windows) = {
+                let mut surfaces = lock(&server.plugin_surfaces);
+                surfaces.kept.insert((plugin.clone(), panel.clone()), news.clone());
+                (Arc::new(wire::control(&Reply::PluginSurface { plugin, panel, news })), lock(&server.clients).clone())
+            };
             for client in windows {
                 if client.outside {
                     client.send(frame.clone());
@@ -1979,10 +1981,11 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
 
     fn close_panel(&self, plugin: String, panel: String) {
         if let Some(server) = self.server.upgrade() {
-            let mut surfaces = lock(&server.plugin_surfaces);
-            surfaces.kept.remove(&(plugin.clone(), panel.clone()));
-            let frame = Arc::new(wire::control(&Reply::PluginSurface { plugin, panel, news: crate::tsp::panel::closing() }));
-            let windows = lock(&server.clients).clone();
+            let (frame, windows) = {
+                let mut surfaces = lock(&server.plugin_surfaces);
+                surfaces.kept.remove(&(plugin.clone(), panel.clone()));
+                (Arc::new(wire::control(&Reply::PluginSurface { plugin, panel, news: crate::tsp::panel::closing() })), lock(&server.clients).clone())
+            };
             for client in windows {
                 if client.outside {
                     client.send(frame.clone());
@@ -2029,18 +2032,21 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
 
     fn place_set(&self, plugin: String, place: String, chip: Option<crate::plugin_proto::PlaceChip>) {
         if let Some(server) = self.server.upgrade() {
-            // Kept and told under one lock, so that a window that joins at this moment is told this chip once and never an older one after it.
-            let mut surfaces = lock(&server.plugin_surfaces);
-            match &chip {
-                Some(chip) => {
-                    surfaces.places.insert((plugin.clone(), place.clone()), chip.clone());
+            // Kept, and the windows that are there counted, under one lock, so that a window that joins at this moment is told this chip once and
+            // never an older one after it; the frame is sent with both locks let go of (as in `broadcast_panel`).
+            let (frame, windows) = {
+                let mut surfaces = lock(&server.plugin_surfaces);
+                match &chip {
+                    Some(chip) => {
+                        surfaces.places.insert((plugin.clone(), place.clone()), chip.clone());
+                    }
+                    None => {
+                        surfaces.places.remove(&(plugin.clone(), place.clone()));
+                    }
                 }
-                None => {
-                    surfaces.places.remove(&(plugin.clone(), place.clone()));
-                }
-            }
-            let frame = Arc::new(wire::control(&Reply::PluginPlace { plugin, place, chip }));
-            for client in lock(&server.clients).clone() {
+                (Arc::new(wire::control(&Reply::PluginPlace { plugin, place, chip })), lock(&server.clients).clone())
+            };
+            for client in windows {
                 if client.outside {
                     client.send(frame.clone());
                 }
@@ -7271,6 +7277,11 @@ mod config_lock_tests;
 #[cfg(test)]
 #[path = "server_slow_window_tests.rs"]
 mod slow_window_tests;
+
+/// What a plugin tells of its panels and places is told without the lock of the plugins' surfaces, or the list of windows, held while a window that takes nothing is waited for.
+#[cfg(test)]
+#[path = "server_surfaces_free_tests.rs"]
+mod surfaces_free_tests;
 
 /// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
 #[cfg(test)]
