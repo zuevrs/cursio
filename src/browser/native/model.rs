@@ -186,6 +186,11 @@ pub fn percent(zoom: f64) -> u32 {
     (zoom * 100.0).round().clamp(0.0, 1000.0) as u32
 }
 
+/// A zoom as the first line of the `...` menu and the line in the foot say it: `Zoom 110%`.
+pub fn zoom_words(zoom: f64) -> String {
+    tr_f!("Zoom {percent}%", percent = percent(zoom))
+}
+
 /// What a browser does that the window has a way to ask for: the keys and the menu say the same words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {

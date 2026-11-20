@@ -14,6 +14,14 @@ fn the_file_and_the_system_decide_the_view_together() {
 }
 
 #[test]
+fn the_zoom_is_said_as_a_percent_of_the_real_level() {
+    assert_eq!(zoom_words(1.0), "Zoom 100%");
+    assert_eq!(zoom_words(1.1), "Zoom 110%");
+    assert_eq!(zoom_words(0.5), "Zoom 50%");
+    assert_eq!(zoom_words(step_zoom(1.0, 1)), "Zoom 110%", "the level that the menu's step reaches is the one it says");
+}
+
+#[test]
 fn a_file_that_says_nothing_gets_the_default_and_the_default_is_the_pictures_until_the_page_was_looked_at() {
     assert_eq!(DEFAULT_VIEW, BrowserView::Mirror);
     assert_eq!(resolve(None, FULL), BrowserView::Mirror);

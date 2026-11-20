@@ -29,6 +29,8 @@ mod suggest;
 #[cfg(all(test, feature = "offscreen"))]
 mod scene_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod menu_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod suggest_tests;
 
 /// Whose pages the pane shows.
@@ -717,8 +719,12 @@ impl Workspace {
         let zoom = model::step_zoom(tab.page.zoom, by);
         tab.page.zoom = zoom;
         native.host.zoom(current, zoom);
-        let words = tr_f!("Zoom {percent}%", percent = model::percent(zoom));
-        self.native_say(words, true, cx);
+        self.native_say(model::zoom_words(zoom), true, cx);
+    }
+
+    /// What the first line of the `...` menu says: how far the page in front is zoomed.
+    fn native_zoom_head(&self) -> String {
+        model::zoom_words(self.native_tab().map_or(1.0, |tab| tab.page.zoom))
     }
 
     // ---- find in the page --------------------------------------------------------------------------------------------------------
@@ -807,8 +813,16 @@ impl Workspace {
             (MenuDo::History, "native-menu-history", tr!("History"), true, None),
             (MenuDo::Settings, "native-menu-settings", tr!("Browser settings"), true, None),
         ];
+        let zoom_head = self.native_zoom_head();
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(232.0));
+            // The first line says how far the page is zoomed now, as the heading of the lines that follow: it is no line to press.
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    probe::named(controls::menu_line(zoom_head.clone(), controls::MenuLook::default(), false, theme), || "native-menu-zoom-head".to_string())
+                })
+                .disabled(true),
+            );
             for (index, (what, key, label, enabled, keys)) in lines.into_iter().enumerate() {
                 if index == 3 || index == 7 {
                     menu = menu.separator();
