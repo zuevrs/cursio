@@ -110,6 +110,22 @@ fn a_session_of_this_folder_that_is_asked_for_by_its_id_is_refused_in_words_and_
     assert!(!tells_a_session(&told), "{told:?}");
 }
 
+#[cfg(windows)]
+#[test]
+fn a_session_of_this_folder_under_another_case_of_its_name_is_not_taken_for_one_of_another_folder() {
+    // Windows has one folder under every case of its name: a terminal that was typed `c:\work\app` made the folder of sessions that the list takes for the one of
+    // `C:\Work\App` (`vendors::after_name`), so the open that follows the list must not call it another folder.
+    let folder = work_folder("omp-case-of-the-folder");
+    let real = folder.display().to_string();
+    let typed = real.to_lowercase();
+    assert_ne!(typed, real, "the drive letter has a case");
+    let file = format!(r"{real}\sessions\{}\2026-10-27T10-00-00-000Z_abcd1234.jsonl", crate::vendors::omp::project_folder(Path::new(&typed)));
+    let line = serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "session/load", "params": {"sessionId": file, "cwd": real, "mcpServers": []}}).to_string();
+    let (to_rpc, to_engine) = crate::acp::omp_rpc::OmpRpcBridge::new().from_engine(&line);
+    assert!(to_engine.is_empty(), "no refusal: {to_engine:?}");
+    assert!(to_rpc.iter().any(|sent| sent.contains("get_session_lease")), "omp is asked who holds the session: {to_rpc:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_switch_that_omp_cancels_leaves_the_thread_as_it_was_and_says_so_in_words() {
