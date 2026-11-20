@@ -104,3 +104,18 @@ fn a_wait_with_nothing_to_wait_for_says_how_long_it_waited_and_not_how_long_it_w
     assert_eq!(plain_wait(3600), (Duration::from_secs(60), "waited 60 seconds".to_string()));
     assert_eq!(plain_wait(u64::MAX).1, "waited 60 seconds");
 }
+
+#[cfg(windows)]
+#[test]
+fn a_picture_that_cannot_replace_a_file_that_another_program_has_open_says_that() {
+    use std::os::windows::fs::OpenOptionsExt;
+    // A viewer that has the last picture open and lets nothing else touch it: the file cannot be taken away, and "it is there already" would be no answer to a person who
+    // asked for it to be replaced.
+    let place = crate::testkit::scratch::Scratch::new("browser-shot-held");
+    let path = place.create().join("page.png");
+    std::fs::write(&path, b"old").expect("a file");
+    let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).expect("held open");
+    let said = save_shot_within(Some(path.to_str().expect("a path of words")), place.path(), crate::os_fs::effective_user(), 1, b"png", 10_000)
+        .expect_err("it cannot be written");
+    assert!(said.ends_with("another program is using it"), "{said}");
+}

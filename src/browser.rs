@@ -271,13 +271,20 @@ fn save_shot_within(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128
 
     if let Some(given) = out {
         let path = PathBuf::from(given);
-        let _ = std::fs::remove_file(&path);
+        let removed = std::fs::remove_file(&path);
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(&path)
-            .map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
+            .map_err(|error| {
+                // A file that is there and was not taken away (another program has it open) is said as that, not as being there already.
+                let error = match removed {
+                    Err(gone) if error.kind() == std::io::ErrorKind::AlreadyExists && gone.kind() != std::io::ErrorKind::NotFound && !path.is_dir() => gone,
+                    _ => error,
+                };
+                format!("{}: {}", path.display(), crate::io_words::why(&error))
+            })?;
         file.write_all(bytes).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
         return Ok(path);
     }
