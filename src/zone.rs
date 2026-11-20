@@ -543,7 +543,11 @@ fn offset_word(word: &str) -> Option<i64> {
         None => (digits, "0"),
     };
     let (hours, minutes): (i64, i64) = (hours.parse().ok()?, minutes.parse().ok()?);
-    ((0..=14).contains(&hours) && (0..60).contains(&minutes)).then_some(sign * (hours * 3600 + minutes * 60))
+    // Counted after the check: a number that is long enough overflows the seconds, and `then_some` has counted them before it looks.
+    if !((0..=14).contains(&hours) && (0..60).contains(&minutes)) {
+        return None;
+    }
+    Some(sign * (hours * 3600 + minutes * 60))
 }
 
 // The table of places by name that a computer with no zone files reads instead (`Zone::from_table`); the tests read it on every computer.
@@ -553,6 +557,8 @@ mod names;
 mod names_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod offset_word_tests;
 #[cfg(all(test, windows))]
 mod windows_zone_tests;
 
