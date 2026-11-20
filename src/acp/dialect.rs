@@ -119,10 +119,11 @@ fn unwrapped(content: &[Value]) -> Vec<Value> {
     out
 }
 
-/// A whole number that an exit code can be: what is written `2.0` is 2.
-fn whole(value: &Value) -> Option<i32> {
+/// A whole number that an exit code can be: what is written `2.0` is 2. A program of Windows ends with 32 bits, which an agent written in JavaScript says as the
+/// unsigned number they are (3221225477 for a crash, 0xC0000005) where a program of Rust says -1073741819: the same code, told as the signed number that the card shows.
+pub(super) fn whole(value: &Value) -> Option<i32> {
     let number = value.as_i64().or_else(|| value.as_f64().filter(|number| number.fract() == 0.0).map(|number| number as i64))?;
-    i32::try_from(number).ok()
+    i32::try_from(number).ok().or_else(|| u32::try_from(number).ok().map(|code| code as i32))
 }
 
 /// The code a command ended with, as any of the agents says it: `exitCode`, `exit_code`, or `returnCode`, OpenCode's

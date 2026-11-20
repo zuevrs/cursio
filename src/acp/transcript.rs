@@ -1576,7 +1576,7 @@ impl Transcript {
             if let Some(exit) = meta
                 .get("terminal_exit")
                 .and_then(|val| val.get("exit_code").or_else(|| val.get("exitCode")))
-                .and_then(|val| val.as_i64().and_then(|n| i32::try_from(n).ok()))
+                .and_then(dialect::whole)
             {
                 tool.exit_code = Some(exit);
             }
