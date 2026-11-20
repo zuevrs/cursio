@@ -70,15 +70,35 @@ pub struct Row {
     pub subagents: Vec<Subagent>,
 }
 
+/// The most places in what a computer said that are tried for the beginning of its answer: a login that opens more bracketed lines than this before it answers
+/// has none to be found.
+const MOST_STARTS: usize = 32;
+
 /// What `cursio ps --json` printed, as rows. A login may print before the answer (a banner, a line of a shell's rc):
-/// the answer is what begins at the first line that opens a list, and what comes after it is let be.
+/// the answer is the first list that can be read where a line opens one, and what comes after it is let be. A line of the banner that opens a bracket
+/// (`[INFO] ...`) is not a list that can be read, and is passed over; where none is, the words are those of the first that was tried.
 pub fn parse(said: &str) -> Result<Vec<Row>, String> {
-    let from = if said.trim_start().starts_with('[') {
-        said.len() - said.trim_start().len()
-    } else {
-        said.find("\n[").map(|at| at + 1).ok_or_else(|| "it did not say what panes it has".to_string())?
-    };
-    let value = serde_json::Deserializer::from_str(&said[from..])
+    let mut first = None;
+    for text in list_starts(said).take(MOST_STARTS) {
+        match rows_at(text) {
+            Ok(rows) => return Ok(rows),
+            Err(why) => {
+                first.get_or_insert(why);
+            }
+        }
+    }
+    Err(first.unwrap_or_else(|| "it did not say what panes it has".to_string()))
+}
+
+/// What is said from each place that a list may begin at: the start of it when it opens a list, then each line that does.
+fn list_starts(said: &str) -> impl Iterator<Item = &str> {
+    let bare = said.trim_start();
+    bare.starts_with('[').then_some(bare).into_iter().chain(said.match_indices("\n[").map(move |(at, _)| &said[at + 1..]))
+}
+
+/// The rows of the list that `from` begins with.
+fn rows_at(from: &str) -> Result<Vec<Row>, String> {
+    let value = serde_json::Deserializer::from_str(from)
         .into_iter::<Value>()
         .next()
         .ok_or_else(|| "it did not say what panes it has".to_string())?
@@ -448,6 +468,8 @@ pub fn menu_of(said: &str) -> Option<crate::menu::Menu> {
     })
 }
 
+#[cfg(test)]
+mod banner_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
