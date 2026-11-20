@@ -2191,7 +2191,9 @@ impl Server {
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
-                typing.map(|typing| self.keep_typing(typing));
+                if let Some(typing) = typing {
+                    self.keep_typing(typing);
+                }
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &text, enter, move |res| {
                     let _ = tx.send(res);
@@ -2214,7 +2216,9 @@ impl Server {
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
-                typing.map(|typing| self.keep_typing(typing));
+                if let Some(typing) = typing {
+                    self.keep_typing(typing);
+                }
                 let (tx, rx) = mpsc::channel();
                 self.press(pane, keys, move |res| {
                     let _ = tx.send(res);
@@ -2312,7 +2316,9 @@ impl Server {
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
-                typing.map(|typing| self.keep_typing(typing));
+                if let Some(typing) = typing {
+                    self.keep_typing(typing);
+                }
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &text, true, move |res| {
                     let _ = tx.send(res);
@@ -2404,7 +2410,9 @@ impl Server {
                 if let Err(msg) = self.gate_plugin_input(pane, true) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
-                typing.map(|typing| self.keep_typing(typing));
+                if let Some(typing) = typing {
+                    self.keep_typing(typing);
+                }
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &response, true, move |res| {
                     let _ = tx.send(res);
@@ -5181,11 +5189,15 @@ impl Server {
                         client.reply(&Reply::Error { pane: Some(pane), message });
                     }
                     InputDecision::HoldUntilIdle => {
-                        typing.take().map(|typing| self.keep_typing(typing));
+                        if let Some(typing) = typing.take() {
+                            self.keep_typing(typing);
+                        }
                         client.reply(&Reply::Ok);
                     }
                     InputDecision::Send => {
-                        typing.take().map(|typing| self.keep_typing(typing));
+                        if let Some(typing) = typing.take() {
+                            self.keep_typing(typing);
+                        }
                         let client = client.clone();
                         self.say(pane, &text, enter, move |result| {
                             match result {
@@ -5230,11 +5242,15 @@ impl Server {
                         client.reply(&Reply::Error { pane: Some(pane), message });
                     }
                     InputDecision::HoldUntilIdle => {
-                        typing.take().map(|typing| self.keep_typing(typing));
+                        if let Some(typing) = typing.take() {
+                            self.keep_typing(typing);
+                        }
                         client.reply(&Reply::Ok);
                     }
                     InputDecision::Send => {
-                        typing.take().map(|typing| self.keep_typing(typing));
+                        if let Some(typing) = typing.take() {
+                            self.keep_typing(typing);
+                        }
                         let client = client.clone();
                         if let Some(pane) = self.pane(pane) {
                             self.after_input(&pane);
