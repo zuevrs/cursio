@@ -969,3 +969,5 @@ mod secret_request;
 mod system_paragraph_visuals;
 // The chip `Transcript` of a finished helper of Claude Code reads what the helper said from the file that Claude Code keeps of it (b2854).
 mod claude_helper_record;
+// A choice of many that omp 19.0.0 asks as a list of ticks (a `select` that is asked again after every pick) is one card, and the bridge makes its picks; tested against the recorded wire.
+mod omp_multi_select_tests;
