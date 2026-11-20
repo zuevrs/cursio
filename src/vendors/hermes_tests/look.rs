@@ -1,4 +1,4 @@
-//! Item 6, the look: an original mark in one colour that is nobody else's, the colour the card writes for it (none), and the words that name it.
+//! Item 6, the look: the mark of Hermes Agent in one colour (it was a winged staff that Cursio drew for itself before), the colour the card writes for it (none), and the words that name it.
 
 use super::hermes;
 use crate::vendors::MarkInk;
@@ -21,13 +21,17 @@ fn its_mark_is_a_file_of_one_colour_that_the_assets_serve_under_the_path_of_its_
         assert!(!MARK.contains(forbidden), "a mark of one colour has no {forbidden:?}");
     }
     assert!(MARK.contains("viewBox=\"0 0 24 24\""), "on the 24 grid");
-    assert!(MARK.len() < 1_500, "a drawing of a few shapes: {} bytes", MARK.len());
+    // Mended to the new fact (the real mark of Hermes Agent): the file is the portrait of Lobe Icons' `hermesagent.svg`, its three paths joined into one, 19,666 bytes. The pin said that the mark was a drawing of
+    // a few shapes under 1,500 bytes (the winged staff that Cursio drew for itself); the size is now the file as it was copied, so a change of the file is a change that this line is mended for.
+    assert_eq!(MARK.matches("<path").count(), 1, "the three paths of Lobe's file are joined into one");
+    assert_eq!(MARK.len(), 19_666, "the file as it was copied: {} bytes", MARK.len());
     assert_eq!(crate::mark::auto_logo("Hermes Agent"), Some(spec.logo), "the name of the agent finds it");
     assert_eq!(crate::mark::auto_logo("hermes"), Some(spec.logo), "so does the name of its program");
 }
 
 #[test]
-fn its_mark_is_drawn_for_cursio_and_is_a_copy_of_no_other_logo_of_the_folder() {
+// Mended to the new fact (the real mark of Hermes Agent): the mark is Lobe Icons' `hermesagent.svg` with its paths joined, and the notice says so. It was a mark drawn for Cursio, and the notice said that.
+fn its_mark_is_lobe_icons_hermesagent_with_its_paths_joined_and_is_a_copy_of_no_other_logo_of_the_folder() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join("logos");
     let mut others = 0;
     for entry in std::fs::read_dir(&folder).unwrap() {
@@ -40,14 +44,17 @@ fn its_mark_is_drawn_for_cursio_and_is_a_copy_of_no_other_logo_of_the_folder() {
     }
     assert!(others >= 10, "the folder was read: {others} other logos");
     let notice = std::fs::read_to_string(folder.join("NOTICE")).unwrap();
-    assert!(notice.contains("hermes.svg") && notice.contains("drawn for Cursio"), "the NOTICE says whose it is and that it is nobody else's");
+    let line = notice.lines().find(|line| line.contains("hermes.svg")).expect("the NOTICE names the file");
+    assert!(line.contains("hermesagent.svg") && line.contains("Lobe Icons") && line.contains("three paths joined into one path"), "the NOTICE says whose it is and what was done to it: {line}");
+    assert!(notice.contains("9752d967494e48d8f83f2808feb2b0207bf70997") && !notice.contains("drawn for Cursio"), "the commit it was taken from, and no word that it is a drawing of Cursio's");
 }
 
 #[test]
-fn no_colour_is_written_for_it_because_no_icon_of_it_was_sampled() {
+// Mended to the new fact (the real mark of Hermes Agent): no colour is written because the file has no hue of its own. It said that no icon of it was sampled, when the mark was a stand-in.
+fn no_colour_is_written_for_it_because_its_mark_has_no_hue_of_its_own() {
     let spec = hermes();
     assert_eq!(spec.mark.ink, MarkInk::Mono);
-    assert!(!spec.mark.source.is_empty() && spec.mark.source.contains("none was sampled"), "{:?}", spec.mark.source);
+    assert!(spec.mark.source.contains("Lobe Icons' hermesagent.svg") && spec.mark.source.contains("no hue of its own"), "{:?}", spec.mark.source);
 }
 
 #[test]

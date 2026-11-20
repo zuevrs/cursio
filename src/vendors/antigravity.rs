@@ -195,9 +195,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No recorded turn of it exists yet, so no way of wording its tool results is known to differ from the common one.
     acp_quirks: &super::NO_QUIRKS,
     asked_sessions: None,
+    // The mark of Google's Antigravity CLI (`assets/logos/antigravity.svg`): `antigravity.svg` of Lobe Icons (MIT) at commit 9752d967494e48d8f83f2808feb2b0207bf70997, its one path kept
+    // as it is (`assets/logos/NOTICE`). The file is in one ink and has no hue of its own, so the card writes no colour for it.
     mark: super::VendorMark {
         ink: super::MarkInk::Mono,
-        source: "no colour of Google's was sampled: the mark is Cursio's own drawing in one colour (assets/logos/NOTICE), and none is invented",
+        source: "Lobe Icons' antigravity.svg at commit 9752d967494e48d8f83f2808feb2b0207bf70997 (MIT), its one path kept as it is; it has no hue of its own, so none is written",
     },
     // The page of settings that reads `settings.json` in its folder (`SHEET` above); read only.
     settings_sheet: Some(&SHEET),

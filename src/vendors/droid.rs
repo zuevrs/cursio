@@ -84,10 +84,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No saved trace of a turn shows a wording that differs from the usual one.
     acp_quirks: &super::NO_QUIRKS,
     asked_sessions: None,
-    // An original mark, drawn for this card (`assets/logos/droid.svg`): no mark or colour of Factory's is saved here, so none is used or invented.
+    // Factory's own mark, converted (`assets/logos/droid.svg`): the pinwheel of its favicon (https://factory.ai/favicon.svg, fetched on 2026-11-20), without the square it stands
+    // on there and with its fill made `currentColor`. It is Factory's trademark and is shown only to name the agent (`assets/logos/NOTICE`). The file is one path in one ink and
+    // has no hue of its own, so the card writes no colour for it, and the tile gives it the ink of the row it stands in.
     mark: super::VendorMark {
         ink: super::MarkInk::Mono,
-        source: "an original drawing of this card: no mark of Factory's is saved here, so it is not copied and no colour is invented",
+        source: "Factory's own favicon (https://factory.ai/favicon.svg, fetched 2026-11-20), converted: the pinwheel without the square it stands on and with its fill made currentColor; it has no hue of its own, so none is written",
     },
     settings_sheet: None,
     // Droid has effort levels (`-r`, valid levels depend on the model, the default is per model) and no saved page lists their names, so it has no
