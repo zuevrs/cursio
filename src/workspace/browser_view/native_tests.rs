@@ -1,5 +1,5 @@
 //! The person's own pages in the Browser (`native_pane.rs`), in windows that cannot draw them: the test platform has no layers to put a system view in, and a window of the default
-//! build has none either, so a file that asks for `native` gets the pictures, nothing is asked of the system for a file that says nothing, and the keys that the native page would
+//! build has none either, so a file that asks for `native` gets the pictures, a file that says nothing (the native page is its default) gets them too, and the keys that the native page would
 //! take are the window's. The page itself is looked at in a real window (`Host` is the one place that cannot be run here).
 use super::*;
 use crate::config::BrowserView;
@@ -50,12 +50,12 @@ fn a_file_that_asks_for_native_pages_gets_the_pictures_where_the_window_cannot_l
 }
 
 #[gpui_kit::test]
-fn a_file_that_says_nothing_never_asks_the_system_what_it_can_do(cx: &mut TestAppContext) {
+fn a_file_that_says_nothing_wants_the_native_page_and_a_build_with_no_layers_gets_the_pictures(cx: &mut TestAppContext) {
     let (_guard, _handle, ws) = with_a_browser(cx, None);
     cx.update(|cx| {
         let ws = ws.read(cx);
-        assert_eq!(ws.browser.native_seen, Some((None, false)), "the file's word and what it came to were looked at once, and it came to the pictures");
-        assert!(!ws.browser.native_failed, "and nothing was tried, so nothing failed");
+        assert_eq!(ws.browser.native_seen, Some((None, false)), "the file's word and what it came to were looked at once: the native page is the default, this build cannot show it, and it came to the pictures");
+        assert!(!ws.browser.native_failed, "nothing was tried, because the system said it cannot, so nothing failed");
         assert!(ws.browser.native.is_none());
     });
 }

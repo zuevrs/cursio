@@ -28,9 +28,9 @@ pub fn resolve(said: Option<BrowserView>, caps: Caps) -> BrowserView {
     if wanted == BrowserView::Native && caps.composition && caps.persistent_store { BrowserView::Native } else { BrowserView::Mirror }
 }
 
-/// What `browser_view` is where the file does not say. It stays `mirror` until the native page has been looked at in a real window; the one change that makes it the
-/// default is this line.
-pub const DEFAULT_VIEW: BrowserView = BrowserView::Mirror;
+/// What `browser_view` is where the file does not say: the system's own web view, wherever the system can show it (`resolve`). The pictures (`mirror`) are the way back that a file
+/// can still ask for, and what a system that cannot show the page keeps.
+pub const DEFAULT_VIEW: BrowserView = BrowserView::Native;
 
 /// What a page is and says of itself: the address, the title, whether it is loading, whether it can go back and forward, why it did not load, and how far it is zoomed.
 #[derive(Clone, Debug, PartialEq)]

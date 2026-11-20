@@ -4239,8 +4239,9 @@ pub struct Config {
     /// `CURSIO_CHROME=calm` (as the calm set of buttons is). Read it through `chrome_when_list_away`.
     pub chrome_when_list_away: Option<ChromeWhenListAway>,
     /// `native` or `mirror`: what the Browser's pages that the person opens are drawn by (`browser/native`). `native` is the system's own web view (macOS 14 and later) with the
-    /// person's logins kept between runs; `mirror` is the pictures of the agent's browser. Not written, the window's own default (`browser::native::model::DEFAULT_VIEW`), and
-    /// `mirror` wherever the system cannot show the native page. Read it through `browser::native::model::resolve`.
+    /// person's logins kept between runs; `mirror` is the pictures of the agent's browser. Not written, the window's own default (`browser::native::model::DEFAULT_VIEW`, which is
+    /// `native`), and `mirror` wherever the system cannot show the native page. `mirror` is the way back that a file can still ask for: no text of the window says it. Read it
+    /// through `browser::native::model::resolve`.
     pub browser_view: Option<BrowserView>,
     /// What a new Thread of each agent starts with, by the agent's key (`[agent_start.claude]`: `model`, `effort`, `mode`, and `tools`, the level of Cursio's tools that the agent is
     /// given in place of the general one). A word that is left out is the agent's own choice. The page of one agent writes it (`settings_ui/agent_page.rs`); the template does not show it
@@ -5795,11 +5796,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # panes has a way to it, and the keyboard stays where it was) or "manual" (nothing opens
 # by itself: "New Browser tab" in the palette, or the tile Browser of a new tab, makes one).
 # browser_panel = "auto"
-# What the pages you open in the Browser are drawn by: "native" (the system's own web view: your
-# logins stay between runs, and a page an agent opens is still shown as pictures; it needs macOS 14
-# or later and a Cursio built with it, and any other Cursio shows the pictures) or "mirror"
-# (pictures of the agent's browser, as the pane has always shown it).
-# browser_view = "mirror"
+# What the pages you open in the Browser are drawn by: "native" (the default: the system's own
+# web view, where your logins stay between runs and a page an agent opens is still shown as
+# pictures; it needs macOS 14 or later, and wherever it cannot be shown the Browser draws pictures).
+# browser_view = "native"
 # The browser that agents use, when you want a particular one: the program of a Chromium
 # (Chrome, Chromium, Brave, Edge), or the app that holds one. The card in Settings (Tools,
 # Browser) writes it with "Choose a browser" and takes it out with "Use the one Cursio finds".
@@ -8977,6 +8977,15 @@ mod tests {
         assert_eq!(Config::parse("browser_view = \"native\"").unwrap().browser_view, Some(BrowserView::Native));
         assert_eq!(Config::parse("browser_view = \"mirror\"").unwrap().browser_view, Some(BrowserView::Mirror));
         assert!(Config::parse("browser_view = \"both\"").is_err());
+    }
+
+    #[test]
+    fn the_example_of_browser_view_in_the_file_text_is_the_default_and_does_not_advertise_the_way_back() {
+        let line: String = TEMPLATE.lines().filter(|line| line.starts_with("# browser_view")).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(Config::parse(&line).unwrap().browser_view, Some(BrowserView::Native), "the example is the default, so a person who uncomments it changes nothing");
+        let said: Vec<&str> = TEMPLATE.lines().skip_while(|line| !line.contains("What the pages you open in the Browser are drawn by")).take_while(|line| !line.starts_with("# browser_view")).collect();
+        assert!(!said.is_empty(), "the example has words before it");
+        assert!(!said.iter().any(|line| line.to_lowercase().contains("mirror")), "the way back is not advertised in the file text: {said:?}");
     }
 
     #[test]

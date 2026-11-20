@@ -221,7 +221,7 @@ impl Workspace {
     fn native_follow_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let said = self.config.browser_view;
         if self.browser.native_seen.map(|(seen, _)| seen) != Some(said) {
-            // The system is asked what it can do only where the file wants native pages: a window of the pictures never opens WebKit.
+            // The system is asked what it can do only where the file wants native pages (where it says nothing, the default does): a window of the pictures never opens WebKit.
             let wanted = said.unwrap_or(model::DEFAULT_VIEW) == BrowserView::Native && model::resolve(said, web::caps()) == BrowserView::Native;
             self.browser.native_seen = Some((said, wanted));
         }
