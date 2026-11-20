@@ -27,10 +27,11 @@ const TEST: &str = "checkpoint::home_walk_tests::the_home_folder_is_refused_by_i
 /// The git of the part. In `home` every call is written down and refused: nothing may be asked of git for a home folder. In `flood` git says
 /// that the folder is a repository of its own, and then prints a hundred thousand names and goes on waiting for a minute, as git does in a
 /// folder that is slow to read; in `quiet` it says nothing and waits. Its number is written down so that the test can see whether it, and
-/// what it started, is left running.
+/// what it started, is left running. Run with no word at all it does nothing and writes nothing down: that is the run that pays the system's first
+/// look at it (`run_part`), and it is not a call of git.
 #[cfg(unix)]
 fn stand_in(part: &str, calls: &Path, pids: &Path) -> String {
-    let record = format!("echo \"$*\" >> '{}'\n", calls.display());
+    let record = format!("[ \"$#\" -gt 0 ] || exit 0\necho \"$*\" >> '{}'\n", calls.display());
     let names = if part == "flood" { "seq 1 100000 | tr '\\n' '\\000'; " } else { "" };
     match part {
         "home" => format!("#!/bin/sh\n{record}echo 'fatal: no git was meant to be asked' >&2\nexit 128\n"),
@@ -62,7 +63,12 @@ fn run_part(part: &str) -> std::result::Result<(), String> {
     }
     std::fs::write(big.join("x.txt"), "x\n").unwrap();
     let (calls, pids) = (base.join("calls"), base.join("pids"));
-    crate::testkit::stage::executable(&bin.join("git"), stand_in(part, &calls, &pids));
+    let git = crate::testkit::stage::executable(&bin.join("git"), stand_in(part, &calls, &pids));
+    // The system holds back the first run of a program that it has not seen, one at a time over the whole Mac, and a gate that runs its shards together has
+    // that line seconds deep: a stand-in git that was written a moment ago was not yet running when the first call of the part (`rev-parse`, given two seconds)
+    // had its time out, and the part told that git did not answer to `rev-parse` where it was meant to say that it did not answer to `ls-files`. The look is
+    // paid here, in the time of the test, so that the times of the part are for what git says.
+    crate::testkit::stage::first_run(&git);
     let old_path = std::env::var_os("PATH").unwrap_or_default();
     let search = std::iter::once(bin.clone()).chain(std::env::split_paths(&old_path));
     let mut command = Command::new(std::env::current_exe().unwrap());
@@ -155,8 +161,8 @@ fn a_walk_over_the_limit_ends_git(world: &Path) {
 #[cfg(unix)]
 fn a_git_that_says_nothing_is_waited_for_no_longer_than_the_call_was_given(world: &Path) {
     let big = crate::os_fs::canonical(world.join("big")).unwrap();
-    // The first run of a program that was never run is held back by the system for a moment, and the first call of the list (`rev-parse`) has
-    // this time too, so it is the stretched one.
+    // The system's first look at the stand-in git was paid before this part began (`run_part`), so the first call of the list (`rev-parse`) is not
+    // held back out of this time, and it is the answer of `ls-files` that is told when the time is out.
     let limits = Limits { max_files: 5, timeout: crate::testkit::slack_for(Duration::from_secs(2)), ..Limits::default() };
     let began = Instant::now();
     let made = snapshot_with(&big, "pane-1", "1-start", &limits);
