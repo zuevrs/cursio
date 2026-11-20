@@ -310,7 +310,8 @@ fn field(at: usize, text: &str, low: u32, high: u32, names: &[&str]) -> Result<u
         let mut at = from;
         while at <= to {
             mask |= 1 << at;
-            at += every;
+            // A step of nearly 2^32 is past the last value at once; the sum of it and the value must not be what is checked after it wraps.
+            at = at.saturating_add(every);
         }
     }
     Ok(mask)
@@ -620,6 +621,8 @@ pub fn glob_folder(glob: &str) -> &str {
 mod hostile_tests;
 #[cfg(test)]
 mod glob_chars_tests;
+#[cfg(test)]
+mod step_tests;
 #[cfg(test)]
 mod once_tests;
 #[cfg(test)]
