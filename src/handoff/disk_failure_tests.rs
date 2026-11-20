@@ -3,21 +3,17 @@
 //! brief is saved whole for the person alone, whatever the agents are called, and a write that fails leaves no half of a brief.
 //! The limit is the child's (`kit::run_child`).
 
-#[cfg(unix)]
 use super::*;
-#[cfg(unix)]
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
-#[cfg(unix)]
 fn names_in(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     names
 }
 
-#[cfg(unix)]
 #[test]
 fn an_agent_with_a_very_long_name_or_none_that_a_file_can_hold_still_gets_its_brief_whole_and_for_the_person_alone() {
     let dir = kit::folder("handoff-names");
@@ -27,6 +23,8 @@ fn an_agent_with_a_very_long_name_or_none_that_a_file_can_hold_still_gets_its_br
         let name = path.file_name().unwrap().to_str().unwrap().to_string();
         assert!(name.len() <= 255 && name.ends_with(".md") && !name.contains('/') && !name.contains('\0'), "{name:?}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "# the brief\n");
+        // A mode is a Unix's: a Windows has none to read back.
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600, "a brief holds what the agents said: for the person alone");
         assert_eq!(path.parent().unwrap(), dir, "and it is in the folder for briefs and nowhere else");
     }
