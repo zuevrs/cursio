@@ -22,7 +22,7 @@ pub const MOST_ROWS: usize = 6;
 /// it has its newest rows, and the commit where it left the base is not among what was read.
 const READ: usize = 500;
 
-/// What the log is asked to say of each commit, the fields apart by 0x1f and the commits by 0x1e: the side (`%m`: `>` the branch's,
+/// What the log is asked to say of each commit, the fields apart by 0x1f and the commits by 0x1e and a line break: the side (`%m`: `>` the branch's,
 /// `<` the base's, `-` the boundary), the hash, the short hash, the parents, the author, when it was written, when it was committed
 /// (what git's own date order goes by), the subject and the names that point at it.
 const FORMAT: &str = "--format=%m%x1f%H%x1f%h%x1f%P%x1f%an%x1f%at%x1f%ct%x1f%s%x1f%D%x1e";
@@ -90,9 +90,12 @@ pub(super) fn is_oid(word: &str) -> bool {
     matches!(word.len(), 40 | 64) && word.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// One commit of what the log said; none for a piece that is not one (the end of the output, or a record that was cut).
+/// One commit of what the log said; none for a piece that is not one (the end of the output, or a record that was cut). A record ends with the mark
+/// and a line break, which git writes after every commit: a subject has no line break, so a mark in one ends nothing. A log that was cut may end on the
+/// mark alone.
 fn raw(record: &str) -> Option<Raw> {
     let record = record.trim_start_matches('\n');
+    let record = record.strip_suffix('\x1e').unwrap_or(record);
     let mark = record.chars().next()?;
     let side = match mark {
         '>' => Side::Branch,
@@ -177,7 +180,7 @@ fn own_names(decorations: &[String], base: &str, branch: Option<&str>) -> Vec<St
 /// What the log said, as a graph. `cut` is true when the output was cut short.
 fn read(said: &str, base: &str, cut: bool) -> Graph {
     let mut seen = HashSet::new();
-    let mut raws: Vec<Raw> = said.split('\x1e').filter_map(raw).filter(|found| seen.insert(found.commit.oid.clone())).collect();
+    let mut raws: Vec<Raw> = said.split("\x1e\n").filter_map(raw).filter(|found| seen.insert(found.commit.oid.clone())).collect();
     // `-n` cuts the walk, and git then calls the commits that it did not get to boundary commits: with the limit reached they are not
     // the place where the lanes parted, so they are not rows.
     let capped = cut || raws.iter().filter(|raw| raw.side != Side::Boundary).count() >= READ;
