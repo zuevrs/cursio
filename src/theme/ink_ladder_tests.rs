@@ -4,13 +4,15 @@
 //! of its look, sRGB's own number of its grey (what the red channel of a grey is, which is how the owner's screenshot was read), counted from black in a dark look and from white in a light one.
 //!
 //! The table of the Glass says WHICH surface binds each floor, that is, on which of the surfaces that the hold reads (`glass_surfaces` over the worst desktop, and the pill of the picked tab over both) the ink reads
-//! least, which is where the code stopped moving it.
+//! least, which is where the code stopped moving it. It was written first, to say what the Glass was (the «before»: the quiet words at 0.92 to 1.01 and 0.82 to 0.89 of the main words' number, Classic at 0.68 and
+//! 0.59, because the floors were the lightest surface over a white desktop), and it prints the «after» of the owner's W1 (the quiet words are read on a typical desktop, `TYPICAL_DESKTOP`) as well as the cost on a
+//! worse one. The aim of the ladder (`DIM_AIM`, `FAINT_AIM`) is written ONCE, here, and pinned for Cursio Dark on the three tables of a platform.
 
 use super::*;
 use crate::glass_style::{self, Platform, Strength};
 
 /// A grey desktop of this level (0 to 255).
-fn grey(level: u8) -> Hsla {
+pub(crate) fn grey(level: u8) -> Hsla {
     to_hsla(Rgb { r: level, g: level, b: level })
 }
 
@@ -26,7 +28,7 @@ fn as_windows<T>(on: bool, then: impl FnOnce() -> T) -> T {
 
 /// Where an ink stands on the scale of its look, as a person sees it laid over `pane`: sRGB's own number of its grey, counted from black in a dark look and from white in a light one, so that a bigger number is
 /// always a louder ink.
-fn level(ink: Hsla, pane: Hsla, dark: bool) -> f32 {
+pub(crate) fn level(ink: Hsla, pane: Hsla, dark: bool) -> f32 {
     let rgb = over(ink, pane).to_rgb();
     let luma = 255.0 * (0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b);
     if dark { luma } else { 255.0 - luma }
@@ -168,19 +170,34 @@ fn row(look: &str, desktop: &str, ladder: &Ladder) -> String {
 
 const HEAD: &str = "| look | desktop | pane | text | dim | faint | rest | dim/text | faint/text | rest/text | text reads | dim reads | faint reads | rest reads |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|";
 
-/// The table of the inks as the code stands (the «before» of the pack), over the worst desktop that the hold reads and over a typical grey one, with the surface that binds each floor in the Glass.
+/// The aim of the ladder on the Glass (the owner's A1023 and A1024; b2898): over the pane of Cursio Dark on a typical desktop the quiet words stand at 0.70 of the main words' number, give or take 0.06, and the faintest
+/// at 0.60, give or take 0.06. Cursor's own, as the owner's screenshot reads them (the red channel of the top two per cent): 160 to 166 and 127 to 146 against an answer at 219, that is 0.73 to 0.76 and 0.58 to 0.67.
+/// The edges are written ONCE, here: the pin of every look (`look_rules::ink_ladder_tests`) and the test of the Files chip read them.
+pub(crate) const DIM_AIM: (f32, f32) = (0.64, 0.76);
+pub(crate) const FAINT_AIM: (f32, f32) = (0.54, 0.66);
+
+/// What a surface of the Glass binds an ink to, over a typical desktop: the pane and the rest, with the pill of the picked tab (`surfaces_over` names them).
+fn calm_today(worn: &Worn) -> Vec<(String, Hsla)> {
+    surfaces_over(worn, &[("a typical desktop".to_string(), typical_desktop())], true)
+}
+
+/// The table of the inks as the code stands: over the worst desktop that the hold reads, over a typical grey one (`TYPICAL_DESKTOP`) and over the mean of the light pictures that macOS ships (137), with the surface that
+/// binds each floor in the Glass, over the worst desktop and over a typical one. It is the «before» of the pack in the commit that wrote it and the «after» since the quiet words are read on a typical desktop.
 #[test]
 fn the_table_of_the_three_greys_in_every_look_over_the_pane_as_the_screen_has_it() {
     let looks = worn();
     let mut table = vec![HEAD.to_string()];
-    let mut binds = vec!["| look | text (7 on the pane, 4.6 on every surface) | dim (4.6) | faint (4.5) | rest (3.0 on the grounds) |\n|---|---|---|---|---|".to_string()];
+    let mut binds = vec!["| look | text (7 on the pane, 4.6 on every surface) | dim (worst: 3.0) | faint (worst: 3.0) | rest (3.0 on the grounds) |\n|---|---|---|---|---|".to_string()];
+    let mut calm = vec!["| look | dim (4.6) | faint (4.5) |\n|---|---|---|".to_string()];
     for worn in &looks {
-        let desktops: Vec<(&str, Option<u8>)> = if worn.theme.glass { vec![("the worst", None), ("77", Some(77))] } else { vec![("-", None)] };
+        let typical = TYPICAL_DESKTOP.to_string();
+        let desktops: Vec<(&str, Option<u8>)> =
+            if worn.theme.glass { vec![("the worst", None), (typical.as_str(), Some(TYPICAL_DESKTOP)), ("137", Some(137))] } else { vec![("-", None)] };
         for (name, desktop) in desktops {
             let pane = worn.pane(desktop);
             let seen = ladder(inks_of(&worn.theme), pane, worn.dark);
             table.push(row(&worn.name, name, &seen));
-            // The faint ink is never louder than the quiet one, in any look, over any pane (the quiet one over the text is what the Glass gets wrong: it is the text's own).
+            // The faint ink is never louder than the quiet one, in any look, over any pane.
             assert!(seen.ink[1] > seen.ink[2], "{}: dim {:.0}, faint {:.0}: two steps, in this order", worn.name, seen.ink[1], seen.ink[2]);
         }
         if worn.theme.glass {
@@ -190,7 +207,28 @@ fn the_table_of_the_three_greys_in_every_look_over_the_pane_as_the_screen_has_it
             let rest = bound_by(worn.theme.chrome_rest, &grounds);
             let cell = |(name, read): (String, f32)| format!("{name}: {read:.2}");
             binds.push(format!("| {} | {} | {} | {} | {} |", worn.name, cell(text), cell(dim), cell(faint), cell(rest)));
+            let typical = as_windows(worn.windows, || calm_today(worn));
+            calm.push(format!("| {} | {} | {} |", worn.name, cell(bound_by(worn.theme.text_dim, &typical)), cell(bound_by(worn.theme.text_faint, &typical))));
         }
     }
-    println!("\n{}\n\n{}\n", table.join("\n"), binds.join("\n"));
+    println!("\n{}\n\n{}\n\n{}\n", table.join("\n"), binds.join("\n"), calm.join("\n"));
+}
+
+/// THE AIM, pinned (b2898, the owner's A1024, W1): the Glass of Cursio Dark has three greys of words on the three tables of a platform (a Mac, a Mac with macOS 26 and, where the build can say it, Windows), over the pane as
+/// the screen has it on a typical desktop: the quiet words within `DIM_AIM` of the main words' number and the faintest within `FAINT_AIM`. And the cost that he accepted is a number here: over the worst desktop, a white one,
+/// the quiet words and the faintest still read a mark's 3 to 1 on the pane (`QUIET_WORST_LEAST`); a look that read less would be a ring that cannot be seen.
+#[test]
+fn the_glass_of_cursio_dark_has_three_greys_of_words_over_a_typical_desktop_on_every_table_of_a_platform() {
+    let mut walked = 0;
+    for worn in worn().into_iter().filter(|worn| worn.theme.glass && worn.dark) {
+        let typical = ladder(inks_of(&worn.theme), worn.pane(Some(TYPICAL_DESKTOP)), worn.dark);
+        let name = &worn.name;
+        assert!((DIM_AIM.0..=DIM_AIM.1).contains(&typical.ratio[1]), "{name}: the quiet words stand at {:.2} of the main words over a typical desktop, the aim is {DIM_AIM:?}", typical.ratio[1]);
+        assert!((FAINT_AIM.0..=FAINT_AIM.1).contains(&typical.ratio[2]), "{name}: the faintest words stand at {:.2} of the main words over a typical desktop, the aim is {FAINT_AIM:?}", typical.ratio[2]);
+        let worst = ladder(inks_of(&worn.theme), worn.pane(None), worn.dark);
+        assert!(worst.reads[1] >= QUIET_WORST_LEAST - 0.01, "{name}: the quiet words read {:.2} to 1 on the pane over the worst desktop", worst.reads[1]);
+        assert!(worst.reads[2] >= QUIET_WORST_LEAST - 0.01, "{name}: the faintest words read {:.2} to 1 on the pane over the worst desktop", worst.reads[2]);
+        walked += 1;
+    }
+    assert!(walked >= 2, "the tables of a Mac and of macOS 26 at least: {walked}");
 }

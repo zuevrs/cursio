@@ -93,10 +93,16 @@ fn the_words_and_the_rim_read_on_every_surface_of_the_calm_glass_over_both_deskt
             for (n, surface) in glass.glass_surfaces(desktop).into_iter().enumerate() {
                 let reads = |colour: Hsla| contrast(over(colour, surface), surface);
                 assert!(reads(glass.text) >= 4.5, "{name}: text on surface {n} over {desktop_name}: {:.2}", reads(glass.text));
-                assert!(reads(glass.text_dim) >= 4.5, "{name}: dim words on surface {n} over {desktop_name}: {:.2}", reads(glass.text_dim));
-                assert!(reads(glass.text_faint) >= FAINT_LEAST - 0.01, "{name}: faint words on surface {n} over {desktop_name}: {:.2}", reads(glass.text_faint));
+                // Mended to the new fact (b2898, the owner's A1024, W1): over the worst two desktops the quiet words keep a mark's 3 to 1; their own floors are read over a typical desktop, below.
+                assert!(reads(glass.text_dim) >= QUIET_WORST_LEAST - 0.01, "{name}: dim words on surface {n} over {desktop_name}: {:.2}", reads(glass.text_dim));
+                assert!(reads(glass.text_faint) >= QUIET_WORST_LEAST - 0.01, "{name}: faint words on surface {n} over {desktop_name}: {:.2}", reads(glass.text_faint));
                 assert!(reads(glass.glass_fills.rim) >= RIM_LEAST - 0.01, "{name}: the rim on surface {n} over {desktop_name}: {:.2}", reads(glass.glass_fills.rim));
             }
+        }
+        for (n, surface) in glass.glass_surfaces(glass.held_desktop(typical_desktop())).into_iter().enumerate() {
+            let reads = |colour: Hsla| contrast(over(colour, surface), surface);
+            assert!(reads(glass.text_dim) >= 4.5, "{name}: dim words on surface {n} over a typical desktop: {:.2}", reads(glass.text_dim));
+            assert!(reads(glass.text_faint) >= FAINT_LEAST - 0.01, "{name}: faint words on surface {n} over a typical desktop: {:.2}", reads(glass.text_faint));
         }
     }
 }
