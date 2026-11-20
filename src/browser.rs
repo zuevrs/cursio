@@ -2832,7 +2832,15 @@ fn send(profile: &str, cmd: &Cmd) -> std::io::Result<Answer> {
     stream.write_all(&line)?;
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply)?;
-    serde_json::from_str(&reply).map_err(|error| std::io::Error::other(format!("a garbled answer: {error}")))
+    answer_of(&reply)
+}
+
+/// What the host said, from the line it wrote. A host that ended before it said anything (the browser was closed, or died) wrote no line.
+fn answer_of(reply: &str) -> std::io::Result<Answer> {
+    if reply.trim().is_empty() {
+        return Err(std::io::Error::other("the browser ended before it answered"));
+    }
+    serde_json::from_str(reply).map_err(|error| std::io::Error::other(format!("a garbled answer: {error}")))
 }
 
 /// How long a command waits for the browser to answer, once it was started: the longest an agent is left with nothing said.
