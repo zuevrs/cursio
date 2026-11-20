@@ -526,7 +526,8 @@ impl Tally {
 
     /// Nothing was done but thinking (or nothing at all): the time of a run says that, and its words need not.
     pub fn only_thinking(&self) -> bool {
-        self.read + self.searched + self.fetched + self.ran + self.edited + self.agents + self.other == 0
+        // Not a sum: the counts come over the wire as numbers a peer wrote, and a sum of them can wrap round to nothing.
+        [self.read, self.searched, self.fetched, self.ran, self.edited, self.agents, self.other].iter().all(|count| *count == 0)
     }
 
     /// One more call of this kind. A call that changed files is `edit`, which knows which and how much.
@@ -561,7 +562,7 @@ impl Tally {
     /// The files that the edits changed, as the line of a batch counts them: each once where the paths were told, else the calls that changed
     /// files. None where nothing was edited.
     fn edited_files(&self) -> Option<u32> {
-        let edited = self.edited > 0 || self.files > 0 || self.added + self.removed > 0;
+        let edited = self.edited > 0 || self.files > 0 || self.added > 0 || self.removed > 0;
         edited.then(|| if self.files > 0 { self.files } else { self.edited.max(1) })
     }
 
@@ -1526,6 +1527,8 @@ mod never_ran_tests;
 mod batch_words_tests;
 #[cfg(test)]
 mod windows_paths_tests;
+#[cfg(test)]
+mod wire_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
