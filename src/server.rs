@@ -474,6 +474,11 @@ impl PaneInner {
         }
         wall
     }
+
+    /// The folder that the windows are to be told for the pane after a look at it that found `found` (`watch_panes`).
+    fn folder_to_tell(&self, found: Option<String>) -> Option<String> {
+        found
+    }
 }
 
 /// How many steps of an agent's turn are kept to be shown.
@@ -6404,6 +6409,7 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             // A shell that says where it is (`read_pane` told the plugins) is not asked again: only one that is silent is looked at here.
             let cwd_changed_to =
                 if inner.taps.cwd.is_none() { plugins_told_of_cwd(&mut inner.plugin_cwd, cwd.as_deref()) } else { None };
+            let cwd = inner.folder_to_tell(cwd);
             if inner.process != process || inner.cwd != cwd || forgotten || ports_changed || inner.password != password {
                 inner.process = process;
                 inner.cwd = cwd;
@@ -9223,6 +9229,31 @@ sleep 6
         assert_eq!(told.as_deref(), Some("/work/b"));
         let mut none_yet = None;
         assert_eq!(plugins_told_of_cwd(&mut none_yet, Some("/w")), Some("/w".to_string()));
+    }
+
+    #[test]
+    fn a_look_that_finds_no_folder_does_not_take_the_folder_of_the_pane_from_the_windows_where_the_system_cannot_read_one() {
+        // A Windows cannot read the folder of a program that runs in another process, so `watch_panes` finds none there: what `cursio ps` shows, and what
+        // `restart` starts the pane in again, was the folder that the pane began in, and then the empty word that the first look wrote over it. A Unix reads
+        // the folder from the system, and a look that finds none tells the windows that none is known, as it did.
+        let server = Server::new(false);
+        let Request::Spawn(mut spec) = spawn(1, None) else { unreachable!() };
+        let (began, said, found) = if cfg!(windows) { (r"C:\work\began", r"C:\work\said", r"C:\work\found") } else { ("/work/began", "/work/said", "/work/found") };
+        spec.cwd = Some(began.into());
+        let (pane, _) = seated_without_pty(&server, &spec);
+        let mut inner = lock(&pane.inner);
+        let kept = |folder: &'static str| if cfg!(windows) { Some(folder) } else { None };
+        assert_eq!(inner.folder_to_tell(Some(found.into())).as_deref(), Some(found), "a folder that was found is the folder, on any system");
+        assert_eq!(inner.folder_to_tell(None).as_deref(), kept(began), "none found: the folder the pane began in");
+        // A shell that says where it went (the one word that a Windows has of the folder of a pane) is believed over the folder the pane began in, and not over one
+        // that was found.
+        inner.taps.cwd = Some(said.into());
+        assert_eq!(inner.folder_to_tell(None).as_deref(), kept(said), "none found: the shell's own word");
+        assert_eq!(inner.folder_to_tell(Some(found.into())).as_deref(), Some(found), "a folder that was found is believed over the shell's word");
+        // What the windows were last told is kept as well, when no look and no shell has anything newer.
+        inner.taps.cwd = None;
+        inner.cwd = Some(found.into());
+        assert_eq!(inner.folder_to_tell(None).as_deref(), kept(found), "none found: the folder the windows were last told");
     }
 
     #[cfg(unix)]
