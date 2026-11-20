@@ -40,3 +40,28 @@ fn a_subject_of_plain_words_is_printed_as_it_is() {
     let words = "Fix the login of \u{43f}\u{440}\u{43e}\u{444}\u{438}\u{43b}\u{44f} \u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}";
     assert_eq!(cleanup_text(&offered(words)), format!("fix-login  (merged)  {words}\n"));
 }
+#[test]
+fn a_branch_whose_last_commit_has_the_record_separator_in_its_subject_is_listed_like_the_others() {
+    let Some(place) = Place::new("branches_record_mark") else { return };
+    let repo = place.repo("p");
+    place.write(&repo, "a.txt", "one\n");
+    place.save(&repo, "Start");
+    place.write(&repo, "a.txt", "two\n");
+    place.save(&repo, "Fix\u{1e}the parser");
+    place.git(&repo, &["branch", "side"]);
+    let found = cleanup(&repo).unwrap();
+    assert_eq!(found.default.as_deref(), Some("main"), "the default branch is there, whatever its last commit says");
+    assert_eq!(found.candidates.iter().map(|branch| (branch.name.as_str(), branch.subject.as_str())).collect::<Vec<_>>(), [("side", "Fix\u{1e}the parser")]);
+}
+#[test]
+fn a_branch_whose_last_commit_has_a_subject_that_ends_with_the_record_separator_keeps_it() {
+    let Some(place) = Place::new("branches_record_mark_last") else { return };
+    let repo = place.repo("p");
+    place.write(&repo, "a.txt", "one\n");
+    place.save(&repo, "Start");
+    place.write(&repo, "a.txt", "two\n");
+    place.save(&repo, "Fix the parser\u{1e}");
+    place.git(&repo, &["branch", "side"]);
+    let found = cleanup(&repo).unwrap();
+    assert_eq!(found.candidates.iter().map(|branch| (branch.name.as_str(), branch.subject.as_str())).collect::<Vec<_>>(), [("side", "Fix the parser\u{1e}")]);
+}
