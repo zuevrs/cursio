@@ -262,12 +262,24 @@ fn head_of(line: &str) -> Option<String> {
 }
 
 /// Where the lines of the table that begins at `head` end: before the next
-/// table, or the end.
+/// table, or the end. The comment that stands right above the next table (with
+/// no blank line between) says what that table is, and so it is the next
+/// table's and not this one's, and so are the blank lines above the comment.
 fn body_end(lines: &[String], head: usize) -> usize {
-    lines[head + 1..]
-        .iter()
-        .position(|line| line.trim_start().starts_with('['))
-        .map_or(lines.len(), |at| head + 1 + at)
+    let Some(next) = lines[head + 1..].iter().position(|line| line.trim_start().starts_with('[')).map(|at| head + 1 + at) else {
+        return lines.len();
+    };
+    let mut end = next;
+    while end > head + 1 && lines[end - 1].trim_start().starts_with('#') {
+        end -= 1;
+    }
+    if end == next {
+        return next;
+    }
+    while end > head + 1 && lines[end - 1].trim().is_empty() {
+        end -= 1;
+    }
+    end
 }
 
 /// The config with those keys left out of what Codex keeps about its hooks,
@@ -758,3 +770,7 @@ mod tests {
         assert!(standing(hooks, None, config_path, Some(old)).unwrap().notify);
     }
 }
+
+// What `forget` leaves of the comments that stand around the tables it takes out.
+#[cfg(test)]
+mod comment_tests;
