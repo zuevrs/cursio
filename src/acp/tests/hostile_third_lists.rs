@@ -145,3 +145,28 @@ fn a_helper_that_ends_with_a_summary_of_thousands_of_lines_has_its_row_ended_by_
     assert_eq!(details.last(), Some(&Detail::Output(lines[2_999].clone())));
     assert!(details.len() <= HEAD + TAIL + 1 && details.contains(&Detail::Left(3_000 - HEAD - TAIL)), "{details:?}");
 }
+#[test]
+fn a_command_of_a_hundred_thousand_letters_is_a_row_that_begins_and_ends_in_events_that_a_window_takes() {
+    let mut talk = at_work_with_helpers();
+    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run", "kind": "execute", "status": "in_progress", "rawInput": {"command": "z".repeat(100_000)}}));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+    let events = talk.heard();
+    // A window drops an event of more than that whole, and tells nobody: the row of the call never came, and the line of what the agent does said nothing.
+    for event in &events {
+        let bytes = chat::event_command(&key(), event).len();
+        assert!(bytes <= crate::osc::REPORT_LIMIT, "an event of {bytes} bytes is more than a window takes: {}", format!("{event:?}").chars().take(60).collect::<String>());
+    }
+    let titles: Vec<&str> = events
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::ToolBegan { id, title, .. } | chat::Event::ToolEnded { id, title, .. } if id == "t1" => Some(title.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles.len(), 2, "the row began and ended: {events:?}");
+    // What was cut is the end of the command, and the row says so.
+    for title in titles {
+        assert!(title.contains("zzzz") && title.ends_with('\u{2026}'), "{} letters", title.chars().count());
+    }
+    assert!(events.iter().any(|event| matches!(event, chat::Event::Working { doing: Some(doing), .. } if doing.contains("zzzz"))), "what the agent does is said");
+}
