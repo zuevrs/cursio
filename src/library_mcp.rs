@@ -742,11 +742,19 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
 /// crash cut short would stand for the file for good, a copy that is there not being made again), which are the bytes that the ledger's
 /// fingerprint of "the file as it was" was taken from, so that putting the file back from it finds the fingerprint right.
 fn put_text(target: &Path, text: &str, backup: &Path, before: Option<&[u8]>) -> Result<(), String> {
+    let mut made_copy = false;
     if let Some(before) = before.filter(|_| !backup.exists()) {
         crate::atomic_file::keep_copy(target, backup, before)
             .map_err(|error| format!("cannot keep {} as it is: {}", shown(target), crate::io_words::why(&error)))?;
+        made_copy = true;
     }
-    replace_file(target, text.as_bytes(), 0o600)
+    let written = replace_file(target, text.as_bytes(), 0o600);
+    // A file that is refused its new place (it is marked read only, or a program holds it, on Windows) is as it was and the change is not made: the copy that this call made
+    // is the copy of a change that did not happen, and nothing names it, reads it or takes it away, so it is not left beside the file (a copy that was there is not touched).
+    if written.is_err() && made_copy {
+        let _ = std::fs::remove_file(backup);
+    }
+    written
 }
 
 /// The bytes of the file that `text` was read from (`read_agent_file`), as they are saved: the text with the byte-order mark that a Windows editor put in front
