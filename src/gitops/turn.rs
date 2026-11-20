@@ -91,7 +91,8 @@ pub fn made_since(root: &Path, base: &str) -> Result<Option<Turn>, Error> {
         return Ok(None);
     }
     let count = format!("-n{LOG_DEPTH}");
-    let ran = git(root, &["reflog", "show", "--no-color", "--format=%H%x1f%gs", &count, "HEAD", "--"], QUICK, true, None)?;
+    // `--no-show-signature`: with a person's `log.showSignature` git would check the signature of each signed commit among these entries (a program is run for each), and nothing it says is read.
+    let ran = git(root, &["reflog", "show", "--no-color", "--no-show-signature", "--format=%H%x1f%gs", &count, "HEAD", "--"], QUICK, true, None)?;
     if !ran.ok() {
         return Ok(None);
     }
@@ -101,7 +102,7 @@ pub fn made_since(root: &Path, base: &str) -> Result<Option<Turn>, Error> {
     if listed.is_empty() {
         return Ok(None);
     }
-    let mut args = vec!["show", "--no-color", "--no-renames", "--numstat", "--format=%x1e%H%x1f%h%x1f%s"];
+    let mut args = vec!["show", "--no-color", "--no-show-signature", "--no-renames", "--numstat", "--format=%x1e%H%x1f%h%x1f%s"];
     args.extend(listed.iter().copied());
     args.push("--");
     let shown = git_ok(root, &args, QUICK, true, None)?;

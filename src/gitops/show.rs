@@ -149,7 +149,7 @@ pub fn revisions_of(root: &Path, path: &str) -> Result<Vec<Revision>, Error> {
     let count = format!("-n{MOST_REVISIONS}");
     let ran = git(
         root,
-        &["log", &count, "--no-color", "--format=%H%x1f%s%x1e", "--", &spec(&path)?],
+        &["log", &count, "--no-color", "--no-show-signature", "--format=%H%x1f%s%x1e", "--", &spec(&path)?],
         QUICK,
         true,
         None,
