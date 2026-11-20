@@ -33,7 +33,8 @@ pub(super) fn parse(said: &str, asked: &str) -> Vec<FileCommit> {
         };
         // The names of the files are last and have no 0x1f in them, so a subject that has one keeps it.
         let Some((subject, names)) = rest.rsplit_once('\x1f') else { continue };
-        let named = names.lines().map(str::trim).find(|line| !line.is_empty()).filter(|line| !line.starts_with('"'));
+        // A name is taken as git wrote it: a space at its start is part of it (only a line of nothing but space is no name).
+        let named = names.lines().find(|line| !line.trim().is_empty()).filter(|line| !line.starts_with('"'));
         found.push(FileCommit {
             commit: Commit { oid: oid.to_string(), short: short.to_string(), subject: subject.to_string(), author: author.to_string(), time: time.parse().unwrap_or(0) },
             path: named.unwrap_or(asked).to_string(),
