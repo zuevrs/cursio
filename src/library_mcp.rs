@@ -940,7 +940,6 @@ mod tests {
         assert_ne!(digest_of(&json!({ "command": "x" })), digest_of(&json!({ "command": "y" })));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_server_goes_into_the_file_of_an_agent_that_has_one_and_leaves_what_else_is_in_it() {
         let (home, folders, library) = fixture("put");
@@ -972,12 +971,12 @@ mod tests {
         // Again: nothing to do, and the file is not written.
         let again = servers_plan(&library, &folders, Agent::Cursor, &names(&["docs"]), false).unwrap();
         assert!(!again.changes() && matches!(&again.acts[0], Act::Keep { why, .. } if why == "is already there"));
-        // The ledger is private.
+        // The ledger is private (a mode is a Unix's: a Windows has none to read back).
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(library.ledger_file()).unwrap().permissions().mode() & 0o777, 0o600);
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg(unix)]
     #[test]
     fn taking_the_servers_out_puts_the_file_back_as_it_was_to_the_byte() {
         let (home, folders, library) = fixture("undo");
@@ -985,19 +984,25 @@ mod tests {
         std::fs::write(folders.cursor.join("mcp.json"), original).unwrap();
         crate::os_fs::set_mode(&folders.cursor.join("mcp.json"), 0o644).unwrap();
         change(&library, &folders, Agent::Cursor, &names(&["docs"]), false, false);
+        // The modes are a Unix's: a Windows has none to read back.
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(folders.cursor.join("mcp.json")).unwrap().permissions().mode() & 0o777, 0o600);
         assert_ne!(read(&folders.cursor.join("mcp.json")), original);
         let out = change(&library, &folders, Agent::Cursor, &names(&["docs"]), true, false);
         assert!(out.iter().all(|line| !line.bad), "{out:?}");
         assert_eq!(read(&folders.cursor.join("mcp.json")), original, "to the byte");
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(folders.cursor.join("mcp.json")).unwrap().permissions().mode() & 0o777, 0o644);
         assert!(!folders.cursor.join("mcp.json.cursio-backup").exists(), "the copy Cursio made is gone");
         assert!(!library.ledger_file().exists(), "and the ledger has nothing left in it");
         // A file that was not there is not there again.
         change(&library, &folders, Agent::Gemini, &names(&["docs", "wiki"]), false, false);
         assert!(folders.gemini.join("settings.json").is_file());
-        let mode = std::fs::metadata(folders.gemini.join("settings.json")).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600, "a file Cursio makes may hold a token and is the person's alone");
+        #[cfg(unix)]
+        {
+            let mode = std::fs::metadata(folders.gemini.join("settings.json")).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "a file Cursio makes may hold a token and is the person's alone");
+        }
         change(&library, &folders, Agent::Gemini, &names(&["docs", "wiki"]), true, false);
         assert!(!folders.gemini.join("settings.json").exists());
         let _ = std::fs::remove_dir_all(&home);
