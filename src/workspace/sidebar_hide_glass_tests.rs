@@ -16,12 +16,15 @@ use crate::sidebar as model;
 use crate::theme::Appearance;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-/// The colour that a program gives the cells of its screen below: nothing else in the window is this colour, so a pane that shows where it must not is seen at once.
-const BRIGHT: [f32; 4] = [1.0, 0.0, 1.0, 1.0];
-
 /// How wide and how high the window is (`open_glass` makes it so).
 const WIDTH: f32 = 860.0;
 const HEIGHT: f32 = 700.0;
+
+/// A place beside a list at the left, in the panes' own room: in the layout it is a place of the first pane, and with the drawer up it is beside the strip, in the same pane, which has the window to itself.
+const PANE_BESIDE_THE_LEFT_LIST: (f32, f32) = (model::WIDTH + 40.0, 400.0);
+
+/// The same for a list at the right: a hundred points before it.
+const PANE_BESIDE_THE_RIGHT_LIST: (f32, f32) = (WIDTH - model::WIDTH - 100.0, 400.0);
 
 /// The programs of the panes fill their screens with one bright background colour, as a full-screen program does: each pane then has something under the strip that is not the card's own tone.
 fn brighten_the_panes(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
@@ -40,18 +43,12 @@ fn brighten_the_panes(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
     });
 }
 
-/// Whether a place of the picture reads the bright colour.
-fn is_bright(colour: [f32; 4]) -> bool {
-    within_a_level(colour, BRIGHT)
-}
-
-/// Whether the scene has a bright quad laid over this place, cut away or not: the box of the quad holds the place. A pane that was not under the strip at all would read like a pane that was cut away,
-/// and the test would prove nothing.
-fn bright_is_laid_at(seen: &Picture, x: f32, y: f32) -> bool {
+/// Whether the scene has something solid laid over this place that was then cut away: a quad whose box holds the place and whose cut does not. The panes lie under the strip of a drawer, and a test that
+/// reads the strip's colour proves nothing where no pane was laid under it; with this it says what it proves.
+fn cut_under(seen: &Picture, x: f32, y: f32) -> bool {
     seen.quads.iter().any(|quad| {
-        let (left, top, width, height) = seen.within(quad.bounds);
-        let bright = quad.background.as_solid().map(|fill| fill.to_rgb()).is_some_and(|fill| (fill.r - 1.0).abs() < 0.01 && fill.g < 0.01 && (fill.b - 1.0).abs() < 0.01 && fill.a > 0.99);
-        bright && x >= left && x < left + width && y >= top && y < top + height
+        let holds = |(left, top, width, height): (f32, f32, f32, f32)| x >= left && x < left + width && y >= top && y < top + height;
+        quad.background.as_solid().is_some_and(|fill| fill.a >= 0.5) && holds(seen.within(quad.bounds)) && !holds(seen.within(quad.content_mask.bounds))
     })
 }
 
@@ -75,10 +72,10 @@ fn wear(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Wor
     settle(cx);
 }
 
-/// His complaint, as numbers: the list in the layout and the drawer of the list that hides read the same colour at the same four places, in the dark look and in the light one, with a bright pane
-/// under the strip. Before the fix the drawer read one flat colour over a grey that was not his desktop, so every place of the strip that held no row read another colour than the list's.
+/// His complaint, as numbers: the list in the layout and the drawer of the list that hides read the same colour at the same four places, in the dark look and in the light one, with panes under the strip
+/// whose screens are bright. Before the fix the drawer read one flat colour over a grey that was not his desktop, so every place of the strip that held no row read another colour than the list's.
 #[gpui_kit::test]
-fn on_the_glass_the_drawer_reads_what_the_list_reads_at_the_same_four_places_over_a_pane_that_is_bright_under_it(cx: &mut TestAppContext) {
+fn on_the_glass_the_drawer_reads_what_the_list_reads_at_the_same_four_places_over_panes_that_are_bright_under_it(cx: &mut TestAppContext) {
     if !crate::theme::glass_supported() {
         return;
     }
@@ -98,6 +95,7 @@ fn on_the_glass_the_drawer_reads_what_the_list_reads_at_the_same_four_places_ove
         let places = four_places(cx, handle, false);
         let in_the_layout = picture(cx, handle);
         let listed: Vec<[f32; 4]> = places.iter().map(|&(_, x, y)| in_the_layout.colour_at(x, y)).collect();
+        let pane = in_the_layout.colour_at(PANE_BESIDE_THE_LEFT_LIST.0, PANE_BESIDE_THE_LEFT_LIST.1);
         // The same places in the drawer of a list that hides: the panes lie under the strip now.
         edit(cx, &workspace, |ws, cx| {
             ws.config.tabs_hide = TabsHide::Auto;
@@ -113,12 +111,11 @@ fn on_the_glass_the_drawer_reads_what_the_list_reads_at_the_same_four_places_ove
             assert!(within_a_level(drawn, *listed), "{look:?}, {what} ({x}, {y}): the list reads {listed:?} and the drawer reads {drawn:?}");
         }
         let (_, x, y) = places[0];
-        assert!(bright_is_laid_at(&drawer, x, y), "{look:?}: a bright pane is laid out under the strip, so that the cut is what keeps it from showing");
-        assert!(!is_bright(drawer.colour_at(x, y)), "{look:?}: nothing of the pane shows in the strip");
+        assert!(cut_under(&drawer, x, y), "{look:?}: a pane is laid under the strip, so that the cut is what keeps it from showing");
         assert!(drawer.colour_at(x, y)[3] < 1.0 - 1.0 / 255.0, "{look:?}: the glass shows through the drawer as it does through the list, so it is not solid");
-        // The pane beside the strip is not cut.
-        assert!(is_bright(drawer.colour_at(model::WIDTH + 20.0, y)), "{look:?}: the pane beside the drawer is whole");
-        assert!(bright_is_laid_at(&drawer, model::WIDTH + 20.0, y));
+        // The pane beside the strip is not cut: it reads what it read with the list in the layout.
+        let beside = drawer.colour_at(PANE_BESIDE_THE_LEFT_LIST.0, PANE_BESIDE_THE_LEFT_LIST.1);
+        assert!(within_a_level(beside, pane), "{look:?}: the pane beside the drawer is whole: it read {pane:?} beside the list and reads {beside:?}");
     }
 }
 
@@ -139,7 +136,8 @@ fn while_it_glides_the_strip_that_is_out_reads_what_the_list_reads_and_the_pane_
     settle(cx);
     draw(cx, handle);
     brighten_the_panes(cx, &workspace);
-    draw(cx, handle);
+    // The panes with the whole window to themselves and no drawer: what they read beside a strip that is not there.
+    let whole = picture(cx, handle);
     assert!(motion(cx, true), "motion is wanted in this test");
     draw(cx, handle);
     edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
@@ -151,15 +149,16 @@ fn while_it_glides_the_strip_that_is_out_reads_what_the_list_reads_and_the_pane_
     let seen = picture(cx, handle);
     assert!(within_a_level(seen.colour_at(edge - 40.0, 400.0), ground), "the strip that is out is the list's ground: {:?} for {ground:?}", seen.colour_at(edge - 40.0, 400.0));
     assert!(within_a_level(seen.colour_at(edge - 3.0, 400.0), ground), "to the hairline at its edge: {:?} for {ground:?}", seen.colour_at(edge - 3.0, 400.0));
-    assert!(bright_is_laid_at(&seen, edge - 40.0, 400.0), "the pane is laid under the strip that is out");
-    assert!(is_bright(seen.colour_at(edge + 1.0, 400.0)), "the pane begins where the strip ends, not later: {:?}", seen.colour_at(edge + 1.0, 400.0));
-    assert!(is_bright(seen.colour_at(edge + 40.0, 400.0)), "and it is whole beside it");
+    assert!(cut_under(&seen, edge - 40.0, 400.0), "a pane is laid under the strip that is out");
+    for beside in [edge + 1.0, edge + 40.0] {
+        assert!(within_a_level(seen.colour_at(beside, 400.0), whole.colour_at(beside, 400.0)), "the pane is whole at {beside}, where the strip has ended: {:?} for {:?}", seen.colour_at(beside, 400.0), whole.colour_at(beside, 400.0));
+    }
     pass(cx, handle, 150);
     let rest = spots(cx, handle, "")["tabs-drawer"];
     assert_eq!(rest[0] + rest[2], model::WIDTH, "all the way in");
     let seen = picture(cx, handle);
     assert!(within_a_level(seen.colour_at(IN_THE_DRAWER, 400.0), ground), "at rest the strip is the list's ground");
-    assert!(is_bright(seen.colour_at(model::WIDTH + 20.0, 400.0)), "and the pane beside it is whole");
+    assert!(within_a_level(seen.colour_at(model::WIDTH + 20.0, 400.0), whole.colour_at(model::WIDTH + 20.0, 400.0)), "and the pane beside it is whole");
     assert!(motion(cx, false));
 }
 
@@ -176,11 +175,15 @@ fn a_list_at_the_right_has_its_drawer_cut_the_other_way_round(cx: &mut TestAppCo
     let listed: Vec<[f32; 4]> = places.iter().map(|&(_, x, y)| in_the_layout.colour_at(x, y)).collect();
     edit(cx, &workspace, |ws, cx| {
         ws.config.tabs_hide = TabsHide::Auto;
-        ws.bring_the_drawer(cx);
+        cx.notify();
     });
     settle(cx);
-    assert!(up(cx, &workspace), "the drawer is up");
     brighten_the_panes(cx, &workspace);
+    // The panes with the whole window to themselves and no drawer: what they read beside a strip that is not there.
+    let whole = picture(cx, handle);
+    edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
+    settle(cx);
+    assert!(up(cx, &workspace), "the drawer is up");
     let drawer = spots(cx, handle, "")["tabs-drawer"];
     assert_eq!(drawer[0], WIDTH - model::WIDTH, "it comes out of the right edge");
     let seen = picture(cx, handle);
@@ -189,10 +192,10 @@ fn a_list_at_the_right_has_its_drawer_cut_the_other_way_round(cx: &mut TestAppCo
         assert!(within_a_level(drawn, *listed), "{what} ({x}, {y}): the list at the right reads {listed:?} and its drawer {drawn:?}");
     }
     let (_, x, y) = places[0];
-    assert!(bright_is_laid_at(&seen, x, y), "a bright pane is laid under the strip");
-    assert!(!is_bright(seen.colour_at(x, y)), "and nothing of it shows");
-    assert!(is_bright(seen.colour_at(drawer[0] - 20.0, y)), "the pane beside the strip is whole");
-    assert!(is_bright(seen.colour_at(drawer[0] - 1.0, y)), "to the strip's own edge");
+    assert!(cut_under(&seen, x, y), "a pane is laid under the strip");
+    for beside in [PANE_BESIDE_THE_RIGHT_LIST.0, drawer[0] - 20.0, drawer[0] - 1.0] {
+        assert!(within_a_level(seen.colour_at(beside, y), whole.colour_at(beside, y)), "the pane is whole at {beside}, beside the strip: {:?} for {:?}", seen.colour_at(beside, y), whole.colour_at(beside, y));
+    }
 }
 
 /// The shadow is cast BESIDE the strip and not under it, and the cut meets the drawer's box at every scale of the interface, with a width that a hand dragged and that the scale rounds. A shadow is not
