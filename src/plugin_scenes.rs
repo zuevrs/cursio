@@ -8,7 +8,7 @@
 
 use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id};
 use crate::plugin_proto::{
-    MAX_BACKGROUND_LAYERS, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest,
+    MAX_BACKGROUND_LAYERS, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, SettingKind,
 };
 use serde::{Deserialize, Serialize};
 use std::io::Read;
@@ -79,6 +79,40 @@ impl Follow {
     }
 }
 
+/// What a plugin's own `[[settings]]` offers for `parallax` (b2700): the steps it lets a person choose from, in its own order, and the one the setting begins as. The window reads it from the manifest
+/// itself, with no program of the plugin asked, so a plugin that is data only has it too; the row `Scene parallax` of Settings is made of it, and the step that a file says is read through it (`chosen`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FollowSetting {
+    /// The steps the plugin offers, each once.
+    pub steps: Vec<Follow>,
+    /// Where the setting begins for a person who has said nothing: the plugin's own default where that is one of its steps, else the first it offers.
+    pub begins_as: Follow,
+}
+
+impl FollowSetting {
+    /// What a `[[settings]]` entry declares, if it is the setting that the window reads: `parallax`, a choice. Only a word that is a step (`Follow`) is one of the steps, and a choice with none left is
+    /// no setting.
+    pub fn of(spec: &PluginSettingSpec) -> Option<FollowSetting> {
+        if spec.key != Follow::SETTING || spec.kind != SettingKind::Choice {
+            return None;
+        }
+        let mut steps: Vec<Follow> = Vec::new();
+        for step in spec.choices.iter().filter_map(|word| Follow::from_word(word)) {
+            if !steps.contains(&step) {
+                steps.push(step);
+            }
+        }
+        let first = *steps.first()?;
+        let begins_as = spec.default.as_str().and_then(Follow::from_word).filter(|step| steps.contains(step)).unwrap_or(first);
+        Some(FollowSetting { steps, begins_as })
+    }
+
+    /// The step that a word of the person's file comes to: the word when it is one of the steps, else where the setting begins.
+    pub fn chosen(&self, word: Option<&str>) -> Follow {
+        word.and_then(Follow::from_word).filter(|step| self.steps.contains(step)).unwrap_or(self.begins_as)
+    }
+}
+
 /// The kinds of picture that a layer may be: the ones the window's picture decoder reads without a program of anyone's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PictureFormat {
@@ -136,6 +170,9 @@ pub struct SceneData {
     pub reduced_motion: ReducedMotion,
     /// How much of that shift the person lets the layers make (`Follow`): what the plugin's `parallax` setting says, `normal` where it says nothing.
     pub follow: Follow,
+    /// What the plugin's own `[[settings]]` offer for it (`FollowSetting`), where the plugin declares `parallax`: the steps that the row `Scene parallax` of Settings lists for this scene. None where it declares none,
+    /// and the scene is then drawn as it was made.
+    pub follow_setting: Option<FollowSetting>,
 }
 
 impl SceneData {
@@ -175,6 +212,7 @@ impl SceneData {
             parallax: (14.0, 9.0),
             reduced_motion: ReducedMotion::Still,
             follow: Follow::Normal,
+            follow_setting: None,
         }
     }
 }
@@ -280,6 +318,7 @@ fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<
         parallax: (held(spec.parallax.x, -MAX_PARALLAX, MAX_PARALLAX), held(spec.parallax.y, -MAX_PARALLAX, MAX_PARALLAX)),
         reduced_motion: spec.reduced_motion,
         follow: Follow::Normal,
+        follow_setting: None,
     })
 }
 
@@ -319,8 +358,8 @@ pub fn scenes_on(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalSto
 }
 
 /// The same, with what the person lets each plugin's scenes make of their shift: `chosen` says, for a plugin's id, the word of its `parallax` setting that the person's file holds (`[plugin.ID]`), if it
-/// holds one. Where it holds none, or one that is not a step (`Follow`), the plugin's own `[[settings]]` say what the setting begins as, and `normal` where they say nothing. The window reads this
-/// word itself, so no program of the plugin is asked.
+/// holds one. Where it holds none, or one that is not among the steps the plugin offers (`FollowSetting`), the plugin's own `[[settings]]` say what the setting begins as, and `normal` where it declares none.
+/// The window reads this word itself, so no program of the plugin is asked, and each scene carries what its plugin offers for the row of Settings.
 pub fn scenes_with(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, chosen: &dyn Fn(&str) -> Option<String>) -> Found {
     let mut found = Found::default();
     if safe_mode {
@@ -335,10 +374,17 @@ pub fn scenes_with(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalS
         if manifest.backgrounds.is_empty() || !approvals.is_approved(id, plugin.manifest_sha256.as_deref(), plugin.run_sha256.as_deref()) {
             continue;
         }
-        let begins_as = manifest.settings.iter().find(|spec| spec.key == Follow::SETTING).and_then(|spec| spec.default.as_str().map(str::to_string));
-        let follow = [chosen(id), begins_as].into_iter().flatten().find_map(|word| Follow::from_word(&word)).unwrap_or_default();
+        let offered = manifest.settings.iter().find_map(FollowSetting::of);
+        let word = chosen(id);
+        let follow = match &offered {
+            Some(setting) => setting.chosen(word.as_deref()),
+            None => word.as_deref().and_then(Follow::from_word).unwrap_or_default(),
+        };
         let mut pack = read_pack(manifest, &plugin.dir);
-        pack.scenes.iter_mut().for_each(|scene| scene.follow = follow);
+        for scene in &mut pack.scenes {
+            scene.follow = follow;
+            scene.follow_setting = offered.clone();
+        }
         found.scenes.extend(pack.scenes);
         found.skipped.extend(pack.skipped);
     }
@@ -348,6 +394,12 @@ pub fn scenes_with(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalS
 /// The word of a plugin's `parallax` setting that the person's file holds (`[plugin.ID]`), if it holds one: the window reads it itself, as it reads the scenes, so that no program of the plugin is asked.
 pub fn parallax_word(config: &crate::config::Config, plugin: &str) -> Option<String> {
     config.plugin.get(plugin)?.settings.get(Follow::SETTING)?.as_str().map(str::to_string)
+}
+
+/// Whether what the window reads of the scenes can differ between two states of the person's file: the plugins that are on, or any plugin's own table, which is where the step of its `parallax` is kept.
+/// The window reads its scenes again when this is true (`Shell::apply_config`), so that a step that was picked takes effect at once.
+pub fn scenes_may_differ(old: &crate::config::Config, new: &crate::config::Config) -> bool {
+    old.plugins != new.plugins || old.plugin != new.plugin
 }
 
 /// The scenes of the plugins on this computer, from its own folder and its own file: what the window gives the list of backgrounds. A window that shows another Computer asks this too, and

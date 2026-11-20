@@ -126,6 +126,12 @@ pub fn source(path: impl Into<PathBuf>) -> ImageSource {
     }))
 }
 
+/// Whether the cache holds the picture of the file at `path` now: for the test that says which pictures a screen asked for.
+#[cfg(test)]
+pub(crate) fn holds(cx: &App, path: &Path) -> bool {
+    cx.try_global::<Pictures>().is_some_and(|pictures| pictures.held.iter().any(|held| held.path == path))
+}
+
 /// What a picture of a file is in the frame being painted, for a painter that puts the pixels on the screen itself and not through `img`.
 #[derive(Clone)]
 pub enum Picture {

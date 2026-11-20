@@ -4764,6 +4764,8 @@ mod closed_panes_tests;
 #[cfg(test)]
 mod backgrounds_tests;
 #[cfg(test)]
+mod backgrounds_follow_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

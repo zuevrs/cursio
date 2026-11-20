@@ -113,6 +113,8 @@ mod diagnostics_page;
 mod permissions_page;
 // The setup of the capture of the window in front, under the four rows of that page: the switch, the leave to record the screen and the key (b2604).
 mod permissions_capture;
+// What the scenes of a plugin add to the row `Empty Thread background`, a preview before each name, and the row of the steps under it (b2700).
+mod scene_rows;
 #[cfg(test)]
 mod pc_words_tests;
 #[cfg(test)]
@@ -1843,6 +1845,10 @@ impl SettingsView {
                 out.push_str(&format!("  thread scene: {}\n", scene.dump_line()));
             }
         }
+        // The row of the steps (b2700): the step that the Thread follows by, and the steps the plugin of the chosen scene offers, on a line of their own, there while the row is.
+        if let Some(line) = self.scene_follow_account() {
+            out.push_str(&line);
+        }
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
             open.sort_unstable();
@@ -2699,6 +2705,20 @@ impl SettingsView {
         pick: fn(T) -> Pick,
         cx: &mut Context<Self>,
     ) -> Div {
+        self.choices_led(id, options, current, pick, None, cx)
+    }
+
+    /// `choices` with a box before each word of the list and on the chip for the word that is chosen: `lead` says what stands in the box of the word at an index (`controls::Select::leading`), which is the
+    /// preview of a scene (`scene_rows.rs`). Only a list has room for it, so a choice of fewer than `controls::SELECT_FROM` words is a track and has no boxes.
+    fn choices_led<T: Clone + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: Vec<(SharedString, T)>,
+        current: T,
+        pick: fn(T) -> Pick,
+        lead: Option<Rc<dyn Fn(usize) -> AnyElement>>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         // The library's row of choices: the chosen one is raised, and the raising glides
         // from one to the next.
         let chosen = options.iter().position(|(_, value)| *value == current);
@@ -2735,6 +2755,10 @@ impl SettingsView {
                 }
             };
             let select = controls::select(id, labels, chosen, self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop(id, cx));
+            let select = match lead {
+                Some(lead) => select.leading(move |at| lead(at)),
+                None => select,
+            };
             // None of the palette's colours is the line's while one of the theme's own is (the two rows of the line's colour share one setting): the chip says so.
             let select = if id == "focus-border-palette" { select.empty("None") } else { select };
             return div().flex_none().child(select);
@@ -4171,6 +4195,9 @@ impl SettingsView {
                 // The rows `Light` and `Dark` stand after the last row of the group (`Pane style`, beside Density) while Auto is chosen (`theme_pair.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == "Pane style").map_or(rows.len(), |last| last + 1);
                 rows.splice(at..at, self.theme_pair_searchable());
+                // The row `Scene parallax` stands right under `Empty Thread background` while the background is the scene of a plugin that offers steps (`scene_rows.rs`).
+                let at = rows.iter().position(|(title, ..)| *title == "Empty Thread background").map_or(rows.len(), |row| row + 1);
+                rows.splice(at..at, self.scene_follow_searchable());
                 rows
             }
             Page::Notifications => {

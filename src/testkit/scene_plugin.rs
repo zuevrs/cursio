@@ -71,9 +71,14 @@ fn pictures() -> Vec<(&'static str, image::RgbaImage)> {
     ]
 }
 
-/// The manifest of the plugin: both scenes, each with its layers from the back to the front, the shift of a layer one step deep, and what the scene does for a window that asks for less motion.
-fn manifest() -> String {
-    format!(
+/// The setting that a plugin writes for how far its layers follow the pointer (b2700): the four steps of the window, `normal` the one it begins as. A plugin that gives scenes may declare this one and
+/// no other without a program, since the window answers it itself (`plugin_scenes::FollowSetting`).
+pub const STEPS: &str = "[[settings]]\nkey = \"parallax\"\nkind = \"choice\"\ntitle = \"Parallax\"\nchoices = [\"off\", \"subtle\", \"normal\", \"deep\"]\ndefault = \"normal\"\n";
+
+/// The manifest of the plugin: both scenes, each with its layers from the back to the front, the shift of a layer one step deep, and what the scene does for a window that asks for less motion;
+/// then `settings`, the tables of its own `[[settings]]` that a test gives it.
+fn manifest(settings: &str) -> String {
+    let scenes = format!(
         "id = \"{PLUGIN}\"\nname = \"Scene fixture\"\nversion = \"0.1.0\"\nprotocol = 1\n[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n\
          [[backgrounds]]\nid = \"{PALE}\"\nname = \"Pale morning\"\nparallax = {{ x = 14, y = 9 }}\n\
          [[backgrounds.layers]]\npicture = 'pictures/pale-sky.png'\ndepth = 0\n\
@@ -82,7 +87,8 @@ fn manifest() -> String {
          [[backgrounds]]\nid = \"{NIGHT}\"\nname = \"Night pines\"\nparallax = {{ x = 14, y = 9 }}\n\
          [[backgrounds.layers]]\npicture = 'pictures/night-sky.png'\ndepth = 0\n\
          [[backgrounds.layers]]\npicture = 'pictures/night-pines.png'\ndepth = 2\n"
-    )
+    );
+    format!("{scenes}{settings}")
 }
 
 /// The plugin, installed in a folder of the test's own and read as the window reads it.
@@ -109,14 +115,19 @@ impl Fixture {
     }
 }
 
-/// Writes the plugin into a folder named for the test, approves it as it stands and reads its scenes: both of them must be there.
+/// Writes the plugin into a folder named for the test, approves it as it stands and reads its scenes: both of them must be there. It declares no setting of its own.
 pub fn install(name: &str) -> Fixture {
+    install_with(name, "")
+}
+
+/// The same, with the tables of `[[settings]]` that `settings` holds written at the end of its manifest (`STEPS` is the one that a plugin that gives scenes may have).
+pub fn install_with(name: &str, settings: &str) -> Fixture {
     let folder = Scratch::new(name);
     // The real path of the folder (a temporary folder is a link on a Mac): a scene holds the real path of each picture, and a test names the pictures by this one.
     let plugins = folder.create().canonicalize().expect("the folder of the plugins");
     let dir = plugins.join(PLUGIN);
     std::fs::create_dir_all(dir.join("pictures")).expect("the plugin's folder");
-    std::fs::write(dir.join("plugin.toml"), manifest()).expect("the manifest");
+    std::fs::write(dir.join("plugin.toml"), manifest(settings)).expect("the manifest");
     for (path, picture) in pictures() {
         picture.save(dir.join(path)).expect("a picture is written");
     }

@@ -1808,8 +1808,8 @@ impl Shell {
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
         crate::mark::set_shell_icons(new.shell_icons);
-        // The plugins that are on were changed in the file: their scenes are read again, before the setting (b2698).
-        if new.plugins != old.plugins {
+        // The plugins that are on were changed in the file, or a plugin's own table (the step of its `parallax`, b2700): their scenes are read again, before the setting (b2698).
+        if crate::plugin_scenes::scenes_may_differ(&old, &new) {
             crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&new));
         }
         crate::chat_ui::set_thread_background(&new.thread_background);

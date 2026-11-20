@@ -504,3 +504,5 @@ mod helpers_close_row;
 mod custom_instructions_row;
 // The row `Draw visuals in replies` of the Agents page, behind More: off until it is turned on, with the words that say what it is and that it has no network.
 mod draw_visuals_row;
+// The scenes that a plugin gives, in the list of the row `Empty Thread background` and the row of the steps under it (b2700).
+mod scene_background_rows;

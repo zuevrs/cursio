@@ -174,6 +174,11 @@ pub fn shown(setting: impl Borrow<ThreadBackground>) -> ThreadBackground {
     of(setting).setting()
 }
 
+/// What every background lies on: the ground of the Thread's pane in the look that is worn. The preview of a scene in Settings is made over it, so that a layer with see-through parts shows what it will show in the Thread.
+pub fn ground(theme: &Theme) -> Hsla {
+    pane(*theme)
+}
+
 /// What a plan is made from.
 #[derive(Clone, Copy)]
 pub struct Scene {
