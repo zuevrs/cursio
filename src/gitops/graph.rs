@@ -24,8 +24,9 @@ const READ: usize = 500;
 
 /// What the log is asked to say of each commit, the fields apart by 0x1f and the commits by 0x1e and a line break: the side (`%m`: `>` the branch's,
 /// `<` the base's, `-` the boundary), the hash, the short hash, the parents, the author, when it was written, when it was committed
-/// (what git's own date order goes by), the subject and the names that point at it.
-const FORMAT: &str = "--format=%m%x1f%H%x1f%h%x1f%P%x1f%an%x1f%at%x1f%ct%x1f%s%x1f%D%x1e";
+/// (what git's own date order goes by), the subject and the names that point at it. The author is followed by a `<` and not by a 0x1f: a person may
+/// have put a 0x1f in a name, and git's name never has a `<` (it ends where the address begins).
+const FORMAT: &str = "--format=%m%x1f%H%x1f%h%x1f%P%x1f%an%x3c%at%x1f%ct%x1f%s%x1f%D%x1e";
 
 /// Which of the two lanes a commit is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +108,7 @@ fn raw(record: &str) -> Option<Raw> {
     let (oid, rest) = rest.split_once('\x1f')?;
     let (short, rest) = rest.split_once('\x1f')?;
     let (parents, rest) = rest.split_once('\x1f')?;
-    let (author, rest) = rest.split_once('\x1f')?;
+    let (author, rest) = rest.split_once('<')?;
     let (written, rest) = rest.split_once('\x1f')?;
     let (committed, rest) = rest.split_once('\x1f')?;
     // The names are last and have no 0x1f in them, so a subject that has one keeps it.
