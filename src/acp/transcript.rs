@@ -731,6 +731,12 @@ fn resolve_ask_picture(alt: &str, target: &str, cwd: &std::path::Path) -> Option
         return None;
     }
     let joined = if raw_path.is_absolute() { raw_path } else { cwd.join(&raw_path) };
+    // The folder of the pictures, and the one that held them before (an old message may still point at a picture there).
+    let pictures = [images_dir(), crate::kept_pictures::old_images_dir()];
+    // The target is a word of the agent's: a share or a device of Windows that is not below the folder of the Thread or one of these is not asked of the disk, which would be the network, with the name of the person.
+    if crate::os_fs::is_far_from(&joined, Some(cwd)) && pictures.iter().all(|dir| crate::os_fs::is_far_from(&joined, Some(dir))) {
+        return None;
+    }
     let ext = joined.extension().and_then(|e| e.to_str())?.to_ascii_lowercase();
     let (kind, mime) = match ext.as_str() {
         "png" => ("png", "image/png"),
@@ -741,8 +747,7 @@ fn resolve_ask_picture(alt: &str, target: &str, cwd: &std::path::Path) -> Option
     };
     let canonical = crate::os_fs::canonical(&joined).ok()?;
     let in_cwd = crate::os_fs::canonical(cwd).is_ok_and(|base| crate::os_fs::is_within(&canonical, &base));
-    // The folder of the pictures, and the one that held them before (an old message may still point at a picture there).
-    let in_images = [images_dir(), crate::kept_pictures::old_images_dir()].iter().any(|dir| crate::os_fs::canonical(dir).is_ok_and(|base| crate::os_fs::is_within(&canonical, &base)));
+    let in_images = pictures.iter().any(|dir| crate::os_fs::canonical(dir).is_ok_and(|base| crate::os_fs::is_within(&canonical, &base)));
     if !in_cwd && !in_images {
         return None;
     }

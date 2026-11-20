@@ -386,6 +386,27 @@ fn extract_pictures_refuses_https_svg_oversize_parent_escape_and_symlink_outside
     }
 }
 
+/// A picture that a question names by a path that leaves the disks of this computer (a share, a device: `os_fs::is_far`) is not asked of the disk, which would be the network with the name of the
+/// person. The test names a picture of the folder by the spelling of a device (`\\.\C:\...`), which the disk answers for with no network, so it shows whether the disk was asked.
+#[cfg(windows)]
+#[test]
+fn extract_pictures_does_not_ask_the_disk_for_a_path_that_leaves_the_disks_of_this_computer() {
+    let cwd = crate::testkit::scratch::fresh("ask-pic-far");
+    let shot = cwd.join("shot.png");
+    std::fs::write(&shot, crate::term_images::encode_uncompressed_png(1, 1, 2, &[10, 20, 30]).unwrap()).unwrap();
+    let by_device = format!(r"\\.\{}", shot.display());
+    assert!(crate::os_fs::is_far(std::path::Path::new(&by_device)) && !crate::os_fs::is_far(&shot), "the spellings are what the test takes them for: {by_device}");
+    let input = format!("Look: ![shot]({by_device})");
+    let (cleaned, pictures) = super::transcript::extract_pictures(&input, &cwd);
+    assert!(pictures.is_empty(), "a path of a device is not asked of the disk, though it is a picture of the folder: {pictures:?}");
+    assert_eq!(cleaned, input, "and it stays in the text");
+    let (_, pictures) = super::transcript::extract_pictures(&format!("Look: ![shot]({})", shot.display()), &cwd);
+    assert_eq!(pictures.len(), 1, "the same picture by the name of its drive is one");
+    // A Thread that works in a folder that is named so (a share, as a Thread may) has the pictures below it asked of the disk, as it did.
+    let (_, pictures) = super::transcript::extract_pictures(&input, std::path::Path::new(&format!(r"\\.\{}", cwd.display())));
+    assert_eq!(pictures.len(), 1, "a picture below the folder of the Thread is one");
+}
+
 #[test]
 fn ask_question_elicit_and_request_permission_carry_pictures_in_ask_event() {
     let scratch = crate::testkit::scratch::Scratch::new("ask-pic-engine");
