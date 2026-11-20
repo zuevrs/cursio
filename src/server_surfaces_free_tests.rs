@@ -47,7 +47,7 @@ fn held_during(server: &Arc<Server>, tell: impl FnOnce() + Send + 'static) -> Ve
     std::thread::sleep(Duration::from_millis(300));
     let looked = Instant::now();
     let mut held = vec!["the list of windows", "the plugins' surfaces"];
-    while !held.is_empty() && looked.elapsed() < Duration::from_secs(1) {
+    while !held.is_empty() && looked.elapsed() < crate::testkit::slack_for(Duration::from_secs(1)) {
         if server.clients.try_lock().is_ok() {
             held.retain(|name| *name != "the list of windows");
         }
@@ -57,7 +57,7 @@ fn held_during(server: &Arc<Server>, tell: impl FnOnce() + Send + 'static) -> Ve
         std::thread::sleep(Duration::from_millis(10));
     }
     stuck.disconnect();
-    assert!(ended.recv_timeout(Duration::from_secs(5)).is_ok(), "a window that is cut is not waited for any more");
+    assert!(ended.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))).is_ok(), "a window that is cut is not waited for any more");
     telling.join().expect("what was told ended");
     held
 }

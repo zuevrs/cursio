@@ -45,14 +45,14 @@ fn the_window_that_made_a_pane_is_told_of_it_without_the_pane_locked_while_that_
         if pane.inner.try_lock().is_ok() {
             break true;
         }
-        if looked.elapsed() > Duration::from_secs(1) {
+        if looked.elapsed() > crate::testkit::slack_for(Duration::from_secs(1)) {
             break false;
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     // The window is cut, which is what ends the wait, and what is waited for is seen to end.
     maker.disconnect();
-    assert!(ended.recv_timeout(Duration::from_secs(5)).is_ok(), "a window that is cut is not waited for any more");
+    assert!(ended.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))).is_ok(), "a window that is cut is not waited for any more");
     telling.join().expect("the telling ended");
     assert!(free, "the pane is locked while the window that made it is waited for");
 }

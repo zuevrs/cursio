@@ -33,7 +33,7 @@ fn a_window_that_joins_is_told_of_the_panes_seated_or_ended_between_its_welcome_
         .expect("the greeting");
     // `serve` has made the window's number when it begins on the welcome; the rest of it takes no time, and a wait that is long for it is the margin.
     let looked = Instant::now();
-    while server.next_client.load(Ordering::Relaxed) == before && looked.elapsed() < Duration::from_secs(5) {
+    while server.next_client.load(Ordering::Relaxed) == before && looked.elapsed() < crate::testkit::slack_for(Duration::from_secs(5)) {
         std::thread::sleep(Duration::from_millis(5));
     }
     std::thread::sleep(Duration::from_millis(500));

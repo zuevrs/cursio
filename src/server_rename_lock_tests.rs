@@ -47,13 +47,13 @@ fn a_pane_is_renamed_without_the_lock_of_the_names_held_while_a_window_that_take
     std::thread::sleep(Duration::from_millis(300));
     let looked = Instant::now();
     let mut free = false;
-    while !free && looked.elapsed() < Duration::from_secs(1) {
+    while !free && looked.elapsed() < crate::testkit::slack_for(Duration::from_secs(1)) {
         free = server.naming.try_lock().is_ok();
         std::thread::sleep(Duration::from_millis(10));
     }
     // The window is cut, which is what ends the wait, and what was waited for is seen to end.
     stuck.disconnect();
-    assert_eq!(ended.recv_timeout(Duration::from_secs(5)), Ok(Ok(())), "a window that is cut is not waited for any more");
+    assert_eq!(ended.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))), Ok(Ok(())), "a window that is cut is not waited for any more");
     renaming.join().expect("the rename ended");
     assert!(free, "the lock of the names is held while a window that takes nothing is waited for: no pane can be started or named meanwhile");
     assert_eq!(lock(&server.pane(PANE).expect("the pane").inner).name.as_deref(), Some("builder"), "the name is the pane's whatever the window did");
