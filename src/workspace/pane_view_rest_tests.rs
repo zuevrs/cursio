@@ -1,6 +1,6 @@
 //! The head of a pane at rest (`fix401`): it is drawn while the pointer is on its band and not while the pointer is somewhere else, the buttons and the
 //! tile with the name alike, except what asks the person for something (a pane that waits, failed, sleeps, lost its computer, has a problem in its notices),
-//! which stays with its name. A head that a menu or a card of it holds open is drawn whole. What is not drawn keeps its room and its name for a script, so
+//! which stays with its name (a limit keeps only its chip, his A1028). A head that a menu or a card of it holds open is drawn whole. What is not drawn keeps its room and its name for a script, so
 //! nothing moves when the pointer comes. `AtRest::of` is the table of what asks; the window is GPUI's test platform, and GPUI's own account of whether a
 //! part is drawn (`test_support`) is what the window test reads, for the pointer's place is the only thing that decides it.
 use super::{Asks, AtRest, Stand};
@@ -29,13 +29,12 @@ fn a_head_that_nothing_asks_anything_of_draws_nothing_at_rest_and_one_that_is_he
 
 #[test]
 fn what_asks_the_person_stays_drawn_at_rest_with_the_name_and_what_does_not_is_left_to_the_pointer() {
+    // Mended to the new fact (his A1028, the form answer `chip_only`): a limit is not in this list any more, only its chip stays at rest (the test below).
     let asking = [
         ("a dot that waits", Asks { dot: Some(Status::Needs), ..Default::default() }),
         ("a dot that failed", Asks { dot: Some(Status::Failed), ..Default::default() }),
-        ("a dot that hit a limit", Asks { dot: Some(Status::Limit), ..Default::default() }),
         ("the chip of a pane that waits", Asks { chip: Some(Stand::Needs), ..Default::default() }),
         ("the chip of a pane that failed", Asks { chip: Some(Stand::Failed), ..Default::default() }),
-        ("the chip of a limit", Asks { chip: Some(Stand::Limit), ..Default::default() }),
         ("a computer that does not answer", Asks { chip: Some(Stand::Link), ..Default::default() }),
         ("a Thread that sleeps", Asks { asleep: true, ..Default::default() }),
         ("a problem in the notices", Asks { notices: 1, ..Default::default() }),
@@ -62,6 +61,20 @@ fn what_asks_the_person_stays_drawn_at_rest_with_the_name_and_what_does_not_is_l
     assert!(AtRest::of(Asks { ended: true, ..Default::default() }).words);
     assert!(AtRest::of(Asks { switching: true, ..Default::default() }).words);
     assert!(!AtRest::of(Asks { chip: Some(Stand::Failed), ..Default::default() }).words, "the quiet line says where the pane is, which only the pointer asks for");
+}
+
+/// A pane that hit a limit keeps only its chip at rest (his A1028, the form answer `chip_only`: in his window the head of a Droid pane at a limit stayed drawn with its tile, its name and the word
+/// `Limit`, where the head of a Claude pane was clear). Nothing is broken at a limit, so the tile and the name are the pointer's, as a pane at work has them; the chip is the one part that says it.
+#[test]
+fn at_a_limit_only_the_chip_stays_drawn_at_rest_and_the_tile_and_the_name_are_the_pointers() {
+    let chip = AtRest::of(Asks { chip: Some(Stand::Limit), ..Default::default() });
+    assert!(chip.state, "the word that says the limit stays");
+    assert!(!chip.who && !chip.asleep && !chip.words && !chip.rest, "and nothing else of the head does: {chip:?}");
+    let dot = AtRest::of(Asks { dot: Some(Status::Limit), ..Default::default() });
+    assert_eq!(dot, AtRest::of(Asks::default()), "a dot has no chip to draw, and the tile that carries it is the pointer's");
+    // What else asks keeps its own parts: a limit with a problem in the notices still has the tile and the name.
+    let both = AtRest::of(Asks { chip: Some(Stand::Limit), notices: 1, ..Default::default() });
+    assert!(both.state && both.who, "a limit with a problem in the notices keeps the tile as well: {both:?}");
 }
 
 /// A pane whose agent has stopped to ask the person something.
