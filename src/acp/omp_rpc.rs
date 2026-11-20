@@ -3483,10 +3483,8 @@ pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option
         return None;
     }
     let named = super::omp_mode::named(command);
-    let is_omp_bin = std::path::Path::new(&command[0])
-        .file_name()
-        .and_then(|s| s.to_str())
-        .is_some_and(|name| name == "omp");
+    // By the names that the card of the agent knows the program by (`omp.exe` and `omp.cmd` on Windows, in any case), not by the bare word alone.
+    let is_omp_bin = crate::vendors::by_binary(&command[0]) == Some(crate::vendors::VendorId::Omp);
     let is_omp_default = is_omp_bin
         && !super::omp_mode::names_another(command)
         && command.get(1).map(String::as_str) != Some("config");

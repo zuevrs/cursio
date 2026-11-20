@@ -53,6 +53,21 @@ fn omp_by_itself_and_the_old_acp_line_still_become_the_plain_mode() {
 }
 
 #[test]
+fn omp_by_the_name_of_its_file_is_taken_over_as_omp_by_the_bare_name_is() {
+    // `omp.exe` and `omp.cmd` are what bun and npm make of omp on Windows, and a person may write the name in capitals: the card of the agent knows the program by
+    // these names (`vendors::by_binary`), so the start does too, and a Thread of `omp.exe` is not left to speak ACP to a program that begins its own screen.
+    for program in ["omp.exe", "OMP.EXE", "omp.cmd", "Omp.Bat", "/opt/bin/omp.exe", "/opt/bin/OMP"] {
+        assert_eq!(resolve_omp_rpc_command(&line(program), false), Some(line(&format!("{program} --mode rpc"))), "{program}");
+        assert_eq!(resolve_omp_rpc_command(&line(&format!("{program} acp")), false), Some(line(&format!("{program} --mode rpc"))), "{program} acp");
+        assert_eq!(resolve_omp_rpc_command(&line(&format!("{program} config")), false), None, "{program} config is no agent");
+    }
+    // A program that only has the letters in its name is another program.
+    for other in ["omp2.exe", "gomp.exe", "omp-tool.cmd", "omp.exe.bak", "omp.py"] {
+        assert_eq!(resolve_omp_rpc_command(&line(other), false), None, "{other}");
+    }
+}
+
+#[test]
 fn a_line_that_only_begins_with_the_letters_of_a_mode_is_not_omps_protocol() {
     for spelling in NOT_THE_PROTOCOL {
         assert_eq!(resolve_omp_rpc_command(&line(spelling), false), None, "{spelling}: a mode that is not the protocol is not taken over");
