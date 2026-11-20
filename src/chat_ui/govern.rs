@@ -682,7 +682,12 @@ impl ChatView {
         }
         let at = allow_option(&ask.offers)?;
         let tool = call_of(&log.items, ix, &ask.title)?;
-        let key = category(&tool.kind, &ask.title, &ask.details, &tool.details, &folder_of(&log.cwd))?;
+        let folder = folder_of(&log.cwd);
+        // The file that the call is on, where its question does not name it (`Read File`, `Ask::path`), is as private as one that the question names.
+        if ask.shape.path.as_deref().is_some_and(|path| names_private(&[path], &folder)) {
+            return None;
+        }
+        let key = category(&tool.kind, &ask.title, &ask.details, &tool.details, &folder)?;
         Some((key, at))
     }
 
