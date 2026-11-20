@@ -993,7 +993,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
     #[test]
     fn whether_it_is_this_cursio_that_an_agent_starts_is_told() {
         let dir = folder("standing");
@@ -1004,10 +1003,21 @@ mod tests {
         assert!(matches!(standing(Listed::Not, &exe), Standing::Absent));
         assert!(matches!(standing(yes(&exe, &["mcp"]), &exe), Standing::Current(serve) if serve.is_empty()));
         assert!(matches!(standing(yes(&exe, &["mcp", "--all"]), &exe), Standing::Current(serve) if serve == ["--all"]));
-        // The same file by another way to it is the same.
-        let linked = dir.join("link");
-        crate::os_fs::symlink(&exe, &linked).unwrap();
-        assert!(matches!(standing(yes(&linked, &["mcp"]), &exe), Standing::Current(_)));
+        // The same file by another way to it is the same: a link where there is one to make, and on a PC the long spelling that `canonicalize` gives
+        // (`\\?\C:\...`) and the same path with its slashes the other way, which is how a program writes it in the file of an agent.
+        #[cfg(unix)]
+        {
+            let linked = dir.join("link");
+            crate::os_fs::symlink(&exe, &linked).unwrap();
+            assert!(matches!(standing(yes(&linked, &["mcp"]), &exe), Standing::Current(_)));
+        }
+        #[cfg(windows)]
+        {
+            let long = std::fs::canonicalize(&exe).unwrap();
+            assert!(matches!(standing(yes(&long, &["mcp"]), &exe), Standing::Current(_)), "{long:?}");
+            let slashes = Path::new(&exe.to_string_lossy().replace('\\', "/")).to_path_buf();
+            assert!(matches!(standing(yes(&slashes, &["mcp"]), &exe), Standing::Current(_)), "{slashes:?}");
+        }
         // Another program, there or gone.
         let other = dir.join("other");
         std::fs::write(&other, "").unwrap();
