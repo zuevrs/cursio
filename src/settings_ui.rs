@@ -1005,6 +1005,10 @@ pub struct SettingsView {
     /// Whether the window is narrow (the pages are a strip over the page): the rows of a page then put a control that has no room
     /// beside the title under it (`row_line`). Said by the frame before the rows are laid out.
     rows_wrap: std::cell::Cell<bool>,
+    /// Whether the rows of the page stand in the column that the list of the Agents page leaves (`agent_page_around`): the window is not narrow and the body is a column all the same, with
+    /// the width of the list gone from it, so a row puts a control that has no room beside the title under it, as it does in a narrow window. Said by the frame before the rows are laid out,
+    /// as `rows_wrap` is.
+    rows_in_column: std::cell::Cell<bool>,
     /// Whether the window is the compact card (narrow and low): its pages keep most of the height, so the choice of `This project` is not
     /// drawn and the pages show the general settings (`project_scope.rs`). Said by the frame, as `rows_wrap` is.
     scope_hidden: std::cell::Cell<bool>,
@@ -1188,6 +1192,7 @@ impl SettingsView {
             flash_at: std::cell::Cell::new(None),
             bring: None,
             rows_wrap: std::cell::Cell::new(false),
+            rows_in_column: std::cell::Cell::new(false),
             scope_hidden: std::cell::Cell::new(false),
             lead_shown: std::cell::Cell::new(false),
             _flash_task: None,
@@ -2945,7 +2950,8 @@ impl SettingsView {
         let told = row.detail.is_some() && row.fit == RowFit::Line;
         let chips = row.fit == RowFit::Chips;
         let tall = row.fit == RowFit::Tall;
-        let wrap = self.rows_wrap.get();
+        // The words keep their room in a narrow window and in the column beside the list of agents: the control goes under them there when it would leave them less.
+        let wrap = self.rows_wrap.get() || self.rows_in_column.get();
         let (title, flip, pointed, detail_name) = (row.title, row.flip.clone(), row.pointed.clone(), row.detail_name);
         // Where `This project` is chosen: the row of a setting that no project may say is dimmed and says so, and the row of one that the
         // project says itself carries the mark that takes it away (`project_scope`). Everywhere else the row is drawn as it always was.
@@ -5248,6 +5254,7 @@ impl Render for SettingsView {
         self.customize_prepare(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
+        self.rows_in_column.set(!shape.narrow && self.agent_page_shown(searching));
         // The readout of the row `Tab list` is looked at only while it is on the screen (fix434).
         self.swipe_readout_watch(cx);
         // The page's lead stands under its title while the page is shown: not over the results of a search, not on the sheet of Customize (its
