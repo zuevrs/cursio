@@ -765,6 +765,15 @@ fn shorten(text: &str, most: usize) -> String {
     short
 }
 
+/// The most of a page's address that is told. A browser takes an address of megabytes (a `data:` page, a query that a script grew), and the answers that
+/// are bounded in everything else (`snapshot --max`, `text --max`) would carry it whole.
+const MOST_ADDRESS: usize = 2000;
+
+/// A page's address as it is told: on one line, and no longer than `MOST_ADDRESS`.
+fn shown_address(url: &str) -> String {
+    shorten(&squash(url), MOST_ADDRESS)
+}
+
 /// The roles that something can be done with.
 const USED: [&str; 24] = [
     "link",
@@ -1074,7 +1083,7 @@ pub fn outline(nodes: &[Value], title: &str, url: &str, most: usize) -> Outline 
         walk.visit(root, 0);
         walk.flush(0);
     }
-    let mut text = format!("page \"{}\" {}\n", shorten(&squash(title), 120), squash(url));
+    let mut text = format!("page \"{}\" {}\n", shorten(&squash(title), 120), shown_address(url));
     for (kept, line) in walk.lines.iter().enumerate() {
         if text.len() + line.len() + 1 > most && kept > 0 {
             text.push_str(&format!(
@@ -1642,7 +1651,7 @@ impl Host {
         if let Some((tab, title, url)) = attached {
             state
                 .notes
-                .push(format!("a new tab opened, and is the one used now: \"{}\" {}", shorten(&squash(&title), 80), squash(&url)));
+                .push(format!("a new tab opened, and is the one used now: \"{}\" {}", shorten(&squash(&title), 80), shown_address(&url)));
             state.tab = Some(tab);
             state.refs.clear();
         }
@@ -1700,7 +1709,7 @@ impl Host {
 
     fn navigated(&self, target: &str) -> String {
         let (title, url) = self.info(target);
-        format!("\"{}\" {}", shorten(&squash(&title), 120), squash(&url))
+        format!("\"{}\" {}", shorten(&squash(&title), 120), shown_address(&url))
     }
 
     // ---- the commands
@@ -2181,7 +2190,7 @@ impl Host {
                 if current.as_deref() == Some(id) { "*" } else { " " },
                 at + 1,
                 shorten(&squash(title), 80),
-                squash(url)
+                shown_address(url)
             ));
         }
         Ok(lines.join("\n"))

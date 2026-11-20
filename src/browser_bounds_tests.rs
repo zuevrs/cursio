@@ -6,6 +6,22 @@ use super::*;
 use crate::testkit::hostile;
 
 #[test]
+fn the_address_of_a_page_is_told_up_to_a_bound_in_a_snapshot_and_in_the_tabs() {
+    let long = format!("data:text/html,{}", "x".repeat(3_000_000));
+    let page = outline(&[], "A page", &long, 12_000);
+    assert!(page.text.len() < 13_000, "{} bytes of a snapshot that was asked to be 12000", page.text.len());
+    assert!(page.text.starts_with("page \"A page\" data:text/html,xxx"), "{}", &page.text[..60]);
+    // An ordinary address, a long one among them, is told whole, on one line.
+    let ordinary = format!("https://example.com/search?q={}", "a".repeat(900));
+    assert_eq!(shown_address(&ordinary), ordinary);
+    assert_eq!(shown_address("https://example.com/a\nb\x1b[31m"), "https://example.com/a b [31m");
+    // What is cut is cut between whole clusters, with the ellipsis.
+    hostile::each_cluster_at_the_cut(MOST_ADDRESS - 1, "tail", |what, line, kept| {
+        assert_eq!(shown_address(line), format!("{kept}\u{2026}"), "{what} at the cut of the address");
+    });
+}
+
+#[test]
 fn what_an_agent_is_told_of_a_page_is_cut_between_whole_clusters() {
     for most in [12, 40, 160, 400] {
         hostile::each_cluster_at_the_cut(most - 1, "tail", |what, line, kept| {
