@@ -1103,7 +1103,18 @@ impl ChatView {
         // card's own question is the short one where its block has the command (`ask_card::permission_head`, b718).
         let kind = self.terminal.read(cx).chat().and_then(|log| govern::call_of(&log.items, ix, &ask.title)).map(|tool| tool.kind.clone()).unwrap_or_default();
         let question = ask_card::line_question(&ask, &kind);
-        allows_line(&Permission { question: &question, details: &ask.details, pictures: spec.pictures.len(), buttons })
+        // The command and the files that the line adds to the question are read from the left as the card's are: no character that turns a
+        // line round (`wire::is_turning`, `ask_card::bidi_doors_tests`) stands in the line that a yes is pressed for.
+        let details: Vec<crate::acp::Detail> = ask
+            .details
+            .iter()
+            .map(|detail| match detail {
+                crate::acp::Detail::Output(text) => crate::acp::Detail::Output(crate::wire::without_turning(text).into_owned()),
+                crate::acp::Detail::File(path) => crate::acp::Detail::File(crate::wire::without_turning(path).into_owned()),
+                other => other.clone(),
+            })
+            .collect();
+        allows_line(&Permission { question: &question, details: &details, pictures: spec.pictures.len(), buttons })
     }
 
     /// A yes or a no that was pressed on a banner of the system, for ask `number`, which said `said` of what it would allow. It is what the
