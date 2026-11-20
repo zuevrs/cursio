@@ -73,7 +73,6 @@ fn an_outcome_carries_why_only_when_the_change_could_not_be_saved() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_store_that_cannot_be_locked_could_not_be_saved_either_and_the_line_names_the_lock() {
     let base = kit::folder("accounts-not-locked");
