@@ -123,6 +123,28 @@ fn each_picture_can_be_seen_in_the_two_looks_of_the_house_and_none_is_loud_in_an
             assert!(step <= 40.0, "{name}: {key} is {step:.2} levels over the pane: not quiet");
         }
     }
+    // A scheme whose faint words only just read leaves a picture little to be loud with: Dusk gives way to them (`backdrops::bearable`), where in the looks of the house it need not.
+    let dusk = plan_of("dusk");
+    for (name, theme) in the_house() {
+        let ground = ground_of(&theme);
+        let faint = (1..=200)
+            .map(|n| Hsla { a: 1.0, l: ground.l + (theme.text.l - ground.l) * n as f32 / 200.0, ..theme.text })
+            .find(|word| reads(*word, ground) >= FAINT_LEAST + 0.02)
+            .expect("a tone that only just reads");
+        let mut tight = theme;
+        tight.text_faint = faint;
+        let (own, held) = (composites("dusk", &dusk(&scene(theme, (1440.0, 900.0), 41.0)), ground), composites("dusk", &dusk(&scene(tight, (1440.0, 900.0), 41.0)), ground));
+        let strongest = |places: &[Hsla]| places.iter().map(|under| (luma(*under) - luma(ground)).abs()).fold(0.0f32, f32::max);
+        assert!(
+            strongest(&held) < strongest(&own) - 1.0,
+            "{name}: Dusk is {:.2} levels over the pane for faint words that only just read, and {:.2} for the look's own",
+            strongest(&held),
+            strongest(&own)
+        );
+        for under in &held {
+            assert!(reads(faint, *under) + 0.05 >= FAINT_LEAST, "{name}: the faint words read {:.2} over Dusk", reads(faint, *under));
+        }
+    }
 }
 
 #[test]
