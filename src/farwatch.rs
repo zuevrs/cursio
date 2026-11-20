@@ -107,7 +107,7 @@ fn rows_at(from: &str) -> Result<Vec<Row>, String> {
         return Err("what it said of its panes is not a list".to_string());
     };
     let text = |pane: &Value, key: &str| pane.get(key).and_then(Value::as_str).map(str::to_string).filter(|text| !text.is_empty());
-    panes
+    let mut rows = panes
         .iter()
         .map(|pane| {
             let number = pane.get("pane").and_then(Value::as_u64).and_then(|number| u32::try_from(number).ok());
@@ -142,7 +142,11 @@ fn rows_at(from: &str) -> Result<Vec<Row>, String> {
                     .unwrap_or_default(),
             })
         })
-        .collect()
+        .collect::<Result<Vec<Row>, String>>()?;
+    // A pane is one row, the first that is listed for it: two of one number would be two agents on the rail with one key, and the ask of the one would be told again with every answer.
+    let mut listed = std::collections::HashSet::new();
+    rows.retain(|row| listed.insert(row.pane));
+    Ok(rows)
 }
 
 impl Row {
@@ -472,6 +476,8 @@ pub fn menu_of(said: &str) -> Option<crate::menu::Menu> {
 mod banner_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod twice_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
