@@ -68,17 +68,19 @@ pub fn stat_script(path: &str) -> String {
 }
 
 impl Stat {
-    /// What `stat_script` printed. Lines that are not its own (a login's talk) are not read; what has no path is no answer.
+    /// What `stat_script` printed. Lines that are not its own (a login's talk) are not read; what has no path is no answer. The blanks round the words
+    /// before a path are let go, the path is not: a blank at the end of a name is a letter of it, and the file that has it is not the file without it.
     pub fn parse(said: &str) -> Option<Stat> {
         let (mut kind, mut parent, mut path) = (None, false, None);
-        for line in said.lines().map(str::trim) {
-            match line.split_once(' ').unwrap_or((line, "")) {
+        for line in said.lines().map(str::trim_start) {
+            let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+            match (word.trim_end(), rest.trim_end()) {
                 ("folder", "") => kind = Some(Kind::Folder),
                 ("nothing", "") => kind = Some(Kind::Nothing),
                 ("other", "") => kind = Some(Kind::Other),
                 ("file", size) => kind = size.trim().parse().ok().map(Kind::File).or(kind),
                 ("parent", "folder") => parent = true,
-                ("path", rest) if rest.starts_with('/') => path = Some(rest.to_string()),
+                ("path", _) if rest.starts_with('/') => path = Some(rest.to_string()),
                 _ => {}
             }
         }
