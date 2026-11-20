@@ -27,7 +27,8 @@ pub fn runs_when_opened_on_windows(path: &Path) -> bool {
         let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         // A name that Windows reads as another (`setup.exe.`, `setup.exe `), and a stream of a file (`a.txt:evil.exe`, `setup.exe::$DATA`) is not told by its ending.
         let name = name.trim_end_matches(['.', ' ']);
-        name.contains(':') || Path::new(name).extension().and_then(|kind| kind.to_str()).is_some_and(|kind| RUNS_WHEN_OPENED_ON_WINDOWS.iter().any(|known| kind.eq_ignore_ascii_case(known)))
+        // The ending is the text after the last dot, all of the name for a file that is called nothing else (`.cmd`, which Windows runs as it runs `a.cmd`): `Path::extension` says none for it.
+        name.contains(':') || name.rsplit_once('.').is_some_and(|(_, kind)| RUNS_WHEN_OPENED_ON_WINDOWS.iter().any(|known| kind.eq_ignore_ascii_case(known)))
     };
     runs(path) || crate::os_fs::canonical(path).is_ok_and(|real| runs(&real))
 }
@@ -201,6 +202,9 @@ pub fn fail_with_a_code_and_no_window() {
         unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX) };
     }
 }
+
+#[cfg(test)]
+mod ending_tests;
 
 #[cfg(test)]
 mod tests {
