@@ -259,6 +259,44 @@ fn sweep(temp: &Path, now: std::time::SystemTime, alive: &dyn Fn(u32) -> bool) -
     removed
 }
 
+/// How often a process reads the temp folder for what a killed probe left: a window asks for a probe for each branch that it shows, and the temp folder of a machine
+/// that is never cleaned holds many thousands of entries (about 1.4 seconds to read a hundred thousand).
+const SWEEP_EVERY: Duration = Duration::from_secs(60);
+
+/// Whether the temp folder is to be read now: the first probe of a process reads it, and then no probe within `SWEEP_EVERY` of the last time it was read. `last` is when that
+/// was, and is set to `now` when the answer is yes.
+fn sweep_is_due(last: &mut Option<Instant>, now: Instant) -> bool {
+    if last.is_some_and(|last| now.saturating_duration_since(last) < SWEEP_EVERY) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
+/// Whether this probe is to read the temp folder: one memory of the last time for the whole process, as the probes of a window are asked for from several threads.
+#[cfg(not(test))]
+fn sweep_due() -> bool {
+    static LAST_SWEEP: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+    sweep_is_due(&mut LAST_SWEEP.lock().unwrap_or_else(std::sync::PoisonError::into_inner), Instant::now())
+}
+
+/// In a test the memory is the thread's own: the tests of a run are threads of one process (or all of them one thread, with one test at a time), and a test that wants the
+/// folder read is not to find that another, a moment before, has read it. `as_a_new_process` is a test that stands for a process that has not probed yet.
+#[cfg(test)]
+fn sweep_due() -> bool {
+    LAST_SWEEP.with(|last| sweep_is_due(&mut last.borrow_mut(), Instant::now()))
+}
+
+#[cfg(test)]
+thread_local! {
+    static LAST_SWEEP: std::cell::RefCell<Option<Instant>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn as_a_new_process() {
+    LAST_SWEEP.with(|last| *last.borrow_mut() = None);
+}
+
 /// A folder as an entry of `GIT_ALTERNATE_OBJECT_DIRECTORIES`, which is a list with a colon between the entries: a folder with a colon
 /// (or a quote, a backslash or a line break) in its name is written in double quotes, as git reads one.
 fn alternate(folder: &str) -> String {
@@ -407,8 +445,11 @@ fn last_touched(said: &[u8], wanted: &[String]) -> HashMap<String, Commit> {
 }
 
 fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Probe, Stop> {
-    // The first thing of a probe, before its clock starts: what an earlier one left when it was killed is cleared away.
-    sweep(&std::env::temp_dir(), std::time::SystemTime::now(), &crate::outside::is_alive);
+    // The first thing of a probe, before its clock starts: what an earlier one left when it was killed is cleared away. The folder is read by the first probe of the process
+    // and then once in a minute, and not by each (`sweep_due`): a window asks for one for each branch that it shows.
+    if sweep_due() {
+        sweep(&std::env::temp_dir(), std::time::SystemTime::now(), &crate::outside::is_alive);
+    }
     let began = Instant::now();
     let mut asking = Asking { program, root, began, until: began + patience, patience };
     // Whether this git can do it at all comes first, and with an older one that is all that is asked of it. How long it takes is how long the calls after it are given.
@@ -501,3 +542,5 @@ mod sweep_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod slow_calls_tests;
+#[cfg(test)]
+mod sweep_gate_tests;
