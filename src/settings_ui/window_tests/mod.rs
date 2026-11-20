@@ -507,3 +507,5 @@ mod custom_instructions_row;
 mod draw_visuals_row;
 // The scenes that a plugin gives, in the list of the row `Empty Thread background` and the row of the steps under it (b2700).
 mod scene_background_rows;
+// Two plugins that give a scene of the same name: each of the two rows says its plugin (b2966).
+mod scene_background_alike;

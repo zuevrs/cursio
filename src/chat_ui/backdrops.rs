@@ -26,6 +26,7 @@ use super::glyph_field::engine::{Moment, TICKS_A_SECOND};
 use super::glyph_field::paint::MIN_WIDTH;
 use super::glyph_field::rhythm::{self, Heard, Shown};
 use super::glyph_field::surface::{Reach, reach, spread};
+use super::process_slot::Slot;
 use super::{ChatView, pane};
 use crate::config::ThreadBackground;
 use crate::layout::Rect;
@@ -110,29 +111,27 @@ pub static LIST: [Backdrop; 5] = [
 /// The scenes of the plugins that are on, as the window last read them from its own plugin folder (`set_scenes`): the one registry the list is made longer by. A test has one for each thread, as
 /// the setting has (`glyph_field::set_background`). It holds data and no handle of a window.
 #[cfg(not(test))]
-static SCENES: std::sync::RwLock<Vec<Arc<SceneData>>> = std::sync::RwLock::new(Vec::new());
+static SCENES: Slot<Vec<Arc<SceneData>>> = Slot::new(Vec::new());
 
 #[cfg(test)]
 std::thread_local! {
-    static SCENES: std::cell::RefCell<Vec<Arc<SceneData>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SCENES: Slot<Vec<Arc<SceneData>>> = const { Slot::new(Vec::new()) };
 }
 
 /// Tells the list which scenes the plugins that are on give now, in the order the row lists them. The window does it when it starts and whenever the plugins or the file change.
 pub fn set_scenes(scenes: Vec<Arc<SceneData>>) {
     #[cfg(not(test))]
-    if let Ok(mut held) = SCENES.write() {
-        *held = scenes;
-    }
+    SCENES.set(scenes);
     #[cfg(test)]
-    SCENES.with(|held| *held.borrow_mut() = scenes);
+    SCENES.with(|held| held.set(scenes));
 }
 
 /// The scenes the list holds now.
 fn scenes() -> Vec<Arc<SceneData>> {
     #[cfg(not(test))]
-    let held = SCENES.read().map(|held| held.clone()).unwrap_or_default();
+    let held = SCENES.get();
     #[cfg(test)]
-    let held = SCENES.with(|held| held.borrow().clone());
+    let held = SCENES.with(Slot::get);
     held
 }
 
@@ -147,6 +146,19 @@ pub fn all() -> Vec<Backdrop> {
     let mut list = LIST.to_vec();
     list.extend(scenes().iter().map(Backdrop::of_scene));
     list
+}
+
+/// What the row of Settings calls each entry of `list`, in the same order: its `label`, and where two entries would read alike (two plugins that give a scene of the same name, or a plugin's scene that is named
+/// like one of ours) a plugin's scene, never one of ours, says which plugin it is from in brackets after its name (b2966). Where no two entries are alike every entry has its own label and nothing is added.
+pub fn labels(list: &[Backdrop]) -> Vec<SharedString> {
+    let plain: Vec<SharedString> = list.iter().map(Backdrop::label).collect();
+    list.iter()
+        .zip(&plain)
+        .map(|(entry, label)| match &entry.draw {
+            Draw::Scene(scene) if plain.iter().filter(|other| *other == label).count() > 1 => SharedString::from(format!("{label} ({})", scene.plugin)),
+            _ => label.clone(),
+        })
+        .collect()
 }
 
 /// The entry that has this key: one of ours, or a scene of a plugin that is on. None where the key names nothing the list holds now.

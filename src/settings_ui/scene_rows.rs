@@ -72,7 +72,8 @@ impl SettingsView {
     /// is not in the list, and the chip shows what the Thread draws instead). Where a plugin gives a scene each name has a box before it (`preview`), and where none does the list is as it was.
     pub(super) fn thread_background_control(&self, cx: &mut Context<Self>) -> Div {
         let list = backdrops::all();
-        let options: Vec<(SharedString, ThreadBackground)> = list.iter().map(|entry| (entry.label(), entry.setting())).collect();
+        // Two scenes of one name from two plugins would read alike, so each says its plugin (`backdrops::labels`); where no two are alike the words are the entries' own.
+        let options: Vec<(SharedString, ThreadBackground)> = backdrops::labels(&list).into_iter().zip(&list).map(|(label, entry)| (label, entry.setting())).collect();
         let scenes: Vec<Option<Arc<SceneData>>> = list
             .iter()
             .map(|entry| match &entry.draw {

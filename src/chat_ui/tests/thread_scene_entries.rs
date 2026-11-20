@@ -105,8 +105,10 @@ fn a_plugin_that_is_turned_off_and_on_again_gives_the_scene_back_to_a_choice_tha
         ),
     )
     .expect("the manifest");
-    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    png.extend_from_slice(&[0; 16]);
+    // The start of a PNG whose header says 1 by 1: a layer is held to the size that its header says (`plugin_scenes::read_layer`).
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 1]);
     std::fs::write(dir.join("sky.png"), png).expect("the picture");
     let mut approvals = ApprovalStore::default();
     approvals.approve("forest", discover_one("forest", &dir).manifest_sha256.as_deref().expect("a manifest"), "test", 1);
