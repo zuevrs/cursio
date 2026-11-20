@@ -3370,6 +3370,9 @@ pub(crate) fn shell_start_error(text: &str) -> Option<String> {
             .any(|p| lower.starts_with(p));
         let not_found = lower.contains("command not found")
             || lower.contains("unknown command")
+            // What cmd and PowerShell say of a program that they do not find (`'x' is not recognized as an internal or external command`,
+            // `x : The term 'x' is not recognized as the name of a cmdlet, ...`), which no prefix of a shell stands before.
+            || lower.contains(" is not recognized as ")
             || (shell_prefixed
                 && (lower.contains(": not found")
                     || lower.contains("no such file or directory")
@@ -5150,3 +5153,7 @@ mod start_prompt_line_tests;
 /// The depth that `cursio whoami` says is left, for a limit of the largest number.
 #[cfg(test)]
 mod whoami_depth_tests;
+
+/// What a shell of Windows says of a program that it did not find is a failed start, as the words of the other shells are.
+#[cfg(test)]
+mod windows_start_error_tests;
