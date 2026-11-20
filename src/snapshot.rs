@@ -243,6 +243,24 @@ pub fn scrollback<T: EventListener>(term: &Term<T>, lines: usize) -> Option<(Vec
     Some((painter.out, (last - first + 1) as usize))
 }
 
+/// Puts the cursor where it is. A program that has just filled a row leaves it on the row's last cell, and the next letter goes to the row
+/// below: the letter of that cell is written once more, which is what leaves a cursor so, and leaves the cell as it was.
+fn put_cursor(painter: &mut Painter, grid: &Grid<Cell>) {
+    let point = grid.cursor.point;
+    let mut column = point.column.0;
+    // A cursor that waits is on the last column, and a wide letter that fills the row has its second half there: the letter is what is written.
+    let waits = grid.cursor.input_needs_wrap && column + 1 == grid.columns();
+    if waits && column > 0 && grid[point.line][point.column].flags.contains(Flags::WIDE_CHAR_SPACER) {
+        column -= 1;
+    }
+    painter.text(&format!("\x1b[{};{}H", point.line.0 + 1, column + 1));
+    if waits {
+        let cell = &grid[point.line][Column(column)];
+        painter.dress(cell);
+        painter.character(cell);
+    }
+}
+
 /// Draws the active grid: with its scrollback if asked, then the screen, then
 /// puts the cursor where it is.
 fn paint<T: EventListener>(term: &Term<T>, with_history: bool) -> Vec<u8> {
@@ -272,7 +290,7 @@ fn paint<T: EventListener>(term: &Term<T>, with_history: bool) -> Vec<u8> {
     if saved != cursor && !term.mode().contains(TermMode::ALT_SCREEN) {
         painter.text(&format!("\x1b[{};{}H\x1b7", saved.line.0 + 1, saved.column.0 + 1));
     }
-    painter.text(&format!("\x1b[{};{}H", cursor.line.0 + 1, cursor.column.0 + 1));
+    put_cursor(&mut painter, grid);
     // What is printed next is drawn the way the program last chose.
     let template = grid.cursor.template.clone();
     painter.dress(&template);
@@ -655,6 +673,9 @@ pub fn snapshot<T: EventListener>(term: &mut Term<T>, title: Option<&str>) -> Ve
     }
     out
 }
+
+#[cfg(test)]
+mod roundtrip_tests;
 
 #[cfg(test)]
 mod tests {
