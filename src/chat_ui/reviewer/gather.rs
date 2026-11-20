@@ -6,6 +6,7 @@ use super::brief::{DIFF_BYTES, Turn};
 use crate::chat::{Detail, Item};
 use crate::chat_checkpoint::Turn as Kept;
 use crate::chat_ui::cards::{Edited, turn_edits};
+use crate::chat_ui::govern::{begins_at_a_disk, relative};
 use crate::chat_ui::rows::turn_answer;
 use crate::checkpoint;
 use std::path::PathBuf;
@@ -27,7 +28,7 @@ pub(crate) fn turn_of_rows(items: &[Item], end: usize, cwd: &str) -> Turn {
         .unwrap_or_default();
     let answer = turn_answer(items, to).map(|(_, text)| text).unwrap_or_default();
     let edits = turn_edits(items, to, cwd);
-    Turn { request, answer, files: edits.iter().map(|file| relative_to(&file.path, cwd).to_string()).collect(), diff: diff_of_rows(&edits, cwd) }
+    Turn { request, answer, files: edits.iter().map(|file| relative(&file.path, cwd).to_string()).collect(), diff: diff_of_rows(&edits, cwd) }
 }
 
 /// The checkpoints of the turn that ends at `end`, where it has them: the row under its footer says so (`Item::Checkpoint`, with files in it). A turn that was told again
@@ -64,22 +65,14 @@ pub(crate) fn read_kept(turn: &Kept) -> Result<(Vec<String>, String), String> {
     Ok((files, diff))
 }
 
-/// A path as the project says it: without the folder of the Thread in front where it begins with it.
-fn relative_to<'a>(path: &'a str, cwd: &str) -> &'a str {
-    let root = cwd.trim_end_matches(crate::os_paths::separators());
-    match path.strip_prefix(root) {
-        Some(rest) if !root.is_empty() && rest.starts_with(crate::os_paths::separators()) => rest.trim_start_matches(crate::os_paths::separators()),
-        _ => path,
-    }
-}
-
 /// What the calls of a turn showed of its files as a diff reads: git's headers, and the lines that were the same, taken away and put in. It has no line numbers and
-/// no hunks (the calls never said them), and says where lines were left out.
+/// no hunks (the calls never said them), and says where lines were left out. A header names a file with `/` between its names, as git writes it, whatever the system spells it with.
 fn diff_of_rows(edits: &[Edited], cwd: &str) -> String {
     let mut out = String::new();
     for file in edits {
-        let path = relative_to(&file.path, cwd);
-        if path.starts_with('/') {
+        let place = relative(&file.path, cwd);
+        let path = crate::os_paths::with_slashes(place);
+        if begins_at_a_disk(place) {
             out.push_str(&format!("--- {path}\n+++ {path}\n"));
         } else {
             out.push_str(&format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"));
