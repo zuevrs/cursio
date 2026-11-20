@@ -45,7 +45,7 @@ fn talks_then_waits(lines: usize) -> String {
 #[cfg(unix)]
 fn connect(name: &str, script: &str, wait: Duration) -> std::io::Result<UnixStream> {
     let stand = Stand::new(name);
-    let ssh = stand.ssh("ssh", script);
+    let ssh = stand.ssh_looked_at("ssh", script);
     connect_with(&ssh, &computer(None), wait)
 }
 
@@ -174,7 +174,7 @@ fn ssh_telling_that_it_added_a_key_is_not_the_words_of_a_failure() {
 fn a_command_that_works_panes_says_it_with_the_computers_name_once() {
     let stand = Stand::new("login-panes");
     // Endless talk: it is the bound that ends it, so the 25 seconds that a connection is given are not spent.
-    let ssh = stand.ssh("ssh", "exec yes 'Last login: Tue Oct 28 22:14:03 on ttys001'");
+    let ssh = stand.ssh_looked_at("ssh", "exec yes 'Last login: Tue Oct 28 22:14:03 on ttys001'");
     let _in_the_place_of_ssh = crate::remote::program_in_test(&ssh);
     let started = Instant::now();
     let Err(said) = crate::control::connect_to(Some(&computer(None)), false) else { panic!("it was reached") };
