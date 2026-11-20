@@ -144,15 +144,20 @@ fn ps_says_no_panes_where_there_are_none_and_a_row_for_a_pane_and_its_json() {
     assert_eq!((panes[0]["pane"].as_u64(), panes[0]["name"].as_str()), (Some(u64::from(pane)), Some("standin")), "{said:?}");
     assert!(panes[0]["program"].as_str().is_some_and(|program| !program.is_empty()), "the program in front of the pane: {said:?}");
     assert_eq!(panes[0]["exited"], serde_json::Value::Null, "{said:?}");
-    // FAULT (filed): the pane was started in this folder (`--cwd`) and `ps` tells none, here, for any pane. A Mac asks the system for the folder of the program
-    // in front (`procinfo::foreground`); on Windows that tells no folder, and the server's look at the panes (`watch_panes`) then puts that nothing in place of
-    // the folder that the pane began in, in less than a second (so `ps` is asked until it does). A shell that says where it is (`taps.cwd`, which `restart` reads)
-    // is not read by `ps`. When the folder is told, this wait is the one that fails: the folder stays, here and in `tab ls`.
-    within(Duration::from_secs(20), "ps to tell no folder for the pane", || {
+    // Mended (this line said that `ps` tells no folder, for any pane, and it was filed as a fault): the pane was started in this folder (`--cwd`) and `ps` tells it. A Mac asks the system for the
+    // folder of the program in front (`procinfo::foreground`); on Windows that tells no folder, and the server's look at the panes (`watch_panes`) used to put that nothing in place of the folder
+    // that the pane began in, in less than a second. A look that finds none leaves the folder that the pane has (`folder_to_tell`, src/server.rs): the one it began in, until its shell says another
+    // (`taps.cwd`, which `restart` reads). The look is made every 700 ms, so the folder is asked for over longer than that, and it is the one the pane began in each time.
+    let began_in = fixture.home().to_string_lossy().into_owned();
+    let until = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
         let asked = fixture.cursio(&["ps", "--json"]);
-        let listed: serde_json::Value = serde_json::from_str(&asked.out).ok()?;
-        listed[0]["folder"].is_null().then_some(())
-    });
+        let listed: serde_json::Value = serde_json::from_str(&asked.out).expect("ps --json is JSON");
+        assert_eq!(listed[0]["folder"].as_str(), Some(began_in.as_str()), "the folder that the pane began in stays: {asked:?}");
+        if std::time::Instant::now() >= until {
+            break;
+        }
+    }
 }
 
 #[test]
@@ -758,24 +763,23 @@ fn e_in_powershell_ends_with_the_code_of_the_program_and_with_close_ends_the_pan
 }
 
 #[test]
-fn e_types_the_line_for_the_shell_of_the_one_who_runs_it_and_not_for_the_shell_of_the_tab_and_waits_for_a_program_that_never_ran() {
+fn e_asks_the_server_what_the_tab_runs_and_types_the_line_for_it_where_the_shell_of_the_one_who_runs_it_is_another() {
     // The tabs of the server are PowerShell's; the one who runs the verb has `SHELL` set to another, as a person in Git Bash (which sets it) or in `cmd` has it.
     let fixture = Fixture::in_shell("family-e-mismatch", "powershell");
     let bash = r"C:\Program Files\Git\bin\bash.exe";
     let cmd = system_shell("cmd").to_string_lossy().into_owned();
-    for (shell, typed) in [(bash.to_string(), "exec sh -c 'cmd /c exit 3'"), (cmd, "cmd /c exit 3 & exit")] {
-        let words = ["-e", "--wait", "--timeout", "5", "cmd", "--", "/c", "exit", "3"];
-        let said = Cli::start(fixture.home(), &words, None, &[("SHELL", &shell)]).finish(Duration::from_secs(60));
-        let pane = exits(&fixture).last().expect("the pane that -e made").0;
-        // FAULT (filed): `-e --wait` spells what it types for the shell that `pty::user_shell` names in the command's own environment (src/control/open.rs,
-        // `typed_to_end_in_the_tab`) and does not ask the server what the tab runs, as `run` does (`started`, src/control/run_verb.rs). The line of another shell
-        // is typed into the PowerShell tab, which does not run it and is at its prompt again, and `-e --wait` is at its end only when the time is up (with no
-        // --timeout, never). When the line is spelt for the tab, this is the line that fails: it ends with 3, the code of the program.
-        assert_eq!((said.code, said.out.as_str()), (124, ""), "FAULT (filed): the line of another shell was typed into the tab: {said:?}");
-        assert_eq!(said.err, format!("cursio: the program in pane {pane} is still running\n"), "{said:?}");
-        fixture.shows(pane, typed);
-        assert_eq!(exited(&fixture, pane), None, "the tab is at its prompt, and the program never ran");
-        assert_eq!(fixture.cursio(&["close", &pane.to_string()]).code, 0);
+    for shell in [bash.to_string(), cmd] {
+        let before = exits(&fixture).len();
+        let words = ["-e", "--wait", "--timeout", "90", "cmd", "--", "/c", "exit", "3"];
+        let said = Cli::start(fixture.home(), &words, None, &[("SHELL", &shell)]).finish(Duration::from_secs(120));
+        // Mended (this line said that the line of the other shell was typed into the PowerShell tab, which does not run it, so that `-e --wait` was at its end only when the time was up, and it was
+        // filed as a fault): `-e --wait` spells what it types for the shell that `pty::user_shell` names in its own environment, asks the server what the tab runs, as `run` does (`started`,
+        // src/control/run_verb.rs), and where that is another shell it closes the tab and opens it again with the line spelt for that one (`opened_for_its_shell`, src/control/open.rs).
+        // The program runs, and `-e --wait` ends with its code.
+        assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (3, "", ""), "{shell}: {said:?}");
+        let panes = exits(&fixture);
+        assert_eq!(panes.len(), before + 1, "{shell}: the tab that was opened for the other shell is closed, and one is left");
+        assert_eq!(panes.last().expect("the pane that -e made").1, Some(3), "{shell}: the program ran");
     }
 }
 
