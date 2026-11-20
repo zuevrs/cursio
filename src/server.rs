@@ -345,7 +345,8 @@ struct PaneInner {
     title: Option<String>,
     process: String,
     /// The folder the windows were last told the pane is in: `watch_panes` finds the folder of the program in front and tells them
-    /// when it is another. Nothing else may write it, or the windows would never hear of the change (`plugin_cwd` is for the plugins).
+    /// when it is another (`folder_to_tell`: where the system cannot read it, the folder is the shell's own word or the one the pane began in). Nothing else may write it, or the windows would
+    /// never hear of the change (`plugin_cwd` is for the plugins).
     cwd: Option<String>,
     /// The folder the plugins were last told the pane is in, from the shell's own word (`osc::Taps::cwd`, heard in `read_pane`) or,
     /// for a shell that says none, from what `watch_panes` found (`plugins_told_of_cwd`).
@@ -475,9 +476,11 @@ impl PaneInner {
         wall
     }
 
-    /// The folder that the windows are to be told for the pane after a look at it that found `found` (`watch_panes`).
+    /// The folder that the windows are to be told for the pane after a look at it that found `found` (`watch_panes`). A Windows cannot read the folder of a program that runs in another process, so the look
+    /// finds none there, and the windows are told what is known without it: the folder that the shell last said it went to (`taps.cwd`), else the one that they were told before, which is the one the pane began in
+    /// (`cursio ps` shows it, and `restart` starts the pane in it again). A Unix reads the folder from the system, and a look that finds none tells that none is known.
     fn folder_to_tell(&self, found: Option<String>) -> Option<String> {
-        found
+        if cfg!(windows) { found.or_else(|| self.taps.cwd.clone()).or_else(|| self.cwd.clone()) } else { found }
     }
 }
 
