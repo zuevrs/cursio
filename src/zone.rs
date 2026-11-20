@@ -171,7 +171,8 @@ impl Cursor<'_> {
         self.at - start >= 3
     }
 
-    /// `[+-]hh[:mm[:ss]]` in seconds.
+    /// `[+-]hh[:mm[:ss]]` in seconds. The hours are up to 167 (a week less an hour: what a time of a switch may be, and more than a zone is ever off) and the minutes and the seconds up to 59,
+    /// as the counts of a clock: a number that is more has no meaning, and one that is long enough overflows the seconds.
     fn clock(&mut self) -> Option<i64> {
         let sign = if self.eat(b'-') {
             -1
@@ -179,11 +180,11 @@ impl Cursor<'_> {
             self.eat(b'+');
             1
         };
-        let mut seconds = self.number()? * 3600;
+        let mut seconds = self.number().filter(|hours| *hours <= 167)? * 3600;
         if self.eat(b':') {
-            seconds += self.number()? * 60;
+            seconds += self.number().filter(|minutes| *minutes <= 59)? * 60;
             if self.eat(b':') {
-                seconds += self.number()?;
+                seconds += self.number().filter(|count| *count <= 59)?;
             }
         }
         Some(sign * seconds)
@@ -559,6 +560,8 @@ mod names_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod offset_word_tests;
+#[cfg(test)]
+mod clock_range_tests;
 #[cfg(all(test, windows))]
 mod windows_zone_tests;
 
