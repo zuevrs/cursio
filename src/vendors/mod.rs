@@ -269,6 +269,9 @@ mod screen_door_tests;
 // What the thirteen cards say side by side: a row for each card, and a reason for each cell that a card leaves empty (`parity_tests.rs`).
 #[cfg(test)]
 mod parity_tests;
+// A redirection glued to a word of a start line (`claude>/dev/tty --flag`) ends the word, as a shell ends it, so the agent and its flags are read (b2811).
+#[cfg(test)]
+mod power_redirect_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

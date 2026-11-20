@@ -101,6 +101,12 @@ impl Server {
     /// answer differently for one pane). A start that asks for nothing known is never looked at further: the reading of the process tree is
     /// spent only on a start that asks for more than a plain one.
     pub(super) fn check_power(&self, request: &Request) -> Result<(), String> {
+        self.check_power_floor(request, Level::Unknown)
+    }
+
+    /// `check_power`, for a request that asks for at least `floor`: the line that an agent's pieces make is cut at its front, and what was cut off names an agent
+    /// (`typed_line`), so it asks for what a cut line does, full access.
+    pub(super) fn check_power_floor(&self, request: &Request, floor: Level) -> Result<(), String> {
         let (parent, lines): (Option<u32>, Vec<&str>) = match request {
             Request::Launch(launch) => (launch.parent_pane, launch.input.as_deref().into_iter().collect()),
             // The tab belongs to the first parent that one of its panes names (`open_tab_with` does the same for the caps), and every pane of
@@ -114,7 +120,7 @@ impl Server {
         let Some(parent) = parent else {
             return Ok(());
         };
-        let asked = power::asked_by_all(lines.iter().copied());
+        let asked = power::asked_by_all(lines.iter().copied()).join(floor);
         if !asked.above(Level::Safe) {
             return Ok(());
         }
@@ -203,19 +209,23 @@ impl Server {
         Err(power::with_way_out(plugin_refusal(plugin, asked), [line], asked))
     }
 
-    /// The look of `check_plugin_power` at TEXT that a plugin types (`panes.send`, `agents.prompt`, `agents.answer`): typed into a plain shell, a line that starts
-    /// an agent is a start, and the plugin names no Manager for it, so it may ask for no more than a start that asks first does (the words of `plugin_refusal`).
-    /// Text for an agent is a prompt for it and is let through as before; so is a pane that is not there (the call says so itself).
-    pub(super) fn check_plugin_typing(&self, plugin: &str, target: u32, text: &str) -> Result<(), String> {
-        let asked = power::asked_by(text);
-        if !asked.above(Level::Safe) || !self.is_plain_shell(target) {
-            return Ok(());
+    /// The look of `check_plugin_power` at TEXT or KEYS that a plugin types (`panes.send`, `panes.keys`, `agents.prompt`, `agents.answer`): typed into a plain shell, a line that starts
+    /// an agent is a start, and the plugin names no Manager for it, so it may ask for no more than a start that asks first does (the words of `plugin_refusal`). What is typed in
+    /// pieces is read as the line that the pieces make (`typed_line`), so the answer is the line that is left in the pane when it is let through, for the caller to keep once the
+    /// typing itself is let through. Text for an agent is a prompt and is let through as before, and so is a pane that is not there (the call says so itself): there is no line to keep.
+    pub(super) fn check_plugin_typing(&self, plugin: &str, target: u32, input: &typed_line::Typed) -> Result<Option<typed_line::Typing>, String> {
+        let Some(typing) = self.typing_into(target, input) else {
+            return Ok(None);
+        };
+        let asked = power::asked_by_all(typing.reads.iter().map(String::as_str)).join(typing.floor());
+        if !asked.above(Level::Safe) {
+            return Ok(Some(typing));
         }
-        Err(power::with_way_out(plugin_refusal(plugin, asked), [text], asked))
+        Err(power::with_way_out(plugin_refusal(plugin, asked), typing.reads.iter().map(String::as_str), asked))
     }
 
     /// Whether `pane` is there and no agent runs in it: what is typed into it is read by a shell, which runs a line that names a program.
-    fn is_plain_shell(&self, pane: u32) -> bool {
+    pub(super) fn is_plain_shell(&self, pane: u32) -> bool {
         self.pane(pane).is_some_and(|target| !target.is_agent(&lock(&target.inner), &config::Config::load().0))
     }
 }

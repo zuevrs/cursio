@@ -434,6 +434,9 @@ struct PaneInner {
     /// The pane of the agent that last typed into this pane through `Say` or `Keys`, and none once a person types in it (`window_typed`). A plain shell
     /// that an agent typed a line into runs that line with the shell's own `CURSIO_PANE`, which is no person's claim: `Server::hands_of`.
     typed_by_agent: Option<u32>,
+    /// What agents typed into this plain shell since its line was last ended, as far as it can be told: a start that is spelled over several writes is read as the line it makes
+    /// (`typed_line`). A person's key empties it (`window_typed`).
+    typed_line: typed_line::Line,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
     /// What the windows that look at the pane asked of its size, and whose ask the size is (build108, t4, b492: `server_sizes.rs`).
@@ -2181,12 +2184,14 @@ impl Server {
             },
             HostCall::PanesSend { pane, text, enter } => {
                 // A line that starts an agent, typed where a shell reads it, is a start of the plugin's and is held as `agents.start` is (`check_plugin_typing`).
-                if let Err(message) = self.check_plugin_typing(plugin_id, pane, &text) {
-                    return Err((ERR_REFUSED.into(), message));
-                }
+                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Text { text: &text, enter }) {
+                    Ok(typing) => typing,
+                    Err(message) => return Err((ERR_REFUSED.into(), message)),
+                };
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
+                typing.map(|typing| self.keep_typing(typing));
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &text, enter, move |res| {
                     let _ = tx.send(res);
@@ -2201,9 +2206,15 @@ impl Server {
                 if let Some(unknown) = keys.iter().find(|key| control::key_bytes(key, false).is_none()) {
                     return Err((ERR_BAD_PARAMS.into(), format!("{unknown} is not a key")));
                 }
+                // Keys typed into a plain shell make a line as text does (`check_plugin_typing`).
+                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Keys(&keys)) {
+                    Ok(typing) => typing,
+                    Err(message) => return Err((ERR_REFUSED.into(), message)),
+                };
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
+                typing.map(|typing| self.keep_typing(typing));
                 let (tx, rx) = mpsc::channel();
                 self.press(pane, keys, move |res| {
                     let _ = tx.send(res);
@@ -2294,12 +2305,14 @@ impl Server {
             }
             HostCall::AgentsPrompt { pane, text } => {
                 // A prompt for an agent starts nothing, but the pane may be a plain shell that runs it as a line (`check_plugin_typing`).
-                if let Err(message) = self.check_plugin_typing(plugin_id, pane, &text) {
-                    return Err((ERR_REFUSED.into(), message));
-                }
+                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Text { text: &text, enter: true }) {
+                    Ok(typing) => typing,
+                    Err(message) => return Err((ERR_REFUSED.into(), message)),
+                };
                 if let Err(msg) = self.gate_plugin_input(pane, false) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
+                typing.map(|typing| self.keep_typing(typing));
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &text, true, move |res| {
                     let _ = tx.send(res);
@@ -2379,9 +2392,10 @@ impl Server {
                     return Err((ERR_BAD_PARAMS.into(), "agents.answer needs an option or a label".into()));
                 };
                 // A plain shell runs what it is typed as a line (`check_plugin_typing`).
-                if let Err(message) = self.check_plugin_typing(plugin_id, pane, &response) {
-                    return Err((ERR_REFUSED.into(), message));
-                }
+                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Text { text: &response, enter: true }) {
+                    Ok(typing) => typing,
+                    Err(message) => return Err((ERR_REFUSED.into(), message)),
+                };
                 // What a helper asks to be allowed is the user's to allow, and a plugin can be written by an agent: the answer meets the guard
                 // of an agent's input before the typing guard lets it through a pane that waits (`guard_plugin_answer`).
                 if let Err(message) = self.guard_plugin_answer(pane, &response) {
@@ -2390,6 +2404,7 @@ impl Server {
                 if let Err(msg) = self.gate_plugin_input(pane, true) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
+                typing.map(|typing| self.keep_typing(typing));
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &response, true, move |res| {
                     let _ = tx.send(res);
@@ -2602,6 +2617,7 @@ impl Server {
                 shell_idle_at: None,
                 unstarted: ends::Unstarted::Not,
                 typed_by_agent: None,
+                typed_line: typed_line::Line::default(),
                 stop_clock: None,
                 asks: sizes::Asks::default(),
             }),
@@ -3008,6 +3024,7 @@ impl Server {
                     ends::Unstarted::Not
                 },
                 typed_by_agent: None,
+                typed_line: typed_line::Line::default(),
                 #[cfg(test)]
                 stop_clock: None,
                 asks: sizes::Asks::default(),
@@ -3995,6 +4012,7 @@ impl Server {
                 inner.last_human_key_at = Some(Instant::now());
                 // A person typing in a shell takes it back from the agent that typed there before (`hands_of`).
                 inner.typed_by_agent = None;
+                inner.typed_line = typed_line::Line::default();
             }
             // The screen is looked at before the keys reach the program, not
             // after: one that answers at once (a menu that is answered is gone
@@ -5091,8 +5109,18 @@ impl Server {
     }
 
     fn handle(self: &Arc<Self>, client: &Arc<Client>, request: Request) -> bool {
+        // What an agent types into a plain shell in pieces is read as the line that the pieces make with the ones before them, and kept for the next only once it is let through
+        // (`typed_line`).
+        let mut typing = self.typing_of(&request);
+        let verdict = match (&typing, &request) {
+            (Some(typing), Request::Say { from, .. } | Request::Keys { from, .. }) => {
+                let line = Request::Say { pane: typing.pane, text: typing.text(), enter: false, from: *from, when_idle: false, force: false };
+                self.check_power_floor(&line, typing.floor())
+            }
+            _ => self.check_power(&request),
+        };
         // A helper that asks for more power than the agent that starts it has is refused whole, before anything is made (`power_cap`).
-        if let Err(message) = self.check_power(&request) {
+        if let Err(message) = verdict {
             client.reply(&Reply::Error { pane: None, message });
             return true;
         }
@@ -5153,9 +5181,11 @@ impl Server {
                         client.reply(&Reply::Error { pane: Some(pane), message });
                     }
                     InputDecision::HoldUntilIdle => {
+                        typing.take().map(|typing| self.keep_typing(typing));
                         client.reply(&Reply::Ok);
                     }
                     InputDecision::Send => {
+                        typing.take().map(|typing| self.keep_typing(typing));
                         let client = client.clone();
                         self.say(pane, &text, enter, move |result| {
                             match result {
@@ -5200,9 +5230,11 @@ impl Server {
                         client.reply(&Reply::Error { pane: Some(pane), message });
                     }
                     InputDecision::HoldUntilIdle => {
+                        typing.take().map(|typing| self.keep_typing(typing));
                         client.reply(&Reply::Ok);
                     }
                     InputDecision::Send => {
+                        typing.take().map(|typing| self.keep_typing(typing));
                         let client = client.clone();
                         if let Some(pane) = self.pane(pane) {
                             self.after_input(&pane);
@@ -7300,6 +7332,15 @@ mod plugin_deny_tests;
 #[path = "server_surface_paint_tests.rs"]
 mod surface_paint_tests;
 
+/// The line that an agent types into a plain shell in pieces, kept in the pane so that a start spelled over several writes is read as one (b2811).
+#[path = "server_typed_line.rs"]
+mod typed_line;
+
+/// What a start spelled over sends, keys and the plugins' doors is read as, and what is not (b2811).
+#[cfg(test)]
+#[path = "server_typed_line_tests.rs"]
+mod typed_line_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
@@ -9254,6 +9295,7 @@ sleep 6
                 shell_idle_at: None,
                 unstarted: ends::Unstarted::Not,
                 typed_by_agent: None,
+                typed_line: typed_line::Line::default(),
                 stop_clock: None,
                 asks: sizes::Asks::default(),
             }),

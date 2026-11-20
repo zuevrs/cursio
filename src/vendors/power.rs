@@ -47,7 +47,7 @@ impl Level {
     }
 
     /// The higher of two levels; an unknown one gives way to a known one.
-    fn join(self, other: Level) -> Level {
+    pub fn join(self, other: Level) -> Level {
         match (self.rank(), other.rank()) {
             (None, _) => other,
             (_, None) => self,
@@ -462,9 +462,16 @@ fn spell(words: &[String]) -> Spelling {
     spelling
 }
 
+/// Whether the word that is being made ends where a bare operator of redirection comes: when it is text of its own (`claude` in `claude>/dev/tty`). A word that is only a file descriptor's number (`2>`) or
+/// the characters of an operator (`>>`, `&>`) is the operator's own and goes on with it, so that `2>&1` and `&>file` stay whole words, as they always were.
+fn ends_before_redirect(word: &str) -> bool {
+    !word.is_empty() && !word.chars().all(|ch| ch.is_ascii_digit() || matches!(ch, '<' | '>' | '&'))
+}
+
 /// A line as the commands it holds, each as its words with the quotes taken off: the shell's own way to cut a line (`;`, `&&`, `||`, `|`, `&`,
 /// a new line, and the brackets that hold `$( )`), so that `cd src && claude --flag` is two commands and a quoted prompt is one word. The `&` of a redirection is no end of a command: in
-/// `2>&1`, `>&2`, `<&3` and `&>file` it stays in its word, so that what stands after it is still the command's own words, as it is after `> file`. What is read is bounded: the first `LINE`
+/// `2>&1`, `>&2`, `<&3` and `&>file` it stays in its word, so that what stands after it is still the command's own words, as it is after `> file`. A bare `<`, `>` or `&>` ends the word before it, as a shell reads it
+/// (`claude>/dev/tty --flag` is `claude --flag` with its output sent to a file), and it begins the next word with what is glued after it (`ends_before_redirect`). What is read is bounded: the first `LINE`
 /// characters, within what `budget` has left (which is charged for them), as many commands as it has left, and `HELD` words of each (the others are cut and not kept); where that leaves
 /// anything of the line unread, `budget.cut` says so.
 fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
@@ -496,6 +503,11 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
             break;
         }
         let after_redirect = std::mem::take(&mut redirect);
+        // A bare operator of redirection ends the word before it, as a shell reads it: `claude>/dev/tty --flag` is `claude --flag` with its output sent to a file, and the operator, with what is glued after it,
+        // begins the next word. (A quoted or escaped one never gets here: those are read in their own arms.)
+        if open && (matches!(ch, '<' | '>') || (ch == '&' && chars.peek() == Some(&'>'))) && ends_before_redirect(&word) {
+            end_word(&mut words, &mut word, &mut open, &mut budget.cut);
+        }
         match ch {
             '\'' => {
                 open = true;
