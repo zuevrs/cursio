@@ -105,3 +105,10 @@ Fast mode on.	Режим Fast включён.
 Fast mode off.	Режим Fast выключен.
 Say /fast on or /fast off.	Напишите /fast on или /fast off.
 The agent is at work. Stop it first, then start a new Thread.	Агент работает. Сначала остановите его, потом начните новый Thread.
+
+# The rail, the families, the Board and the managers (i18n_rail_a): the rows that `src/family/language_tests.rs` and `src/workspace/overview/board/language_tests.rs` ask for, one of each kind of text
+{n} agent started	Запущен {n} агент	Запущено {n} агента	Запущено {n} агентов
+via {name}	через {name}
+at least {sum}	не меньше {sum}
+Of the agents open now	Среди открытых сейчас агентов
+{at} file to look over	{at} файл на проверку	{at} файла на проверку	{at} файлов на проверку

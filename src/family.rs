@@ -746,6 +746,8 @@ mod how_tests;
 mod question_tests;
 #[cfg(test)]
 mod starting_tests;
+#[cfg(test)]
+mod language_tests;
 
 #[cfg(test)]
 mod tests {
