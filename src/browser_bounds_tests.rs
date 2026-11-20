@@ -83,3 +83,10 @@ fn a_picture_of_the_whole_page_is_not_asked_for_at_the_size_that_a_page_says() {
     assert_eq!(full_clip(&json!({"cssContentSize": {}})).map(|clip| clip["width"].as_f64()), Some(Some(1280.0)));
     assert!(full_clip(&json!({})).is_none());
 }
+
+#[test]
+fn a_wait_with_nothing_to_wait_for_says_how_long_it_waited_and_not_how_long_it_was_asked_to() {
+    assert_eq!(plain_wait(5), (Duration::from_secs(5), "waited 5 seconds".to_string()));
+    assert_eq!(plain_wait(3600), (Duration::from_secs(60), "waited 60 seconds".to_string()));
+    assert_eq!(plain_wait(u64::MAX).1, "waited 60 seconds");
+}

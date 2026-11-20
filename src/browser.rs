@@ -812,6 +812,12 @@ fn page_text(raw: &str, max: usize) -> String {
     raw.into_owned()
 }
 
+/// What `wait` with nothing to wait for does, and says it did.
+fn plain_wait(seconds: u64) -> (Duration, String) {
+    let seconds = seconds.min(60);
+    (Duration::from_secs(seconds), format!("waited {seconds} seconds"))
+}
+
 /// The roles that something can be done with.
 const USED: [&str; 24] = [
     "link",
@@ -2362,8 +2368,9 @@ impl Host {
     fn wait(&self, text: Option<String>, gone: Option<String>, seconds: u64) -> Result<String, String> {
         let (_, session) = self.tab()?;
         if text.is_none() && gone.is_none() {
-            std::thread::sleep(Duration::from_secs(seconds.min(60)));
-            return Ok(format!("waited {seconds} seconds"));
+            let (sleep, said) = plain_wait(seconds);
+            std::thread::sleep(sleep);
+            return Ok(said);
         }
         let within = Duration::from_secs(seconds.clamp(1, 120));
         let began = Instant::now();
