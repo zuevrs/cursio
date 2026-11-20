@@ -25,6 +25,22 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// How Devin lists its sessions: Cursio reads no file of Devin's (where it keeps them is on no page that was read), and Devin says what it has when it is asked (ACP `session/list`, which
+/// its `initialize` advertises as Gemini CLI's and Droid's do, and whose answer `asked` keeps).
+pub struct DevinAsked;
+
+pub static ASKED: DevinAsked = DevinAsked;
+
+impl super::VendorAskedStore for DevinAsked {
+    fn sessions(&self, roots: &[std::path::PathBuf], dir: &std::path::Path, reach: crate::sessions::Reach<'_>) -> Vec<crate::sessions::Past> {
+        crate::asked::sessions_in(crate::sessions::Product::Devin, dir, roots, reach)
+    }
+
+    fn has_content(&self, dir: &std::path::Path, who: &str, cwd: &std::path::Path, id: &str) -> bool {
+        crate::asked::has_content(dir, who, cwd, id)
+    }
+}
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Devin,
     key: "devin",
@@ -78,7 +94,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     hooks: None,
     sessions: None,
     acp_quirks: &super::NO_QUIRKS,
-    asked_sessions: None,
+    // Its sessions are the ones it says it has when it is asked, as Gemini CLI's and Droid's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
+    asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
         ink: super::MarkInk::Mono,
         source: "no Devin icon is on this Mac: its colour was not sampled, and none is invented",
@@ -193,8 +210,17 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
-    // Nobody has looked at where its sessions are or at what id `session/new` gives, so no words go back to one in its own screen.
-    session: super::session_facts::SessionFacts::NONE,
+    // `devin --resume <id>` (short form `-r`, not typed) goes back to a session in its own screen, and `devin -c` to the last one (its pages of commands and flags, saved 2026-11-18); sessions that run in the
+    // cloud (`--cloud`) are not Cursio's. NOT seen: that the id that a Thread's `session/new` gives is the id that `--resume` takes, and `devin --resume` of such an id on a real Devin opening the same
+    // conversation; that is owed to one run of the real program. No words fork a session in its screen: its `initialize` lists `close`, `delete` and `list` among its session capabilities and no `fork` and no `resume`.
+    session: super::session_facts::SessionFacts {
+        resume_words: &["devin", "--resume"],
+        format: None,
+        fork: super::session_facts::ForkOnScreen::No,
+        native_source: None,
+        wire: "devin",
+        in_a_thread: super::session_facts::InAThread::Never,
+    },
     mcp_install: false,
     extension: None,
     hook_words: super::hook_words::HookWords::NONE,

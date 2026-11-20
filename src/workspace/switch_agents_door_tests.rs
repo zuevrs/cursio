@@ -57,14 +57,24 @@ impl Door {
 }
 
 /// The agents of the table. A row is a card whose own screen goes back to a session by its id and whose sessions are asked for.
-const DOORS: &[Door] = &[Door {
-    product: Product::Droid,
-    program: "droid",
-    resume: "droid --resume",
-    wire: "droid",
-    session: "f2a81c34-5d6e-4f70-9a8b-1c2d3e4f5a6b",
-    said: [("a91b7c2d-3e4f-4506-8a7b-9c0d1e2f3a4b", "Fix the build"), ("b02c8d3e-4f50-4617-9b8c-0d1e2f3a4b5c", "Add a retry to the upload")],
-}];
+const DOORS: &[Door] = &[
+    Door {
+        product: Product::Droid,
+        program: "droid",
+        resume: "droid --resume",
+        wire: "droid",
+        session: "f2a81c34-5d6e-4f70-9a8b-1c2d3e4f5a6b",
+        said: [("a91b7c2d-3e4f-4506-8a7b-9c0d1e2f3a4b", "Fix the build"), ("b02c8d3e-4f50-4617-9b8c-0d1e2f3a4b5c", "Add a retry to the upload")],
+    },
+    Door {
+        product: Product::Devin,
+        program: "devin",
+        resume: "devin --resume",
+        wire: "devin",
+        session: "c4b1e7a2-8d39-4f56-a0c8-6e1d2f3b4a59",
+        said: [("d5c2f8b3-9e4a-4067-b1d9-7f2e3a4c5b6a", "Fix the build"), ("e6d3a9c4-af5b-4178-82ea-803f4b5d6c7b", "Add a retry to the upload")],
+    },
+];
 
 /// A window with one tab and one pane in it, `pane`, that is `is`, at the session of the door. Nothing of it is started.
 fn scene(cx: &mut TestAppContext, pane: PaneId, door: &'static Door, is: Is) -> Scene {
@@ -222,17 +232,26 @@ fn panel_says(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String 
     })
 }
 
+/// What the agents of the table said of the folder `ROOT` is not there: the panel lists what every agent said of a folder, so each door begins with the answers of none and leaves none.
+fn forget_what_was_said(dir: &std::path::Path) {
+    for each in DOORS {
+        let _ = std::fs::remove_file(crate::asked::cache_file(dir, None, each.who(), std::path::Path::new(ROOT)));
+    }
+}
+
 /// The agent said it had two sessions in a folder, when it was asked, and the answer is kept as a file of its own: the group `Earlier` counts them with no panel open and asks nobody, and the panel lists them as sessions of the agent.
 fn the_sessions_panel_lists_what_the_agent_said(cx: &mut TestAppContext, door: &'static Door) {
     let who = door.who();
     let dir = crate::config::data_dir();
+    forget_what_was_said(&dir);
     let now = crate::asked::unix_now();
     let said = |(id, title): (&str, &str), ago: u64| crate::asked::Said { agent: String::new(), id: id.to_string(), cwd: ROOT.to_string(), title: Some(title.to_string()), at: Some(now - ago) };
     let kept = crate::asked::Cache { agent: who.to_string(), root: ROOT.to_string(), machine: None, when: now, sessions: vec![said(door.said[0], 120), said(door.said[1], 600)] };
     crate::asked::save(&dir, &kept).expect("the answer is kept");
     let file = crate::asked::cache_file(&dir, None, who, std::path::Path::new(ROOT));
     let name = file.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(file.is_file() && name.starts_with(&format!("{}-", door.program)) && name.ends_with(".json"), "{who}: {file:?}");
+    // It is named by the agent in letters (`Antigravity` is `antigravity-`, whatever its program is called).
+    assert!(file.is_file() && name.starts_with(&format!("{}-", who.to_lowercase())) && name.ends_with(".json"), "{who}: {file:?}");
 
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
@@ -266,6 +285,7 @@ fn the_sessions_panel_lists_what_the_agent_said(cx: &mut TestAppContext, door: &
         assert!(row.is_some_and(|row| row.contains(&format!("({who},"))), "{who}: a row for {title:?} that is of the agent: {panel}");
     }
     drop(guard);
+    forget_what_was_said(&dir);
 }
 
 #[gpui_kit::test]

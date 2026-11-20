@@ -2372,11 +2372,12 @@ mod tests {
             }
             // Mended to the new fact (the door of Droid between its Thread and its own screen): Droid says what it has when it is asked, so its card has `asked_sessions`
             // beside Cursor Agent, OpenCode, Gemini CLI and dsh. The pin named four.
+            // Mended to the new fact (the door of Devin): Devin says what it has when it is asked, and its card has `asked_sessions` too.
             assert_eq!(
                 spec.asked_sessions.is_some(),
                 matches!(
                     vendor,
-                    VendorId::Cursor | VendorId::OpenCode | VendorId::Gemini | VendorId::Dsh | VendorId::Droid
+                    VendorId::Cursor | VendorId::OpenCode | VendorId::Gemini | VendorId::Dsh | VendorId::Droid | VendorId::Devin
                 ),
                 "{vendor:?} asked_sessions presence"
             );
