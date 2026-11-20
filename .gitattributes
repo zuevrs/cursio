@@ -11,3 +11,25 @@
 
 # The launchers of Windows are batch files that `cmd.exe` reads line by line: they keep what the system gives a text file (CR LF on a PC that asks for it).
 *.cmd !eol
+
+# GitHub's language bar adds up the bytes of every file by its extension. Cursio is a Rust program, and the scripts below only package it, test it
+# or let another program talk to it, so they are marked not detectable and the bar reads as what the code is. The files stay in the repository,
+# in diffs and in search; a new kind of script is added here by its extension.
+*.sh -linguist-detectable
+*.bash -linguist-detectable
+*.zsh -linguist-detectable
+*.fish -linguist-detectable
+*.py -linguist-detectable
+*.ps1 -linguist-detectable
+*.psm1 -linguist-detectable
+*.cmd -linguist-detectable
+*.bat -linguist-detectable
+*.js -linguist-detectable
+*.mjs -linguist-detectable
+*.cjs -linguist-detectable
+*.ts -linguist-detectable
+*.tsx -linguist-detectable
+*.iss -linguist-detectable
+*.rb -linguist-detectable
+*.lua -linguist-detectable
+*.vim -linguist-detectable
