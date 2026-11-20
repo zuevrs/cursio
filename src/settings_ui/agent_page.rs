@@ -348,17 +348,24 @@ impl SettingsView {
             .min_w_0()
             .flex()
             .flex_col()
+            // The name is the one thing of the head that never gives way. The word of how it stands is beside it where the room of the column has both, and under it where it has not (the
+            // account's chip and the button take their share first, and the word beside the name cut it to `Clau…`); three lines of 17 points are 51, in the 56 of the head.
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
-                    .gap(px(controls::SM))
+                    .gap_x(px(controls::SM))
                     .text_size(px(13.5))
+                    .line_height(px(17.0))
                     .child(named(
-                        div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(agent.title())),
+                        div().max_w_full().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(agent.title())),
                         || "agent-page-name".to_string(),
                     ))
-                    .child(named(div().flex_none().text_color(rows::tone_of(stand, working.is_some(), &theme)).child(rows::word_of(stand, working)), || "agent-page-word".to_string())),
+                    .child(named(
+                        div().max_w_full().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(rows::tone_of(stand, working.is_some(), &theme)).child(rows::word_of(stand, working)),
+                        || "agent-page-word".to_string(),
+                    )),
             )
             .when_some(found, |column, found| {
                 column.child(named(
