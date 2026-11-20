@@ -1,17 +1,20 @@
 //! The three facts of a card about its tools (build88 h3 and h4, fix188 t2): how the agent is given Cursio's tools (`tools_door`), whether it has a
 //! question tool of its own (`lacks_question_tool`), and whether it refuses a tool server that is a program (`refuses_programs`). Every card but
-//! dsh's says what it always did: a program, a question tool of its own, and programs that it starts.
+//! the three of dsh, Codex and Cursor Agent says what it always did: a program, a question tool of its own, and programs that it starts.
 //! A new fact about one agent goes into its card; a card that changes one of these says so here, over the line, and moves only itself.
 
 use super::*;
 
 #[test]
-fn only_dsh_and_codex_take_their_tools_at_an_address_and_only_they_lack_a_question_tool() {
+fn only_dsh_codex_and_cursor_take_their_tools_at_an_address_and_only_they_lack_a_question_tool() {
     // fix188 t2: Codex joined dsh when its card was flipped (its Default collaboration mode has no tool that asks the person, and its adapter says it
     // takes an address). The commit that made it is `t2 (flip)`; reverting that commit alone puts this pin back to dsh.
+    // Mended to the new fact (2026-11-19): Cursor Agent joined them. Real turns in its default mode and in `plan` found no question tool in any
+    // of them (`AskQuestion isn't available in this session`), and its real `initialize` says `mcpCapabilities` `{"http": true, "sse": true}`.
+    // The commit that flipped its card is one commit with this line; reverting it alone puts this pin back to dsh and Codex.
     for vendor in VendorId::ALL {
         let card = vendor.spec();
-        let by_address = matches!(vendor, VendorId::Dsh | VendorId::Codex);
+        let by_address = matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor);
         assert_eq!(card.tools_door, if by_address { ToolsDoor::Http } else { ToolsDoor::Stdio }, "{}: how it is given its tools", card.key);
         assert_eq!(card.lacks_question_tool, by_address, "{}: whether Cursio gives it a tool to ask the person", card.key);
     }

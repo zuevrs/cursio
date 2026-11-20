@@ -87,7 +87,8 @@ fn the_address_that_was_given_answers_with_the_key_and_the_tools_of_the_level_an
 #[test]
 fn an_agent_that_a_card_says_takes_programs_is_given_the_program_whatever_it_says_of_an_address() {
     // fix188 t2: Codex is not in this list any more: its card says `Http` since the flip, and `acp::tests::doors` has its own tests.
-    for name in ["claude", "cursor", "gemini", "grok", "omp", "opencode", "pi"] {
+    // Mended to the new fact (2026-11-19): Cursor Agent is not in it either. Its card says `Http` too, and the same file of `doors` has its tests.
+    for name in ["claude", "gemini", "grok", "omp", "opencode", "pi"] {
         let mut talk = Talk::new(Options { name: Some(name.into()), ..dsh() });
         up_with(&mut talk, takes_an_address());
         assert_eq!(servers_of(&talk), vec![cursio_server(&["mcp"]).to_json()], "{name}: the entry is the program's, as it ever was");
