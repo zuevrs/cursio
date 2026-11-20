@@ -221,24 +221,24 @@ pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static s
 }
 
 /// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
-/// medium weight and the other in the regular one; both in the ink of the verb before them, as every word of a line is, `object_el`). It was a
+/// medium weight and the other in the regular one; both in the ink of what follows the verb, which they take from the line they stand in, `frame_with`). It was a
 /// pill with a frame and a tint of the accent; the words say it as well. It is as large as the verb before it (`CODE` and `THREAD_ROW` are
 /// one size), so that the line has one baseline.
-fn name_el(words: &str, strong: bool, theme: Theme, mono: &SharedString) -> Div {
+fn name_el(words: &str, strong: bool, mono: &SharedString) -> Div {
     div()
         .flex_none()
         .max_w(px(220.0))
         .truncate()
         .font_family(mono.clone())
         .text_size(px(CODE))
-        .text_color(dim(theme))
         .when(strong, |this| this.font_weight(FontWeight::MEDIUM))
         .child(SharedString::from(words.to_string()))
 }
 
-/// A path: the folder it is in and the name of the file are in the one ink of the line (`object_el`), and the name is told from the folder by its
-/// medium weight. The name is what stays when there is no room. The row has no picture: its words begin at the edge of the prose.
-fn path_el(path: &str, theme: Theme) -> AnyElement {
+/// A path: the folder it is in and the name of the file are in the one ink of the line (the ink of what follows the verb, which they take from the line they
+/// stand in, `frame_with`), and the name is told from the folder by its medium weight. The name is what stays when there is no room. The row has no picture:
+/// its words begin at the edge of the prose.
+fn path_el(path: &str) -> AnyElement {
     let (folder, name) = tools::split_path(path);
     div()
         .min_w_0()
@@ -251,8 +251,8 @@ fn path_el(path: &str, theme: Theme) -> AnyElement {
                 .min_w_0()
                 .flex()
                 .overflow_hidden()
-                .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(folder.to_string()))))
-                .child(div().flex_none().text_color(dim(theme)).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string()))),
+                .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(folder.to_string()))))
+                .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string()))),
         )
         .into_any_element()
 }
@@ -277,7 +277,7 @@ fn path_link(path: &str, look: &Look) -> AnyElement {
             let said = said.clone();
             view.update(cx, |this, cx| this.open_said_path(&said, cx)).ok();
         })
-        .child(path_el(look.folder.under(path), theme));
+        .child(path_el(look.folder.under(path)));
     // Named, so that a test or a script reads whether a row has a link to a file: only an object that is a path has one.
     named(link, move || format!("chat-line-path-{ix}")).into_any_element()
 }
@@ -331,13 +331,14 @@ pub(super) fn object_of(said: &str, file: Option<&str>) -> Object {
 }
 
 /// The object of a row as an element. A path is `path_link` with what is said after it in the same size and ink; words are one run. Every piece of
-/// the line of a row (the verb, the object, what follows it, the chips and the time) is of the one size `THREAD_ROW` and the one quiet ink of the
-/// verb (Cursor's line has no highlighted object, b2486): the medium weight of a name and the font of code tell them apart, and not an ink or a
-/// size, because pieces of two sizes in a flex row stand on two baselines (the smaller one higher when the row is not centred, a point off when it is).
+/// the line of a row (the verb, the object, what follows it, the chips and the time) is of the one size `THREAD_ROW`, in two inks as Cursor's line has
+/// them: the verb is the quiet ink of the words (`dim`) and what follows it, the object, its chips and the time, is the quieter one (`thing_ink`), which the
+/// object takes from the line it stands in (`frame_with`). The medium weight of a name and the font of code tell the names apart, and not a size, because
+/// pieces of two sizes in a flex row stand on two baselines (the smaller one higher when the row is not centred, a point off when it is).
 fn object_el(object: &Object, look: &Look) -> AnyElement {
-    let (theme, ix) = (look.theme, look.ix);
+    let ix = look.ix;
     match object {
-        Object::Words(words) => div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(words.clone())).into_any_element(),
+        Object::Words(words) => div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(SharedString::from(words.clone())).into_any_element(),
         Object::Path { path, note } => div()
             .min_w_0()
             .flex()
@@ -345,40 +346,48 @@ fn object_el(object: &Object, look: &Look) -> AnyElement {
             .gap(px(S1))
             .child(path_link(path, look))
             .when(!note.is_empty(), |this| {
-                let words = div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(note.clone()));
+                let words = div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(SharedString::from(note.clone()));
                 this.child(named(words, move || format!("chat-line-note-{ix}")))
             })
             .into_any_element(),
     }
 }
 
-/// Words that stand for something that was done to a thing: code in the font of code.
-fn code_el(words: &str, theme: Theme, mono: &SharedString) -> AnyElement {
+/// Words that stand for something that was done to a thing: code in the font of code, in the ink of what follows the verb (the line it stands in gives it, `frame_with`).
+fn code_el(words: &str, mono: &SharedString) -> AnyElement {
     div()
         .min_w_0()
         .truncate()
         .font_family(mono.clone())
         .text_size(px(CODE))
-        .text_color(dim(theme))
         .child(SharedString::from(words.to_string()))
         .into_any_element()
 }
 
-/// The colour of the words of a command: the quiet text of the verb before it, the same in every scheme, and not a colour more (Cursor's way,
-/// `fix7_thread_look`: a command is read as words, not as code that has its own colours, and none of its quotes, numbers or flags shouts).
+/// The colour of the words of a command in the card that its row opens to (`raw_el`): the quiet text of the verb, the same in every scheme, and not a colour more
+/// (Cursor's way, `fix7_thread_look`: a command is read as words, not as code that has its own colours, and none of its quotes, numbers or flags shouts). The words
+/// of its row are one step quieter, as every object of a row is (`thing_ink`).
 pub(super) fn command_ink(theme: Theme) -> gpui_kit::Hsla {
     dim(theme)
 }
 
-/// The first line of a shell command, in the font of code and in the quiet colour of `command_ink`. A command that failed is set as the
-/// others are: what it printed is in the card that the row opens to.
-fn shell_el(words: &str, theme: Theme, mono: &SharedString) -> AnyElement {
+/// The ink of what follows the verb in the line of a row of work, as Cursor sets it in two levels: the verb is `dim` (`verb_el`) and what it was done to, the words of a
+/// command, the time and the counts that come after it, are the third grey of the words, `text_faint`, which the theme holds to `FAINT_LEAST` on every surface. A look whose
+/// faint ink is not quieter than the verb's over the pane keeps the verb's ink for the thing, so that the line is as it was there and no look is made louder by the change (the lint of
+/// the ladder, `look_rules::ink_ladder_tests`, keeps the faint ink a step under `text_dim` in every look that ships, and `dim` is that or louder, so none of them does).
+pub(super) fn thing_ink(theme: Theme) -> gpui_kit::Hsla {
+    let (verb, on) = (dim(theme), pane(theme));
+    if contrast(theme.text_faint, on) < contrast(verb, on) { theme.text_faint } else { verb }
+}
+
+/// The first line of a shell command, in the font of code, in the ink that the line it stands in gives it (`frame_with`: `thing_ink` for a row that has a verb, the
+/// verb's own for one that has none). A command that failed is set as the others are: what it printed is in the card that the row opens to.
+fn shell_el(words: &str, mono: &SharedString) -> AnyElement {
     div()
         .min_w_0()
         .truncate()
         .font_family(mono.clone())
         .text_size(px(CODE))
-        .text_color(command_ink(theme))
         .child(SharedString::from(words.to_string()))
         .into_any_element()
 }
@@ -423,6 +432,8 @@ pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -
     let running = state == ToolState::Running;
     let moves = widgets::moves();
     let ink = if running && !moves { theme.text } else { dim(theme) };
+    #[cfg(test)]
+    agent_row::note_inks(&format!("chat-verb-{ix}"), ink, None);
     let word = div().flex_none().text_size(px(THREAD_ROW)).text_color(ink);
     if running && moves {
         word.child(widgets::Shimmer::new(verb).id(("tool-shimmer", ix))).into_any_element()
@@ -541,7 +552,11 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
         parts.verb = words.to_string();
     }
     let (theme, ix, root) = (look.theme, look.ix, look.root);
-    let dim = dim(theme);
+    // The line says its words in two levels, as Cursor's does: the verb in the quiet ink (`verb_el`) and what follows it, the object, its chips and the time, one step
+    // quieter (`thing_ink`). A row that says no verb (the reply of a slash command) has only the first level, in the verb's own ink.
+    let thing = if parts.verb.is_empty() { dim(theme) } else { thing_ink(theme) };
+    #[cfg(test)]
+    agent_row::note_inks(&format!("chat-line-object-{ix}"), thing, None);
     let key = format!("tool-{ix}");
     // A call that was allowed leaves no word on its row or in its card (Cursor's way): the answer to the question is the call itself.
     // A row whose card holds a picture is open at rest: what the agent saw is what the row is for, and the person may shut it.
@@ -563,7 +578,9 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
         .map(|(at, chip)| named(div().flex_none().flex().child(chip), move || format!("chat-line-chip-{ix}-{at}")).into_any_element())
         .collect();
     said.extend(time.map(|time| {
-        named(div().flex_none().text_size(px(THREAD_ROW)).text_color(dim).child(SharedString::from(time)), move || format!("chat-line-time-{ix}")).into_any_element()
+        #[cfg(test)]
+        agent_row::note_inks(&format!("chat-line-time-{ix}"), thing, None);
+        named(div().flex_none().text_size(px(THREAD_ROW)).text_color(thing).child(SharedString::from(time)), move || format!("chat-line-time-{ix}")).into_any_element()
     }));
     let more = usual.is_some();
     let toggle = look.view.clone();
@@ -573,7 +590,8 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     let assign = assign_card::of(look.tool, look.view, theme, cx);
     let (verb, state, object, under) = (parts.verb, look.state, parts.object, parts.line);
     // The row has no picture before its words, and nothing sets them in: they begin at the edge of the prose, as Cursor's do (b2486). Its chevron is in the line all
-    // the time and is drawn only while the pointer is on the line or the row is open (b2487; `line_chevron`).
+    // the time and is drawn only while the pointer is on the line or the row is open (b2487; `line_chevron`), and it stands right after the last word of the line,
+    // one word space (`S1`, the gap that the line of a run has) from it, where the words end at the edge of the line it stands at that edge and never over them.
     let header = OnLine::new(("tool-hover", ix), move |pointed, layer, window, cx| {
         let pointed = pointed || keyboard_on(&stop, window);
         let header = div()
@@ -610,15 +628,15 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
                     .line_height(px(TOOL_LINE))
                     .flex()
                     .items_center()
-                    .gap(px(S2))
+                    // The verb, what it was done to, what follows it and the chevron are one word space apart, as they are in the line of a run: the line reads as one phrase.
+                    .gap(px(S1))
                     // Named by the row, so that a test or a script reads how wide the words of the verb are (`Read attempted` is wider than `Read`).
                     // Not `chat-tool-…`: what counts the boxes of that prefix counts the rows. A row that says no verb (a slash command) has none.
                     .when(!verb.is_empty(), |this| this.child(named(div().flex().flex_none().child(verb_el(verb, state, ix, theme)), move || format!("chat-verb-{ix}"))))
-                    .child(named(div().flex_1().min_w_0().flex().overflow_hidden().child(object), move || format!("chat-line-object-{ix}")))
+                    // The object is as wide as its words and gives way at the end of the line (it has no room of its own to grow into), and the ink that it and its parts take is the line's.
+                    .child(named(div().min_w_0().flex().overflow_hidden().text_color(thing).child(object), move || format!("chat-line-object-{ix}")))
                     .children(said)
-                    .when(more, |this| this.child(line_chevron(open, moving, ("tool-chevron", ix), "tool-chevron-fade", format!("chat-line-chevron-{ix}"), pointed, theme, window, cx)))
-                    // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
-                    .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
+                    .when(more, |this| this.child(line_chevron(open, moving, ("tool-chevron", ix), "tool-chevron-fade", format!("chat-line-chevron-{ix}"), pointed, theme, window, cx))),
             )
             .when_some(under, |this, line| this.child(div().min_w_0().child(line)));
         let header = match assign {
@@ -714,7 +732,7 @@ pub(super) fn counted(tool: &Tool, lines: &[Detail]) -> (usize, usize) {
 
 /// A command: its words as code, how it ended and how long it took. It is one line at rest, with none of what it printed under it, also when
 /// it did not go well (Cursor's way: nothing is red); a code that is not zero is the quiet word `exit 101` at the end of the line (`exit_words`,
-/// the one word of a failure that is given back, in the ink of the time and never red); it opens to what it
+/// the one word of a failure that is given back, a word of state in the ink of the verb and never red); it opens to what it
 /// printed, the code that it ended with among it, in a box of at most 200 that is scrolled, and to all of it.
 fn command(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
@@ -727,7 +745,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let object = match said.looks {
         Some(tools::Looks::Read) => object_el(&object_of(&shown, None), look),
         Some(_) => object_el(&Object::Words(shown), look),
-        None => shell_el(&shown, look.theme, look.mono),
+        None => shell_el(&shown, look.mono),
     };
     // What it printed when that was bytes and no text (a program, a picture) is ONE quiet line that says so, with no way to more lines: the lines are boxes and replacement
     // marks that nobody reads, and they stay in the call (`binary_el`). It is read from the lines as they came, which `plain` takes the control marks out of.
@@ -856,7 +874,7 @@ fn scrolled(well: AnyElement, ix: usize, rows: usize, all_open: bool, theme: The
 /// title and its first word, in the quiet colour of a command; it has no verb, because nothing ran.
 fn slash(look: &Look, cx: &App) -> AnyElement {
     let lines = lines_of(&look.tool.details);
-    let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.theme, look.mono), chips: Vec::new(), usual: Some(true), line: None };
+    let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.mono), chips: Vec::new(), usual: Some(true), line: None };
     let ix = look.ix;
     // A reply is no output of a command with a count of lines under its edge: no rows to cap, so its box is `SHELL_MOST` tall as it was (b1813).
     frame(look, parts, |all_open| Some(scrolled(lit(lines, MOST_CARD, look, None), ix, 0, all_open, look.theme, look.view, cx)), None, cx)
@@ -872,7 +890,7 @@ fn read(look: &Look, cx: &App) -> AnyElement {
     let (printed, _) = tools::printed(lines);
     let mut chips = Vec::new();
     if let Some((from, to)) = tools::range(&printed) {
-        chips.push(chip(if from == to { format!("L{from}") } else { format!("L{from}\u{2013}{to}") }, dim(look.theme), Some(look.mono)));
+        chips.push(chip(if from == to { format!("L{from}") } else { format!("L{from}\u{2013}{to}") }, thing_ink(look.theme), Some(look.mono)));
     }
     // A file when the title says one; what is not one (`agent_start docs`) is words, in one run.
     let object = object_el(&object_of(&said, None), look);
@@ -1112,9 +1130,9 @@ fn search(look: &Look, cx: &App) -> AnyElement {
     let mut chips = Vec::new();
     if finished && look.state != ToolState::Failed {
         let total = found.len() + left;
-        chips.push(chip(results_words(total), dim(look.theme), None));
+        chips.push(chip(results_words(total), thing_ink(look.theme), None));
     }
-    let object = code_el(&said, look.theme, look.mono);
+    let object = code_el(&said, look.mono);
     let can_all = found.len() > PLACES;
     let all = Some((can_all, if left > 0 { format!("Show {} of {}", found.len().min(MOST_PLACES), found.len() + left) } else { format!("Show all {}", found.len()) }, PLACES));
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
@@ -1186,18 +1204,18 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
             .flex()
             .overflow_hidden()
             .text_size(px(THREAD_ROW))
-            .child(div().flex_none().max_w(px(260.0)).truncate().text_color(dim(theme)).font_weight(FontWeight::MEDIUM).child(SharedString::from(page.host.clone())))
-            .child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(page.path.clone())))
+            .child(div().flex_none().max_w(px(260.0)).truncate().font_weight(FontWeight::MEDIUM).child(SharedString::from(page.host.clone())))
+            .child(div().min_w_0().truncate().child(SharedString::from(page.path.clone())))
             .into_any_element(),
-        None => code_el(&said, theme, look.mono),
+        None => code_el(&said, look.mono),
     };
     let mut chips = Vec::new();
     if let Some(status) = page.as_ref().and_then(|page| page.status) {
-        chips.push(chip(status.to_string(), if status >= 400 { red(theme) } else { dim(theme) }, Some(look.mono)));
+        chips.push(chip(status.to_string(), if status >= 400 { red(theme) } else { thing_ink(theme) }, Some(look.mono)));
     }
     let bytes: usize = printed.iter().map(|line| line.len() + 1).sum();
     if bytes > 0 && look.state == ToolState::Done {
-        chips.push(chip(tools::size_words(bytes), dim(theme), None));
+        chips.push(chip(tools::size_words(bytes), thing_ink(theme), None));
     }
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left), HEAD));
@@ -1260,7 +1278,7 @@ fn web_search(look: &Look, cx: &App) -> AnyElement {
     let found = tools::web_hits(&printed);
     let mut chips = Vec::new();
     if look.state == ToolState::Done && !found.is_empty() {
-        chips.push(chip(results_words(found.len()), dim(look.theme), None));
+        chips.push(chip(results_words(found.len()), thing_ink(look.theme), None));
     }
     let object = object_el(&Object::Words(said), look);
     let all = Some((found.len() > PLACES, format!("Show all {}", found.len()), PLACES));
@@ -1357,17 +1375,17 @@ pub(super) fn server_row(title: &str, args: Option<&str>, state: ToolState) -> S
 /// of what it opens to.
 fn by_server(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
-    let theme = look.theme;
     let lines = lines_of(&tool.details);
     let ix = look.ix;
-    // What it was given, after its names, in the size of the line (the quiet ink tells it from them, not a smaller size).
-    let args = |args: String| named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(args)), move || format!("chat-line-args-{ix}"));
+    // What it was given, after its names, in the size of the line (the quiet ink tells it from them, not a smaller size): the ink of what follows the verb,
+    // which the line gives it (`frame_with`).
+    let args = |args: String| named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(SharedString::from(args)), move || format!("chat-line-args-{ix}"));
     let row = server_row(&tool.title, tool.args.as_deref(), look.state);
     let names = if let ServerRow::Question { names, .. } = &row { Some(names.clone()) } else { None };
     let (verb, object) = match row {
         ServerRow::Question { verb, .. } => (
             verb.to_string(),
-            named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child("you"), move || format!("chat-line-asked-{ix}")).into_any_element(),
+            named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child("you"), move || format!("chat-line-asked-{ix}")).into_any_element(),
         ),
         ServerRow::Tool { verb, server, name } => (
             verb.to_string(),
@@ -1376,8 +1394,8 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .child(named(name_el(&server, true, theme, look.mono), move || format!("chat-line-server-{ix}")))
-                .child(named(name_el(&name, false, theme, look.mono), move || format!("chat-line-name-{ix}")))
+                .child(named(name_el(&server, true, look.mono), move || format!("chat-line-server-{ix}")))
+                .child(named(name_el(&name, false, look.mono), move || format!("chat-line-name-{ix}")))
                 .when_some(tool.args.clone(), |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
@@ -1388,7 +1406,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .child(div().flex_none().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(tool.title.clone())))
+                .child(div().flex_none().text_size(px(THREAD_ROW)).child(SharedString::from(tool.title.clone())))
                 .when_some(tool.args.clone(), |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
@@ -1521,7 +1539,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
         if let Some(time) = child_time_words(ToolState::Running, took.map(|took| took.how_long())) {
             // It counts in place every second, so its digits are all one width (`motion::tabular`) and the title beside it does not shift as it does.
-            let at = div().flex_none().font_features(motion::tabular()).text_size(px(THREAD_ROW)).text_color(dim).child(SharedString::from(time));
+            let at = div().flex_none().font_features(motion::tabular()).text_size(px(THREAD_ROW)).text_color(thing_ink(theme)).child(SharedString::from(time));
             chips.push(named(at, move || format!("chat-subagent-time-{ix}")).into_any_element());
         }
     }
@@ -1532,7 +1550,8 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
             .min_w_0()
             .truncate()
             .text_size(px(THREAD_ROW))
-            .text_color(if failed { red(theme) } else { dim })
+            // What it was sent to do is the ink that the line gives to what follows the verb (`frame_with`), and the red of a failure where it failed.
+            .when(failed, |this| this.text_color(red(theme)))
             .child(SharedString::from(words.object.clone())),
         move || format!("chat-subagent-object-{ix}-{said_name}"),
     )

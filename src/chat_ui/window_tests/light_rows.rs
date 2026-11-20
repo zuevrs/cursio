@@ -117,14 +117,16 @@ fn a_press_opens_what_a_row_printed_or_changed_and_a_call_that_failed_opens_as_t
 }
 
 #[gpui_kit::test]
-fn the_line_of_a_thought_is_as_wide_as_the_rows_of_the_tools_and_has_its_chevron_at_its_end(cx: &mut TestAppContext) {
+fn the_line_of_a_thought_is_as_wide_as_the_rows_of_the_tools_and_has_its_chevron_right_after_its_words(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, light_run());
     for width in [860.0f32, 480.0] {
         cx.update_window(handle, |_, window, cx| {
             let boxes = drawn_at(window, cx, &view, width);
-            let (thought, chevron, tool) = (boxes["chat-thought-1"], boxes["chat-thought-chevron-1"], boxes["chat-tool-2"]);
+            let (thought, words, chevron, tool) = (boxes["chat-thought-1"], boxes["chat-thinking-label-1"], boxes["chat-thought-chevron-1"], boxes["chat-tool-2"]);
             assert!(((thought.0 + thought.2) - (tool.0 + tool.2)).abs() <= 1.0, "the thought reaches as far as the row of a tool at {width}px: {thought:?} and {tool:?}");
-            assert!(((thought.0 + thought.2 - S2) - (chevron.0 + chevron.2)).abs() <= 1.0, "its chevron is at the end of the line at {width}px: {chevron:?} in {thought:?}");
+            // As Cursor sets it, and as the line of a run does: the chevron stands one word space (`S1`) after the last word of the line and not at its far end, which is where it
+            // stands only for words that fill the line (`rows_two_levels`).
+            assert!((chevron.0 - (words.0 + words.2) - S1).abs() <= 1.0, "its chevron is right after its words at {width}px: {chevron:?} after {words:?}");
         })
         .unwrap();
     }

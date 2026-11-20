@@ -188,3 +188,5 @@ mod scene_paint_plan;
 mod ask_kinds_by_card;
 // What the row of the background calls each entry: a scene says its plugin only where two entries would read alike (b2966).
 mod thread_backdrop_labels;
+// The faint ink as the thing of a row: quieter than the verb's in every scheme, in the ways a window wears one, and the numbers of Cursio's two looks (his A1038a).
+mod thing_inks;

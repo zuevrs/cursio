@@ -675,3 +675,5 @@ mod ask_omp_ticks;
 mod scene_paint;
 // The one row's two round buttons stand as far from the card's two edges as each other, and the strip over the field begins on the row's two axes; the stacked card keeps its eight (his A1037g).
 mod one_row_axes;
+// The rows of work in two levels as Cursor's are: the verb in the quiet ink, the thing in the faint one, a word space between them, and the chevron right after the words of a row (his A1038a).
+mod rows_two_levels;
