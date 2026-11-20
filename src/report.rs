@@ -105,12 +105,22 @@ fn name_kind(name: &str) -> Name {
     {
         return Name::Secret;
     }
+    // The words of a name in camel case have no mark between them (`botToken` reads `bottoken` here), so the last part is also looked at for
+    // the end of a name of a secret.
+    let last = parts.last().copied().unwrap_or("");
+    let ends_in = |word: &str| last.ends_with(word);
+    if ["token", "secret", "password", "passwd", "passphrase"].into_iter().any(ends_in) || KINDS_OF_KEY.iter().any(|kind| ends_in(&format!("{kind}key"))) {
+        return Name::Secret;
+    }
     match parts.as_slice() {
-        [.., kind, "key"] if ["api", "access", "private", "license", "encryption", "signing", "master", "session", "client"].contains(kind) => Name::Secret,
+        [.., kind, "key"] if KINDS_OF_KEY.contains(kind) => Name::Secret,
         [.., "key"] => Name::Key,
         _ => Name::Plain,
     }
 }
+
+/// The words that make a `key` one of a secret (`api_key`, `signing_key`).
+const KINDS_OF_KEY: [&str; 10] = ["api", "access", "private", "license", "encryption", "signing", "master", "session", "client", "secret"];
 
 fn is_name_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.')
@@ -852,6 +862,8 @@ mod hostile_tests;
 mod home_tests;
 #[cfg(test)]
 mod system_tests;
+#[cfg(test)]
+mod camel_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
