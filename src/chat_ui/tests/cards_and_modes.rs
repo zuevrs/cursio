@@ -184,14 +184,19 @@ use super::*;
         }
     }
 
+    // Mended to the new fact (his A1037a, 2026-11-20): the composer's line while the keyboard has the field was `theme.focus`, the 3 : 1 ring, which read 164 of 255 on the glass and
+    // was the brightest line of the window; it is the outline taken one step firmer now (`design::keyed_edge`), one point, and `theme.focus` is for everything else that Tab reaches.
     #[test]
-    fn the_ring_of_the_field_is_the_focus_colour_in_every_mode_and_in_every_scheme_and_the_outline_of_the_thread_stands_where_it_comes_from() {
+    fn the_keyed_edge_of_the_field_is_the_outline_one_step_firmer_in_every_mode_and_in_every_scheme_and_the_outline_of_the_thread_stands_where_it_comes_from() {
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
             for tone in ModeTone::ALL {
                 let (rest, ring) = composer_border_colors(tone, theme);
-                assert_eq!(ring, theme.focus, "{tone:?} rings in the text's own colour when the keyboard has the field ({})", scheme.id);
+                assert_eq!(ring, design::keyed_edge(&theme, field_ground(theme)), "{tone:?} has the one keyed edge of the writing fields when the keyboard has the field ({})", scheme.id);
+                assert_ne!(ring, theme.focus, "the 3 : 1 ring is for what Tab reaches, and no writing field of the Thread has it ({})", scheme.id);
                 assert_ne!(ring, theme.accent, "the accent is for what you can press, not for where the keyboard is ({})", scheme.id);
+                assert_eq!(ring.a, 1.0, "the keyed edge is one solid colour ({})", scheme.id);
+                assert!(contrast(ring, field_ground(theme)) > contrast(rest, field_ground(theme)), "the keyed edge is firmer than the resting one ({})", scheme.id);
                 assert_eq!(rest, theme.outline_of(field_ground(theme)), "{tone:?} has the outline of the Thread before the ring comes ({})", scheme.id);
                 assert_eq!(rest.a, 1.0, "the edge is one solid colour ({})", scheme.id);
                 if theme.appearance == crate::theme::Appearance::Dark {

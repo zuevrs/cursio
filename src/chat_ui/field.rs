@@ -276,9 +276,10 @@ pub(super) fn fits_one_line(text: &str, room: f32, measure: impl FnOnce(&str) ->
     text.is_empty() || measure(text) + FIT_SAFETY + 2.0 * KIT_SIDE <= room + EPS
 }
 
-/// Whether the ring is drawn: only when the field has the keyboard and the keyboard is what was used last. It is GPUI's `focus_visible`
-/// rule, worked out by hand, because the style can only be given to the element that tracks the focus handle, and that is the kit's own.
-/// A field that opened with the focus, or that was clicked, is a field that is being pointed at and wants no ring.
+/// Whether the keyed edge is drawn (the one step of edge that says where the keyboard is, `design::keyed_edge`: it was a ring of 3 : 1 until his A1037a): only when the
+/// field has the keyboard and the keyboard is what was used last. It is GPUI's `focus_visible` rule, worked out by hand, because the style can only be given to the
+/// element that tracks the focus handle, and that is the kit's own. A field that opened with the focus, or that was clicked, is a field that is being pointed at and
+/// wants no keyed edge.
 pub(super) fn ring_shown(focused: bool, keyboard: bool) -> bool {
     focused && keyboard
 }

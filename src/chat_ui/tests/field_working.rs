@@ -103,6 +103,8 @@ fn the_fill_steps_back_by_its_share_toward_the_pane_and_is_a_tone_of_its_own_in_
     }
 }
 
+// Holds the token of the ring that Tab puts round a control (`Theme::focus`) to its 3 : 1 on the stepped fill. The writing field itself does not draw that ring any more (his A1037a,
+// 2026-11-20: its keyboard edge is the outline one step firmer, `design::keyed_edge`, drawn from the field's own ground and not from the stepped one).
 #[test]
 fn the_ring_of_the_keyboard_still_reads_on_the_fill_that_has_stepped_back() {
     let mut worst = (f32::MAX, "");
