@@ -65,7 +65,7 @@ fn a_path_is_read_as_a_name_and_never_as_a_pattern_a_flag_or_a_way_out_of_the_pr
 
 #[test]
 fn what_git_said_is_read_into_commits_and_a_name_that_is_not_read_is_the_name_that_was_asked_for() {
-    let said = "\x1eaaaa\x1fa\x1fAnn\x1f5\x1fOne\x1f\nsrc/b.rs\n\n\x1ebbbb\x1fb\x1fBob\x1f6\x1fTwo\x1f\n\"odd\\\"name.rs\"\n\n\x1ecccc\x1fc\x1fCy\x1f7\x1fThree\x1f\n";
+    let said = "\x1eaaaa\x1fa\x1fAnn<5\x1fOne\x1f\nsrc/b.rs\n\n\x1ebbbb\x1fb\x1fBob<6\x1fTwo\x1f\n\"odd\\\"name.rs\"\n\n\x1ecccc\x1fc\x1fCy<7\x1fThree\x1f\n";
     let found = history::parse(said, "asked.rs");
     assert_eq!(subjects(&found), ["One", "Two", "Three"]);
     assert_eq!(paths(&found), ["src/b.rs", "asked.rs", "asked.rs"], "a quoted name and no name are left to the one asked for");
@@ -76,7 +76,7 @@ fn what_git_said_is_read_into_commits_and_a_name_that_is_not_read_is_the_name_th
 
 #[test]
 fn a_subject_that_holds_the_unit_separator_is_the_subject_and_the_name_is_still_the_name_of_the_file() {
-    let said = "\x1eaaaa\x1fa\x1fAnn\x1f5\x1fFix\x1fthe parser\x1f\nsrc/b.rs\n\n\x1ebbbb\x1fb\x1fBob\x1f6\x1fPlain\x1f\nsrc/b.rs\n\n";
+    let said = "\x1eaaaa\x1fa\x1fAnn<5\x1fFix\x1fthe parser\x1f\nsrc/b.rs\n\n\x1ebbbb\x1fb\x1fBob<6\x1fPlain\x1f\nsrc/b.rs\n\n";
     let found = history::parse(said, "asked.rs");
     assert_eq!((subjects(&found), paths(&found)), (vec!["Fix\u{1f}the parser", "Plain"], vec!["src/b.rs", "src/b.rs"]));
 }
@@ -154,7 +154,7 @@ fn the_command_line_gives_the_history_of_a_file_with_the_name_it_had_and_the_log
 }
 #[test]
 fn a_subject_that_holds_the_record_separator_is_the_subject_and_the_commit_after_it_is_still_read() {
-    let said = "\x1eaaaa\x1fa\x1fAnn\x1f5\x1fFix\x1ethe parser\x1f\nsrc/b.rs\n\n\x1ebbbb\x1fb\x1fBob\x1f6\x1fPlain\x1f\nsrc/b.rs\n\n";
+    let said = "\x1eaaaa\x1fa\x1fAnn<5\x1fFix\x1ethe parser\x1f\nsrc/b.rs\n\n\x1ebbbb\x1fb\x1fBob<6\x1fPlain\x1f\nsrc/b.rs\n\n";
     let found = history::parse(said, "x");
     assert_eq!((subjects(&found), paths(&found)), (vec!["Fix\u{1e}the parser", "Plain"], vec!["src/b.rs", "src/b.rs"]));
 }
@@ -169,8 +169,25 @@ fn a_commit_with_the_record_separator_in_its_subject_is_listed_with_its_subject_
     assert_eq!((subjects(&found), paths(&found)), (vec!["Fix\u{1e}the parser"], vec!["a.txt"]));
 }
 #[test]
+fn a_commit_whose_author_has_the_unit_separator_in_the_name_is_listed_with_that_name_its_time_and_its_subject() {
+    let Some(place) = Place::new("history_author_mark") else { return };
+    let repo = place.repo("p");
+    // A name with the mark in it, and one with a time between two marks: what follows the name is not what a stranger's name says.
+    let names = ["Ann\u{1f}Lee", "Mo\u{1f}1700000000\u{1f}Kay"];
+    for (number, name) in names.iter().enumerate() {
+        place.write(&repo, "a.txt", &format!("{number}\n"));
+        place.git(&repo, &["add", "-A"]);
+        let (who, date) = (format!("{name} <a@example.com>"), format!("@{} +0000", 1_000_000_000 + number));
+        place.git(&repo, &["commit", "-q", "--author", &who, "--date", &date, "-m", &format!("Subject {number}")]);
+    }
+    let found = file_log(&repo, "a.txt", 50).unwrap();
+    let got: Vec<(&str, &str, i64)> = found.iter().map(|one| (one.commit.subject.as_str(), one.commit.author.as_str(), one.commit.time)).collect();
+    assert_eq!(got, [("Subject 1", names[1], 1_000_000_001), ("Subject 0", names[0], 1_000_000_000)]);
+}
+
+#[test]
 fn a_name_that_begins_with_a_space_is_the_name_of_the_file_with_its_space() {
-    let said = "\x1eaaaa\x1fa\x1fAnn\x1f5\x1fOne\x1f\n lead.txt\n\n\x1ebbbb\x1fb\x1fBob\x1f6\x1fTwo\x1f\n  \n\n";
+    let said = "\x1eaaaa\x1fa\x1fAnn<5\x1fOne\x1f\n lead.txt\n\n\x1ebbbb\x1fb\x1fBob<6\x1fTwo\x1f\n  \n\n";
     assert_eq!(paths(&history::parse(said, "asked.txt")), [" lead.txt", "asked.txt"], "a line of spaces is no name");
 }
 

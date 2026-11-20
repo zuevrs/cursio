@@ -16,8 +16,9 @@ pub struct FileCommit {
     pub path: String,
 }
 
-/// What `git log` is asked to say of each commit: the same fields as `log`, with a mark in front of them (the names of the files follow the header).
-const FORMAT: &str = "--format=%x1e%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f";
+/// What `git log` is asked to say of each commit: the same fields as `log`, with a mark in front of them (the names of the files follow the header). The
+/// author is followed by a `<` and not by a 0x1f: a person may have put a 0x1f in a name, and git's name never has a `<` (it ends where the address begins).
+const FORMAT: &str = "--format=%x1e%H%x1f%h%x1f%an%x3c%at%x1f%s%x1f";
 
 /// The commits in what `git log --name-only` said in `FORMAT`; `asked` is the name that stands for a path that was not read (a folder has no one name, and
 /// git quotes a name that has a quote or a line break in it).
@@ -27,10 +28,10 @@ pub(super) fn parse(said: &str, asked: &str) -> Vec<FileCommit> {
     // so a mark in one begins nothing.
     for record in said.split("\n\x1e") {
         let record = record.strip_prefix('\x1e').unwrap_or(record);
-        let mut fields = record.trim_start_matches('\n').splitn(5, '\x1f');
-        let (Some(oid), Some(short), Some(author), Some(time), Some(rest)) = (fields.next(), fields.next(), fields.next(), fields.next(), fields.next()) else {
-            continue;
-        };
+        let Some((oid, rest)) = record.trim_start_matches('\n').split_once('\x1f') else { continue };
+        let Some((short, rest)) = rest.split_once('\x1f') else { continue };
+        let Some((author, rest)) = rest.split_once('<') else { continue };
+        let Some((time, rest)) = rest.split_once('\x1f') else { continue };
         // The names of the files are last and have no 0x1f in them, so a subject that has one keeps it.
         let Some((subject, names)) = rest.rsplit_once('\x1f') else { continue };
         // A name is taken as git wrote it: a space at its start is part of it (only a line of nothing but space is no name).
