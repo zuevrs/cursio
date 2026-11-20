@@ -2904,7 +2904,9 @@ impl Server {
     /// front had (b950). A pane that nobody asked for (`launch`) has no window to tell: the windows learn of it as they always did.
     fn tell_the_maker(client: Option<&Arc<Client>>, pane: &Pane) {
         if let Some(client) = client {
-            client.reply(&pane.info_reply(&lock(&pane.inner)));
+            // Said with the pane's lock let go of: a window that takes nothing is waited for by what is sent to it, and the guard of an argument lives to the end of the statement.
+            let reply = pane.info_reply(&lock(&pane.inner));
+            client.reply(&reply);
         }
     }
 
@@ -7283,6 +7285,10 @@ mod slow_window_tests;
 #[path = "server_surfaces_free_tests.rs"]
 mod surfaces_free_tests;
 
+/// The window that made a pane is told of it without the pane locked while that window is waited for.
+#[cfg(test)]
+#[path = "server_maker_lock_tests.rs"]
+mod maker_lock_tests;
 /// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
 #[cfg(test)]
 #[path = "server_held_keys_tests.rs"]
