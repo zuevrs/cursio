@@ -28,10 +28,14 @@ fn rows_given_the_ranks_they_had_keep_their_places_while_what_they_say_now_would
 
 #[test]
 fn a_row_that_was_not_there_when_the_pointer_came_takes_its_place_by_what_it_says() {
+    use crate::workspace::hold_still::Hold;
     let before = [agent(0, Look::Working), agent(1, Look::Working)];
-    let held: Vec<u8> = before.iter().map(urgency).collect();
+    // The list as the window holds it: the real `Hold`, keyed as the sidebar keys it (the computer in front and the tab), given the ranks that the rows had when the pointer came.
+    let hold = Hold::<(usize, u64)>::default();
+    assert!(hold.pointer(true));
+    hold.follow(|| before.iter().map(|row| ((0, row.tab), urgency(row))).collect());
+    let rank = |row: &Row| hold.rank(&(0, row.tab), urgency(row));
     let now = [agent(0, Look::Working), agent(1, Look::Working), agent(2, Look::Waiting)];
-    let rank = |row: &Row| held.get(row.place).copied().unwrap_or_else(|| urgency(row));
     assert_eq!(drawn_by(&now, rank), [2, 0, 1], "a new tab that asks is not held back by a list it was not in");
     // The tabs that were there stand as they stood while the new one is put by what it says: tab 1 finished unseen, which read now would put it before tab 0.
     let now = [agent(0, Look::Working), agent(1, Look::Done), agent(2, Look::Waiting)];

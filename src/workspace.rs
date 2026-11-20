@@ -996,8 +996,8 @@ mod thread_offer;
 // A new Thread of an agent whose plan is full says so before the first message, with the agent that is ready (`chat_ui::limit_ahead`, b2853).
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_ahead_window_tests;
-// The lists hold still under the pointer and settle when it leaves (`hold_still`, b2855).
-mod hold_still;
+// The lists hold still under the pointer and settle when it leaves (`hold_still`, b2855). The sidebar's own tests call the real `Hold`.
+pub(crate) mod hold_still;
 #[cfg(all(test, feature = "offscreen"))]
 mod list_hold_tests;
 // What plugins put in the places of the window (`ui.place.set`, b2701): the chip next to the title of a pane's head, and the rule that a window on another Computer draws none.
