@@ -112,3 +112,24 @@ fn a_turn_that_made_more_commits_than_are_listed_says_how_many_more() {
     assert_eq!(turn.commits[0].subject, format!("Step {}", MOST_MADE + 3), "the newest is the first");
     assert_eq!(turn.files, 1, "one file changed in all of them");
 }
+#[test]
+fn a_commit_whose_subject_holds_the_record_separator_is_read_whole_with_what_it_changed() {
+    let said = "\x1eaaaa\x1faa\x1fFix\x1ethe parser\n\n3\t1\tsrc/a.rs\n\x1ebbbb\x1fbb\x1fPlain\n\n1\t0\tb.rs\n";
+    let made = parse_made(said);
+    assert_eq!(
+        made.iter().map(|commit| (commit.oid.as_str(), commit.subject.as_str(), commit.files)).collect::<Vec<_>>(),
+        [("aaaa", "Fix\u{1e}the parser", 1), ("bbbb", "Plain", 1)]
+    );
+}
+
+#[test]
+fn a_turn_whose_only_commit_has_the_record_separator_in_its_subject_made_that_commit_with_its_files() {
+    let Some(place) = Place::new("turn_record_mark") else { return };
+    let repo = place.repo("r");
+    place.write(&repo, "a.txt", "one\n");
+    let base = place.save(&repo, "Start");
+    place.write(&repo, "a.txt", "two\n");
+    place.save(&repo, "Fix\u{1e}the parser");
+    let turn = made_since(&repo, &base).unwrap().expect("a commit was made");
+    assert_eq!(turn.commits.iter().map(|commit| (commit.subject.as_str(), commit.files)).collect::<Vec<_>>(), [("Fix\u{1e}the parser", 1)]);
+}
