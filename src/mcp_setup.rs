@@ -353,6 +353,10 @@ fn read(args: &[String]) -> Result<Asked, String> {
                 serve.push(item.clone());
                 serve.push(items.next().cloned().ok_or("--screen-only wants the name of an app")?);
             }
+            "--scope" | "--tools" => {
+                serve.push(item.clone());
+                serve.push(items.next().cloned().ok_or_else(|| format!("{item} wants a scope"))?);
+            }
             word if word.starts_with('-') => serve.push(item.clone()),
             word => match Agent::parse(word) {
                 Some(agent) => agents.push(agent),
@@ -695,6 +699,9 @@ pub fn config(args: &[String]) -> i32 {
     println!("{}", about_threads());
     0
 }
+
+#[cfg(test)]
+mod scope_tests;
 
 #[cfg(test)]
 mod tests {
