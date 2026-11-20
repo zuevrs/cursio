@@ -124,6 +124,8 @@ fn the_system_says_which_process_is_alive() {
 #[test]
 fn the_next_probe_clears_the_quarantine_that_a_killed_one_left_in_the_temporary_folder() {
     let dir = folder("wired");
+    // A process that has not probed yet: the first probe of a process reads the temporary folder, and the ones after it only once in a minute (`sweep_is_due`, b3062).
+    as_a_new_process();
     // A git that is too old to do anything: the probe ends at its first question, which is also where it begins.
     let program = crate::testkit::stage::executable(&dir.join("old-git"), "#!/bin/sh\necho 'git version 2.34.1'\n");
     // The pid of no process (`kill` of it says there is none): the probe of this folder is gone. The other is the pid of this one.
