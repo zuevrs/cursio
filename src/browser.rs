@@ -789,6 +789,17 @@ fn add_note(notes: &mut Vec<String>, note: String) {
     }
 }
 
+/// The most that a picture of the whole page is, each way, in CSS pixels.
+const MOST_SHOT: f64 = 16000.0;
+
+/// What a picture of all of the page is cut to: the page's own size, as the browser says it, and None where it said none.
+fn full_clip(metrics: &Value) -> Option<Value> {
+    let size = metrics.get("cssContentSize").or_else(|| metrics.get("contentSize"))?;
+    let width = size.get("width").and_then(Value::as_f64).unwrap_or(1280.0).min(MOST_SHOT);
+    let height = size.get("height").and_then(Value::as_f64).unwrap_or(900.0).min(MOST_SHOT);
+    Some(json!({"x": 0, "y": 0, "width": width, "height": height, "scale": 1}))
+}
+
 /// What `text` tells of a page: the words of it, cut to `max` characters, with the count of what was left out.
 fn page_text(raw: &str, max: usize) -> String {
     // What a page says is told as it reads from the left: the characters that turn a line round are left out (CVE-2021-42574).
@@ -2149,12 +2160,9 @@ impl Host {
         let mut params = json!({"format": "png"});
         if full {
             let metrics = self.cdp.call(Some(&session), "Page.getLayoutMetrics", json!({}))?;
-            let size = metrics.get("cssContentSize").or_else(|| metrics.get("contentSize"));
-            if let Some(size) = size {
-                let width = size.get("width").and_then(Value::as_f64).unwrap_or(1280.0);
-                let height = size.get("height").and_then(Value::as_f64).unwrap_or(900.0).min(16000.0);
+            if let Some(clip) = full_clip(&metrics) {
                 params["captureBeyondViewport"] = json!(true);
-                params["clip"] = json!({"x": 0, "y": 0, "width": width, "height": height, "scale": 1});
+                params["clip"] = clip;
             }
         }
         let shot = self.cdp.call_within(Some(&session), "Page.captureScreenshot", params, Duration::from_secs(60))?;
