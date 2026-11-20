@@ -535,7 +535,9 @@ pub fn cleanup_text(found: &Cleanup) -> String {
         text.push_str("nothing to clean up\n");
     }
     for branch in &found.candidates {
-        text.push_str(&format!("{}  ({})  {}\n", branch.name, reason(branch), branch.subject));
+        // The subject is a person's text: one line, with nothing in it that a terminal acts on.
+        let subject = inert(&branch.subject).replace(['\n', '\t'], " ");
+        text.push_str(&format!("{}  ({})  {}\n", branch.name, reason(branch), subject));
     }
     if found.default.is_none() {
         text.push_str("the project has no default branch (main, master, or what the remote says), so only the branches whose upstream is gone are offered\n");
@@ -591,3 +593,6 @@ pub fn restored_text(back: &Restored) -> String {
     }
     text
 }
+
+#[cfg(test)]
+mod hostile_tests;
