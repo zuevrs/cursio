@@ -1093,8 +1093,10 @@ impl ChatView {
             return None;
         }
         let spec = self.ask_spec(&ask, ix, cx);
+        // A call whose file only the dim line of the card names (`Read File`, `Shape::path`) is not one that a banner can say: it has no such line.
         let buttons = ask.what == AskKind::Permission
             && ask.shape.head.is_none()
+            && ask.shape.path.is_none()
             && !spec.permission_list
             && matches!(spec.foot, Foot::Permit { reject: Some(_), .. });
         // A banner has no block under its words, so it says the command in its question as the line that is left after an answer does: the
