@@ -747,6 +747,9 @@ mod tests {
         assert!(["Who", "I", "am.", "am", "omp", "a", "coding", "agent."].contains(&last), "the cut falls after a whole word, not inside one: {last:?}");
         assert!(cut.chars().count() <= 300, "what the Thread keeps of a note ({}) holds it whole", cut.chars().count());
         assert_eq!(cut.matches('\u{201c}').count(), cut.matches('\u{201d}').count(), "every quotation is closed: {cut}");
+        // A cut that falls on the space after a word keeps that word (the one before it is not the last that fits), where one inside a word drops the half of it.
+        let (room, kept) = (WAKE_SAID_MOST - 1, "a".repeat(WAKE_SAID_MOST - 3));
+        assert_eq!(note(&format!("x {kept} {}", "b".repeat(50))), format!("omp is done: \u{201c}x {kept}\u{2026}\u{201d}"), "the word that the cut ends is kept, at {room} letters");
         // A word that is longer than the room is cut where the room ends, and a cluster is never cut in two.
         let word = format!("{}\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "x".repeat(400));
         let cut = note(&word);
