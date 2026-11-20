@@ -153,6 +153,8 @@ mod tests {
             let sent = console_input(&written);
             assert!(sent.starts_with(before.as_bytes()), "what comes before the frame is not changed");
             assert!(sent.ends_with(after.as_bytes()), "nor what comes after it");
+            // The bell that ends the frame is a key of it, the last one, and what comes after the frame comes straight after that key: a bell that is let through as it is is no key.
+            assert!(sent[..sent.len() - after.len()].ends_with(b"\x1b[0;0;7;0;0;1_"), "the bell is the last key of the frame, before {after:?}");
             assert!(!sent.windows(START.len()).any(|window| window == START), "no frame is left in the form that the console throws away");
             assert_eq!(read_back(&sent), written, "before {before:?} and after {after:?}");
         }
