@@ -391,15 +391,17 @@ pub fn why(error: &Error, shown: &str) -> String {
     }
 }
 
-/// The failure of the disk that git's words are of, so that it is said as every other failure of the disk is (`io_words`).
+/// The failure of the disk that git's words are of, so that it is said as every other failure of the disk is (`io_words`). Git says the failure in the words of the system that it
+/// runs on: those of a Unix, those of the C library of git for Windows (`Filename too long`) and those of Windows itself (`There is not enough space on the disk.`). `low` is lower case.
 fn io_kind(low: &str) -> Option<std::io::ErrorKind> {
-    if low.contains("permission denied") && !low.contains("publickey") {
+    let has = |words: &[&str]| words.iter().any(|word| low.contains(word));
+    if has(&["permission denied"]) && !low.contains("publickey") {
         Some(std::io::ErrorKind::PermissionDenied)
-    } else if low.contains("no space left") {
+    } else if has(&["no space left", "not enough space on the disk", "the disk is full"]) {
         Some(std::io::ErrorKind::StorageFull)
-    } else if low.contains("read-only file system") {
+    } else if has(&["read-only file system", "media is write protected"]) {
         Some(std::io::ErrorKind::ReadOnlyFilesystem)
-    } else if low.contains("file name too long") {
+    } else if has(&["file name too long", "filename too long", "filename or extension is too long"]) {
         Some(std::io::ErrorKind::InvalidFilename)
     } else {
         None
@@ -643,3 +645,5 @@ fn read_lines(mut stream: impl Read, lines: &mpsc::Sender<String>) {
 mod hostile_tests;
 #[cfg(test)]
 mod unmake_tests;
+#[cfg(test)]
+mod refusal_words_tests;
