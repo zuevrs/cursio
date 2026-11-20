@@ -110,6 +110,7 @@ impl Source {
     pub fn places(self, home: &Path, xdg: Option<&Path>) -> Vec<PathBuf> {
         let config = xdg.map_or_else(|| home.join(".config"), Path::to_path_buf);
         let support = home.join("Library").join("Application Support");
+        let roaming = home.join("AppData").join("Roaming");
         match self {
             Source::Ghostty => vec![
                 config.join("ghostty").join("config"),
@@ -119,9 +120,13 @@ impl Source {
             ],
             Source::WezTerm => vec![home.join(".wezterm.lua"), config.join("wezterm").join("wezterm.lua")],
             Source::Iterm => vec![home.join("Library").join("Preferences").join("com.googlecode.iterm2.plist")],
+            // On Windows Alacritty reads `%APPDATA%\alacritty\alacritty.toml` and no other file (`%APPDATA%` is `AppData\Roaming`, below the home as the
+            // system puts it), so there it is the first place; where there is no such folder (a Mac, a Linux) it is not a file and the rest are as they were.
             Source::Alacritty => vec![
+                roaming.join("alacritty").join("alacritty.toml"),
                 config.join("alacritty").join("alacritty.toml"),
                 home.join(".alacritty.toml"),
+                roaming.join("alacritty").join("alacritty.yml"),
                 config.join("alacritty").join("alacritty.yml"),
                 home.join(".alacritty.yml"),
             ],
@@ -1781,6 +1786,8 @@ mod look_file_tests;
 mod report_text_tests;
 #[cfg(test)]
 mod cursor_tests;
+#[cfg(test)]
+mod windows_places_tests;
 #[cfg(test)]
 mod own_files_tests;
 #[cfg(test)]
