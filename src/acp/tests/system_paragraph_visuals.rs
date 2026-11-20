@@ -92,8 +92,11 @@ fn the_paragraph_with_the_sentence_is_at_most_a_hundred_words_and_has_no_number_
 
 #[test]
 fn the_sentence_names_the_block_and_says_that_it_has_no_network() {
+    // The words are looked for in what a Thread whose visuals are on gives its agent, and not only in the copy of the sentence above, which no change of the sentence would touch.
+    let given = paragraph_with(VendorId::Claude, ChatTools::None, false, true).expect("words");
     for word in ["chart", "mockup", "demo", "HTML", "fenced block", "language is visual", "no network", "hold everything it needs"] {
         assert!(SAID.contains(word), "{word}: {SAID}");
+        assert!(given.contains(word), "{word}: {given}");
     }
     // An ordinary paragraph never mentions the block: only the switch brings it in.
     for agent in [VendorId::Claude, VendorId::Codex] {
