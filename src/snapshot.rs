@@ -284,11 +284,11 @@ fn paint<T: EventListener>(term: &Term<T>, with_history: bool) -> Vec<u8> {
     }
     painter.plain();
 
-    // A program that saved the cursor expects to find it again.
-    let saved = grid.saved_cursor.point;
-    let cursor = grid.cursor.point;
-    if saved != cursor && !term.mode().contains(TermMode::ALT_SCREEN) {
-        painter.text(&format!("\x1b[{};{}H\x1b7", saved.line.0 + 1, saved.column.0 + 1));
+    // A program that saved the cursor expects to find it again, where it was and drawn as it was: also when the cursor stands there still.
+    if !term.mode().contains(TermMode::ALT_SCREEN) {
+        let saved = &grid.saved_cursor;
+        painter.dress(&saved.template);
+        painter.text(&format!("\x1b[{};{}H\x1b7", saved.point.line.0 + 1, saved.point.column.0 + 1));
     }
     put_cursor(&mut painter, grid);
     // What is printed next is drawn the way the program last chose.

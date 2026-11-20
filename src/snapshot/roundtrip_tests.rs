@@ -155,3 +155,16 @@ fn taking_a_snapshot_leaves_the_wait_to_wrap_of_the_alternate_screen_as_it_was()
     feed(&mut fresh, &bytes);
     assert_eq!(differs(&term, &fresh), None);
 }
+
+#[test]
+fn a_saved_cursor_comes_back_where_it_was_and_as_it_was_drawn() {
+    let found = lost(&[
+        // Saved, and not moved since: the place is the cursor's own, and is not the corner.
+        ("saved where the cursor is", 10, 4, "ab\x1b7", "X\x1b8Y"),
+        ("saved where the cursor is, in a pen", 10, 4, "ab\x1b[1;31m\x1b7", "X\x1b8Y"),
+        // Saved in a pen that was changed afterwards.
+        ("saved in a pen", 10, 4, "ab\x1b[31m\x1b7\x1b[0mcd\x1b[2;3Hef", "\x1b8X"),
+        ("saved in the corner", 10, 4, "\x1b7ab", "\x1b8X"),
+    ]);
+    assert!(found.is_empty(), "\n{}", found.join("\n"));
+}
