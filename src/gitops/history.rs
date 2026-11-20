@@ -52,7 +52,8 @@ pub fn file_log(root: &Path, path: &str, n: usize) -> Result<Vec<FileCommit>, Er
     let whole = clean(path)?;
     let spec = spec(path)?;
     let count = format!("-n{}", n.clamp(1, MOST_FILE_LOG));
-    let mut args = vec!["-c", "core.quotepath=off", "log", count.as_str(), "--no-color", FORMAT];
+    // `--no-show-signature`: a person who has set `log.showSignature` would have git print the check of each signature among the records, and it is no part of a commit.
+    let mut args = vec!["-c", "core.quotepath=off", "log", count.as_str(), "--no-color", "--no-show-signature", FORMAT];
     // `--follow` is for exactly one file, and so is the name that it says each commit had it under.
     if !path.ends_with('/') {
         args.extend(["--follow", "--name-only"]);
@@ -65,3 +66,6 @@ pub fn file_log(root: &Path, path: &str, n: usize) -> Result<Vec<FileCommit>, Er
     }
     Ok(parse(&ran.out(), &whole))
 }
+
+#[cfg(test)]
+mod signed_tests;

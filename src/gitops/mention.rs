@@ -50,11 +50,11 @@ pub fn branch_beyond(root: &Path, name: &str) -> Result<Beyond, Error> {
     });
     let most = format!("-n{MOST_BRANCH_COMMITS}");
     let Some((base, whole)) = base else {
-        let ran = git_ok(root, &["log", &most, "--no-color", LISTED, &tip, "--"], QUICK, true, None)?;
+        let ran = git_ok(root, &["log", &most, "--no-color", "--no-show-signature", LISTED, &tip, "--"], QUICK, true, None)?;
         return Ok(Beyond { base: None, commits: ran.out().lines().map(str::to_string).collect(), patch: String::new() });
     };
     let beyond = format!("{whole}..{tip}");
-    let ran = git_ok(root, &["log", &most, "--no-color", LISTED, &beyond, "--"], QUICK, true, None)?;
+    let ran = git_ok(root, &["log", &most, "--no-color", "--no-show-signature", LISTED, &beyond, "--"], QUICK, true, None)?;
     let range = format!("{whole}...{tip}");
     let patch = git_ok(root, &["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", PREFIXES[0], PREFIXES[1], "--unified=3", &range, "--"], QUICK, true, None)?.out();
     Ok(Beyond { base: Some(base), commits: ran.out().lines().map(str::to_string).collect(), patch })

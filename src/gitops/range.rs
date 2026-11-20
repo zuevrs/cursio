@@ -47,7 +47,8 @@ pub fn branch_commits(root: &Path, base: &str, n: usize) -> Result<Added, Error>
     let count = git_ok(root, &["rev-list", "--count", "--no-merges", &range, "--"], QUICK, true, None)?;
     let count = count.out().trim().parse().unwrap_or(0);
     let most = format!("-n{}", n.clamp(1, MOST_SUBJECTS));
-    let ran = git_ok(root, &["log", &most, "--no-color", "--no-merges", "--format=%s", &range, "--"], QUICK, true, None)?;
+    // `--no-show-signature`: the check of a signature that a person's `log.showSignature` would print is no subject of a commit.
+    let ran = git_ok(root, &["log", &most, "--no-color", "--no-show-signature", "--no-merges", "--format=%s", &range, "--"], QUICK, true, None)?;
     Ok(Added { count, subjects: ran.out().lines().map(str::to_string).collect() })
 }
 
@@ -55,7 +56,7 @@ pub fn branch_commits(root: &Path, base: &str, n: usize) -> Result<Added, Error>
 pub fn base_subjects(root: &Path, base: &str, n: usize) -> Result<Vec<String>, Error> {
     let tip = against(root, base)?;
     let most = format!("-n{}", n.clamp(1, MOST_SUBJECTS));
-    let ran = git_ok(root, &["log", &most, "--no-color", "--format=%s", &tip, "--"], QUICK, true, None)?;
+    let ran = git_ok(root, &["log", &most, "--no-color", "--no-show-signature", "--format=%s", &tip, "--"], QUICK, true, None)?;
     Ok(ran.out().lines().map(str::to_string).collect())
 }
 
