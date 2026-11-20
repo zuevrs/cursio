@@ -125,7 +125,10 @@ fn locals(root: &Path) -> Result<Vec<Local>, Error> {
     let format = "--format=%(HEAD)%1f%(refname)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(objectname)%1f%(committerdate:unix)%1f%(contents:subject)%1e";
     let ran = git_ok(root, &["for-each-ref", "--sort=-committerdate", format, "refs/heads"], QUICK, true, None)?;
     let mut found = Vec::new();
-    for record in ran.out().split('\x1e') {
+    // A record ends with the mark and a line break, which git writes after every one: a subject has no line break, so a mark in one ends nothing.
+    for record in ran.out().split_inclusive("\x1e\n") {
+        // The end of the record is the mark and the line break; a mark before it is the subject's own.
+        let record = record.strip_suffix("\x1e\n").or_else(|| record.strip_suffix('\x1e')).unwrap_or(record);
         // The subject is a commit's words and may hold the mark that ends a field: it is all that is left of the record after the other six.
         let mut fields = record.trim_start_matches('\n').splitn(7, '\x1f');
         let (Some(head), Some(full), Some(upstream), Some(tracked), Some(oid), Some(time), Some(subject)) =
