@@ -235,3 +235,62 @@ fn what_follows_a_folder_is_found_when_windows_calls_the_two_spellings_one_place
     assert_eq!(inside(r"C:\Работа\Проект\Файл.txt", r"c:\РАБОТА\проект"), Some("Файл.txt"));
     assert_eq!(inside(r"C:\Работа\Проектор\Файл.txt", r"c:\РАБОТА\проект"), None);
 }
+
+// ---- a word that looks like a place, and the colon of a place in a file ---------------------------------------------------------
+
+#[test]
+fn a_word_with_a_separator_in_it_looks_like_a_place_on_every_system_and_a_name_does_not() {
+    for word in ["src/a.rs", "./run", "../x", "/etc/hosts", "~/code", "a/", "/"] {
+        assert!(looks_like_a_path(word), "{word}");
+    }
+    for word in ["Cargo.toml", "main.rs:42", "agent_start", "Starting", "", "C:"] {
+        assert!(!looks_like_a_path(word), "{word}");
+    }
+    // An address has separators in it: the caller that reads one as something else turns it away first.
+    assert!(looks_like_a_path("https://x.org/a"));
+}
+
+/// What only Windows reads as a separator is one there, and a letter of a name on every other system.
+#[test]
+fn a_backslash_makes_a_word_a_place_where_the_system_reads_it_as_a_separator() {
+    for word in [r"src\a.rs", r".\run", r"..\x", r"\Users\me", r"\\host\share", r"C:\work", "d:/work"] {
+        assert_eq!(looks_like_a_path(word), cfg!(windows) || word.contains('/'), "{word}");
+    }
+}
+
+#[test]
+fn the_drive_that_begins_a_text_is_told_with_the_separator_that_follows_it() {
+    for (text, drive) in [
+        (r"C:\work\a.rs", 2),
+        ("d:/work/a.rs", 2),
+        (r"\\?\C:\work\a.rs", 6),
+        (r"\\?\d:/work", 6),
+        // A letter and a colon that no separator follows may be a file of one letter and a line (`a:12`), and a text that begins otherwise has no drive.
+        ("a:12", 0),
+        ("C:", 0),
+        (r"C:a.rs", 0),
+        (r"\\?\UNC\host\share", 0),
+        (r"\\host\share", 0),
+        (r"1:\work", 0),
+        ("src/a.rs:4", 0),
+        ("", 0),
+    ] {
+        assert_eq!(drive_len(text), drive, "{text}");
+    }
+}
+
+#[test]
+fn the_colon_that_ends_a_place_is_the_first_one_that_is_no_drives() {
+    // A place in a file is the same everywhere: the first colon.
+    assert_eq!(position_colon("src/a.rs:42"), Some(8));
+    assert_eq!(position_colon("src/a.rs:42:7"), Some(8));
+    assert_eq!(position_colon("src/a.rs"), None);
+    assert_eq!(position_colon("a:12"), Some(1));
+    assert_eq!(position_colon(""), None);
+    // A drive has a colon that is none of it. A Unix has no drive, and a name that begins `C:` has its colon there.
+    let (drive_first, with_place, verbatim) = if cfg!(windows) { (None, Some(12), Some(16)) } else { (Some(1), Some(1), Some(5)) };
+    assert_eq!(position_colon(r"C:\work\a.rs"), drive_first);
+    assert_eq!(position_colon(r"C:\work\a.rs:42:7"), with_place);
+    assert_eq!(position_colon("C:/work/a.rs:42"), with_place);
+    assert_eq!(position_colon(r"\\?\C:\work\a.rs:42"), verbatim);
+}

@@ -294,7 +294,7 @@ pub(super) enum Object {
 }
 
 /// Whether a word of a title is a path: it has no space in it and is no address with a scheme (`xd://agent_start` is a device, not a
-/// file), and it has a `/` in it, or is a name with an extension that has a letter in it (`Cargo.toml`, `main.rs`, `main.rs:42`) or a
+/// file), and it looks like a place (`os_paths::looks_like_a_path`: a separator of the system in it), or is a name with an extension that has a letter in it (`Cargo.toml`, `main.rs`, `main.rs:42`) or a
 /// dotfile (`.gitignore`). A name such as `agent_start` or a word such as `Starting` is not one.
 fn is_path(word: &str) -> bool {
     let word = word.trim_matches(|c: char| matches!(c, '`' | '\'' | '"' | ',' | ';' | '(' | ')'));
@@ -303,7 +303,7 @@ fn is_path(word: &str) -> bool {
     if word.is_empty() || word.contains(char::is_whitespace) || word.contains("://") {
         return false;
     }
-    word.contains('/')
+    crate::os_paths::looks_like_a_path(word)
         || word.rsplit_once('.').is_some_and(|(stem, ext)| {
             let a_word = ext.bytes().all(|b| b.is_ascii_alphanumeric()) && ext.bytes().any(|b| b.is_ascii_alphabetic());
             a_word && (stem.is_empty() || ext.len() <= 8)
@@ -320,7 +320,7 @@ pub(super) fn object_of(said: &str, file: Option<&str>) -> Object {
     let (head, rest) = said.split_once(char::is_whitespace).map_or((said, ""), |(head, rest)| (head, rest.trim()));
     let one_word = rest.is_empty() && !head.is_empty() && !head.contains("://");
     if is_path(head) || one_word {
-        let path = file.filter(|_| !head.contains('/')).unwrap_or(head);
+        let path = file.filter(|_| !crate::os_paths::looks_like_a_path(head)).unwrap_or(head);
         return Object::Path { path: path.to_string(), note: rest.to_string() };
     }
     match file {

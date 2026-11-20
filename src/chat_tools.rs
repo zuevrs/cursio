@@ -273,7 +273,16 @@ pub fn says_little_or_much(command: &str) -> bool {
         return true;
     }
     let program = command.split_whitespace().next().unwrap_or("");
-    program.contains('/') || RUN_A_SCRIPT.contains(&program.trim_end_matches(|ch: char| ch.is_ascii_digit() || ch == '.'))
+    crate::os_paths::looks_like_a_path(program) || runs_a_script(program)
+}
+
+/// Whether the program of a command (a word with no separator in it) is one of `RUN_A_SCRIPT`. Windows runs a program by its ending and reads the letters of its name in either case, so there
+/// `python3.12.exe` and `PowerShell` are `python` and `powershell`; a Unix reads the name as it is.
+fn runs_a_script(program: &str) -> bool {
+    #[cfg(windows)]
+    let program = std::path::Path::new(program).file_stem().and_then(|stem| stem.to_str()).unwrap_or(program);
+    let name = program.trim_end_matches(|ch: char| ch.is_ascii_digit() || ch == '.');
+    RUN_A_SCRIPT.iter().any(|runner| if cfg!(windows) { runner.eq_ignore_ascii_case(name) } else { *runner == name })
 }
 
 /// What the live line says of a command that goes on, where the agent said what it is for (`ChatLog::purpose_of`, b2311) and the command line says too little or too much
@@ -394,14 +403,10 @@ fn hit_of(line: &str) -> Option<Hit> {
         !path.is_empty()
             && path.len() < 300
             && !path.contains(char::is_whitespace)
-            && (path.contains(crate::os_paths::separators()) || path.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && (1..=8).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric())))
+            && (crate::os_paths::looks_like_a_path(path) || path.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && (1..=8).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric())))
     };
     // The colon after the letter of a drive (`C:\proj\a.rs:12:text`, as a search on Windows prints a place) is no colon of a line.
-    let drive = match line.as_bytes() {
-        [letter, b':', b'/' | b'\\', ..] if cfg!(windows) && letter.is_ascii_alphabetic() => 2,
-        _ => 0,
-    };
-    if let Some(colon) = line[drive..].find(':').map(|at| at + drive) {
+    if let Some(colon) = crate::os_paths::position_colon(line) {
         let (path, rest) = (&line[..colon], &line[colon + 1..]);
         let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
         if pathy(path) && digits > 0 && rest[digits..].chars().next().is_none_or(|next| next == ':') {
