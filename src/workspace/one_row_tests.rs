@@ -136,11 +136,15 @@ fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_th
     assert_eq!(gone["pane-head-100"][1], GUTTER + PANE_EDGE, "the head is the row, inside the pane's border of one point: {:?}", gone["pane-head-100"]);
     // Mended to the new fact (his A949k, rule 8): `bar-more` is a name of the first head now. It has a button of its own for the window's menu, in its right group, and the bar's own
     // button of that name is not drawn, as the rest of the bar is not.
-    for name in THE_BAR.iter().filter(|name| **name != "bar-more") {
+    // Mended to the new fact again (his A1027i, rule 8): `files` is a name of the first head too, its door to Files and Changes, which has no bar to stand in (`one_row::files_door`); the bar's own
+    // button of that name is not drawn either.
+    for name in THE_BAR.iter().filter(|name| !["bar-more", "files"].contains(name)) {
         assert!(!gone.contains_key(*name), "{name} is the bar's and the bar is not drawn: {:?}", names(&gone));
     }
     let (head, door) = (gone["pane-head-100"], *gone.get("bar-more").unwrap_or_else(|| panic!("the first head has the door to the window's menu: {:?}", names(&gone))));
     assert!(door[0] >= head[0] && door[0] + door[2] <= head[0] + head[2] && door[1] >= head[1] && door[1] + door[3] <= head[1] + head[3], "and it is inside the head: {door:?} {head:?}");
+    let files = *gone.get("files").unwrap_or_else(|| panic!("the first head has the door to Files and Changes: {:?}", names(&gone)));
+    assert!(files[0] >= head[0] && files[0] + files[2] <= door[0] && files[1] >= head[1] && files[1] + files[3] <= head[1] + head[3], "inside the head and before the window's door: {files:?} {door:?} {head:?}");
     // What the bar named is the head's: the tab in front is the pane's name, and the list that brings the other tabs is a button away.
     assert!(gone.contains_key("side-show") && gone.contains_key("new-tab") && !gone.contains_key("sessions"), "{:?}", names(&gone));
     // The Files panel at the right is a card of the row too, so its head is in the row (the gutter and the head's height down) and not 44 points down.

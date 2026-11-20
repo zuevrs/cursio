@@ -1,0 +1,414 @@
+//! The door to Files and Changes in the first head of a window in one row (his A1027i, 2026-11-20: he could not find the right sidebar, Files and Git, in his window).
+//!
+//! His window: the tabs as a list at the left (`tabs = "vertical"`, `tabs_side = "left"`, `tabs_hide = "never"`), the list put away by hand (`sidebar.away`),
+//! `chrome_when_list_away = "hover"`, the bar's `bar-new-task` and `bar-board` hidden by the person and `files` not, one Thread pane. In one row no bar is drawn, and the Files button
+//! (`bar::files_button`) is a button of the bar, so the window had no button for the panel at all.
+//!
+//! THE FACT (read in a window of 1180 and of 700 points with the pointer on the first head, before the mend): the head's right end held, from the left, `bar-more` (the list's
+//! sign, tip `Window menu`), `chat-find-open` (the magnifier), `pane-move-100` (the `...`) and `pane-close-100` (the cross). `files` was NOT among them (no probe of that name was drawn
+//! anywhere in the window). The menu of `bar-more` held `sessions`, `side-eye`, `bar-board`, `bar-schedules`, `bar-subscriptions`, `notices` and `settings`: no `Files and changes`
+//! line, because the one menu lists a button only where it is not drawn (`MoreFacts::away`) and `files` was neither hidden nor judged away in one row (`one_row_away`). The menu of the
+//! `...` held the pane's lines and the list of notices: none of Files. So no sign and no line of any menu led to the panel (its key, the palette and the View menu did).
+//!
+//! The mend: the first head of a window in one row draws the button, `files`, at the right end of the head before the window's door, as a sign of the head (it comes with the head and is
+//! clear at rest, as the others are) while the head has the room for it; where it has not, or where the person hid the button, it is not drawn and the window's menu has the line
+//! (`one_row::files_door_fits`, `one_row_away`).
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::menus::{PaneMenuKind, pane_menu_lines};
+use super::popover_kit::spots;
+use super::pane_view::{ChipFit, HeaderChips, header_fit_with};
+use super::*;
+use crate::config::{ChromeWhenListAway, TabsHide, TabsLayout, TabsSide};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, ElementId, InputEvent as _, TestAppContext};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+/// What he hid from the bar: the new task's button and the Board's door. Not `files`.
+const HIS_HIDDEN: [&str; 2] = ["bar-new-task", "bar-board"];
+
+/// What the right end of the first head draws, by probe name, from the left, with the pointer on the head: the door to Files, the door to the window's menu, the magnifier of a Thread,
+/// the `...` and the cross.
+const THE_SIGNS: [&str; 5] = ["files", "bar-more", "chat-find-open", "pane-move-100", "pane-close-100"];
+
+/// A window `width` points wide in his config, whose front tab holds the panes `panes` side by side and another tab, with the list put away or in the layout (`away`), and `hidden`
+/// as the saved list of the bar's hidden buttons. The first pane is a Thread (a magnifier in its head, as his is).
+fn open(cx: &mut TestAppContext, width: f32, panes: &[PaneId], hidden: &[&str], away: bool) -> Scene {
+    let guard = crate::probe::lock_window();
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)),
+        ))),
+        ..Default::default()
+    };
+    let panes = panes.to_vec();
+    let hidden: Vec<String> = hidden.iter().map(|id| id.to_string()).collect();
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                ws.config.tabs = TabsLayout::Vertical;
+                ws.config.tabs_side = TabsSide::Left;
+                ws.config.tabs_hide = TabsHide::Never;
+                ws.config.chrome_when_list_away = Some(ChromeWhenListAway::Hover);
+                ws.config.bar_buttons_hidden = Some(hidden);
+                tab_of(&mut ws, &panes, "front", window, cx);
+                tab_of(&mut ws, &[500], "other", window, cx);
+                ws.active = 0;
+                ws.sidebar.away = away;
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&100].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[crate::chat::Event::Reset, crate::chat::Event::Hello { who: "OpenCode".into(), cwd: "/w/100".into(), ready: true, session: Some("sess-100".into()) }], cx);
+        });
+    });
+    cx.run_until_parked();
+    settle(cx);
+    (guard, handle, view)
+}
+
+/// Time passes for what eases in, and what was asked away from the window comes back.
+fn settle(cx: &mut TestAppContext) {
+    let time = Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+}
+
+/// Every control that the last frame drew, by name: its left and top edge, its width and its height.
+fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
+    settle(cx);
+    spots(cx, handle, "")
+}
+
+/// The pointer is at this point of the window, as a hand puts it, and the frames after it are drawn (what a head draws is decided by where the pointer is).
+fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+    cx.update_window(handle, |_, window, cx| {
+        let _ = window.dispatch_event(
+            gpui_kit::MouseMoveEvent { position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: None, modifiers: Default::default() }.to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// A point of the head's own band, between its ends.
+fn on_the_head_of(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId) -> (f32, f32) {
+    let head = spots(cx, handle, "pane-head-")[&format!("pane-head-{pane}")];
+    (head[0] + head[2] / 2.0, head[1] + head[3] / 2.0)
+}
+
+/// A point of the body of the pane, well under its head.
+fn in_the_body_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> (f32, f32) {
+    let rect = cx.update(|cx| workspace.read(cx).layout.rect_of(pane)).expect("the pane is drawn");
+    (rect.x + rect.w / 2.0, rect.y + rect.h - 60.0)
+}
+
+/// A press on the control of this name, as the mouse makes it: a double press, since a plain one on a place that drags the window is a press that the test window cannot take
+/// (`drag_window`: `start_window_move`), and the button takes either as a click.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    spots(cx, handle, "");
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn: {}", crate::probe::all()));
+    let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 2, first_mouse: false }.to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 2 }.to_platform_input(), cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx);
+}
+
+/// Whether the card of Files and Changes is open.
+fn card_is_open(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+    cx.update(|cx| workspace.read(cx).files.open)
+}
+
+/// What GPUI says of the picture of a button that comes with the head: `Some(drawn)`, or none where the button has no group to wait for (it is drawn).
+fn picture(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str, pane: PaneId) -> Option<bool> {
+    let id = ElementId::NamedChild(Arc::new(ElementId::from((name, pane))), "picture".into());
+    cx.update_window(handle, |_, window, _| window.try_find(id).map(|part| part.visible())).expect("the window is open")
+}
+
+/// The names that the last frame drew inside this box, from the left.
+fn inside(seen: &BTreeMap<String, [f32; 4]>, head: [f32; 4]) -> Vec<(&str, [f32; 4])> {
+    let mut found: Vec<(&str, [f32; 4])> = seen
+        .iter()
+        .filter(|(_, b)| b[0] >= head[0] - 0.5 && b[0] + b[2] <= head[0] + head[2] + 0.5 && b[1] >= head[1] - 0.5 && b[1] + b[3] <= head[1] + head[3] + 0.5)
+        .map(|(name, b)| (name.as_str(), *b))
+        .collect();
+    found.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    found
+}
+
+/// The signs of the first head that are drawn, by name, from the left.
+fn signs(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&'static str> {
+    let head = seen["pane-head-100"];
+    inside(seen, head).into_iter().filter_map(|(name, _)| THE_SIGNS.iter().copied().find(|sign| *sign == name)).collect()
+}
+
+/// The lines of the menu that the `bar-more` of a head opens, as `(key, words)`: none where the head carries none.
+fn window_lines(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Vec<(String, String)> {
+    cx.update(|cx| workspace.read(cx).window_groups_of(id, cx).into_iter().flatten().map(|line| (line.key.to_string(), line.label.to_string())).collect())
+}
+
+/// The keys of the lines of a pane's whole menu, the one that the `...` of every head opens.
+fn pane_keys(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Vec<String> {
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(id, PaneMenuKind::Head, cx)).keys().into_iter().flatten().map(str::to_string).collect()
+    })
+}
+
+/// Whether the window's menu has a line for the panel: the line is told by its key and by its words.
+fn has_the_line(lines: &[(String, String)]) -> bool {
+    lines.iter().any(|(key, words)| key == "files" && words == "Files and changes")
+}
+
+/// Step 1 of his A1027i, and the pins of the mend: the door is drawn, in the head's right group, before the window's own, and a press on it opens the card and a second put it away.
+/// The window's menu has no line for the panel while the door is drawn, and neither has the `...`. At 1180 and 700 points, with the pointer on the head.
+#[gpui_kit::test]
+fn in_one_row_the_first_head_draws_the_files_door_before_the_windows_door_and_a_press_opens_the_card_and_a_second_puts_it_away(cx: &mut TestAppContext) {
+    for width in [1180.0, 700.0] {
+        let (_guard, handle, workspace) = open(cx, width, &[100], &HIS_HIDDEN, true);
+        let on_head = on_the_head_of(cx, handle, 100);
+        point_at(cx, handle, on_head);
+        let seen = boxes(cx, handle);
+        let head = seen["pane-head-100"];
+        eprintln!("{width} points, inside the first head from the left: {:?}", inside(&seen, head).iter().map(|(name, b)| format!("{name}@{:.0}", b[0])).collect::<Vec<_>>());
+        // The bar is not drawn, and what it held is not where it was.
+        for name in ["palette", "sessions", "bar-board", "tab-strip", "strip-free"] {
+            assert!(!seen.contains_key(name), "{width}: {name} is the bar's and the bar is not drawn: {:?}", seen.keys().collect::<Vec<_>>());
+        }
+        assert_eq!(signs(&seen), THE_SIGNS, "{width}: the right end of the first head, from the left: the door to Files, the window's door, the magnifier, the `...`, the cross");
+        let door = seen["files"];
+        assert!(door[0] >= head[0] && door[0] + door[2] <= head[0] + head[2] && door[1] >= head[1] && door[1] + door[3] <= head[1] + head[3], "{width}: the door is inside the head: {door:?} {head:?}");
+        assert!(door[0] + door[2] <= seen["bar-more"][0], "{width}: it stands before the window's door: {door:?} {:?}", seen["bar-more"]);
+        assert_eq!((door[2], door[3]), (crate::controls::ICON_BUTTON, crate::controls::ICON_BUTTON), "{width}: a sign of the head, of its size");
+        assert!(!seen.contains_key("pane-head-101"), "{width}: one pane");
+        // Which line of which menu is `Files and changes`: none while the door is drawn, in the window's menu or in the `...`'s.
+        let window = window_lines(cx, &workspace, 100);
+        assert!(!window.iter().any(|(key, words)| key == "files" || words == "Files and changes"), "{width}: the window's menu has no line for the panel while the head has its door: {window:?}");
+        let pane = pane_keys(cx, &workspace, 100);
+        assert!(!pane.iter().any(|key| key == "files" || key == "toggle-files"), "{width}: nor has the pane's: {pane:?}");
+        // A press opens the card, the door stays and is lit, a second puts the card away.
+        assert!(!card_is_open(cx, &workspace), "{width}: the card is closed at first");
+        press(cx, handle, "files");
+        assert!(card_is_open(cx, &workspace), "{width}: a press on the door opens the card");
+        let open = boxes(cx, handle);
+        assert!(open.contains_key("files-close"), "{width}: and the card is drawn: {:?}", open.keys().collect::<Vec<_>>());
+        if width > 1000.0 {
+            assert!(open.contains_key("files"), "{width}: the door is where it was while the card is open: {:?}", open.keys().collect::<Vec<_>>());
+            press(cx, handle, "files");
+            assert!(!card_is_open(cx, &workspace), "{width}: a second press puts the card away");
+            assert!(!boxes(cx, handle).contains_key("files-close"), "{width}: and it is gone");
+        }
+    }
+}
+
+/// The door follows the head's rest rule (`AtRest`): clear while the pointer is not on the head, drawn while it is, and it stays where it is for the pointer to come; while the card it opens
+/// is open it is drawn whatever the pointer does, lit in the text's colour as the bar's button is (`reveal_over_the_head`).
+#[gpui_kit::test]
+fn the_files_door_is_clear_at_rest_drawn_with_the_pointer_on_the_head_and_never_clear_while_its_card_is_open(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1180.0, &[100], &HIS_HIDDEN, true);
+    let body = in_the_body_of(cx, &workspace, 100);
+    point_at(cx, handle, body);
+    let at_rest = boxes(cx, handle);
+    assert_eq!(signs(&at_rest), THE_SIGNS, "the door is in the head at rest, where a script finds it: {:?}", at_rest.keys().collect::<Vec<_>>());
+    assert_eq!(picture(cx, handle, "pane-files", 100), Some(false), "but its picture is not drawn while the pointer is somewhere else");
+    assert_eq!(picture(cx, handle, "bar-more", 100), Some(false), "as the window's door is not");
+    let head = on_the_head_of(cx, handle, 100);
+    point_at(cx, handle, head);
+    let pointed = boxes(cx, handle);
+    assert_eq!(picture(cx, handle, "pane-files", 100), Some(true), "the pointer on the head brings it, with the head's other signs");
+    assert_eq!(picture(cx, handle, "bar-more", 100), Some(true));
+    for name in THE_SIGNS {
+        assert_eq!(at_rest[name], pointed[name], "{name}: nothing jumps when the pointer comes");
+    }
+    // At rest it wears the frame's rest ink, as the signs beside it do, and the quiet ink once the pointer is on it; it is lit, in the text's colour, while its card is open.
+    let theme = cx.update(|cx| workspace.read(cx).theme);
+    let inks = |cx: &mut TestAppContext| {
+        crate::controls::forget_pictures();
+        for _ in 0..2 {
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+            settle(cx);
+        }
+        crate::controls::pictures_drawn()
+    };
+    let told = inks(cx);
+    assert_eq!(told.get("pane-files-100").copied(), Some((theme.chrome_rest, Some(theme.text_dim))), "at rest it wears the ink of the frame: {:?}", told.get("pane-files-100"));
+    assert_eq!(told.get("pane-files-100"), told.get("bar-more-100"), "as the window's door does");
+    press(cx, handle, "files");
+    point_at(cx, handle, body);
+    boxes(cx, handle);
+    assert!(card_is_open(cx, &workspace));
+    assert_eq!(picture(cx, handle, "pane-files", 100), None, "while its card is open it waits for no group: it is drawn with the pointer in the body of the pane");
+    assert_eq!(inks(cx).get("pane-files-100").copied(), Some((theme.text, None)), "and it is lit, the text's colour");
+    press(cx, handle, "files");
+    point_at(cx, handle, body);
+    boxes(cx, handle);
+    assert!(!card_is_open(cx, &workspace));
+    assert_eq!(picture(cx, handle, "pane-files", 100), Some(false), "the card is away and the door is clear again at rest");
+}
+
+/// What a head of a window in one row was, in one scene of the table of `a_narrow_first_head_gives_the_files_door_up_first`.
+#[derive(Debug)]
+struct Head {
+    /// How wide the first card is.
+    card: f32,
+    door: bool,
+    window_door: bool,
+    dots: bool,
+    close: bool,
+    /// The window's menu has the line `Files and changes`.
+    line: bool,
+    /// What the corner takes from the head's room in this frame.
+    corner: f32,
+}
+
+fn read_the_head(cx: &mut TestAppContext, width: f32, panes: &[PaneId], card_open: bool) -> Head {
+    let (_guard, handle, workspace) = open(cx, width, panes, &HIS_HIDDEN, true);
+    if card_open {
+        cx.update(|cx| workspace.update(cx, |ws, _| ws.files.open = true));
+    }
+    let seen = boxes(cx, handle);
+    let head = seen["pane-head-100"];
+    let within = |name: &str| seen.get(name).is_some_and(|b| b[0] >= head[0] - 0.5 && b[0] + b[2] <= head[0] + head[2] + 0.5);
+    let corner = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.corner_taken(ws.corner_of_pane(100))
+    });
+    Head {
+        card: head[2],
+        door: within("files"),
+        window_door: within("bar-more"),
+        dots: within("pane-move-100"),
+        close: within("pane-close-100"),
+        line: has_the_line(&window_lines(cx, &workspace, 100)),
+        corner,
+    }
+}
+
+/// In a narrow head the door gives way first: with three panes side by side at 700 points, or the card of Files open beside the pane at 560, the head has no room for the door above what it
+/// cannot do without (`head_row::HEAD_LEAST`), and has none; it keeps the window's door, its `...` and its cross, and the window's menu has the line then. Wherever the door is drawn the name
+/// of a Thread's head is drawn too, and the door and the line are the two ways to one thing: exactly one is there. (Two panes at 560 points are not a scene: the first card is under what its head
+/// needs there, with or without the door, which is the layout's own.)
+#[gpui_kit::test]
+fn a_narrow_first_head_gives_the_files_door_up_first_and_keeps_its_name_the_dots_and_the_windows_door(cx: &mut TestAppContext) {
+    let scenes: [(f32, &[PaneId], bool); 8] = [
+        (1180.0, &[100], false),
+        (1180.0, &[100, 101], false),
+        (1180.0, &[100], true),
+        (700.0, &[100], false),
+        (700.0, &[100, 101, 102], false),
+        (700.0, &[100], true),
+        (560.0, &[100], false),
+        (560.0, &[100], true),
+    ];
+    let thread = HeaderChips { heading_chars: 8, find: true, ..Default::default() };
+    let mut told = Vec::new();
+    for (width, panes, card_open) in scenes {
+        let head = read_the_head(cx, width, panes, card_open);
+        let what = format!("{width} points, {} panes, card of Files {}", panes.len(), if card_open { "open" } else { "away" });
+        eprintln!("{what}: {head:?}");
+        // What a head cannot do without is never given up for the door: the window's door, the `...` and the cross are drawn in every head of the table.
+        assert!(head.window_door && head.dots && head.close, "{what}: {head:?}");
+        // The door and the line are the two ways to one thing: exactly one is there.
+        assert_ne!(head.door, head.line, "{what}: the door is drawn or the window's menu has the line, never both and never neither: {head:?}");
+        if head.door {
+            // With the door and the window's door out of the room, the head keeps its name.
+            let fit = header_fit_with(head.card - head.corner - 2.0 * super::one_row::DOOR_ROOM, thread, 0);
+            assert_ne!(fit.name, ChipFit::Hidden, "{what}: the door is drawn and the name of the head is not: {head:?} {fit:?}");
+        }
+        told.push((what, head.door));
+    }
+    let door = |what: &str| told.iter().find(|(name, _)| name.starts_with(what)).map(|(_, door)| *door).unwrap_or_else(|| panic!("{what}: {told:?}"));
+    // The heads with all the room have it: one pane or two at 1180, the card of Files beside the pane at 1180, one pane at 700 and at 560.
+    for what in ["1180 points, 1 panes, card of Files away", "1180 points, 2 panes", "1180 points, 1 panes, card of Files open", "700 points, 1 panes, card of Files away", "560 points, 1 panes, card of Files away"] {
+        assert!(door(what), "{what}: the head has the room for the door: {told:?}");
+    }
+    // The narrow ones do not.
+    for what in ["700 points, 3 panes", "560 points, 1 panes, card of Files open"] {
+        assert!(!door(what), "{what}: the head has no room for the door above what it cannot do without: {told:?}");
+    }
+}
+/// A person who hid the button of the bar has no door in the head: it is the window's menu that has the line (the calm set that has it away is the same: `Hidden::has`).
+#[gpui_kit::test]
+fn with_files_hidden_by_the_person_the_head_has_no_door_and_the_windows_menu_has_the_line_that_opens_the_card(cx: &mut TestAppContext) {
+    let hidden = ["bar-new-task", "bar-board", "files"];
+    let (_guard, handle, workspace) = open(cx, 1180.0, &[100], &hidden, true);
+    let on_head = on_the_head_of(cx, handle, 100);
+    point_at(cx, handle, on_head);
+    let seen = boxes(cx, handle);
+    assert!(!seen.contains_key("files"), "the person hid it: {:?}", seen.keys().collect::<Vec<_>>());
+    assert_eq!(signs(&seen), ["bar-more", "chat-find-open", "pane-move-100", "pane-close-100"], "the head is as it was");
+    let lines = window_lines(cx, &workspace, 100);
+    let keys: Vec<&str> = lines.iter().map(|(key, _)| key.as_str()).collect();
+    assert!(has_the_line(&lines), "the line `Files and changes` is in the window's menu: {lines:?}");
+    // The buttons that are not drawn come first, in the order of the bar's table: the Board's door, then the panel's.
+    assert_eq!(keys.iter().position(|key| *key == "files"), keys.iter().position(|key| *key == "bar-board").map(|at| at + 1), "the hidden buttons are the first lines: {keys:?}");
+    // The line is the door: it opens the card.
+    press(cx, handle, "bar-more");
+    press(cx, handle, "pane-menu-files");
+    assert!(card_is_open(cx, &workspace), "the line opened the card of Files and Changes");
+}
+
+/// A window that had the door loses it when the person hides the button, and has the line in the next frame.
+#[gpui_kit::test]
+fn a_person_who_hides_the_button_while_the_head_has_its_door_loses_the_door_and_gets_the_line(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1180.0, &[100], &HIS_HIDDEN, true);
+    let seen = boxes(cx, handle);
+    assert!(seen.contains_key("files") && !has_the_line(&window_lines(cx, &workspace, 100)), "the door is drawn and the menu has no line: {:?}", seen.keys().collect::<Vec<_>>());
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.config.bar_buttons_hidden = Some(["bar-new-task", "bar-board", "files"].iter().map(|id| id.to_string()).collect());
+            cx.notify();
+        })
+    });
+    let seen = boxes(cx, handle);
+    assert!(!seen.contains_key("files") && has_the_line(&window_lines(cx, &workspace, 100)), "the door is gone and the menu has the line: {:?}", seen.keys().collect::<Vec<_>>());
+}
+
+/// A frame with the list in the layout has the bar's buttons over the heads, and the bar's Files button is the one door (his A949f): the first head does not draw a second, and it is as it
+/// was, with no window's door, which only a head that has no bar carries.
+#[gpui_kit::test]
+fn with_the_list_in_the_layout_the_bar_has_the_only_files_button_and_the_head_draws_none(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1180.0, &[100], &HIS_HIDDEN, false);
+    let on_head = on_the_head_of(cx, handle, 100);
+    point_at(cx, handle, on_head);
+    let seen = boxes(cx, handle);
+    crate::controls::forget_pictures();
+    for _ in 0..2 {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        settle(cx);
+    }
+    let told = crate::controls::pictures_drawn();
+    assert!(told.contains_key("files"), "the bar's button is drawn: {:?}", told.keys().collect::<Vec<_>>());
+    assert!(!told.contains_key("pane-files-100"), "and the head draws none of its own: {:?}", told.keys().collect::<Vec<_>>());
+    assert!(!told.contains_key("bar-more-100"), "no window's door in the head either: {:?}", told.keys().collect::<Vec<_>>());
+    for name in ["chat-find-open", "pane-move-100", "pane-close-100"] {
+        assert!(seen.contains_key(name), "{name} is the head's own and stays: {:?}", seen.keys().collect::<Vec<_>>());
+    }
+    assert!(window_lines(cx, &workspace, 100).is_empty(), "the head carries none of the window's lines");
+}

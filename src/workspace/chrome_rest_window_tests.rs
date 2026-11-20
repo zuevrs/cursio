@@ -35,6 +35,9 @@ const OF_THE_FRAME: &[&str] = &[
     // The one list (build130_tab_list_one_list): the head's first button puts the list away and the bar's first button brings it back; both are of the frame.
     "side-hide",
     "side-show",
+    // Mended to the new fact (his A1027i, rule 8): the first head of a window in one row has the door to Files and Changes, which has no bar to stand in; it rests in the frame's ink as the head's
+    // other signs do (`files_door_one_row_tests` reads it in such a window).
+    "pane-files-",
     "pane-find-",
     "pane-form-",
     "pane-zoom-",

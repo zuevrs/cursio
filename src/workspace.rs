@@ -995,6 +995,9 @@ mod limit_ahead_window_tests;
 mod hold_still;
 #[cfg(all(test, feature = "offscreen"))]
 mod list_hold_tests;
+// The button of Files and Changes in the first head of a window in one row, which has no bar to draw it (his A1027i).
+#[cfg(all(test, feature = "offscreen"))]
+mod files_door_one_row_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -150,6 +150,18 @@ pub(super) fn files_sign(at_left: bool) -> &'static str {
     if at_left { assets::PANEL_LEFT } else { assets::PANEL_RIGHT }
 }
 
+/// What the tip of the Files and Changes button says, wherever it is drawn (`files_button`, and the door to it in the first head of a window in one row, `one_row::files_door`): the panel's name
+/// where it stands at the right of the panes, and what a press does where it stands at the left, as the list's buttons say it.
+pub(super) fn files_tip(at_left: bool, open: bool) -> &'static str {
+    if !at_left {
+        "Files and changes"
+    } else if open {
+        tr!("Hide Files and Changes")
+    } else {
+        tr!("Show Files and Changes")
+    }
+}
+
 /// `bar_draws_with` for a bar whose button of the files and changes stands at the LEFT end, after the traffic lights (`files_left`: the panel is at the left of the panes while the list is at the
 /// right, `tabs_side::FilesAt`, build314): that button is no part of the right side. It takes none of its room, never gives way there (the left side counts what it takes before the right side
 /// is judged, `render_bar`), and a person who hid it is not told here: its line of the menu is asked for where the button would stand, as the plus's is.
@@ -1255,13 +1267,7 @@ impl Workspace {
     pub(super) fn files_button(&self, at_left: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = self.theme;
         let open = self.files.open;
-        let tip = if !at_left {
-            "Files and changes"
-        } else if open {
-            tr!("Hide Files and Changes")
-        } else {
-            tr!("Show Files and Changes")
-        };
+        let tip = files_tip(at_left, open);
         // Over the head of the open panel it is the panel's own toggle and stands there as a plain icon, with no plate lit round it: the head says the panel is open (design65, his A949j).
         let over_the_head = !at_left && self.head_under_the_buttons().is_some();
         probe::named(

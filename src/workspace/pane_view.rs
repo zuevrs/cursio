@@ -1460,8 +1460,9 @@ impl Workspace {
         // much less room for its own words.
         let corner = self.corner_of_pane(id);
         let corner_taken = self.corner_taken(corner);
-        // The head that carries the window's lines has the button for them in its right group (`window_door`): that much less room for the rest.
-        let door_taken = if self.carries_window_lines(id) { super::one_row::DOOR_ROOM } else { 0.0 };
+        // The head that carries the window's lines has the button for them in its right group (`window_door`) and, where it has the room, the button of Files and Changes before it
+        // (`files_door`): that much less room for the rest.
+        let (door_taken, files_door) = self.doors_taken(id, rect.w);
         // With the list at the left the head of a pane at the top stands in the bar's row, over its card (`head_row.rs`): as tall as the row, and the bar's buttons at the right
         // end of the row take what they lie over from its width.
         let in_row = self.head_in_row(id, rect);
@@ -1591,7 +1592,7 @@ impl Workspace {
         let (zoom_on, split_right_on, split_down_on, float_on) =
             (buttons_full && !hide.zoom, buttons_full && !hide.split_right, buttons_full && !hide.split_down, buttons_full && !hide.float);
         // The window's own door: the head that carries the window's lines (the first head of a window in one row, which has no bar to have them) has a button of its own for them, first
-        // in the group (before the sign of Find), and the `...` of every head is the pane's menu (his A949k: one sign, one menu). It stands where the bar's `bar-more` stood and is
+        // in the group but for the door to Files and Changes (`files_door`; before the sign of Find), and the `...` of every head is the pane's menu (his A949k: one sign, one menu). It stands where the bar's `bar-more` stood and is
         // known to scripts by that name: the bar is not drawn in such a window, so the name is the head's alone.
         let window_door = self.carries_window_lines(id).then(|| {
             probe::named(
@@ -1608,11 +1609,13 @@ impl Workspace {
             )
             .into_any_element()
         });
+        let files_door = files_door.then(|| self.files_door(id, buttons.clone(), menu_open, cx));
         let controls = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
+            .children(files_door)
             .children(window_door)
             .children(to_tab_button)
             .children(find_sign)

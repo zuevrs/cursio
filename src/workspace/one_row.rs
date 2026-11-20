@@ -15,6 +15,7 @@ use super::bar_menu::{MoreLine, more_lines};
 use super::menus::{LineDo, MenuLine, pictured};
 use super::pane_view::HeaderMenuDo;
 use super::*;
+use crate::keymap::live::tip_keys;
 use crate::sidebar::reveal::LightsSize;
 use crate::{chrome_buttons, design};
 
@@ -243,6 +244,16 @@ pub(super) fn corner_room(pad: f32, head_left: f32, buttons: usize, gap: f32) ->
 /// What the button of the window's menu takes from the right group of the head that carries it (`pane_view`: `bar-more`): the button and the gap after it.
 pub(super) const DOOR_ROOM: f32 = controls::ICON_BUTTON + design::rhythm::BETWEEN_BUTTONS;
 
+/// What the door to Files and Changes takes from the right group of the first head that draws it (`files_door`): the button and the gap after it, as the window's door takes.
+pub(super) const FILES_DOOR_ROOM: f32 = DOOR_ROOM;
+
+/// Whether the first head of a window in one row, `room` wide once the corner has taken its own, has room for the door to Files and Changes beside the window's door (`DOOR_ROOM`) and still
+/// keeps what a head cannot do without (`head_row::HEAD_LEAST`: its mark, a name, the `...` and the cross). The door is the first sign to give way: a head that is narrower than that
+/// has the window's door, its name and its own buttons, and the line `Files and changes` in the window's menu (`one_row_away`) is the door.
+pub(super) fn files_door_fits(room: f32) -> bool {
+    room - DOOR_ROOM - FILES_DOOR_ROOM >= super::head_row::HEAD_LEAST
+}
+
 /// How wide the card of the first head must be for that head to hold what it cannot do without: the corner's room (`corner_room`), the head's own least
 /// (`pane_view::head_least`: the tile, the `...` and the close button), the window's menu's button (`DOOR_ROOM`) and the card's border at each side. A card narrower than this has the
 /// close button of its head standing outside it (the layout hunt's R04), so the panels beside the panes leave the first card this much (`files_panel::Least`).
@@ -382,8 +393,9 @@ impl Workspace {
     }
 
     /// What the bar's one menu would list for the buttons that are not drawn: the ones that the calm set or the person hid, and the filter's funnel, which is no choice (so `hidden` never has it) but stands in the foot of that list, so a
-    /// window in one row, whose list is put away, has a line for it (`funnel_has_a_line`).
-    fn one_row_away(&self) -> Vec<&'static str> {
+    /// window in one row, whose list is put away, has a line for it (`funnel_has_a_line`). The Files button is drawn by the first head (`files_door`) while it has the room for it and the person did not
+    /// hide it; where it is not, its line is the door.
+    fn one_row_away(&self, files_door: bool) -> Vec<&'static str> {
         let hidden = self.config.bar_buttons();
         chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
@@ -393,6 +405,7 @@ impl Workspace {
                 // While the drawer is drawn its foot holds the funnel (his A1018), so the menu has no line for it then, as the bar's has none (`render_bar`).
                 "side-eye" => super::sidebar::funnel_has_a_line(false, !self.drawer_is_drawn()),
                 "sessions" => true,
+                "files" => !files_door,
                 _ => hidden.has(id),
             })
             .collect()
@@ -449,7 +462,9 @@ impl Workspace {
             hover,
         };
         self.sidebar.one_row.frame.replace(Some(frame));
-        self.bar_away.replace(self.one_row_away());
+        // The first head draws the Files button where it has the room (`doors_taken`, asked of the frame that was just written, as `render_pane` asks it): where it does not, the menu has its line.
+        let files_door = first.is_some_and(|first| panes.iter().any(|(id, rect)| *id == first && self.doors_taken(*id, rect.w).1));
+        self.bar_away.replace(self.one_row_away(files_door));
         // The row begins where the cards do (`top`: the gutter of 8 below the window's edge), so its middle is that far lower than the window first put the buttons.
         let row = if sessions_at_left { HEADER_HEIGHT } else { head.height };
         self.put_the_lights(top + row / 2.0, window);
@@ -482,6 +497,41 @@ impl Workspace {
     /// Whether the head of this pane carries the window's lines, with a button of its own for them (`bar-more`): only the first head of a window in one row, since it has no bar to have them.
     pub(super) fn carries_window_lines(&self, id: PaneId) -> bool {
         self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.first == Some(id))
+    }
+
+    /// What the right group of the head of this pane holds for the window, its card being `card_width` wide: the room that the window's door and the door to Files and Changes take from the
+    /// head, and whether the second is drawn (`(0, false)` for a head that carries none of the window's lines). The bar's Files button has no bar to stand in here, so the first head draws it
+    /// (`files_door`), unless the person hid it (`bar_buttons_hidden`, or the calm set) or the head has no room for it (`files_door_fits`): the line in the window's menu is the door then.
+    pub(super) fn doors_taken(&self, id: PaneId, card_width: f32) -> (f32, bool) {
+        if !self.carries_window_lines(id) {
+            return (0.0, false);
+        }
+        let files = !self.config.bar_buttons().has("files") && files_door_fits(card_width - self.corner_taken(self.corner_of_pane(id)));
+        (DOOR_ROOM + if files { FILES_DOOR_ROOM } else { 0.0 }, files)
+    }
+
+    /// The button of Files and Changes in the first head of a window in one row: the bar's own button (`bar::files_button`: the same picture, tip and key, and the right press that hides it) as a
+    /// sign of the head, before the window's door. It comes with the head and is clear at rest as the head's other signs are; while the card is open it is lit and drawn whatever the pointer does
+    /// (`reveal_over_the_head`: the bar's button is never clear then either), the way to put the card away where a person found the way to open it. `group` is what the head's signs wait for.
+    pub(super) fn files_door(&self, id: PaneId, group: SharedString, menu_open: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let open = self.files.open;
+        let at_left = self.files.at.get().left();
+        let group = if open { SharedString::from(controls::NO_GROUP) } else { group };
+        probe::named(
+            controls::icon_button(("pane-files", id), super::bar::files_sign(at_left), theme)
+                .chrome()
+                .selected(open)
+                .shown_with(group)
+                .when(!menu_open, |btn| btn.tooltip(widgets::tip(super::bar::files_tip(at_left, open), None, tip_keys("toggle-files", "\u{2318}B"), theme)))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.toggle_files(window, cx);
+                }))
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
+            || "files".to_string(),
+        )
+        .into_any_element()
     }
 
     /// The menu that the `bar-more` of the head of this pane opens where the head carries the window's lines (`carries_window_lines`): the lines of the bar's one menu and the list of
@@ -570,5 +620,27 @@ mod tests {
         assert_eq!(corner_room(76.0, 14.0, 1, 8.0), 62.0 + 36.0);
         // Where there are no buttons of the window (full screen) only the two of the corner count.
         assert_eq!(corner_room(14.0, 14.0, 2, 8.0), 72.0);
+    }
+
+    /// His A1027i: the first head of a window in one row draws the door to Files and Changes, and it is the first sign to give way: where the head's room beyond both doors is under what a head cannot
+    /// do without (`HEAD_LEAST`) the door is not drawn, and wherever it is drawn the head keeps its name, whatever the length of the name, and the `...` and the cross it always draws.
+    #[test]
+    fn the_files_door_gives_way_before_the_head_loses_its_name_and_the_dots() {
+        use crate::workspace::pane_view::{ChipFit, HeaderChips, header_fit_with};
+        let least = super::super::head_row::HEAD_LEAST + DOOR_ROOM + FILES_DOOR_ROOM;
+        assert!(files_door_fits(least) && !files_door_fits(least - 0.5), "the door needs the head's least beyond the two doors");
+        assert_eq!(FILES_DOOR_ROOM, DOOR_ROOM, "the two doors are signs of the head's size, a gap apart");
+        for heading_chars in [1, 3, 8, 40] {
+            let thread = HeaderChips { heading_chars, find: true, ..Default::default() };
+            for room in 0..1600 {
+                let room = room as f32;
+                if !files_door_fits(room) {
+                    continue;
+                }
+                // The head is left the room beyond both doors (`render_pane`): its mark and its name are drawn, with the sign of Find or without it.
+                let fit = header_fit_with(room - DOOR_ROOM - FILES_DOOR_ROOM, thread, 0);
+                assert_ne!(fit.name, ChipFit::Hidden, "{heading_chars} letters, {room} points: the door is drawn and the name is not");
+            }
+        }
     }
 }
