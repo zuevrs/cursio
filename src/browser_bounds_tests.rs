@@ -47,3 +47,19 @@ fn what_an_agent_is_told_of_a_page_is_cut_between_whole_clusters() {
         });
     }
 }
+
+#[test]
+fn the_text_of_a_page_is_cut_between_whole_clusters_and_the_count_is_of_what_was_left_out() {
+    for max in [12, 40, 200] {
+        hostile::each_cluster_at_the_cut(max, "tail", |what, line, kept| {
+            let left = line.chars().count() - kept.chars().count();
+            assert_eq!(
+                page_text(line, max),
+                format!("{kept}\n\u{2026} ({left} more characters; see them with --max)"),
+                "{what} at the cut of {max} characters of the text"
+            );
+        });
+    }
+    // A text that fits is the text, with its lines.
+    assert_eq!(page_text("two\nlines\there", 100), "two\nlines\there");
+}
