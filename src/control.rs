@@ -1674,7 +1674,7 @@ pub fn whoami_value(panes: &[PaneInfo], pane_id: Option<u32>, config: &Config) -
         .unwrap_or(0);
     let orch = &config.orchestration;
     let remaining_depth = if orch.enabled {
-        (orch.max_depth + 1).saturating_sub(child_depth)
+        orch.max_depth.saturating_add(1).saturating_sub(child_depth)
     } else {
         0
     };
@@ -5146,3 +5146,7 @@ mod start_prompt_file_tests;
 #[cfg(test)]
 #[path = "control/start_prompt_line_tests.rs"]
 mod start_prompt_line_tests;
+
+/// The depth that `cursio whoami` says is left, for a limit of the largest number.
+#[cfg(test)]
+mod whoami_depth_tests;
