@@ -439,6 +439,16 @@ fn the_kept_tip_keeps_the_commits_of_a_branch_that_nothing_else_has() {
 fn two_hundred_branches_are_listed_in_less_than_a_second() {
     let Some(place) = Place::new("br_two_hundred") else { return };
     let repo = start(&place, "p");
+    // What the same listing costs here and now with the one branch that there is to list. It is five calls of git, however many branches there are, and the
+    // start of a program is what a machine that is busy makes slow (the listing was told too slow now and then in a run of thousands of tests at once, and was
+    // quick again when it was run alone): the line "a second" is where it is on a quiet machine, and ten times this is where it is on one that is not. A call of git
+    // for each branch would be two hundred of them, forty times as many as the line allows for.
+    let mut unit = Duration::MAX;
+    for _ in 0..5 {
+        let started = Instant::now();
+        branches::cleanup(&repo).unwrap();
+        unit = unit.min(started.elapsed());
+    }
     let head = place.git(&repo, &["rev-parse", "HEAD"]);
     let script: String = (0..200).map(|n| format!("create refs/heads/topic/{n:03} {head}\n")).collect();
     let made = super::run(&disk::git().unwrap(), &repo, &["update-ref", "--stdin"], &[], Some(script.as_bytes()), Duration::from_secs(60));
@@ -452,7 +462,8 @@ fn two_hundred_branches_are_listed_in_less_than_a_second() {
         best = best.min(started.elapsed());
     }
     assert_eq!(found.candidates.len(), 200);
-    assert!(best < crate::testkit::slack_for(Duration::from_secs(1)), "{best:?}");
+    let bound = crate::testkit::slack_for(Duration::from_secs(1)).max(unit * 10);
+    assert!(best < bound, "{best:?} to list 200 branches, where one took {unit:?}: the line is {bound:?}");
 }
 
 #[test]
