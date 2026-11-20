@@ -30,20 +30,25 @@ fn setting_of<'a>(window: &'a Window, id: &str) -> Result<&'a chat::Setting, Str
 // Mended to the new fact in b1784: a message of more than `wire::MOST_PARTS` (a quarter of a million) parts is not read at all, so the longest list that one
 // message can bring is some sixty thousand models (four parts each), forty thousand modes and as many models of the older way (three each), or twenty-five
 // thousand settings (nine each); the lists of the cells below are that long, where they were a hundred thousand each, and the bounds they judge are the same.
+// Mended to the new fact (`ask_fit::fit_list`): the engine reads `MOST_CHOICES` values of a setting, and a window is told the first of them that fit in an event
+// that it takes (`osc::REPORT_LIMIT` bytes), with the one that is held: a window that was told two thousand dropped the event whole and drew no choice at all.
 #[test]
 fn a_list_of_sixty_thousand_values_is_given_to_the_window_as_the_first_that_were_listed_and_the_one_that_is_held() {
     // The cells hold their own copies of a list that is tens of megabytes as a value (`up_saying` and `hears` copy it, as the cell does), so each may hold forty
     // times the bytes that the list has on the wire: what is held by the engine and the window is the bound of the first cell's check, which is the length.
     let mut matrix = Matrix::new("model lists");
     let most = super::engine::MOST_CHOICES;
+    // What a window is told of a list that was cut to what it takes: some, and not all that the engine reads.
+    let some = |told: usize| told > 100 && told < most;
     let options = |current: &str| json!([{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": current, "options": models(60_000)}]);
     // The value that is held is among the first: they are the first that were listed.
     let early = options("vendor/model-5");
     matrix.cell_costing("60,000 models in a choice, the one that is held among the first", 6_000_000, 1, 40, || {
         let window = told(json!({"configOptions": early}));
         let model = setting_of(&window, "model")?;
-        need(model.choices.len() == most, || format!("{} values, not {most}", model.choices.len()))?;
-        need(model.choices[0].value == "vendor/model-0" && model.choices[most - 1].value == format!("vendor/model-{}", most - 1), || "the values are not the first that were listed, in order".to_string())?;
+        let told = model.choices.len();
+        need(some(told), || format!("{told} values, which are not some of the {most} that the engine reads"))?;
+        need((0..told).all(|n| model.choices[n].value == format!("vendor/model-{n}")), || "the values are not the first that were listed, in order".to_string())?;
         need(model.current == "vendor/model-5", || format!("the setting holds {:?}", model.current))
     });
     // The value that is held is last in the list: it is kept, and takes the place of the last of the first.
@@ -51,9 +56,10 @@ fn a_list_of_sixty_thousand_values_is_given_to_the_window_as_the_first_that_were
     matrix.cell_costing("60,000 models in a choice, the one that is held the last", 6_000_000, 1, 40, || {
         let window = told(json!({"configOptions": late}));
         let model = setting_of(&window, "model")?;
-        need(model.choices.len() == most, || format!("{} values, not {most}", model.choices.len()))?;
+        let told = model.choices.len();
+        need(some(told), || format!("{told} values, which are not some of the {most} that the engine reads"))?;
         need(model.choices.last().map(|choice| choice.value.as_str()) == Some("vendor/model-59999"), || "the value that is held is not in the list".to_string())?;
-        need(model.choices[most - 2].value == format!("vendor/model-{}", most - 2), || "the values before it are not the first that were listed".to_string())
+        need((0..told - 1).all(|n| model.choices[n].value == format!("vendor/model-{n}")), || "the values before it are not the first that were listed".to_string())
     });
     // The older way of saying the models and the modes, which an agent that has no options uses.
     let older = json!({
@@ -64,16 +70,16 @@ fn a_list_of_sixty_thousand_values_is_given_to_the_window_as_the_first_that_were
         let window = told(older.clone());
         for (id, last) in [("model", "m39999"), ("mode", "mode-39999")] {
             let setting = setting_of(&window, id)?;
-            need(setting.choices.len() == most, || format!("{id}: {} values, not {most}", setting.choices.len()))?;
+            need(some(setting.choices.len()), || format!("{id}: {} values, which are not some of the {most} that the engine reads", setting.choices.len()))?;
             need(setting.choices.last().map(|choice| choice.value.as_str()) == Some(last), || format!("{id}: the value that is held is not in the list"))?;
         }
         Ok(())
     });
-    // As many values as the bound is all of them.
-    matrix.cell_costing("the most that are given, all of them", 400_000, 1, 40, || {
-        let window = told(json!({"configOptions": [{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "vendor/model-7", "options": models(most)}]}));
+    // As many values as a window takes are all of them.
+    matrix.cell_costing("as many as a window takes, all of them", 400_000, 1, 40, || {
+        let window = told(json!({"configOptions": [{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "vendor/model-7", "options": models(300)}]}));
         let model = setting_of(&window, "model")?;
-        need(model.choices.len() == most && model.choices[most - 1].value == format!("vendor/model-{}", most - 1), || format!("{} values of {most}", model.choices.len()))
+        need(model.choices.len() == 300 && model.choices[299].value == "vendor/model-299", || format!("{} values of 300", model.choices.len()))
     });
     matrix.end();
 }
@@ -91,7 +97,8 @@ fn twenty_five_thousand_settings_and_a_name_of_a_megabyte_are_given_to_the_windo
         let held = window.log.settings.len();
         need(held > 0 && held <= 100, || format!("{held} settings are given to the window"))
     });
-    // The words of a setting and of its values are cut for the window, by letters and never in the middle of one; the value itself goes back to the agent whole.
+    // The words of a setting and of its values are cut for the window, by letters and never in the middle of one; the value itself goes back to the agent whole,
+    // so a value of a megabyte, which no event that a window takes holds, is not told (`ask_fit::fit_list`) and is never told cut.
     let long = "\u{e9}".repeat(1_000_000);
     let wordy = json!([{"id": "model", "name": long, "description": long, "category": "model", "type": "select", "currentValue": "v",
         "options": [{"value": "v", "name": long, "description": long}, {"value": long, "name": long}, {"name": "Group", "options": [{"value": "w", "name": long}]}]}]);
@@ -102,7 +109,7 @@ fn twenty_five_thousand_settings_and_a_name_of_a_megabyte_are_given_to_the_windo
         for choice in &model.choices {
             need(choice.name.chars().count() <= 200 && choice.note.chars().count() <= 2_000 && choice.group.chars().count() <= 200, || format!("a value has a name of {} letters", choice.name.chars().count()))?;
         }
-        need(model.choices.iter().any(|choice| choice.value.chars().count() == 1_000_000), || "the value that is a megabyte was cut: it goes back to the agent as it is".to_string())
+        need(model.choices.iter().all(|choice| choice.value == "v" || choice.value == "w"), || "a value that is told is cut, or is one that no event that a window takes holds".to_string())
     });
     matrix.end();
 }
@@ -193,4 +200,75 @@ fn a_helper_whose_task_is_a_hundred_thousand_letters_is_listed_in_an_event_that_
         assert!(helper.agent.chars().count() <= 200 && helper.description.chars().count() <= 2_000 && helper.task.chars().count() <= 2_000, "{} {} {}", helper.agent.chars().count(), helper.description.chars().count(), helper.task.chars().count());
         assert!(helper.description.starts_with('t') || helper.agent.starts_with('n'));
     }
+}
+// ---- what a window is told of a list is the part of it that fits: it takes an event of at most `osc::REPORT_LIMIT` bytes whole, and drops a longer one
+
+/// Whether a window takes this event: a frame of more than `osc::REPORT_LIMIT` bytes is dropped whole, and nobody is told.
+fn is_taken(event: &chat::Event) -> bool {
+    chat::event_command(&key(), event).len() <= crate::osc::REPORT_LIMIT
+}
+
+/// What a window holds after an agent that lists `count` models, with a line of words under each (an agent that offers every model of a few providers),
+/// says its session with the model number `held` as the one that is on: every event that it was told is one that a window takes.
+fn models_told(count: usize, held: usize) -> Result<Window, String> {
+    let note = "A fast model with a long context window that is good at code and takes images as well as text, from this provider.";
+    let options: Vec<Value> = (0..count)
+        .map(|n| json!({"value": format!("openrouter/vendor-{n}/model-{n}"), "name": format!("OpenRouter: Vendor {n} Model {n}"), "description": note}))
+        .collect();
+    let mut talk = Talk::new(Options { cwd: own_folder(), ..chatty() });
+    talk.up_saying(json!({"configOptions": [
+        {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "default",
+            "options": [{"value": "default", "name": "Default"}, {"value": "plan", "name": "Plan"}, {"value": "auto", "name": "Auto"}]},
+        {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": format!("openrouter/vendor-{held}/model-{held}"), "options": options},
+    ]}));
+    let mut window = Window::default();
+    for event in talk.heard() {
+        need(is_taken(&event), || format!("an event of {} bytes is more than a window takes: {}", chat::event_command(&key(), &event).len(), format!("{event:?}").chars().take(40).collect::<String>()))?;
+        window.log.apply(event);
+    }
+    Ok(window)
+}
+
+#[test]
+fn a_list_of_models_that_is_more_than_a_window_takes_is_told_as_the_first_that_fit_and_the_one_that_is_held_and_one_that_fits_is_told_whole() {
+    // A hundred and fifty of them, as a window takes them: all of them are told.
+    let window = models_told(150, 7).expect("an event that a window takes");
+    let model = setting_of(&window, "model").expect("the model setting");
+    assert_eq!(model.choices.len(), 150);
+    assert_eq!(setting_of(&window, "mode").expect("the mode setting").choices.len(), 3);
+    // Six hundred of them are an event of a hundred and forty thousand bytes, which a window drops whole: no choice of a model, and no choice of a mode, was ever drawn.
+    let window = models_told(600, 599).expect("an event that a window takes");
+    let model = setting_of(&window, "model").expect("the model setting");
+    let held = "openrouter/vendor-599/model-599";
+    assert!(model.choices.len() > 100 && model.choices.len() < 600, "{} values are told", model.choices.len());
+    assert_eq!(model.current, held);
+    assert_eq!(model.choices.last().map(|choice| choice.value.as_str()), Some(held), "the model that is on takes the place of the last that is told");
+    let kept = model.choices.len() - 1;
+    assert!(model.choices[..kept].iter().enumerate().all(|(n, choice)| choice.value == format!("openrouter/vendor-{n}/model-{n}")), "the others are the first that the agent listed, in its order");
+    assert_eq!(setting_of(&window, "mode").expect("the mode setting").choices.len(), 3, "a list that is short is told whole whatever is long beside it");
+}
+
+#[test]
+fn a_list_of_commands_that_is_more_than_a_window_takes_is_told_as_the_first_that_fit_and_one_that_fits_is_told_whole() {
+    let said = |count: usize| -> Vec<chat::Event> {
+        let mut talk = Talk::new(Options { cwd: own_folder(), ..chatty() });
+        talk.up();
+        talk.heard();
+        // Longer than the engine keeps of it (240 letters), as the words of a skill are.
+        let about = "Use this skill when the user asks to review, refactor or explain code in a repository, and when they name pull requests, diffs, tests or CI: it reads the files and runs the tools. ".repeat(2);
+        let commands: Vec<Value> = (0..count)
+            .map(|n| json!({"name": format!("plugin-{n}:review-skill-{n}"), "description": about, "input": {"hint": "<files, or the number of a pull request to look at, and what to look for>"}}))
+            .collect();
+        talk.update(json!({"sessionUpdate": "available_commands_update", "availableCommands": commands}));
+        talk.heard()
+    };
+    let commands = |told: &[chat::Event]| told.iter().find_map(|event| match event { chat::Event::Commands { items } => Some(items.len()), _ => None });
+    let told = said(60);
+    assert!(told.iter().all(is_taken));
+    assert_eq!(commands(&told), Some(60));
+    // The most that the engine reads, at the most that it cuts their words to, is more than a window takes.
+    let told = said(200);
+    let widest = told.iter().map(|event| chat::event_command(&key(), event).len()).max().unwrap_or(0);
+    assert!(told.iter().all(is_taken), "an event of {widest} bytes is more than a window takes");
+    assert!(commands(&told).is_some_and(|count| count > 100 && count < 200), "{:?} commands are told", commands(&told));
 }
