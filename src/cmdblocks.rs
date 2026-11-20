@@ -236,6 +236,18 @@ pub(crate) fn scans() -> usize {
     SCANS.with(|scans| scans.get())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many blocks the searches of `Blocks::block_at` have looked at on this thread: what a test bounds by the number of blocks, where a clock would have to guess at the machine.
+    static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many blocks the searches of `Blocks::block_at` on this thread have looked at so far.
+#[cfg(test)]
+pub(crate) fn looked_at() -> usize {
+    LOOKED_AT.with(|looked| looked.get())
+}
+
 /// The blocks of a terminal, oldest first, and the places a prompt began, which are more of them: a prompt answered
 /// with Return alone is not a block and is a stop all the same.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -306,7 +318,11 @@ impl Blocks {
 
     /// The block that has this row in it, by a binary search: ten thousand blocks are fourteen steps.
     pub fn block_at(&self, line: Line) -> Option<&Block> {
-        let after = self.list.partition_point(|block| block.prompt_line <= line);
+        let after = self.list.partition_point(|block| {
+            #[cfg(test)]
+            LOOKED_AT.with(|looked| looked.set(looked.get() + 1));
+            block.prompt_line <= line
+        });
         let block = &self.list[after.checked_sub(1)?];
         (line <= block.end_line()).then_some(block)
     }
@@ -1985,6 +2001,24 @@ mod tests {
             assert!(blocks.block_at(Line(first + 3)).is_none(), "{n} +3");
         }
         assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "{:?} for 160,000 lookups in a list of {count}", started.elapsed());
+    }
+
+    #[test]
+    fn a_row_is_found_in_its_block_by_looking_at_a_few_blocks_and_not_at_each_one_before_it() {
+        // Forty thousand blocks of four rows each, and every row asked for. What a search looks at is counted (`looked_at`), and for that many blocks it is the digits of their number in two
+        // at the most, where a walk from the first block looks at thousands of them: a count does not wait on the machine, as the time that the test above allows does.
+        let count: i32 = 40_000;
+        let found: Vec<Mark> = (0..count).map(|n| mark(-(4 * count) + 4 * n + 1)).collect();
+        let blocks = Blocks::build(&Plain(0), &found);
+        assert_eq!(blocks.len(), count as usize);
+        let most = (usize::BITS - blocks.len().leading_zeros() + 1) as usize;
+        for row in -(4 * count)..0 {
+            let before = looked_at();
+            let block = blocks.block_at(Line(row));
+            let looked = looked_at() - before;
+            assert!((1..=most).contains(&looked), "row {row}: {looked} blocks were looked at, of {count}, where {most} are the most that a search which halves them looks at");
+            assert_eq!(block.is_some(), row.rem_euclid(4) != 3, "row {row}");
+        }
     }
 
     #[test]
