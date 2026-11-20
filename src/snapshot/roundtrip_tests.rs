@@ -217,6 +217,22 @@ fn a_row_that_wrapped_into_a_row_with_something_in_it_is_still_one_line_with_it(
 }
 
 #[test]
+fn taking_a_snapshot_leaves_the_alternate_screen_as_it_was_where_a_program_turned_wrapping_off() {
+    // The alternate screen is drawn again in the terminal that the snapshot is taken of, and a row that wrapped is drawn by letting it wrap.
+    let mut term = terminal(10, 4);
+    feed(&mut term, b"\x1b[?1049hxxxxxxxxxxxxxxxxxxxxxxxxx\r\nend\x1b[?7l");
+    let rows = |term: &Term<Quiet>| (0..4).map(|line| row_text_of(term.grid(), line)).collect::<Vec<_>>();
+    let before = rows(&term);
+    assert_eq!(before, ["xxxxxxxxxx", "xxxxxxxxxx", "xxxxx", "end"]);
+    let bytes = snapshot(&mut term, None);
+    assert_eq!(rows(&term), before, "the screen that a snapshot was taken of is not what it was");
+    assert!(!term.mode().contains(TermMode::LINE_WRAP), "wrapping is off again where the program turned it off");
+    let mut fresh = terminal(10, 4);
+    feed(&mut fresh, &bytes);
+    assert_eq!(differs(&term, &fresh), None);
+}
+
+#[test]
 fn what_is_kept_of_the_scrollback_has_the_row_with_nothing_in_it_that_a_wrapped_row_went_on_in() {
     let mut term = terminal(6, 5);
     feed(&mut term, b"xxxxxx \r\nB\r\nC");

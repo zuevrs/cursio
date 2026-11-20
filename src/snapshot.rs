@@ -650,7 +650,17 @@ pub fn snapshot<T: EventListener>(term: &mut Term<T>, title: Option<&str>) -> Ve
         term.swap_alt();
         let primary = paint(term, true);
         term.swap_alt();
-        Processor::<StdSyncHandler>::new().advance(term, &alternate);
+        // A row that wrapped is drawn by letting it wrap, which a program that turned wrapping off has left this terminal not doing: it is on for the
+        // drawing and off again after it.
+        let wraps = term.mode().contains(TermMode::LINE_WRAP);
+        let mut processor = Processor::<StdSyncHandler>::new();
+        if !wraps {
+            processor.advance(term, b"\x1b[?7h");
+        }
+        processor.advance(term, &alternate);
+        if !wraps {
+            processor.advance(term, b"\x1b[?7l");
+        }
 
         out.extend(primary);
         out.extend_from_slice(b"\x1b[?1049h");
