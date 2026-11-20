@@ -39,9 +39,10 @@ impl Reach {
         Some(Reach { old: span(old)?, new: span(new)? })
     }
 
-    /// The first line after the piece, in the file that was and in the file that is.
-    fn ends(&self) -> (usize, usize) {
-        (self.old.0 + self.old.1, self.new.0 + self.new.1)
+    /// The first line after the piece, in the file that was and in the file that is; none where the head has the piece begin so late that no number comes
+    /// after it.
+    fn ends(&self) -> Option<(usize, usize)> {
+        Some((self.old.0.checked_add(self.old.1)?, self.new.0.checked_add(self.new.1)?))
     }
 }
 
@@ -52,7 +53,7 @@ fn span(text: &str) -> Option<(usize, usize)> {
         Some((first, len)) => (first.parse().ok()?, len.parse().ok()?),
         None => (text.parse().ok()?, 1),
     };
-    Some((if len == 0 { first + 1 } else { first }, len))
+    Some((if len == 0 { first.checked_add(1)? } else { first }, len))
 }
 
 /// A stretch of lines that the diff does not show: before the first piece, between two pieces, or after the last.
@@ -79,14 +80,14 @@ pub fn gaps(shown: &Diff, total: Option<usize>) -> Option<Vec<Gap>> {
     }
     let mut found = vec![Gap { at: 0, new: 1, old: 1, hidden: Some(first.new.0.checked_sub(1)?) }];
     for (ix, pair) in reaches.windows(2).enumerate() {
-        let ((old_end, new_end), next) = (pair[0].ends(), pair[1]);
+        let ((old_end, new_end), next) = (pair[0].ends()?, pair[1]);
         let (hidden_new, hidden_old) = (next.new.0.checked_sub(new_end)?, next.old.0.checked_sub(old_end)?);
         if hidden_new != hidden_old {
             return None;
         }
         found.push(Gap { at: ix + 1, new: new_end, old: old_end, hidden: Some(hidden_new) });
     }
-    let (old_end, new_end) = reaches.last()?.ends();
+    let (old_end, new_end) = reaches.last()?.ends()?;
     let trailing = shown
         .hunks
         .last()?
