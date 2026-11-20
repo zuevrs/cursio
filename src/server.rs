@@ -3634,7 +3634,12 @@ impl Server {
         for item in items {
             match item {
                 HeldInput::Say { text, enter } => self.say_on(pane, bracketed, &text, enter, |_| {}),
-                HeldInput::Keys { keys } => self.press(pane.id, keys, |_| {}),
+                // The pane's lock is the caller's and is not asked for again (`press` does, to see that the program has not ended: it was seen above).
+                HeldInput::Keys { keys } => {
+                    if let Some(target) = self.pane(pane.id) {
+                        Self::press_on(target, keys, |_| {});
+                    }
+                }
             }
         }
     }
@@ -4947,6 +4952,13 @@ impl Server {
         if lock(&pane.inner).exited.is_some() {
             return done(Err("the program in that pane has ended".into()));
         }
+        Self::press_on(pane, keys, done);
+    }
+
+    /// `press` for a pane that is found and has not ended. It asks for none of the pane's locks (the thread that presses the keys does, one key after the other), so a thread that has the pane's
+    /// lock in hand can call it, as it cannot ask for the lock that it holds (`flush_held_inputs_locked`).
+    fn press_on(pane: Arc<Pane>, keys: Vec<String>, done: impl FnOnce(Result<(), String>) + Send + 'static) {
+        let id = pane.id;
         if let Some(unknown) = keys.iter().find(|key| control::key_bytes(key, false).is_none()) {
             return done(Err(format!("{unknown} is not a key")));
         }
@@ -7218,6 +7230,11 @@ mod config_lock_tests;
 #[cfg(test)]
 #[path = "server_slow_window_tests.rs"]
 mod slow_window_tests;
+
+/// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
+#[cfg(test)]
+#[path = "server_held_keys_tests.rs"]
+mod held_keys_tests;
 
 /// What a Manager's agent is told of a helper that is closed, whose program ends, or that is lost, each in one line with the cause (`research60` I08).
 #[path = "server_ends.rs"]
