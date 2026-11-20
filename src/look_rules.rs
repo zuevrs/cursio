@@ -30,6 +30,9 @@
 //!
 //! The seventh is what may move (`motion_tests.rs`, A829). The window tells an agent's work by ONE thing that moves, so every spinner, loader, shimmer and breathing
 //! dot of the program is in a table with its file, its count and the place of the window it stands for, and a new one fails there until it has a row and a reason.
+//!
+//! The eighth is the three greys of the words (`ink_ladder_tests.rs`, b2898, the owner's A1023). In every look that ships, Classic and the Glass, the quiet words and the faintest stand apart from the text and from each other
+//! by the aim of `theme::ink_ladder_tests`; a look that does not has a row with how near it stands and why, and the table only gets shorter.
 
 #[path = "look_rules/capsule_tests.rs"]
 mod capsule_tests;
@@ -43,6 +46,10 @@ mod frame_tests;
 #[cfg(feature = "gui")]
 #[path = "look_rules/one_rounding_tests.rs"]
 mod one_rounding_tests;
+// The three greys of the words in every look that ships (b2898): it reads the colours of the looks, which are the window's.
+#[cfg(feature = "gui")]
+#[path = "look_rules/ink_ladder_tests.rs"]
+mod ink_ladder_tests;
 
 const ICON_ALLOW_CAP: usize = 5;
 const STOP_ALLOW_CAP: usize = 5;
