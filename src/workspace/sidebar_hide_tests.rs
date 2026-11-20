@@ -30,7 +30,7 @@ const GUTTER: f32 = crate::design::GLASS_GUTTER;
 /// what the test moves, so a first frame that took seconds at the gate's load finished a glide that the test meant to look at half way. With the pin the
 /// clock moves only by `pass` and `settle`, and how fast the machine is changes nothing. The window lock goes before the pin does, as in the tests of
 /// `split_motion_window_tests`: the fields drop in the order they are written, and both are only held for their `Drop`, so their names start with `_`.
-struct Held {
+pub(super) struct Held {
     _lock: crate::probe::WindowGuard,
     _clock: crate::widgets::TestStepClockGuard,
 }
@@ -47,7 +47,7 @@ impl Drop for Held {
     }
 }
 
-type Scene = (Held, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (Held, AnyWindowHandle, Entity<Workspace>);
 
 /// A window `width` points wide with two tabs, the tabs in the strip or in the list as `layout` says and the hiding as `hide` says.
 fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hide: TabsHide) -> Scene {
@@ -90,8 +90,44 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hide: TabsHide)
     scene
 }
 
+/// A window the way the app opens it, in the Glass (`theme::open_window`: the library's root over it is clear, so a place that nothing was painted on is where the system's glass shows through), 860 points wide with two
+/// tabs, the list at `side` and the hiding as `hide` says. The window is in front and its front pane has the keyboard, as in `open`, and nothing glides unless a test asks for it. Where a build cannot wear the Glass
+/// (`theme::glass_supported`) the window keeps the look it has, and a test that reads the Glass goes back before it reads.
+pub(super) fn open_glass(cx: &mut TestAppContext, side: crate::config::TabsSide, hide: TabsHide) -> Scene {
+    let clock = crate::widgets::step_clock_in_test();
+    let guard = Held { _lock: crate::probe::lock_window(), _clock: clock };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                ws.config.tabs = TabsLayout::Vertical;
+                ws.config.tabs_side = side;
+                ws.config.tabs_hide = hide;
+                for n in 0..2u32 {
+                    tab_of(&mut ws, &[100 + n], &format!("tab {n}"), window, cx);
+                }
+                ws.active = 0;
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        view.update(cx, |ws, cx| {
+            ws.focus_current(window, cx);
+            ws.set_interface_style(crate::config::InterfaceStyle::Glass, window, cx);
+        });
+    })
+    .expect("the window is open");
+    motion(cx, false);
+    resize_to(cx, handle, 860.0);
+    (guard, handle, view)
+}
+
 /// Time passes for what eases in (the column that comes or goes), and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
+pub(super) fn settle(cx: &mut TestAppContext) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -173,21 +209,21 @@ fn the_setting_does_nothing_to_a_window_that_has_its_tabs_along_the_top(cx: &mut
 
 /// Where the pointer rests to bring the drawer (inside the edge of six points), and the places that the tests move it to: a place in the drawer
 /// (it is `model::WIDTH` wide at rest), a place over the panes, and the middle of the window's height.
-const AT_THE_EDGE: f32 = 2.0;
-const IN_THE_DRAWER: f32 = 100.0;
-const OVER_THE_PANES: f32 = 600.0;
-const MIDDLE: f32 = 300.0;
+pub(super) const AT_THE_EDGE: f32 = 2.0;
+pub(super) const IN_THE_DRAWER: f32 = 100.0;
+pub(super) const OVER_THE_PANES: f32 = 600.0;
+pub(super) const MIDDLE: f32 = 300.0;
 /// Where a hand of the swipe begins to bring the list from the left edge (the band of `sidebar::swipe`).
 const SWIPE_FROM_THE_EDGE: f32 = 6.0;
 
 /// The window drawn once.
-fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
 /// Time passes (`ms` of the executor's clock and of the widgets', so that what was set to wake up wakes) and the window is drawn once, as a
 /// person's screen is while they wait.
-fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, ms: u64) {
+pub(super) fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, ms: u64) {
     let time = Duration::from_millis(ms);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -197,7 +233,7 @@ fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, ms: u64) {
 
 /// What the system says about motion, as the window is told it, and what the widgets then say (`widgets::moves()`). The flag is the process's:
 /// a test that turns it holds the window lock (the `Scene`'s guard), and asks again for as long as another window's test turns it back.
-fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
+pub(super) fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
     let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
     loop {
         cx.update(|cx| {
@@ -230,7 +266,7 @@ fn here(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
 }
 
 /// The pointer is at (`x`, `y`) of the window with no button down.
-fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+pub(super) fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
     send(cx, handle, vec![PlatformInput::MouseMove(MouseMoveEvent { position: here(x, y), pressed_button: None, modifiers: Modifiers::none() })]);
 }
 
@@ -241,7 +277,7 @@ fn leave(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
 
 /// A press and a lift of the left button at (`x`, `y`), `clicks` of them in a row (a press on a button of the bar is a double one, as the
 /// swipe's tests make it: the test window takes a single one for a place that drags the window).
-fn press_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32, clicks: usize) {
+pub(super) fn press_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32, clicks: usize) {
     let position = here(x, y);
     send(
         cx,
@@ -291,16 +327,16 @@ fn type_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 }
 
 /// The window's own reading of itself, for a test: a closure over the workspace, and one that may change it.
-fn read<R>(cx: &mut TestAppContext, workspace: &Entity<Workspace>, f: impl FnOnce(&Workspace) -> R) -> R {
+pub(super) fn read<R>(cx: &mut TestAppContext, workspace: &Entity<Workspace>, f: impl FnOnce(&Workspace) -> R) -> R {
     cx.update(|cx| f(workspace.read(cx)))
 }
 
-fn edit<R>(cx: &mut TestAppContext, workspace: &Entity<Workspace>, f: impl FnOnce(&mut Workspace, &mut Context<Workspace>) -> R) -> R {
+pub(super) fn edit<R>(cx: &mut TestAppContext, workspace: &Entity<Workspace>, f: impl FnOnce(&mut Workspace, &mut Context<Workspace>) -> R) -> R {
     cx.update(|cx| workspace.update(cx, f))
 }
 
 /// Whether the drawer is up, as the window's one rule says.
-fn up(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+pub(super) fn up(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
     read(cx, workspace, |ws| ws.sidebar.hiding.drawer.is_up())
 }
 
@@ -798,13 +834,14 @@ fn the_list_that_hides_has_its_chip_in_the_drawer_and_is_narrowed_only_while_the
     assert!(!read(cx, &workspace, |ws| ws.list_narrowed_now()), "and nothing is narrowed where nothing is drawn");
 }
 
-/// The drawer is SOLID and it is the colour that the list shows (his A1018): it was filled with the window's `Ground` at alpha 1, which reads far darker than the list on the Glass, where the
-/// list is the sidebar's fill laid over the system's glass. Classic is solid, so the drawer is the list's own colour exactly; in the Glass the drawer, which has to cover the panes, is
-/// that fill laid over the glass that a middle-grey desktop gives under the window's tint (`drawer_ground`). Read from what the window painted at a place of the column that holds no
-/// row, with the list in the layout and then as the drawer.
+/// The drawer is the colour that the list shows, in Classic and in the Glass (his A1018, and his A1037c: the third time he named it). The drawer was filled with the window's `Ground` at alpha 1, which reads far
+/// darker than the list on the Glass, where the list is the sidebar's fill laid over the system's glass; then with that fill laid over a grey desktop of the platform's numbers, SOLID, which is the list's
+/// colour over that grey and over no other desktop. Classic is solid, so the drawer is the list's own colour exactly, solid. MENDED to the new fact (rule 8): in the Glass the drawer lays no fill and the panes are
+/// cut away under its strip, so it is NOT solid: the glass shows through it as it does through the list, and it reads what the list reads at the place, all four channels, over whatever desktop there is (it read
+/// the list's fill over a middle grey, with an alpha of 1). Read from what the window painted at a place of the column that holds no row, with the list in the layout and then as the drawer.
 #[gpui_kit::test]
-fn the_drawer_is_solid_and_the_colour_that_the_list_shows_in_the_glass_and_in_classic(cx: &mut TestAppContext) {
-    use super::glass_ground_window_tests::{colour, picture, within_a_level};
+fn the_drawer_is_the_colour_that_the_list_shows_in_the_glass_and_in_classic(cx: &mut TestAppContext) {
+    use super::glass_ground_window_tests::{picture, within_a_level};
     use crate::config::InterfaceStyle;
     let clock = crate::widgets::step_clock_in_test();
     let _guard = Held { _lock: crate::probe::lock_window(), _clock: clock };
@@ -856,13 +893,12 @@ fn the_drawer_is_solid_and_the_colour_that_the_list_shows_in_the_glass_and_in_cl
         settle(cx);
         let drawer = picture(cx, handle).colour_at(100.0, 400.0);
         assert!(up(cx, &workspace), "{name}: the drawer is up");
-        assert!((drawer[3] - 1.0).abs() <= 1.0 / 255.0, "{name}: the drawer is solid, the panes do not show through it: {drawer:?}");
         if theme.glass {
-            let [r, g, b, a] = theme.tint;
-            let glass = colour(crate::theme::over(gpui_kit::Rgba { r, g, b, a }.into(), gpui_kit::Rgba { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }.into()));
-            let wanted: [f32; 4] = std::array::from_fn(|ix| list[ix] + glass[ix] * (1.0 - list[3]));
-            assert!(within_a_level(drawer, wanted), "{name}: the drawer is the list's fill {list:?} over the glass of a middle-grey desktop {glass:?}, {wanted:?}, and it is {drawer:?}");
+            // Mended to the new fact (rule 8): the glass shows through the drawer, as through the list, and nothing of a pane does.
+            assert!(drawer[3] < 1.0 - 1.0 / 255.0, "{name}: the drawer lays no fill, the glass shows through it as through the list: {drawer:?}");
+            assert!(within_a_level(drawer, list), "{name}: the drawer is what the list is, {list:?}, over any desktop, and it is {drawer:?}");
         } else {
+            assert!((drawer[3] - 1.0).abs() <= 1.0 / 255.0, "{name}: the drawer is solid, the panes do not show through it: {drawer:?}");
             assert!(within_a_level(drawer, list), "{name}: the drawer is the colour of the list {list:?}, and it is {drawer:?}");
         }
         // Back to the list in the layout for the other style.
@@ -875,19 +911,36 @@ fn the_drawer_is_solid_and_the_colour_that_the_list_shows_in_the_glass_and_in_cl
     }
 }
 
-/// His window is the dark look on the glass of macOS 26: in his picture of 2026-11-19 the list's tone, the Thread's pane and the gaps between the panes read 40 of 255 and the drawer read 57 (his words
-/// of 2026-11-20, «у нее цвет другой при наведении. не такой как при ручном раскрытии»): the drawer was laid over a middle grey, and the desktop under his window is darker. Pure arithmetic over the look as
-/// that glass makes it (the offscreen build never wears it, so the platform is named): the drawer reads the list's 40, within a level, and is solid.
+/// His window is the dark look on the glass of macOS 26: in his picture of 2026-11-19 the list's tone, the Thread's pane and the gaps between the panes read 40 of 255 and the drawer read 57; in his two pictures of
+/// 2026-11-20 the list read 22 and the drawer 40 (his words, «у нее цвет другой при наведении. не такой как при ручном раскрытии»). The drawer was a flat colour worked out over an assumed grey desktop (57 over a
+/// middle grey, then 39.7 over the grey that the day's list came from), so it matched the one desktop that it was worked out for and no other: the list shows the REAL glass under the window's ground. MENDED to the new
+/// fact (rule 8): there is no number for the drawer to match. On the Glass it lays NO FILL, whatever the look, the platform and the tint, and the glass shows through it as it does through the list (the window tests
+/// of `sidebar_hide_glass_tests` read that at four places, with a bright pane under the strip); a solid ground (Classic) is laid as it is, exactly the list's own colour; and a window with a native page of the
+/// Browser keeps the flat fill that it had, solid, since a system view is not cut by the window's own clip. Pure arithmetic over the look as each platform makes it (the offscreen build never wears the glass
+/// of macOS 26, so the platform is named).
 #[test]
-fn the_drawer_on_the_glass_of_macos_26_reads_the_forty_of_255_that_his_list_and_pane_show() {
+fn the_glass_lays_no_fill_on_the_drawer_whatever_its_tint_and_a_solid_ground_or_a_native_page_keeps_one() {
     use crate::glass_style::{Platform, Strength};
-    let scheme = crate::theme::schemes::find("dark").expect("the dark look is in the catalogue");
-    let glass = crate::theme::Theme::from_scheme(scheme).glassy_on(Platform::MacTinted, Strength::Calm);
-    assert!(glass.tint_counted, "the glass of macOS 26 is the one whose tint the system lays");
-    let drawer = super::sidebar_hide::drawer_ground(&glass);
-    let level = (drawer.to_rgb().r * 255.0).round() as i32;
-    assert!((drawer.a - 1.0).abs() < f32::EPSILON, "the drawer is solid, the panes do not show through it: {drawer:?}");
-    assert!((level - 40).abs() <= 1, "the drawer reads {level} of 255 where his list and pane read 40 (it read 57 over a middle grey)");
+    use crate::theme::{Appearance, Theme};
+    for look in [Appearance::Dark, Appearance::Light] {
+        let scheme = crate::theme::schemes::default_for(look);
+        for platform in [Platform::Mac, Platform::MacTinted, Platform::Windows] {
+            for strength in [Strength::Calm, Strength::Clear] {
+                let glass = Theme::from_scheme(scheme).glassy_on(platform, strength);
+                let what = format!("{look:?} on {platform:?} at {strength:?}");
+                assert!(glass.glass && glass.window_ground().a < 1.0, "{what}: the ground of the Glass lets the glass through: {:?}", glass.window_ground());
+                assert_eq!(super::sidebar_hide::drawer_fill_of(&glass, false), None, "{what}: the drawer paints nothing, the glass shows through it as through the list");
+                let flat = super::sidebar_hide::drawer_fill_of(&glass, true).expect("a window with a native page keeps the flat fill");
+                assert!((flat.a - 1.0).abs() < f32::EPSILON, "{what}: and it is solid, the page under it is not cut by the window's clip: {flat:?}");
+            }
+        }
+        // Classic is solid already: the drawer is laid as the list's own colour, with a native page or without.
+        let classic = Theme::from_scheme(scheme);
+        assert!(!classic.glass, "{look:?}: the look as it comes is Classic");
+        for native in [false, true] {
+            assert_eq!(super::sidebar_hide::drawer_fill_of(&classic, native), Some(classic.window_ground()), "{look:?}, native page {native}: the drawer is the list's colour, solid");
+        }
+    }
 }
 
 #[gpui_kit::test]

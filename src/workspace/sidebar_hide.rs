@@ -21,6 +21,11 @@
 //! `tabs_hide` is not touched. The window has the one `Hiding` and the one branch of the frame, so a window never has two drawers; the mark of a tab that waits
 //! (`render_hide_mark`) and the keys that count the list as it is drawn (`list_hides`) are still the hiding list's only.
 //!
+//! On the Glass the drawer lays no fill of its own (his A1037c, 2026-11-20): the list in the layout paints nothing and shows the window's ground over what the system's glass shows behind the window, and
+//! a flat colour worked out over an assumed desktop reads like it over that one desktop only. So the glass shows through the drawer too, and what lies under its strip is cut away instead
+//! (`layer_beside_drawer`: a clip from the drawer's edge to the window's other edge, not a shift, so the panes stay where they are laid out); its shadow is cast beside the strip
+//! (`render_drawer_cast`). Where the ground is solid (Classic), and where a native page of the Browser is the system's own view that the clip does not reach, the drawer keeps its fill (`drawer_fill_of`).
+//!
 //! The ears are one layer of the frame that paints nothing and hears the pointer in the capture phase, as the swipe's ear hears the wheel, so
 //! no pane and no card that occludes can hide the pointer from it; it stops nothing. With no drawer in the window there is no layer at all.
 
@@ -150,11 +155,12 @@ const DESKTOP_GREY: f32 = 0.5;
 /// system's tint (34 per cent) over that grey: 39.7 of 255.
 const DESKTOP_GREY_TINTED: f32 = 0.31;
 
-/// What the drawer is filled with: the colour that the list shows. The list paints nothing of its own, the window's ground is under it (`Theme::window_ground`): the sidebar's tone,
-/// solid, in Classic, and on the Glass the sidebar's fill at the glass's alpha, with the system's glass and the desktop showing through. The drawer lies over the panes, so it has to
-/// be solid: where the ground is solid that is the ground itself, and on the Glass it is the same fill laid over what the glass shows behind it, one flat colour (the glass's tint over
-/// the grey desktop that the platform's numbers were measured over). It was the look's `Ground` tone at alpha 1, which is a darker tone than the list's (12 of 255 against 40 in his two
-/// pictures of 2026-11-19), and then, over a middle grey on the glass of macOS 26, a lighter one (57 against 40 in his picture of 2026-11-19).
+/// One flat colour for the list's ground, for a drawer that cannot show the real one: the ground itself where it is solid (Classic: exactly the list's colour), and on the Glass the sidebar's fill laid over the
+/// glass that a grey desktop gives under the window's tint. The list paints nothing of its own, the window's ground is under it (`Theme::window_ground`): the sidebar's tone, solid, in Classic, and on the Glass the
+/// sidebar's fill at the glass's alpha, with the system's glass and the desktop showing through. So on the Glass a flat colour is the list's over the one desktop it was worked out for and not over any other: it
+/// was the look's `Ground` tone at alpha 1 (12 of 255 against 40 in his two pictures of 2026-11-19), then the fill over a middle grey (57 against 40 the same day), then over the grey that his list of that day came from
+/// (40, and over his desktop of 2026-11-20 the list read 22: his A1037c). That is why the Glass does not use it any more: its drawer lays no fill, shows the real glass as the list does, and the layer under it is cut
+/// away (`drawer_fill_of`, `Workspace::layer_beside_drawer`). It stays the fill of a window that has a native page of the Browser, which the cut does not reach, and of every solid ground.
 pub(super) fn drawer_ground(theme: &Theme) -> Hsla {
     let ground = theme.window_ground();
     if ground.a >= 1.0 {
@@ -165,6 +171,24 @@ pub(super) fn drawer_ground(theme: &Theme) -> Hsla {
     let glass = crate::theme::over(gpui_kit::Rgba { r, g, b, a }.into(), gpui_kit::Rgba { r: grey, g: grey, b: grey, a: 1.0 }.into());
     Hsla { a: 1.0, ..crate::theme::over(ground, glass) }
 }
+
+/// What the drawer is filled with, if anything. A solid ground (Classic) is laid as it is: the drawer is the list's own colour. On the Glass the drawer lays NOTHING, whatever the look, the platform and the tint: the
+/// real glass shows through it as it does through the list, over any desktop, and the panes under its strip are cut away so that none of them shows (`Workspace::layer_beside_drawer`). A native page of the Browser is
+/// the system's own view, laid over the window by the system and not by GPUI, so the cut does not reach it: a window that has one keeps the flat fill that it had (`drawer_ground`), with the page covered by it.
+pub(super) fn drawer_fill_of(theme: &Theme, native_page: bool) -> Option<Hsla> {
+    (theme.window_ground().a >= 1.0 || native_page).then(|| drawer_ground(theme))
+}
+
+/// Where the drawer's right edge is (its left one for a list at the right), in real points from the window's edge that it comes out of: where the box that `render_drawer` lays ends, which is where the
+/// layer is cut and where the shadow's box begins. The width and the part of it that is still outside the window are each a length of the interface scale, which rounds to the half point, so the edge is worked out
+/// the way the box is laid (a sum of the two) and not as one length of the part that has come in: at 125 per cent a width of 301 with the drawer half way out ends at 188.5, and the part alone would say 188.
+pub(super) fn drawer_edge(width: f32, out: f32) -> f32 {
+    crate::scale::lens(width) + crate::scale::lens(-width * (1.0 - out))
+}
+
+/// How far inside the drawer's edge the cut of its shadow begins: one point, the width of the hairline, which lies over it. The scene drops a shadow whose own rectangle does not reach into the clip it is drawn in
+/// (`Scene::insert_primitive`), and the rectangle of a shadow with no spread ends where its box does, so a cut that began exactly at the edge would drop it. One hair in, the shadow's body shows only under the hairline.
+const CAST_UNDER_HAIR: f32 = 1.0;
 
 impl Workspace {
     /// Whether the setting asks for a list that hides: it is on and the tabs are in the list.
@@ -474,10 +498,15 @@ impl Workspace {
         self.sidebar.hiding.drawn
     }
 
-    /// The drawer over the panes: the column of the list at its width, `out` of the way out from the left edge, with a hairline and a
-    /// shadow at its right edge. It is filled solid (a glass window's ground has an alpha, and the panes would show through), in the colour that the list shows
-    /// (`drawer_ground`), and it occludes, so that what is under it does not hover or take a click.
-    pub(super) fn render_drawer(&self, width: f32, out: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// What this frame's drawer is filled with, if anything (`drawer_fill_of`): none on the Glass, the flat fill where the ground is solid or a native page of the Browser is in the window.
+    pub(super) fn drawer_fill(&self) -> Option<Hsla> {
+        drawer_fill_of(&self.theme, self.native_active())
+    }
+
+    /// The drawer over the panes: the column of the list at its width, `out` of the way out from the edge that the list stands at, with a hairline at the edge of it and a shadow. With a `fill` (a solid ground, or a native
+    /// page under it) it is a box of that colour that casts the shadow itself. Without one, on the Glass, it is the window's ground that shows in the strip, as it does for the list, and the layer under the strip
+    /// is cut away (`layer_beside_drawer`) so that no pane shows through; the shadow is cast beside the strip (`render_drawer_cast`). It occludes either way, so that what is under it does not hover or take a click.
+    pub(super) fn render_drawer(&self, width: f32, out: f32, fill: Option<Hsla>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let at_right = self.list_at_right();
         let column = self.side_column(width, true, window, cx);
@@ -494,8 +523,7 @@ impl Workspace {
                 .when(at_right, |this| this.right(px(-width * (1.0 - out))))
                 .w(px(width))
                 .h_full()
-                .bg(drawer_ground(&theme))
-                .shadow(design::shadow(&theme, Tone::Floating))
+                .when_some(fill, |this, fill| this.bg(fill).shadow(design::shadow(&theme, Tone::Floating)))
                 .occlude()
                 .child(column)
                 .child(
@@ -511,6 +539,71 @@ impl Workspace {
             || "tabs-drawer".to_string(),
         )
         .into_any_element()
+    }
+
+    /// The bar, the panes and the rest of the layer, under a drawer that lays no fill: cut away from the drawer's edge to the window's other edge, so that the strip the drawer covers is the window's own ground and
+    /// nothing that lies under it shows there. It is a clip and not a shift: the layer is laid out where it always was (the panes do not move for the drawer), only what is drawn of it and what the pointer reaches
+    /// is the part beside the drawer, and the clip follows the drawer's edge frame by frame while it comes and goes. The holder is as big as the window and stands where the window does, so that everything in it is laid
+    /// out exactly as it is without the clip; the list that slides the panes (`slide_layer`) is laid inside it as it is anywhere else.
+    pub(super) fn layer_beside_drawer(
+        &self,
+        root: gpui_kit::Div,
+        layer: Vec<AnyElement>,
+        width: f32,
+        out: f32,
+        viewport: (f32, f32),
+        window_size: gpui_kit::Size<Pixels>,
+    ) -> gpui_kit::Div {
+        let edge = drawer_edge(width, out);
+        let at_right = self.list_at_right();
+        let holder = div()
+            .absolute()
+            .top_0()
+            .w(window_size.width)
+            .h(window_size.height)
+            .when(!at_right, |this| this.left(crate::scale::raw(-edge)))
+            .when(at_right, |this| this.left_0());
+        let holder = self.slide_layer(holder, layer, viewport);
+        root.child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .overflow_hidden()
+                .when(!at_right, |this| this.left(crate::scale::raw(edge)).right_0())
+                .when(at_right, |this| this.left_0().right(crate::scale::raw(edge)))
+                .child(holder),
+        )
+    }
+
+    /// The shadow of a drawer that lays no fill, cast beside the strip and not under it. A shadow is not cut out under the box that casts it (only an inset one is clipped to its box), so on a box that lets the glass
+    /// through it would darken the strip itself, and a test cannot see a shadow to tell. It is cast from a second box that has the drawer's own place and size, inside a cut that begins at the drawer's edge (`CAST_UNDER_HAIR`
+    /// says why one hair inside it), so that what shows of it is what falls on the panes. It takes no press and no hover: it is a box with no handler, and the drawer's own box occludes.
+    pub(super) fn render_drawer_cast(&self, width: f32, out: f32) -> AnyElement {
+        let theme = self.theme;
+        let at_right = self.list_at_right();
+        let begins = drawer_edge(width, out) - CAST_UNDER_HAIR;
+        // The drawer's place inside that cut: `width` back from the edge it comes out of, and the hair that the cut begins inside it.
+        let behind = CAST_UNDER_HAIR - crate::scale::lens(width);
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .overflow_hidden()
+            .when(!at_right, |this| this.left(crate::scale::raw(begins)).right_0())
+            .when(at_right, |this| this.left_0().right(crate::scale::raw(begins)))
+            .child(probe::named(
+                div()
+                    .absolute()
+                    .top_0()
+                    .h_full()
+                    .w(px(width))
+                    .when(!at_right, |this| this.left(crate::scale::raw(behind)))
+                    .when(at_right, |this| this.right(crate::scale::raw(behind)))
+                    .shadow(design::shadow(&theme, Tone::Floating)),
+                || "tabs-drawer-shadow".to_string(),
+            ))
+            .into_any_element()
     }
 
     /// What a scripted run reads of the drawer (`describe`): whether it is up and what brought it, or that the window has no room for a list.
