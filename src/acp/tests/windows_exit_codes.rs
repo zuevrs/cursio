@@ -1,7 +1,10 @@
 //! The code that a Windows program ends with is 32 bits wide, and an agent that is written in JavaScript says it as the unsigned number that it is: a crash
-//! (0xC0000005, an access violation) is 3221225477 there and -1073741819 for a program of Rust. A row says how a command ended with either.
+//! (0xC0000005, an access violation) is 3221225477 there and -1073741819 for a program of Rust. A row says how a command ended with either, and the
+//! terminal that this program keeps for an agent (`terminal/create`) tells the agent the unsigned one, which is what the protocol's `exitCode` is (a `uint32`).
 
 use super::*;
+#[cfg(windows)]
+use super::client_terminal::Run;
 
 /// What a command that an agent says ended with `raw` is told to have ended with.
 fn code_of(raw: Value) -> Option<i32> {
@@ -39,4 +42,25 @@ fn a_crash_that_the_terminal_of_a_command_ends_with_is_told_with_its_code() {
         })
         .collect();
     assert_eq!(ended, [vec![Detail::Output("boom".to_string()), Detail::Exit(-1_073_741_819)]]);
+}
+
+/// A crash is how a command of the client's terminal ends where a program is missing a library or reads what is not its own, and Rust hands the code of
+/// it over as a negative number: it is told to the agent as the 32 bits that it is, and never as nothing (`null` is what a signal says, and Windows has none).
+#[cfg(windows)]
+#[test]
+fn a_command_of_the_clients_terminal_that_a_crash_ended_is_told_with_its_code_and_not_with_none() {
+    let mut run = Run::new();
+    let made = run.call("terminal/create", json!({"command": "cmd", "args": ["/c", "exit 3221225477"]}));
+    let terminal = made["result"]["terminalId"].as_str().unwrap_or_else(|| panic!("no terminal was made: {made}")).to_string();
+    let ended = run.call("terminal/wait_for_exit", json!({"terminalId": terminal}));
+    assert_eq!(ended["result"], json!({"exitCode": 3_221_225_477_u64, "signal": null}), "{ended}");
+    let said = run.call("terminal/output", json!({"terminalId": terminal}));
+    assert_eq!(said["result"]["exitStatus"], json!({"exitCode": 3_221_225_477_u64, "signal": null}), "{said}");
+    // One that ended well, and one that ended with a small code, are told as they were.
+    for (script, code) in [("exit 0", 0), ("exit 3", 3)] {
+        let made = run.call("terminal/create", json!({"command": "cmd", "args": ["/c", script]}));
+        let terminal = made["result"]["terminalId"].as_str().unwrap_or_else(|| panic!("no terminal was made: {made}")).to_string();
+        let ended = run.call("terminal/wait_for_exit", json!({"terminalId": terminal}));
+        assert_eq!(ended["result"], json!({"exitCode": code, "signal": null}), "{script}: {ended}");
+    }
 }
