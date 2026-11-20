@@ -147,8 +147,8 @@ impl SettingsView {
         let source = self.agent_page_source();
         #[cfg(all(test, feature = "offscreen"))]
         if self.catalogue.agent_page.source.is_some() {
-            self.catalogue.agent_page.read = Some((vendor, Data::read(vendor, &known, &found, &source)));
-            cx.notify();
+            let data = Data::read(vendor, &known, &found, &source);
+            self.agent_page_got(vendor, data, cx);
             return;
         }
         if cfg!(test) {
@@ -156,11 +156,19 @@ impl SettingsView {
         }
         self.catalogue.agent_page._task = Some(cx.spawn(async move |this, cx| {
             let data = cx.background_executor().spawn(async move { Data::read(vendor, &known, &found, &source) }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.catalogue.agent_page.read = Some((vendor, data));
-                cx.notify();
-            });
+            let _ = this.update(cx, |this, cx| this.agent_page_got(vendor, data, cx));
         }));
+    }
+
+    /// What the read of an agent brought, put in the page. The first words of an agent fill four frames that were blocks of no height (`agent_page_unread`), and a row of the page
+    /// that a search went to, which stands under them, is taken down by all of their height after the page was taken to it: the page is taken to the row again (`lit_row_moved`).
+    fn agent_page_got(&mut self, vendor: VendorId, data: Data, cx: &mut Context<Self>) {
+        let first = self.catalogue.agent_page.read.as_ref().is_none_or(|(had, _)| *had != vendor);
+        self.catalogue.agent_page.read = Some((vendor, data));
+        if first {
+            self.lit_row_moved(Page::Agents);
+        }
+        cx.notify();
     }
 
     /// A test's page, told where the files are and the project: the page of the picked agent is read from there at once.
@@ -179,6 +187,8 @@ impl SettingsView {
         self.catalogue.agent_page.said.clear();
         self.catalogue.copied = None;
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+        // A row that a search went to is left behind: the words of this agent are no reason to take the page back to it (`lit_row_moved`).
+        self.flash = None;
         self.agent_page_ask(cx);
         cx.notify();
     }
@@ -192,6 +202,8 @@ impl SettingsView {
         self.catalogue.agent_page.said.clear();
         self.catalogue.copied = None;
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+        // The same as a press on a row of the list: what a search lit is left behind (`lit_row_moved`).
+        self.flash = None;
         self.agent_page_ask(cx);
         self.take_keyboard(window, cx);
         cx.notify();

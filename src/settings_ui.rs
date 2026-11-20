@@ -775,6 +775,7 @@ struct Flash {
     epoch: usize,
     /// How many times the page was scrolled to it already: twice, and the person's own scrolling is let be after. A scroll goes by
     /// where the page stands in the window, which a page that is drawn for the first time does not know: the second is the right one.
+    /// Where the rows over it change their height after that, the count starts again (`lit_row_moved`).
     scrolled: std::cell::Cell<u8>,
     /// Where the row that is lit stood in the frame before (`lit_row`): the mark inside its light writes it as the frame is laid out, the
     /// next render takes it, and the page is taken to the row itself where the head of its group does not show it.
