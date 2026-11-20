@@ -25,6 +25,12 @@ use crate::browser::profile;
 use crate::config::BrowserView;
 use log::warn;
 
+mod suggest;
+#[cfg(all(test, feature = "offscreen"))]
+mod scene_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod suggest_tests;
+
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Source {
@@ -102,6 +108,8 @@ pub(super) struct Native {
     picking: bool,
     /// The line in the foot is information, not a refusal.
     said_info: bool,
+    /// The rows under the address field (`native_pane/suggest.rs`).
+    suggest: suggest::Suggest,
 }
 
 /// What a tab is called on its chip: the page's title, or where it is, or `New tab`.
@@ -287,6 +295,7 @@ impl Workspace {
             marked: Vec::new(),
             picking: false,
             said_info: false,
+            suggest: Self::native_suggest_new(window, cx),
         });
         self.browser.native_failed = false;
         self.native_open_tab(None, window, cx);
@@ -324,6 +333,7 @@ impl Workspace {
 
     /// What the window knows, put into the web view for this frame.
     fn native_reconcile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.native_suggest_follow(window, cx);
         // An agent's browser that is not there is not shown: the person's own pages are.
         if self.browser.native.as_ref().is_some_and(|native| native.source == Source::Agent)
             && matches!(self.browser.conn, Conn::Idle | Conn::NoBrowser(_) | Conn::Failed(_) | Conn::Disconnected)
@@ -505,6 +515,7 @@ impl Workspace {
         }
         let Some(native) = self.browser.native.as_mut() else { return };
         native.sheet = None;
+        native.suggest.put_away();
         let current = native.current;
         match native.tabs.iter_mut().find(|tab| tab.id == current) {
             Some(tab) => {
@@ -834,9 +845,10 @@ impl Workspace {
         }
     }
 
-    /// The menu's layer, drawn with what the window lays over its panes.
+    /// The menu's layer, drawn with what the window lays over its panes. While no menu is open the rows under the address field stand in this layer.
     pub(in crate::workspace) fn native_menu_layer(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let menu = self.browser.native.as_ref()?.menu.as_ref()?;
+        let native = self.browser.native.as_ref()?;
+        let Some(menu) = native.menu.as_ref() else { return self.native_suggest_layer(cx) };
         let this = cx.entity();
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.native_close_menu(window, cx));
@@ -912,6 +924,7 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
+                .child(self.native_suggest_anchor())
                 .children(self.native_taken_strip(cx))
                 .children(self.native_tabs(cx))
                 .children(self.native_find_strip(cx))

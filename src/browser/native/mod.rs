@@ -3,7 +3,7 @@
 //! kept here ever goes to it. Whatever the web view reports comes back to the window as an `Event`, in a queue that the window reads when it is woken, so that no callback of the
 //! system runs window code.
 //!
-//! Everything that is not about one system's web view is in files with no `cfg(target_os)`: `model` (what a page is, which addresses it may go to, the keys), `history`, `pick`, and `dialogs` (the words of a page's own
+//! Everything that is not about one system's web view is in files with no `cfg(target_os)`: `model` (what a page is, which addresses it may go to, the keys), `history`, `suggest` (the rows under the address field), `pick`, and `dialogs` (the words of a page's own
 //! dialogs, for the systems that have them).
 //! `macos.rs` is the one file that names WebKit; a port to Windows is another file that does what `Host` says.
 
@@ -12,6 +12,7 @@ mod dialogs;
 pub mod history;
 pub mod model;
 pub mod pick;
+pub mod suggest;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -22,6 +23,8 @@ pub(crate) use macos::surface::Surface;
 mod dialogs_tests;
 #[cfg(test)]
 mod model_tests;
+#[cfg(test)]
+mod suggest_tests;
 #[cfg(test)]
 mod text_folding_tests;
 
