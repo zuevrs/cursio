@@ -140,11 +140,22 @@ pub fn try_lock(file: &std::fs::File) -> Lock {
 }
 
 /// Lets go of a lock of `try_lock` by name. Windows lets go of the lock of a file when it is closed too, but when it does depends on what it has
-/// to spare, so a holder that must be free for the next try at once (the refresh of the index of sessions) says it. (On Unix the places that
-/// hold a `flock` do that with their own `LOCK_UN`, which is the same thing.)
+/// to spare, so a holder that must be free for the next try at once (the refresh of the index of sessions) says it. (On Unix the same is `flock`
+/// with `LOCK_UN`, the next function.)
 #[cfg(windows)]
 pub fn unlock(file: &std::fs::File) {
     let _ = file.unlock();
+}
+
+/// Lets go of a lock of `try_lock` by name, on a Unix: `flock` with `LOCK_UN`, which ends the lock for every copy of the open file. Closing the file
+/// ends it only when no other descriptor is a copy of it, and a program that another thread of this process starts (forked, and not yet at its
+/// `exec`) has a copy of every descriptor that is open until then, so a lock that is let go of by closing is still held for those milliseconds: the
+/// next try, a moment after, is told `Busy` by a lock that nobody holds. A holder that must be free for the next try at once says it by name.
+#[cfg(unix)]
+pub fn unlock(file: &std::fs::File) {
+    use std::os::fd::AsRawFd as _;
+    // SAFETY: the descriptor is owned by `file`, which is there for the whole call; unlocking one that is open and not locked harms nothing.
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
 }
 
 /// The socket as loopback with a key. It is built from `std::net` alone, so that it compiles and runs on every system: it is the socket
