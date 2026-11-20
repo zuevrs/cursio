@@ -177,12 +177,19 @@ pub(super) struct Talk {
     /// Whether the snapshot of the project that the engine waits for is waited for after each event, and its wake heard (`Ev::Kept`), as the
     /// loop of the program does: a test of a snapshot that is slow turns it off, and lets the snapshot go and hears it itself (`settle`).
     pub(super) settles: bool,
+    /// The folder where this Thread keeps the messages that wait in its queue for a crash, its own and taken away with it (`Engine::queue_folder`): every Thread
+    /// of these tests is in `/work/project` with the session `s1`, and the state folder of the process is one for all of them, so a Thread that went back to a
+    /// session was given the words that another test's Thread had left waiting under that name.
+    _queues: crate::testkit::scratch::Scratch,
 }
 
 impl Talk {
     pub(super) fn new(options: Options) -> Talk {
+        let queues = crate::testkit::scratch::Scratch::new("acp-queues");
+        let mut engine = Engine::new(options);
+        engine.queue_folder = Some(queues.path().to_path_buf());
         Talk {
-            engine: Engine::new(options),
+            engine,
             now: Duration::ZERO,
             screen: String::new(),
             sent: Vec::new(),
@@ -197,6 +204,7 @@ impl Talk {
             stops: Vec::new(),
             tree_acts: Vec::new(),
             settles: true,
+            _queues: queues,
         }
     }
 
@@ -973,3 +981,5 @@ mod system_paragraph_visuals;
 mod claude_helper_record;
 // A choice of many that omp 19.0.0 asks as a list of ticks (a `select` that is asked again after every pick) is one card, and the bridge makes its picks; tested against the recorded wire.
 mod omp_multi_select_tests;
+// Where a Thread of a test keeps the messages that wait in its queue for a crash: in a folder of its own, so that a Thread that goes back to a session is not given the words of another test.
+mod queue_in_its_own_folder;

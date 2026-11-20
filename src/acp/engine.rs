@@ -917,6 +917,10 @@ pub struct Engine {
     pub(super) later: Vec<Pending>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
     queue_paused: bool,
+    /// Where the queue files of this Thread are kept, when a test gives it a folder of its own: the Threads of the tests that run side by side in one
+    /// process are all in `/work/project` with the session `s1`, and the state folder of the process is one for all of them. None is the state folder.
+    #[cfg(test)]
+    pub(super) queue_folder: Option<PathBuf>,
     /// Child `[cursio]` reports held while an Ask is open (`!self.asks.is_empty()`), flushed when the last Ask is answered.
     pub(super) held_wakes: VecDeque<String>,
     /// How many of those were let go because the box was full (`INBOX_CAPACITY`) while the Ask stood open: said with the ones that stay (fix92, t3).
@@ -1116,6 +1120,8 @@ impl Engine {
             air_goal_calls: Vec::new(),
             later: Vec::new(),
             queue_paused: false,
+            #[cfg(test)]
+            queue_folder: None,
             held_wakes: VecDeque::new(),
             held_wakes_dropped: 0,
             compacting: false,
@@ -1926,7 +1932,16 @@ impl Engine {
                 files: item.files.clone(),
             })
             .collect();
-        let _ = crate::scrollsave::write_queue_in(&crate::config::data_dir(), &keys, &items);
+        let _ = crate::scrollsave::write_queue_in(&self.queue_home(), &keys, &items);
+    }
+
+    /// The folder that the queue files are in: the state folder, and in a test the one that the test gave this Thread (`queue_folder`).
+    fn queue_home(&self) -> PathBuf {
+        #[cfg(test)]
+        if let Some(folder) = &self.queue_folder {
+            return folder.clone();
+        }
+        crate::config::data_dir()
     }
 
     pub(super) fn restore_queue(&mut self, out: &mut Vec<Out>) {
@@ -1934,7 +1949,7 @@ impl Engine {
             return;
         }
         let keys = self.queue_keys();
-        let saved = crate::scrollsave::read_queue_in(&crate::config::data_dir(), &keys);
+        let saved = crate::scrollsave::read_queue_in(&self.queue_home(), &keys);
         if saved.is_empty() {
             return;
         }
