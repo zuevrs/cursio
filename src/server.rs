@@ -7039,6 +7039,7 @@ mod overlap_tests;
 /// what a `Launch` or an `OpenTab` of an agent asks for (`vendors::power` says what a line asks for and what a Manager is).
 #[path = "server_power.rs"]
 mod power_cap;
+pub(crate) use power_cap::as_lines;
 
 /// What that look refuses and what it lets through, at the door itself and before any pane is made.
 #[cfg(test)]
@@ -7054,6 +7055,11 @@ mod power_cap_flags_tests;
 #[cfg(test)]
 #[path = "server_power_rpc_ui_tests.rs"]
 mod power_cap_rpc_ui_tests;
+
+/// A Return in the line of a start ends a command as a new line does: the cap reads the one as it reads the other.
+#[cfg(test)]
+#[path = "server_power_cr_tests.rs"]
+mod power_cr_tests;
 
 /// A line that an agent or a plugin types into a person's plain shell is a start, and is held to its Manager's power as a start is (b2680).
 #[cfg(test)]

@@ -1524,6 +1524,9 @@ pub(crate) fn check_helper_power(parent: Option<u32>, lines: &[&str]) -> Result<
     let Some(parent) = parent else {
         return Ok(());
     };
+    // As the server reads them: a Return ends a line, as a new line does.
+    let read: Vec<String> = lines.iter().copied().map(crate::server::as_lines).collect();
+    let lines: Vec<&str> = read.iter().map(String::as_str).collect();
     let asked = power::asked_by_all(lines.iter().copied());
     if !asked.above(Level::Safe) {
         return Ok(());
@@ -5156,3 +5159,7 @@ mod whoami_depth_tests;
 /// What a shell of Windows says of a program that it did not find is a failed start, as the words of the other shells are.
 #[cfg(test)]
 mod windows_start_error_tests;
+
+/// The starts that the command line judges alone read a Return in a line as the end of it, as the server does.
+#[cfg(test)]
+mod helper_power_cr_tests;
