@@ -1912,7 +1912,8 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
     fn broadcast_plugins(&self, plugins: Vec<crate::plugin_proto::PluginSummary>) {
         if let Some(server) = self.server.upgrade() {
             let frame = Arc::new(wire::control(&Reply::Plugins { plugins }));
-            for client in lock(&server.clients).clone() {
+            let windows = lock(&server.clients).clone();
+            for client in windows {
                 if client.outside {
                     client.send(frame.clone());
                 }
@@ -1933,7 +1934,8 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
                 sub,
                 action,
             }));
-            for client in lock(&server.clients).clone() {
+            let windows = lock(&server.clients).clone();
+            for client in windows {
                 if client.outside {
                     client.send(frame.clone());
                 }
@@ -1970,7 +1972,8 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
             let mut surfaces = lock(&server.plugin_surfaces);
             surfaces.kept.insert((plugin.clone(), panel.clone()), news.clone());
             let frame = Arc::new(wire::control(&Reply::PluginSurface { plugin, panel, news }));
-            for client in lock(&server.clients).clone() {
+            let windows = lock(&server.clients).clone();
+            for client in windows {
                 if client.outside {
                     client.send(frame.clone());
                 }
@@ -1983,7 +1986,8 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
             let mut surfaces = lock(&server.plugin_surfaces);
             surfaces.kept.remove(&(plugin.clone(), panel.clone()));
             let frame = Arc::new(wire::control(&Reply::PluginSurface { plugin, panel, news: crate::tsp::panel::closing() }));
-            for client in lock(&server.clients).clone() {
+            let windows = lock(&server.clients).clone();
+            for client in windows {
                 if client.outside {
                     client.send(frame.clone());
                 }
@@ -2012,7 +2016,8 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
     fn compose_insert(&self, plugin: String, pane: u32, text: String) {
         if let Some(server) = self.server.upgrade() {
             let frame = Arc::new(wire::control(&Reply::PluginCompose { plugin, pane, text }));
-            for client in lock(&server.clients).clone() {
+            let windows = lock(&server.clients).clone();
+            for client in windows {
                 if client.outside {
                     client.send(frame.clone());
                 }
@@ -2757,7 +2762,8 @@ impl Server {
             .map(|group| group.panes.clone())
             .ok_or_else(|| format!("there is no tab {tab} (`cursio tab ls` lists them)"))?;
         let frame = Arc::new(wire::control(&Reply::TabShown { tab, panes: panes.clone(), windows: 0 }));
-        let told = lock(&self.clients).clone().into_iter().filter(|client| client.tabs && client.send(frame.clone())).count();
+        let windows = lock(&self.clients).clone();
+        let told = windows.into_iter().filter(|client| client.tabs && client.send(frame.clone())).count();
         Ok(Reply::TabShown { tab, panes, windows: told as u32 })
     }
 
@@ -4452,7 +4458,9 @@ impl Server {
     /// pane the news is about.
     fn tell_everyone(&self, reply: &Reply) {
         let frame = Arc::new(wire::control(reply));
-        for client in lock(&self.clients).clone() {
+        // The list is copied in a statement of its own: the guard of a `for`'s head is held as long as the loop is, and `send` waits for a window that is behind.
+        let windows = lock(&self.clients).clone();
+        for client in windows {
             client.send(frame.clone());
         }
     }
@@ -4522,7 +4530,8 @@ impl Server {
             state.table.list(Instant::now())
         };
         let frame = Arc::new(wire::control(&Reply::Elsewhere(list)));
-        for client in lock(&self.clients).clone() {
+        let windows = lock(&self.clients).clone();
+        for client in windows {
             if client.outside {
                 client.send(frame.clone());
             }
@@ -4871,7 +4880,8 @@ impl Server {
         let Some(line) = line else { return };
         if self.pane(parent).is_some_and(|pane| pane.is_manager()) {
             let frame = Arc::new(wire::control(&Reply::Feed { pane: parent, events: vec![line] }));
-            for client in lock(&self.clients).clone() {
+            let windows = lock(&self.clients).clone();
+            for client in windows {
                 if client.feeds.load(Ordering::Acquire) {
                     client.send(frame.clone());
                 }
@@ -7203,6 +7213,11 @@ mod relay_hands_tests;
 #[cfg(test)]
 #[path = "server_config_lock_tests.rs"]
 mod config_lock_tests;
+
+/// What is told to every window is told with the list of windows let go of first: a window that takes nothing is waited for by the one frame that is sent to it, and not by every thread that needs the list.
+#[cfg(test)]
+#[path = "server_slow_window_tests.rs"]
+mod slow_window_tests;
 
 /// What a Manager's agent is told of a helper that is closed, whose program ends, or that is lost, each in one line with the cause (`research60` I08).
 #[path = "server_ends.rs"]
