@@ -1420,10 +1420,14 @@ fn collect_loose_refs(
         } else {
             format!("{prefix}/{name}")
         };
+        // A link is no ref and no folder of refs: one that leads back to a folder above it would be walked without end.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
         let path = entry.path();
-        if path.is_dir() {
+        if kind.is_dir() {
             collect_loose_refs(&path, &full, note, group, out);
-        } else if path.is_file() {
+        } else if kind.is_file() {
             out.push(Candidate::with_group(&full, note, group, false));
         }
     }
