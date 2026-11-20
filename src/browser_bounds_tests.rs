@@ -156,6 +156,19 @@ fn a_host_that_ends_before_it_answers_is_told_so_and_not_as_a_garbled_answer() {
 }
 
 #[test]
+fn a_command_that_the_host_would_not_read_to_its_end_is_told_to_be_too_long_where_it_is_sent() {
+    let long = Cmd::Eval { js: "x".repeat(MOST_COMMAND) };
+    let said = crate::io_words::why(&command_line(&long).expect_err("too long"));
+    assert!(said.contains("too long"), "{said}");
+    // A command of the size that the host reads is one line, and what the host reads back is the command.
+    let cmd = Cmd::Type { target: 3, text: "a \"quoted\"\nline".to_string(), enter: true, append: false };
+    let line = command_line(&cmd).expect("a line");
+    assert!(line.ends_with(b"\n") && !line[..line.len() - 1].contains(&b'\n'));
+    assert_eq!(serde_json::from_slice::<Cmd>(&line).expect("the command"), cmd);
+    assert!(command_line(&Cmd::Eval { js: "x".repeat(MOST_COMMAND / 2) }).is_ok());
+}
+
+#[test]
 fn a_profile_with_no_name_is_refused_and_does_not_make_the_folder_of_all_the_browsers_the_profile() {
     for none in ["", "  ", "\t"] {
         assert_eq!(plan(&words(&["--profile", none, "status"])).expect_err("no name"), "--profile wants a name", "{none:?}");

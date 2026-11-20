@@ -2571,7 +2571,7 @@ fn handle(host: &Arc<Host>, mut stream: UnixStream, stopping: &mpsc::Sender<Unix
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     // One line, read a byte at a time: what follows it on a view is not a line, and is not for this to take.
-    let line = stream::read_line(&mut stream, 1 << 20);
+    let line = stream::read_line(&mut stream, MOST_COMMAND);
     let answer = match line.as_ref().map(|line| serde_json::from_str::<Cmd>(line.trim())) {
         Ok(Ok(Cmd::Stop)) => {
             host.stopping.store(true, Ordering::SeqCst);
@@ -2823,16 +2823,28 @@ fn say(answer: Answer) -> i32 {
 
 /// Asks the process that has the browser to do something.
 fn send(profile: &str, cmd: &Cmd) -> std::io::Result<Answer> {
+    let line = command_line(cmd)?;
     let mut stream = UnixStream::connect(socket_for(profile))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     // A wait may take as long as it was asked to.
     stream.set_read_timeout(Some(Duration::from_secs(200)))?;
-    let mut line = serde_json::to_vec(cmd).map_err(std::io::Error::other)?;
-    line.push(b'\n');
     stream.write_all(&line)?;
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply)?;
     answer_of(&reply)
+}
+
+/// The most that one command may be, in bytes: the host reads one line, and stops at this.
+const MOST_COMMAND: usize = 1 << 20;
+
+/// A command as the one line that goes over the socket.
+fn command_line(cmd: &Cmd) -> std::io::Result<Vec<u8>> {
+    let mut line = serde_json::to_vec(cmd).map_err(std::io::Error::other)?;
+    if line.len() > MOST_COMMAND {
+        return Err(std::io::Error::other(format!("the command is too long: the most that the browser reads is {MOST_COMMAND} bytes")));
+    }
+    line.push(b'\n');
+    Ok(line)
 }
 
 /// What the host said, from the line it wrote. A host that ended before it said anything (the browser was closed, or died) wrote no line.
