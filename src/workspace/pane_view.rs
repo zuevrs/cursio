@@ -1459,10 +1459,7 @@ impl Workspace {
         // In a window in one row (`one_row.rs`) the head at the top left wears the room of the window's buttons and the two buttons the bar had first, and has that
         // much less room for its own words.
         let corner = self.corner_of_pane(id);
-        let corner_taken = corner.map_or(0.0, |corner| {
-            let head = crate::design::pane_head();
-            super::one_row::corner_room(corner.pad, head.left, self.corner_button_count(), head.gap)
-        });
+        let corner_taken = self.corner_taken(corner);
         // The head that carries the window's lines has the button for them in its right group (`window_door`): that much less room for the rest.
         let door_taken = if self.carries_window_lines(id) { super::one_row::DOOR_ROOM } else { 0.0 };
         // With the list at the left the head of a pane at the top stands in the bar's row, over its card (`head_row.rs`): as tall as the row, and the bar's buttons at the right
