@@ -111,7 +111,15 @@ fn an_agents_own_log_that_is_huge_or_is_not_a_file_or_is_a_wall_of_one_line_is_r
             let _ = failure_since(facts(), std::slice::from_ref(&folder), "s1", since);
         });
         eprintln!("MEASURE own log | a folder of 6,000 files | {} ms of CPU", took.as_millis());
-        need(took < slack_for(Duration::from_secs(2)), || format!("the listing of 6,000 files took {took:?} of CPU"))
+        need(took < slack_for(Duration::from_secs(2)), || format!("the listing of 6,000 files took {took:?} of CPU"))?;
+        // The names that a folder lists last are not looked at (`MOST_LISTED`), whatever they hold. NTFS lists by name, so the failure in the name that sorts after the 6,000 is the
+        // first to be left out; a Unix lists in the order that it likes, and no test can say which names are last there.
+        if cfg!(windows) {
+            write(&folder, "opencode-z.log", &format!("{}\n", failure_line()));
+            let left_out = failure_since(facts(), std::slice::from_ref(&folder), "s1", since);
+            need(left_out.is_none(), || format!("the failure in the name that sorts after 6,000 others was read: {left_out:?}"))?;
+        }
+        Ok(())
     });
     // A line of a quarter of a megabyte that is made of what the reader parses: the cost is of the line's size and not of its shape.
     for (name, body) in [
