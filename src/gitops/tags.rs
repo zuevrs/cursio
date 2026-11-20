@@ -72,8 +72,9 @@ fn head_oid(root: &Path) -> Result<Option<Oid>, Error> {
         let oid = ran.out().trim().to_string();
         return Ok((!oid.is_empty()).then_some(oid));
     }
-    // `--quiet` says nothing and exits with 1 when there is no such commit; anything else is git refusing the folder or the call.
-    if ran.code == Some(1) && ran.stderr.is_empty() { Ok(None) } else { Err(failure(&ran)) }
+    // `--quiet` exits with 1 when there is no such commit; anything else is git refusing the folder or the call. Only the code is read: what git writes besides (a trace that
+    // the person has asked of it with `GIT_TRACE`) is no part of the answer.
+    if ran.code == Some(1) { Ok(None) } else { Err(failure(&ran)) }
 }
 
 /// The tags that match `patterns` (refs, given to `for-each-ref`), the newest first, up to `count`.
