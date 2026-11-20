@@ -654,7 +654,7 @@ impl ChatView {
     }
 
     /// The list of offers, over what stands over the field: as wide as the card, a list of step 1 (10), and 8 points over what is highest
-    /// of what stands on it. `lift` is how much of the working line is over the card's top edge, which the list clears.
+    /// of what stands on it. `lift` is how high the strip docked on the card's top edge stands over the card (none where there is no strip), which the list clears.
     pub(super) fn offers_list(&self, lift: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(offering) = self.offering.as_ref() else {
             forget_named("chat-offers");
