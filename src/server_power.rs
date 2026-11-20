@@ -28,6 +28,13 @@ use crate::vendors::power::{self, Level};
 /// The longest id of a mode that is kept: a real one is a word or two, and a frame is text that an agent's adapter writes.
 const MODE_ID: usize = 64;
 
+/// A text as the lines that a shell makes of it: every Return in it (`\r`) ends a line, as a new line (`\n`) does, and a Return with a new line after it is one end. The reader of a start
+/// (`power::asked_by`) takes a lone Return for a blank, and a comment that a `#` begins goes on to the next new line, so a start that stood after a Return was a part of the comment and
+/// was not read. Every text that is read for the cap is read as these lines.
+pub(crate) fn as_lines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 impl PaneInner {
     /// Keeps the id of the mode that the Thread says it is in, from its `settings` frame: the first setting that is the mode (by its id or its category),
     /// and none when the frame has no mode or an id that is no mode's. A frame that is not a whole Settings event changes nothing, and a Thread that is
@@ -120,6 +127,8 @@ impl Server {
         let Some(parent) = parent else {
             return Ok(());
         };
+        let read: Vec<String> = lines.iter().copied().map(as_lines).collect();
+        let lines: Vec<&str> = read.iter().map(String::as_str).collect();
         let asked = power::asked_by_all(lines.iter().copied()).join(floor);
         if !asked.above(Level::Safe) {
             return Ok(());
@@ -194,7 +203,8 @@ impl Server {
         let Some(line) = launch.input.as_deref() else {
             return Ok(());
         };
-        let asked = power::asked_by(line);
+        let line = as_lines(line);
+        let asked = power::asked_by(&line);
         if !asked.above(Level::Safe) {
             return Ok(());
         }
@@ -206,7 +216,7 @@ impl Server {
         if names_an_agent {
             return self.check_power(&Request::Launch(launch.clone()));
         }
-        Err(power::with_way_out(plugin_refusal(plugin, asked), [line], asked))
+        Err(power::with_way_out(plugin_refusal(plugin, asked), [line.as_str()], asked))
     }
 
     /// The look of `check_plugin_power` at TEXT or KEYS that a plugin types (`panes.send`, `panes.keys`, `agents.prompt`, `agents.answer`): typed into a plain shell, a line that starts
@@ -217,11 +227,13 @@ impl Server {
         let Some(typing) = self.typing_into(target, input)? else {
             return Ok(None);
         };
-        let asked = power::asked_by_all(typing.reads.iter().map(String::as_str)).join(typing.floor());
+        // A paste too long to follow key by key is one read, with the Returns that it has.
+        let reads: Vec<String> = typing.reads.iter().map(|read| as_lines(read)).collect();
+        let asked = power::asked_by_all(reads.iter().map(String::as_str)).join(typing.floor());
         if !asked.above(Level::Safe) {
             return Ok(Some(typing));
         }
-        Err(power::with_way_out(plugin_refusal(plugin, asked), typing.reads.iter().map(String::as_str), asked))
+        Err(power::with_way_out(plugin_refusal(plugin, asked), reads.iter().map(String::as_str), asked))
     }
 
     /// Whether `pane` is there and no agent runs in it: what is typed into it is read by a shell, which runs a line that names a program.
