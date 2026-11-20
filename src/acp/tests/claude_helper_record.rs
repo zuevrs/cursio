@@ -230,6 +230,9 @@ fn a_press_on_the_chip_puts_the_words_of_the_finished_helper_in_its_card_cut_as_
     assert_eq!((rows[1].0.as_str(), rows[2].0.as_str(), rows[3].0.as_str()), ("helper_thought", "helper_text", "helper_text"));
     assert_eq!(rows[1..].iter().map(|row| row.2.clone()).collect::<Vec<_>>(), omp_lines, "the same lines in the same rows as omp's, with the marks that string a long line to the next");
     assert!(rows[2].2.len() > 1 && rows[2].2.iter().all(|line| line.chars().count() <= 151), "a long paragraph is lines of at most 150 letters: {:?}", rows[2].2);
+    // A line that goes on is full, to within a word: a cut at fewer letters than omp's is no more omp's.
+    let (_, full) = rows[2].2.split_last().expect("lines");
+    assert!(full.iter().all(|line| line.chars().count() >= 145), "{:?}", rows[2].2);
     assert!(rows.iter().all(|row| row.1), "none of it failed: {rows:?}");
 }
 
