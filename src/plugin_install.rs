@@ -2417,7 +2417,6 @@ title = "New Command"
         let _ = fs::remove_dir_all(&root);
     }
 
-    #[cfg(unix)]
     #[test]
     fn catalog_parsing_search_ranking_and_install_by_bare_name_and_duplicate_refusal() {
         let root = make_temp_dir("catalogs");
@@ -2437,14 +2436,14 @@ title = "New Command"
 id = "open-prs"
 name = "Open Pull Requests"
 description = "GitHub pull requests on the right panel"
-source = "{}"
+source = '{}'
 tags = ["git", "github", "pr"]
 
 [[plugin]]
 id = "ci-watch"
 name = "CI Watcher"
 description = "Live workflow status on the rail"
-source = "{}"
+source = '{}'
 tags = ["ci", "actions"]
 "#,
             prs_repo.display(),
@@ -2475,7 +2474,7 @@ tags = ["ci", "actions"]
 id = "ci-watch"
 name = "CI Watcher Fork"
 description = "Another CI watcher"
-source = "{}"
+source = '{}'
 "#,
             ci_repo.display()
         );
