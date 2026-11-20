@@ -88,7 +88,9 @@ fn the_keyed_edge_of_the_field_and_of_the_box_is_the_same_line_one_step_firmer_t
             assert_ne!(rest, keyed, "{look}: the two edges are two colours");
             let focus = view.read(cx).focus.clone();
 
-            // The field under the conversation, with the pointer and then with a key: a resting edge, then the keyed one, ONE point wide, round the card.
+            // The field under the conversation, with the pointer and then with a key: a resting edge, then the keyed one, ONE point wide, round the card. The last look ended with a
+            // key (Escape gave the keyboard back to the field), so the first thing is a press of the pointer: the field is at rest only while the last input was not a key's.
+            click_named(window, cx, "chat-field");
             window.focus(&focus, cx);
             let at_rest = settled(window, cx);
             let field = at_rest["chat-field"];
@@ -117,6 +119,15 @@ fn the_keyed_edge_of_the_field_and_of_the_box_is_the_same_line_one_step_firmer_t
 
             // The numbers. His dark window: one step over the resting 50, near the 58 of Cursor's own box, and a long way under the 164 of the ring. A light look: a line that reads
             // between 1.12 and 2 to 1 on the field's own fill.
+            eprintln!(
+                "{look}: painted edge of the box {:.1} and of the field {:.1} of 255 (the resting edge {:.1}, the ring that was there {:.1}); on the field's fill the box reads {:.3} to 1 and the resting edge {:.3}",
+                grey(boxed),
+                grey(composer),
+                grey(rest),
+                grey(theme.focus),
+                contrast(boxed, ground),
+                contrast(rest, ground)
+            );
             if theme.appearance == Appearance::Dark {
                 let (read, was) = (grey(boxed), grey(theme.focus));
                 assert!((55.0..=70.0).contains(&read), "{look}: the keyed edge reads {read:.1} of 255 on the field's fill (the ring read {was:.1})");

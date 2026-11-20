@@ -38,12 +38,12 @@ pub(super) fn threads_model(view: &Entity<ChatView>, cx: &App) -> Option<String>
 }
 
 /// What the chip of the field says, which is what the chip of the box says too: both are made from the same control (`ChatView::edit_model_chip`).
-pub(super) fn chip_words(view: &Entity<ChatView>, cx: &mut TestAppContext) -> Option<String> {
+pub(super) fn chip_words(view: &Entity<ChatView>, cx: &mut App) -> Option<String> {
     view.update(cx, |view, cx| view.footer_frame(cx).setup.footer.model.map(|control| control.chip.to_string()))
 }
 
 /// A window of an agent that says `settings`, three turns old, with its first frames drawn at a width where the box has all its room.
-pub(super) fn window_with(cx: &mut TestAppContext, settings: Event) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, impl Sized) {
+pub(super) fn window_with(cx: &mut TestAppContext, settings: Event) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, impl Sized + use<>) {
     let (guard, handle, terminal, view, calm) = window_of(cx);
     terminal.update(cx, |terminal, cx| {
         terminal.hears(&three_turns(false), cx);

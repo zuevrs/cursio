@@ -479,7 +479,7 @@ impl ChatView {
     /// What is picked is put on the box by `edit_attach`.
     pub(super) fn edit_pick_files(&mut self, cx: &mut Context<Self>) {
         let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) else { return };
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Attach".into()) });
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(tr!("Attach").into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await {
                 this.update(cx, |this, cx| this.edit_attach(ix, &paths, cx)).ok();
