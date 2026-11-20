@@ -2931,12 +2931,12 @@ impl Server {
         if check_agent_caps && replaced.is_none() {
             self.check_caps(parent_pane)?;
         }
-        let size = Size {
-            cols: spec.cols.max(2),
-            rows: spec.rows.max(1),
+        let size = sizes::clamped(Size {
+            cols: spec.cols,
+            rows: spec.rows,
             cell_w: spec.cell_w,
             cell_h: spec.cell_h,
-        };
+        });
         let cwd = spec.cwd.as_ref().map(PathBuf::from);
         // What a program in the pane needs to say how it is (`cursio status`).
         // A server inside a window has no socket to be reached by: it is
@@ -5840,11 +5840,7 @@ impl Server {
 }
 
 fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
-    let size = Size {
-        cols: size.cols.max(2),
-        rows: size.rows.max(1),
-        ..size
-    };
+    let size = sizes::clamped(size);
     if inner.size == size {
         return;
     }
@@ -7244,6 +7240,11 @@ mod held_keys_tests;
 #[cfg(test)]
 #[path = "server_lock_order_tests.rs"]
 mod lock_order_tests;
+
+/// The size of a pane is held to what a screen can be at the three doors that a size comes in at: a start, a `Resize` and an `Attach` that says one.
+#[cfg(test)]
+#[path = "server_size_bounds_tests.rs"]
+mod size_bounds_tests;
 
 /// What a Manager's agent is told of a helper that is closed, whose program ends, or that is lost, each in one line with the cause (`research60` I08).
 #[path = "server_ends.rs"]
