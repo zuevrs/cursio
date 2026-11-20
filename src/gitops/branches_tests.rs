@@ -3,11 +3,9 @@
 //! `-d`) is git's and not a guess of ours.
 
 use super::branches::{self, Cleaned, KEEP_SECS, Selection, Why};
-#[cfg(unix)]
 use super::branches::Because;
 use super::tests::Place;
 use super::*;
-#[cfg(unix)]
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -47,7 +45,6 @@ fn names(found: &branches::Cleanup) -> Vec<&str> {
     found.candidates.iter().map(|branch| branch.name.as_str()).collect()
 }
 
-#[cfg(unix)]
 fn exists(place: &Place, repo: &Path, name: &str) -> bool {
     place.raw(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{name}")]).status.success()
 }
@@ -113,7 +110,6 @@ fn the_branch_the_folder_is_on_is_left_alone_even_when_it_is_merged() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_branch_with_a_worktree_is_left_alone_and_the_folder_is_named() {
     let Some(place) = Place::new("br_worktree") else { return };
@@ -233,7 +229,6 @@ fn a_dry_run_changes_nothing_and_names_what_would_go() {
     assert!(text.contains("would delete 2 branches (nothing is done without --yes)"), "{text}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_delete_keeps_each_tip_first_and_one_restore_brings_the_whole_batch_back() {
     let Some(place) = Place::new("br_restore") else { return };
@@ -291,7 +286,6 @@ fn a_restore_without_a_batch_takes_the_newest_and_a_name_in_use_again_is_left_as
     assert_eq!(back.batch, "1800000005", "the newest still holds the name that is taken");
 }
 
-#[cfg(unix)]
 #[test]
 fn two_clean_ups_in_one_second_are_two_batches() {
     let Some(place) = Place::new("br_batch_ids") else { return };
@@ -306,7 +300,6 @@ fn two_clean_ups_in_one_second_are_two_batches() {
     assert!(!exists(&place, &repo, "b"));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_merged_branch_goes_even_when_git_checks_it_against_a_branch_that_does_not_hold_it() {
     let Some(place) = Place::new("br_head_elsewhere") else { return };
@@ -324,7 +317,6 @@ fn a_merged_branch_goes_even_when_git_checks_it_against_a_branch_that_does_not_h
     assert!(exists(&place, &repo, "side"), "and the branch the folder is on is the one that stayed");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_gone_branch_that_git_does_not_see_as_merged_stays_until_the_second_confirmation() {
     let Some(place) = Place::new("br_force") else { return };
@@ -349,7 +341,6 @@ fn a_gone_branch_that_git_does_not_see_as_merged_stays_until_the_second_confirma
     assert_eq!(place.git(&repo, &["rev-parse", "squashed"]), tip, "its own commit was never lost");
 }
 
-#[cfg(unix)]
 #[test]
 fn force_does_not_reach_a_branch_that_is_not_gone_and_not_merged() {
     let Some(place) = Place::new("br_force_scope") else { return };
@@ -362,7 +353,6 @@ fn force_does_not_reach_a_branch_that_is_not_gone_and_not_merged() {
     assert!(exists(&place, &repo, "busy"));
 }
 
-#[cfg(unix)]
 #[test]
 fn only_what_is_offered_can_be_named_and_the_others_are_told_why() {
     let Some(place) = Place::new("br_named") else { return };
@@ -383,7 +373,6 @@ fn only_what_is_offered_can_be_named_and_the_others_are_told_why() {
     assert!(exists(&place, &repo, "other"));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_branch_that_is_named_like_a_tag_or_with_a_dash_is_found_and_deleted_by_its_own_name() {
     let Some(place) = Place::new("br_hostile") else { return };
@@ -466,7 +455,6 @@ fn two_hundred_branches_are_listed_in_less_than_a_second() {
     assert!(best < crate::testkit::slack_for(Duration::from_secs(1)), "{best:?}");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_command_line_lists_asks_and_deletes_only_with_a_yes() {
     let Some(place) = Place::new("br_cli") else { return };
