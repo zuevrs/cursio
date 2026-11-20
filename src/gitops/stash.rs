@@ -165,10 +165,16 @@ fn find(root: &Path, which: &str) -> Result<Stash, Error> {
 /// to be settled as any other), and `Error::Dirty` when git would not start for it (nothing is changed then).
 pub fn apply(root: &Path, which: &str) -> Result<Stash, Error> {
     let stash = find(root, which)?;
-    let place = format!("stash@{{{}}}", stash.index);
-    let ran = git(root, &["stash", "apply", "--quiet", &place], WRITE, false, None)?;
+    apply_found(root, &stash)?;
+    Ok(stash)
+}
+
+/// Puts back the changes of the stash that `find` found. The two are apart so that the list may move between them, as it does when another program makes a stash:
+/// the stash is given to git by its hash and not by its place (`git stash apply` takes the commit itself), so that what is put back is the one that was asked for.
+fn apply_found(root: &Path, stash: &Stash) -> Result<(), Error> {
+    let ran = git(root, &["stash", "apply", "--quiet", &stash.oid], WRITE, false, None)?;
     if ran.ok() {
-        return Ok(stash);
+        return Ok(());
     }
     let said = ran.said();
     if said.contains("CONFLICT") || said.to_lowercase().contains("needs merge") || left_in_conflict(root) {
@@ -190,9 +196,43 @@ pub fn drop(root: &Path, which: &str, yes: bool) -> Result<Stash, Error> {
         return Err(Error::NotConfirmed);
     }
     let stash = find(root, which)?;
-    let place = format!("stash@{{{}}}", stash.index);
-    git_ok(root, &["stash", "drop", "--quiet", &place], WRITE, false, None)?;
+    drop_found(root, &stash)?;
     Ok(stash)
+}
+
+/// Throws away the stash that `find` found. The two are apart so that the list may move between them, as it does when another program makes a stash: the place that
+/// was read with the stash is looked for again by its hash, just before git is given it (a stash that is gone by then is `Error::NoSuchStash`).
+fn drop_found(root: &Path, stash: &Stash) -> Result<(), Error> {
+    let at = find(root, &stash.oid)?.index;
+    drop_at(root, at, &stash.oid)
+}
+
+/// Throws away the stash that stands at `at` in the list, which is to be the one of `oid`. `git stash drop` is given a place and no hash, and it says the hash of what it
+/// dropped: when that is another stash (a program moved the list in the moment between the look and the drop) it is put back, and the call is `Error::Busy`, so that
+/// no stash is lost for it. A git that says no hash is taken at its word.
+fn drop_at(root: &Path, at: usize, oid: &str) -> Result<(), Error> {
+    let place = format!("stash@{{{at}}}");
+    let ran = git_ok(root, &["stash", "drop", &place], WRITE, false, None)?;
+    match dropped_hash(&ran.out()) {
+        Some(dropped) if dropped != oid => {
+            put_back(root, dropped)?;
+            Err(Error::Busy)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The hash in what `git stash drop` says: `Dropped refs/stash@{1} (0123...cdef)`.
+fn dropped_hash(said: &str) -> Option<&str> {
+    let inside = said.trim().strip_suffix(')')?.rsplit_once('(')?.1;
+    (inside.len() >= 40 && inside.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(inside)
+}
+
+/// Puts a stash that was thrown away by mistake back on top of the list, with the words it had (`git stash store`): its commit says them, as the list does.
+fn put_back(root: &Path, oid: &str) -> Result<(), Error> {
+    let said = git_ok(root, &["log", "-1", "--format=%s", oid], QUICK, true, None)?.out();
+    git_ok(root, &["stash", "store", "-m", said.trim(), oid], WRITE, false, None)?;
+    Ok(())
 }
 
 /// What `save`, `apply` and `drop` tell a person about the stash, in a line.
@@ -202,3 +242,5 @@ pub fn told(stash: &Stash) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod race_tests;
