@@ -26,3 +26,12 @@ fn the_count_of_a_cut_line_is_of_what_a_card_shows_and_not_of_the_marks_it_leave
     let line = format!("{}\u{1b}[31m{}", "x".repeat(SIDE_CHARS - 4), "y".repeat(50));
     assert_eq!(side_words(&[line.as_bytes()]), format!("{}[31m", "x".repeat(SIDE_CHARS - 4)));
 }
+#[test]
+fn a_commit_whose_subject_holds_the_record_separator_is_the_one_that_touched_the_file() {
+    let (new, old) = ("1".repeat(40), "2".repeat(40));
+    let said = format!("\x1e{new}\x1f1111111\x1fSam\x1f300\x1fFix\x1ethe parser\0\na.txt\0\x1e{old}\x1f2222222\x1fLena\x1f200\x1fOlder\0\nb.txt\0");
+    let wanted = vec!["a.txt".to_string(), "b.txt".to_string()];
+    let found = last_touched(said.as_bytes(), &wanted);
+    assert_eq!(found.get("a.txt").map(|commit| (commit.oid.as_str(), commit.subject.as_str())), Some((new.as_str(), "Fix\u{1e}the parser")));
+    assert_eq!(found.get("b.txt").map(|commit| (commit.oid.as_str(), commit.author.as_str())), Some((old.as_str(), "Lena")));
+}
