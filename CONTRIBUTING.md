@@ -38,7 +38,7 @@ cd cursio
 open target/Cursio.app
 ```
 
-`./bundle.sh` builds the release binary and wraps it as `target/Cursio.app`. With the two Linux Rust targets added (`rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`) it also builds the programs that "Install there" puts on a Linux server; `CURSIO_LINUX=0 ./bundle.sh` leaves them out. `CURSIO_MAC_ARCH=x86_64 ./bundle.sh`, with `rustup target add x86_64-apple-darwin` done first, makes the app for a Mac with an Intel processor, and stops if the program it made is not for that processor. [docs/REFERENCE.md](docs/REFERENCE.md#working-on-the-code) says how the code builds three ways and how it is tested.
+`./bundle.sh` builds the release binary and wraps it as `target/Cursio.app`. With the two Linux Rust targets added (`rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`) it also builds the programs that "Install there" puts on a Linux server; `CURSIO_LINUX=0 ./bundle.sh` leaves them out. `CURSIO_MAC_ARCH=x86_64 ./bundle.sh`, with `rustup target add x86_64-apple-darwin` done first, makes the app for a Mac with an Intel processor, and stops if the program it made is not for that processor. [docs/REFERENCE.md](docs/REFERENCE.md#working-on-the-code) says how the code builds four ways and how it is tested.
 
 ## Pictures
 
