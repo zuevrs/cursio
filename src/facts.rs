@@ -1281,7 +1281,7 @@ pub fn parse_status_v2(said: &[u8]) -> Status {
         if let Some(header) = line.strip_prefix("# ") {
             let (key, value) = header.split_once(' ').unwrap_or((header, ""));
             match key {
-                "branch.oid" if value != "(initial)" && value.len() >= SHORT => status.oid = Some(value[..SHORT].to_string()),
+                "branch.oid" if value != "(initial)" => status.oid = value.get(..SHORT).map(str::to_string),
                 "branch.head" if value == "(detached)" => status.detached = true,
                 "branch.head" if !value.is_empty() => status.branch = Some(value.to_string()),
                 "branch.upstream" if !value.is_empty() => status.upstream = Some(value.to_string()),
@@ -1439,6 +1439,8 @@ mod answer_line_tests;
 mod pane_rows_tests;
 #[cfg(test)]
 mod line_cost_tests;
+#[cfg(test)]
+mod status_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
