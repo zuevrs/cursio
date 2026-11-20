@@ -317,6 +317,10 @@ fn drain_lines(from: impl std::io::Read, most: usize) -> String {
     buf
 }
 
+/// How long a build that has ended is given for what it printed to be read to its end: the pipes close with its last program, and a build that is over has
+/// nothing more to say, so this is the time of a reader that is slow to be run and not of a build.
+const PIPES_CLOSE_WITHIN: Duration = Duration::from_secs(2);
+
 /// Runs the plugin's `build` command in `plugin_dir` using the scrubbed build environment,
 /// enforces `budgets.build_timeout` (killing the process group on timeout), and writes
 /// `<data_dir>/plugins/<id>/build.log` and `build.json`.
@@ -395,6 +399,20 @@ pub fn build_plugin_dir(
 
     let elapsed = started.elapsed();
     let seconds = (elapsed.as_secs_f64() * 10.0).round() / 10.0;
+
+    // A reader ends when the last program that has the end of its pipe is gone, so a program that the build left running (a server, a job in the
+    // background) would keep this call, and the budget that a build is given, for as long as it lives. It is part of the build, and is ended with it
+    // as at the end of the budget.
+    if !timed_out {
+        let readers_done = || out_handle.is_finished() && err_handle.is_finished();
+        let until = Instant::now() + PIPES_CLOSE_WITHIN;
+        while !readers_done() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if !readers_done() {
+            kill_process_group(pid, None, budgets.kill_grace);
+        }
+    }
 
     let out_text = out_handle.join().unwrap_or_default();
     let err_text = err_handle.join().unwrap_or_default();
@@ -822,6 +840,9 @@ mod env_tests;
 #[cfg(test)]
 mod log_cut_tests;
 
+// What is left of a build that is over, and what a build that is over is not waited on for.
+#[cfg(test)]
+mod ended_build_tests;
 
 #[cfg(test)]
 mod tests {
