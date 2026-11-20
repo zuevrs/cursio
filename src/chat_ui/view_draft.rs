@@ -1474,7 +1474,7 @@ impl ChatView {
         // Stopping is the quieter ink: the button is not to be pressed until the turn is over.
         let ink = if stopping { stopping_ink(&colours) } else { colours.text };
         let mark = if stopping { "chat-stopping-mark" } else { "chat-stop-mark" };
-        // The disc that is seen is `field::SEND_CIRCLE` across (his A964e: 0.55 of the row, as Cursor's), in the middle of the box that is clicked, which is `SEND` as it was: the box is
+        // The disc that is seen is `field::SEND_CIRCLE` across (his A1028: the `+`'s size, 0.61 of the row), in the middle of the box that is clicked, which is `SEND` as it was: the box is
         // the group, and the disc takes the fills of the pointer from it. A button that changed fades, and it is the disc that fades and grows to its size.
         let group = "chat-stop-group";
         let disc = div()
