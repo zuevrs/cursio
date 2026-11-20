@@ -193,8 +193,11 @@ fn sessions_are_counted_from_files_asked_for_or_not_read_and_a_folder_that_canno
     assert_eq!(denied.fix, Some(Fix::OpenFolder(PathBuf::from("/s"))));
     let cursor = VendorId::Cursor.spec();
     assert_eq!(fact_of(cursor, fine(cursor), Kind::Sessions).note, "It lists them when Cursio asks", "Cursor Agent says what it has when it is asked");
+    // Mended to the new fact (the door of Grok): Grok says what it has when it is asked, as Cursor Agent does, so it is no longer the card with no way that Cursio reads; Hermes Agent is.
     let grok = VendorId::Grok.spec();
-    assert_eq!(fact_of(grok, fine(grok), Kind::Sessions).grade, Grade::Unknown, "no way that Cursio reads");
+    assert_eq!(fact_of(grok, fine(grok), Kind::Sessions).note, "It lists them when Cursio asks", "Grok says what it has when it is asked");
+    let hermes = VendorId::Hermes.spec();
+    assert_eq!(fact_of(hermes, fine(hermes), Kind::Sessions).grade, Grade::Unknown, "no way that Cursio reads");
     assert_eq!(fact_of(claude, Found { sessions: None, ..fine(claude) }, Kind::Sessions).grade, Grade::Unknown);
 }
 
