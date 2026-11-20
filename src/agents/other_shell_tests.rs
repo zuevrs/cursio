@@ -11,6 +11,18 @@ use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
 
+/// A shell program of the test's own, staged whole and run once, with no word at all, in the time of the test. The system holds back the first run of a
+/// program that it has not seen, one at a time over the whole Mac, and a gate that runs its shards together has that line seconds deep: a shell that was
+/// written a moment ago, asked in the six seconds that a shell is given to answer (`login_shell_output`), could lose all of them before it had begun, and
+/// a shell whose words are known (it is asked once, and there is no second way) was told as one with no agents. Run so, each of these shells ends at
+/// once and says nothing that anyone reads (its output goes nowhere).
+#[cfg(unix)]
+fn staged(path: &Path, body: impl AsRef<[u8]>) -> PathBuf {
+    let program = stage::executable(path, body);
+    stage::first_run(&program);
+    program
+}
+
 /// A shell of the test's own called `name`, with the agents `agent-one` and `agent-two` in the `bin` beside it and no `agent-three`. It does not
 /// know `command -v` (an error in nu and in elvish) and it knows `which NAME`, which prints, for a program that it has, what the shell code `show`
 /// prints (`$name` and `$path` are the two) and for one that it has not, `NAME: Command not found.` as tcsh does. A flag in `refuses` is one that
@@ -34,7 +46,7 @@ fn stand_in(dir: &Path, name: &str, show: &str, refuses: Option<&str>) -> PathBu
         bin.display()
     );
     body += "eval \"$script\"\n";
-    stage::executable(&dir.join(name), body)
+    staged(&dir.join(name), body)
 }
 
 #[cfg(unix)]
@@ -80,7 +92,7 @@ fn what_a_shell_says_that_is_not_a_way_to_an_agent_finds_nothing() {
     let other = stand_in(&dir, "xonsh", junk, None);
     assert_eq!(asked(&other), Vec::<String>::new());
     // A shell that fails, and one that is not there, find nothing.
-    let failing = stage::executable(&dir.join("nu-fails"), "#!/bin/sh\nexit 3\n");
+    let failing = staged(&dir.join("nu-fails"), "#!/bin/sh\nexit 3\n");
     assert_eq!(asked(&failing), Vec::<String>::new());
     assert_eq!(asked(&dir.join("not-there")), Vec::<String>::new());
 }
@@ -94,6 +106,6 @@ fn a_shell_whose_words_are_known_is_still_asked_with_command_v() {
     std::fs::create_dir_all(&bin).unwrap();
     stage::executable(&bin.join("agent-one"), "#!/bin/sh\n");
     // The test's zsh runs what it is given with the sh that is there, in a PATH that has the agent.
-    let zsh = stage::executable(&dir.join("zsh"), format!("#!/bin/sh\nPATH=\"{}:/usr/bin:/bin\"\nfor script; do :; done\neval \"$script\"\n", bin.display()));
+    let zsh = staged(&dir.join("zsh"), format!("#!/bin/sh\nPATH=\"{}:/usr/bin:/bin\"\nfor script; do :; done\neval \"$script\"\n", bin.display()));
     assert_eq!(asked(&zsh), ["agent-one"]);
 }
