@@ -78,7 +78,7 @@ fn a_file_that_a_row_names_with_its_drive_and_a_place_in_it_is_offered() {
         let whole = file.to_string_lossy().into_owned();
         for title in [format!("Read {whole}:12"), format!("Read {whole}:12:3"), format!("Read {whole}")] {
             let (files, _) = derive_suggestions(&called_by_title(&folder, "read", &title));
-            assert_eq!(files, [whole.clone()], "{title}");
+            assert_eq!(files, std::slice::from_ref(&whole), "{title}");
         }
     }
     let _ = std::fs::remove_dir_all(&folder);
