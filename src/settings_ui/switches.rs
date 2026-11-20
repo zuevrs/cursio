@@ -688,6 +688,11 @@ mod tests {
             let written = crate::config_edit::apply("", &pick.changes()).unwrap_or_else(|why| panic!("{}: {why:?}", fact.id));
             let read = Config::parse(&written).unwrap_or_else(|why| panic!("{}: {why:?}\n{written}", fact.id));
             assert_eq!(is_on(&fact.id, &read), Some(fact.to), "{}: {written:?}", fact.id);
+            // And the way back: a switch that was turned to the other state and is turned to what it was is read back as that, so a pick of the way back that names the wrong word fails here.
+            let back = pick_for(&fact.id, !fact.to).unwrap();
+            let rewritten = crate::config_edit::apply(&written, &back.changes()).unwrap_or_else(|why| panic!("{}: back: {why:?}", fact.id));
+            let read_back = Config::parse(&rewritten).unwrap_or_else(|why| panic!("{}: back: {why:?}\n{rewritten}", fact.id));
+            assert_eq!(is_on(&fact.id, &read_back), Some(!fact.to), "{}: back: {rewritten:?}", fact.id);
         }
     }
 
