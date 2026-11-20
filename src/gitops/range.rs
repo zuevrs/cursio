@@ -22,15 +22,16 @@ pub struct Added {
 /// before git is given it. What is given back is the branch's WHOLE name (`refs/heads/dev`): a tag of the same name would be read first
 /// for the short one (b439, `base_ref`).
 fn against(root: &Path, base: &str) -> Result<String, Error> {
+    // A refusal tells the first of the letters of the name, as the other readers do: the name may be as long as a book.
     if !branch_name(base) {
-        return Err(Error::BadName { name: base.to_string() });
+        return Err(Error::BadName { name: crate::graphemes::head(base, 200).to_string() });
     }
     for full in [format!("refs/remotes/origin/{base}"), format!("refs/heads/{base}"), format!("refs/remotes/{base}")] {
         if git(root, &["rev-parse", "--verify", "--quiet", &full], QUICK, true, None)?.ok() {
             return Ok(full);
         }
     }
-    Err(Error::BadName { name: base.to_string() })
+    Err(Error::BadName { name: crate::graphemes::head(base, 200).to_string() })
 }
 
 /// The change that a pull request from the branch that is checked out into `base` would show: `BASE...HEAD`, from the commit where the
@@ -180,3 +181,6 @@ mod tests {
         assert_eq!(branch_commits(&project, "main", 5).unwrap(), Added::default());
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;
