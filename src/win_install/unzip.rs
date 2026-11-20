@@ -55,9 +55,10 @@ pub(super) fn names_of(zip: &Path) -> Result<Vec<String>, String> {
     Ok(String::from_utf8_lossy(&listing).lines().map(|line| line.trim_end_matches('\r').to_string()).filter(|line| !line.is_empty()).collect())
 }
 
-/// A name as the sentence shows it: escaped, and no longer than a line.
+/// A name as the sentence shows it: its first 60 letters, cut where a whole cluster ends (a flag or an accent that is half there is another letter), and then
+/// escaped, so that no escape is cut in two either.
 fn shown(name: &str) -> String {
-    name.escape_debug().take(60).collect()
+    crate::graphemes::head(name, 60).escape_debug().collect()
 }
 
 /// Reads the names of a zip that is to be the build `version`: the whole zip is refused, with the name in the sentence, at the first that is not plain, or that is
