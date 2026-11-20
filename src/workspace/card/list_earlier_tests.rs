@@ -173,8 +173,9 @@ fn shut_the_group_is_one_row_and_a_press_on_the_word_opens_the_sessions_in_place
     let (first, last) = (all["session-earlier-0"], all["session-earlier-7"]);
     assert!(first[1] >= body[1] && last[1] + last[3] <= body[1] + body[3] + 0.5, "the rows are in the body: {body:?} {first:?} {last:?}");
     assert!(first[0] >= side[0] && last[0] + last[2] <= side[0] + side[2] + 0.5, "and in the column, not at the left of it: {side:?} {first:?}");
-    // The panel's own head (the project and its `+`) is not drawn: no card stands beside the panes for the sessions.
-    assert!(!all.contains_key("sessions-project") && !all.contains_key("session-new"), "no panel at the left: {:?}", all.keys().collect::<Vec<_>>());
+    // The panel's own head (the project and its cross) is not drawn: no card stands beside the panes for the sessions. MENDED to the new fact (his A1028, rule 8): the head ends in `sessions-close`
+    // where the plus (`session-new`) stood.
+    assert!(!all.contains_key("sessions-project") && !all.contains_key("sessions-close"), "no panel at the left: {:?}", all.keys().collect::<Vec<_>>());
     let panels = view.read_with(cx, |ws, _| ws.describe_panels());
     assert!(panels.contains("sessions in the list"), "{panels}");
     assert!(described(cx, &view).contains("earlier: open | 8 sessions"), "{}", described(cx, &view));

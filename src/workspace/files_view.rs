@@ -1,5 +1,4 @@
 use super::*;
-use crate::widgets::TipBeside as _;
 use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
 use crate::keymap::live::tip_keys;
@@ -261,8 +260,9 @@ impl Workspace {
     }
 
     /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is two rows: the
-    /// project, which is where the others are gone to from, with the way to a new session; and under it the one field of the list with
-    /// its funnel (`sessions_head`). The branch is for the pane's header to say, and the bar's button puts the panel away.
+    /// project, which is where the others are gone to from, with the way to put the panel away at the end of the row; and under it the one
+    /// field of the list with its funnel (`sessions_head`). The branch is for the pane's header to say. The head has no button for a new
+    /// Thread: that is the palette's, the bar's and the menus' (and the line of the panel that has no session, `sessions-new-thread`).
     pub(super) fn render_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let name = self.sessions_project_name("Sessions");
@@ -293,11 +293,13 @@ impl Workspace {
             )
             .min_w_0()
             .flex_shrink(1.0);
-        let new_button = probe::named(
-            card::calm::primary_icon("session-new", assets::PLUS, theme)
-                .tip_beside(widgets::tip_for_icon("New Thread", None, theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
-            || "session-new".to_string(),
+        // The way to put the panel away, where the plus of a new session stood: the quiet cross of the Files panel's head, saying what the bar's Sessions button says, with its keys. It is drawn in every
+        // window: with the list put away the bar is not on the screen and its button is not either, and this head is where the panel can be asked to go (his A1028). It is no fill: the head has none now.
+        let close_button = probe::named(
+            controls::icon_button("sessions-close", assets::CLOSE, theme)
+                .tooltip(widgets::tip(tr!("Hide Sessions"), None, tip_keys("focus-sessions", "\u{2325}\u{2318}S"), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
+            || "sessions-close".to_string(),
         );
         // In a window in one row (`one_row.rs`) this panel is the first card of the row when it is open at the left: its head wears the room of the window's
         // buttons and the way back for the list and Sessions, as the head of the first pane does when the panel is shut.
@@ -315,14 +317,13 @@ impl Workspace {
             .children(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten())
             .child(project_stop)
             .child(div().flex_1())
-            // The way to a new session: it is the one fill of the panel.
             .child(self.card_stop(
-                "session-new",
-                new_button,
+                "sessions-close",
+                close_button,
                 controls::RADIUS,
                 window,
                 cx,
-                |this, window, cx| this.toggle_palette(window, cx),
+                |this, window, cx| this.toggle_sessions(window, cx),
             ));
         let card = self
             .dock_card("sessions", rect)

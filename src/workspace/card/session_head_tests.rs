@@ -1,4 +1,4 @@
-//! The head of the Sessions panel (build4_left_sidebar): two rows, the project and the plus over ONE field with the funnel at its end.
+//! The head of the Sessions panel (build4_left_sidebar): two rows, the project and the cross that puts the panel away over ONE field with the funnel at its end.
 //! These read the controls the window drew, as the scripts name them; what the funnel's menu holds is tested with its pure part
 //! (`funnel_lines`) and again here through the real input path.
 
@@ -16,26 +16,27 @@ fn head_of(cx: &mut TestAppContext, width: f32) -> std::collections::BTreeMap<St
 }
 
 #[gpui_kit::test]
-fn the_head_is_the_project_and_the_plus_over_one_field_with_the_funnel_at_its_end_at_every_width(cx: &mut TestAppContext) {
+fn the_head_is_the_project_and_the_close_over_one_field_with_the_funnel_at_its_end_at_every_width(cx: &mut TestAppContext) {
     for width in [SESSIONS_WIDTH, 208.0, FILES_LEAST] {
         let boxes = head_of(cx, width);
-        // What the head had before: the branch, the close, the two places of the list as buttons of the head.
-        for gone in ["sessions-branch", "sessions-close", "session-scope-project", "session-scope-all", "session-scope-0", "session-scope-1"] {
+        // What the head had before: the branch and the two places of the list as buttons of the head. MENDED to the new fact (his A1028, rule 8): `sessions-close` is off this list, it is the head's own
+        // button now (the cross that puts the panel away, where the plus stood), and `session-new`, the plus, is on it: no button of the head opens a new Thread any more.
+        for gone in ["sessions-branch", "session-new", "session-scope-project", "session-scope-all", "session-scope-0", "session-scope-1"] {
             assert!(!boxes.contains_key(gone), "{gone} is not in the head any more (a panel {width} wide); drawn: {:?}", boxes.keys());
         }
         let at = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn (a panel {width} wide); drawn: {:?}", boxes.keys()));
-        let [project, plus, field, funnel] = ["sessions-project", "session-new", "session-filter", "sessions-filter"].map(at);
+        let [project, close, field, funnel] = ["sessions-project", "sessions-close", "session-filter", "sessions-filter"].map(at);
         let middle = |one: [f32; 4]| one[1] + one[3] / 2.0;
-        // Row one: the project and the plus, level. Row two: the field and the funnel, level, under the first.
-        assert!((middle(project) - middle(plus)).abs() < 0.5, "the project and the plus are one row at {width}: {project:?} {plus:?}");
+        // Row one: the project and the close, level. Row two: the field and the funnel, level, under the first.
+        assert!((middle(project) - middle(close)).abs() < 0.5, "the project and the close are one row at {width}: {project:?} {close:?}");
         assert!((middle(field) - middle(funnel)).abs() < 0.5, "the field and the funnel are one row at {width}: {field:?} {funnel:?}");
         assert!(field[1] >= project[1] + project[3], "the field is under the project's row at {width}: {field:?} {project:?}");
-        // The funnel is at the end of the field and at the end of the panel, as the plus is over it.
+        // The funnel is at the end of the field and at the end of the panel, as the close is over it.
         assert!(funnel[0] >= field[0] + field[2] && funnel[0] - (field[0] + field[2]) <= design::SM, "the funnel is at the field's end at {width}: {field:?} {funnel:?}");
-        assert!((funnel[0] + funnel[2] - (plus[0] + plus[2])).abs() < 0.5, "the funnel ends where the plus does at {width}: {funnel:?} {plus:?}");
+        assert!((funnel[0] + funnel[2] - (close[0] + close[2])).abs() < 0.5, "the funnel ends where the close does at {width}: {funnel:?} {close:?}");
         // Two rows of 36 points, with the field's own room in the second: the list starts 72 points under the top of the panel (the head's
-        // row begins where the panel does: its top is the middle of the plus less half the head's height).
-        let top = middle(plus) - HEADER_HEIGHT / 2.0;
+        // row begins where the panel does: its top is the middle of the close less half the head's height).
+        let top = middle(close) - HEADER_HEIGHT / 2.0;
         assert!(
             (field[1] + field[3] + design::SM - (top + 2.0 * HEADER_HEIGHT)).abs() < 0.5,
             "the head is 72 points tall at {width}: the field ends at {} and the panel begins at {top}",

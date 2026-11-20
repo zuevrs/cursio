@@ -1006,6 +1006,9 @@ mod plugin_places;
 mod plugin_places_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod plugin_places_window_tests;
+// The head of the Sessions panel ends in the cross that puts the panel away, where the plus of a new Thread stood (his A1028).
+#[cfg(all(test, feature = "offscreen"))]
+mod sessions_close_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
