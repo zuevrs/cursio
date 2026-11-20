@@ -583,6 +583,14 @@ fn is_a_name_the_short_spelling_keeps(part: &str) -> bool {
     !(numbered || matches!(stem.as_str(), "con" | "prn" | "aux" | "nul") || part.ends_with('.') || part.ends_with(' '))
 }
 
+/// Whether `name` is one that Windows keeps for a device (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`), in any case and with any ending after a dot
+/// (`nul.txt` is the device too, on the builds that still read it so): it is no file and no folder there. A caller that makes a name says whether the system is Windows.
+pub(crate) fn names_a_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    let numbered = |word: &str| stem.strip_prefix(word).is_some_and(|number| number.len() == 1 && number.bytes().all(|digit| digit.is_ascii_digit()));
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
+}
+
 /// A place as it is said to a person, or put on the clipboard for them: the words that `Path::display` gives, and on Windows without the `\\?\` that
 /// `canonicalize` puts in front of a path (`\\?\C:\work\app` is `C:\work\app`), where the short spelling names the same place (see `plain_spelling`).
 /// A Unix says what `display` says.
