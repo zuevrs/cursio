@@ -376,14 +376,24 @@ fn short(file: &str) -> &str {
     file.strip_prefix("src/acp/tests/").unwrap_or(file).trim_end_matches(".rs")
 }
 
-/// Whether `name` is a test of `file`: a `fn` of that name that begins a line, with the attribute of a test among the lines just above it.
-fn is_a_test(file: &str, name: &str) -> bool {
+/// Whether `file` has a `fn` called `name` that begins a line and has a line among the four above it that `says` something of.
+fn above_says(file: &str, name: &str, says: impl Fn(&str) -> bool) -> bool {
     let Some(text) = rust_files().get(file) else { return false };
     let needle = format!("fn {name}(");
     text.match_indices(&needle).any(|(at, _)| {
         let line_start = text[..at].rfind('\n').map_or(0, |end| end + 1);
-        text[line_start..at].trim().is_empty() && text[..line_start].lines().rev().take(4).any(|line| line.contains("#[test]") || line.contains("::test]"))
+        text[line_start..at].trim().is_empty() && text[..line_start].lines().rev().take(4).any(&says)
     })
+}
+
+/// Whether `name` is a test of `file`: a `fn` of that name that begins a line, with the attribute of a test among the lines just above it.
+fn is_a_test(file: &str, name: &str) -> bool {
+    above_says(file, name, |line| line.contains("#[test]") || line.contains("::test]"))
+}
+
+/// Whether the test is kept for Unix alone (`#[cfg(unix)]` just above it): it runs on the Mac, and on Windows it is not there.
+fn unix_only(file: &str, name: &str) -> bool {
+    above_says(file, name, |line| line.trim() == "#[cfg(unix)]")
 }
 
 /// The row of a card, where it has one.
@@ -461,7 +471,16 @@ fn markdown(rows: &[Row], cards: &[VendorId]) -> String {
                 Cell::Tested(tests, how) => {
                     let marks: Vec<String> = tests
                         .iter()
-                        .map(|(file, test)| mark(&mut notes, format!("`{}::{test}`{}", short(file), if how.is_empty() { String::new() } else { format!(" ({how})") })))
+                        .map(|(file, test)| {
+                            let mut note = format!("`{}::{test}`", short(file));
+                            if unix_only(file, test) {
+                                note.push_str(" (a test of Unix only: it is not there on Windows)");
+                            }
+                            if !how.is_empty() {
+                                let _ = write!(note, " ({how})");
+                            }
+                            mark(&mut notes, note)
+                        })
                         .collect();
                     format!("tested {}", marks.join(""))
                 }
@@ -509,6 +528,9 @@ fn a_cell_that_names_a_test_that_is_not_there_or_a_place_that_no_longer_says_it_
     assert!(is_a_test(ASK_CELLS, "claude_code_asks_one_question_and_the_card_has_all_of_it_and_not_only_its_label"), "a test of the file is one");
     assert!(!is_a_test(ASK_CELLS, "claude_asks"), "a function of the file that no attribute stands over is no test");
     assert!(!is_a_test("src/acp/tests/no_such_file.rs", "claude_asks"), "a file that is not there has no test");
+    // A test that a `#[cfg(unix)]` stands over is said to run on Unix alone, and one that none stands over is not.
+    assert!(unix_only("src/acp/tests/devin_terminals.rs", "a_stop_in_the_turn_of_a_command_is_the_cancel_of_the_protocol_and_the_agent_ends_its_own_command"), "this test is for Unix");
+    assert!(!unix_only(ASK_CELLS, "claude_code_asks_one_question_and_the_card_has_all_of_it_and_not_only_its_label"), "this test is for every system");
     let mut cells: [Cell; 10] = std::array::from_fn(|_| unseen());
     cells[0] = tested(&[(ASK_PATHS, "no_such_test_in_this_file")]);
     cells[1] = tested(&[("src/acp/tests/no_such_file.rs", "claude_code_says_which_file_it_asks_to_read_write_and_edit")]);
