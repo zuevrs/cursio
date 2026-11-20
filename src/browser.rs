@@ -760,7 +760,7 @@ fn shorten(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_string();
     }
-    let mut short: String = text.chars().take(most.saturating_sub(1)).collect();
+    let mut short = crate::graphemes::head(text, most.saturating_sub(1)).to_string();
     short.push('\u{2026}');
     short
 }
@@ -2914,6 +2914,9 @@ mod address_tests;
 mod win_tests;
 #[cfg(test)]
 mod standing_tests;
+#[cfg(test)]
+#[path = "browser_bounds_tests.rs"]
+mod bounds_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
