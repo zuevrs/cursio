@@ -35,11 +35,16 @@ const FORMAT: &str = "--format=%(refname)%1f%(objecttype)%1f%(objectname)%1f%(*o
 pub(super) fn tags_in(said: &str, head: Option<&str>) -> Vec<Tag> {
     let mut found = Vec::new();
     for record in said.split('\x1e') {
-        let fields: Vec<&str> = record.trim_start_matches('\n').split('\x1f').collect();
-        let [refname, kind, object, peeled, time, subject] = fields.as_slice() else { continue };
+        // The words are the person's and may hold the mark that ends a field: they are all that is left of the record after the other five.
+        let mut fields = record.trim_start_matches('\n').splitn(6, '\x1f');
+        let (Some(refname), Some(kind), Some(object), Some(peeled), Some(time), Some(subject)) =
+            (fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
         let Some(name) = refname.strip_prefix("refs/tags/").filter(|name| !name.is_empty()) else { continue };
-        let annotated = *kind == "tag";
-        let oid = if annotated { *peeled } else { *object };
+        let annotated = kind == "tag";
+        let oid = if annotated { peeled } else { object };
         if oid.is_empty() {
             continue;
         }
@@ -133,3 +138,6 @@ pub fn tag_delete(root: &Path, name: &str, yes: bool) -> Result<Tag, Error> {
 pub fn told(tag: &Tag) -> String {
     format!("{} on {} {}", one_line(&tag.name), tag.short, one_line(&tag.subject)).trim_end().to_string()
 }
+
+#[cfg(test)]
+mod hostile_tests;
