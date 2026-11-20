@@ -54,3 +54,15 @@ fn a_file_whose_name_has_the_marks_that_a_shell_reads_is_offered_with_each_one_q
     let offered = complete_in_process_with(odd.path(), "ls a", None, Some(odd.path()), Some(""));
     assert_eq!(words_of(&offered), ["a\\ \\[1\\]\\ #2\\ %3\\ \\&\\ \\^4\\ \\!5\\ \\$6\\ \\`7.txt"]);
 }
+
+#[test]
+fn a_list_of_sixty_thousand_words_is_arranged_in_the_time_of_a_list_and_not_of_its_square() {
+    // A folder of this many files: each word was looked for among all that came before it, a billion and a half looks in all.
+    let found: Vec<Candidate> = (0..60_000).map(|number| Candidate::new(&format!("name-{number:05}"), "")).collect();
+    let began = Instant::now();
+    let arranged = arrange(found);
+    let took = began.elapsed();
+    assert_eq!(arranged.len(), LIMIT);
+    assert_eq!(arranged[0].word, "name-00000");
+    assert!(took < crate::testkit::slack_for(Duration::from_secs(3)), "{took:?} for 60,000 words");
+}
