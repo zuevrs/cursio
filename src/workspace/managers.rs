@@ -23,10 +23,10 @@ pub(super) const ADOPT_WAIT: Duration = Duration::from_secs(10);
 
 /// What a line of managers says when it is greyed because the server cannot read what managers send (`Session::serves_managers`): it
 /// was started by an older Cursio that outlived the update, and the way out is the person's own, so it is said where they look.
-pub(super) const OLDER_SERVER: &str = "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to use managers.";
+pub(super) const OLDER_SERVER: &str = tr_const!("This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to use managers.");
 
 /// The same for a place that has room for a line only (the note in the corner of a pane).
-pub(super) const OLDER_SERVER_SHORT: &str = "Needs a newer server: Quit and End All Panes, then open Cursio again";
+pub(super) const OLDER_SERVER_SHORT: &str = tr_const!("Needs a newer server: Quit and End All Panes, then open Cursio again");
 
 /// How the list "Add to Manager..." calls a manager whose tab the person named: the name of the tab first, then the agent and the folder it
 /// is in (`lead two · Claude Code · alpha`), so that managers that are alike are told apart by what the person called them. A part that
@@ -69,17 +69,17 @@ pub(super) struct ManagerLine {
 /// looking for a thing that was said to be there). There is no line here that makes an agent a Manager, because it was not clear what such a
 /// line gave besides the badge: the way is the palette's `Make this agent a manager`, and `New Manager` starts a Thread that is one.
 pub(super) fn manager_menu(served: bool, is_manager: bool, has_agent: bool, managers_to_join: bool) -> Vec<ManagerLine> {
-    let line = |label: &str, key: &'static str, what| ManagerLine { label: label.to_string(), key, what, why_not: (!served).then_some(OLDER_SERVER) };
+    let line = |label: &str, key: &'static str, what| ManagerLine { label: label.to_string(), key, what, why_not: (!served).then_some(tr!(OLDER_SERVER)) };
     if !served {
-        return if has_agent { vec![line("Add to Manager\u{2026}", "manager-adopt", ManagerDo::Adopt)] } else { Vec::new() };
+        return if has_agent { vec![line(tr!("Add to Manager\u{2026}"), "manager-adopt", ManagerDo::Adopt)] } else { Vec::new() };
     }
     let mut lines = if is_manager {
-        vec![line("Brief this Manager", "manager-brief", ManagerDo::Brief), line("Unmark this Manager", "manager-unmark", ManagerDo::Unmake)]
+        vec![line(tr!("Brief this Manager"), "manager-brief", ManagerDo::Brief), line(tr!("Unmark this Manager"), "manager-unmark", ManagerDo::Unmake)]
     } else {
         Vec::new()
     };
     if has_agent && managers_to_join {
-        lines.push(line("Add to Manager\u{2026}", "manager-adopt", ManagerDo::Adopt));
+        lines.push(line(tr!("Add to Manager\u{2026}"), "manager-adopt", ManagerDo::Adopt));
     }
     lines
 }
@@ -186,7 +186,7 @@ impl Workspace {
     /// it is kept with the layout.
     pub(super) fn mark_manager(&mut self, id: PaneId, on: bool, cx: &mut Context<Self>) {
         if self.mark_quietly(id, on, cx) {
-            let said = if on { "Marked as a Manager" } else { "Manager mark taken away" };
+            let said = if on { tr!("Marked as a Manager") } else { tr!("Manager mark taken away") };
             self.say(id, said.to_string(), false, cx);
             cx.notify();
         }
@@ -200,7 +200,7 @@ impl Workspace {
         }
         // A server that does not read it cannot keep the mark: nothing is marked, and nothing is said to have been.
         if !self.session.serves_managers() {
-            self.say_here(OLDER_SERVER_SHORT.to_string(), true, cx);
+            self.say_here(tr!(OLDER_SERVER_SHORT).to_string(), true, cx);
             return false;
         }
         self.session.set_manager(id, on);
@@ -234,7 +234,7 @@ impl Workspace {
             Some(chat) => chat.update(cx, |chat, cx| chat.add_text(&format!("{words} "), window, cx)),
             None => self.session.request(&typed_brief(id, words)),
         }
-        self.say(id, "The brief is on its line: read it, then send".to_string(), false, cx);
+        self.say(id, tr!("The brief is on its line: read it, then send").to_string(), false, cx);
     }
 
     /// New Manager: a new Thread of the agent that New Thread takes (`new_chat`), marked as a Manager, with the words that tell a Manager how to lead on its line
@@ -242,7 +242,7 @@ impl Workspace {
     /// so), and where the server cannot keep the mark nothing opens either, since a Thread that was meant to lead and does not would be a surprise.
     pub(super) fn new_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.session.serves_managers() {
-            self.say_here(OLDER_SERVER_SHORT.to_string(), true, cx);
+            self.say_here(tr!(OLDER_SERVER_SHORT).to_string(), true, cx);
             return;
         }
         let Some(pane) = self.open_thread_tab(false, window, cx) else {
@@ -250,7 +250,7 @@ impl Workspace {
         };
         self.mark_manager(pane, true, cx);
         if !self.session.is_manager(pane) {
-            self.say(pane, "It could not be marked as a Manager".to_string(), true, cx);
+            self.say(pane, tr!("It could not be marked as a Manager").to_string(), true, cx);
             return;
         }
         self.brief_manager(pane, window, cx);
@@ -283,7 +283,7 @@ impl Workspace {
     pub(super) fn pick_manager_for(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let managers = self.managers_for(id, cx);
         if managers.is_empty() {
-            self.say_here("There is no Manager to add it to".to_string(), true, cx);
+            self.say_here(tr!("There is no Manager to add it to").to_string(), true, cx);
             return;
         }
         self.open_pick(Send::Adopt(id), managers, window, cx);
@@ -299,20 +299,20 @@ impl Workspace {
         }
         // A pane or a manager that was closed while the list was open, or a mark that was taken away: the person is told, and nothing is sent.
         if !self.panes.contains_key(&pane) {
-            self.say_here("Not added: that agent is gone".to_string(), true, cx);
+            self.say_here(tr!("Not added: that agent is gone").to_string(), true, cx);
             return;
         }
         if !self.panes.contains_key(&manager) {
-            self.say_here("Not added: that Manager is gone".to_string(), true, cx);
+            self.say_here(tr!("Not added: that Manager is gone").to_string(), true, cx);
             return;
         }
         if !self.session.is_manager(manager) {
-            self.say_here(format!("Not added: {} is not a Manager any more", self.pane_name(manager, cx)), true, cx);
+            self.say_here(tr_f!("Not added: {} is not a Manager any more", self.pane_name(manager, cx)), true, cx);
             return;
         }
         // No manager can be there on a server that does not read the requests, but the request is never made on a hope.
         if !self.session.serves_managers() {
-            self.say_here(OLDER_SERVER_SHORT.to_string(), true, cx);
+            self.say_here(tr!(OLDER_SERVER_SHORT).to_string(), true, cx);
             return;
         }
         if !matches!(self.session.condition(), crate::session::Condition::Up) {
@@ -320,11 +320,11 @@ impl Workspace {
         }
         let (child, lead) = (self.pane_name(pane, cx), self.pane_name(manager, cx));
         if self.session.parent_pane(pane) == Some(manager) {
-            self.say_here(format!("{child} is under {lead} already"), false, cx);
+            self.say_here(tr_f!("{child} is under {lead} already", child = child, lead = lead), false, cx);
             return;
         }
         if family::is_under(manager, pane, |id| self.session.parent_pane(id)) {
-            self.say_here(format!("Not added: {lead} is under {child}"), true, cx);
+            self.say_here(tr_f!("Not added: {lead} is under {child}", lead = lead, child = child), true, cx);
             return;
         }
         self.hook_asked(pane, manager);
@@ -348,7 +348,7 @@ impl Workspace {
         }
         self.adopting = None;
         if at.elapsed() < ADOPT_WAIT {
-            let said = format!("{} is under {} now", self.pane_name(pane, cx), self.pane_name(manager, cx));
+            let said = tr_f!("{} is under {} now", self.pane_name(pane, cx), self.pane_name(manager, cx));
             self.say_here(said, false, cx);
         }
     }
@@ -368,11 +368,11 @@ impl Workspace {
         match asked::refusal_of(manager).filter(|_| at.elapsed() < ADOPT_WAIT) {
             Some(message) => {
                 let note = family::refusal_note(&message);
-                self.say_here(format!("Not added to {lead}: {}", note.strip_prefix("refused: ").unwrap_or(&note)), true, cx);
+                self.say_here(tr_f!("Not added to {lead}: {}", note.strip_prefix("refused: ").unwrap_or(&note), lead = lead), true, cx);
             }
             None if made => {
                 self.mark_manager(manager, false, cx);
-                self.say_here(format!("Not added to {lead}, so it is no Manager again"), true, cx);
+                self.say_here(tr_f!("Not added to {lead}, so it is no Manager again", lead = lead), true, cx);
             }
             None => {}
         }
@@ -424,9 +424,9 @@ impl Workspace {
                 .bg(quiet.fill)
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)
-                .tooltip(widgets::tip("Manager", Some("The agents it starts report to it"), None, theme))
+                .tooltip(widgets::tip(tr!("Manager"), Some(tr!("The agents it starts report to it")), None, theme))
                 .child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_dim))
-                .when(!icon_only, |badge| badge.child("Manager")),
+                .when(!icon_only, |badge| badge.child(tr!("Manager"))),
             move || format!("pane-manager-{id}"),
         )
         .into_any_element()
@@ -444,7 +444,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .tooltip(widgets::tip_for_icon("Manager", None, theme))
+            .tooltip(widgets::tip_for_icon(tr!("Manager"), None, theme))
             .child(glyph(assets::CROWN, crate::controls::ICON_SMALL, theme.text_faint));
         let crown = probe::named(crown, move || format!("session-manager-crown-{ix}"));
         probe::named(crown, || "session-manager-crown".to_string()).into_any_element()

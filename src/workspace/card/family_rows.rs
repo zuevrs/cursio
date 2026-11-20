@@ -52,8 +52,8 @@ enum FamilyDo {
 pub(super) fn wake_words(mode: crate::wire::WakeMode) -> Option<&'static str> {
     match mode {
         crate::wire::WakeMode::End => None,
-        crate::wire::WakeMode::Stuck => Some("Manager: if stuck"),
-        crate::wire::WakeMode::Off => Some("Manager: never"),
+        crate::wire::WakeMode::Stuck => Some(tr!("Manager: if stuck")),
+        crate::wire::WakeMode::Off => Some(tr!("Manager: never")),
     }
 }
 
@@ -71,9 +71,9 @@ pub(super) fn second_words(mode: crate::wire::WakeMode, kid: Option<String>) -> 
 
 /// The three lines of a helper's menu that say when its Manager is told of it, and the key each is known by to a script.
 pub(super) const WAKE_LINES: [(&str, &str, crate::wire::WakeMode); 3] = [
-    ("Tell the Manager: every end", "wake-end", crate::wire::WakeMode::End),
-    ("Tell the Manager: only when stuck", "wake-stuck", crate::wire::WakeMode::Stuck),
-    ("Tell the Manager: never", "wake-off", crate::wire::WakeMode::Off),
+    (tr_const!("Tell the Manager: every end"), "wake-end", crate::wire::WakeMode::End),
+    (tr_const!("Tell the Manager: only when stuck"), "wake-stuck", crate::wire::WakeMode::Stuck),
+    (tr_const!("Tell the Manager: never"), "wake-off", crate::wire::WakeMode::Off),
 ];
 
 /// What a row of a pane that another began says under its name: what it asks when it asks (the question itself: that it needs the person
@@ -476,8 +476,8 @@ impl Workspace {
                 .when(!self.files.card.has_menu() && self.pane_menu.is_none(), |el| {
                     // The note is short (`one level only`); the tooltip says what it means, and where a click goes.
                     let hint = match family::refusal_hint(words) {
-                        Some(means) => format!("{means} Open Settings, Agents."),
-                        None => "Open Settings, Agents.".to_string(),
+                        Some(means) => tr_f!("{means} Open Settings, Agents.", means = means),
+                        None => tr!("Open Settings, Agents.").to_string(),
                     };
                     el.tooltip(widgets::tip_with(words.to_string(), hint, theme))
                 })
@@ -508,7 +508,7 @@ impl Workspace {
     /// has its feed under it, how many only: the head of the feed says how they stand, and two counts in different words are one too many.
     pub(super) fn started_words_of(&self, agent: &rail::Agent, kids: &[rail::Agent], cx: &gpui_kit::App) -> String {
         if self.feed_holds_the_fold(agent, cx) {
-            return format!("{} started", kids.len());
+            return tr_f!("{} started", kids.len());
         }
         let looks: Vec<rail::Look> = kids.iter().map(|kid| kid.look).collect();
         family::started_words(&looks)
@@ -583,7 +583,7 @@ impl Workspace {
                 probe::named(
                     controls::icon_button(("session-kid-open", ix), assets::OPEN, theme)
                         .lifted()
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon("Open", None, theme)))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon(tr!("Open"), None, theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             if asks {
@@ -603,7 +603,7 @@ impl Workspace {
                 controls::icon_button(("session-family-menu", ix), assets::MORE, theme)
                     .lifted()
                     .opens_list(menu_open)
-                    .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon("More", None, theme)))
+                    .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon(tr!("More"), None, theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.open_family_menu(pane, event.position(), window, cx);
@@ -622,15 +622,15 @@ impl Workspace {
         let begun_by = self.session.parent_pane(pane);
         // The panes under it that the server ends with it: all that descend from it, not only the ones the list shows.
         let started = self.session.subtree_panes(pane).len().saturating_sub(1);
-        let mut lines: Vec<(String, &'static str, FamilyDo)> = vec![("Open".to_string(), "open", FamilyDo::Open)];
+        let mut lines: Vec<(String, &'static str, FamilyDo)> = vec![(tr!("Open").to_string(), "open", FamilyDo::Open)];
         if begun_by.is_some() {
-            lines.push(("Open parent".to_string(), "parent", FamilyDo::OpenParent));
+            lines.push((tr!("Open parent").to_string(), "parent", FamilyDo::OpenParent));
         }
         // How its Manager is told of it: only for a helper, and only where the server can keep the word.
         let wake_now = self.session.wake_mode_of(pane);
         let says_wake = begun_by.is_some() && self.session.serves(crate::wire::READS_WAKE_MODE);
         if says_wake {
-            lines.extend(WAKE_LINES.iter().map(|(label, key, mode)| (label.to_string(), *key, FamilyDo::Wake(*mode))));
+            lines.extend(WAKE_LINES.iter().map(|(label, key, mode)| (tr!(*label).to_string(), *key, FamilyDo::Wake(*mode))));
         }
         lines.push((family::end_words(started), "end", FamilyDo::End));
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {

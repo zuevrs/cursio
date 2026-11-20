@@ -56,16 +56,16 @@ pub(in crate::workspace) enum Act {
 impl Act {
     pub(in crate::workspace) fn label(self) -> &'static str {
         match self {
-            Act::Answer => "Answer",
-            Act::Diff => "Review",
-            Act::Ship => "Ship",
-            Act::FixCi => "Fix CI",
-            Act::Archive => "Archive",
-            Act::Resume => "Open",
-            Act::FixReview => "Fix review",
-            Act::Stop => "Stop",
-            Act::Merge => "Merge",
-            Act::BringBack => "Bring back",
+            Act::Answer => tr!("Answer"),
+            Act::Diff => tr!("Review"),
+            Act::Ship => tr!("Ship"),
+            Act::FixCi => tr!("Fix CI"),
+            Act::Archive => tr!("Archive"),
+            Act::Resume => tr!("Open"),
+            Act::FixReview => tr!("Fix review"),
+            Act::Stop => tr!("Stop"),
+            Act::Merge => tr!("Merge"),
+            Act::BringBack => tr!("Bring back"),
         }
     }
 
@@ -73,9 +73,9 @@ impl Act {
     /// waits for its agent.
     pub(super) fn reading(self) -> &'static str {
         match self {
-            Act::FixCi | Act::FixReview => "Reading\u{2026}",
+            Act::FixCi | Act::FixReview => tr!("Reading\u{2026}"),
             Act::Stop => stop::STOPPING,
-            Act::BringBack => "Bringing back\u{2026}",
+            Act::BringBack => tr!("Bringing back\u{2026}"),
             other => other.label(),
         }
     }
@@ -261,13 +261,13 @@ impl PrView {
     pub(super) fn of(pr: &gitops::Pr) -> PrView {
         let open = pr.state == PrState::Open;
         let (word, tone) = match (pr.state, pr.checks.summary) {
-            (PrState::Merged, _) => ("Merged", Tone::Quiet),
-            (PrState::Closed, _) => ("Closed", Tone::Quiet),
-            (PrState::Open, Summary::Failing(_)) => ("Failing", Tone::Bad),
-            (PrState::Open, Summary::Pending(_)) => ("Pending", Tone::Wait),
-            (PrState::Open, Summary::Passing) => ("Passing", Tone::Good),
-            (PrState::Open, _) if pr.draft => ("Draft", Tone::Quiet),
-            (PrState::Open, _) => ("Open", Tone::Quiet),
+            (PrState::Merged, _) => (tr!("Merged"), Tone::Quiet),
+            (PrState::Closed, _) => (tr!("Closed"), Tone::Quiet),
+            (PrState::Open, Summary::Failing(_)) => (tr!("Failing"), Tone::Bad),
+            (PrState::Open, Summary::Pending(_)) => (tr!("Pending"), Tone::Wait),
+            (PrState::Open, Summary::Passing) => (tr!("Passing"), Tone::Good),
+            (PrState::Open, _) if pr.draft => (tr!("Draft"), Tone::Quiet),
+            (PrState::Open, _) => (tr!("Open"), Tone::Quiet),
         };
         PrView {
             pill: PrPill { number: pr.number, word, tone },
@@ -292,12 +292,12 @@ fn trouble_of(pr: &gitops::Pr) -> Option<String> {
         let names: Vec<&str> =
             pr.checks.items.iter().filter(|check| check.state == CheckState::Failed).map(|check| check.name.as_str()).collect();
         return Some(match names.as_slice() {
-            [] => format!("{count} {} failing", if count == 1 { "check" } else { "checks" }),
-            [only] => format!("Failing: {only}"),
-            [first, rest @ ..] => format!("Failing: {first} and {} more", rest.len()),
+            [] => tr_n!(count, "{n} check failing", "{n} checks failing"),
+            [only] => tr_f!("Failing: {only}", only = only),
+            [first, rest @ ..] => tr_f!("Failing: {first} and {} more", rest.len(), first = first),
         });
     }
-    (pr.review == Some(Review::ChangesRequested)).then(|| format!("Changes requested on #{}", pr.number))
+    (pr.review == Some(Review::ChangesRequested)).then(|| tr_f!("Changes requested on #{}", pr.number))
 }
 
 // ---- what changed ------------------------------------------------------------------------------
@@ -421,9 +421,12 @@ pub(super) fn said_line(column: Column, words: &Words) -> String {
             // A card that is done and has said nothing (a shell in a tab says none) has no sentence of its own: the filler would be the same
             // under every one of them, and the line over the trays already says that nothing waits.
             (Column::IdleDone, _) => String::new(),
-            (Column::ReviewReady, 0) => "Ready to look over".to_string(),
-            (Column::ReviewReady, 1) if !words.files_cut => "1 file to look over".to_string(),
-            (Column::ReviewReady, files) => format!("{} files to look over", diff::at_least(files, words.files_cut)),
+            (Column::ReviewReady, 0) => tr!("Ready to look over").to_string(),
+            // A count that was cut is "at least" that many, so it takes the form of many whatever it reads.
+            (Column::ReviewReady, files) => {
+                let form = if words.files_cut { usize::MAX } else { files };
+                tr_n!(form, "{at} file to look over", "{at} files to look over", at = diff::at_least(files, words.files_cut))
+            }
         }
     })
 }
@@ -1175,7 +1178,7 @@ impl Workspace {
             }
         };
         let Some(root) = self.card_root(ix).map(Path::to_path_buf) else {
-            self.board_say(id, "This tab is not in a project folder".to_string(), cx);
+            self.board_say(id, tr!("This tab is not in a project folder").to_string(), cx);
             return;
         };
         let act = match report {
@@ -1216,13 +1219,13 @@ impl Workspace {
                 self.board_go(ix, window, cx);
                 if self.who(cx).0 == Who::Nobody {
                     Self::copy_prompt_to_clipboard(&text, cx);
-                    cx.emit(WorkspaceEvent::Tell(format!("No agent is here: what pull request #{number} says is copied")));
+                    cx.emit(WorkspaceEvent::Tell(tr_f!("No agent is here: what pull request #{number} says is copied", number = number)));
                 } else {
                     self.send_to_agent(Send::Ask(text), window, cx);
                 }
             }
             Ok(gitops::Told::Nothing(why)) => self.board_say(tab, why, cx),
-            Err(error) => self.board_say(tab, format!("The pull request could not be read: {error}"), cx),
+            Err(error) => self.board_say(tab, tr_f!("The pull request could not be read: {error}", error = error), cx),
         }
     }
 
@@ -1232,9 +1235,9 @@ impl Workspace {
     /// field (`isolation`): the Board has no button of its own for a Task.
     pub(super) fn board_new_word(&self) -> &'static str {
         if self.config.new_tab == Some(crate::config::NewTabOpens::Terminal) {
-            "New Terminal"
+            tr!("New Terminal")
         } else {
-            "New Thread"
+            tr!("New Thread")
         }
     }
 
