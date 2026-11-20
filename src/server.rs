@@ -2247,7 +2247,7 @@ impl Server {
                 if !cfg.orchestration.enabled {
                     return Err((ERR_CAP_REACHED.into(), orchestration_off_refusal()));
                 }
-                let input = command.map(|c| if c.ends_with('\n') { c } else { format!("{c}\n") });
+                let input = command.map(|c| spawn_line(&c));
                 let launch = wire::Launch { cwd, input, name, idem, parent_pane: parent };
                 // A command that starts an agent is held to the power of its Manager as any helper's start is (`check_plugin_power`).
                 if let Err(message) = self.check_plugin_power(plugin_id, &launch) {
@@ -2290,13 +2290,7 @@ impl Server {
                 if !cfg.orchestration.enabled {
                     return Err((ERR_CAP_REACHED.into(), orchestration_off_refusal()));
                 }
-                let line = match prompt.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-                    Some(p) => {
-                        let escaped = p.replace('\'', "'\\''");
-                        format!("{command} '{escaped}'\n")
-                    }
-                    None => format!("{command}\n"),
-                };
+                let line = agent_line(&command, prompt.as_deref());
                 let launch = wire::Launch { cwd, input: Some(line), name, idem, parent_pane: parent };
                 // A plugin's request is an agent's: the start is held to the power of the agent pane that `parent` names (`check_plugin_power`).
                 if let Err(message) = self.check_plugin_power(plugin_id, &launch) {
@@ -6287,6 +6281,29 @@ fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     }
 }
 
+/// `text` as a line that is typed into a pane: every line end in it is the Return (`\r`), as `say_bytes` makes it, and the last line has one. A console of Windows reads an
+/// `\n` as Ctrl+Enter, and the shell there keeps the line, typed and not run; a shell on a Unix takes either.
+fn typed_with_return(text: &str) -> String {
+    let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    if text.ends_with('\r') { text } else { format!("{text}\r") }
+}
+
+/// The line that a plugin's `panes.spawn` has typed into the pane it makes: its `command`, ended as a typed line is.
+fn spawn_line(command: &str) -> String {
+    typed_with_return(command)
+}
+
+/// The line that a plugin's `agents.start` has typed into the pane it makes: the `command` of the agent, and the prompt as a word of it when there is one.
+fn agent_line(command: &str, prompt: Option<&str>) -> String {
+    match prompt.map(str::trim).filter(|p| !p.is_empty()) {
+        Some(p) => {
+            let escaped = p.replace('\'', "'\\''");
+            typed_with_return(&format!("{command} '{escaped}'"))
+        }
+        None => typed_with_return(command),
+    }
+}
+
 /// How long a pane must be quiet before its scrollback is saved.
 const QUIET_BEFORE_SAVING: Duration = Duration::from_secs(2);
 
@@ -7364,6 +7381,12 @@ mod stop_timer_tests;
 #[cfg(test)]
 #[path = "server_rename_lock_tests.rs"]
 mod rename_lock_tests;
+
+/// The lines that a plugin's `panes.spawn` and `agents.start` have typed into the pane they make end as a typed line does, with the Return.
+#[cfg(test)]
+#[path = "server_start_line_tests.rs"]
+mod start_line_tests;
+
 /// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
 #[cfg(test)]
 #[path = "server_held_keys_tests.rs"]
