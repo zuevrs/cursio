@@ -1,8 +1,11 @@
-//! What a card says of the screen of its agent, read across all the cards at once: the word that takes a first message on the command line, which a card says in `initial_prompt_flag` and the
-//! list of programs of `agents::first_words_flag` says again for the line that reads a long message from a file. The two are one fact in two places, and a table walks every card so that a
-//! card that says one and not the other is a red test with its name in it.
+//! What a card says of the screen of its agent, read across all the cards at once, so that a card that is written without a part of it is a red test with its name in it.
+//!
+//! Two tables walk every card. The word that takes a first message on the command line is said in `initial_prompt_flag` and again by the list of programs of `agents::first_words_flag` (for the line that
+//! reads a long message from a file): one fact in two places. And the door to the screen: an agent whose card has a program for its screen (`tui_binary`) goes back to a session there by words of its
+//! card (`session.resume_words`, with the card a `Product`), or it is on a list that says why it does not yet.
 
 use super::*;
+use crate::sessions::Product;
 
 /// The cards of which the two places do not say the same, each with what the card says and what `first_words_flag` says of its program. The list only shrinks: a card that is made to agree is taken
 /// off it (a row that still is on it while the two agree is a red test), and no row is ever added to hide a card that was written wrong.
@@ -35,4 +38,94 @@ fn the_card_and_the_list_of_programs_say_the_same_word_for_a_first_message_on_ev
     for (at, (id, ..)) in DISAGREE.iter().enumerate() {
         assert!(VendorId::ALL.contains(id) && !DISAGREE[..at].iter().any(|(earlier, ..)| earlier == id), "{id:?}");
     }
+}
+
+// ---- the door of every card -------------------------------------------------------------------------------------------------------------------
+
+/// The cards whose agent has a screen of its own and no door to it yet, each with the reason in words. The list only shrinks: a card that is given its door is taken off it (a row that is still here
+/// while the card has one is a red test), and no row is added to hide a card that was written without one. A new card has a door (`session.resume_words`, and the card a `Product`, which is a list of
+/// sessions that is read or asked for), or is on this list with its reason, or `every_card_with_a_screen_has_a_door_or_a_row_that_says_why_it_has_none` is red with its name.
+///
+/// Hermes Agent is the one today. Its screen takes `hermes --resume <id>` (or `-r`, and `-c [title]` goes to the last session), and its own ids look like `20260225_143052_a1b2c3`, while the ids of its ACP
+/// sessions are `local-<64 hex>`: what it says of itself (`_meta.hermes.sessionProvenance`) holds `acpSessionId`, `currentHermesSessionId` and `rootHermesSessionId`, so the id to type is NOT the id of
+/// the Thread, and what its `session/list` gives for it has not been seen. Its door is owed to one real probe of the program and is not built.
+const NO_DOOR: &[(VendorId, &str)] = &[(
+    VendorId::Hermes,
+    "its screen takes `hermes --resume <id>` and its own ids look like `20260225_143052_a1b2c3`, while the ids of its ACP sessions are `local-<64 hex>`: the id to type is not the id of the Thread, \
+     and what its `session/list` gives for it is not seen; owed to a real probe of the program",
+)];
+
+/// What is wrong with the door of a card, in a line that names it, or nothing when it is right. `program` is what its screen is run as (`tui_binary`), `product` whether its agent is one to go back to
+/// (`Product::try_from`), `words` its `session.resume_words`, and `owed` the reason that `NO_DOOR` gives for it, when it has a row.
+fn fault_of(key: &str, program: &str, product: bool, words: &[&str], owed: Option<&str>) -> Option<String> {
+    // An agent with no program for a screen has nothing to go to.
+    if program.is_empty() {
+        return None;
+    }
+    let door = product && !words.is_empty();
+    match (door, owed) {
+        (true, None) => None,
+        (true, Some(_)) => Some(format!("{key}: it has a door now ({}): take its row off NO_DOOR", words.join(" "))),
+        (false, Some(why)) if why.trim().is_empty() => Some(format!("{key}: its row in NO_DOOR gives no reason")),
+        (false, Some(_)) => None,
+        (false, None) => Some(format!(
+            "{key}: its screen `{program}` has no door (it is not a product that goes back to a session by the words of its card) and no row in NO_DOOR says why"
+        )),
+    }
+}
+
+/// What is wrong with the doors of `cards`, one line for each card that is wrong.
+fn faults_of(cards: &[VendorId]) -> Vec<String> {
+    cards
+        .iter()
+        .filter_map(|&id| {
+            let spec = id.spec();
+            let owed = NO_DOOR.iter().find(|(listed, _)| *listed == id).map(|(_, why)| *why);
+            fault_of(spec.key, spec.tui_binary, Product::try_from(id).is_ok(), spec.session.resume_words, owed)
+        })
+        .collect()
+}
+
+#[test]
+fn every_card_with_a_screen_has_a_door_or_a_row_that_says_why_it_has_none() {
+    let wrong = faults_of(&VendorId::ALL);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    // A row is a card there is, once, and the list does not grow: Hermes Agent was the one card on it when it was made, and a card that is written with no door is not added to it to pass.
+    for (at, (id, _)) in NO_DOOR.iter().enumerate() {
+        assert!(VendorId::ALL.contains(id) && !NO_DOOR[..at].iter().any(|(earlier, _)| earlier == id), "{id:?}");
+    }
+    assert!(NO_DOOR.iter().all(|(id, _)| *id == VendorId::Hermes), "the list only shrinks: a card with no door is given one, and it is no row's job to excuse it");
+}
+
+#[test]
+fn a_card_with_neither_a_door_nor_a_row_is_a_red_test_with_its_name_in_it() {
+    // The rule, on a card that no registry has: it names the card, and says which of the two it lacks.
+    let lacks = fault_of("quasar", "quasar", false, &[], None).expect("a screen with no door and no row is a fault");
+    assert!(lacks.starts_with("quasar:") && lacks.contains("no door") && lacks.contains("NO_DOOR"), "{lacks}");
+    // A product with no words is no door either, and neither are words on a card that is not a product.
+    assert!(fault_of("quasar", "quasar", true, &[], None).is_some());
+    assert!(fault_of("quasar", "quasar", false, &["quasar", "--resume"], None).is_some());
+    // A door is right, and a row with a reason is right while it has none.
+    assert_eq!(fault_of("quasar", "quasar", true, &["quasar", "--resume"], None), None);
+    assert_eq!(fault_of("quasar", "quasar", false, &[], Some("not looked at yet")), None);
+    // A row that gives no reason is a fault, and so is one that stays after the door was built.
+    assert!(fault_of("quasar", "quasar", false, &[], Some("  ")).is_some_and(|line| line.starts_with("quasar:")));
+    assert!(fault_of("quasar", "quasar", true, &["quasar", "--resume"], Some("not looked at yet")).is_some_and(|line| line.contains("take its row off")));
+    // An agent with no program for a screen has nothing to go to.
+    assert_eq!(fault_of("quasar", "", false, &[], None), None);
+}
+
+#[test]
+fn the_tenth_card_is_a_test_fixture_that_is_walked_with_the_others_inside_with_tenth_and_has_a_door_of_its_own() {
+    // The fixture is no card of any build: `VendorId::ALL` does not have it and no row of NO_DOOR names it. It is among the cards for the length of `with_tenth`, and the walk is made
+    // again there, so that the one table is read by the card that one more agent costs (`one_card_tests`): it goes back to a session by words of its own, as every card does.
+    assert!(!VendorId::ALL.contains(&VendorId::Tenth));
+    assert!(NO_DOOR.iter().all(|(id, _)| *id != VendorId::Tenth));
+    with_tenth(|| {
+        let cards = all();
+        assert!(cards.contains(&VendorId::Tenth) && cards.len() == VendorId::ALL.len() + 1, "{cards:?}");
+        let wrong = faults_of(cards);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        assert_eq!(VendorId::Tenth.spec().session.resume_words, ["tenth-agent", "--resume"]);
+    });
 }
