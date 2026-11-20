@@ -1009,6 +1009,9 @@ mod plugin_places_window_tests;
 // The head of the Sessions panel ends in the cross that puts the panel away, where the plus of a new Thread stood (his A1028).
 #[cfg(all(test, feature = "offscreen"))]
 mod sessions_close_tests;
+// The door between a Thread and the agent's own screen, by the id of a session, for the agents that are asked what they have (Droid first), and the Sessions panel that lists what they said.
+#[cfg(all(test, feature = "offscreen"))]
+mod switch_agents_door_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
