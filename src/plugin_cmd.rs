@@ -105,8 +105,19 @@ pub fn command(args: &[String]) -> i32 {
     }
 }
 
-/// Lines in columns: every cell but the last of a row is as wide as the widest of its column, and two spaces more.
+/// The most chars of one cell of `table` that a terminal is given: more than any line of ours says, so that no sentence of ours is cut, and far
+/// fewer than a catalog or a manifest could put in one.
+const TABLE_CELL_AT_MOST: usize = 1_000;
+
+/// Lines in columns: every cell but the last of a row is as wide as the widest of its column, and two spaces more. A cell is text that a
+/// plugin's folder, a catalog or a remote said, so it is made fit for a terminal first (`plugin_proto::shown`): an escape, a line break or a
+/// mark that turns the text round would otherwise draw over the other rows or make a row that no plugin has.
 fn table(rows: &[Vec<String>]) -> String {
+    let fit: Vec<Vec<String>> = rows
+        .iter()
+        .map(|row| row.iter().map(|cell| crate::plugin_proto::shown(cell, TABLE_CELL_AT_MOST)).collect())
+        .collect();
+    let rows = fit.as_slice();
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let widths: Vec<usize> = (0..columns)
         .map(|column| {
@@ -274,10 +285,14 @@ fn enable_lines(
     source: Option<&crate::plugin_proto::PluginSource>,
     env_display: &str,
 ) -> Vec<String> {
+    // What the manifest says is made fit for a terminal before it is printed (`plugin_proto::shown`): an escape or a line break in a name or in
+    // an argument of the program could draw over the line that the person is about to answer for. Nothing is cut, so that no part of the program
+    // that runs is hidden behind an ellipsis: the manifest itself is no longer than `MAX_MANIFEST_BYTES`.
+    let said = |text: &str| crate::plugin_proto::shown(text, crate::plugin_proto::MAX_MANIFEST_BYTES);
     let mut lines = vec![
-        format!("Plugin:  {} ({} {})", manifest.id, manifest.name, manifest.version),
+        format!("Plugin:  {} ({} {})", manifest.id, said(&manifest.name), said(&manifest.version)),
         format!("Folder:  {}", dir.display()),
-        format!("Run:     {}", if manifest.is_data_only() { "none (data only: the window draws its scenes and no program runs)".to_string() } else { manifest.run.join(" ") }),
+        format!("Run:     {}", if manifest.is_data_only() { "none (data only: the window draws its scenes and no program runs)".to_string() } else { said(&manifest.run.join(" ")) }),
     ];
     if let Some(words) = crate::plugin_build::build_words(manifest.build.as_deref(), dir) {
         lines.push(format!("Build:   {words}"));
@@ -294,7 +309,7 @@ fn enable_lines(
     }
     // The scenes a plugin gives for the ground behind an empty Thread, named as the plugin named them (b2697): what the person is turning on.
     if !manifest.backgrounds.is_empty() {
-        let names: Vec<&str> = manifest.backgrounds.iter().map(|scene| scene.name.trim()).collect();
+        let names: Vec<String> = manifest.backgrounds.iter().map(|scene| said(&scene.name)).collect();
         lines.push(format!("Scenes:  {}", names.join(", ")));
     }
     lines.push(format!("Env:     {env_display}"));
@@ -1340,4 +1355,9 @@ mod plugin_teaching_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_scenes_tests.rs"]
 mod plugin_cmd_scenes_tests;
+
+// What `enable` and the tables print of text that a plugin's folder, a catalog or a remote wrote is made fit for a terminal first.
+#[cfg(test)]
+#[path = "plugin_cmd_shown_tests.rs"]
+mod plugin_cmd_shown_tests;
 
