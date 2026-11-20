@@ -106,3 +106,42 @@ fn twenty_five_thousand_settings_and_a_name_of_a_megabyte_are_given_to_the_windo
     });
     matrix.end();
 }
+
+// ---- what a helper ends with: the lines of its summary are what its row is ended by, and a window takes no event of more than `osc::REPORT_LIMIT` bytes
+
+/// A Thread of an agent that says its helpers (Claude Code's kind), with its first message sent and heard.
+fn at_work_with_helpers() -> Talk {
+    let mut talk = Talk::new(Options { cwd: own_folder(), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "claude-agent-acp"}}}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    talk.says(chat::Input::Say { text: "inspect repo".into(), files: vec![] });
+    let _ = talk.heard();
+    talk
+}
+
+#[test]
+fn a_helper_that_ends_with_a_summary_of_thousands_of_lines_has_its_row_ended_by_an_event_that_a_window_takes() {
+    use crate::acp::transcript::{HEAD, TAIL};
+    let mut talk = at_work_with_helpers();
+    talk.update(json!({"sessionUpdate": "subagent_spawned", "subagentSessionId": "s1:subagent:a1", "name": "Explore", "task": "Read the handlers"}));
+    let _ = talk.heard();
+    let lines: Vec<String> = (0..3_000).map(|n| format!("finding {n}: the handler reads the token twice")).collect();
+    talk.update(json!({"sessionUpdate": "subagent_state_update", "subagentSessionId": "s1:subagent:a1", "status": "completed", "summary": lines.join("\n")}));
+    let events = talk.heard();
+    // A window drops an event of more than that whole, and tells nobody: the row of the helper would stay at work for good.
+    for event in &events {
+        let bytes = chat::event_command(&key(), event).len();
+        assert!(bytes <= crate::osc::REPORT_LIMIT, "an event of {bytes} bytes is more than a window takes: {}", format!("{event:?}").chars().take(60).collect::<String>());
+    }
+    let ended = events.iter().find_map(|event| match event {
+        chat::Event::ToolEnded { id, ok, details, .. } if id == "s1:subagent:a1" => Some((*ok, details)),
+        _ => None,
+    });
+    let (ok, details) = ended.expect("the row of the helper was ended");
+    // What a card shows of what a tool printed (`transcript::cap`): its first lines and its last, and how many are between.
+    assert!(ok);
+    assert_eq!(details.first(), Some(&Detail::Output(lines[0].clone())));
+    assert_eq!(details.last(), Some(&Detail::Output(lines[2_999].clone())));
+    assert!(details.len() <= HEAD + TAIL + 1 && details.contains(&Detail::Left(3_000 - HEAD - TAIL)), "{details:?}");
+}
