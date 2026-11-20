@@ -349,6 +349,16 @@ mod tests {
         assert!(text.contains("`git status`, then `git diff HEAD`"), "{text}");
         assert!(text.contains("file:line"), "it says how a finding is to be given");
         assert!(text.contains("Do not change any file unless I ask you to."), "it asks for a review and not for changes");
+        // What a review is to find, each of the five things that it is asked for: a request that asks for fewer is a smaller review.
+        for find in [
+            "bugs",
+            "cases that are not handled",
+            "security problems",
+            "tests that are missing or too weak",
+            "changes of behaviour or of an interface that do not look meant",
+        ] {
+            assert!(text.contains(find), "it asks for {find}: {text}");
+        }
         assert!(!text.ends_with('\n'), "the line it goes on adds the space that follows");
         // Each scope is read in its own way.
         assert!(review_request(ReviewScope::StagedOnly, "p", None, &files, false).contains("`git diff --staged`"));
