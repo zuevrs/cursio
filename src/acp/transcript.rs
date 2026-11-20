@@ -127,10 +127,13 @@ pub struct Tool {
 /// What a window is told of a call besides what it printed: its title, kind, parent, agent and arguments.
 type Facts = (String, String, Option<String>, Option<String>, Option<String>);
 
-/// Whether `path` is a whole path of a file that is not there: the disk says `not found` for it. What it says otherwise (no right to look, a name that is too long) says nothing.
-fn is_not_there(path: &str) -> bool {
+/// Whether `path` is a whole path of a file that is not there: the disk says `not found` for it. What it says otherwise (no right to look, a name that is too long) says nothing. A share or a device of
+/// Windows that the Thread's `folder` is not on is not asked (`os_fs::is_far_from`): the path is a word of the agent's, and the disk would be the network, with the name of the person.
+fn is_not_there(path: &str, folder: &std::path::Path) -> bool {
     let path = std::path::Path::new(path);
-    path.is_absolute() && std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    path.is_absolute()
+        && !crate::os_fs::is_far_from(path, Some(folder))
+        && std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
 impl Tool {
@@ -156,7 +159,7 @@ impl Tool {
     /// diff of one that the agent overwrites whole, so the disk tells them apart, and it does so now: the agent has not written the file yet when the call is first told (it asks first, or the call begins with
     /// its input), and the engine runs where the agent does, so what the disk says is what the agent's files are. A path that is not whole names no place that can be looked at from here, a disk that says
     /// anything but `not found` says nothing, and a path that was told before is not looked at again: the file that the agent wrote is there by then.
-    fn made_in(&mut self, content: &[Value]) -> Vec<String> {
+    fn made_in(&mut self, content: &[Value], folder: &std::path::Path) -> Vec<String> {
         let mut made = Vec::new();
         for entry in content {
             if text(entry, "type") != Some("diff") {
@@ -171,7 +174,7 @@ impl Tool {
             if self.sighted.len() < MOST_SIGHTED {
                 self.sighted.push(path.to_string());
             }
-            if entry.get("oldText").is_none_or(Value::is_null) && is_not_there(path) {
+            if entry.get("oldText").is_none_or(Value::is_null) && is_not_there(path, folder) {
                 made.push(path.to_string());
             }
         }
@@ -296,6 +299,9 @@ pub struct Transcript {
     /// The words that the agent's card says name no kind where one stands in front of a title (`dialect::is_kindless_echo`, b782). The engine gives
     /// the card's words when it is made and a swap of the session keeps them; a transcript that is read back or made by a test has none.
     pub(super) kindless: &'static [&'static str],
+    /// The folder that the Thread works in, which the engine gives when the transcript is made and a swap of the session keeps: a path that an agent says and that leaves the disks of this
+    /// computer is asked of the disk only below it (`os_fs::is_far_from`). A transcript that is read back or made by a test has none, and asks the disk about no share and no device.
+    pub(super) folder: std::path::PathBuf,
     /// The plan that the agent sent as a document and the Thread was told of last, and what makes the next words of the agent a message of their own
     /// (`plan_document`, b747).
     document: plan_document::Held,
@@ -1247,9 +1253,9 @@ pub(super) fn command_of(input: &Value) -> Option<String> {
 }
 
 impl Transcript {
-    /// A transcript for a session that begins where this one stands: none of this one's talk, and the same words of the agent's card.
+    /// A transcript for a session that begins where this one stands: none of this one's talk, and the same words of the agent's card and the same folder.
     pub(super) fn begun_again(&self) -> Transcript {
-        Transcript { kindless: self.kindless, ..Transcript::default() }
+        Transcript { kindless: self.kindless, folder: self.folder.clone(), ..Transcript::default() }
     }
 
     /// Parses a `usage_update`, `task_done`, or `omp` usage metadata payload into `chat::Event::Usage`.
@@ -1658,7 +1664,7 @@ impl Transcript {
         }
         // The files that this call makes (b2595): told when their diffs are first told, which is before the agent writes them.
         if let Some(content) = update.get("content").and_then(Value::as_array) {
-            for path in tool.made_in(content) {
+            for path in tool.made_in(content, &self.folder) {
                 draws.push(Draw::Made { id: id.to_string(), path });
             }
         }
