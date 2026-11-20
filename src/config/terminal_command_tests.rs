@@ -55,7 +55,6 @@ fn the_setting_writes_one_key_at_the_top_and_an_empty_one_takes_it_out_again() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_text_with_quotes_and_a_backslash_is_written_so_that_it_reads_back_whole() {
     for text in ["sh -c \"echo hi\"", "my\\ shell --flag", "'quoted' \"double\"", "caf\u{e9} \u{1F1E8}\u{1F1ED}"] {
