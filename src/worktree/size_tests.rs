@@ -415,6 +415,25 @@ fn a_read_only_folder_and_a_read_only_file_inside_do_not_stop_it() {
     done(&dir);
 }
 
+/// The read-only mark of a file on Windows is the file's own (and stops its removal); a Unix keeps the mark that stops it in the folder, which
+/// the test above makes.
+#[cfg(windows)]
+#[test]
+fn a_read_only_file_inside_does_not_stop_it_on_windows() {
+    let Some((dir, _top, path)) = task("read-only-win", IGNORED) else { return };
+    put(&path, "target/ro/inner/file.bin", 5000);
+    put(&path, "target/ro/file.bin", 5000);
+    for file in ["target/ro/file.bin", "target/ro/inner/file.bin"] {
+        let mut permissions = fs::metadata(path.join(file)).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(path.join(file), permissions).unwrap();
+    }
+    let cleared = clear_build(&path, None).unwrap();
+    assert_eq!(cleared.removed, ["target"], "{cleared:?}");
+    assert!(!path.join("target").exists());
+    done(&dir);
+}
+
 #[test]
 fn the_project_itself_and_a_folder_inside_a_task_are_not_cleared() {
     let Some((dir, top, path)) = task("not-a-task", IGNORED) else { return };
