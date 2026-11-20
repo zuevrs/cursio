@@ -2013,7 +2013,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_skill_is_written_here_or_taken_from_a_folder_and_marked_as_cursios() {
         let dir = folder("skills");
@@ -2031,10 +2030,11 @@ mod tests {
         std::fs::write(source.join("scripts").join("run.sh"), "echo hi\n").unwrap();
         std::fs::create_dir_all(source.join(".git")).unwrap();
         std::fs::write(source.join(".git").join("HEAD"), "ref").unwrap();
-        std::os::unix::fs::symlink("/etc/passwd", source.join("passwd")).unwrap();
+        // A Windows account may not make a link to a file: then the folder has none, and nothing is skipped.
+        let linked = crate::os_fs::symlink(Path::new(if cfg!(windows) { r"C:\Windows\win.ini" } else { "/etc/passwd" }), source.join("passwd")).is_ok();
         let (name, skipped) = library.adopt_skill(&source, None, false).unwrap();
         assert_eq!(name, "my-skill");
-        assert_eq!(skipped, [source.join("passwd")]);
+        assert_eq!(skipped, if linked { vec![source.join("passwd")] } else { Vec::new() });
         let copy = library.skill_dir("my-skill");
         assert!(copy.join("scripts").join("run.sh").is_file() && !copy.join(".git").exists() && !copy.join("passwd").exists());
         let text = std::fs::read_to_string(copy.join("SKILL.md")).unwrap();
@@ -2090,7 +2090,6 @@ mod tests {
         assert_eq!(skill_text_named("# Title\nDo it\n", "new", ""), "---\nname: new\ndescription: Title\n---\n# Title\nDo it\n");
     }
 
-    #[cfg(unix)]
     #[test]
     fn servers_are_kept_in_a_private_file_and_never_shown_with_what_is_secret() {
         let dir = folder("servers");
@@ -2103,9 +2102,9 @@ mod tests {
         remote.headers.insert("Authorization".into(), "Bearer hunter2".into());
         library.add_server(remote.clone(), false).unwrap();
         assert_eq!(library.servers().unwrap(), [docs.clone(), remote.clone()]);
-        // Private from the first byte, and no temporary file is left.
-        let mode = std::fs::metadata(library.servers_file()).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
+        // Private from the first byte (a mode is a Unix's: a Windows has none to read back), and no temporary file is left.
+        #[cfg(unix)]
+        assert_eq!(std::fs::metadata(library.servers_file()).unwrap().permissions().mode() & 0o777, 0o600);
         assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("cursio-new")));
         // What it says of itself has the names and not the values.
         for text in [format!("{docs:?}"), format!("{remote:?}"), docs.summary(), remote.summary(), format!("{:?}", docs.masked())] {
@@ -2207,7 +2206,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
     #[test]
     fn native_skills_commands_and_rules_are_discovered_read_only_across_all_agent_folders() {
         let dir = folder("native-discover");
@@ -2260,8 +2258,9 @@ mod tests {
         let real_dedup = dir.join("shared-source/dedup-skill");
         std::fs::create_dir_all(&real_dedup).unwrap();
         std::fs::write(real_dedup.join("SKILL.md"), "---\nname: dedup-skill\ndescription: Deduplicated symlink skill\n---\nOnce only.").unwrap();
-        crate::os_fs::symlink(&real_dedup, home.join(".codex/skills/dedup-skill")).unwrap();
-        crate::os_fs::symlink(&real_dedup, home.join(".agents/skills/dedup-skill")).unwrap();
+        // A link as this account may make one: a symbolic link on a Unix, and where a Windows account may not, a junction.
+        crate::os_fs::link_folder(&real_dedup, &home.join(".codex/skills/dedup-skill")).unwrap();
+        crate::os_fs::link_folder(&real_dedup, &home.join(".agents/skills/dedup-skill")).unwrap();
 
         let found = discover_native(Some(&proj), &home);
         let by_name = |name: &str| found.iter().find(|item| item.name == name).unwrap_or_else(|| panic!("missing {name} in {found:?}"));
