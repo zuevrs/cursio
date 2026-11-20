@@ -59,7 +59,10 @@ pub fn commits_after(log: &str, base: &str) -> Option<Vec<String>> {
 /// says `-` for both: it is a file and has no lines).
 pub fn parse_made(said: &str) -> Vec<Made> {
     let mut found = Vec::new();
-    for record in said.split('\x1e') {
+    // A record begins with the mark, after the line break that ends the one before (the first, at the start of the text): a subject has no line break, so a
+    // mark in one begins nothing.
+    for record in said.split("\n\x1e") {
+        let record = record.strip_prefix('\x1e').unwrap_or(record);
         let (first, rest) = record.split_once('\n').unwrap_or((record, ""));
         // The subject is a commit's words and may hold the mark that ends a field: it is all that is left of the line after the other two.
         let mut fields = first.splitn(3, '\x1f');
