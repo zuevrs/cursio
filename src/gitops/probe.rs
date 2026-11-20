@@ -380,18 +380,21 @@ fn read_sides(text: &[u8]) -> Vec<Sides> {
 /// newest). A commit is `RS hash US short US author US time US subject NUL`, then a line break and its paths, each ended by a NUL.
 fn last_touched(said: &[u8], wanted: &[String]) -> HashMap<String, Commit> {
     let mut found = HashMap::new();
-    for record in said.split(|&byte| byte == 0x1e) {
-        let Some(end) = record.iter().position(|&byte| byte == 0) else { continue };
-        let (header, paths) = record.split_at(end);
-        let header = String::from_utf8_lossy(header);
+    // The names are read as text, a mark in the place of what is not (as each of them was read before the whole was).
+    let said = String::from_utf8_lossy(said);
+    // A record begins with the mark, after the NUL that ends the paths of the one before (the first, at the start of the text): a subject has no NUL, so a
+    // mark in one begins nothing.
+    for record in said.split("\0\x1e") {
+        let record = record.strip_prefix('\x1e').unwrap_or(record);
+        let Some((header, paths)) = record.split_once('\0') else { continue };
         let fields: Vec<&str> = header.splitn(5, '\x1f').collect();
         let [oid, short, author, time, subject] = fields.as_slice() else { continue };
         if !is_oid(oid) {
             continue;
         }
         let commit = Commit { oid: oid.to_string(), short: short.to_string(), subject: subject.to_string(), author: author.to_string(), time: time.parse().unwrap_or(0) };
-        for path in paths.split(|&byte| byte == 0) {
-            let path = String::from_utf8_lossy(path.strip_prefix(b"\n").unwrap_or(path)).into_owned();
+        for path in paths.split('\0') {
+            let path = path.strip_prefix('\n').unwrap_or(path).to_string();
             if wanted.contains(&path) {
                 found.entry(path).or_insert_with(|| commit.clone());
             }
