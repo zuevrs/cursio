@@ -147,25 +147,34 @@ fn a_thousand_texts_that_a_generator_makes_are_cut_in_the_lines_that_they_were()
     assert!(longest > 10 && cut_in_word > 100, "the longest text has {longest} lines and {cut_in_word} cuts fell inside a word");
 }
 
+/// The CPU time that the thread used to cut `text` once, on the thread's own clock.
+fn cpu_of(text: &str) -> Duration {
+    let began = thread_cpu_time();
+    let lines = wrap(text);
+    std::hint::black_box(&lines);
+    thread_cpu_time().saturating_sub(began)
+}
+
+/// The least CPU time that cutting `short` took and the least that cutting `long` took, and how many times as long the second is. The two words are cut in turn,
+/// five times each, and not three of the one and then three of the other: a thread that the system has put on a slow core, or on one that a busy machine shares
+/// with others, is charged more CPU time for the same work (half again as much, for as long as it stays there), and only ever more, so the least of the cuts is the
+/// work itself, and it is the same sort of time for both words only if a stretch of slow time falls on both (12.3 for the 8 that eight times the letters cost, with the
+/// short word cut three times in its first tenth of a second and the long one three times in the next second, on a machine that other programs kept busy).
+fn growth_of(short: &str, long: &str) -> (Duration, Duration, f64) {
+    let (mut less, mut more) = (Duration::MAX, Duration::MAX);
+    for _ in 0..5 {
+        less = less.min(cpu_of(short));
+        more = more.min(cpu_of(long));
+    }
+    (less, more, more.as_secs_f64() / less.as_secs_f64().max(1e-9))
+}
+
 #[test]
 fn a_word_of_a_megabyte_is_cut_in_time_that_grows_with_its_length_and_not_with_its_square() {
-    // The CPU time that the thread used to cut `text`, the least of three runs: a stall of the machine has to hit all of them, and the clock is the thread's own.
-    let cpu_of = |text: &str| -> Duration {
-        (0..3)
-            .map(|_| {
-                let began = thread_cpu_time();
-                let lines = wrap(text);
-                std::hint::black_box(&lines);
-                thread_cpu_time().saturating_sub(began)
-            })
-            .min()
-            .unwrap_or_default()
-    };
     // The same word, eight times as long: a cut in one pass takes about eight times as long for it, and one that costs the letters that are left for each cut a good
     // deal more than that (15.8 on 2026-11-19: 984 ms of CPU for the word of 2 MiB and 62 ms for its eighth), so the bound is between the two.
     let (short, long) = ("a".repeat(256 << 10), "a".repeat(2 << 20));
-    let (less, more) = (cpu_of(&short), cpu_of(&long));
-    let growth = more.as_secs_f64() / less.as_secs_f64().max(1e-9);
+    let (less, more, growth) = growth_of(&short, &long);
     // The two numbers that a person who runs the test with `--nocapture` reads.
     eprintln!("a word of 2 MiB: {more:?} of CPU, one of 256 KiB: {less:?}, {growth:.1} times as long");
     assert!(growth < 12.0, "a word of 2 MiB took {more:?} of CPU and one of 256 KiB {less:?}: {growth:.1} times as long for eight times the letters");
@@ -180,20 +189,9 @@ fn a_word_of_a_megabyte_is_cut_in_time_that_grows_with_its_length_and_not_with_i
 /// that are left reads more slowly, and which a model's long answer in another script is made of.
 #[test]
 fn a_long_word_of_letters_of_many_bytes_is_cut_in_time_that_grows_with_its_length_too() {
-    let cpu_of = |text: &str| -> Duration {
-        (0..3)
-            .map(|_| {
-                let began = thread_cpu_time();
-                std::hint::black_box(wrap(text));
-                thread_cpu_time().saturating_sub(began)
-            })
-            .min()
-            .unwrap_or_default()
-    };
     let unit = "\u{43f}\u{1F600}\u{e9}\u{65e5}";
     let (short, long) = (unit.repeat(16 << 10), unit.repeat(128 << 10));
-    let (less, more) = (cpu_of(&short), cpu_of(&long));
-    let growth = more.as_secs_f64() / less.as_secs_f64().max(1e-9);
+    let (less, more, growth) = growth_of(&short, &long);
     assert!(growth < 12.0, "{} letters took {more:?} of CPU and an eighth of them {less:?}: {growth:.1} times as long", long.chars().count());
     assert_eq!(wrap(&unit.repeat(200)), before(&unit.repeat(200)));
 }
