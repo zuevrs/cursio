@@ -35,7 +35,7 @@ pub(super) const FOOT_ROW: f32 = FOOT_CHIP;
 /// How far in from the card's edge the foot line begins at the left. Every chip of the line has `S2` of its own before its first thing, so the line gives `SIDE` less that:
 /// what the first chip shows (its mark, or the first letter of its words) then stands `SIDE` in, on the axis of the `+` and of the words of the Thread (`user_box::TEXT_IN`), and the
 /// chip's box, the press, still begins `S2` before it (the owner's A933e: the line stood 4 to 8 points right of that axis, as if it were no part of the form). The right end of
-/// the line is `SIDE_CONTROLS` in, where the Send ends.
+/// the line is where the Send ends: `SIDE_CONTROLS` in under the stacked card, and `SEND_INSET` further in under the one row, whose Send ends there.
 pub(super) const FOOT_LEFT: f32 = SIDE - S2;
 /// How much of the text's own ink a chip of the foot line has while nothing points at it (the owner's A959, P8: one kind of chip for the whole line under the field, with no
 /// fill at rest and none under the pointer; what lights up under the pointer is the ink, which is the whole of it then).
@@ -143,6 +143,10 @@ const _: () = assert!(TEXT_INSET == SIDE_CONTROLS, "the bar's own room is the te
 /// How far in from the bar's own room the `+` of the one row stands: the card has it `SIDE` from its edge (where the words of every row begin, and where
 /// the words of the stacked card begin), and the bar's room is `SIDE_CONTROLS`, so this much more. The text begins after the `+` and the gap that follows it.
 pub(super) const PLUS_INSET: f32 = SIDE - SIDE_CONTROLS;
+/// How far in from the bar's own room the last control of the one row ends (the Send, the Stop, or the microphone that stands in Send's place): the mirror of `PLUS_INSET`, so that the two
+/// round buttons, which are one size, stand one distance from the card's two edges, 12.6 points (his A1037g: the row stood 12.6 from its left edge and 8.6 from its right, and read as
+/// uneven). The words and the chip of the model give the room. The stacked card keeps its controls `SIDE_CONTROLS` from both edges, as its words stand `SIDE` in at both.
+pub(super) const SEND_INSET: f32 = PLUS_INSET;
 
 /// How high the card is when it is one row (`Shape::OneRow`): the row of controls with `SIDE_CONTROLS` over it and under it, as the stacked
 /// card has them at its foot. The text is in the same row, so a line of it (`LINE`) is centred in these 44 and the card has no room of its
@@ -154,7 +158,8 @@ pub(super) const ONE_ROW: f32 = 2.0 * SIDE_CONTROLS + CONTROLS;
 pub(super) const PLUS_CIRCLE: f32 = 0.61 * ONE_ROW;
 /// The circle that is DRAWN for Send, for Stop and for the microphone: the `+`'s own size (his A1028, the form answer `discs`: the field's two round buttons were 34 and 30 pixels across in his
 /// picture, 0.61 and 0.55 of the row, the two numbers of Cursor's input that his A964e took, and he saw the row as uneven). It is in the middle of its click box of `CONTROLS`, so the room round
-/// the circle in the box is 0.58 and its distance from the card's right edge is 8.6 points, 0.195 of the height.
+/// the circle in the box is 0.58 and its distance from the card's right edge is 8.6 points, 0.195 of the height, in the stacked card; in the one row the box ends `SEND_INSET` further in,
+/// so the circle stands 12.6 from the right edge (0.29), where the `+`'s stands from the left one (his A1037g).
 pub(super) const SEND_CIRCLE: f32 = PLUS_CIRCLE;
 /// How much room the row tries to give the words, the kit's own padding at its sides included: the chip of the model says less (the mark and the level, then the mark
 /// alone: `slots::one_row`) before the words have less than this. It is the words of an empty field ("Ask anything, @ for files") and some more.
@@ -382,12 +387,15 @@ mod tests {
         // The click boxes are what they were: the controls' 28 (Send and Stop are `SEND`), and a circle is inside its box, so a press that was a hit is one still.
         assert_eq!((CONTROLS, SEND), (28.0, 28.0), "the click box of every round control of the row is 28");
         const { assert!(PLUS_CIRCLE < CONTROLS && SEND_CIRCLE < CONTROLS, "the circles are smaller than the boxes") };
-        // Send's circle is in the middle of its box, which ends `SIDE_CONTROLS` from the card's edge: its own distance from the edge is 0.195 of the height now (Cursor's 0.22 went with its smaller circle).
+        // Send's circle is in the middle of its box. In the stacked card the box ends `SIDE_CONTROLS` from the card's edge: its own distance from the edge is 0.195 of the height there (Cursor's 0.22 went with its smaller circle).
         let from_the_right = SIDE_CONTROLS + (CONTROLS - SEND_CIRCLE) / 2.0;
         assert!((from_the_right / ONE_ROW - 0.195).abs() < 0.005, "Send's circle is {from_the_right} from the right edge: {}", from_the_right / ONE_ROW);
         // The `+`'s circle is in the middle of its box too, and the box stays on the axis of the words (A933e): the circle's own edge is a little in from it, never out.
         let from_the_left = SIDE + (CONTROLS - PLUS_CIRCLE) / 2.0;
         assert!((SIDE..SIDE + 1.0).contains(&from_the_left), "the `+`'s circle is {from_the_left} from the left edge, its box on the axis at {SIDE}");
+        // Mended to the new fact (his A1037g): in the one row the box of the round button that ends the row is `SEND_INSET` further in, so its circle stands where the `+`'s does at the other edge (it was 8.6 from
+        // the right edge and 12.6 from the left, and he read the row as uneven).
+        assert!((SEND_INSET + from_the_right - from_the_left).abs() < 1e-4, "in the one row the two circles are one distance from the card's two edges: {} and {from_the_left}", SEND_INSET + from_the_right);
     }
 
     #[test]

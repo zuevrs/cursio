@@ -48,6 +48,12 @@ impl Kind {
             Kind::Busy => "chat-foot-chip-busy",
         }
     }
+
+    /// Whether its chip is drawn as a count chip (a label with a dot where the thing needs the person: `foot_chips::count_chip`), as against the pills of the folder and of the server, which
+    /// keep their own look and press.
+    pub(super) fn counts(self) -> bool {
+        !matches!(self, Kind::Changes | Kind::Ports)
+    }
 }
 
 /// The colour of a dot on a chip. Every chip but the one of the agents and the one of a side has a dot only where the thing needs the person (`Waiting`: a pane that was started asks, or the Mac is busy and work may be stopped;
@@ -179,6 +185,47 @@ pub(super) const PILL_LEAST: f32 = 116.0;
 
 fn width_of(text: &str, lead: bool) -> f32 {
     2.0 * SIDE + text.chars().count() as f32 * LETTER + if lead { LEAD } else { 0.0 }
+}
+
+/// How big the dot is that begins a chip, in points.
+pub(super) const DOT: f32 = 7.0;
+
+/// The two axes of the one row that the strip over the field stands on (his A1037g), each as how far in from the card's left edge: where the middle of the dot that begins the strip's first
+/// chip stands, which is the middle of the `+`'s disc, and where its words begin, which is where the words of the field begin. The strip is given them only over a one row that has a `+`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Axes {
+    pub mark: f32,
+    pub words: f32,
+}
+
+/// What the first chip of the strip is given to stand on the axes of the row: how far its box is moved in from where the strip puts it (`before`), and how wide the gap is between its dot and
+/// its words (`gap`; the chip's own, `S2`, where it stays where the strip puts it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Lead {
+    pub before: f32,
+    pub gap: f32,
+}
+
+impl Lead {
+    /// The chip that stays where the strip puts it.
+    pub(super) const NONE: Lead = Lead { before: 0.0, gap: super::S2 };
+
+    /// How much wider than its own width the chip is drawn with this: what the planner keeps from the strip's room for it.
+    pub(super) fn extra(&self) -> f32 {
+        self.before + self.gap - super::S2
+    }
+}
+
+/// Where the first chip of the strip stands in the one row: the dot of a chip that has one centred on the row's `mark` axis and its words on the `words` axis; a chip with no dot has its
+/// words on the `words` axis. `strip_in` is how far in from the card's edge the strip's own room begins (`foot_chips::STRIP_SIDE`), and the chip has `SIDE` of its own before the first thing
+/// it shows, so that is where its dot, or its words, stand without this. A chip that is not a count chip (the pills of the folder and of the server keep their own look) stays where it is.
+pub(super) fn lead(first: Option<&Chip>, axes: Axes, strip_in: f32) -> Lead {
+    let Some(chip) = first.filter(|chip| chip.kind.counts() && !chip.lead) else { return Lead::NONE };
+    let own = strip_in + SIDE;
+    match chip.dot {
+        Some(_) => Lead { before: (axes.mark - DOT / 2.0 - own).max(0.0), gap: (axes.words - (axes.mark + DOT / 2.0)).max(super::S2) },
+        None => Lead { before: (axes.words - own).max(0.0), gap: super::S2 },
+    }
 }
 
 /// The chip that holds what did not fit: `+N`, with the waiting dot where what it holds has a pane that asks the person something.

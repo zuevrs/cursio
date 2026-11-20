@@ -10,7 +10,9 @@
 //! are the tray's, over the field (`tray.rs`), and the card lists them itself only where the tray does not stand, so that no program is said twice.
 //! `Undo off` has no chip (fix227, the owner's
 //! A612): nothing stands for it over the field or under it. One card is open at a time, a press away from it or Escape shuts it, and it stands over the strip and over the
-//! Thread without taking any room from either.
+//! Thread without taking any room from either. Over the ONE row that has a `+` (his A1037g, 2026-11-20) the first chip of the strip stands on the row's two axes (`row_axes`): the middle of
+//! its dot over the middle of the `+`'s disc and its words where the words of the field begin, a chip with no dot having its words on the second; over the stacked card, and over a row that
+//! cannot attach, the strip stands where it stood.
 //!
 //! The pill and the chips stand in ONE place whatever the strip holds: it is absolute on the field's top edge, as wide as the field with 8 points kept at each end, and the
 //! pill is its first thing, so the pill stands where it stood when a chip comes (it was a lip on the edge while no chip was there, and then jumped into a row of its own
@@ -83,6 +85,13 @@ pub(super) const STRIP: f32 = CHIP + 1.0;
 /// the box of a filled chip level with the `+`; a chip with no box at rest stands by its words, and its box under the pointer must still lie inside the strip's round corner of
 /// 14). The planner is given the strip's room less this at both ends.
 pub(super) const STRIP_SIDE: f32 = S2;
+
+/// The two axes of the one row that has a `+`, for the strip over it (his A1037g: the strip's dot, its words, the `+` and the words of the field were four left edges and are two): the middle of
+/// the `+`'s disc (its box is `field::SIDE` in and `field::CONTROLS` wide), and where the words of the field begin (the box of the text begins a `slots::GAP` after the `+`'s box, and the kit
+/// leaves `field::KIT_SIDE` of its own inside it).
+pub(super) fn row_axes() -> foot_row::Axes {
+    foot_row::Axes { mark: field::SIDE + field::CONTROLS / 2.0, words: field::SIDE + field::CONTROLS + slots::GAP + field::KIT_SIDE }
+}
 
 /// What a count chip is filled with where it stands, at rest or open. At rest nothing: it is a label, as Cursor's `N Files` is, and a grey box laid on a band that is as tall as
 /// itself reads as a button put there and not as a word on a line (his A1013c); the fill of a picked choice while its card is open (`foot_toggle`).
@@ -229,9 +238,10 @@ impl ChatView {
 
     /// The strip over the field for this frame: the working line and the chips of the row after it, on the field's top edge, or none where there is neither, and the
     /// card that a chip has open. `asking` is whether the Thread asks the person something in a card of its own (nothing else stands over the field then),
-    /// `working` whether the agent is at work, `field_is_there` whether there is a field to add to (a Thread that ended has a band in its place), `pill` the
-    /// working line.
-    pub(super) fn foot(&mut self, asking: bool, working: bool, field_is_there: bool, pill: Option<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> Foot {
+    /// `working` whether the agent is at work, `field_is_there` whether there is a field to add to (a Thread that ended has a band in its place), `axes` the two axes
+    /// of the one row that the first chip of the strip stands on (none where the card is stacked or has no `+`: the strip stands where it stood), `pill` the working line.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn foot(&mut self, asking: bool, working: bool, field_is_there: bool, axes: Option<foot_row::Axes>, pill: Option<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> Foot {
         // What is not drawn is not named: a script draws frame after frame and never clears what it knows, so the card that was shut, and the chips that stood
         // in the card of `+N` or are folded behind it, are named again only by the frame that draws them.
         forget_named("chat-foot-chip-");
@@ -268,7 +278,10 @@ impl ChatView {
         // keeps at each end.
         let (pane, list) = self.rail.read(cx).room().unwrap_or((column_guess(), 480.0));
         let room = pane.min(column_cap()) - 2.0 * self.column_margin() - 2.0 * STRIP_SIDE;
-        let row = foot_row::plan(&facts, room, pill.is_some().then_some(foot_row::PILL_LEAST));
+        // Over the one row the first chip is put on the row's axes (`foot_row::lead`), which takes room from the strip: the planner is given what is left. Where the working line leads the strip it is the line
+        // and not a chip that is first, and nothing is moved.
+        let lead = axes.filter(|_| pill.is_none()).map_or(foot_row::Lead::NONE, |axes| foot_row::lead(foot_row::chips(&facts).first(), axes, STRIP_SIDE));
+        let row = foot_row::plan(&facts, room - lead.extra(), pill.is_some().then_some(foot_row::PILL_LEAST));
         self.pills.foot.hold.keep(&row);
         // The list of what can be named stands over the field, where the card would: the card is shut, and the line is held back (not drawn, with its room
         // kept, so that nothing moves) for as long as the list is up. What is being typed is what is looked at.
@@ -326,8 +339,12 @@ impl ChatView {
         // The first chip of the strip is the one that its dot and its words are named for (`chat-foot-first-mark`, `chat-foot-first-words`): where the working line leads the strip the
         // first thing of it is the line, and no chip is the first.
         let leads = pill.is_none();
-        let chips: Vec<AnyElement> =
-            row.chips.iter().enumerate().map(|(ix, chip)| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), leads && ix == 0, &mut acts, cx)).collect();
+        let chips: Vec<AnyElement> = row
+            .chips
+            .iter()
+            .enumerate()
+            .map(|(ix, chip)| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), (leads && ix == 0).then_some(lead), &mut acts, cx))
+            .collect();
         let more = row.more.map(|more| self.more_chip(more, open == Some(Slot::More), cx));
         let body: Option<Vec<AnyElement>> = match open {
             Some(Slot::Chip(Kind::Plan)) => plan.card.map(|card| vec![card]),
@@ -372,8 +389,8 @@ impl ChatView {
     }
 
     /// One chip of the row: a count that opens its card (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`), or the pill that says how the folder stands, which
-    /// keeps its own press and its own names inside a box that is the chip's name. `first` is whether the chip is the first thing of the strip.
-    fn chip_element(&self, chip: &Chip, open: bool, first: bool, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
+    /// keeps its own press and its own names inside a box that is the chip's name. `first` is where the chip stands where it is the first thing of the strip (`foot_row::lead`): none for every other.
+    fn chip_element(&self, chip: &Chip, open: bool, first: Option<foot_row::Lead>, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
         let piece = |taken: Option<AnyElement>| div().flex_none().children(taken);
         let kind = chip.kind;
         match kind {
@@ -386,14 +403,16 @@ impl ChatView {
     /// A chip that opens a card: a label 24 high (`PILL`) with its words at `LABEL` in the quiet ink and 8 points at each side (Cursor's `4px 8px`), a dot before them only
     /// where the thing needs the person, no box at rest, the wash of a hover under the pointer, and the fill of a picked choice while its card is open (`chip_fill`,
     /// `chip_wash`, `chip_ink`). It is no stop of the Tab key: Tab belongs to the field and the terminal. The chip of a side opens no card of the row: its press brings
-    /// the side's own card back, where it was (b2677). The dot and the words of the chip that is the first of the strip are named, so that where they stand can be read.
-    fn count_chip(&self, chip: &Chip, open: bool, first: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// the side's own card back, where it was (b2677). The chip that is the first of the strip (`first`) is moved in and has its dot and its words further apart where the one row has it stand on its
+    /// two axes (`foot_row::lead`), and its dot and its words are named, so that where they stand can be read.
+    fn count_chip(&self, chip: &Chip, open: bool, first: Option<foot_row::Lead>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let kind = chip.kind;
-        let dot = chip.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), 7.0)));
-        let dot = dot.map(|dot| if first { named(dot, || "chat-foot-first-mark".to_string()) } else { dot });
+        let (is_first, lead) = (first.is_some(), first.unwrap_or(foot_row::Lead::NONE));
+        let dot = chip.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), foot_row::DOT)));
+        let dot = dot.map(|dot| if is_first { named(dot, || "chat-foot-first-mark".to_string()) } else { dot });
         let words = SharedString::from(chip.text.clone());
-        let words = if first { named(div().flex_none().child(words), || "chat-foot-first-words".to_string()).into_any_element() } else { words.into_any_element() };
+        let words = if is_first { named(div().flex_none().child(words), || "chat-foot-first-words".to_string()).into_any_element() } else { words.into_any_element() };
         let (rest_ink, pointed_ink) = (chip_ink(theme, open), chip_ink(theme, true));
         #[cfg(test)]
         CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (rest_ink, pointed_ink, chip_fill(&theme, open))));
@@ -402,10 +421,11 @@ impl ChatView {
             .relative()
             .flex_none()
             .h(px(PILL))
+            .ml(px(lead.before))
             .px(px(foot_row::SIDE))
             .flex()
             .items_center()
-            .gap(px(S2))
+            .gap(px(lead.gap))
             .rounded(px(design::R_SMALL))
             .when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill))
             .hover(move |style| style.bg(chip_wash(&theme, open)).text_color(pointed_ink))
@@ -454,7 +474,7 @@ impl ChatView {
     /// The card of `+N`: one row for each chip that was folded, which is that chip as it would have stood in the row (a press on it does what it does there).
     fn more_card(&self, row: &Row, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let rows: Vec<AnyElement> = row.folded.iter().map(|chip| self.chip_element(chip, false, false, acts, cx)).collect();
+        let rows: Vec<AnyElement> = row.folded.iter().map(|chip| self.chip_element(chip, false, None, acts, cx)).collect();
         div()
             .w_full()
             .min_w_0()

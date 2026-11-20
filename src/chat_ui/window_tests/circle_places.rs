@@ -6,7 +6,8 @@
 //! The test window has one pixel to the point, so a size that is not whole (26.84) is drawn whole, and what is read is held to within that pixel; the exact numbers are pinned in `field.rs`.
 //!
 //! What stays as it was and is said here: Cursor puts the `+`'s disc 0.20 of the height (8.8 points) from the card's left edge and ours stands 12.6 (0.29), because the box of the `+` is on
-//! the axis of the words of every row of the Thread (the owner's A933e, pinned in `foot_axis.rs`); Send's disc is 0.195 of the height from the right edge (Cursor's 0.22 went with its smaller disc).
+//! the axis of the words of every row of the Thread (the owner's A933e, pinned in `foot_axis.rs`). Send's disc stands where the `+`'s does at the other edge, 12.6 from the right one (his
+//! A1037g: it was 8.6, 0.195 of the height, and the one row read as uneven; `one_row_axes.rs` pins the two sides as each other's mirror).
 
 use super::composer_axis::drawn_in;
 use super::menus_and_slash::point_at;
@@ -111,8 +112,10 @@ fn look_at(window: &mut Window, cx: &mut App, theme: Theme, width: f32, state: &
     let (plus_disc, send_disc) = (seen["chat-attach-circle"], seen[&format!("{send}-circle")]);
     assert!((plus_disc.2 / field.3 - 0.61).abs() < 0.015, "{when}: the `+`'s disc is {} of the height", plus_disc.2 / field.3);
     assert!((send_disc.2 / field.3 - 0.61).abs() < 0.015, "{when}: Send's disc is {} of the height", send_disc.2 / field.3);
+    // Mended to the new fact (his A1037g): the one row's last disc stands where the `+`'s does at the other edge, 12.6 points (0.29 of the height); it was 8.6 (0.195).
     let from_the_right = field.0 + field.2 - (send_disc.0 + send_disc.2);
-    assert!((from_the_right / field.3 - 0.195).abs() < 0.03, "{when}: the disc of {send} is {from_the_right} from the right edge: {} of the height", from_the_right / field.3);
+    let mirror = field::SEND_INSET + field::SIDE_CONTROLS + (field::CONTROLS - field::SEND_CIRCLE) / 2.0;
+    assert!((from_the_right - mirror).abs() < PIXEL, "{when}: the disc of {send} is {from_the_right} from the right edge, and not {mirror}: {} of the height", from_the_right / field.3);
     let from_the_left = plus_disc.0 - field.0;
     assert!((11.5..13.5).contains(&from_the_left), "{when}: the `+`'s disc is {from_the_left} from the left edge, its box on the axis of the words at 12 (A933e)");
     seen

@@ -29,8 +29,9 @@ fn a_thread_at_rest_is_a_row_in_a_pane_of_700_and_the_words_have_all_that_the_co
     let row = one_row(bar_in(700.0), &at_rest(), None);
     assert!(row.fits, "{row:?}");
     // The bar is 652 wide: the `+`, the 4 that it stands in from the bar's room (so that it is 12 in from the card's edge) and its gap are 36, and at the right the model, the voice and
-    // the send take their widths with 4 before each.
-    assert_eq!(row.text, bar_in(700.0) - (field::PLUS_INSET + HEIGHT + GAP) - (GAP + 130.0 + GAP + HEIGHT + GAP + HEIGHT));
+    // the send take their widths with 4 before each, and the send ends 4 in from the bar's room as the `+` begins (his A1037g: so that it is 12 in from the card's edge too; the words and
+    // the model's chip gave those 4).
+    assert_eq!(row.text, bar_in(700.0) - (field::PLUS_INSET + HEIGHT + GAP) - field::SEND_INSET - (GAP + 130.0 + GAP + HEIGHT + GAP + HEIGHT));
     assert!(row.text > 400.0, "the words have most of the row: {}", row.text);
     assert_eq!(row.form, Form::Whole);
     assert_eq!(row.plan.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Voice, Slot::Send]], "the `+` first, at the left of the words, and the model, the mic and the send at their right");
@@ -40,9 +41,10 @@ fn a_thread_at_rest_is_a_row_in_a_pane_of_700_and_the_words_have_all_that_the_co
 fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is_a_row_down_to_the_floor() {
     let items = long_name();
     let at = |pane: f32| one_row(bar_in(pane), &items, Some(SHORTER));
-    // The whole chip (190) leaves the words their 160 from a bar of 454 (a pane of 502); the chip with its mark and its level (70) from a bar of 334 (a pane of 382); under that it is
-    // its mark alone (28), and the words have their floor of 88 from a bar of 220 (a pane of 268).
-    for (pane, form) in [(900.0, Form::Whole), (520.0, Form::Whole), (502.0, Form::Whole), (501.0, Form::Level), (400.0, Form::Level), (382.0, Form::Level), (381.0, Form::Mark), (300.0, Form::Mark), (290.0, Form::Mark)] {
+    // The whole chip (190) leaves the words their 160 from a bar of 458 (a pane of 506); the chip with its mark and its level (70) from a bar of 338 (a pane of 386); under that it is
+    // its mark alone (28), and the words have their floor of 88 from a bar of 224 (a pane of 272). Each is 4 more than it was: the last control ends 4 in from the bar's room now
+    // (`field::SEND_INSET`, his A1037g), and the words and the chip give those 4.
+    for (pane, form) in [(900.0, Form::Whole), (520.0, Form::Whole), (506.0, Form::Whole), (505.0, Form::Level), (400.0, Form::Level), (386.0, Form::Level), (385.0, Form::Mark), (300.0, Form::Mark), (290.0, Form::Mark)] {
         let row = at(pane);
         assert!(row.fits, "a pane of {pane} is a row: {row:?}");
         assert_eq!(row.form, form, "a pane of {pane}: {row:?}");
@@ -51,9 +53,9 @@ fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is
             assert!(row.text >= field::TEXT_LEAST - EPS, "the words keep their least with the chip as it is: a pane of {pane}: {}", row.text);
         }
     }
-    assert!(!at(267.0).fits && at(268.0).fits, "the floor of the words ({}) is the edge: {} at 267 and {} at 268", field::TEXT_FLOOR, at(267.0).text, at(268.0).text);
+    assert!(!at(271.0).fits && at(272.0).fits, "the floor of the words ({}) is the edge: {} at 271 and {} at 272", field::TEXT_FLOOR, at(271.0).text, at(272.0).text);
     // The edge of each form is whole: the room that a form needs gives it, a point less gives the next.
-    let wanted = |model: f32| field::TEXT_LEAST + field::PLUS_INSET + HEIGHT + GAP + GAP + model + GAP + HEIGHT + GAP + HEIGHT;
+    let wanted = |model: f32| field::TEXT_LEAST + field::PLUS_INSET + HEIGHT + GAP + GAP + model + GAP + HEIGHT + GAP + HEIGHT + field::SEND_INSET;
     assert_eq!(one_row(wanted(190.0), &items, Some(SHORTER)).form, Form::Whole);
     assert_eq!(one_row(wanted(190.0) - 1.0, &items, Some(SHORTER)).form, Form::Level);
     assert_eq!(one_row(wanted(70.0), &items, Some(SHORTER)).form, Form::Level);
@@ -82,6 +84,15 @@ fn a_thread_that_cannot_attach_has_no_plus_and_the_words_begin_at_the_edge() {
 }
 
 #[test]
+fn the_last_control_ends_as_far_in_as_the_plus_begins_and_a_row_with_nothing_at_its_right_has_no_such_end() {
+    // His A1037g: the round button that ends the row stands where the `+` stands at the other edge, so the room of the words is `SEND_INSET` less with any control at the right of them.
+    let (with, without) = (one_row(bar_in(700.0), &at_rest(), None), one_row(bar_in(700.0), &[Item { slot: Slot::Attach, width: HEIGHT }], None));
+    assert_eq!(field::SEND_INSET, field::PLUS_INSET, "the end of the row is the mirror of its beginning");
+    assert_eq!(without.text, bar_in(700.0) - (field::PLUS_INSET + HEIGHT + GAP), "nothing at the right: the words go to the bar's edge");
+    assert_eq!(with.text, bar_in(700.0) - (field::PLUS_INSET + HEIGHT + GAP) - field::SEND_INSET - (GAP + 130.0 + GAP + HEIGHT + GAP + HEIGHT));
+}
+
+#[test]
 fn a_bar_with_no_model_is_the_old_row_and_the_controls_that_are_not_the_cards_are_not_in_it() {
     // An agent that says nothing of its models has no chip of it: the row is the `+`, the words, the mic and the send. The mode, the other settings, the ring and the rest are the
     // foot line's and never stand in the row, whatever the bar was handed.
@@ -91,7 +102,7 @@ fn a_bar_with_no_model_is_the_old_row_and_the_controls_that_are_not_the_cards_ar
         .collect();
     let row = one_row(bar_in(700.0), &items, None);
     assert_eq!(row.plan.rows, vec![vec![Slot::Attach, Slot::Voice, Slot::Send]]);
-    assert_eq!(row.text, bar_in(700.0) - (field::PLUS_INSET + HEIGHT + GAP) - 2.0 * (GAP + HEIGHT));
+    assert_eq!(row.text, bar_in(700.0) - (field::PLUS_INSET + HEIGHT + GAP) - field::SEND_INSET - 2.0 * (GAP + HEIGHT));
 }
 
 #[test]

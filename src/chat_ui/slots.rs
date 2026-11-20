@@ -424,7 +424,8 @@ pub(super) fn compact_helps(width: f32, items: &[Item], compact: f32, bare: Opti
 
 /// What the card has when it is ONE ROW, for a bar `width` wide: the `+` at the left, as it is the first of the stacked card's bar, but `field::SIDE` in
 /// from the card's edge, where the words of every row of the Thread begin (`field::PLUS_INSET`); the words after it, with all the room that the controls
-/// leave them; and at the right the chip of the model, the voice and the send (the owner's A910, way C: the model is in the card's row).
+/// leave them; and at the right the chip of the model, the voice and the send (the owner's A910, way C: the model is in the card's row), the last of them ending as far in from the
+/// bar's room as the `+` begins (`field::SEND_INSET`, his A1037g), so that the round buttons at the two ends stand one distance from the card's two edges.
 #[derive(Debug, PartialEq)]
 pub(super) struct OneRow {
     /// The bar's own plan, one row of it: the `+` first where the bar has one (a Thread on another computer cannot attach), the model, the voice and the send; never the
@@ -445,6 +446,9 @@ pub(super) struct OneRow {
 pub(super) fn one_row(width: f32, items: &[Item], short: Option<Short>) -> OneRow {
     let wide = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
     let lead = wide(Slot::Attach).map(|attach| field::PLUS_INSET + attach + GAP);
+    // The last control of the row ends `field::SEND_INSET` in from the bar's room, as the `+` begins `field::PLUS_INSET` in from it (his A1037g): that much is not the words'. A row with nothing at
+    // its right (no model, no voice, no send) has the words to the bar's edge.
+    let tail = if [Slot::Model, Slot::Voice, Slot::Send].into_iter().any(|slot| wide(slot).is_some()) { field::SEND_INSET } else { 0.0 };
     // What is at the right of the words besides the model, each with the gap before it (the first is the gap between the words and it).
     let others: f32 = [Slot::Voice, Slot::Send].into_iter().filter_map(wide).map(|each| GAP + each).sum();
     let forms: Vec<(Form, f32)> = wide(Slot::Model).map_or_else(Vec::new, |whole| {
@@ -460,7 +464,7 @@ pub(super) fn one_row(width: f32, items: &[Item], short: Option<Short>) -> OneRo
         }
         forms
     });
-    let room = |model: f32| width - lead.unwrap_or(0.0) - others - model;
+    let room = |model: f32| width - lead.unwrap_or(0.0) - tail - others - model;
     let chosen = forms.iter().find(|(_, each)| room(GAP + each) + EPS >= field::TEXT_LEAST).or_else(|| forms.last()).copied();
     let text = room(chosen.map_or(0.0, |(_, each)| GAP + each));
     let fits = text + EPS >= field::TEXT_FLOOR;
