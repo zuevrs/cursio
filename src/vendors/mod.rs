@@ -266,6 +266,9 @@ mod gemini_home_tests;
 // What the cards say of their agents' own screens, read across all of them at once (the first message on the command line).
 #[cfg(test)]
 mod screen_door_tests;
+// What the thirteen cards say side by side: a row for each card, and a reason for each cell that a card leaves empty (`parity_tests.rs`).
+#[cfg(test)]
+mod parity_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

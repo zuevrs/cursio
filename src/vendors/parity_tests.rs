@@ -1,0 +1,362 @@
+//! What each card says, side by side (his A1027f of 2026-11-20: go through every agent and check that they are alike where they should be).
+//!
+//! One row for each card of `VendorId::ALL` and one cell for each thing a card can say, READ FROM THE CARD wherever the card has the field. Two kinds of fact are not a field of any card
+//! and so are typed here, each in its own table with its reason beside it: the ways to sign in inside a Thread that an agent's `initialize` offers (`SIGN_IN`, with where each row comes
+//! from), and why a card leaves a cell empty where it keeps that reason in a comment and not in a field (`OWED`). A card that is added has no line in either table, and the tests below fail for
+//! it until it has: `a_card_that_is_added_without_a_row_is_found` runs the same check on the stand-in card of the tests.
+//!
+//! The tests do NOT say that the cells are alike across cards: they are not meant to be (omp has no hooks to install, Hermes has no session list). They say that no card is without a row,
+//! that every cell that is empty says why, and that the list of owed cells only shrinks. The table is printed as markdown (`cargo test parity -- --nocapture`) and written to the file that the
+//! variable `PARITY_TABLE_OUT` names where it is set, for whoever reads the sweep.
+
+use super::wake::Wake;
+use super::{DEFAULT_EFFORT_LOOK, MarkInk, VendorId, settings_door};
+use std::fmt::Write as _;
+
+/// The columns of the table, in the order of the cells that `cells` makes.
+const COLUMNS: [&str; 13] = [
+    "door",
+    "mark",
+    "ink",
+    "sign_in",
+    "effort",
+    "power",
+    "hooks",
+    "sessions",
+    "settings_sheet",
+    "update_feed",
+    "question_tool",
+    "wake",
+    "install",
+];
+
+/// What a card that has no way from its Thread to its own screen says for it for now. The doors are being made by another change that keeps its own table of them (with the reason for each
+/// card that has none), so this column says what the card holds (`session.resume_words`) and does not ask for a reason of its own: it is `pending`, and not `owed`.
+const PENDING_DOOR: &str = "pending: the doors between a Thread and the agent's own screen are being made in another change, whose table says why a card has none";
+
+/// Words that a mark's source has when the mark is the project's own drawing and not the provider's: the card's source says so (`mark.source`).
+const STAND_IN_WORDS: [&str; 4] = ["drawn", "drawing", "original", "stand-in"];
+
+/// How a person signs in to an agent without leaving its Thread, as the agent's `initialize` offers it (`acp::auth::Login`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    /// The agent drives it: a way with no `type` (`Login::Agent`). Cursio sends `authenticate` with the id and shows what the agent then asks, such as a link to open.
+    AgentDrives,
+    /// Cursio opens a terminal pane and runs the agent's own program in it (`type: "terminal"` or `_meta["terminal-auth"]`, `Login::Terminal`), and begins the Thread again when it ends.
+    TerminalOpened,
+    /// A key of the person's own: the agent reads it from its own settings or environment, and Cursio never reads or writes it.
+    OwnKey,
+    /// No way was seen: nothing saved says how a login of this agent goes in a Thread, or nobody ran one. Never a guess: the row's source says what is known.
+    NotSeen,
+}
+
+impl Way {
+    fn words(self) -> &'static str {
+        match self {
+            Way::AgentDrives => "agent drives",
+            Way::TerminalOpened => "terminal opened",
+            Way::OwnKey => "key of his own",
+            Way::NotSeen => "not seen",
+        }
+    }
+}
+
+/// One row of the table of ways to sign in inside a Thread.
+struct SignIn {
+    id: VendorId,
+    /// The ways that its `initialize` offers, by kind; `[NotSeen]` alone where none is known.
+    ways: &'static [Way],
+    /// Where the row comes from: a probe, a saved page or the code, and what was and was not run. A row that is `NotSeen` says here what is known instead.
+    source: &'static str,
+}
+
+/// The ways to sign in inside a Thread, one row for each card. A way that was only OFFERED by an `initialize` has not been carried through unless its source says so: until now one was
+/// (Droid's `device-pairing`, by the owner, on 2026-11-20).
+static SIGN_IN: [SignIn; 13] = [
+    SignIn {
+        id: VendorId::Claude,
+        ways: &[Way::NotSeen],
+        source: "its saved handshake (`acp/tests/wires/claude-0.99.0-handshake.jsonl`) offers two terminal ways, `claude-ai-login` and `console-login`; no login of it was run in a Thread and the real checks have no row for it",
+    },
+    SignIn {
+        id: VendorId::Codex,
+        ways: &[Way::AgentDrives, Way::OwnKey],
+        source: "its saved handshake (`acp/tests/wires/codex-2.3.0-handshake.jsonl`): `chat-gpt` and `chat-gpt-device-code` have no type, `api-key` is a key of the person's own; only frames were run, in tests",
+    },
+    SignIn {
+        id: VendorId::Omp,
+        ways: &[Way::NotSeen],
+        source: "its saved handshake (`acp/tests/wires/omp-18.13.3-acp-handshake.jsonl`) offers `agent` (the credentials already under `~/.omp`) and a terminal way (`--acp-terminal-auth`), and omp also signs in over its own `login` calls (`acp/tests/omp_login.rs`, typed frames); no real login was seen",
+    },
+    SignIn {
+        id: VendorId::Pi,
+        ways: &[Way::TerminalOpened],
+        source: "its saved handshake of a pi that was not signed in (`acp/tests/wires/pi-0.0.34-handshake-unsigned.jsonl`): `pi_terminal_login`, type `terminal`, args `--terminal-login`",
+    },
+    SignIn {
+        id: VendorId::Cursor,
+        ways: &[Way::NotSeen],
+        source: "the way `cursor_login` (\"Run 'agent login' first\") is a typed frame of `acp/tests/auth.rs` and the note of `acp::auth::AuthMethod::about`; no handshake of a Cursor that is signed out is saved and no real login was seen",
+    },
+    SignIn {
+        id: VendorId::OpenCode,
+        ways: &[Way::NotSeen],
+        source: "read in OpenCode's own source, 1.19.0 and 2.2.7 (a way named by `_meta[\"terminal-auth\"]`, `opencode auth login`; the tests of `acp/auth.rs`); never run",
+    },
+    SignIn {
+        id: VendorId::Gemini,
+        ways: &[Way::AgentDrives, Way::OwnKey],
+        source: "the probe of `gemini --acp` 0.68.0 on 2026-11-18 (`initialize` only, the ids were read): `oauth-personal`, `vertex-ai` and `gateway` have no type, `gemini-api-key` is a key of the person's own (`acp/tests/gemini_dialect.rs`)",
+    },
+    SignIn {
+        id: VendorId::Grok,
+        ways: &[Way::AgentDrives],
+        source: "the probe of `grok agent stdio` 1.0.89 on 2026-11-18 (`initialize` only): one way, `grok.com`, named `Grok`, with no type (`acp/tests/grok_dialect.rs`)",
+    },
+    SignIn {
+        id: VendorId::Dsh,
+        ways: &[Way::NotSeen],
+        source: "its saved handshake (`acp/tests/wires/dsh-0.0.1-handshake.jsonl`) offers no way at all (`authMethods: []`); what a dsh that is signed out does in a Thread was not recorded, it signs in on its own first screen",
+    },
+    SignIn {
+        id: VendorId::Droid,
+        ways: &[Way::AgentDrives, Way::OwnKey],
+        source: "the probe of Droid 1.14.0 on 2026-11-18 (`initialize` only): `device-pairing` (named `Login`) and `factory-api-key`; `device-pairing` was carried through by the owner on 2026-11-20: the agent asked to open a link and the Thread showed `Open auth.factory.ai in your browser?`",
+    },
+    SignIn {
+        id: VendorId::Hermes,
+        ways: &[Way::TerminalOpened, Way::AgentDrives],
+        source: "`hermes-setup` (type `terminal`, args `--setup`) and `custom` (the credentials of the configured provider) from the shapes of the real handshake that the capture `vendors/traces/hermes/hermes_read.jsonl` copies (a stand-in typed from them, `acp/tests/hermes_wire.rs`); no real login was seen",
+    },
+    SignIn {
+        id: VendorId::Antigravity,
+        ways: &[Way::AgentDrives, Way::OwnKey],
+        source: "the real `initialize` of `agy acp` 1.5.11 (`acp/tests/antigravity.rs`): `oauth-personal`, `oauth-business` and `agent-platform` have no type, `gemini-api-key` is a key of the person's own; no login was run",
+    },
+    SignIn {
+        id: VendorId::Devin,
+        ways: &[Way::AgentDrives],
+        source: "what `devin acp` answered to `initialize` (`acp/tests/devin_terminals.rs`): one way, `devin-browser`, named `Log in with browser`, with no type",
+    },
+];
+
+/// Why a cell is empty, and whether something is owed for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// Something is owed: a fact to find, a reader to write. These only go down (`MOST_OWED`).
+    Owed,
+    /// The card is right to be empty there and has nothing to owe.
+    ByDesign,
+}
+
+/// The reasons of the cells that a card leaves empty and that the card does not keep in a field of its own: `(card, column, kind, why)`. The `wake` column's reason is `Wake::Never`'s own
+/// words, the `mark` and `ink` columns' is the mark's `source`, and the `sign_in` column's is the row of `SIGN_IN`, so none of those is here. A card that gets a thing that fills a cell
+/// takes its line out (a line for a cell that is not empty fails), and a card that is added with an empty cell has to add a line.
+const OWED: &[(VendorId, &str, Kind, &str)] = &[
+    (VendorId::Droid, "effort", Kind::Owed, "no saved page lists the names of its effort levels (`-r`, valid levels depend on the model), so it has no word of its own for a top stop and no art"),
+    (VendorId::Antigravity, "effort", Kind::Owed, "no page lists the efforts of its models (`--effort` is `low` to `max`, and which model takes which is not said)"),
+    (VendorId::Hermes, "power", Kind::Owed, "its permission choice is an option of the session and no saved word of a start line changes it, so no word is named"),
+    (VendorId::Grok, "power", Kind::Owed, "no help of Grok was seen on a real machine, so no start word is known to change what it may do and a flag is not guessed"),
+    (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so no word and no floor are known (its card says `NO_POWER`)"),
+    (VendorId::Omp, "hooks", Kind::ByDesign, "it speaks Warp's protocol by itself: there is nothing to install and its Thread is told by the agent"),
+    (VendorId::Hermes, "hooks", Kind::Owed, "what its Thread says comes over its protocol, and nothing of its own screen is told to Cursio"),
+    (VendorId::Droid, "hooks", Kind::Owed, "its pages name the events of its hooks but show no file that holds a person's own, so nothing is written for it until one real look shows them"),
+    (VendorId::Devin, "hooks", Kind::Owed, "it runs hooks, and no page that was read says which events it has or what a hook is told, so Cursio sets none up"),
+    (VendorId::Antigravity, "hooks", Kind::Owed, "`/hooks` lists script hooks and nothing names their file or their words, so its notices come over ACP alone"),
+    (VendorId::Hermes, "sessions", Kind::Owed, "where its sessions are written and in what shape is not known, so no list of its past sessions is read"),
+    (VendorId::Grok, "sessions", Kind::Owed, "its `initialize` says `list` and `resume` and nobody has read an answer to `session/list`, so the card has no reader of its sessions"),
+    (VendorId::Droid, "sessions", Kind::Owed, "where its session files are is unknown, and `session/list` is advertised by its `initialize` and nobody has seen an answer"),
+    (VendorId::Devin, "sessions", Kind::Owed, "its `initialize` says `list` and nobody has seen an answer to it, so the card has no reader of its sessions"),
+    (VendorId::Antigravity, "sessions", Kind::Owed, "where its sessions are kept and how they are read is not on any page: it has no reader of its own sessions yet"),
+    (VendorId::Hermes, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason"),
+    (VendorId::Grok, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason (its settings file is `~/.grok/config.toml`, named on its enterprise page)"),
+    (VendorId::Droid, "settings_sheet", Kind::Owed, "no sheet is written for it yet: its settings are `~/.factory/settings.json` (the page of custom models) and nothing reads that file for a sheet"),
+    (VendorId::Devin, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason"),
+    (VendorId::Hermes, "update_feed", Kind::Owed, "nobody has looked at where Hermes tells its newest version"),
+    (VendorId::Dsh, "update_feed", Kind::Owed, "nobody has looked at where dsh tells its newest version"),
+    (VendorId::Droid, "update_feed", Kind::Owed, "no saved page says where Droid tells its newest version"),
+    (VendorId::Devin, "update_feed", Kind::Owed, "no page says where Devin tells its newest version (the registry lists 3000.14.30821, which is not a feed)"),
+    (VendorId::Antigravity, "update_feed", Kind::Owed, "no saved page says where it tells its newest version"),
+    (VendorId::Codex, "question_tool", Kind::ByDesign, "it has `request_user_input` in its Plan mode only, so Cursio gives it its own `ask_user_question` for every other mode"),
+    (VendorId::Dsh, "question_tool", Kind::ByDesign, "its ACP profile has no tool that asks the person: a call of `ask_user_question` ended in `unknown tool`, so Cursio gives it its own"),
+    (VendorId::Hermes, "install", Kind::Owed, "its own page gives no line, and the one a third party gives is a `curl | bash` that Windows would refuse"),
+    (VendorId::Dsh, "install", Kind::Owed, "no way is known to be right for dsh: the first screen never showed one"),
+];
+
+/// How many cells are owed (`Kind::Owed`) at the time of this sweep. It only goes DOWN: a line that is mended takes this number down with it, and a line that is added is a card that was
+/// added with a hole that nobody has said is owed. Mend the number, never raise it.
+const MOST_OWED: usize = 25;
+
+/// What the card says in one cell, and, where it says nothing, why.
+struct Cell {
+    text: String,
+    /// Set where the cell is empty: the reason in words. An empty reason is what the tests are for.
+    hole: Option<String>,
+}
+
+impl Cell {
+    fn has(text: impl Into<String>) -> Cell {
+        Cell { text: text.into(), hole: None }
+    }
+
+    fn empty(text: &str, why: impl Into<String>) -> Cell {
+        Cell { text: text.to_string(), hole: Some(why.into()) }
+    }
+}
+
+/// The empty cell of a column whose reasons are typed in `OWED`: the reason of the card, or none (which the tests find) where nobody wrote one.
+fn typed(id: VendorId, column: &str, text: &str) -> Cell {
+    let why = OWED
+        .iter()
+        .find(|(card, name, ..)| *card == id && *name == column)
+        .map(|(_, _, kind, why)| format!("{}: {why}", if *kind == Kind::Owed { "owed" } else { "by design" }))
+        .unwrap_or_default();
+    Cell::empty(text, why)
+}
+
+/// The cells of one card, in the order of `COLUMNS`.
+fn cells(id: VendorId) -> Vec<Cell> {
+    let spec = id.spec();
+    let words = spec.session.resume_words;
+    let door = if words.is_empty() { Cell::empty("none", PENDING_DOOR) } else { Cell::has(words.join(" ")) };
+    let source = spec.mark.source.to_lowercase();
+    let mark = if STAND_IN_WORDS.iter().any(|word| source.contains(word)) { Cell::empty("stand-in", spec.mark.source) } else { Cell::has("real") };
+    let ink = match spec.mark.ink {
+        MarkInk::Solid(rgb) => Cell::has(format!("#{rgb:06X}")),
+        MarkInk::Gradient(stops) => Cell::has(format!("gradient of {}", stops.len())),
+        MarkInk::Mono => Cell::empty("mono", spec.mark.source),
+    };
+    let sign_in = match SIGN_IN.iter().find(|row| row.id == id) {
+        Some(SignIn { ways: [Way::NotSeen], source, .. }) => Cell::empty(&format!("`{}`: not seen", spec.sign_in), *source),
+        Some(row) => Cell::has(format!("`{}`: {}", spec.sign_in, row.ways.iter().map(|way| way.words()).collect::<Vec<_>>().join(", "))),
+        None => Cell::empty(&format!("`{}`: no row", spec.sign_in), ""),
+    };
+    let effort = if spec.effort_look == DEFAULT_EFFORT_LOOK { typed(id, "effort", "default") } else { Cell::has("own look") };
+    let power = if spec.power.is_known() { Cell::has(format!("{} words, {} modes", spec.power.words.len(), spec.power.mode_power.len())) } else { typed(id, "power", "none") };
+    let hooks = if spec.hooks.is_some() { Cell::has("yes") } else { typed(id, "hooks", "none") };
+    let sessions = match (spec.sessions.is_some(), spec.asked_sessions.is_some()) {
+        (true, false) => Cell::has("files"),
+        (false, true) => Cell::has("asked"),
+        (true, true) => Cell::has("files and asked"),
+        (false, false) => typed(id, "sessions", "none"),
+    };
+    let sheet = match settings_door(id) {
+        Some(label) => Cell::has(label),
+        None => typed(id, "settings_sheet", "none"),
+    };
+    let feed = if spec.update_feed.is_told() { Cell::has(spec.update_feed.place()) } else { typed(id, "update_feed", "none") };
+    let question = if spec.lacks_question_tool { typed(id, "question_tool", "Cursio's own") } else { Cell::has("own") };
+    let wake = match spec.wake {
+        Wake::Load => Cell::has("load"),
+        Wake::Resume => Cell::has("resume"),
+        Wake::Never(why) => Cell::empty("never", why),
+    };
+    let install = if spec.install.is_empty() { typed(id, "install", "none") } else { Cell::has(spec.install.iter().map(|way| way.label).collect::<Vec<_>>().join(" + ")) };
+    vec![door, mark, ink, sign_in, effort, power, hooks, sessions, sheet, feed, question, wake, install]
+}
+
+/// What is wrong with the table for `cards`: a card with no row of ways to sign in, a cell that is empty and says no reason, and a line of `OWED` for a cell that is not empty.
+fn problems(cards: &[VendorId]) -> Vec<String> {
+    let mut found = Vec::new();
+    for &id in cards {
+        let name = id.spec().display_name;
+        if !SIGN_IN.iter().any(|row| row.id == id) {
+            found.push(format!("{name}: no row in SIGN_IN (the ways to sign in that its `initialize` offers, and where they were read)"));
+        }
+        for (column, cell) in COLUMNS.iter().zip(cells(id)) {
+            match &cell.hole {
+                Some(why) if why.trim().is_empty() => found.push(format!("{name}: `{column}` is empty and no reason says why (a line of OWED, or for `sign_in` a row of SIGN_IN)")),
+                None if OWED.iter().any(|(card, owed_column, ..)| *card == id && owed_column == column) => {
+                    found.push(format!("{name}: `{column}` has something now, so its line of OWED is stale: take it out and lower MOST_OWED"));
+                }
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// The table as markdown, then the reason of each empty cell and the cells that are empty on four or more cards (a hole of a class, not of a card), then the ways to sign in.
+fn markdown(cards: &[VendorId]) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "| card | {} |", COLUMNS.join(" | "));
+    let _ = writeln!(out, "|---|{}", "---|".repeat(COLUMNS.len()));
+    let rows: Vec<(&str, Vec<Cell>)> = cards.iter().map(|id| (id.spec().display_name, cells(*id))).collect();
+    for (name, row) in &rows {
+        let shown: Vec<String> = row.iter().map(|cell| cell.text.replace('|', "\\|")).collect();
+        let _ = writeln!(out, "| {name} | {} |", shown.join(" | "));
+    }
+    let _ = writeln!(out, "\nWhy each empty cell is empty:\n");
+    for (name, row) in &rows {
+        for (column, cell) in COLUMNS.iter().zip(row) {
+            if let Some(why) = &cell.hole {
+                let _ = writeln!(out, "- {name} / {column}: {why}");
+            }
+        }
+    }
+    let _ = writeln!(out, "\nEmpty on four or more cards:\n");
+    for (at, column) in COLUMNS.iter().enumerate() {
+        let empty: Vec<&str> = rows.iter().filter(|(_, row)| row[at].hole.is_some()).map(|(name, _)| *name).collect();
+        if empty.len() >= 4 {
+            let _ = writeln!(out, "- {column}: empty on {} of {} cards ({})", empty.len(), rows.len(), empty.join(", "));
+        }
+    }
+    let _ = writeln!(out, "\n| agent | way to sign in inside the Thread | source |\n|---|---|---|");
+    for &id in cards {
+        let name = id.spec().display_name;
+        match SIGN_IN.iter().find(|row| row.id == id) {
+            Some(row) => {
+                let _ = writeln!(out, "| {name} | {} | {} |", row.ways.iter().map(|way| way.words()).collect::<Vec<_>>().join(", "), row.source.replace('|', "\\|"));
+            }
+            None => {
+                let _ = writeln!(out, "| {name} | no row | |");
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn every_card_has_a_row_and_every_cell_that_is_empty_says_why() {
+    let found = problems(&VendorId::ALL);
+    assert!(found.is_empty(), "the table of what the cards say has holes that nobody explained:\n{}", found.join("\n"));
+    let table = markdown(&VendorId::ALL);
+    println!("{table}");
+    if let Some(place) = std::env::var_os("PARITY_TABLE_OUT") {
+        std::fs::write(&place, &table).unwrap_or_else(|why| panic!("the table could not be written to {}: {why}", std::path::Path::new(&place).display()));
+    }
+}
+
+#[test]
+fn a_card_that_is_added_without_a_row_is_found() {
+    super::with_tenth(|| {
+        let found = problems(super::all());
+        assert!(found.iter().any(|line| line.starts_with("Tenth Agent") && line.contains("no row in SIGN_IN")), "the stand-in card has no row of ways to sign in: {found:?}");
+    });
+}
+
+#[test]
+fn the_table_of_ways_to_sign_in_has_one_row_for_each_card_and_a_source_for_every_row() {
+    assert_eq!(SIGN_IN.len(), VendorId::ALL.len());
+    for id in VendorId::ALL {
+        let rows: Vec<&SignIn> = SIGN_IN.iter().filter(|row| row.id == id).collect();
+        assert_eq!(rows.len(), 1, "{}: exactly one row", id.spec().display_name);
+        let row = rows[0];
+        assert!(!row.ways.is_empty(), "{}: a row names a way, or says it was not seen", id.spec().display_name);
+        assert!(row.ways.len() == 1 || !row.ways.contains(&Way::NotSeen), "{}: not seen stands alone, a card with a way seen has no other that was not", id.spec().display_name);
+        assert!(row.source.trim().len() > 20, "{}: a row says where it was read, or what is known instead of a way", id.spec().display_name);
+    }
+}
+
+#[test]
+fn the_list_of_owed_cells_is_clean_and_only_shrinks() {
+    for (at, (card, column, _, why)) in OWED.iter().enumerate() {
+        assert!(VendorId::ALL.contains(card), "line {at}: {card:?} is not one of the cards");
+        assert!(COLUMNS.contains(column) && !["door", "mark", "ink", "sign_in", "wake"].contains(column), "line {at}: `{column}` is not a column whose reasons are typed here");
+        assert!(why.trim().len() > 20, "line {at}: {card:?} / {column} gives its reason in words");
+        assert_eq!(OWED.iter().filter(|(other, name, ..)| other == card && name == column).count(), 1, "line {at}: {card:?} / {column} is there twice");
+    }
+    let owed = OWED.iter().filter(|(_, _, kind, _)| *kind == Kind::Owed).count();
+    assert!(owed <= MOST_OWED, "{owed} cells are owed and the sweep found {MOST_OWED}: a hole that is new is a reason to say, and a number that goes up is not");
+    assert!(owed >= MOST_OWED, "{owed} cells are owed and MOST_OWED says {MOST_OWED}: lower it (the list only shrinks)");
+}
