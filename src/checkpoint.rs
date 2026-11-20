@@ -461,6 +461,18 @@ fn failure(args: &[&str], code: i32, signal: Option<i32>, said: &str) -> Error {
     Error::Git(format!("{}: {}", args.first().unwrap_or(&""), failure_words(args, code, signal, said)))
 }
 
+/// Whether `args` are a call of git that only looks and writes nothing, whichever times it is made (the first word that is not a `-c name=value` pair names it).
+fn is_a_look(args: &[&str]) -> bool {
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if *word != "-c" {
+            return matches!(*word, "for-each-ref" | "rev-parse" | "ls-files" | "cat-file" | "diff-tree" | "diff" | "check-attr");
+        }
+        words.next();
+    }
+    false
+}
+
 /// What git was asked, for the tests that pin how many times a turn's checkpoint asks it: the word that names each call (`for-each-ref`, `add`), in the
 /// order of the calls, by the folder git ran in. A test has a folder of its own, so the calls of one test are none of another's.
 #[cfg(test)]
@@ -727,7 +739,17 @@ impl Git {
     }
 
     fn ask_with(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>> {
-        let said = self.say(args, input)?;
+        let spare = is_a_look(args).then(|| input.clone());
+        let mut said = self.say(args, input)?;
+        // A call that only looks, and that a signal ended before it said a word, is asked once more: nothing was changed by it, and the signal was not
+        // from any call of ours (a program of the system ended it, as it ends one now and then under a load), so a second ask is what a person would make.
+        if let Some(input) = spare
+            && said.signal.is_some()
+            && said.out.is_empty()
+            && said.err.is_empty()
+        {
+            said = self.say(args, input)?;
+        }
         if said.code != 0 {
             return Err(failure(args, said.code, said.signal, &said.err));
         }
@@ -3517,3 +3539,5 @@ mod spawn_tests;
 mod force_spelling_tests;
 #[cfg(test)]
 mod device_scope_tests;
+#[cfg(test)]
+mod signalled_look_tests;
