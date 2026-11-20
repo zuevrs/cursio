@@ -423,8 +423,12 @@ pub fn draft_path(state: &Path, key: &str) -> PathBuf {
     drafts_folder(state).join(format!("{:016x}.draft", checksum(key.as_bytes())))
 }
 
-/// Truncates `text` to at most `most` bytes on a UTF-8 character boundary.
+/// Truncates `text` to at most `most` bytes between whole clusters (a family of emoji, a flag or a letter with its accents is kept whole or left out, as `graphemes::head_bytes` has it). A draft that begins with a cluster longer than `most` would be cut to nothing, so that one is cut on a character boundary and what was written is kept as far as it goes.
 pub fn cap_draft_str(text: &str, most: usize) -> &str {
+    let whole = crate::graphemes::head_bytes(text, most);
+    if !whole.is_empty() || most == 0 {
+        return whole;
+    }
     let mut at = most.min(text.len());
     while !text.is_char_boundary(at) {
         at -= 1;
@@ -941,5 +945,7 @@ mod tests {
 mod link_tests;
 #[cfg(test)]
 mod link_part_tests;
+#[cfg(test)]
+mod draft_cut_tests;
 #[cfg(test)]
 mod restore_tests;
