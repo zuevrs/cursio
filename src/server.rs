@@ -1782,6 +1782,8 @@ pub struct Server {
     launched: AtomicU32,
     /// Held while a pane is given a name, so that two never get the same.
     naming: Mutex<()>,
+    /// Held while the windows are told of a name (`rename`), which is done with `naming` let go of: one name is told after the other, and what is told is the name that the pane has then.
+    named: Mutex<()>,
     /// Held while a pane is given a parent after the fact (`Request::Adopt`): two that were each allowed alone could make a circle together.
     adopting: Mutex<()>,
     /// Whether the process ends with the server: the standalone one does.
@@ -2070,6 +2072,7 @@ impl Server {
             statuses: AtomicU64::new(0),
             launched: AtomicU32::new(wire::LAUNCHED_FROM),
             naming: Mutex::new(()),
+            named: Mutex::new(()),
             adopting: Mutex::new(()),
             standalone,
             outside: Mutex::new(Outside {
@@ -4965,7 +4968,7 @@ impl Server {
     }
 
     fn rename(&self, id: u32, name: Option<String>) -> Result<(), String> {
-        let _naming = lock(&self.naming);
+        let naming = lock(&self.naming);
         let name = match name.as_deref().map(wire::tidy_name) {
             Some(None) => return Err("that is not a name".into()),
             Some(Some(name)) => {
@@ -4977,7 +4980,13 @@ impl Server {
             None => None,
         };
         let pane = self.pane(id).ok_or("no such pane")?;
-        lock(&pane.inner).name = name.clone();
+        lock(&pane.inner).name = name;
+        // The windows are told with `naming` let go of: a window that takes nothing is waited for (`Client::send`, up to 10 s), and every start of a pane and every other name waits for `naming`
+        // meanwhile. Two names that were told by two threads could reach the windows in the other order than they were given, so they are told one after the other, each as the pane has it then:
+        // the last word that a window is told of a name is the pane's own.
+        drop(naming);
+        let _told = lock(&self.named);
+        let name = lock(&pane.inner).name.clone();
         self.tell_everyone(&Reply::Named { pane: id, name });
         Ok(())
     }
@@ -7350,6 +7359,11 @@ mod accept_tests;
 #[cfg(test)]
 #[path = "server_stop_timer_tests.rs"]
 mod stop_timer_tests;
+
+/// A pane is renamed, and the windows are told of it, without the lock of the names held while a window that takes nothing is waited for.
+#[cfg(test)]
+#[path = "server_rename_lock_tests.rs"]
+mod rename_lock_tests;
 /// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
 #[cfg(test)]
 #[path = "server_held_keys_tests.rs"]
