@@ -172,9 +172,16 @@ pub struct Plan {
 }
 
 /// Whether what a far end called a file is a name that can be a file here: one name, not a place, nothing in it that is
-/// a control.
+/// a control. What parts the names of a place here is a separator of this system (a `\` on Windows, which reads it as a `/`), and a colon makes a name a
+/// drive or a stream of another file on Windows (`C:x`, `a:b`): a name with one of them is a place, as it is where the far end said it.
 pub fn is_file_name(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.chars().any(char::is_control) && name.len() <= 255
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(crate::os_paths::separators())
+        && !(cfg!(windows) && name.contains(':'))
+        && !name.chars().any(char::is_control)
+        && name.len() <= 255
 }
 
 fn base_of(path: &str) -> &str {
@@ -506,6 +513,11 @@ pub fn common(offers: &[String]) -> Option<String> {
     }
     Some(first[..end].to_string())
 }
+
+/// The names that the far end says: a name is a file here where it is one name of this system, and what it prints of a place is read to its last letter.
+#[cfg(test)]
+#[path = "transfer_far_names_tests.rs"]
+mod far_names_tests;
 
 #[cfg(test)]
 mod tests {
