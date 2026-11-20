@@ -124,10 +124,10 @@ fn a_name_that_is_no_account_or_is_no_name_is_turned_away_before_anything_is_tou
     let _ = std::fs::remove_dir_all(&base);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_remove_never_follows_a_link_out_of_the_accounts_folder_and_never_deletes_through_one() {
-    use std::os::unix::fs::symlink;
+    // Where a Windows account may not make a symbolic link, the link is a junction, which is a link that a remove must not follow either.
+    let symlink = |original: &Path, link: PathBuf| crate::os_fs::link_folder(original, &link);
     let base = stand("accounts-remove-links");
     let outside = kit::folder("accounts-remove-links-outside");
     std::fs::write(outside.join("precious.txt"), "not Cursio's").unwrap();
