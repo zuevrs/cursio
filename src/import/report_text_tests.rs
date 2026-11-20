@@ -6,7 +6,7 @@ use super::*;
 
 /// A WezTerm file whose strings say `nl` where a line break may be and `tab` where a tab may be: Lua says them by `\n` and `\t`.
 fn wezterm_file(nl: &str, tab: &str) -> String {
-    let ansi = vec!["'#203040'"; 8].join(", ");
+    let ansi = ["'#203040'"; 8].join(", ");
     format!(
         "local config = {{}}\n\
          config.color_scheme = 'Two{nl}Lines'\n\
