@@ -185,8 +185,8 @@ pub fn quiet(command: &mut Command) -> &mut Command {
 /// Asks Windows to tell a failure of this program, and of every program that it starts (a child has the mode of its parent), to the program that asked, with an error code, and
 /// not with a window of the system that waits for a click: a file that Windows will not run (`agent.exe` that holds text, a download that stopped) makes `CreateProcessW` itself
 /// raise "Unsupported 16-Bit Application" for as long as nobody presses it, a drive with no disk in it asks for one, and the Thread that started the agent never says its words.
-/// A Cursio that a person starts (Explorer, the Start menu, a login item) has the mode of a program that nobody set up; one that a shell starts has the shell's. The first
-/// thing `main` does. A Unix has no window of the system to shut.
+/// A Cursio that a person starts (Explorer, the Start menu, a login item) has the mode of a program that nobody set up; one that a shell starts has the shell's, which is kept: what is asked
+/// here is added to it. The first thing `main` does. A Unix has no window of the system to shut.
 pub fn fail_with_a_code_and_no_window() {
     #[cfg(windows)]
     {
@@ -196,15 +196,20 @@ pub fn fail_with_a_code_and_no_window() {
         const SEM_NOOPENFILEERRORBOX: u32 = 0x8000;
         #[link(name = "kernel32")]
         unsafe extern "system" {
+            fn GetErrorMode() -> u32;
             fn SetErrorMode(mode: u32) -> u32;
         }
-        // SAFETY: `SetErrorMode` takes a set of flags by value and keeps no pointer; it only changes how this process, and the programs that it starts, are told of a failure.
-        unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX) };
+        // SAFETY: `GetErrorMode` takes nothing and `SetErrorMode` takes a set of flags by value and keeps no pointer; they only read and change how this process, and the programs that it starts, are
+        // told of a failure. `SetErrorMode` puts its flags in the place of the ones that are set, so what the program that started this one asked for is read first and kept.
+        unsafe { SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX) };
     }
 }
 
 #[cfg(test)]
 mod ending_tests;
+
+#[cfg(test)]
+mod error_mode_tests;
 
 #[cfg(test)]
 mod tests {
