@@ -94,6 +94,36 @@ fn a_file_saved_with_a_byte_order_mark_is_kept_and_put_back_with_it() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// A file that is marked read only is refused its new place at once on Windows (`os_fs::rename_over`), after the copy of it was made: that copy is of a change that was not made, and
+/// nothing names it, reads it or takes it away, so it is not left beside the file. The next change, when the file can be written, keeps the copy that a first change keeps.
+#[cfg(windows)]
+#[test]
+fn a_copy_that_a_refused_write_made_is_taken_away_and_the_next_change_keeps_its_own() {
+    let (home, folders, library) = fixture("refused");
+    let file = folders.cursor.join("mcp.json");
+    let backup = folders.cursor.join("mcp.json.cursio-backup");
+    let original = "{\r\n  \"theme\": \"dark\",\r\n  \"mcpServers\": {}\r\n}\r\n";
+    std::fs::write(&file, original).unwrap();
+    crate::os_fs::set_mode(&file, 0o444).unwrap();
+
+    let (done, _) = put(&library, &folders, "docs");
+    crate::os_fs::set_mode(&file, 0o644).unwrap();
+    assert!(done.iter().all(|line| line.bad), "{done:?}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original, "the file is as it was");
+    assert!(!backup.exists(), "a copy of a change that was not made is not left beside the file");
+    assert!(!library.ledger_file().exists(), "and the ledger has nothing of the change that did not happen");
+    assert_eq!(names_in(&folders.cursor), ["mcp.json"]);
+
+    let (done, _) = put(&library, &folders, "docs");
+    assert!(done.iter().all(|line| !line.bad), "{done:?}");
+    assert_eq!(std::fs::read_to_string(&backup).unwrap(), original, "the file as it was, kept by the change that went through");
+    let taken = change(&library, &folders, Agent::Cursor, &["docs".to_string()], true, false);
+    assert!(taken.iter().all(|line| !line.bad), "{taken:?}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original, "put back as it was");
+    assert!(!backup.exists(), "the copy that Cursio made is gone with the last server of its own");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[test]
 fn a_file_that_is_not_there_has_no_copy_to_wait_for() {
     let (home, folders, library) = fixture("none");
