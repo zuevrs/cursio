@@ -1059,6 +1059,15 @@ fn number(args: &crate::control::Args, name: &str) -> Result<Option<usize>, Stri
     }
 }
 
+/// A number that a command line gave as the number of a process, or what is wrong with it: a whole number that a process can have. A larger one is refused, and is not cut to the number
+/// that its low bits make (4294967297 is 1, and a program that is stopped is the one that was named).
+fn process_number(args: &crate::control::Args, name: &str) -> Result<Option<u32>, String> {
+    match number(args, name)? {
+        None => Ok(None),
+        Some(found) => u32::try_from(found).map(Some).map_err(|_| format!("{name} is the number of a process, and {found} is too large to be one")),
+    }
+}
+
 /// What a verb said: for a program as JSON, for a person as text.
 struct Said {
     json: Value,
@@ -1143,9 +1152,9 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
             Said { json: json!({"ok": true, "root": root, "services": services}), text }
         }
         "procs" => {
-            let shell_pid = number(&args, "--from")?.unwrap_or_else(|| std::process::id() as usize) as u32;
-            if let Some(stop_pid) = number(&args, "--to")? {
-                stop_child_process(shell_pid, stop_pid as u32)?;
+            let shell_pid = process_number(&args, "--from")?.unwrap_or_else(std::process::id);
+            if let Some(stop_pid) = process_number(&args, "--to")? {
+                stop_child_process(shell_pid, stop_pid)?;
             }
             let procs = pane_process_stats(shell_pid);
             let mut text = String::new();
@@ -1214,6 +1223,8 @@ mod hostile_fourth_tests;
 mod junction_tests;
 #[cfg(test)]
 mod page_cut_tests;
+#[cfg(test)]
+mod process_number_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
