@@ -308,11 +308,13 @@ pub fn page(file: &Path, from: Option<usize>, to: Option<usize>, most: usize) ->
     for (at, line) in all[first - 1..last].iter().enumerate() {
         if out.len() + line.len() > most {
             if at == 0 {
-                let mut used = 0;
-                out.extend(line.chars().take_while(|ch| {
-                    used += ch.len_utf8();
-                    used <= most
-                }));
+                // The start of it that fits, between whole clusters (a letter goes with its accent or is left out); a first cluster that is longer than the room by itself is given as its
+                // first character, so that the page is not empty for a line that has something in it.
+                let part = crate::graphemes::head_bytes(line, most);
+                out.push_str(part);
+                if part.is_empty() && let Some(letter) = line.chars().next().filter(|letter| letter.len_utf8() <= most) {
+                    out.push(letter);
+                }
                 taken = first;
             }
             cut = true;
@@ -1210,6 +1212,8 @@ mod odd_names_tests;
 mod hostile_fourth_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
+#[cfg(test)]
+mod page_cut_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
