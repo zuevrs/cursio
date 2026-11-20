@@ -63,3 +63,10 @@ fn the_text_of_a_page_is_cut_between_whole_clusters_and_the_count_is_of_what_was
     // A text that fits is the text, with its lines.
     assert_eq!(page_text("two\nlines\there", 100), "two\nlines\there");
 }
+
+#[test]
+fn the_text_of_a_page_has_none_of_the_nine_characters_that_turn_a_line_round() {
+    assert_eq!(page_text("Invoice \u{202e}gpj.exe\u{202c}\u{2066} due", 100), "Invoice gpj.exe due");
+    // They are not counted among the characters that are told.
+    assert_eq!(page_text("ab\u{202e}cdef", 4), "abcd\n\u{2026} (2 more characters; see them with --max)");
+}

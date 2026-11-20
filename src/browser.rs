@@ -791,12 +791,14 @@ fn add_note(notes: &mut Vec<String>, note: String) {
 
 /// What `text` tells of a page: the words of it, cut to `max` characters, with the count of what was left out.
 fn page_text(raw: &str, max: usize) -> String {
+    // What a page says is told as it reads from the left: the characters that turn a line round are left out (CVE-2021-42574).
+    let raw = crate::wire::without_turning(raw);
     let count = raw.chars().count();
     if count > max {
-        let kept = crate::graphemes::head(raw, max);
+        let kept = crate::graphemes::head(&raw, max);
         return format!("{kept}\n\u{2026} ({} more characters; see them with --max)", count - kept.chars().count());
     }
-    raw.to_string()
+    raw.into_owned()
 }
 
 /// The roles that something can be done with.
