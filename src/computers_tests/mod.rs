@@ -50,6 +50,18 @@ impl Stand {
         self.program(name, script)
     }
 
+    /// `ssh`, run once with no word at all before the test uses it, for a test whose clock starts when the connection does. The system holds back the
+    /// first run of a program that it has not seen, one at a time over the whole Mac, and a gate that runs its shards together has that line seconds deep:
+    /// a stand-in written a moment ago was not yet running when the six seconds that such a test waits for its first line were out, and was told as a
+    /// computer that said nothing. The look is paid here, in the time of the test. A real ssh is always given the host and a stand-in that is run with no
+    /// word is no call of it, so the script is not run then: it ends at once and says nothing.
+    #[cfg(unix)]
+    pub(crate) fn ssh_looked_at(&self, name: &str, script: &str) -> String {
+        let way = self.program(name, &format!("[ \"$#\" -gt 0 ] || exit 0\n{script}"));
+        stage::first_run(std::path::Path::new(&way));
+        way
+    }
+
     /// A file called `name` with `text` in it, as it is (a stand-in that must say a text with quotes in it reads it with `cat`), and the
     /// way to it.
     pub(crate) fn file(&self, name: &str, text: &str) -> String {
