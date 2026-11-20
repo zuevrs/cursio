@@ -64,15 +64,24 @@ impl Hooks {
         }
     }
 
-    /// The short words of the row of an agent, naming what Cursio puts in (hooks, or the extension that pi and OpenCode load).
+    /// The short words of the row of an agent, naming what Cursio puts in (hooks, or the extension that pi and OpenCode load) and how it stands, in the words that the facts under
+    /// the row use (`agents_health`: `not trusted yet`, `not installed`) and not the report's (`word`: `silent`, `stale`). The Settings page reads them, so each is a text of its own
+    /// through `tr!`, and a window in another language has them whole.
     pub fn phrase(self, extension: bool) -> String {
-        let noun = if extension { "Extension" } else { "Hooks" };
-        match self {
-            Hooks::Installed | Hooks::Silent | Hooks::Stale | Hooks::Missing => format!("{noun} {}", self.word()),
-            Hooks::Itself => "Tells Cursio itself".to_string(),
-            Hooks::Absent => "No folder yet".to_string(),
-            Hooks::Unreadable => "Settings unreadable".to_string(),
+        match (self, extension) {
+            (Hooks::Installed, false) => tr!("Hooks installed"),
+            (Hooks::Installed, true) => tr!("Extension installed"),
+            (Hooks::Silent, false) => tr!("Hooks not trusted yet"),
+            (Hooks::Silent, true) => tr!("Extension not trusted yet"),
+            (Hooks::Stale, false) => tr!("Hooks out of date"),
+            (Hooks::Stale, true) => tr!("Extension out of date"),
+            (Hooks::Missing, false) => tr!("Hooks not installed"),
+            (Hooks::Missing, true) => tr!("Extension not installed"),
+            (Hooks::Itself, _) => tr!("Tells Cursio by itself"),
+            (Hooks::Absent, _) => tr!("No folder yet"),
+            (Hooks::Unreadable, _) => tr!("Settings file cannot be read"),
         }
+        .to_string()
     }
 
     /// Whether the person has something to look at: hooks that are in and work, an agent that says how it is by itself, and a folder that is not there are nothing to mend.

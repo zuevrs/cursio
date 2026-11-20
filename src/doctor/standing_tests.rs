@@ -40,9 +40,31 @@ fn every_state_of_the_first_runs_reading_has_a_word_for_the_hooks_and_the_ones_t
         assert_eq!(hooks.needs_a_look(), look, "{word}");
     }
     // What Cursio puts into pi and OpenCode is an extension and not hooks, and the row says the noun of each.
-    assert_eq!(Hooks::Stale.phrase(false), "Hooks stale");
-    assert_eq!(Hooks::Silent.phrase(false), "Hooks silent");
+    // MENDED to the new words: the row is read by Settings and says how the hooks stand as the facts under it do (`out of date`, `not trusted yet`), where it said the report's `stale` and `silent`.
+    assert_eq!(Hooks::Stale.phrase(false), "Hooks out of date");
+    assert_eq!(Hooks::Silent.phrase(false), "Hooks not trusted yet");
     assert_eq!(Hooks::Installed.phrase(true), "Extension installed");
+}
+
+#[test]
+fn the_row_of_an_agent_says_every_state_of_its_hooks_in_the_words_of_the_facts_under_it_and_not_in_the_reports() {
+    let table = [
+        (Hooks::Installed, "Hooks installed", "Extension installed"),
+        (Hooks::Silent, "Hooks not trusted yet", "Extension not trusted yet"),
+        (Hooks::Stale, "Hooks out of date", "Extension out of date"),
+        (Hooks::Missing, "Hooks not installed", "Extension not installed"),
+        (Hooks::Itself, "Tells Cursio by itself", "Tells Cursio by itself"),
+        (Hooks::Absent, "No folder yet", "No folder yet"),
+        (Hooks::Unreadable, "Settings file cannot be read", "Settings file cannot be read"),
+    ];
+    for (hooks, with_hooks, with_extension) in table {
+        assert_eq!(hooks.phrase(false), with_hooks);
+        assert_eq!(hooks.phrase(true), with_extension);
+        // The report's words for a state (`silent`, `stale`, `tells itself`, `unreadable`) are a developer's, and a person does not read them in the row.
+        for jargon in ["silent", "stale", "tells itself", "unreadable"] {
+            assert!(!with_hooks.to_lowercase().contains(jargon) && !with_extension.to_lowercase().contains(jargon), "{with_hooks} says `{jargon}`");
+        }
+    }
 }
 
 #[test]
@@ -51,7 +73,7 @@ fn an_agent_is_told_by_its_version_against_the_newest_and_by_how_its_hooks_stand
     assert!(claude.here());
     assert_eq!(claude.name(), "Claude Code");
     assert_eq!(claude.hooks, Some(Hooks::Stale));
-    assert_eq!(claude.hooks_phrase().as_deref(), Some("Hooks stale"));
+    assert_eq!(claude.hooks_phrase().as_deref(), Some("Hooks out of date"), "mended to the new words, as above");
     assert_eq!(claude.lines(), ["2.1.9 is out, you have 2.1.2", "Hooks are partly installed: 6 of 9"]);
     assert!(claude.needs_a_look());
 
