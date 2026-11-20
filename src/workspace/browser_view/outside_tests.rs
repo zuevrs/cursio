@@ -5,7 +5,8 @@
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit as kit;
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 
 #[test]
 fn only_a_page_at_a_web_address_may_be_handed_to_the_system() {
@@ -86,6 +87,20 @@ fn goings(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
     rx.try_iter().filter(|cmd| matches!(cmd, Cmd::Navigate { .. } | Cmd::Open { .. } | Cmd::NewTab { .. })).collect()
 }
 
+/// The pointer comes onto the head of the page's pane, and the frames after it are drawn: back, forward and reload are in the head only while it is there (his A1020).
+fn on_the_head(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    let head = kit::spots(cx, handle, "pane-head-")["pane-head-7500"];
+    let position = gpui_kit::point(gpui_kit::px(head[0] + head[2] / 2.0), gpui_kit::px(head[1] + head[3] / 2.0));
+    cx.update_window(handle, |_, window, cx| {
+        let _ = window.dispatch_event(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }.to_platform_input(), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 fn the_address_bar_of_a_page_has_the_way_to_the_persons_own_browser_and_a_click_hands_over_exactly_that_page(cx: &mut TestAppContext) {
     let (_guard, handle, rx, _peer) = open_page(cx, "https://accounts.example.com/signin?next=%2Fhome");
@@ -106,6 +121,8 @@ fn the_address_bar_of_a_page_has_the_way_to_the_persons_own_browser_and_a_click_
 fn a_page_that_is_not_at_a_web_address_has_no_way_out_to_the_system(cx: &mut TestAppContext) {
     for url in ["about:blank", "file:///etc/hosts", "javascript:alert(1)", "https://example.com@elsewhere.example/"] {
         let (_guard, handle, _rx, _peer) = open_page(cx, url);
+        // The arrows are in the head only with the pointer on it (his A1020): the bar is said to be drawn by them, so the pointer comes first.
+        on_the_head(cx, handle);
         let spots = kit::spots(cx, handle, "browser-");
         assert!(spots.contains_key("browser-back"), "the bar is drawn for {url:?}: {:?}", spots.keys().collect::<Vec<_>>());
         assert!(!spots.contains_key("browser-open-outside"), "{url:?} is not handed to the system");

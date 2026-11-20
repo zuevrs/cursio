@@ -40,6 +40,20 @@ fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHa
     (guard, handle, rx, in_stream)
 }
 
+/// The pointer comes onto the head of the page's pane, and the frames after it are drawn: back, forward and reload are in the head only while it is there (his A1020).
+fn on_the_head(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    let head = kit::spots(cx, handle, "pane-head-")["pane-head-7500"];
+    let position = gpui_kit::point(gpui_kit::px(head[0] + head[2] / 2.0), gpui_kit::px(head[1] + head[3] / 2.0));
+    cx.update_window(handle, |_, window, cx| {
+        let _ = window.dispatch_event(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }.to_platform_input(), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
 /// A press and a release of `button` at this point of the window, as a mouse makes them.
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, button: MouseButton, (x, y): (f32, f32)) {
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
@@ -60,6 +74,8 @@ fn history(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
 #[gpui_kit::test]
 fn the_buttons_of_a_mouse_send_what_the_toolbars_arrows_send(cx: &mut TestAppContext) {
     let (_guard, handle, rx, _peer) = open_page(cx);
+    // The toolbar's arrows are drawn with the pointer on the head and not at rest (his A1020): it comes onto the head first, as a hand does before it presses one.
+    on_the_head(cx, handle);
     let spots = kit::spots(cx, handle, "browser-");
     let [x, y, w, h] = *spots.get("browser-page").unwrap_or_else(|| panic!("the page is not drawn; what is: {:?}", spots.keys().collect::<Vec<_>>()));
     let middle = (x + w / 2.0, y + h / 2.0);

@@ -120,6 +120,12 @@ fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)
     .expect("the window is open");
 }
 
+/// The pointer comes onto the head of `pane`, and the frames after it are drawn: back, forward and reload are in the head of the Browser only while it is there (his A1020).
+fn on_the_head_of(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId) {
+    let head = kit::spots(cx, handle, "pane-head-")[&format!("pane-head-{pane}")];
+    point_at(cx, handle, (head[0] + head[2] / 2.0, head[1] + head[3] / 2.0));
+}
+
 #[gpui_kit::test]
 fn the_palette_line_opens_a_tab_whose_pane_is_the_browser_called_by_its_page_and_marked_with_the_globe(cx: &mut TestAppContext) {
     let (_guard, handle, ws) = with_a_shell(cx);
@@ -228,9 +234,10 @@ fn the_browser_is_split_beside_a_thread_by_the_tile_of_the_page_that_a_split_mak
         assert_eq!(ws.browser_holder(), Some(browser), "the pane that has the keyboard draws the page");
         assert!(ws.panes[&browser].terminal.read(cx).chat().is_none(), "what stands under it is a plain shell, which nobody sees");
     });
-    // Both heads are drawn, and the Browser's has the address in it, with the arrows and the reload of the page.
+    // Both heads are drawn, and the Browser's has the address in it, with the arrows and the reload of the page, which come in with the pointer on the head (his A1020).
     let heads = kit::drawn(cx, handle, "pane-head-");
     assert!(heads.contains(&format!("pane-head-{BASE}")) && heads.contains(&format!("pane-head-{browser}")), "{heads:?}");
+    on_the_head_of(cx, handle, browser);
     let bar = kit::drawn(cx, handle, "browser-");
     for name in ["browser-back", "browser-forward", "browser-reload", "browser-url"] {
         assert!(bar.contains(&name.to_string()), "{name} is in the head: {bar:?}");
@@ -340,7 +347,9 @@ fn the_address_in_the_head_takes_a_url_and_asks_for_the_page_and_the_keyboard_go
     let (_guard, handle, ws) = with_a_shell(cx);
     quiet(cx, &ws);
     run(cx, handle, &ws, Command::NewBrowserTab);
-    // The address is in the head of the pane, with the buttons of the page.
+    // The address is in the head of the pane, with the buttons of the page, which come in with the pointer on the head (his A1020).
+    let browser = front(cx, &ws);
+    on_the_head_of(cx, handle, browser);
     let bar = kit::drawn(cx, handle, "browser-");
     for name in ["browser-back", "browser-forward", "browser-reload", "browser-url"] {
         assert!(bar.contains(&name.to_string()), "{name} is in the head: {bar:?}");
@@ -391,8 +400,10 @@ fn the_head_of_a_browser_pane_is_drawn_at_rest_where_the_head_of_a_shell_is_not(
     // as those of a Thread's head do (b2357, `head_like_thread_tests`): they were drawn at rest before.
     assert!(drawn_part(cx, handle, ("pane-drag", browser)), "the Browser's tile is drawn at rest, because the address beside it is what asks the person for something");
     let bar = kit::spots(cx, handle, "browser-");
-    for name in ["browser-back", "browser-forward", "browser-reload", "browser-url"] {
-        assert!(bar.contains_key(name), "{name} is in the head at rest: {:?}", bar.keys().collect::<Vec<_>>());
+    // NEW FACT (his A1020, the form's way B): at rest the head is the tile and the address and the three arrows are not in it at all; they come in with the pointer (`head_like_thread_tests`).
+    assert!(bar.contains_key("browser-url"), "the address is in the head at rest: {:?}", bar.keys().collect::<Vec<_>>());
+    for name in ["browser-back", "browser-forward", "browser-reload"] {
+        assert!(!bar.contains_key(name), "{name} is not in the head at rest: {:?}", bar.keys().collect::<Vec<_>>());
     }
     let head = kit::spots(cx, handle, "pane-head-")[&format!("pane-head-{browser}")];
     let url = bar["browser-url"];

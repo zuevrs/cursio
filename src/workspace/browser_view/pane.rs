@@ -2,9 +2,9 @@
 //!
 //! WHAT IT IS. A pane of the Browser kind is a pane like every other of its tab: it stands in the split beside a Thread, takes the keyboard, is zoomed, carried to another
 //! tab and closed as the others are, and its tab is a row of the lists with the globe for its mark and the page's title for its name. What it shows is the window's one
-//! browser (`Browser`, above): the page that an agent drives with `cursio browser`, with its strip of pages and the line of what the agent does. Its head is the address
-//! (back, forward, reload and the address itself), so the head is always drawn whole: at rest it is not folded away, because the address is what asks for the person, as the
-//! name and the waiting dot of a Thread do (fix401).
+//! browser (`Browser`, above): the page that an agent drives with `cursio browser`, with its strip of pages (where there is more than one) and the line of what the agent does. Its head is
+//! the tile and the address at rest, because the address is what asks for the person, as the name and the waiting dot of a Thread do (fix401); with the pointer on it back, forward
+//! and reload come in at the left of the address, which stands to the right of them (`BrowserHead`).
 //!
 //! WHAT IT IS MADE OF. The pane model has one kind of pane, a program that a session server runs, so a Browser pane keeps a plain shell under it that nobody sees, as the new
 //! tab's page keeps a Thread under it (`Pane::page`). The shell is what the pane's number, its tab, its closing and its place in the split are made of; what is drawn in the
@@ -48,6 +48,72 @@ const TOOLS_WIDE: f32 = 520.0;
 
 /// How wide a pane of the Browser must be for its head to hold the buttons that split it: below this the menu of the head has them.
 const SPLITS_WIDE: f32 = 380.0;
+
+/// What the first row of a Browser head has after the tile, each part built by the window (it knows the page and takes the presses) and put in its place by `BrowserHead`.
+struct Bar {
+    /// Back, forward and reload (stop): drawn only with the pointer on the head, while the address is typed in and while a menu of the head is open.
+    arrows: Vec<gpui_kit::AnyElement>,
+    /// The address.
+    address: gpui_kit::AnyElement,
+    /// The plus that opens a tab, where the strip of tabs is not drawn (`strip_wanted`): the first of the right group.
+    newtab: Option<gpui_kit::AnyElement>,
+    /// The tools that read the page for an agent, where the pane is wide enough for them (`TOOLS_WIDE`).
+    tools: Option<gpui_kit::AnyElement>,
+}
+
+/// The head of a pane of the Browser as it is drawn (his A1020, A1021a and the form's way B, 2026-11-19). At rest it is the tile and the address and nothing more; the page's tools, the
+/// pane's own buttons and the rest of the right group come with the pointer on the head (`pane_view::with_head`), and with the pointer the three arrows come in at the left of the address,
+/// which stands to the right of them. The arrows are not clear at rest, they are not drawn: a part that is only clear keeps its room and leaves a hole before the address. They stay while the
+/// address is typed in, so that the field does not move under the caret when the pointer goes, and while a menu of the head is open (`keep`). Where the pointer is on the head is what GPUI says
+/// of the head's box (`on_hover`), held in a state that lives and ends with the head's own drawing: a head that was put away and drawn again does not come back with the arrows on a
+/// pointer that went in between. The change is one jump, in the frame after the pointer came or went.
+#[derive(IntoElement)]
+struct BrowserHead {
+    pane: PaneId,
+    /// The head's box with its place, its looks and its presses, and no children yet.
+    head: Stateful<gpui_kit::Div>,
+    /// What stands before the bar: the room of a window's buttons where the head is the corner of a window in one row, then the tile.
+    before: Vec<gpui_kit::AnyElement>,
+    bar: Bar,
+    /// The arrows are drawn whatever the pointer does.
+    keep: bool,
+    height: f32,
+    /// The pane's own buttons, at the right end.
+    controls: gpui_kit::AnyElement,
+}
+
+impl gpui_kit::RenderOnce for BrowserHead {
+    fn render(self, window: &mut Window, cx: &mut gpui_kit::App) -> impl IntoElement {
+        let BrowserHead { pane, head, before, bar, keep, height, controls } = self;
+        let pointed = window.use_keyed_state(("browser-head-pointed", pane), cx, |_, _| false);
+        let drawn = keep || *pointed.read(cx);
+        let Bar { arrows, address, newtab, tools } = bar;
+        let row = div()
+            .flex_none()
+            .h(px(height))
+            .flex()
+            .items_center()
+            .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
+            .children(drawn.then_some(arrows).into_iter().flatten())
+            .child(address)
+            .children(newtab)
+            .children(tools);
+        head.on_hover(move |on, _, cx| put_pointed(&pointed, *on, cx))
+            .children(before)
+            .child(div().flex_1().min_w_0().child(row))
+            .child(controls)
+    }
+}
+
+/// Puts where the pointer is (on the head or not) into the state that `BrowserHead` is drawn by, and wakes the view that draws it where that changed.
+fn put_pointed(state: &Entity<bool>, now: bool, cx: &mut gpui_kit::App) {
+    if *state.read(cx) != now {
+        state.update(cx, |state, cx| {
+            *state = now;
+            cx.notify();
+        });
+    }
+}
 
 impl Workspace {
     /// Whether the pane `id` is the Browser.
@@ -285,8 +351,21 @@ impl Workspace {
         let head_group = SharedString::from(format!("pane-head-{id}"));
         let held_open = self.head_held_open(id) || self.head_pointed_at(id);
         let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
-        let tools = (holds && rect.w >= TOOLS_WIDE).then(|| (id, buttons.clone()));
-        let address = div().flex_1().min_w_0().child(self.browser_address(live, height, tools, holds, window, cx));
+        // The first row is the address, and the arrows before it only where `BrowserHead` draws them: with the pointer, while the address is typed in (`editing`) and while a menu of the head is open.
+        let editing = holds && self.browser_address_has_keyboard(window, cx);
+        let bar = Bar {
+            arrows: self.browser_arrows(live, cx),
+            address: self.browser_address(editing, cx).into_any_element(),
+            // A single tab has no strip under the head (`strip_wanted`): the plus that opens another is the first of the right group, before the tools of the page.
+            newtab: (live && !self.browser_strip_drawn()).then(|| {
+                if self.native_person() {
+                    self.native_newtab(Some(buttons.clone()), cx).into_any_element()
+                } else {
+                    self.browser_newtab(Some(buttons.clone()), cx).into_any_element()
+                }
+            }),
+            tools: (holds && rect.w >= TOOLS_WIDE).then(|| self.browser_tools(id, buttons.clone(), cx)),
+        };
         // The two split buttons are the person's to hide as those of a Thread's and a Terminal's head are (`config.pane_buttons()`, the same two names, and a right press on the
         // button offers `Hide this button`); where they are hidden, or the head is narrow, the menu of the head has the lines.
         let hidden = self.config.pane_buttons();
@@ -379,15 +458,13 @@ impl Workspace {
                     cx.stop_propagation();
                     this.open_head_menu(id, event.position, window, cx);
                 }),
-            )
-            // The corner of a window in one row: the room of the window's buttons takes the window by, then the way back for the list and Sessions, before the pane's own mark.
-            .children(corner.and_then(|corner| self.corner_drag(corner)))
-            .children(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten())
-            // The tile is drawn at rest, as the name and the dot of a Thread that waits stay drawn (`AtRest`): the address beside it asks the person for what to open.
-            .child(super::super::pane_view::seen(mark))
-            .child(address)
-            .child(controls);
+            );
         let header = probe::named(header.id(("pane-head", id)), move || format!("pane-head-{id}"));
+        // The corner of a window in one row: the room of the window's buttons takes the window by, then the way back for the list and Sessions, before the pane's own mark. The tile is drawn
+        // at rest, as the name and the dot of a Thread that waits stay drawn (`AtRest`): the address beside it asks the person for what to open.
+        let mut before: Vec<gpui_kit::AnyElement> = corner.and_then(|corner| self.corner_drag(corner)).into_iter().collect();
+        before.extend(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten());
+        before.push(super::super::pane_view::seen(mark));
         let body = if holds {
             self.browser_body(cx)
         } else {
@@ -412,7 +489,7 @@ impl Workspace {
         };
         let fade = self.fades.of(id, widgets::now());
         let clear = 1.0 - fade.surface;
-        let header = header.opacity(clear);
+        let header = BrowserHead { pane: id, head: header.opacity(clear), before, bar, keep: held_open || editing, height, controls: controls.into_any_element() };
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
         let card = div()
