@@ -173,6 +173,18 @@ fn it_says_where_the_hint_says_it_and_names_the_tool_that_asks_by_its_name() {
     let own = VendorId::Codex.spec().acp_quirks.question_tool_in_one_mode().expect("Codex has a question tool in one mode");
     assert!(ask.contains(&format!("Outside {} mode", own.mode)), "Codex's own tool is the one of the mode {}: {ask}", own.mode);
     assert!(VendorId::Codex.spec().lacks_question_tool && !VendorId::Claude.spec().lacks_question_tool, "the card says which of the two is given a question tool");
+    // Mended to the new fact (2026-11-19): Cursor Agent is a third card that is given the question tool, and the only one whose model has no question
+    // tool of its own in ANY mode (its real turns found `AskQuestion` unavailable in its default mode and in `plan`). So its card names no tool of one
+    // mode, and no paragraph says "Outside ... mode" for it: it has no paragraph at all (it does not advertise the field), and the words that tell it of
+    // the tool are the tool's own at the door, the same in every mode (`acp::tests::doors` pins them).
+    let cursor = VendorId::Cursor.spec();
+    assert!(cursor.lacks_question_tool, "the card says that Cursor Agent is given a question tool");
+    assert!(cursor.acp_quirks.question_tool_in_one_mode().is_none(), "no mode of Cursor Agent has a question tool of its own");
+    for tools in LEVELS {
+        for question_tool in [false, true] {
+            assert_eq!(paragraph(VendorId::Cursor, tools, question_tool), None, "{tools:?}, question tool {question_tool}: nothing that could name a mode");
+        }
+    }
 }
 
 #[test]

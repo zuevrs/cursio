@@ -3,7 +3,9 @@
 //! takes it away); this file pins what a SECOND agent needs before its card says `lacks_question_tool`: that two Threads never share a door or a card,
 //! that the tool is listed exactly where the flags of a card say so and by no program, and that the words a model reads for the tool send it to its own
 //! question tool first. The first half (t1) flips no card. The second half (t2, below the line) is Codex's, whose card was flipped in the commit
-//! `t2 (flip)`: what it is given, with the handshake that the real adapter recorded, and what stays as it was.
+//! `t2 (flip)`: what it is given, with the handshake that the real adapter recorded, and what stays as it was. The last part is Cursor Agent's (2026-11-19),
+//! whose card was flipped the same way, in one commit with these tests: what it is given at the address the real agent says it takes, and that its own
+//! cards for a question (`cursor/ask_question`) are left as they were.
 
 use super::tool_ask::{Thread, colour, the_ask, thread};
 use super::tool_lists::listed_for;
@@ -424,4 +426,184 @@ fn codexs_own_question_and_ours_are_two_cards_one_after_the_other_and_a_question
     assert!(!failed, "{said}");
     assert_eq!(said, json!({"answers": [{"id": "colour", "selected": ["Green"]}]}));
     assert!(thread.talk.sent[sent_before..].iter().all(|line| !line.to_string().contains("cursio-ask") && line["id"] != 41), "{:?}", &thread.talk.sent[sent_before..]);
+}
+
+// ---- Cursor Agent (2026-11-19): the card says an address and no question tool of its own, and the real agent says it takes an address. Real turns in
+// its default mode and in `plan` found `AskQuestion` unavailable in both, so Cursio gives it its own question tool in every mode. No real agent is started.
+
+/// What the real Cursor Agent said in `initialize` of how it takes tool servers (read on 2026-11-19, with no sign-in): `mcpCapabilities`
+/// `{"http": true, "sse": true}`. Nothing else of its answer decides what is pinned below, so nothing else of it is here.
+fn cursor_says() -> Value {
+    json!({"mcpCapabilities": {"http": true, "sse": true}})
+}
+
+/// A Thread of Cursor Agent, with the tools at the level `panes` and these tool servers, as the window starts it.
+fn cursor_with(servers: Vec<McpServerSpec>) -> Options {
+    Options { name: Some("cursor".into()), tools: crate::config::ChatTools::Panes, mcp_servers: servers, ..chatty() }
+}
+
+/// A Thread of Cursor Agent that takes its tools at the address, listened to, as `codex_thread` is for Codex.
+fn cursor_thread() -> Thread {
+    let (tx, events) = mpsc::channel();
+    let mut talk = Talk::new(cursor_with(vec![cursio_server(&["mcp"])]));
+    talk.engine.listen_for_tools(tx);
+    up_with(&mut talk, cursor_says());
+    let server = servers_of(&talk).remove(0);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    talk.heard();
+    Thread { talk, events, url: url_of(&server), key: key_of(&server) }
+}
+
+#[test]
+fn cursor_that_says_it_takes_an_address_is_given_the_tools_at_one_and_no_program() {
+    let (tx, _events) = mpsc::channel();
+    let mut talk = Talk::new(cursor_with(vec![cursio_server(&["mcp"])]));
+    talk.engine.listen_for_tools(tx);
+    up_with(&mut talk, cursor_says());
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    let servers = servers_of(&talk);
+    assert_eq!(servers.len(), 1, "{servers:?}");
+    assert_eq!((&servers[0]["type"], &servers[0]["name"]), (&json!("http"), &json!("cursio")));
+    assert!(url_of(&servers[0]).starts_with("http://127.0.0.1:"), "{}", servers[0]);
+    assert_eq!(key_of(&servers[0]).len(), 64, "32 random bytes in hex");
+    // `cursio mcp` is not named: not as a command, not by its path, not by its arguments, not by a variable of the pane.
+    for field in ["command", "args", "env"] {
+        assert!(servers.iter().all(|server| server.get(field).is_none()), "{field} in {servers:?}");
+    }
+    assert!(!talk.sent[1].to_string().contains("/opt/cursio/cursio"), "{}", talk.sent[1]);
+    // The address lists the tools of the level (`pane_list` and the rest, which `tool_lists` pins in full), the question tool after them and the
+    // tool that asks for a secret last.
+    let names = tools_of(&url_of(&servers[0]), &key_of(&servers[0]));
+    assert!(names.contains(&"pane_list".to_string()), "{names:?}");
+    let last_two: Vec<&str> = names.iter().rev().take(2).map(String::as_str).collect();
+    assert_eq!(last_two, ["request_secret", "ask_user_question"], "{names:?}");
+}
+
+#[test]
+fn cursors_thread_says_nothing_new_of_the_address_in_its_footer_or_on_its_screen() {
+    let mut talk = Talk::new(cursor_with(vec![cursio_server(&["mcp"])]));
+    up_with(&mut talk, cursor_says());
+    let told = up_told(&mut talk);
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "{told:?}");
+    // Its tools are as they ever were for the person: no word of an address in the footer, no `No tools`, no line of it in a note or on the screen.
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::ToolsHttp | chat::QuietKey::Tools, .. })), "{told:?}");
+    assert!(notes_in(&told).is_empty(), "{:?}", notes_in(&told));
+    assert!(!talk.plain().contains("takes tools at an address") && !talk.plain().contains("does not take tools"), "{}", talk.plain());
+}
+
+#[test]
+fn the_programs_of_the_persons_library_go_to_cursor_beside_the_address_and_nothing_is_said_to_be_left_out() {
+    // `refuses_programs` stays false on the card of Cursor Agent: it starts programs all the same, so the person's other tool servers are not lost.
+    let db = McpServerSpec { name: "db".into(), command: "/opt/db/server".into(), args: vec!["--quiet".into()], env: vec![("DB_HOST".into(), "localhost".into())] };
+    let mut talk = Talk::new(cursor_with(vec![cursio_server(&["mcp"]), db.clone()]));
+    up_with(&mut talk, cursor_says());
+    let servers = servers_of(&talk);
+    assert_eq!(servers.len(), 2, "{servers:?}");
+    assert_eq!(servers[0]["type"], "http", "Cursio's own tools are the address, first");
+    assert_eq!(servers[1], db.to_json(), "the person's own program, as every agent is given it");
+    let told = up_told(&mut talk);
+    assert!(notes_in(&told).iter().all(|note| !note.contains("left out") && !note.contains("address")), "{:?}", notes_in(&told));
+}
+
+#[test]
+fn cursor_that_takes_no_address_is_given_the_program_as_it_ever_was_and_the_thread_says_what_it_lacks_once() {
+    // A Cursor of another version than the one of 2026-11-19, or one that says nothing of how it takes tool servers.
+    for said in [json!({"mcpCapabilities": {"http": false, "sse": true}}), json!({})] {
+        let mut talk = Talk::new(cursor_with(vec![cursio_server(&["mcp"])]));
+        up_with(&mut talk, said.clone());
+        // Byte for byte what every agent that starts programs is given: no address, no door opened for it.
+        assert_eq!(servers_of(&talk), vec![cursio_server(&["mcp"]).to_json()], "{said}");
+        let told = up_told(&mut talk);
+        let notes = notes_in(&told);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        // The same two lines as Codex's: the plain sentence first, with the agent as its card names it, and the reason under it.
+        assert!(notes[0].starts_with("Cursor Agent cannot use Cursio's question card, so where it needs an answer it asks in words.\n"), "{}", notes[0]);
+        assert!(
+            notes[0].ends_with("Cursor Agent does not take tools at an address, so Cursio cannot give it its tool that asks you with a card."),
+            "{}",
+            notes[0]
+        );
+        assert!(!notes[0].to_lowercase().contains("door") && !notes[0].contains("HTTP"), "a person reads `address`: {}", notes[0]);
+        // Its tools are there: the footer does not say `No tools`, and does not speak of an address.
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::ToolsHttp | chat::QuietKey::Tools, .. })), "{told:?}");
+    }
+}
+
+#[test]
+fn a_cursor_thread_with_no_tools_is_given_no_address_and_no_tool_and_says_nothing_of_it() {
+    let mut talk = Talk::new(Options { name: Some("cursor".into()), tools: crate::config::ChatTools::None, mcp_servers: Vec::new(), ..chatty() });
+    up_with(&mut talk, cursor_says());
+    assert_eq!(talk.sent[1]["params"]["mcpServers"], json!([]));
+    let told = up_told(&mut talk);
+    assert!(notes_in(&told).is_empty(), "{:?}", notes_in(&told));
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::ToolsHttp, .. })), "{told:?}");
+}
+
+#[test]
+fn cursors_question_tool_names_no_mode_because_it_has_none_of_its_own_in_any_mode() {
+    // Codex has `request_user_input` in its Plan mode, so its words name that mode (`OneModeTool`) and say that this tool is the one in every other.
+    // Cursor Agent has none in ANY mode (real turns in its default mode and in `plan` both found `AskQuestion` unavailable), so its card names no
+    // mode, and the words at its door are those of a card that says nothing of one: the same in every mode, with no mode left out.
+    assert_eq!(crate::vendors::VendorId::Cursor.spec().acp_quirks.question_tool_in_one_mode(), None);
+    let cursor = cursor_thread();
+    let words = question_words_at(&cursor.url, &cursor.key);
+    assert_eq!(words, OLD_WORDS, "the words of a card that names no mode, byte for byte");
+    assert!(!words.contains("mode"), "no mode is named: {words}");
+    assert_eq!(crate::mcp::ask::listed_for(None)["description"], words);
+}
+
+#[test]
+fn a_call_of_cursors_question_tool_is_one_card_and_its_answer_goes_to_the_call_and_never_to_the_agent() {
+    let mut thread = cursor_thread();
+    thread.at_work();
+    let sent_before = thread.talk.sent.len();
+    let call = thread.calls(colour());
+    let told = thread.takes();
+    let (ask, shape, offers) = the_ask(&told);
+    assert_eq!(asks_in(&told), 1, "{told:?}");
+    assert!(shape.head.as_deref().is_some_and(|head| head.ends_with("asks \u{b7} Colour")), "{shape:?}");
+    assert_eq!(offers, ["Green: the calm one", "Red: the loud one"]);
+    thread.talk.says(chat::Input::Answer { ask, choice: Some(1) });
+    let (failed, said) = Thread::result_of(call);
+    assert!(!failed, "{said}");
+    assert_eq!(said, json!({"answers": [{"id": "colour", "selected": ["Red"]}]}));
+    // Nothing of it went to the agent as a line of its own: the call was the tool's, and the answer is the tool's result.
+    let sent = &thread.talk.sent[sent_before..];
+    assert!(sent.iter().all(|line| !line.to_string().contains("cursio-ask")), "{sent:?}");
+}
+
+#[test]
+fn a_question_of_cursor_with_three_ticks_and_a_line_of_the_persons_own_is_one_card_and_one_answer_with_both() {
+    // The question that was put to the real Cursor Agent on 2026-11-19, which could not be asked as a card: three rows that may be ticked together, and
+    // a free line for the person's own words.
+    let mut thread = cursor_thread();
+    thread.at_work();
+    let call = thread.calls(json!({"questions": [{
+        "id": "parts", "header": "Parts", "question": "Which parts should be built?", "multiSelect": true,
+        "options": [{"label": "Door", "description": "the entry"}, {"label": "Lid", "description": "the cover"}, {"label": "Lock", "description": "the safety"}]
+    }]}));
+    let told = thread.takes();
+    let (ask, shape, offers) = the_ask(&told);
+    assert_eq!(offers, ["Door: the entry", "Lid: the cover", "Lock: the safety"]);
+    assert!(shape.multi && shape.free.is_some() && shape.step.is_none(), "ticks, a free line and no pager: {shape:?}");
+    thread.talk.says(chat::Input::Pick { ask, chosen: vec![0, 2], text: Some("and a handle".into()) });
+    let (failed, said) = Thread::result_of(call);
+    assert!(!failed, "{said}");
+    assert_eq!(said, json!({"answers": [{"id": "parts", "selected": ["Door", "Lock"], "custom": "and a handle"}]}));
+}
+
+#[test]
+fn cursors_own_question_of_cursor_ask_question_is_still_its_card_on_a_thread_that_is_given_ours_too() {
+    // Nothing of that path was touched by the flip: a Cursor that sends `cursor/ask_question` (the one of 2026-11-19 never did) is answered to its own
+    // request, in its own words, whatever the address of the Thread gives it besides.
+    let mut thread = cursor_thread();
+    thread.at_work();
+    thread.talk.hears(cursor_asks(61, json!([{"id": "mode", "prompt": "Which mode?", "options": [{"id": "agent", "label": "Agent"}, {"id": "plan", "label": "Plan"}]}])));
+    let told = thread.talk.heard();
+    assert_eq!(asks_in(&told), 1, "{told:?}");
+    let (own, _, title, _) = ask_of(&told);
+    assert_eq!(title, "Which mode?");
+    thread.talk.says(chat::Input::Answer { ask: own, choice: Some(1) });
+    let answered = thread.talk.sent.iter().rev().find(|line| line["id"] == 61).expect("its own request was answered");
+    assert_eq!(answered["result"]["outcome"]["answers"], json!([{"questionId": "mode", "selectedOptionIds": ["plan"]}]));
 }

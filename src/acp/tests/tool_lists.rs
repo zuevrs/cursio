@@ -1,6 +1,6 @@
-//! What each agent's card is given of Cursio's tools, card by card (build88 h7): every agent but dsh and Codex is given what it always was, byte for byte
-//! (the program, its name and its words), and the tools it lists are the ones that `cursio mcp` lists at the level the person set. Cursio's own question
-//! tool is in the list of dsh and of Codex (fix188 t2: Codex's card was flipped) and in no other's.
+//! What each agent's card is given of Cursio's tools, card by card (build88 h7): every agent but dsh, Codex and Cursor Agent is given what it always was, byte
+//! for byte (the program, its name and its words), and the tools it lists are the ones that `cursio mcp` lists at the level the person set. Cursio's own
+//! question tool is in the list of dsh, of Codex (fix188 t2: Codex's card was flipped) and of Cursor Agent (2026-11-19: its card was flipped) and in no other's.
 
 use super::tools_door::{dsh, key_of, knock, servers_of, takes_an_address, url_of};
 use super::*;
@@ -31,27 +31,44 @@ pub(super) fn listed_for(key: &str) -> (Vec<String>, Value) {
 }
 
 #[test]
-fn the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_and_codex_and_in_no_other_and_the_rest_of_each_list_is_the_same() {
+fn the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_and_cursor_and_in_no_other_and_the_rest_of_each_list_is_the_same() {
     let mut base: Option<Vec<String>> = None;
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let (names, _) = listed_for(card.key);
         assert!(names.iter().any(|name| name == "pane_list"), "{}: the tools of the level `panes`: {names:?}", card.key);
-        assert_eq!(names.iter().any(|name| name == "ask_user_question"), matches!(vendor, VendorId::Dsh | VendorId::Codex), "{}: {names:?}", card.key);
+        // Mended to the new fact (2026-11-19): Cursor Agent is given the question tool too, since its real turns found none of its own in any mode.
+        let is_given = matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor);
+        assert_eq!(names.iter().any(|name| name == "ask_user_question"), is_given, "{}: {names:?}", card.key);
         // The tool that asks for a secret (b2752) comes by the same door and is listed where the question tool is, and nowhere else.
-        assert_eq!(names.iter().any(|name| name == "request_secret"), matches!(vendor, VendorId::Dsh | VendorId::Codex), "{}: {names:?}", card.key);
+        assert_eq!(names.iter().any(|name| name == "request_secret"), is_given, "{}: {names:?}", card.key);
         let without: Vec<String> = names.into_iter().filter(|name| name != "ask_user_question" && name != "request_secret").collect();
         assert_eq!(*base.get_or_insert_with(|| without.clone()), without, "{}: a card's list is the same tools as every other's", card.key);
     }
 }
 
 #[test]
-fn every_card_but_dsh_and_codex_is_given_the_program_byte_for_byte_as_it_always_was() {
+fn cursor_reaches_every_tool_of_its_level_through_the_address_and_the_two_that_ask_the_person_come_last() {
+    // 2026-11-19: Cursor Agent's card says `Http`, so its tools no longer come from the program. What it had from the program (the pane tools and
+    // the rest of the level `panes`, as Claude Code's card, which stays on the program, still lists them) must be the same tools in the same order
+    // from the door, and the tool that asks and the tool that asks for a secret come after them and nothing else is added.
+    let (from_the_program, program) = listed_for("claude");
+    assert_eq!(program.to_string(), cursio_server(&["mcp"]).to_json().to_string(), "Claude Code's entry is the program: it is what Cursor was given");
+    assert!(from_the_program.iter().any(|name| name == "pane_list"), "the level `panes` has the pane tools: {from_the_program:?}");
+    let (from_the_door, door) = listed_for("cursor");
+    assert_eq!((&door["type"], &door["name"]), (&json!("http"), &json!("cursio")), "the entry is the Thread's address: {door}");
+    let expected: Vec<String> = from_the_program.into_iter().chain(["ask_user_question".to_string(), "request_secret".to_string()]).collect();
+    assert_eq!(from_the_door, expected, "Cursor's list from the door");
+}
+
+#[test]
+fn every_card_but_dsh_codex_and_cursor_is_given_the_program_byte_for_byte_as_it_always_was() {
     let always = cursio_server(&["mcp"]).to_json();
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let (_, server) = listed_for(card.key);
-        if matches!(vendor, VendorId::Dsh | VendorId::Codex) {
+        // Mended to the new fact (2026-11-19): Cursor Agent takes an address now, as dsh and Codex do.
+        if matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor) {
             assert_eq!(server["type"], "http", "{} takes an address", card.key);
         } else {
             assert_eq!(server.to_string(), always.to_string(), "{}: the entry is the program's, to the byte", card.key);

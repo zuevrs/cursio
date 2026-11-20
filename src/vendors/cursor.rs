@@ -122,8 +122,18 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The recorded handshake of `cursor-agent acp` says `loadSession: true` (`traces/cursor`), and its `session/list` is what the card
     // reads.
     wake: super::wake::Wake::Load,
-    tools_door: super::ToolsDoor::Stdio,
-    lacks_question_tool: false,
+    // The real Cursor Agent says `mcpCapabilities` `{"http": true, "sse": true}` in `initialize` (read on 2026-11-19 with no sign-in): it takes a tool
+    // server at an address, and it starts programs all the same (`refuses_programs` stays false, so the person's Library programs go beside the
+    // address). The address is the one way in that leads back to the Thread, and the question tool is only there. This line and the one under it
+    // are one change (`tools_door_tests`): if a real Cursor ever refuses the address in `session/new`, both go back to `Stdio` and `false` together.
+    tools_door: super::ToolsDoor::Http,
+    // Four real turns of 2026-11-19 (in its default mode and in `plan`, with Cursio's tools off and on) asked it for a question with three ticks and a
+    // line of the person's own: in every mode it said that `AskQuestion` "isn't available in this session (not in the cursor toolset)" and asked in a
+    // paragraph of its reply, never with a card, and where Cursio's tools were on its model looked for Cursio's `ask_user_question` and the call was
+    // "not found", because this card gave it none. So it has no question tool in ANY mode (`question_tool_in_one_mode` stays `None`: the words of
+    // Cursio's tool name no mode) and Cursio gives it its own, as for dsh and Codex. The path of its own `cursor/ask_question` (`handle_custom_rpc`
+    // below) is left as it was: a later Cursor that sends it still has its cards.
+    lacks_question_tool: true,
     install: &[super::first_hour::InstallWay { label: "curl", line: "curl https://cursor.com/install -fsS | bash" }],
     sign_in: "cursor-agent login",
     known_bad: &[],
