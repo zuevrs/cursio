@@ -207,7 +207,9 @@ fn watch(
         std::thread::sleep(Duration::from_millis(5));
     }
     let exit = match &status {
-        Ok(status) => Exit { code: status.code().and_then(|code| u32::try_from(code).ok()), signal: os_process::signal_of(status) },
+        // The code of a program of Windows is 32 bits, and Rust gives the ones past 0x7FFFFFFF as a negative number (a crash is 0xC0000005): they are told
+        // as the unsigned number that the protocol's `exitCode` is, and not as none, which says that a signal ended it. A Unix has no code below 0.
+        Ok(status) => Exit { code: status.code().map(|code| code as u32), signal: os_process::signal_of(status) },
         Err(_) => Exit { code: None, signal: None },
     };
     if let Some(slot) = slot {
