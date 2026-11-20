@@ -32,7 +32,18 @@ impl Kind {
         let name = program.trim().trim_start_matches('-');
         // On Windows the shell is `C:\Program Files\Git\bin\bash.exe`: the last part of a place that either slash cuts, with no ending.
         let last = crate::os_paths::last_part(name);
-        let last = if cfg!(windows) { last.strip_suffix(".exe").unwrap_or(last) } else { last };
+        // Windows tells names apart by their letters and not by their case, the ending too (`PWSH.EXE` is `pwsh`), as `procinfo::is_shell` says of the shells that are its own.
+        let lowered;
+        let last = if cfg!(windows) {
+            let stem = match last.len().checked_sub(".exe".len()) {
+                Some(at) if last.is_char_boundary(at) && last[at..].eq_ignore_ascii_case(".exe") => &last[..at],
+                _ => last,
+            };
+            lowered = stem.to_ascii_lowercase();
+            lowered.as_str()
+        } else {
+            last
+        };
         match last {
             "zsh" => Some(Kind::Zsh),
             // The system's `sh` is bash on a Mac, and keeps its commands there.
@@ -750,6 +761,8 @@ mod hostile_tests;
 mod hostile_more_tests;
 #[cfg(test)]
 mod windows_names_tests;
+#[cfg(test)]
+mod windows_writing_tests;
 #[cfg(test)]
 mod powershell_tests;
 #[cfg(test)]
