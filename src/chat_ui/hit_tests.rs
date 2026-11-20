@@ -25,7 +25,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // Mended with the Stop that lost its word: it is the round button of Send (28 across) with a square in it, and the pill's two words are gone.
     ("chat-stop-mark", "the square inside the Stop button (chat-stop, 28 across), which takes the press"),
     ("chat-stopping-mark", "the square inside the Stop button while it is Stopping: the button takes a press and ignores it"),
-    // Mended with the circles of the field's row (his A964e): the disc that is seen is 0.55 of the row (22.5 across, as Cursor's) in the click box that stays 28, which takes the press.
+    // Mended with the circles of the field's row (his A964e; since his A1028 the discs of Send, Stop and the microphone are the `+`'s 0.61 of the row, 26.8 across): the disc that is seen is in the click box that stays 28, which takes the press.
     ("chat-send-circle", "the disc of the Send button that is seen, inside its click box (chat-send, 28 across), which takes the press"),
     ("chat-stop-circle", "the disc of the Stop button that is seen, inside its click box (chat-stop, 28 across), which takes the press"),
     ("chat-voice-circle", "the disc of the microphone that stands in Send's place while nothing is written, inside its click box (chat-voice, 28 across), which takes the press"),

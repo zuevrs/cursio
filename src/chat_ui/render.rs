@@ -742,7 +742,7 @@ impl ChatView {
                 // Send is the arrow at the size of a button's picture; with nothing written and dictation on it is the microphone, at the same size and in the same place.
                 let id = if mic_here { "chat-voice" } else { "chat-send" };
                 let group = "chat-send-group";
-                // The disc that is seen is `field::SEND_CIRCLE` across (his A964e: 0.55 of the row, as Cursor's), in the middle of the box that is clicked, which is `SEND` as it was; it is the
+                // The disc that is seen is `field::SEND_CIRCLE` across (his A1028: the `+`'s size, 0.61 of the row), in the middle of the box that is clicked, which is `SEND` as it was; it is the
                 // same disc for the arrow and for the microphone that stands in its place. The box is the group and the disc takes the fills of the pointer from it; a button that changed
                 // fades, and it is the disc that fades and grows to its size.
                 let circle_id = if mic_here { "chat-voice-circle" } else { "chat-send-circle" };
