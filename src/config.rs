@@ -9560,6 +9560,8 @@ pub mod project;
 
 #[cfg(test)]
 mod project_tests;
+#[cfg(all(test, windows))]
+mod project_case_tests;
 
 #[cfg(test)]
 mod keys_tests;
