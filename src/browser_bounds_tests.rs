@@ -70,3 +70,16 @@ fn the_text_of_a_page_has_none_of_the_nine_characters_that_turn_a_line_round() {
     // They are not counted among the characters that are told.
     assert_eq!(page_text("ab\u{202e}cdef", 4), "abcd\n\u{2026} (2 more characters; see them with --max)");
 }
+
+#[test]
+fn a_picture_of_the_whole_page_is_not_asked_for_at_the_size_that_a_page_says() {
+    let huge = json!({"cssContentSize": {"width": 5_000_000.0, "height": 6_000_000.0}});
+    let clip = full_clip(&huge).expect("a clip");
+    assert_eq!(clip["width"], json!(MOST_SHOT), "{clip}");
+    assert_eq!(clip["height"], json!(MOST_SHOT), "{clip}");
+    // A page of an ordinary size is taken as it is, by either name of its size, and one that says none has no clip.
+    let plain = full_clip(&json!({"contentSize": {"width": 1280.0, "height": 3000.0}})).expect("a clip");
+    assert_eq!((plain["width"].as_f64(), plain["height"].as_f64()), (Some(1280.0), Some(3000.0)));
+    assert_eq!(full_clip(&json!({"cssContentSize": {}})).map(|clip| clip["width"].as_f64()), Some(Some(1280.0)));
+    assert!(full_clip(&json!({})).is_none());
+}
