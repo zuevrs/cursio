@@ -248,6 +248,12 @@ impl Reader<'_> {
                 }
                 if self.is('(') {
                     self.at += 1;
+                    // A call in a call in a call: the file can go on as long as its tokens last, and each is a level of the stack. It is held to the depth that a
+                    // table is, and what is inside past it is left as computed (the brackets are skipped without going down).
+                    if depth >= MOST_DEPTH {
+                        self.skip_brackets('(', ')');
+                        return Value::Computed;
+                    }
                     let mut args = Vec::new();
                     while self.peek().is_some() && !self.is(')') {
                         let before = self.at;
@@ -851,6 +857,8 @@ pub fn keys(text: &str) -> KeyRead {
     gather.finish()
 }
 
+#[cfg(test)]
+mod nesting_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
