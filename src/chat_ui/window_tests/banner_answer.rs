@@ -147,6 +147,19 @@ fn a_question_and_an_ask_with_no_refusal_are_not_a_yes_or_a_no(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn a_banner_says_the_command_and_the_file_as_the_card_does_without_what_turns_a_line_round(cx: &mut TestAppContext) {
+    // An agent that writes `echo ok`, an override and the reversed text of another command gets a card that reads as the first and runs as both
+    // (`ask_card::bidi_doors_tests`): the line that a yes is pressed for on a banner is read from the left too, in the command and in the file.
+    let command = "echo ok\u{202e} && rm -rf ~";
+    let o = asked(cx, true, permission(1, "Install the packages", "execute", vec![Detail::Output(format!("$ {command}")), Detail::File("src/\u{2066}main.rs".into())]));
+    let said = line_of(cx, &o, 1).expect("a banner can say this ask whole");
+    assert!(!said.chars().any(crate::wire::is_turning), "{said:?}");
+    assert!(said.contains("`echo ok && rm -rf ~`") && said.contains("src/main.rs"), "the command and the file, as the card says them: {said:?}");
+    assert_eq!(press(cx, &o, 1, &said, true), Ok(()), "a yes for the line that the banner said");
+    assert_eq!(answers(), vec![Some(0)]);
+}
+
+#[gpui_kit::test]
 fn a_permission_whose_agent_offers_no_refusal_has_no_no_to_press(cx: &mut TestAppContext) {
     let mut asks = permission(1, "cargo test", "execute", vec![Detail::Output(format!("$ {COMMAND}"))]);
     if let Some(Event::Ask { offers, .. }) = asks.last_mut() {
