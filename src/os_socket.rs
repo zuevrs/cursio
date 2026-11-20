@@ -461,6 +461,7 @@ pub(crate) mod loopback {
         }
         tcp.set_read_timeout(None).ok()?;
         tcp.set_nodelay(true).ok()?;
+        let tcp = Arc::new(tcp);
         Some(Stream { tcp })
     }
 
@@ -487,7 +488,9 @@ pub(crate) mod loopback {
     /// One end of a connection that has said the key (or is about to, for a client that has just connected).
     #[derive(Debug)]
     pub struct Stream {
-        tcp: TcpStream,
+        /// One socket for every handle of the connection (`try_clone`). What is set on a socket (the time that a read waits) is the socket's, as it is on a Unix socket; a clone that the system
+        /// makes of it (`WSADuplicateSocket`) has a copy of it as it was, which a later `set_read_timeout` on the first does not reach: a read on the clone then waits for ever.
+        tcp: Arc<TcpStream>,
     }
 
     impl Stream {
@@ -534,6 +537,7 @@ pub(crate) mod loopback {
             };
             tcp.set_nodelay(true)?;
             (&tcp).write_all(&key.0)?;
+            let tcp = Arc::new(tcp);
             Ok(Stream { tcp })
         }
 
@@ -549,14 +553,14 @@ pub(crate) mod loopback {
                 if from == wanted {
                     ours.set_nodelay(true)?;
                     theirs.set_nodelay(true)?;
-                    return Ok((Stream { tcp: ours }, Stream { tcp: theirs }));
+                    return Ok((Stream { tcp: Arc::new(ours) }, Stream { tcp: Arc::new(theirs) }));
                 }
             }
         }
 
-        /// Another handle to the same connection.
+        /// Another handle to the same connection, and to the same socket: what is set on the one (a timeout, now or later) is the other's.
         pub fn try_clone(&self) -> io::Result<Stream> {
-            Ok(Stream { tcp: self.tcp.try_clone()? })
+            Ok(Stream { tcp: self.tcp.clone() })
         }
 
         /// How long a read waits for bytes (`None` is for ever).
@@ -635,33 +639,33 @@ pub(crate) mod loopback {
 
     impl Read for Stream {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            ended_by_shutdown(self.tcp.read(buf))
+            ended_by_shutdown((&*self.tcp).read(buf))
         }
     }
 
     impl Read for &Stream {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            ended_by_shutdown((&self.tcp).read(buf))
+            ended_by_shutdown((&*self.tcp).read(buf))
         }
     }
 
     impl Write for Stream {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.tcp.write(buf)
+            (&*self.tcp).write(buf)
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            self.tcp.flush()
+            (&*self.tcp).flush()
         }
     }
 
     impl Write for &Stream {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            (&self.tcp).write(buf)
+            (&*self.tcp).write(buf)
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            (&self.tcp).flush()
+            (&*self.tcp).flush()
         }
     }
 }
@@ -712,7 +716,6 @@ mod tests {
         got
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_client_with_the_right_key_is_let_in_and_the_stream_is_the_plain_bytes_of_a_socket() {
         let scratch = Scratch::new("os-socket-right");
@@ -843,7 +846,6 @@ mod tests {
         server.join().unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_clone_a_timeout_and_a_shutdown_work_as_they_do_on_a_unix_socket() {
         let scratch = Scratch::new("os-socket-methods");
@@ -1201,3 +1203,8 @@ mod tests {
         assert!(code.contains("crate::atomic_file::write(path, text.as_bytes(), crate::atomic_file::PRIVATE)"), "the key file is not written for the person alone");
     }
 }
+
+/// A clone of a stream is the same connection, and what is set on one handle is the other's, whichever was made first (`Stream::try_clone`).
+#[cfg(test)]
+#[path = "os_socket_clone_tests.rs"]
+mod clone_tests;
