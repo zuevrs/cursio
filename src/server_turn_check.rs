@@ -159,7 +159,8 @@ impl Server {
     /// Tells every window that a hold stands on `pane` (`hold`), or is gone (none).
     fn tell_turn_hold(&self, pane: u32, hold: Option<wire::TurnHold>) {
         let frame = Arc::new(wire::control(&Reply::TurnHold { pane, hold }));
-        for client in lock(&self.clients).clone() {
+        let windows = lock(&self.clients).clone();
+        for client in windows {
             if client.outside {
                 client.send(frame.clone());
             }
