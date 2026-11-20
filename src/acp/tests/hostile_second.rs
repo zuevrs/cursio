@@ -1028,12 +1028,16 @@ fn a_line_is_viewed_as_it_was_before_it_was_counted_back_from_the_cursor_and_a_l
     let long = "x".repeat(50);
     // The same view for every place of the cursor and every room, over letters of every width: two columns, none, and a mark that joins.
     for text in ["", "abc", long.as_str(), "\u{65e5}\u{672c}\u{8a9e}\u{306e}\u{30c6}\u{30ad}\u{30b9}\u{30c8} and more", "e\u{301}e\u{301}e\u{301}e\u{301}e\u{301}e\u{301}", "a\nb\nc d e f g h i j", "\u{200b}\u{200b}ab\u{200b}cd\u{200b}\u{200b}"] {
-        let letters = text.chars().count();
+        // The places that the cursor rests at: where a cluster begins, and the end (a key passes over a whole cluster, `ttyio::cluster_edit_tests`).
+        let mut edges = vec![0];
+        for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(text, true) {
+            edges.push(edges.last().copied().unwrap_or(0) + cluster.chars().count());
+        }
         for room in [0, 1, 4, 5, 8, 20, 80] {
-            for cursor in 0..=letters {
+            for &cursor in &edges {
                 let mut line = Line::default();
                 line.apply(&Key::Paste(text.to_string()));
-                for _ in cursor..letters {
+                for _ in edges.iter().filter(|&&edge| edge > cursor) {
                     line.apply(&Key::Left);
                 }
                 assert_eq!(line.view(room), view_the_slow_way(text, cursor, room), "{text:?}, cursor {cursor}, room {room}");
