@@ -88,6 +88,9 @@ fn fifty_thousand_ticks_of_a_layout_are_read_to_the_most_and_the_oldest_go() {
 fn names_that_are_too_long_or_not_names_are_left_out_of_a_layout_and_the_others_stay() {
     let long = "x".repeat(MOST_PATH + 1);
     let longest = "y".repeat(MOST_PATH);
+    // The most is of bytes, as the layout that holds the names is: a name of two-byte letters that is over it in bytes is left out, with fewer letters than the most, and one that is at it stays.
+    let wide_over = "\u{e9}".repeat(MOST_PATH / 2 + 1);
+    let wide_at = "\u{e9}".repeat(MOST_PATH / 2);
     let tick = |folder: &str, path: &str| ViewedTick { folder: folder.into(), path: path.into(), print: print_text(print(1)) };
     let saved = vec![
         tick("/p", "a.rs"),
@@ -99,11 +102,13 @@ fn names_that_are_too_long_or_not_names_are_left_out_of_a_layout_and_the_others_
         tick("/p", "tab\there.rs"),
         tick("/p", "nul\0here.rs"),
         tick("/p", &longest),
+        tick("/p", &wide_over),
+        tick("/p", &wide_at),
         tick("/p", "d.rs"),
     ];
     let viewed = Viewed::from_saved(&saved);
     let paths: Vec<String> = viewed.saved().into_iter().map(|tick| tick.path).collect();
-    assert_eq!(paths, ["a.rs".to_string(), longest, "d.rs".to_string()]);
+    assert_eq!(paths, ["a.rs".to_string(), longest, wide_at, "d.rs".to_string()]);
 }
 
 #[test]
