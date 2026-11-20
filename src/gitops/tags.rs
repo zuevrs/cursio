@@ -34,7 +34,11 @@ const FORMAT: &str = "--format=%(refname)%1f%(objecttype)%1f%(objectname)%1f%(*o
 /// The tags in what `for-each-ref` said in `FORMAT`, in the order it said them; `head` is the commit that the folder is on.
 pub(super) fn tags_in(said: &str, head: Option<&str>) -> Vec<Tag> {
     let mut found = Vec::new();
-    for record in said.split('\x1e') {
+    // A record ends with the mark and a line break, which git writes after every one: the first line of the words has no line break, so a mark in it ends
+    // nothing. A list that was cut may end on the mark alone.
+    for record in said.split_inclusive("\x1e\n") {
+        // The end of the record is the mark and the line break; a mark before it is the words' own.
+        let record = record.strip_suffix("\x1e\n").or_else(|| record.strip_suffix('\x1e')).unwrap_or(record);
         // The words are the person's and may hold the mark that ends a field: they are all that is left of the record after the other five.
         let mut fields = record.trim_start_matches('\n').splitn(6, '\x1f');
         let (Some(refname), Some(kind), Some(object), Some(peeled), Some(time), Some(subject)) =
