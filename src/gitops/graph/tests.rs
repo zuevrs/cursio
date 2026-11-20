@@ -13,7 +13,7 @@ fn oid(number: u32) -> String {
 /// One commit as `git log` says it in the format that `graph` asks for. Its short hash is the last seven letters of its hash.
 fn record(side: char, number: u32, parents: &[u32], committed: i64, subject: &str, names: &str) -> String {
     let parents: Vec<String> = parents.iter().map(|parent| oid(*parent)).collect();
-    format!("{side}\x1f{}\x1f{}\x1f{}\x1fSam\x1f{committed}\x1f{committed}\x1f{subject}\x1f{names}\x1e\n", oid(number), &oid(number)[33..], parents.join(" "))
+    format!("{side}\x1f{}\x1f{}\x1f{}\x1fSam<{committed}\x1f{committed}\x1f{subject}\x1f{names}\x1e\n", oid(number), &oid(number)[33..], parents.join(" "))
 }
 
 /// The numbers of the rows' commits.
@@ -184,7 +184,7 @@ fn a_head_that_is_on_no_branch_has_no_branch_name() {
 fn what_is_not_a_commit_is_skipped_and_the_rest_is_read() {
     let good = record('>', 2, &[1], 200, "work", "HEAD -> feat");
     let said = format!(
-        "\n\x1e\nnonsense\x1e\n>\x1f\x1e\n>\x1fnot-a-hash\x1f\x1f\x1f\x1fSam\x1f1\x1f1\x1fsubject\x1f\x1e\n?\x1f{}\x1fabc\x1f\x1fSam\x1f1\x1f1\x1fs\x1f\x1e\n{good}>\x1f{}\x1f",
+        "\n\x1e\nnonsense\x1e\n>\x1f\x1e\n>\x1fnot-a-hash\x1f\x1f\x1f\x1fSam<1\x1f1\x1fsubject\x1f\x1e\n?\x1f{}\x1fabc\x1f\x1fSam<1\x1f1\x1fs\x1f\x1e\n{good}>\x1f{}\x1f",
         oid(7),
         oid(8)
     );
@@ -210,7 +210,7 @@ fn a_subject_with_the_field_separator_in_it_keeps_it() {
 
 #[test]
 fn a_time_that_cannot_be_read_is_zero_and_the_commit_is_still_a_row() {
-    let said = format!(">\x1f{}\x1f0000003\x1f\x1fSam\x1fsoon\x1fwhen\x1fsubject\x1fHEAD -> feat\x1e\n", oid(3));
+    let said = format!(">\x1f{}\x1f0000003\x1f\x1fSam<soon\x1fwhen\x1fsubject\x1fHEAD -> feat\x1e\n", oid(3));
     let found = read(&said, "main", false);
     assert_eq!(numbers(&found), [3]);
     assert_eq!(found.rows[0].commit.time, 0);
