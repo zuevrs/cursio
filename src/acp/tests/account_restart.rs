@@ -299,6 +299,25 @@ fn an_agent_that_cannot_be_begun_again_ends_the_thread_with_the_reason_and_the_t
 }
 
 #[test]
+fn a_turn_that_waited_for_an_agent_that_could_not_be_begun_again_is_not_held_for_it_any_more() {
+    let profiles = Profiles::new("acct-failed-stop");
+    let mut talk = thread_on(&profiles, "alpha");
+    talk.heard();
+    profiles.switch_to("work");
+    say(&mut talk, "say it again");
+    assert_eq!((talk.restarts, talk.engine.waiting()), (1, vec!["say it again".to_string()]), "the turn waits for the new account, first in the queue");
+    talk.ev(Ev::Restarted(Err("cannot run /opt/fake/fake_claude_acp: no such file or directory".into())));
+    assert_eq!(talk.exit, Some(1), "the Thread is over");
+    talk.heard();
+    // The new session that the turn waited for is not coming: a Stop now meets no turn that is held for it, so it does not give the turn up as the Stop of the test below does
+    // (`QueueDropped`: the words back to the field, and a note of it) for an agent that is on its way. Nothing is at work here and nothing is held: it says nothing.
+    talk.says(chat::Input::Cancel);
+    let told = talk.heard();
+    assert!(told.is_empty(), "a Stop after the failure gives nothing up and says nothing: {told:?}");
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"], "and nothing is said to the agent");
+}
+
+#[test]
 fn what_waits_in_the_queue_and_what_the_thread_shows_survive_the_restart() {
     let profiles = Profiles::new("acct-queue");
     let mut talk = thread_on(&profiles, "alpha");
