@@ -1148,7 +1148,7 @@ struct Hand {
 impl CardView {
     pub fn new(state: Entity<RailState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let theme = state.read(cx).theme;
-        let field = cx.new(|cx| Field::new("Reply", theme, SAID_SIZE, window, cx));
+        let field = cx.new(|cx| Field::new(tr!("Reply"), theme, SAID_SIZE, window, cx));
         let subscriptions = vec![
             cx.observe_in(&state, window, |this, _, window, cx| this.prepare(window, cx)),
             cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()),
@@ -1196,7 +1196,7 @@ impl CardView {
         let key = card.agent.key.clone();
         // An agent that asks for words of the user's own (omp's `Other (type your own)`) is answered in the field.
         let own = card.menu.as_ref().is_some_and(|menu| menu.kind == MenuKind::Text);
-        let placeholder = if own { "Your own answer".to_string() } else { format!("Reply to {}", card.agent.title()) };
+        let placeholder = if own { tr!("Your own answer").to_string() } else { tr_f!("Reply to {}", card.agent.title()) };
         if self.prepared.as_ref() != Some(&(key.clone(), own)) {
             self.prepared = Some((key, own));
             self.field.update(cx, |field, cx| {
@@ -1453,17 +1453,17 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
     let which = silence.agent().title();
     let (line, hint) = match silence {
         Silence::SetUp(agent) => (
-            format!("Cursio can\u{2019}t see how {which} is"),
+            tr_f!("Cursio can\u{2019}t see how {which} is", which = which),
             if agent.tells_when_it_asks() {
-                "Set it up, and it says when it works, asks or is done".to_string()
+                tr!("Set it up, and it says when it works, asks or is done").to_string()
             } else {
                 // Nothing it can run says that it asks: that stays a guess from its screen.
-                "Set it up, and it says when it works or is done; a question is read off its screen".to_string()
+                tr!("Set it up, and it says when it works or is done; a question is read off its screen").to_string()
             },
         ),
         Silence::Restart(_) => (
-            format!("{which} is set up, but this one began before"),
-            "Start it again, and it says how it is, and shows its subagents".to_string(),
+            tr_f!("{which} is set up, but this one began before", which = which),
+            tr!("Start it again, and it says how it is, and shows its subagents").to_string(),
         ),
     };
     let button = matches!(silence, Silence::SetUp(_)).then(|| {
@@ -1484,7 +1484,7 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
             .cursor_pointer()
             .hover(move |style| style.bg(primary.hover))
             .active(move |style| style.bg(primary.pressed))
-            .child("Set up")
+            .child(tr!("Set up"))
             .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::SetUp(key.clone()), cx))
     });
     div()
@@ -1671,7 +1671,7 @@ fn asked(text: String, theme: Theme) -> gpui_kit::Div {
                 .gap(px(design::SM))
                 .text_size(px(SAID_SIZE))
                 .line_height(px(LINE as f32))
-                .child(div().flex_none().text_color(theme.text_faint).child("You"))
+                .child(div().flex_none().text_color(theme.text_faint).child(tr!("You")))
                 .child(div().flex_1().min_w_0().text_color(theme.text_dim).line_clamp(lines).text_ellipsis().child(SharedString::from(text))),
         )
 }
@@ -1802,8 +1802,8 @@ fn screen_view(lines: &[String], mono: SharedString, theme: Theme) -> gpui_kit::
 /// as the other heads of the card are; it was `WAITING FOR YOU` in capitals.
 fn waiting_head(place: Option<(usize, usize)>, others: usize) -> String {
     match place {
-        Some((nth, of)) => format!("Waiting for you \u{b7} {nth} of {of}"),
-        None => format!("Waiting for you \u{b7} {others}"),
+        Some((nth, of)) => tr_f!("Waiting for you \u{b7} {nth} of {of}", nth = nth, of = of),
+        None => tr_f!("Waiting for you \u{b7} {others}", others = others),
     }
 }
 
@@ -1880,7 +1880,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                 .items_center()
                 .text_size(px(anatomy::SUB))
                 .text_color(theme.text_faint)
-                .child(SharedString::from(format!("+{left} more"))),
+                .child(SharedString::from(tr_f!("+{left} more", left = left))),
         );
     }
     block
@@ -2190,7 +2190,7 @@ impl CardView {
                     .hover_tone(&theme, Tone::Floating)
                     .pressed_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
-                        if pinned { "Unpin" } else { "Pin" },
+                        if pinned { tr!("Unpin") } else { tr!("Pin") },
                         None,
                         None,
                         theme,
@@ -2224,8 +2224,8 @@ impl CardView {
                     .hover_tone(&theme, Tone::Floating)
                     .pressed_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
-                        if muted { "Unmute" } else { "Mute" },
-                        Some("It does not pull the rail open"),
+                        if muted { tr!("Unmute") } else { tr!("Mute") },
+                        Some(tr!("It does not pull the rail open")),
                         None,
                         theme,
                     ))
@@ -2245,7 +2245,7 @@ impl CardView {
                                 .text_size(px(11.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.warn)
-                                .child("Muted")
+                                .child(tr!("Muted"))
                         } else {
                             this.w(px(crate::controls::ICON_BUTTON)).child(glyph(BELL, crate::controls::ICON, theme.text_dim))
                         }
@@ -2274,7 +2274,7 @@ impl CardView {
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Floating)
                     .pressed_tone(&theme, Tone::Floating)
-                    .tooltip(widgets::tip("Order of the rail", Some(mode.about()), None, theme))
+                    .tooltip(widgets::tip(tr!("Order of the rail"), Some(mode.about()), None, theme))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         pill.update(cx, |state, cx| {
                             state.toggle_sort();
@@ -2302,8 +2302,8 @@ impl CardView {
                     .hover_tone(&theme, Tone::Floating)
                     .pressed_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
-                        "Put rail away",
-                        Some("Stays away until more agents need you"),
+                        tr!("Put rail away"),
+                        Some(tr!("Stays away until more agents need you")),
                         None,
                         theme,
                     ))
@@ -2408,14 +2408,14 @@ impl CardView {
             return row()
                 .justify_end()
                 .child(
-                    crate::probe::named(action("rail-forget", assets::CHECK, "Dismiss", theme), || "rail-forget".into()).on_click({
+                    crate::probe::named(action("rail-forget", assets::CHECK, tr!("Dismiss"), theme), || "rail-forget".into()).on_click({
                         let (pill, key) = (pill.clone(), key.clone());
                         move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Forget(key.clone()), cx)
                     }),
                 )
                 .when(outside.resume.is_some(), |this| {
                     this.child(
-                        crate::probe::named(main_action("rail-continue", assets::OPEN, "Continue here", theme), || "rail-continue".into())
+                        crate::probe::named(main_action("rail-continue", assets::OPEN, tr!("Continue here"), theme), || "rail-continue".into())
                             .on_click({
                                 let (pill, key) = (pill.clone(), key.clone());
                                 move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Continue(key.clone()), cx)
@@ -2429,13 +2429,13 @@ impl CardView {
             return row()
                 .justify_end()
                 .child(
-                    crate::probe::named(action("rail-open", assets::OPEN, "Open computer", theme), || "rail-open".into()).on_click({
+                    crate::probe::named(action("rail-open", assets::OPEN, tr!("Open computer"), theme), || "rail-open".into()).on_click({
                         let (pill, key) = (pill.clone(), key.clone());
                         move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
                     }),
                 )
                 .child(
-                    crate::probe::named(main_action("rail-retry", assets::OPEN, "Try again", theme), || "rail-retry".into()).on_click({
+                    crate::probe::named(main_action("rail-retry", assets::OPEN, tr!("Try again"), theme), || "rail-retry".into()).on_click({
                         let (pill, key) = (pill.clone(), key.clone());
                         move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Retry(key.clone()), cx)
                     }),
@@ -2470,7 +2470,7 @@ impl CardView {
                     .when(failed, |this| {
                         // A kept answer is taken back (it is not sent when the computer answers); a note of one that was
                         // refused is put away.
-                        let (icon, words) = if kept { (assets::UNDO, "Take it back") } else { (assets::CHECK, "Dismiss") };
+                        let (icon, words) = if kept { (assets::UNDO, tr!("Take it back")) } else { (assets::CHECK, tr!("Dismiss")) };
                         this.child(action("rail-undo", icon, words, theme).on_click({
                             let pill = pill.clone();
                             move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Undo, cx)
@@ -2495,7 +2495,7 @@ impl CardView {
                 .gap(px(anatomy::GAP))
                 .pl(px(design::XS))
                 .pr(px(design::MD))
-                .child(action("rail-undo", assets::UNDO, "Take it back", theme).on_click({
+                .child(action("rail-undo", assets::UNDO, tr!("Take it back"), theme).on_click({
                     let pill = pill.clone();
                     move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Undo, cx)
                 }))
@@ -2570,14 +2570,14 @@ impl CardView {
                 let stop = tools.contains(&Tool::Stop).then(|| {
                     let (pill, key) = (pill.clone(), key.clone());
                     crate::probe::named(
-                        agent_row::action_button("rail-stop", crate::controls::stop_mark, "Stop", Some(theme.danger), theme),
+                        agent_row::action_button("rail-stop", crate::controls::stop_mark, tr!("Stop"), Some(theme.danger), theme),
                         || "rail-stop".into(),
                     )
                     .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Interrupt(key.clone()), cx))
                 });
                 let seen = tools.contains(&Tool::Seen).then(|| {
                     let (pill, key) = (pill.clone(), key.clone());
-                    crate::probe::named(agent_row::action_button("rail-seen", check_mark, "Seen", None, theme), || "rail-seen".into())
+                    crate::probe::named(agent_row::action_button("rail-seen", check_mark, tr!("Seen"), None, theme), || "rail-seen".into())
                         .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx))
                 });
                 // The key of Seen is a cap beside its button, on the card's own ground as the Esc at the left stands on it (`keycaps::cap` takes the ground it stands on).

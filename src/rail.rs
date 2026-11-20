@@ -185,8 +185,8 @@ impl Gone {
     /// `last seen 4m ago` (`just now` inside a minute), or that it has not been reached.
     pub fn seen_words(&self) -> String {
         match self.last_seen_secs {
-            Some(secs) => format!("last seen {}", crate::elapsed::ago(secs)),
-            None => "not reached yet".to_string(),
+            Some(secs) => tr_f!("last seen {}", crate::elapsed::ago(secs)),
+            None => tr!("not reached yet").to_string(),
         }
     }
 
@@ -195,14 +195,13 @@ impl Gone {
     /// ellipsis would take the end of it.
     pub fn words(&self) -> String {
         let had = match (self.agents, self.waiting) {
-            (0, _) => "It had no agents then".to_string(),
-            (1, 0) => "It had 1 agent then".to_string(),
-            (1, _) => "It had 1 agent then, and it waited for you".to_string(),
-            (many, 0) => format!("It had {many} agents then"),
-            (many, waiting) => format!("It had {many} agents then, {waiting} of them waiting for you"),
+            (0, _) => tr!("It had no agents then").to_string(),
+            (many, 0) => tr_n!(many, "It had {n} agent then", "It had {n} agents then"),
+            (1, _) => tr!("It had 1 agent then, and it waited for you").to_string(),
+            (many, waiting) => tr_n!(many, "It had {n} agent then, {waiting} of them waiting for you", "It had {n} agents then, {waiting} of them waiting for you", waiting = waiting),
         };
-        let seen = if self.last_seen_secs.is_some() { had } else { "Nothing is known of it yet".to_string() };
-        let then = if self.stuck { "Cursio waits for you to put that right" } else { "Cursio asks again by itself" };
+        let seen = if self.last_seen_secs.is_some() { had } else { tr!("Nothing is known of it yet").to_string() };
+        let then = if self.stuck { tr!("Cursio waits for you to put that right") } else { tr!("Cursio asks again by itself") };
         match &self.why {
             Some(why) => {
                 let said = |why: &str| format!("{seen}. {why}. {then}.");
@@ -279,7 +278,7 @@ impl Agent {
 
     /// What the tile's state says in words: an entry for a computer that is away is not "Idle".
     pub fn word(&self) -> &'static str {
-        if self.gone.is_some() { "Unreachable" } else { self.look.word() }
+        if self.gone.is_some() { tr!("Unreachable") } else { self.look.word() }
     }
 
     /// `word()`, and when it is the bare `Needs you` and the window knows why the pane waits for the person (`reason.rs`), the why after it, within
@@ -294,7 +293,7 @@ impl Agent {
     pub fn title(&self) -> &str {
         crate::tabs::non_empty(self.seat.as_deref())
             .or_else(|| crate::tabs::non_empty(Some(self.name.as_str())))
-            .unwrap_or("Agent")
+            .unwrap_or(tr!("Agent"))
     }
 
     pub fn monogram(&self) -> String {
@@ -851,8 +850,8 @@ fn told_first(said: &crate::limits::Said) -> Option<(&'static str, &crate::limit
     said.five
         .as_ref()
         .map(|part| ("5 h", part))
-        .or_else(|| said.week.as_ref().map(|part| ("Week", part)))
-        .or_else(|| said.month.as_ref().map(|part| ("Month", part)))
+        .or_else(|| said.week.as_ref().map(|part| (tr!("Week"), part)))
+        .or_else(|| said.month.as_ref().map(|part| (tr!("Month"), part)))
 }
 
 /// The most letters of a name that the sentence at the head of the bubble holds. What a person called a seat or a pane can be anything, and the end of
@@ -870,18 +869,16 @@ pub fn tip_sentence(agent: &Agent) -> String {
     } else {
         name.to_string()
     };
-    let how = if agent.gone.is_some() {
-        "is unreachable"
-    } else {
-        match agent.look {
-            Look::Waiting => "needs you",
-            Look::Working => "is working",
-            Look::Done => "is done",
-            Look::Idle => "is idle",
-            Look::Error => "failed",
-        }
-    };
-    format!("{name} {how}")
+    if agent.gone.is_some() {
+        return tr_f!("{name} is unreachable", name = name);
+    }
+    match agent.look {
+        Look::Waiting => tr_f!("{name} needs you", name = name),
+        Look::Working => tr_f!("{name} is working", name = name),
+        Look::Done => tr_f!("{name} is done", name = name),
+        Look::Idle => tr_f!("{name} is idle", name = name),
+        Look::Error => tr_f!("{name} failed", name = name),
+    }
 }
 
 /// How the rail says where an agent is: the home folder, which a pane's folder is written `~` for, is `Home` here, where a bare tilde told nothing
@@ -889,7 +886,7 @@ pub fn tip_sentence(agent: &Agent) -> String {
 /// of a tab keep the `~`. Only a part that is the tilde alone is changed: a folder under it, `~/api`, is a folder. The parts of a place that has a
 /// machine or `Parked` before it are looked at one by one.
 pub fn folder_words(place: &str) -> String {
-    place.split(" \u{b7} ").map(|part| if part.trim() == "~" { "Home" } else { part }).collect::<Vec<_>>().join(" \u{b7} ")
+    place.split(" \u{b7} ").map(|part| if part.trim() == "~" { tr!("Home") } else { part }).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// What the bubble beside a tile says of it, a line each: ONE sentence first, who it is and how it stands (`tip_sentence`: `Codex needs you`, with the
@@ -920,7 +917,7 @@ pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLi
         let words = if crate::limits::showing_left() {
             tr_f!("{which} limit {percent}% left", which = which, percent = part.shown_percent())
         } else {
-            format!("{which} limit {}%", part.percent)
+            tr_f!("{which} limit {}%", part.percent, which = which)
         };
         lines.push(line(words, TipTone::Limit(Level::of(part))));
     }
@@ -1045,8 +1042,8 @@ impl SortMode {
     /// What the toggle calls it.
     pub fn word(self) -> &'static str {
         match self {
-            SortMode::Priority => "Priority",
-            SortMode::Order => "Order",
+            SortMode::Priority => tr!("Priority"),
+            SortMode::Order => tr!("Order"),
         }
     }
 
@@ -1061,8 +1058,8 @@ impl SortMode {
     /// What the tooltip of the toggle says: how the rail is ordered now, and what a click does.
     pub fn about(self) -> &'static str {
         match self {
-            SortMode::Priority => "Keep the order of the panes",
-            SortMode::Order => "Put what needs you first",
+            SortMode::Priority => tr!("Keep the order of the panes"),
+            SortMode::Order => tr!("Put what needs you first"),
         }
     }
 
@@ -1589,12 +1586,13 @@ impl Pending {
     /// is of (`here` says whether it is). A row that ticks something is marked, not sent, and the rows that end a form
     /// send what was ticked. On its way to another computer it says so, and when it did not get there it says that.
     pub fn words(&self, here: bool) -> String {
-        let on = self.key.0.as_deref().map(|machine| format!(" on {machine}")).unwrap_or_default();
+        // The computer is a phrase of its own that the sentences take after what they say (with the blank that parts it), as the line of a jump does.
+        let on = self.key.0.as_deref().map(|machine| format!(" {}", tr_f!("on {machine}", machine = machine))).unwrap_or_default();
         let said = match &self.stage {
             Stage::Held => self.held_words(here),
             Stage::Sending => format!("{}{on}\u{2026}", self.held_words(here)),
-            Stage::Failed(why) => format!("Not sent to {}{on}: {why}", self.title),
-            Stage::Kept(why) => format!("Not sent to {}{on}: {why}. Will try again.", self.title),
+            Stage::Failed(why) => tr_f!("Not sent to {}{on}: {why}", self.title, on = on, why = why),
+            Stage::Kept(why) => tr_f!("Not sent to {}{on}: {why}. Will try again.", self.title, on = on, why = why),
         };
         // The label and the why are a program's words and may hold line breaks, which the pill's `line_clamp` does not count: they are cut at the pill's lines here.
         crate::graphemes::clamp_lines(&said, HELD_LINES).0.to_string()
@@ -1607,16 +1605,23 @@ impl Pending {
 
     fn held_words(&self, here: bool) -> String {
         let label = self.label.trim();
-        let (said, with) = match crate::menu::tick(label) {
-            Some((true, rest)) => (format!("Unmarking \u{201c}{rest}\u{201d}"), "for"),
-            Some((false, rest)) => (format!("Marking \u{201c}{rest}\u{201d}"), "for"),
+        let title = &self.title;
+        // One whole sentence for each case, with the agent's name in it when the card is of another agent; the labels `Send`, `Submit` and `Next` are
+        // the words that the agent's own menu offers, and are compared as they are.
+        match crate::menu::tick(label) {
+            Some((true, rest)) if here => tr_f!("Unmarking \u{201c}{rest}\u{201d}", rest = rest),
+            Some((true, rest)) => tr_f!("Unmarking \u{201c}{rest}\u{201d} for {title}", rest = rest, title = title),
+            Some((false, rest)) if here => tr_f!("Marking \u{201c}{rest}\u{201d}", rest = rest),
+            Some((false, rest)) => tr_f!("Marking \u{201c}{rest}\u{201d} for {title}", rest = rest, title = title),
             None => match label {
-                "Send" | "Submit" => ("Sending the answers".to_string(), "to"),
-                "Next" => ("Going on to the next question".to_string(), "in"),
-                _ => (format!("Sending \u{201c}{label}\u{201d}"), "to"),
+                "Send" | "Submit" if here => tr!("Sending the answers").to_string(),
+                "Send" | "Submit" => tr_f!("Sending the answers to {title}", title = title),
+                "Next" if here => tr!("Going on to the next question").to_string(),
+                "Next" => tr_f!("Going on to the next question in {title}", title = title),
+                _ if here => tr_f!("Sending \u{201c}{label}\u{201d}", label = label),
+                _ => tr_f!("Sending \u{201c}{label}\u{201d} to {title}", label = label, title = title),
             },
-        };
-        if here { said } else { format!("{said} {with} {}", self.title) }
+        }
     }
 }
 
@@ -1692,7 +1697,7 @@ pub fn jump_order(queue: &[Key], agents: &[Agent]) -> Vec<Key> {
 /// What is said on the pill when the jump key had nowhere to go: that no agent waits, or that all that waits is in the tab in front, so that a key that
 /// did nothing is not taken for a broken one.
 pub fn jump_nowhere_words(any_waiting: bool) -> &'static str {
-    if any_waiting { "What waits for you is in this tab" } else { "No agent waits for you" }
+    if any_waiting { tr!("What waits for you is in this tab") } else { tr!("No agent waits for you") }
 }
 
 /// How long the jump key remembers where it went, in seconds: a press after that starts again with the agent that has
@@ -1754,14 +1759,15 @@ impl Jumped {
 /// What is said of a jump, on the pill: which agent it went to, and where it is in the order, as
 /// `2 of 3 waiting: Claude Code in api`; one that finished or failed says so, and one on another computer says which.
 pub fn jump_words(jump: &Jump, agent: &Agent) -> String {
-    let place = agent.place.as_deref().map(|place| format!(" in {}", folder_words(place))).unwrap_or_default();
-    let machine = agent.machine().map(|machine| format!(" on {machine}")).unwrap_or_default();
+    // Each part after the name is a phrase of its own, with the blank that parts it from what comes before it.
+    let place = agent.place.as_deref().map(|place| format!(" {}", tr_f!("in {place}", place = folder_words(place)))).unwrap_or_default();
+    let machine = agent.machine().map(|machine| format!(" {}", tr_f!("on {machine}", machine = machine))).unwrap_or_default();
     let kind = match agent.look {
-        Look::Done => " (finished)",
-        Look::Error => " (failed)",
-        _ => "",
+        Look::Done => format!(" {}", tr!("(finished)")),
+        Look::Error => format!(" {}", tr!("(failed)")),
+        _ => String::new(),
     };
-    format!("{} of {} waiting: {}{place}{machine}{kind}", jump.nth, jump.of, agent.title())
+    tr_f!("{} of {} waiting: {}{place}{machine}{kind}", jump.nth, jump.of, agent.title(), place = place, machine = machine, kind = kind)
 }
 
 /// The choice of a menu that a key picks: the number keys pick by place, `y`
@@ -2454,7 +2460,7 @@ pub fn tools_of(agent: &Agent) -> Vec<Tool> {
 /// What the arrow in the reply field says it opens, as its tip: the Thread, for an agent whose Thread says what it runs on (`how`: a Terminal has
 /// no Thread and says nothing), and else Cursio's pane. The arrow stood among a check and a send with no word (the owner's A613).
 pub fn open_words(agent: &Agent) -> &'static str {
-    if agent.how.is_some() { "Open in Thread" } else { "Open in Cursio" }
+    if agent.how.is_some() { tr!("Open in Thread") } else { tr!("Open in Cursio") }
 }
 
 /// How tall the part under the body is: the capsule the reply is written in, with the keys under it. An agent outside
@@ -2839,7 +2845,7 @@ pub fn tile_key_chip(slot: usize) -> Option<String> {
 // ---- files let go on a tile ------------------------------------------------
 
 /// What the bubble of a tile says while a file is dragged over it: what letting go does.
-pub const DROP_WORDS: &str = "Drop it in its reply";
+pub const DROP_WORDS: &str = tr_const!("Drop it in its reply");
 
 /// Whether a file that is let go on the tile of `agent` has anywhere to go: its card has a reply to write the path in. An agent that runs outside Cursio and
 /// the entry of a computer that cannot be reached have a row of buttons in place of one (`tools_of`), and the entry of the schedules' runs has none, so a drag
@@ -2850,7 +2856,7 @@ pub fn takes_a_drop(agent: &Agent) -> bool {
 
 /// The bubble of a tile that a file is dragged over: one line, what letting go does. The lit square says which tile it is.
 pub fn drop_tip_lines() -> Vec<TipLine> {
-    vec![TipLine { words: DROP_WORDS.to_string(), tone: TipTone::Plain }]
+    vec![TipLine { words: tr!(DROP_WORDS).to_string(), tone: TipTone::Plain }]
 }
 
 /// What the bubble of the tile at `slot` (counted from the top) says: while files are dragged over it (`dropping` is the place of that tile) what letting go

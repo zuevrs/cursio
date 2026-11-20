@@ -163,7 +163,7 @@ pub(super) fn line(parts: &[Part], theme: Theme) -> gpui_kit::Div {
             Fact::Model => row.child(named(words().flex_shrink_1().min_w_0().truncate())),
             // The cost is last, is never cut and says what it is as its tip.
             Fact::Cost => row.child(crate::probe::named(
-                words().id("rail-card-facts-cost").flex_none().tooltip(widgets::tip("Session cost", None, None, theme)),
+                words().id("rail-card-facts-cost").flex_none().tooltip(widgets::tip(tr!("Session cost"), None, None, theme)),
                 || "rail-card-facts-cost".into(),
             )),
             _ => row.child(named(words().flex_none())),

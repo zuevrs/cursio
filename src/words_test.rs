@@ -1481,7 +1481,10 @@ mod translations {
         // through `rail::open_words`, as its tip, the second line of the tip of `Seen` (`Takes it off the rail`) is gone, and the words of `Stop` and `Seen` are given to the button once and
         // not once for a label and once for a tip; the row is 345 to 341.
         // Lowered by 2 with the cut of the `Make this agent a Manager` line from the menu of a pane (`workspace/managers.rs`, `fix_cut_make_agent_manager_menu_line_1119`): 341 to 339 (the scanner of this file said so).
-        ("Rail, Manager, Board", 339),
+        // Lowered by 119 with the first group of `i18n_rail_a` (the rail, the families and the bar over a field: `family.rs`, `family_bar.rs`, `rail.rs`, `rail/peek.rs`, `rail_ui.rs` and its `chips`, `runs`):
+        // 119 of the 185 bare texts of those files are asked for through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now, and 66 stay English on purpose (the command line's own answers of `helper_worktree.rs` and `railplan.rs`,
+        // the words that `refusal_hint` reads a refusal back by, the labels of an agent's own menu, and the lines of a script's dump); the row is 339 to 220 (the scanner of this file said so).
+        ("Rail, Manager, Board", 220),
         // Lowered with `chat_states::errors_form` (2026-11-16, over the 283 that the words of a provider with no balance left made, A937): the branches and word lists that said the line of a failure left `chat_states.rs` for one table, and its new sentences are asked for through `tr!`; the row is what is left, 283 to 260. Six of the 260 are the leads and ends of `errors_form::OWN`: the sentences of the engine that a line is known by, a pattern and no text that a person reads.
         // Lowered by 2 with the line under the marks of the Welcome (his A979a, 2026-11-17): `plan::ready_line` (one agent, and many) is asked for through `tr_f!` now, as `plan::sign_in_line`
         // and `firstrun::and_list` are, so that the line is Russian in a Russian window; the row is 260 to 258.

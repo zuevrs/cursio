@@ -253,7 +253,7 @@ pub fn words(peek: &Peek, agent: &Agent) -> Words {
     let name = agent.title().to_string();
     match peek.kind {
         Kind::Done if peek.count > 1 => {
-            Words { first: format!("{} finished", peek.count), second: format!("{name} and {} more", peek.count - 1) }
+            Words { first: tr_f!("{} finished", peek.count), second: tr_f!("{name} and {} more", peek.count - 1, name = name) }
         }
         Kind::Done => {
             let mut parts = vec![Look::Done.word().to_string()];

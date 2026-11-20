@@ -75,14 +75,14 @@ pub fn with_standing(count: String, kids: &[Look]) -> String {
     match (asking, failed) {
         (0, 0) => count,
         (asking, 0) => format!("{count} \u{b7} {}", crate::manager::needs_you_words(asking)),
-        (0, failed) => format!("{count} \u{b7} {failed} failed"),
-        (asking, failed) => format!("{count} \u{b7} {}, {failed} failed", crate::manager::needs_you_words(asking)),
+        (0, failed) => tr_f!("{count} \u{b7} {failed} failed", count = count, failed = failed),
+        (asking, failed) => tr_f!("{count} \u{b7} {}, {failed} failed", crate::manager::needs_you_words(asking), count = count, failed = failed),
     }
 }
 
 /// What the row of a pane says of the panes it began: how many, and what of them wants the person (`2 started · 1 needs you`).
 pub fn started_words(kids: &[Look]) -> String {
-    with_standing(format!("{} started", kids.len()), kids)
+    with_standing(tr_f!("{} started", kids.len()), kids)
 }
 
 /// What a pane of a list is, to put it in a family.
@@ -160,10 +160,7 @@ pub fn lines_by(panes: &[Pane], rank: impl Fn(usize) -> u8) -> Vec<Line> {
 /// What the bar over a chat's field says of the panes that the chat started: how many, with no need to say from where (the bar is over
 /// the field of the thread that started them), so that the counts after it stay in sight when the bar is narrow.
 pub fn chat_words(count: usize) -> String {
-    match count {
-        1 => "1 agent started".to_string(),
-        count => format!("{count} agents started"),
-    }
+    tr_n!(count, "{n} agent started", "{n} agents started")
 }
 
 /// What the tooltip of the line that folds the panes of a head says: the words of the line, with how many it started before them when the
@@ -173,7 +170,7 @@ pub fn fold_tip(words: &str, started: Option<usize>, folded: bool) -> (String, &
         Some(count) => format!("{} \u{b7} {words}", chat_words(count)),
         None => words.to_string(),
     };
-    (title, if folded { "Show the agents it started." } else { "Hide the agents it started." })
+    (title, if folded { tr!("Show the agents it started.") } else { tr!("Hide the agents it started.") })
 }
 
 /// How long the start of a helper's Thread goes on before its row says `Starting`: as long as the Thread's own line of the start waits (two seconds from the beginning of the start),
@@ -290,7 +287,7 @@ pub fn latest_events(lines: &[crate::manager::Line]) -> std::collections::HashMa
 
 /// The first line of the tip of a family's sum. A Thread keeps what it cost in its own view and takes it away when its pane closes, so the
 /// sum is of the agents that are open: it never claims to be what the family cost in all.
-const OPEN_NOW: &str = "Of the agents open now";
+const OPEN_NOW: &str = tr_const!("Of the agents open now");
 
 /// Nanodollars in a dollar. Money is kept as whole nanodollars in a `u64`: an amount that an agent says as a float is rounded once, when it
 /// is taken in, a sum of agents is a sum of whole numbers, and a `Bar` that holds it keeps its `Eq`.
@@ -357,7 +354,7 @@ impl Cost {
     /// The one quiet line: `$1.20`, or `at least $0.54` when an agent of the family does not tell. None when there is no sum to say.
     pub fn words(&self) -> Option<String> {
         let sum = dollars_words(self.sum()?);
-        Some(if self.members.iter().all(|member| member.told.is_some()) { sum } else { format!("at least {sum}") })
+        Some(if self.members.iter().all(|member| member.told.is_some()) { sum } else { tr_f!("at least {sum}", sum = sum) })
     }
 
     /// The tip of the line: that it counts the agents that are open now, then every agent of the family in the order it was started with
@@ -369,10 +366,10 @@ impl Cost {
             .iter()
             .map(|member| match member.told {
                 Some(nanos) => format!("{} {}", member.name, dollars_words(nanos)),
-                None => format!("{} not told", member.name),
+                None => tr_f!("{} not told", member.name),
             })
             .collect();
-        Some((OPEN_NOW.to_string(), said.join(" \u{b7} ")))
+        Some((tr!(OPEN_NOW).to_string(), said.join(" \u{b7} ")))
     }
 }
 
@@ -453,9 +450,9 @@ impl Bar {
             return None;
         }
         Some(match (count.done, count.failed) {
-            (_, 0) => format!("All {ended} done"),
-            (0, _) => format!("All {ended} failed"),
-            (done, failed) => format!("{done} done, {failed} failed"),
+            (_, 0) => tr_f!("All {ended} done", ended = ended),
+            (0, _) => tr_f!("All {ended} failed", ended = ended),
+            (done, failed) => tr_f!("{done} done, {failed} failed", done = done, failed = failed),
         })
     }
 
@@ -486,14 +483,13 @@ impl Bar {
         let question = if said.chars().count() > QUESTION_CUT { format!("{}\u{2026}", crate::graphemes::head(said, QUESTION_CUT - 1).trim_end()) } else { said.to_string() };
         let others = self.asking() - 1;
         let more = if others > 0 { format!(" (+{others})") } else { String::new() };
-        format!("{} \u{b7} {} asks: {question}{more}", chat_words(self.kids.len()), kin.name)
+        tr_f!("{} \u{b7} {} asks: {question}{more}", chat_words(self.kids.len()), kin.name, question = question, more = more)
     }
 }
 
 /// What the window says after `Close done` closed `count` helpers: how many, and where to find them (the Board keeps each, with Bring back).
 pub fn closed_words(count: usize) -> String {
-    let who = if count == 1 { "1 agent".to_string() } else { format!("{count} agents") };
-    format!("Closed {who}. Bring them back on the Board.")
+    tr_n!(count, "Closed {n} agent. Bring them back on the Board.", "Closed {n} agents. Bring them back on the Board.")
 }
 
 /// How many letters of a question the folded head says before it cuts it with an ellipsis: the head is one line of a card of 300 points and more, and
@@ -564,12 +560,12 @@ impl Event {
             Event::Finished => Look::Done.word().to_string(),
             Event::Working(Some(doing)) => doing.clone(),
             Event::Working(None) => Look::Working.word().to_string(),
-            Event::Started => "Started".to_string(),
-            Event::Stopped => "Ended".to_string(),
+            Event::Started => tr!("Started").to_string(),
+            Event::Stopped => tr!("Ended").to_string(),
             Event::Idle => Look::Idle.word().to_string(),
             Event::Refused(note) => note.clone(),
-            Event::Starting(None) => "Starting".to_string(),
-            Event::Starting(Some(stage)) => format!("Starting: {stage}"),
+            Event::Starting(None) => tr!("Starting").to_string(),
+            Event::Starting(Some(stage)) => tr_f!("Starting: {stage}", stage = stage),
         }
     }
 
@@ -584,7 +580,7 @@ impl Event {
             Event::Failed(why) => (Look::Error.word().to_string(), why.clone()),
             Event::Finished => (self.words(), said),
             Event::Working(doing) => (Look::Working.word().to_string(), doing.clone()),
-            Event::Starting(stage) => ("Starting".to_string(), stage.clone()),
+            Event::Starting(stage) => (tr!("Starting").to_string(), stage.clone()),
             Event::Started | Event::Stopped | Event::Idle | Event::Refused(_) => (self.words(), None),
         }
     }
@@ -632,7 +628,7 @@ pub fn row_tip(event: &Event, said: Option<&str>) -> Option<(String, Option<Stri
 
 /// What a row says when it is a pane that stands under another one that is not its head: `via` the name of the one that began it.
 pub fn via_words(name: &str) -> String {
-    format!("via {name}")
+    tr_f!("via {name}", name = name)
 }
 
 /// The second line of a row of a pane that another one began: `via builder` when the one that began it is not the head (the rows
@@ -650,9 +646,8 @@ pub fn kid_line(via: Option<&str>, doing: Option<&str>) -> Option<String> {
 /// (`2 it started` left the person to supply what the 2 are).
 pub fn end_words(kids: usize) -> String {
     match kids {
-        0 => "End this".to_string(),
-        1 => "End this and the agent it started".to_string(),
-        kids => format!("End this and the {kids} agents it started"),
+        0 => tr!("End this").to_string(),
+        kids => tr_n!(kids, "End this and the agent it started", "End this and the {n} agents it started"),
     }
 }
 
@@ -689,6 +684,8 @@ fn number_after(message: &str, label: &str) -> Option<u32> {
 /// Agents`): what the server said for the command line's sake, put short and with where to change it. A refusal that is not one of the
 /// caps is said as the server said it, cut to a line.
 pub fn refusal_note(message: &str) -> String {
+    // The words of the note are the key that `refusal_hint` reads its cap back by (and the person's window shows them as they are), so they are not asked
+    // of the language: a note in other words would find no hint. A hint is said in the window's language.
     let message = message.trim();
     if message.contains("orchestration.enabled") || message.contains("orchestration is disabled") {
         return "refused: agents may not start agents; Settings, Agents".to_string();
@@ -724,14 +721,14 @@ pub fn refusal_note(message: &str) -> String {
 pub fn refusal_hint(note: &str) -> Option<String> {
     let cap = note.strip_prefix("refused: ")?.strip_suffix("; Settings, Agents")?;
     Some(match cap {
-        "agents may not start agents" => "Starting agents from an agent is turned off.".to_string(),
-        "one level only" => "An agent that another agent started may not start agents of its own.".to_string(),
-        "too deep" => "This agent is too far down a chain of agents to start another.".to_string(),
-        "too many agents" => "This agent has as many helpers at work or still open as it may.".to_string(),
-        "1 agent already" => "This agent has 1 helper at work or still open, as many as it may.".to_string(),
+        "agents may not start agents" => tr!("Starting agents from an agent is turned off.").to_string(),
+        "one level only" => tr!("An agent that another agent started may not start agents of its own.").to_string(),
+        "too deep" => tr!("This agent is too far down a chain of agents to start another.").to_string(),
+        "too many agents" => tr!("This agent has as many helpers at work or still open as it may.").to_string(),
+        "1 agent already" => tr!("This agent has 1 helper at work or still open, as many as it may.").to_string(),
         cap => match (cap.strip_suffix(" levels only"), cap.strip_suffix(" agents already")) {
-            (Some(levels), _) => format!("Agents may start agents {levels} levels down, no further."),
-            (_, Some(count)) => format!("This agent has {count} helpers at work or still open, as many as it may."),
+            (Some(levels), _) => tr_f!("Agents may start agents {levels} levels down, no further.", levels = levels),
+            (_, Some(count)) => tr_f!("This agent has {count} helpers at work or still open, as many as it may.", count = count),
             _ => return None,
         },
     })
