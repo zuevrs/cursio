@@ -61,8 +61,9 @@ pub fn parse_made(said: &str) -> Vec<Made> {
     let mut found = Vec::new();
     for record in said.split('\x1e') {
         let (first, rest) = record.split_once('\n').unwrap_or((record, ""));
-        let fields: Vec<&str> = first.split('\x1f').collect();
-        let [oid, short, subject] = fields.as_slice() else { continue };
+        // The subject is a commit's words and may hold the mark that ends a field: it is all that is left of the line after the other two.
+        let mut fields = first.splitn(3, '\x1f');
+        let (Some(oid), Some(short), Some(subject)) = (fields.next(), fields.next(), fields.next()) else { continue };
         let mut made = Made { oid: oid.to_string(), short: short.to_string(), subject: subject.to_string(), files: 0, added: 0, removed: 0 };
         for line in rest.lines().filter(|line| !line.trim().is_empty()) {
             let mut parts = line.splitn(3, '\t');
