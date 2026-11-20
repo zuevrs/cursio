@@ -592,7 +592,7 @@ impl Workspace {
 
     /// A tab's page said something of itself. Only the Mac's web view says anything (`native_hear`); a window test that stands in for a view says what its one page's address is.
     #[cfg(any(target_os = "macos", all(test, feature = "offscreen")))]
-    fn native_page_said(&mut self, tab: TabId, change: model::Change, cx: &mut Context<Self>) {
+    pub(super) fn native_page_said(&mut self, tab: TabId, change: model::Change, cx: &mut Context<Self>) {
         let Some(native) = self.browser.native.as_mut() else { return };
         let Some(entry) = native.tabs.iter_mut().find(|entry| entry.id == tab) else { return };
         let (title_or_end, url_changed) = match &change {
@@ -913,7 +913,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .children(self.native_taken_strip(cx))
-                .child(self.native_tabs(cx))
+                .children(self.native_tabs(cx))
                 .children(self.native_find_strip(cx))
                 .child(self.native_page(cx))
                 .child(self.browser_status(cx))
@@ -921,14 +921,18 @@ impl Workspace {
         )
     }
 
-    /// The chips of the person's tabs, the plus, and the chip that goes to the agent's browser where it has one.
-    fn native_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The chips of the person's tabs, the plus, and the chip that goes to the agent's browser where it has one. None where there is one tab and no such chip (`strip_wanted`): the head's
+    /// address says the page, and the plus is in the head's right group (`native_newtab`).
+    fn native_tabs(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let theme = self.theme;
         let (chips, current): (Vec<(TabId, String)>, TabId) = match self.browser.native.as_ref() {
             Some(native) => (native.tabs.iter().map(|tab| (tab.id, tab_label(&tab.page))).collect(), native.current),
             None => (Vec::new(), 0),
         };
-        div()
+        if !self.native_strip_drawn() {
+            return None;
+        }
+        Some(div()
             .flex_none()
             .h(px(TABS_HEIGHT))
             .px(px(8.0))
@@ -958,7 +962,7 @@ impl Workspace {
                         .when(front, |tab| tab.selected_tone(&theme, Tone::Raised))
                         .when(!front, |tab| tab.hover_tone(&theme, Tone::Raised))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.native_select_tab(id, window, cx)))
-                        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(label)))
+                        .child(probe::named(div().flex_1().min_w_0().truncate().child(SharedString::from(label)), move || format!("native-tab-name-{n}")))
                         .child(probe::named(
                             controls::small_button(("native-tab-close", n), assets::CLOSE, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.native_close_tab(id, window, cx);
@@ -969,14 +973,30 @@ impl Workspace {
                     move || format!("native-tab-{n}"),
                 )
             }))
-            .child(probe::named(
-                controls::icon_button("native-newtab", assets::PLUS, theme)
-                    .tooltip(widgets::tip(tr!("New tab"), None, None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.native_open_tab(None, window, cx))),
-                || "native-newtab".to_string(),
-            ))
+            .child(self.native_newtab(None, cx))
             .child(div().flex_1())
-            .children(self.native_agent_chip(cx))
+            .children(self.native_agent_chip(cx)))
+    }
+
+    /// The plus that opens a tab of the person's own pages: at the end of the strip, and where the strip is not drawn at the front of the head's right group (`group` is the group of the
+    /// head's band, which brings its picture with the pointer, as the head's own buttons come).
+    pub(super) fn native_newtab(&self, group: Option<SharedString>, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let button = controls::icon_button("native-newtab", assets::PLUS, theme)
+            .tooltip(widgets::tip(tr!("New tab"), None, None, theme))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.native_open_tab(None, window, cx)));
+        probe::named(
+            match group {
+                Some(group) => button.chrome().shown_with(group),
+                None => button,
+            },
+            || "native-newtab".to_string(),
+        )
+    }
+
+    /// Whether the strip of the person's tabs is drawn under the head (`strip_wanted`): more than one tab, or the chip that goes to the agent's browser.
+    pub(super) fn native_strip_drawn(&self) -> bool {
+        self.browser.native.as_ref().is_some_and(|native| strip_wanted(native.tabs.len(), self.native_agent_here()))
     }
 
     /// Whether an agent has a browser that can be looked at: it is showing, or a page was opened in it.
