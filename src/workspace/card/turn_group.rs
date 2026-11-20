@@ -29,13 +29,41 @@ pub(in crate::workspace) enum Section {
 thread_local! {
     /// How many looks `in_turn` made, for a test to count (`tests`): at the files of the turn, or at the folders that they are in, to say whether a row that is a folder is the turn's.
     pub(super) static FOLDER_LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many files of the turn were given by a walk over them (`walked::Files::walk`), for a test to count where a walk is really made (`walks_tests`).
+    pub(super) static FILE_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
+
+/// The paths of the files of the turn, which are walked only through `Files::walk`: the slice is private to this module, so no line of the file outside it can walk them another way, and a test counts
+/// every file that a walk gives (`FILE_WALKS`), whoever walks (b3012: the counter that two lines raised could not see a walk that another line made).
+mod walked {
+    #[derive(Clone, Copy)]
+    pub(super) struct Files<'a>(&'a [String]);
+
+    impl<'a> Files<'a> {
+        pub(super) fn of(paths: &'a [String]) -> Self {
+            Files(paths)
+        }
+
+        /// The files, one after the other, each counted in a test.
+        #[cfg(test)]
+        pub(super) fn walk(self) -> impl Iterator<Item = &'a String> {
+            self.0.iter().inspect(|_| super::FILE_WALKS.with(|walks| walks.set(walks.get() + 1)))
+        }
+
+        /// The files, one after the other.
+        #[cfg(not(test))]
+        pub(super) fn walk(self) -> impl Iterator<Item = &'a String> {
+            self.0.iter()
+        }
+    }
+}
+use walked::Files;
 
 /// The folders that the files of the turn are in, each as a row of git that is a folder is written (`a/b/c.rs` is in `a/` and in `a/b/`). The list is made again at every frame
 /// that it is in sight, and a turn can have made thousands of folders and files: a row that is a folder is looked up here, and not asked of each file of the turn one after the other.
-fn folders_of(all: &[String]) -> HashSet<&str> {
+fn folders_of(all: Files<'_>) -> HashSet<&str> {
     let mut folders = HashSet::new();
-    for file in all {
+    for file in all.walk() {
         // From the deepest folder up: one that is held already was put in with all the folders above it, so the walk ends there.
         for (at, _) in file.rmatch_indices('/') {
             #[cfg(test)]
@@ -50,7 +78,7 @@ fn folders_of(all: &[String]) -> HashSet<&str> {
 
 /// Whether `path`, a row of the list, is one of the files of the turn. A folder that git lists as one row (it is all new) is one when any
 /// file of the turn is in it: `folders` is made (`folders_of`) when the first row that is a folder asks.
-fn in_turn<'a>(path: &str, files: &HashSet<&str>, folders: &OnceCell<HashSet<&'a str>>, all: &'a [String]) -> bool {
+fn in_turn<'a>(path: &str, files: &HashSet<&str>, folders: &OnceCell<HashSet<&'a str>>, all: Files<'a>) -> bool {
     files.contains(path)
         || (path.ends_with('/') && {
             let folders = folders.get_or_init(|| folders_of(all));
@@ -66,7 +94,8 @@ fn in_turn<'a>(path: &str, files: &HashSet<&str>, folders: &OnceCell<HashSet<&'a
 /// (it is in the next commit already, and `Staged` says so), stays in its group, and a file that is staged in part has its unstaged part
 /// in the section of the turn. With no turn the sections are the groups.
 pub(in crate::workspace) fn sections(rows: &[Row], turn: &[String]) -> Vec<(Section, Vec<usize>)> {
-    let named: HashSet<&str> = turn.iter().map(String::as_str).collect();
+    let turn = Files::of(turn);
+    let named: HashSet<&str> = turn.walk().map(String::as_str).collect();
     let folders: OnceCell<HashSet<&str>> = OnceCell::new();
     let of_turn = |row: &Row| matches!(row.group, Group::Changes | Group::Untracked) && row.file.conflict.is_none() && in_turn(&row.file.path, &named, &folders, turn);
     let order = [Section::Group(Group::Conflicts), Section::Turn, Section::Group(Group::Staged), Section::Group(Group::Changes), Section::Group(Group::Untracked)];
@@ -1132,3 +1161,7 @@ mod picker_tests;
 #[cfg(test)]
 #[path = "turn_group_hostile_tests.rs"]
 mod hostile_tests;
+
+#[cfg(test)]
+#[path = "turn_group_walks_tests.rs"]
+mod walks_tests;
