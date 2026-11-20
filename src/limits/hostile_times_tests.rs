@@ -62,3 +62,21 @@ fn the_adapter_of_claude_code_that_says_a_reset_that_no_calendar_holds_says_no_w
         assert!(told.as_ref().is_none_or(|told| told.five_hour.is_none()), "{resets_at}: {told:?}");
     }
 }
+
+#[test]
+fn a_time_written_with_more_digits_than_a_calendar_holds_is_no_time() {
+    // The sum of the days of seventeen digits of years is past what a 64-bit number holds: it wrapped, and it panicked where the sums are checked.
+    for text in [
+        "99999999999999999-01-01T00:00:00Z",
+        "10000-01-01T00:00:00Z",
+        "2026-10-12T99999999999999999:00:00Z",
+        "2026-10-12T10:99999999999999999:00Z",
+        "2026-10-12T10:00:99999999999999999Z",
+        "2026-10-12T10:00:00+99999999999999999:00",
+        "2026-10-12T10:00:00+03:99999999999999999",
+    ] {
+        assert_eq!(rfc3339(text), None, "{text}");
+    }
+    assert_eq!(rfc3339("9999-12-31T23:59:59Z"), Some(253_402_300_799), "the last second that a calendar of four digits holds is one");
+    assert_eq!(rfc3339("0001-01-01T00:00:00Z"), Some(-62_135_596_800), "and the first of the years is");
+}
