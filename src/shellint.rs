@@ -163,7 +163,8 @@ pub fn install_in(base: &Path) -> io::Result<PathBuf> {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(target, as_written(text).as_bytes())
+        // Each script whole and on the disk before the folder is moved into place (`atomic_file`): a folder that the system took for whole is whole to its last letter.
+        crate::atomic_file::write(&target, as_written(text).as_bytes(), crate::atomic_file::Mode::Usual)
     });
     let moved = written.and_then(|()| {
         if dir.exists() {
