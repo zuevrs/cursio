@@ -4857,7 +4857,6 @@ mod tests {
         assert!(NOTES.contains("5 refused"));
     }
 
-    #[cfg(unix)]
     #[test]
     fn tab_commands_split_on_dashes_and_table_and_tab_ls_show_tab_groups() {
         let words = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
