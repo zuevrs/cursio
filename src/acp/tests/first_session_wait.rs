@@ -57,7 +57,8 @@ fn a_card_that_does_not_say_its_first_start_is_long_keeps_the_wait_that_it_alway
         talk.later(SESSION_WITHIN - Duration::from_secs(5));
         talk.ev(Ev::Tick);
         assert_eq!(talk.exit, None, "{command:?}: not yet");
-        talk.later(Duration::from_secs(10));
+        // The wait is `SESSION_WITHIN` and no more: a millisecond past it is the end of it, where a wait of a second more would still go on.
+        talk.later(Duration::from_secs(5) + Duration::from_millis(1));
         talk.ev(Ev::Tick);
         assert_eq!(talk.exit, Some(1), "{command:?}");
         assert!(talk.plain().contains("said nothing for 2m after it was asked for a session"), "{command:?}: {}", talk.plain());
