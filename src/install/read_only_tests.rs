@@ -1,18 +1,17 @@
-//! A settings file that someone made read only (`chmod 444`, maybe to keep the agent from changing it) is not replaced by `cursio hooks
-//! install` and the others: the rename would take its place and the mode with it, with a copy kept beside it and nobody asked. It is
-//! refused before anything is made, and the person is told what to do first. Every file is in a folder of the test's own.
+//! A settings file that someone made read only (`chmod 444`, or the read-only mark of a Windows file, maybe to keep the agent from
+//! changing it) is not replaced by `cursio hooks install` and the others: the rename would take its place and the mode with it, with a
+//! copy kept beside it and nobody asked. It is refused before anything is made, and the person is told what to do first. Every file is
+//! in a folder of the test's own.
 
-#[cfg(unix)]
 use super::*;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::PermissionsExt as _;
 
-#[cfg(unix)]
 const DARK: &str = "{\"theme\": \"dark\"}\n";
-#[cfg(unix)]
 const LIGHT: &str = "{\"theme\": \"light\"}\n";
+/// What a file that was made writable again has for a mode: `chmod 644` on a Unix; a Windows file has no mode but its read-only mark,
+/// and without the mark it says 0666 (`os_fs::PermissionsExt`).
+const WRITABLE: u32 = if cfg!(windows) { 0o666 } else { 0o644 };
 
-#[cfg(unix)]
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-read-only-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -20,25 +19,21 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-#[cfg(unix)]
 fn make(path: &Path, text: &str, mode: u32) {
     std::fs::write(path, text).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    crate::os_fs::set_mode(path, mode).unwrap();
 }
 
-#[cfg(unix)]
 fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
-#[cfg(unix)]
 fn entries(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     names
 }
 
-#[cfg(unix)]
 #[test]
 fn a_read_only_settings_file_is_refused_and_nothing_is_made() {
     for (name, keep) in [("each", Backup::Each), ("first", Backup::First)] {
@@ -54,7 +49,6 @@ fn a_read_only_settings_file_is_refused_and_nothing_is_made() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn the_same_file_made_writable_is_changed_as_before_with_its_copy_kept() {
     let dir = folder("writable");
@@ -70,11 +64,10 @@ fn the_same_file_made_writable_is_changed_as_before_with_its_copy_kept() {
     let Wrote::Changed { backup: Some(backup) } = wrote else { panic!("not changed with a copy: {wrote:?}") };
     assert_eq!(std::fs::read_to_string(&path).unwrap(), LIGHT);
     assert_eq!(std::fs::read_to_string(backup).unwrap(), DARK);
-    assert_eq!(mode(&path), 0o644);
+    assert_eq!(mode(&path), WRITABLE);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_read_only_file_that_has_nothing_to_change_is_not_refused() {
     let dir = folder("nothing");
@@ -85,7 +78,6 @@ fn a_read_only_file_that_has_nothing_to_change_is_not_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn hooks_install_into_a_read_only_settings_file_says_so_and_changes_nothing() {
     let dir = folder("hooks");
