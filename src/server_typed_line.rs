@@ -14,9 +14,18 @@
 //!
 //! What stays as it was, by design: a name that the shell makes of what is typed (a `Tab` that completes `cla` to `claude`, `!!` and an arrow that bring back an earlier line, an alias,
 //! `$prog`, `eval`, a script that was written to a file and run) is not in any text that is typed, so no reading of the text can find it.
+//!
+//! A piece is written into the shell a moment after it is read: a Return comes `SAY_DELAY` after its text, and the keys of one call come one after the other, a key gap apart. Two calls that
+//! overlap would then reach the shell in another order than the one they were read in (`right` and `s` in one call and, in between, `codex -s danger-full-acces` in another: read as `s` and
+//! then the rest, written as the rest and then `s`, which is a start that no reading saw). So a piece takes the right to write into the pane before its line is read (`Writing`) and
+//! gives it back when all of it is written or when it is refused: one piece of an agent at a time for each pane, in the order that it is read and written. What the right does not cover is a
+//! piece that is held until the pane is idle (`--when-idle`): it is read when it is asked for and written when the pane is idle, so a piece that comes in between is written before it and the
+//! line that was kept is not the one that the shell holds for that pair.
 
 use super::*;
 use crate::vendors::power;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// The most characters of one line that are kept, and of what was typed into it. A start that is typed in pieces is a hundred characters long; one of this many is no line that
 /// anyone types.
@@ -57,6 +66,54 @@ pub(super) struct Typing {
     named: bool,
     /// The line that the pane holds once all of it is typed.
     pub(super) after: Line,
+    /// The right to write into the pane that this typing took when it read the line, held until the piece is written (`Server::keep_typing` gives it back for the call to hold) or until the
+    /// typing is let go of, which is what a refused piece does.
+    pub(super) writing: Option<Arc<Writing>>,
+}
+
+/// How long a piece waits for the one before it to be written into the same pane: a Return follows its text after `SAY_DELAY`, and a list of keys takes a key gap for each key after the
+/// first. A piece that waits longer is refused, and the agent sends it again.
+const WAIT: Duration = Duration::from_secs(30);
+
+/// The panes that a piece of an agent is being written into, each by the address of its `Pane` (a pane's number is its server's own, and a program can hold more than one server).
+static WRITING: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+/// Told whenever one of them is all written.
+static WRITTEN: Condvar = Condvar::new();
+
+/// The right to write a piece into the shell of a pane, one piece of an agent at a time for each pane. It is taken before the line is read and held until the piece is all written (the
+/// call that writes it holds it until its answer is due), refused, or let go of, so that what is read is what the shell holds when the piece reaches it, and not what it held when an
+/// earlier piece that is still on its way was read.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Writing(usize);
+
+impl Writing {
+    /// The right to write into `pane`, waiting for the piece that has it: refused when that takes more than `WAIT`.
+    pub(super) fn begin(pane: &Arc<Pane>) -> Result<Writing, String> {
+        Writing::begin_within(pane, WAIT)
+    }
+
+    /// `begin`, with the time that it may wait given.
+    pub(super) fn begin_within(pane: &Arc<Pane>, wait: Duration) -> Result<Writing, String> {
+        let key = Arc::as_ptr(pane) as usize;
+        let until = Instant::now() + wait;
+        let mut busy = lock(&WRITING);
+        while busy.contains(&key) {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(format!("refused: a piece is still being written into pane {} by another call; send this one again when that call has its answer", pane.id));
+            }
+            busy = WRITTEN.wait_timeout(busy, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+        busy.push(key);
+        Ok(Writing(key))
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        lock(&WRITING).retain(|key| *key != self.0);
+        WRITTEN.notify_all();
+    }
 }
 
 /// What is typed: the text of a paste, which a Return may follow (`cursio send`), or the keys by their names (`cursio keys`).
@@ -291,34 +348,42 @@ impl Server {
     /// What an agent's typing makes of the pane's line, for a start that it may spell over several writes (`Line`): `Say` and `Keys` from an agent into a plain shell, and none for
     /// any other. A person typing (a request with no sender) takes the line over, so what an agent typed before is forgotten; a pane that is no plain shell, or is not there, has no line to
     /// keep (text for an agent's pane is a prompt and starts nothing).
-    pub(super) fn typing_of(&self, request: &Request) -> Option<Typing> {
+    pub(super) fn typing_of(&self, request: &Request) -> Result<Option<Typing>, String> {
         let (pane, from, input) = match request {
             Request::Say { pane, text, enter, from, .. } => (*pane, *from, Typed::Text { text, enter: *enter }),
             Request::Keys { pane, keys, from, .. } => (*pane, *from, Typed::Keys(keys)),
-            _ => return None,
+            _ => return Ok(None),
         };
         if from.is_none() {
             self.forget_typing(pane);
-            return None;
+            return Ok(None);
         }
         self.typing_into(pane, &input)
     }
 
-    /// What typing `input` into `pane` makes of its line, where the pane is a plain shell.
-    pub(super) fn typing_into(&self, pane: u32, input: &Typed) -> Option<Typing> {
+    /// What typing `input` into `pane` makes of its line, where the pane is a plain shell. The right to write into the pane is taken first (`Writing`), waiting for a piece that is still
+    /// being written, so that the line is read as it is when this piece comes after that one; an error where that takes too long.
+    pub(super) fn typing_into(&self, pane: u32, input: &Typed) -> Result<Option<Typing>, String> {
         if !self.is_plain_shell(pane) {
-            return None;
+            return Ok(None);
         }
-        let target = self.pane(pane)?;
+        let Some(target) = self.pane(pane) else {
+            return Ok(None);
+        };
+        let writing = Writing::begin(&target)?;
         let before = lock(&target.inner).typed_line.clone();
-        Some(before.typing(pane, input))
+        let mut typing = before.typing(pane, input);
+        typing.writing = Some(Arc::new(writing));
+        Ok(Some(typing))
     }
 
-    /// Keeps the line that a typing that was let through leaves in its pane, for the next piece to be read with.
-    pub(super) fn keep_typing(&self, typing: Typing) {
+    /// Keeps the line that a typing that was let through leaves in its pane, for the next piece to be read with. What is given back is the right to write into the pane, for the call
+    /// that writes the piece to hold until it is all written (`Writing`).
+    pub(super) fn keep_typing(&self, typing: Typing) -> Option<Arc<Writing>> {
         if let Some(target) = self.pane(typing.pane) {
             lock(&target.inner).typed_line = typing.after;
         }
+        typing.writing
     }
 
     /// A person has the pane's line now: what an agent typed into it is no part of what it holds.
