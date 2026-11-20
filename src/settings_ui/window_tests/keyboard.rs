@@ -194,6 +194,11 @@ fn a_shortcut_has_one_title_in_its_row_and_in_the_message_that_another_has_its_k
     let mut config = Config::default();
     config.voice.enabled = true;
     config.region.enabled = true;
+    // Mended to the NEW fact (b1929): a PC has no key for Show Cursio, Answer agents and Quick Entry at the start, so the three are set here as the switch of the page sets them
+    // (`Pick::PcKeys`), and the six shortcuts are on in every system, as they are on a Mac from the start.
+    config.hotkey.enabled = true;
+    config.rail.key = crate::config::ANSWER_KEY.to_string();
+    config.quick_entry.key = crate::config::QUICK_KEY.to_string();
     let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &config);
     let all = titles(cx, handle, &view);
     let (hotkey, voice, rail, region, waiting, quick) =
