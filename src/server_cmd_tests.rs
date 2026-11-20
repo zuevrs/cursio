@@ -205,6 +205,13 @@ fn a_socket_that_was_closed_before_the_server_said_welcome_is_told_as_a_hang_up(
     };
     assert_eq!(told, "it hung up before it said welcome");
     assert_eq!(troubled_words(&told), "the session server: it hung up before it said welcome");
+    // An end of file that has words of its own (a frame that stopped half way) is told in them: it is no hang-up before welcome.
+    let own = std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "a frame that stopped");
+    let Probe::Troubled(other) = server::troubled(&own) else {
+        panic!("an end of file with its own words is a trouble");
+    };
+    assert_eq!(other, crate::io_words::why(&own));
+    assert_ne!(other, "it hung up before it said welcome");
 }
 
 /// Set in the child that follows the log.
