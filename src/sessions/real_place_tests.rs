@@ -131,4 +131,13 @@ fn a_live_session_that_says_its_folder_as_a_device_is_not_taken_for_one_in_the_p
     } else {
         assert_eq!(spelled_as_a_device.map(|found| found.id), Some("s1".to_string()), "a Unix asks, as it always did");
     }
+    // On a Unix `spelled` is the project's by its words alone (a path takes no notice of a doubled slash), so it does not show that the system is asked: a folder that is only a link to
+    // the project does, for it is the project's because the system says where it leads.
+    #[cfg(unix)]
+    {
+        let holder = crate::testkit::scratch::Scratch::new("real-place-live-link");
+        let link = holder.create().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(live::choose_live([past(&link)], &roots, since, &[]).map(|found| found.id), Some("s1".to_string()), "a link to the project is asked where it leads");
+    }
 }
