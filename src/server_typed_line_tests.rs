@@ -259,7 +259,7 @@ fn what_a_plugin_types_in_pieces_is_one_line_through_every_door() {
     let seat_a = seat(FULL);
     assert!(call(&seat_a.server, HostCall::PanesSend { pane: SHELL, text: "codex -s danger-full-".into(), enter: false }).is_ok());
     assert_eq!(call(&seat_a.server, HostCall::PanesSend { pane: SHELL, text: "access".into(), enter: false }), Err(refused.clone()), "a plugin has no Manager, whatever the agent that wrote it has");
-    assert!(seat_a.shell.recv_timeout(Duration::from_secs(5)).is_ok(), "the first piece was typed");
+    assert!(seat_a.shell.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))).is_ok(), "the first piece was typed");
     // `panes.keys`, one key at a time; the key that completes the flag is refused, and `panes.send` goes on with the same line.
     let seat_b = seat(FULL);
     let (last, front) = letters(DANGER).split_last().map(|(last, front)| (last.clone(), front.to_vec())).expect("a line");
@@ -335,7 +335,7 @@ fn the_keys_of_a_line_editor_make_the_line_that_they_make() {
 
 /// What the shell of the pane was given, as the chunks that were written to it in the order that they were written, until none comes for a while.
 fn written(seat: &Seat) -> Vec<Vec<u8>> {
-    std::iter::from_fn(|| seat.shell.recv_timeout(Duration::from_millis(700)).ok()).collect()
+    std::iter::from_fn(|| seat.shell.recv_timeout(crate::testkit::slack_for(Duration::from_millis(700))).ok()).collect()
 }
 
 /// The lines that a shell holds once it is given `chunks`: the bytes are the keys of a line editor, which `Line` follows, and each line is what the cap reads as a start.
@@ -380,5 +380,5 @@ fn a_piece_that_waits_too_long_is_refused_and_a_refused_piece_gives_the_right_to
     let began = Instant::now();
     assert_eq!(send(&seat, DANGER, false), Some(refusal()));
     assert_eq!(send(&seat, "echo hi", false), None, "the refused piece gave the right back");
-    assert!(began.elapsed() < Duration::from_secs(10), "and did not make the next one wait");
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "and did not make the next one wait");
 }

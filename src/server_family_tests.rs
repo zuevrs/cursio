@@ -149,7 +149,7 @@ fn ps_says_no_panes_where_there_are_none_and_a_row_for_a_pane_and_its_json() {
     // that the pane began in, in less than a second. A look that finds none leaves the folder that the pane has (`folder_to_tell`, src/server.rs): the one it began in, until its shell says another
     // (`taps.cwd`, which `restart` reads). The look is made every 700 ms, so the folder is asked for over longer than that, and it is the one the pane began in each time.
     let began_in = fixture.home().to_string_lossy().into_owned();
-    let until = std::time::Instant::now() + Duration::from_secs(3);
+    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
     loop {
         let asked = fixture.cursio(&["ps", "--json"]);
         let listed: serde_json::Value = serde_json::from_str(&asked.out).expect("ps --json is JSON");

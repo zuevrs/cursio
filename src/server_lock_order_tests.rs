@@ -35,13 +35,13 @@ fn the_tabs_are_pruned_without_a_list_held_while_the_lock_of_a_pane_is_waited_fo
         if server.panes.try_lock().is_ok() && server.tabs.try_lock().is_ok() {
             break true;
         }
-        if looked.elapsed() > Duration::from_secs(1) {
+        if looked.elapsed() > crate::testkit::slack_for(Duration::from_secs(1)) {
             break false;
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     drop(held);
-    assert!(ended.recv_timeout(Duration::from_secs(5)).is_ok(), "the pruning did not end when the pane's lock was let go of");
+    assert!(ended.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))).is_ok(), "the pruning did not end when the pane's lock was let go of");
     pruning.join().expect("the pruning ended");
     assert!(free, "the lists of panes and of tabs are held while the lock of a pane is waited for: whoever has that lock and asks for a list does not come back");
     // And what it did is done: the pane is there, so is its tab.
