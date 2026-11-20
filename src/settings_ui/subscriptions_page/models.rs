@@ -294,5 +294,19 @@ mod tests {
         let month_rows = model_rows_for_spend(&month);
         let (month_headline, _) = cost_per_use(&month, &month_rows, now).expect("30d headline");
         assert_eq!(month_headline, "At least $0.90 if paid per use");
+
+        // The edge of a window: a session of 6 days ago is the last day of the 7 and one of 7 days ago is the first that is left out; the same at 29 and 30 for the month.
+        let edge = |days_ago: u64, cost_nanos: u64| sessions::Used {
+            product: sessions::Product::OpenCode,
+            root: "/work/app".into(),
+            at: now - Duration::from_secs(days_ago * 86_400 + 60),
+            usage: sessions::Usage { fresh: 1_000, out: 100, cached: 0, ..Default::default() },
+            models: Vec::new(),
+            cost_nanos,
+        };
+        let edges = [edge(6, 60_000_000), edge(7, 50_000_000), edge(29, 7_000_000), edge(30, 3_000_000)];
+        let cost_in = |days: usize| sessions::spend(&edges, now, 0, days).all().cost(prices).expect("the sessions report a cost");
+        assert!((cost_in(7) - 0.06).abs() < 1e-6, "7 days: {}", cost_in(7));
+        assert!((cost_in(30) - 0.117).abs() < 1e-6, "30 days: {}", cost_in(30));
     }
 }
