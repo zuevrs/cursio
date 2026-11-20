@@ -168,3 +168,17 @@ fn a_commit_with_the_record_separator_in_its_subject_is_listed_with_its_subject_
     let found = file_log(&repo, "a.txt", 50).unwrap();
     assert_eq!((subjects(&found), paths(&found)), (vec!["Fix\u{1e}the parser"], vec!["a.txt"]));
 }
+#[test]
+fn a_name_that_begins_with_a_space_is_the_name_of_the_file_with_its_space() {
+    let said = "\x1eaaaa\x1fa\x1fAnn\x1f5\x1fOne\x1f\n lead.txt\n\n\x1ebbbb\x1fb\x1fBob\x1f6\x1fTwo\x1f\n  \n\n";
+    assert_eq!(paths(&history::parse(said, "asked.txt")), [" lead.txt", "asked.txt"], "a line of spaces is no name");
+}
+
+#[test]
+fn a_file_whose_name_begins_with_a_space_is_listed_under_that_name() {
+    let Some(place) = Place::new("history_space") else { return };
+    let repo = place.repo("p");
+    place.write(&repo, " lead.txt", "one\n");
+    place.save(&repo, "Add it");
+    assert_eq!(paths(&file_log(&repo, " lead.txt", 50).unwrap()), [" lead.txt"]);
+}
