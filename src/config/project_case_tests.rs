@@ -1,0 +1,22 @@
+//! The table of a project is held for its folder where the key writes the folder in the other case of its name, on Windows: the disk does not tell the cases apart there, and no inode
+//! says that two spellings are one folder (`project::identity` has none), so the words of the two are what is compared, as `os_fs::same_place` compares them.
+
+use super::*;
+use crate::atomic_file::kit;
+use std::path::Path;
+
+#[test]
+fn a_table_written_in_the_other_case_of_its_folder_holds_for_the_folder_on_windows() {
+    let base = crate::os_fs::canonical(kit::folder("proj-case")).unwrap();
+    let real = base.join("Real");
+    std::fs::create_dir_all(real.join("src")).unwrap();
+    std::fs::create_dir_all(base.join("Real-two")).unwrap();
+    let typed = real.display().to_string();
+    let holds = |config: &Config, dir: &Path| config.for_folder_at(dir, Some(&base)).project_key().is_some();
+    for key in [typed.to_lowercase(), typed.to_uppercase(), typed.replace('\\', "/").to_lowercase(), format!("{}\\", typed.to_lowercase())] {
+        let config = Config::parse(&format!("[projects.\"{}\"]\nchat_tools = \"none\"\n", crate::testkit::in_toml(Path::new(&key)))).unwrap();
+        assert!(holds(&config, &real) && holds(&config, &real.join("src")), "{key}: the folder, and what is below it, are the project");
+        assert!(!holds(&config, &base.join("Real-two")) && !holds(&config, &base), "{key}: a folder that is named alike, and the one above it, are not");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}

@@ -23,7 +23,8 @@
 //! spellings are one folder when the disk says so: its own identity (device and inode) is what is compared, which is the same through a
 //! symlink, a trailing slash, a `..`, and the other case of a name on a case-insensitive disk (where `realpath` keeps the case it was
 //! given, so a canonical PATH would not do). A table whose folder is not there is compared by its words, as a path that is cleaned of
-//! `.`, `..` and trailing slashes, in the case it was written. The disk is looked at only when there is a table: no table, no look.
+//! `.`, `..` and trailing slashes, in the case it was written (on Windows, which has no inode to ask, the words of every folder are compared as
+//! `os_fs::same_place` compares them: in no case). The disk is looked at only when there is a table: no table, no look.
 
 use super::{ChatTools, Config, NotificationConfig};
 use std::path::{Component, Path, PathBuf};
@@ -413,7 +414,7 @@ impl Projects {
         let mut best: Option<(usize, &Entry)> = None;
         for entry in &self.entries {
             let id = identity(&entry.folder);
-            let holds = places.iter().zip(&ids).any(|(place, seen)| *place == entry.folder || (id.is_some() && *seen == id));
+            let holds = places.iter().zip(&ids).any(|(place, seen)| crate::os_fs::same_place(place, &entry.folder) || (id.is_some() && *seen == id));
             // Of two that hold, the deeper folder is the nearer one, as the disk has it; of two as deep, the first of the file's names.
             let depth = crate::os_fs::canonical(&entry.folder).unwrap_or_else(|_| entry.folder.clone()).components().count();
             if holds && best.is_none_or(|(deepest, _)| depth > deepest) {
