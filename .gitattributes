@@ -38,3 +38,12 @@
 # after the other made the second conflict on rows that neither had touched. The union driver keeps the lines of both sides; a row with the same English text on both
 # sides stays twice, and the loader reads it as one. (The orchestrator, 2026-11-22: three packs stood on this conflict at once.)
 i18n/ru.tsv merge=union
+
+# The four lists of test modules hold a `mod` line for every file of tests beside them, so two changes that each add a test file add a line at the same place, and git stops with a
+# conflict that is none: neither change touched the other's line, and a person has to merge by hand at every second landing of a busy day. With `merge=union` git keeps the lines of
+# both sides of such a hunk. A union is wrong for a hunk where both sides EDIT the same line (both new lines stay): that shows as a module that is declared twice, which the compiler
+# refuses, so it is found at once and mended by hand. These lines are here, in the tracked file, so that a clone and every other checkout has them too; `line_end_tests` fails when one is gone.
+src/chat_ui/window_tests/mod.rs merge=union
+src/chat_ui/tests/mod.rs merge=union
+src/settings_ui/tests/mod.rs merge=union
+src/settings_ui/window_tests/mod.rs merge=union
