@@ -729,15 +729,9 @@ fn e_opens_a_tab_that_runs_a_command_and_with_wait_ends_with_its_code_and_with_c
     let (said, pane) = opened(&fixture, &["--close", "cmd", "--", "/c", "echo", "fine"]);
     assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (0, "", ""), "{said:?}");
     within(Duration::from_secs(60), "the program to write fine", || fixture.screen(pane).lines().any(|row| row.trim_end() == "fine").then_some(()));
-    std::thread::sleep(Duration::from_secs(3));
-    // FAULT (filed): in `cmd` it does not. The line that `-e --close` types ends in `& if errorlevel 1 (...) & exit` (`CMD_CLOSE`, src/control/open.rs), and `cmd` reads
-    // the `& exit` after the block as part of the `if`, so it is skipped when the code is 0: the shell is at its prompt again and the tab stays, where a Mac's `sh`
-    // ends and the tab goes. The test of that line (`end_tests`) runs it with `cmd /c`, which ends by itself, and cannot see it. `) else exit` ends it in both cases.
-    // When it is mended, the line below is the one that fails: the pane has ended with 0.
-    assert_eq!(exited(&fixture, pane), None, "FAULT (filed): the pane of a program that went well is still there, at its prompt");
-    let said = fixture.cursio(&["send", &pane.to_string(), "echo STILL-%OS%"]);
-    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
-    fixture.shows(pane, "STILL-Windows_NT");
+    // The line that `-e --close` types ends in `) else exit` (`CMD_CLOSE`, src/control/open.rs): `cmd` reads an `& exit` after the block as a part of the `if`, so a good
+    // run was skipped past it and the shell was at its prompt again, in a tab that stayed. The test of that line (`end_tests`) runs it with `cmd /c`, which ends by itself, and cannot see it.
+    assert_eq!(ends(&fixture, pane), 0, "the pane of a program that went well ends with its 0");
 }
 
 #[test]
