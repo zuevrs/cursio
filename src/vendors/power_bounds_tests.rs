@@ -105,11 +105,18 @@ fn a_line_that_is_still_beyond_the_bounds_is_read_as_far_as_they_go_and_asks_for
     assert_eq!(asks(&format!("{FULL_START}; {}", ":; ".repeat(5_000))), Level::Full);
 }
 
-/// The longest that the reader may take for one of the worst lines, in the thread's CPU time, in the test build (opt-level 0, which is several times slower than the app's). The worst of
-/// them took 114 ms when this was written (`power.rs` says each over its bounds); the reader that was there before took 1.2 s for one of them at the old bounds. A line that a bound cuts is
-/// also scanned for the name of an agent (`names_an_agent`), and the scan of a line of a mebibyte of short words, each of which is asked of the cards, is one of the lines.
+/// The longest that the reader may take for one of the worst lines, in the thread's CPU time, in the test build (opt-level 0 with overflow checks, which is several times slower than the app's).
+/// The worst of them took 114 ms when this was written (`power.rs` says each over its bounds); the reader that was there before took 1.2 s for one of them at the old bounds. A line that a
+/// bound cuts is also scanned for the name of an agent (`names_an_agent`), and the scan of a line of a mebibyte of short words, each of which is asked of the cards, is one of the lines.
+/// The quickest of `TRIES` readings of a line is the one that is held to the bound. A thread that the system puts on a slow core, or on a core that another thread shares, is charged more CPU time
+/// for the same work, and that is the state of the gate's Mac while the fleet works: the `agents` line took 340 to 540 ms there in the same binary at a load of 10 to 25, and the bound of 400 ms
+/// that this had failed the gate's tail of 2026-11-20 06:54 (f172), alone and on the binaries of two other trees. Such noise only adds, so the quickest reading is the work itself, and the bound
+/// is 600 ms, 1.8 times the quickest reading that was seen (336 ms): a reader that lost a bound costs seconds, not three quarters more.
 /// The bound is stretched by the slack of the machine that runs the test (`slack_for`), as every upper bound of a test is.
-const WORST: Duration = Duration::from_millis(400);
+const WORST: Duration = Duration::from_millis(600);
+
+/// How many times each line is read; the quickest reading counts (see `WORST`).
+const TRIES: usize = 5;
 
 #[test]
 fn the_worst_line_of_each_bound_is_read_in_a_short_time() {
@@ -130,11 +137,16 @@ fn the_worst_line_of_each_bound_is_read_in_a_short_time() {
     ];
     let mut worst = Duration::ZERO;
     for (what, line) in &lines {
-        let began = thread_cpu_time();
-        let _ = asks(line);
-        let took = thread_cpu_time().saturating_sub(began);
-        eprintln!("power reader, {what}: {took:?}");
-        assert!(took < slack_for(WORST), "{what} took {took:?} of CPU time to read");
+        let took = (0..TRIES)
+            .map(|_| {
+                let began = thread_cpu_time();
+                let _ = asks(line);
+                thread_cpu_time().saturating_sub(began)
+            })
+            .min()
+            .unwrap_or_default();
+        eprintln!("power reader, {what}: {took:?} (the quickest of {TRIES})");
+        assert!(took < slack_for(WORST), "{what} took {took:?} of CPU time to read, the quickest of {TRIES} readings");
         worst = worst.max(took);
     }
     eprintln!("power reader, the worst: {worst:?}");
