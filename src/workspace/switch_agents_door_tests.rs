@@ -82,6 +82,15 @@ const DOORS: &[Door] = &[
         session: "f7e4bad5-b06c-4289-93fb-914a5c6e7d8c",
         said: [("08f5cbe6-c17d-439a-a40c-a25b6d7f8e9d", "Fix the build"), ("19a6dcf7-d28e-44ab-b51d-b36c7e809fae", "Add a retry to the upload")],
     },
+    // Its program is `agy`, its card's key (and so the word of its record) is `antigravity`, and its screen goes back to a conversation by `--conversation`.
+    Door {
+        product: Product::Antigravity,
+        program: "agy",
+        resume: "agy --conversation",
+        wire: "antigravity",
+        session: "2ab7ed08-e39f-45bc-c62e-c47d8f90a1bf",
+        said: [("3bc8fe19-f4a0-46cd-d73f-d58e9fa1b2c0", "Fix the build"), ("4cd90f2a-05b1-47de-e84a-e69fa0b2c3d1", "Add a retry to the upload")],
+    },
 ];
 
 /// A window with one tab and one pane in it, `pane`, that is `is`, at the session of the door. Nothing of it is started.

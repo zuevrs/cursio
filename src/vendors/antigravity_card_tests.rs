@@ -61,3 +61,88 @@ fn its_mark_is_its_own_and_is_drawn_in_one_colour() {
     assert_eq!(spec.mark.ink, super::MarkInk::Mono);
     assert!(spec.mark.source.len() >= 40, "it says why no colour was sampled");
 }
+
+/// A conversation id for the tests below: invented here, never copied from a person's own conversations.
+const ID: &str = "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d";
+
+#[test]
+fn antigravity_is_a_product_to_go_back_to_by_what_it_says_when_it_is_asked_and_the_word_of_its_screen_takes_the_id_of_a_conversation() {
+    use crate::sessions::Product;
+    let card = VendorId::Antigravity.spec();
+    // A card that is asked what it has is a product, as Gemini CLI and Droid are: it reads no file of Antigravity's, and lists what Antigravity says.
+    assert!(Product::all().contains(&Product::Antigravity), "{:?}", Product::all());
+    assert_eq!(Product::try_from(VendorId::Antigravity), Ok(Product::Antigravity));
+    assert_eq!((Product::named("agy"), Product::named("Antigravity")), (Some(Product::Antigravity), Some(Product::Antigravity)));
+    assert!(card.asked_sessions.is_some() && card.sessions.is_none() && !card.keeps_local_session_files && !Product::Antigravity.keeps_files());
+    // Its program is `agy` and its key is `antigravity`: what a pane keeps says the key, what is typed says the program.
+    assert_eq!((Product::Antigravity.name(), Product::Antigravity.key(), card.session.wire), ("Antigravity", "agy", "antigravity"));
+    // The one line that goes back to a conversation in its screen is the program, `--conversation` and the id; it is typed the same way from a click on a row, from a Thread's switch and as a new pane.
+    let screen = format!("agy --conversation {ID}");
+    assert_eq!(Product::Antigravity.resume(ID).as_deref(), Some(screen.as_str()));
+    assert_eq!(Product::Antigravity.terminal(Some(ID)).as_deref(), Some(screen.as_str()));
+    assert_eq!(Product::Antigravity.terminal(None).as_deref(), Some("agy"), "no session: the program alone");
+    assert_eq!(Product::Antigravity.resume_pane(ID, false, true), Some((screen, ID.to_string())));
+    // And as a Thread, the line that the card gives it and `--resume` before the `--` (that is the flag of `cursio acp`, not of the agent).
+    assert_eq!(Product::Antigravity.chat(Some(ID)), Some(format!("\"$CURSIO_BIN\" acp --name \"Antigravity\" --resume {ID} -- agy acp")));
+    // No words fork a conversation in its screen, and nothing but the id is typed after `--conversation`: an id that begins with a dash would be read as a flag of Antigravity, and one with a space in it is no id.
+    assert!(matches!(card.session.fork, super::session_facts::ForkOnScreen::No));
+    assert_eq!(crate::handoff::fork_route(Product::Antigravity, None, ID), None);
+    for bad in ["", "-c", "--conversation", "--resume", "a b", "a;b", "$(x)", "a/b", "'"] {
+        assert_eq!(Product::Antigravity.resume(bad), None, "{bad:?}");
+        assert_eq!(Product::Antigravity.terminal(Some(bad)), None, "{bad:?}");
+        assert_eq!(Product::Antigravity.chat(Some(bad)), None, "{bad:?}");
+        assert_eq!(Product::Antigravity.resume_pane(bad, false, true), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn the_flag_of_its_screen_is_taken_out_when_the_line_goes_on_to_another_conversation() {
+    use crate::sessions::Product;
+    // The flag that a line already had is not carried to the line that goes back to another conversation, where a second one would follow the first, and the person's own flags are kept.
+    // (The line that starts a pane is read back into the agent and the conversation it is in by `server_lineage_tests`.)
+    let other = "1b2c3d4e-5f60-4b7c-9d8e-1f2a3b4c5d6e";
+    let carried = Product::Antigravity.resume_args(other, &["agy", "--conversation", ID, "--model", "some-model"]);
+    assert_eq!(carried, Some(["agy", "--conversation", other, "--model", "some-model"].map(str::to_string).to_vec()));
+    let joined = format!("--conversation={ID}");
+    assert_eq!(Product::Antigravity.preserve_native_args(&["agy", joined.as_str(), "--model", "some-model"]), ["--model", "some-model"]);
+    // The flag is Antigravity's own: another agent's line that carries the word keeps it as a flag of its own.
+    assert_eq!(Product::Claude.preserve_native_args(&["claude", "--conversation", ID]), ["--conversation", ID]);
+}
+
+#[test]
+fn what_antigravity_said_when_it_was_asked_is_kept_as_its_own_file_and_listed_as_sessions_of_the_product_that_go_back_by_its_id() {
+    use crate::asked::{Cache, Said};
+    use crate::sessions::{Product, Reach};
+    let scratch = crate::testkit::scratch::Scratch::new("antigravity_asked");
+    let data = scratch.create().to_path_buf();
+    let root = data.join("work").join("app");
+    std::fs::create_dir_all(&root).unwrap();
+    let folder = root.to_string_lossy().into_owned();
+    let now = crate::asked::unix_now();
+    let said = |id: &str, title: Option<&str>, at: Option<u64>| Said { agent: String::new(), id: id.into(), cwd: folder.clone(), title: title.map(str::to_string), at };
+    let (written, blank, undated) = (ID, "2c3d4e5f-6071-4c8d-8e9f-2a3b4c5d6e7f", "3d4e5f60-7182-4d9e-9fa0-3b4c5d6e7f80");
+    let kept = Cache {
+        agent: "Antigravity".to_string(),
+        root: folder.clone(),
+        machine: None,
+        when: now,
+        sessions: vec![said(written, Some("Fix the build"), Some(now - 600)), said(blank, None, Some(now - 1_200)), said(undated, Some("Has no time"), None)],
+    };
+    crate::asked::save(&data, &kept).expect("the answer is kept");
+    // What is kept is one file for the agent and the folder, named by the agent in letters (not by its program), as the others' are.
+    let file = crate::asked::cache_file(&data, None, "Antigravity", &root);
+    let name = file.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(file.exists() && name.starts_with("antigravity-") && name.ends_with(".json"), "{file:?}");
+    let store = VendorId::Antigravity.spec().asked_sessions.expect("it is asked");
+    let found = store.sessions(std::slice::from_ref(&root), &data, Reach::ALL);
+    // The session with no time is left out (it is never taken for one that is going on), and the one with no title is called by its agent.
+    assert_eq!(found.iter().map(|past| (past.id.as_str(), past.title.as_str())).collect::<Vec<_>>(), [(written, "Fix the build"), (blank, "Antigravity")]);
+    assert!(found.iter().all(|past| past.product == Product::Antigravity && past.file.is_none() && past.cwd == root), "Antigravity keeps it, and it is in the folder it was said in");
+    // A session is said to have something in it when it was listed with a title; one that was not, or was listed with none, is not.
+    assert!(store.has_content(&data, "Antigravity", &root, written));
+    assert!(!store.has_content(&data, "Antigravity", &root, blank) && !store.has_content(&data, "Antigravity", &root, "4e5f6071-8293-4eaf-a0b1-4c5d6e7f8091"));
+    // The row goes back to the conversation in its screen by the id it said, and the word of it in what a pane keeps is the card's key.
+    assert_eq!(Product::Antigravity.resume(&found[0].id), Some(format!("agy --conversation {written}")));
+    assert_eq!(serde_json::to_string(&Product::Antigravity).unwrap(), "\"antigravity\"");
+    assert_eq!(serde_json::from_str::<Product>("\"antigravity\"").unwrap(), Product::Antigravity);
+}

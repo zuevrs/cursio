@@ -175,7 +175,8 @@ fn its_settings_sheet_reads_the_mode_and_the_tool_permission_from_settings_json_
 fn what_no_page_and_no_real_session_has_said_stays_empty() {
     let card = card();
     // Where it keeps its sessions and how to read them, what its hooks are called and how they are worded, where its skills, servers and rules are: no page names them.
-    assert!(card.sessions.is_none() && card.hooks.is_none() && card.asked_sessions.is_none());
+    // Mended to the new fact (the door of Antigravity): what it lists is what it says when it is asked (`asked_sessions`); this line said it had none. No file of its sessions is read and no hook is known.
+    assert!(card.sessions.is_none() && card.hooks.is_none() && card.asked_sessions.is_some());
     assert!(card.skills_subdir.is_none() && card.mcp_config_rel.is_none() && card.own_places.is_empty());
     // How its tool results are worded and what it does with the client's terminal: no turn of it has been recorded.
     assert!(include_str!("antigravity.rs").contains("acp_quirks: &super::NO_QUIRKS"), "its card names no quirk: no recorded turn of it shows one");
