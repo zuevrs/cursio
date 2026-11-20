@@ -5,8 +5,62 @@
 use super::*;
 use crate::testkit::hostile;
 
+fn event(method: &str, session: &str) -> Event {
+    Event { method: method.to_string(), params: Value::Null, session: Some(session.to_string()) }
+}
+
 fn words(line: &[&str]) -> Vec<String> {
     line.iter().map(|word| word.to_string()).collect()
+}
+
+#[test]
+fn a_page_that_goes_on_changing_its_address_is_not_waited_for_without_end() {
+    let (tx, rx) = mpsc::channel();
+    let feeding = Arc::new(AtomicBool::new(true));
+    let feeder = {
+        let feeding = feeding.clone();
+        std::thread::spawn(move || {
+            // A page that sets its address every few milliseconds: one sign after the other that it has loaded.
+            let until = Instant::now() + Duration::from_secs(5);
+            while feeding.load(Ordering::SeqCst) && Instant::now() < until {
+                if tx.send(event("Page.navigatedWithinDocument", "S1")).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })
+    };
+    let began = Instant::now();
+    let loaded = settle_within(&rx, "S1", Duration::from_millis(400), Duration::from_millis(200));
+    let took = began.elapsed();
+    feeding.store(false, Ordering::SeqCst);
+    feeder.join().expect("the feeder ends");
+    assert!(loaded, "it had loaded");
+    assert!(took < Duration::from_secs(3), "waited {took:?} for a page that goes on changing its address, and 400 ms was all it was to be given");
+}
+
+#[test]
+fn a_page_that_loads_and_is_quiet_is_waited_for_a_little_and_one_that_never_loads_for_the_time_it_has() {
+    let (tx, rx) = mpsc::channel();
+    tx.send(event("Page.loadEventFired", "S1")).expect("sent");
+    // What another tab says is not this one's.
+    tx.send(event("Page.navigatedWithinDocument", "S2")).expect("sent");
+    let began = Instant::now();
+    assert!(settle_within(&rx, "S1", Duration::from_secs(20), Duration::from_millis(150)));
+    assert!(began.elapsed() < Duration::from_secs(10), "it was quiet, and was waited for as long as that: {:?}", began.elapsed());
+    // The network going quiet ends it at once.
+    tx.send(event("Page.frameStoppedLoading", "S1")).expect("sent");
+    let mut idle = event("Page.lifecycleEvent", "S1");
+    idle.params = json!({"name": "networkIdle"});
+    tx.send(idle).expect("sent");
+    let began = Instant::now();
+    assert!(settle_within(&rx, "S1", Duration::from_secs(20), Duration::from_secs(20)));
+    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+    // A page that says nothing is given its time, and is not said to have loaded.
+    let began = Instant::now();
+    assert!(!settle_within(&rx, "S1", Duration::from_millis(200), Duration::from_millis(100)));
+    assert!(began.elapsed() >= Duration::from_millis(150), "{:?}", began.elapsed());
+    drop(tx);
 }
 
 #[test]

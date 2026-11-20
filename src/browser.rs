@@ -1566,6 +1566,38 @@ struct Host {
 const LOAD_WITHIN: Duration = Duration::from_secs(30);
 const SETTLE_WITHIN: Duration = Duration::from_secs(2);
 
+/// Waits for a page to have loaded, and for what it fetches next to be done with, for a little: `quiet_within` after the last sign that it had loaded, and in all no longer
+/// than `load_within` (a page that sets its address again and again gives a new sign each time). Whether it had.
+fn settle_within(events: &mpsc::Receiver<Event>, session: &str, load_within: Duration, quiet_within: Duration) -> bool {
+    let began = Instant::now();
+    let mut loaded = false;
+    let mut loaded_at = began;
+    loop {
+        let left = load_within.saturating_sub(began.elapsed());
+        let waited = if loaded { quiet_within.saturating_sub(loaded_at.elapsed()).min(left) } else { left };
+        if waited.is_zero() {
+            return loaded;
+        }
+        match events.recv_timeout(waited) {
+            Ok(event) if event.session.as_deref() == Some(session) => match event.method.as_str() {
+                "Page.loadEventFired" | "Page.frameStoppedLoading" | "Page.navigatedWithinDocument" => {
+                    loaded = true;
+                    loaded_at = Instant::now();
+                }
+                "Page.lifecycleEvent"
+                    if loaded
+                        && matches!(event.params.get("name").and_then(Value::as_str), Some("networkIdle" | "networkAlmostIdle")) =>
+                {
+                    return true;
+                }
+                _ => {}
+            },
+            Ok(_) => {}
+            Err(_) => return loaded,
+        }
+    }
+}
+
 impl Host {
     /// It was used just now.
     fn touch(&self) {
@@ -1724,39 +1756,7 @@ impl Host {
     /// Waits for a page to have loaded, and for what it fetches next to be
     /// done with, for a little.
     fn settle(&self, events: &mpsc::Receiver<Event>, session: &str) -> bool {
-        let began = Instant::now();
-        let mut loaded = false;
-        let mut loaded_at = began;
-        loop {
-            let waited = if loaded {
-                SETTLE_WITHIN.saturating_sub(loaded_at.elapsed())
-            } else {
-                LOAD_WITHIN.saturating_sub(began.elapsed())
-            };
-            if waited.is_zero() {
-                return loaded;
-            }
-            match events.recv_timeout(waited) {
-                Ok(event) if event.session.as_deref() == Some(session) => match event.method.as_str() {
-                    "Page.loadEventFired" | "Page.frameStoppedLoading" | "Page.navigatedWithinDocument" => {
-                        loaded = true;
-                        loaded_at = Instant::now();
-                    }
-                    "Page.lifecycleEvent"
-                        if loaded
-                            && matches!(
-                                event.params.get("name").and_then(Value::as_str),
-                                Some("networkIdle" | "networkAlmostIdle")
-                            ) =>
-                    {
-                        return true;
-                    }
-                    _ => {}
-                },
-                Ok(_) => {}
-                Err(_) => return loaded,
-            }
-        }
+        settle_within(events, session, LOAD_WITHIN, SETTLE_WITHIN)
     }
 
     fn navigated(&self, target: &str) -> String {
