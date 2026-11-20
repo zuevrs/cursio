@@ -270,8 +270,9 @@ fn a_file_with_no_words_in_it_says_so_as_omps_does_and_a_press_that_names_no_hel
     let (mut talk, _) = finished_helper();
     talk.says(crate::chat::Input::ReadHelper { id: CALL.into(), card: CALL.into() });
     assert_eq!(rows_of(&talk.heard()), [("helper_read".to_string(), true, vec!["No words of this helper to show.".to_string()])]);
-    // Nobody named the helper: nothing is read, and nothing is said.
+    // Nobody named the helper: nothing is read, and nothing is said. What is said is looked at whole, for the rows of a card that has no name are not the rows of `CALL`.
     talk.says(crate::chat::Input::ReadHelper { id: " ".into(), card: CALL.into() });
     talk.says(crate::chat::Input::ReadHelper { id: CALL.into(), card: String::new() });
-    assert!(rows_of(&talk.heard()).is_empty());
+    let told = talk.heard();
+    assert!(told.is_empty(), "{told:?}");
 }
