@@ -23,7 +23,6 @@ fn say(text: &str) -> impl FnOnce(Option<&str>) -> Result<Option<String>, String
     move |_| Ok(Some(text.to_string()))
 }
 
-#[cfg(unix)]
 #[test]
 fn the_copy_of_the_first_change_is_whole_has_the_mode_of_the_file_and_is_on_the_disk_before_the_file_is_replaced() {
     let dir = kit::folder("first-copy");
@@ -36,6 +35,8 @@ fn the_copy_of_the_first_change_is_whole_has_the_mode_of_the_file_and_is_on_the_
     // The copy is named from the file as the system knows it (a temp folder is a link on a Mac).
     assert_eq!(backup, backup_path(&crate::os_fs::canonical(&file).unwrap()));
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), "{\"theme\": \"dark\"}\n");
+    // A mode is a Unix's: a Windows has none to read back.
+    #[cfg(unix)]
     assert_eq!(mode_of(&backup), 0o640, "the copy has the mode that the file had, from its first byte");
     assert_eq!(kit::synced_here() - before, 1, "the copy is on the disk before the file takes its new place");
     assert_eq!(names_in(&dir), ["settings.json", "settings.json.cursio-backup"], "no piece of the copy is left beside them");
