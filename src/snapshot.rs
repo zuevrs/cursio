@@ -214,6 +214,15 @@ fn paint_row(painter: &mut Painter, row: &alacritty_terminal::grid::Row<Cell>, c
     wrapped
 }
 
+/// Whether the drawing of the row at `line`, which `wrapped`, goes on in the row below with no line end between: the line wrapped there, and the row below has
+/// something to draw. A row below that has nothing (the line went on with a space, or what it held was erased) is drawn as nothing, and a drawing that left no line end
+/// for it would put every row under it one row too high.
+fn goes_on(grid: &Grid<Cell>, line: i32, wrapped: bool) -> bool {
+    let below = &grid[Line(line + 1)];
+    let columns = grid.columns();
+    wrapped && (below[Column(columns - 1)].flags.contains(Flags::WRAPLINE) || (0..columns).any(|column| !is_blank(&below[Column(column)])))
+}
+
 /// The last `lines` rows of the history and the screen, drawn as text that draws them again with their colours and
 /// styles (a line ends in `\r\n`, and what wrapped is one line), and how many rows that is: what a pane's scrollback is
 /// kept as on disk (see `scrollsave`). The rows under the last thing printed are left out. Nothing for a program that is
@@ -234,7 +243,7 @@ pub fn scrollback<T: EventListener>(term: &Term<T>, lines: usize) -> Option<(Vec
     let mut painter = Painter::new();
     for line in first..=last {
         let wrapped = paint_row(&mut painter, &grid[Line(line)], columns);
-        if line < last && !wrapped {
+        if line < last && !goes_on(grid, line, wrapped) {
             painter.plain();
             painter.raw(b"\r\n");
         }
@@ -278,7 +287,7 @@ fn paint<T: EventListener>(term: &Term<T>, with_history: bool) -> Vec<u8> {
     painter.raw(b"\x1b[0m\x1b]8;;\x1b\\\x1b[H");
     for line in first..rows {
         let wrapped = paint_row(&mut painter, &grid[Line(line)], columns);
-        if line < rows - 1 && !wrapped {
+        if line < rows - 1 && !goes_on(grid, line, wrapped) {
             painter.plain();
             painter.raw(b"\r\n");
         }
