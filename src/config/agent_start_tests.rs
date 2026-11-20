@@ -139,6 +139,8 @@ fn a_word_that_is_not_there_is_taken_out_with_no_change_to_the_file() {
     for start in ["", "theme = \"dark\"\n", "# a comment\n\n[agent_start.codex]\nmodel = \"gpt-5\"\n"] {
         let same = apply(start, &Pick::AgentStart("claude", StartWord::Mode, None).changes()).unwrap();
         assert_eq!(Config::parse(&same).unwrap().agent_start, Config::parse(start).unwrap().agent_start, "{same:?}");
+        // The same tables, and the same file: a word that is not there makes no table of its own, not even one with nothing in it.
+        assert_eq!(same, start, "the text is as it was");
     }
 }
 
