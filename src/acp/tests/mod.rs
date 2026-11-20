@@ -93,6 +93,7 @@ mod allowed_edit_diff;
 mod failures_told;
 mod cache_numbers;
 mod client_terminal;
+mod client_terminal_oem;
 mod secret_asks;
 mod tray;
 mod traffic_log;
