@@ -676,6 +676,8 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
     if now_digest != plan.before.as_deref().map(digest_text) {
         return Err(format!("{} changed while it was being looked at: nothing was written, try again", shown(&plan.file)));
     }
+    // What the file holds byte for byte is what the copy keeps and what the ledger fingerprints as "the file as it was", so that the file put back from it is all of it.
+    let as_saved = now.as_deref().map(|text| bytes_as_saved(&target, text));
     let key = &plan.key;
     let record = old.files.iter().find(|rec| rec.path == *key).cloned();
     let touched: Vec<&str> = plan
@@ -707,7 +709,7 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
                     existed: record.as_ref().map_or(plan.before.is_some(), |rec| rec.existed),
                     original: record
                         .as_ref()
-                        .map_or_else(|| plan.before.as_deref().map(digest_text).unwrap_or_default(), |rec| rec.original.clone()),
+                        .map_or_else(|| as_saved.as_deref().map(sha256::hex).unwrap_or_default(), |rec| rec.original.clone()),
                     backup_ours: record.as_ref().map_or(plan.first, |rec| rec.backup_ours),
                     wrote: digest_text(text),
                     diverged: record.as_ref().is_some_and(|rec| rec.diverged || now_digest.as_deref() != Some(rec.wrote.as_str())),
@@ -721,7 +723,7 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
     let done = match &plan.after {
         // Only the first change to a file that is there keeps a copy of it (`Plan::first`, which is what the dry run says): the text of a
         // file that Cursio made, or has changed before, is Cursio's own, and a copy of it is one that nothing names, reads or takes away.
-        After::Write(text) => put_text(&target, text, &plan.backup, now.as_deref().filter(|_| plan.first)),
+        After::Write(text) => put_text(&target, text, &plan.backup, as_saved.as_deref().filter(|_| plan.first)),
         After::Restore => put_back(&target, &plan.backup, record.as_ref()),
         After::Nothing => Ok(()),
     };
@@ -733,18 +735,28 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
 }
 
 /// The first change to a file keeps it beside itself; later ones leave that copy as it is. While a server of the library is in it,
-/// the file may hold a token and is the person's alone. `before` is what the file holds now when this is the first change to a file
-/// that is there (None when it is not there, or when Cursio made it or changed it before: that text is Cursio's own, and there is no
-/// copy of it to keep), which `write_plan` has read under the turn and found as the plan saw it. The copy is made of that very text
+/// the file may hold a token and is the person's alone. `before` is what the file holds now, byte for byte (`bytes_as_saved`), when this is the
+/// first change to a file that is there (None when it is not there, or when Cursio made it or changed it before: that text is Cursio's own, and
+/// there is no copy of it to keep), which `write_plan` has read under the turn and found as the plan saw it. The copy is made of those very bytes
 /// (`atomic_file::keep_copy`: whole, with the mode of the file and on the disk before the file is replaced, because a copy that a
-/// crash cut short would stand for the file for good, a copy that is there not being made again), which is the text that the ledger's
+/// crash cut short would stand for the file for good, a copy that is there not being made again), which are the bytes that the ledger's
 /// fingerprint of "the file as it was" was taken from, so that putting the file back from it finds the fingerprint right.
-fn put_text(target: &Path, text: &str, backup: &Path, before: Option<&str>) -> Result<(), String> {
+fn put_text(target: &Path, text: &str, backup: &Path, before: Option<&[u8]>) -> Result<(), String> {
     if let Some(before) = before.filter(|_| !backup.exists()) {
-        crate::atomic_file::keep_copy(target, backup, before.as_bytes())
+        crate::atomic_file::keep_copy(target, backup, before)
             .map_err(|error| format!("cannot keep {} as it is: {}", shown(target), crate::io_words::why(&error)))?;
     }
     replace_file(target, text.as_bytes(), 0o600)
+}
+
+/// The bytes of the file that `text` was read from (`read_agent_file`), as they are saved: the text with the byte-order mark that a Windows editor put in front
+/// of it, where there is one, which `os_fs::read_text` takes off to read the file and which is the person's. A file that is not as `text` says (it changed
+/// since) or that cannot be read again is given as the text has it.
+fn bytes_as_saved(path: &Path, text: &str) -> Vec<u8> {
+    match std::fs::read(path) {
+        Ok(bytes) if bytes.strip_prefix(b"\xEF\xBB\xBF") == Some(text.as_bytes()) => bytes,
+        _ => text.as_bytes().to_vec(),
+    }
 }
 
 fn put_back(target: &Path, backup: &Path, record: Option<&FileRec>) -> Result<(), String> {

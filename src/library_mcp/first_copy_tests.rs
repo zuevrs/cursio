@@ -69,6 +69,31 @@ fn the_copy_of_the_first_change_is_whole_has_the_mode_of_the_file_and_is_on_the_
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// A Windows editor puts a byte-order mark in front of what it saves, and `os_fs::read_text` takes it off to read the file. The copy kept at the first change is the file as it
+/// was, with the mark, and the file that is put back from it is that copy: what is read for the change is not what the person had.
+#[cfg(windows)]
+#[test]
+fn a_file_saved_with_a_byte_order_mark_is_kept_and_put_back_with_it() {
+    let (home, folders, library) = fixture("mark");
+    let file = folders.cursor.join("mcp.json");
+    let backup = folders.cursor.join("mcp.json.cursio-backup");
+    let mut original = b"\xEF\xBB\xBF".to_vec();
+    original.extend_from_slice(b"{\r\n  \"theme\": \"dark\",\r\n  \"mcpServers\": {}\r\n}\r\n");
+    std::fs::write(&file, &original).unwrap();
+
+    let (done, _) = put(&library, &folders, "docs");
+    assert!(done.iter().all(|line| !line.bad), "{done:?}");
+    assert_eq!(std::fs::read(&backup).unwrap(), original, "the copy is the file as it was, with its mark");
+    let now: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(now["mcpServers"]["docs"].is_object() && now["theme"] == "dark", "{now}");
+
+    let taken = change(&library, &folders, Agent::Cursor, &["docs".to_string()], true, false);
+    assert!(taken.iter().all(|line| !line.bad), "{taken:?}");
+    assert_eq!(std::fs::read(&file).unwrap(), original, "put back as it was before Cursio changed it, mark and all");
+    assert!(!backup.exists(), "the copy that Cursio made is gone");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[test]
 fn a_file_that_is_not_there_has_no_copy_to_wait_for() {
     let (home, folders, library) = fixture("none");
