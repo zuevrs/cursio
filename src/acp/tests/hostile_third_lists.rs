@@ -170,3 +170,27 @@ fn a_command_of_a_hundred_thousand_letters_is_a_row_that_begins_and_ends_in_even
     }
     assert!(events.iter().any(|event| matches!(event, chat::Event::Working { doing: Some(doing), .. } if doing.contains("zzzz"))), "what the agent does is said");
 }
+#[test]
+fn a_helper_whose_task_is_a_hundred_thousand_letters_is_listed_in_an_event_that_a_window_takes_with_its_words_cut_as_a_record_of_one_is() {
+    let mut talk = at_work_with_helpers();
+    let task = "t".repeat(100_000);
+    talk.update(json!({"sessionUpdate": "subagent_spawned", "subagentSessionId": "s1:subagent:a1", "name": "n".repeat(100_000), "task": task}));
+    talk.update(json!({"sessionUpdate": "subagent_state_update", "subagentSessionId": "s1:subagent:b2", "status": "running", "summary": task}));
+    let events = talk.heard();
+    // The roster is one event with every helper in it: a window that drops it has no list of helpers at all.
+    for event in &events {
+        let bytes = chat::event_command(&key(), event).len();
+        assert!(bytes <= crate::osc::REPORT_LIMIT, "an event of {bytes} bytes is more than a window takes: {}", format!("{event:?}").chars().take(60).collect::<String>());
+    }
+    let roster = events.iter().rev().find_map(|event| match event {
+        chat::Event::Subagents { items } => Some(items),
+        _ => None,
+    });
+    let roster = roster.expect("the roster was told");
+    assert_eq!(roster.len(), 2);
+    for helper in roster {
+        // What the readers of a record of a helper keep (`plan::snapshot_of`): its type in at most 200 letters, its words in at most 2,000.
+        assert!(helper.agent.chars().count() <= 200 && helper.description.chars().count() <= 2_000 && helper.task.chars().count() <= 2_000, "{} {} {}", helper.agent.chars().count(), helper.description.chars().count(), helper.task.chars().count());
+        assert!(helper.description.starts_with('t') || helper.agent.starts_with('n'));
+    }
+}
