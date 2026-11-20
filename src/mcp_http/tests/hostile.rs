@@ -906,7 +906,8 @@ fn a_head_that_comes_a_byte_at_a_time_is_cut_at_the_limit_for_the_whole_of_it_an
     let said = read_answer(&mut stream);
     let took = began.elapsed();
     assert_eq!(said.status, 408, "{said:?}");
-    assert!(took >= Duration::from_millis(500) && took < crate::testkit::slack_below(Duration::from_secs(4), dribble_ends), "cut after {took:?}");
+    // The limit is of the whole head and is 600 ms here: a door that gave the client twice that (it began its clock again as a byte came) would cut at 1.2 s, and that is no cut at the limit.
+    assert!(took >= Duration::from_millis(500) && took < crate::testkit::slack_below(Duration::from_millis(1100), dribble_ends), "cut after {took:?}");
     dribble.join().unwrap();
     let hello = vec![0x16, 0x03, 0x01, 0x00, 0xc8, 0x01, 0x00, 0x00, 0xc4, 0x03, 0x03];
     for (cell, never_ends) in [("a head ended with bare LFs", bytes("POST /mcp HTTP/1.1\nHost: a\n\n")), ("the start of a TLS hello", hello)] {
