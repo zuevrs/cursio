@@ -50,6 +50,35 @@ fn a_settings_file_with_the_read_only_mark_is_refused_and_nothing_is_made_and_th
     }
 }
 
+/// A file that another program holds as a scanner or an editor does: others may read it, and none may write it, put another file over it or take it away.
+fn hold_for_reading(path: &Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_SHARE_READ: u32 = 1;
+    std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path).unwrap()
+}
+
+#[test]
+fn a_settings_file_that_another_program_holds_is_refused_in_words_and_nothing_is_left_beside_it() {
+    for (name, keep) in [("each", Backup::Each), ("first", Backup::First)] {
+        let dir = kit::folder(&format!("install-win-held-{name}"));
+        let path = dir.join("settings.json");
+        std::fs::write(&path, DARK).unwrap();
+        let held = hold_for_reading(&path);
+        let said = rewrite_with(&path, |_| Ok(Some(LIGHT.to_string())), keep).expect_err("a file that another program holds was written over");
+        assert!(said.starts_with(&format!("cannot write {}: another program holds it", path.display())) && said.ends_with("; nothing was changed"), "{name}: {said}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), DARK, "{name}: the file was changed");
+        // The copy of the file as it was is made before the new file takes its place, and that step is the one that was refused: no copy is left of a change that was not made.
+        assert_eq!(names_in(&dir), ["settings.json"], "{name}: a copy or a staging file was left beside it");
+        // The program lets go, the person says it again: the change is made, with the file as it was kept beside it.
+        drop(held);
+        let wrote = rewrite_with(&path, |_| Ok(Some(LIGHT.to_string())), keep).unwrap();
+        let Wrote::Changed { backup: Some(backup) } = wrote else { panic!("{name}: not changed with a copy: {wrote:?}") };
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), LIGHT, "{name}");
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), DARK, "{name}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn hooks_installed_into_a_settings_file_with_the_read_only_mark_say_so_and_change_nothing() {
     let dir = kit::folder("install-win-hooks-read-only");

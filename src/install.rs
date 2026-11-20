@@ -563,6 +563,8 @@ fn rewrite_with(
         file.write_all(after.as_bytes())?;
         file.sync_all()
     });
+    // Whether this write made the copy beside the file (there was none): the step that follows it can be refused, by a program that holds the file on Windows.
+    let mut made_copy = false;
     let done = written
         .map_err(io)
         // What does not wait for its turn (the agent saving its own settings) may have written the file since it was read here: that
@@ -586,7 +588,9 @@ fn rewrite_with(
                 if keep == Backup::Each || !backup.exists() {
                     // `text` has no byte-order mark: a Windows editor's, which `os_fs::read_text` takes off, is the person's and stays in the copy.
                     let was = std::fs::read(&target).unwrap_or_else(|_| text.as_bytes().to_vec());
+                    let there = backup.exists();
                     crate::atomic_file::keep_copy(&target, &backup, &was).map_err(io)?;
+                    made_copy = !there;
                 }
                 Ok(Some(backup))
             }
@@ -595,6 +599,10 @@ fn rewrite_with(
         .and_then(|backup| crate::os_fs::rename_over(&staging, &target).map(|()| backup).map_err(io));
     if done.is_err() {
         let _ = std::fs::remove_file(&staging);
+        // A copy that this write made is the copy of a change that was not made: nothing is left beside the file, as the line says.
+        if made_copy {
+            let _ = std::fs::remove_file(backup_path(&target));
+        }
     }
     done.map(|backup| Wrote::Changed { backup })
 }
