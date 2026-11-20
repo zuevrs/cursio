@@ -49,7 +49,7 @@ fn preview(scene: &SceneData, theme: &Theme) -> AnyElement {
         .rounded(px(controls::RADIUS))
         .bg(backdrops::ground(theme))
         .children(scene.layers.iter().map(|layer| {
-            img(crate::picture_cache::source(layer.file.clone()))
+            img(crate::picture_cache::layer_source(layer.file.clone()))
                 .absolute()
                 .inset_0()
                 .size_full()

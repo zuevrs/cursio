@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, BorrowAppContext as _, Global, ImageCacheError, ImageCacheItem, ImageSource, RenderImage, Resource, Window};
+use image::{Frame, RgbaImage};
 
 /// Most pictures held at once. A Thread puts a few dozen on the screen at the very most (a row of attachments, the pictures of a long
 /// answer), so this is a screenful and more, to scroll back over without reading a file again.
@@ -36,6 +37,17 @@ struct Held {
     path: PathBuf,
     item: ImageCacheItem,
     drawn: Instant,
+    /// The picture as the layers of a scene are drawn from it (`bled`), made when the first of them asks and kept beside the original, which stays what every other picture is drawn from. None
+    /// until a layer asks; then the mended picture, or none when the picture had nothing to mend and the original is the one drawn.
+    mended: Option<Option<Arc<RenderImage>>>,
+}
+
+impl Held {
+    /// The bytes of the decoded pixels that this picture holds: the original's and the mended copy's.
+    fn weight(&self) -> usize {
+        let original = self.item.get().and_then(Result::ok).map_or(0, |image| weight_of(&image));
+        original + self.mended.iter().flatten().map(|image| weight_of(image)).sum::<usize>()
+    }
 }
 
 /// The pictures held for the whole app, the one drawn longest ago first. A frame that draws a picture moves it to the end.
@@ -79,15 +91,21 @@ fn weight_of(image: &RenderImage) -> usize {
 }
 
 impl Pictures {
-    /// The picture of `path` for the frame being drawn, or none while it is read: it is held, or begins to be.
-    fn load(&mut self, path: &Path, resource: &Resource, window: &mut Window, cx: &mut App) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+    /// The picture of `path` for the frame being drawn, or none while it is read: it is held, or begins to be. For `layer` (a layer of a plugin's scene) it is the picture with its edge mended (`bled`).
+    fn load(&mut self, path: &Path, resource: &Resource, layer: bool, window: &mut Window, cx: &mut App) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         let now = crate::widgets::now();
         let mut held = match self.held.iter().position(|held| held.path == path) {
             Some(at) => self.held.remove(at),
-            None => Held { path: path.to_path_buf(), item: ImageCacheItem::new(resource, cx), drawn: now },
+            None => Held { path: path.to_path_buf(), item: ImageCacheItem::new(resource, cx), drawn: now, mended: None },
         };
         held.drawn = now;
-        let picture = held.item.use_image(window);
+        let picture = match held.item.use_image(window) {
+            Some(Ok(image)) if layer => {
+                let mended = held.mended.get_or_insert_with(|| bled(&image).map(Arc::new));
+                Some(Ok(mended.clone().unwrap_or(image)))
+            }
+            other => other,
+        };
         self.held.push(held);
         self.let_go(ROOM, window, cx);
         picture
@@ -100,15 +118,14 @@ impl Pictures {
             return;
         }
         let now = crate::widgets::now();
-        let facts: Vec<(usize, Duration)> = self
-            .held
-            .iter()
-            .map(|held| (held.item.get().and_then(Result::ok).map_or(0, |image| weight_of(&image)), now.saturating_duration_since(held.drawn)))
-            .collect();
+        let facts: Vec<(usize, Duration)> = self.held.iter().map(|held| (held.weight(), now.saturating_duration_since(held.drawn))).collect();
         let gone = how_many_go(&facts, room);
         for held in self.held.drain(..gone) {
             if let Some(Ok(image)) = held.item.get() {
                 cx.drop_image(image, Some(&mut *window));
+            }
+            if let Some(Some(mended)) = held.mended {
+                cx.drop_image(mended, Some(&mut *window));
             }
         }
     }
@@ -116,13 +133,21 @@ impl Pictures {
 
 /// The picture in the file at `path`, for `img(picture_cache::source(path))`, held by the bounded cache above and not by GPUI's own.
 pub fn source(path: impl Into<PathBuf>) -> ImageSource {
-    let path: PathBuf = path.into();
+    source_of(path.into(), false)
+}
+
+/// The same for a layer of a plugin's scene: the picture with its edge mended (`bled`), so that a layer cut out of its background has no dark line along the cut when it is drawn.
+pub fn layer_source(path: impl Into<PathBuf>) -> ImageSource {
+    source_of(path.into(), true)
+}
+
+fn source_of(path: PathBuf, layer: bool) -> ImageSource {
     let resource = Resource::from(path.clone());
     ImageSource::Custom(Arc::new(move |window: &mut Window, cx: &mut App| {
         if !cx.has_global::<Pictures>() {
             cx.set_global(Pictures::default());
         }
-        cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(&path, &resource, window, cx))
+        cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(&path, &resource, layer, window, cx))
     }))
 }
 
@@ -143,22 +168,98 @@ pub enum Picture {
     Ready(Arc<RenderImage>),
 }
 
-/// The picture in the file at `path` for the frame being painted, held by the bounded cache above exactly as `source` holds it: the same entry, the same bound, the same ending. The window
-/// that is being painted is told when a picture that was being read is ready.
-pub fn loaded(path: &Path, window: &mut Window, cx: &mut App) -> Picture {
+/// The picture in the file at `path` for the frame being painted, for a layer of a plugin's scene: the picture with its edge mended (`bled`), which is what the painter of the scene puts on the
+/// screen. It is held by the bounded cache above exactly as `source` holds it (the same entry, the same bound, the same ending), and the window that is being painted is told when a picture that
+/// was being read is ready.
+pub fn loaded_layer(path: &Path, window: &mut Window, cx: &mut App) -> Picture {
+    picture_of(path, true, window, cx)
+}
+
+fn picture_of(path: &Path, layer: bool, window: &mut Window, cx: &mut App) -> Picture {
     if !cx.has_global::<Pictures>() {
         cx.set_global(Pictures::default());
     }
     let resource = Resource::from(path.to_path_buf());
-    match cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(path, &resource, window, cx)) {
+    match cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(path, &resource, layer, window, cx)) {
         None => Picture::Reading,
         Some(Err(_)) => Picture::Unreadable,
         Some(Ok(image)) => Picture::Ready(image),
     }
 }
 
+// ---- the edge of a layer ---------------------------------------------------------------------------------------
+
+/// A copy of `image` with its edge mended for drawing, or none when it has no edge to mend (a photograph, a sky: every texel can be seen, or none).
+///
+/// GPUI hands the pixels to the graphics card as they were decoded (the colour not multiplied by the alpha) and the card filters between texels, so where a picture is drawn larger or smaller than
+/// it is the edge of a shape that is cut out of its background takes in the colour of the see-through texels beside it, which a program that writes the picture most often leaves black: a dark
+/// line runs along every cut. A layer of a scene is nothing but such cuts (the hills in front of a sky), so its see-through texels beside a texel that can be seen are given that texel's colour
+/// first (`bled_bytes`) and stay see-through, which the filter then blends as the edge it should be.
+pub(crate) fn bled(image: &RenderImage) -> Option<RenderImage> {
+    let mended: Vec<Option<Vec<u8>>> = (0..image.frame_count())
+        .map(|frame| {
+            let size = image.size(frame);
+            bled_bytes(image.as_bytes(frame)?, usize::try_from(size.width.0).ok()?, usize::try_from(size.height.0).ok()?)
+        })
+        .collect();
+    if mended.iter().all(Option::is_none) {
+        return None;
+    }
+    let mut frames = Vec::with_capacity(mended.len());
+    for (at, bytes) in mended.into_iter().enumerate() {
+        let size = image.size(at);
+        let bytes = bytes.or_else(|| image.as_bytes(at).map(<[u8]>::to_vec))?;
+        let buffer = RgbaImage::from_raw(u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?, bytes)?;
+        frames.push(Frame::from_parts(buffer, 0, 0, image.delay(at)));
+    }
+    Some(RenderImage::new(frames))
+}
+
+/// The pixels of a picture (`width` by `height`, four bytes each, the colour first and the alpha last) with each see-through texel that has a texel it can see beside it (the eight round it) given the
+/// colour of what it sees: the mean of those colours, each as much as it can be seen. Its alpha stays nothing, so what is drawn is the same and only what a filter reads between texels is
+/// changed; one texel of this is all that a filter between two reaches. None when no texel is given a colour (a picture that is all seen, all see-through, or of another size than it says).
+pub(crate) fn bled_bytes(pixels: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
+    if width == 0 || height == 0 || pixels.len() != width * height * 4 {
+        return None;
+    }
+    let mut mended: Option<Vec<u8>> = None;
+    for y in 0..height {
+        for x in 0..width {
+            let at = (y * width + x) * 4;
+            if pixels[at + 3] != 0 {
+                continue;
+            }
+            let (mut sums, mut seen) = ([0u32; 3], 0u32);
+            for near_y in y.saturating_sub(1)..=(y + 1).min(height - 1) {
+                for near_x in x.saturating_sub(1)..=(x + 1).min(width - 1) {
+                    let near = (near_y * width + near_x) * 4;
+                    let alpha = u32::from(pixels[near + 3]);
+                    for (part, sum) in sums.iter_mut().enumerate() {
+                        *sum += u32::from(pixels[near + part]) * alpha;
+                    }
+                    seen += alpha;
+                }
+            }
+            if seen == 0 {
+                continue;
+            }
+            let out = mended.get_or_insert_with(|| pixels.to_vec());
+            for (part, sum) in sums.iter().enumerate() {
+                out[at + part] = ((sum + seen / 2) / seen) as u8;
+            }
+        }
+    }
+    mended
+}
+
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod bleed_tests;
+
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod bleed_window_tests;

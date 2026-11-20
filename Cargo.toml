@@ -52,7 +52,9 @@ regex = { version = "1", optional = true }
 # The window hears the files of the project it shows change (src/watch.rs), where it used to look at them on a timer.
 # A computer with no window has nothing to show them in.
 notify = { version = "8", optional = true }
-# Only for `--features offscreen`, below.
+# The window mends the edge of a scene's layers before it draws them (`picture_cache::bled`), which needs the frame of a picture that GPUI's own `RenderImage` is made of, and a scripted run
+# (`--features offscreen`, below) writes its pictures with it. The window's libraries (`gpui-pre`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was
+# listed here.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 # `dsh` keeps its sessions as concatenated zstd frames (`session.v3.jsonl.zstd`).
 ruzstd = "0.9.1"
@@ -71,6 +73,7 @@ default = ["gui"]
 gui = [
     "dep:gpui-kit",
     "dep:futures",
+    "dep:image",
     "dep:log",
     "dep:markdown",
     "dep:notify",
