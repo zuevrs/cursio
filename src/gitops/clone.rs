@@ -456,7 +456,12 @@ fn whole_path(dest: &Path) -> Result<PathBuf, Error> {
     }
     let whole = if dest.is_absolute() { dest.to_path_buf() } else { std::env::current_dir().map_err(|_| bad())?.join(dest) };
     // `./a` and `a/.` are the same folder; the path is read as it is spelled once those are out.
-    Ok(whole.components().collect())
+    let whole: PathBuf = whole.components().collect();
+    // Git is told the folder in words: a name that is not text would be told with a mark in place of what it has, which is another folder.
+    if whole.to_str().is_none() {
+        return Err(bad());
+    }
+    Ok(whole)
 }
 
 /// The folder nearest the top that is not there, which a clone into `dest` will make (`dest` itself when its parent is there).
@@ -627,3 +632,6 @@ fn read_lines(mut stream: impl Read, lines: &mpsc::Sender<String>) {
     }
     flush(&mut line);
 }
+
+#[cfg(test)]
+mod hostile_tests;
