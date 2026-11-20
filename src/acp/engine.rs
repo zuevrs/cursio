@@ -537,13 +537,19 @@ fn choose_of(value: &Value, id: &str, name: &str) -> Option<chat::Choose> {
 
 /// The values of a setting, no more than `MOST_CHOICES` of them: the first that the agent listed, and the one that the session holds where it was listed
 /// later (it takes the place of the last).
-pub(super) fn few_choices(mut choices: Vec<chat::Choose>, current: &str) -> Vec<chat::Choose> {
-    if choices.len() <= MOST_CHOICES {
+pub(super) fn few_choices(choices: Vec<chat::Choose>, current: &str) -> Vec<chat::Choose> {
+    fewer_choices(choices, current, MOST_CHOICES)
+}
+
+/// `few_choices` for `most` values (one at least): what a window takes of a list that it is told whole in one event (`ask_fit::fit_list`).
+pub(super) fn fewer_choices(mut choices: Vec<chat::Choose>, current: &str, most: usize) -> Vec<chat::Choose> {
+    let most = most.max(1);
+    if choices.len() <= most {
         return choices;
     }
-    let held = choices.iter().skip(MOST_CHOICES).position(|choice| choice.value == current).map(|at| at + MOST_CHOICES);
+    let held = choices.iter().skip(most).position(|choice| choice.value == current).map(|at| at + most);
     let held = held.map(|at| choices.swap_remove(at));
-    choices.truncate(MOST_CHOICES - usize::from(held.is_some()));
+    choices.truncate(most - usize::from(held.is_some()));
     choices.extend(held);
     choices
 }
@@ -1385,6 +1391,8 @@ impl Engine {
         if !self.chat.on {
             return;
         }
+        // A list that the agent gives whole is told, and kept for a window that comes later, as the part of it that a window takes.
+        let event = ask_fit::fit_list(event);
         // What puts a row in the conversation waits while the row of the turn that was just over is kept (`keep.rs`).
         let Some(event) = self.keep_holds_back(event) else {
             return;

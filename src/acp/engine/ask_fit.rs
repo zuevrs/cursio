@@ -5,7 +5,8 @@
 //! thousand rows with a line under each is more than a window takes; so is a question of a hundred thousand letters). The card, for its part, holds
 //! no more than `chat::MOST_OFFERS` rows. So what is told is the first part of the ask that fits, a row never cut in the middle of a letter, and what
 //! was left out is said in a row of the Thread (`said`), once, where the card is first drawn. The answer of a row that is told is the answer of the
-//! row of the same place in what the agent offered, whatever was left after it, as the pending ask holds all of them.
+//! row of the same place in what the agent offered, whatever was left after it, as the pending ask holds all of them. The two lists that an agent says whole,
+//! each time (`Event::Settings` and `Event::Commands`), are told in the part of them that a window takes in the same way (`fit_list`).
 
 use super::*;
 
@@ -69,6 +70,52 @@ pub(super) fn fit(mut event: chat::Event) -> chat::Event {
         } else {
             return event;
         }
+    }
+}
+
+/// How many values a setting has, at the most, or how many commands there are: the length of the longest list that the event tells.
+fn longest(event: &chat::Event) -> usize {
+    match event {
+        chat::Event::Settings { items } => items.iter().map(|setting| setting.choices.len()).max().unwrap_or(0),
+        chat::Event::Commands { items } => items.len(),
+        _ => 0,
+    }
+}
+
+/// The lists of the event with no more than `most` values to a setting, or `most` commands: the first that the agent listed, and the value that the
+/// session holds, which takes the place of the last of a setting's values where it was listed later (`fewer_choices`).
+fn cut_lists(event: &chat::Event, most: usize) -> chat::Event {
+    match event {
+        chat::Event::Settings { items } => chat::Event::Settings {
+            items: items.iter().map(|setting| chat::Setting { choices: fewer_choices(setting.choices.clone(), &setting.current, most), ..setting.clone() }).collect(),
+        },
+        chat::Event::Commands { items } => chat::Event::Commands { items: items.iter().take(most).cloned().collect() },
+        other => other.clone(),
+    }
+}
+
+/// The settings and the commands of the agent as a window is told of them. Each is said whole, each time, and a window takes an event of at most
+/// `osc::REPORT_LIMIT` bytes and drops a longer one whole, telling nobody: an agent that lists every model of a few providers (three hundred names with a
+/// line under each are more than that) had no choice of a model drawn, and no choice of a mode or of an effort beside it. So what is told is the most
+/// values to a setting (or commands) that fit in `MOST_JSON`, the first that the agent listed, and the value that is held is among them. What is not a
+/// list of these is told as it is, and so is a list that fits. The engine keeps all that the agent said: a value that is not told is one that the
+/// window cannot pick, and the one that the session holds is still the agent's.
+pub(super) fn fit_list(event: chat::Event) -> chat::Event {
+    if !matches!(event, chat::Event::Settings { .. } | chat::Event::Commands { .. }) {
+        return event;
+    }
+    let whole = size(&event);
+    if whole <= MOST_JSON {
+        return event;
+    }
+    // What a list weighs is about what it has of values, so the first try is the share of them that fits, and what is still too much is taken by an eighth.
+    let mut most = (longest(&event) * MOST_JSON / whole).max(1);
+    loop {
+        let cut = cut_lists(&event, most);
+        if most == 1 || size(&cut) <= MOST_JSON {
+            return cut;
+        }
+        most -= most.div_ceil(8);
     }
 }
 
