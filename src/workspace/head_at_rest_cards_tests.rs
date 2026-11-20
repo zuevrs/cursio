@@ -347,10 +347,16 @@ fn the_head_of_a_thread_is_drawn_at_rest_for_the_same_states_whichever_card_it_i
     assert!(broken.is_empty(), "the head at rest is the table's for every card, and these are not:\n{}", broken.join("\n"));
 }
 
+/// How long goes by in the test after the words of Droid, `Try again later after 6s`: twenty times the six seconds. Not hours: the executor's clock is stepped from one due
+/// timer to the next, so a span costs the test's own time in proportion to its length (three hours were three minutes for the thirteen windows).
+const A_WHILE: Duration = Duration::from_secs(120);
+
 /// A limit does not end by itself: `Status::of_stop` and `rail::stopped_at_limit` read no clock, so the head of a Thread that stopped at one is still drawn at rest
 /// after the time that its words name has gone by, and stays so until the agent says something new or the person types in the pane (`Terminal::acknowledge`).
 /// The words of Droid, `Try again later after 6s`, are none of the forms that the window reads a reset from (`limit_resume::said_reset`), so for them it waits for
-/// nothing and tells the person nothing when the time is up. A Thread that ended well is the control: the same hours leave its head as clear as they found it.
+/// nothing and tells the person nothing when the time is up, whatever the person has set (`limit_go_on`). Where the window does read a reset it tells of it once, and
+/// goes on by itself for a person who turned `limit_go_on` on: that depends on the wall clock, which a window test does not move, and it is not walked here.
+/// A Thread that ended well is the control: the same time leaves its head as clear as it found it.
 /// This pins what is. Whether a limit should end when its time has come is not a thing that a test can say.
 #[gpui_kit::test]
 fn a_limit_stays_drawn_at_rest_after_the_time_it_names_has_passed(cx: &mut TestAppContext) {
@@ -358,17 +364,17 @@ fn a_limit_stays_drawn_at_rest_after_the_time_it_names_has_passed(cx: &mut TestA
     for card in cards() {
         let scene = window_of(cx, card);
         let away = in_the_body_of(cx, &scene.ws);
-        // The limit, and a turn that ended well beside it: the hours change nothing for the one, and the other is the control that they do not draw a head by themselves.
+        // The limit, and a turn that ended well beside it: the time changes nothing for the one, and the other is the control that it does not draw a head by itself.
         for (told, drawn_at_rest) in [(Told::Failed(LIMIT_NO_TIME), true), (Told::Idle, false)] {
             put(cx, &scene, card, told);
             point_at(cx, scene.handle, away);
             let (tile, name, _) = head(cx, scene.handle);
-            three_hours_pass(cx, scene.handle);
+            time_passes(cx, scene.handle);
             point_at(cx, scene.handle, away);
             let (later_tile, later_name, _) = head(cx, scene.handle);
             if [tile, name, later_tile, later_name] != [drawn_at_rest; 4] {
                 broken.push(format!(
-                    "{}, {told:?}: the head is {} / {} at once and {} / {} three hours later, and should be {} both times",
+                    "{}, {told:?}: the head is {} / {} at once and {} / {} after {A_WHILE:?}, and should be {} both times",
                     card.who,
                     words(tile),
                     words(name),
@@ -384,10 +390,9 @@ fn a_limit_stays_drawn_at_rest_after_the_time_it_names_has_passed(cx: &mut TestA
     assert!(broken.is_empty(), "a limit is drawn at rest, and goes on being drawn after its time:\n{}", broken.join("\n"));
 }
 
-/// Three hours go by as the window's clocks tell it: the executor's, which every timer of the window waits on, and the motion clock.
-fn three_hours_pass(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let time = Duration::from_secs(3 * 3600);
-    cx.executor().advance_clock(time);
-    crate::widgets::advance_clock(time);
+/// `A_WHILE` goes by as the window's clocks tell it: the executor's, which every timer of the window waits on, and the motion clock.
+fn time_passes(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.executor().advance_clock(A_WHILE);
+    crate::widgets::advance_clock(A_WHILE);
     settle(cx, handle);
 }
