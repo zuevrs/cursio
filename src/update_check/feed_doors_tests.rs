@@ -29,8 +29,14 @@ fn the_look_at_the_agents_starts_a_program_in_a_folder_named_from_the_root_and_n
     let scratch = Scratch::new("feed-doors-probe");
     let dir = scratch.create().to_path_buf();
     let here = dir.display();
-    let _ = stage::executable(&dir.join("claude"), format!("#!/bin/sh\nprintf 'claude %s\\n' \"$*\" >> '{here}/started'\necho '2.1.2 (Claude Code)'\n"));
+    // Each stand-in is run once with no word at all before the look: the system holds back the first run of a program that it has not seen, one at a time
+    // over the whole Mac, and a gate that runs its shards together has that line seconds deep, so a program written a moment ago was still waiting in it
+    // when the five seconds that the read of a version is given were out, and the look found no agent at all. The agent does nothing when it is run with no
+    // word (that is no call of an agent: it writes nothing down), and the look is paid here, in the time of the test.
+    let claude = stage::executable(&dir.join("claude"), format!("#!/bin/sh\n[ \"$#\" -gt 0 ] || exit 0\nprintf 'claude %s\\n' \"$*\" >> '{here}/started'\necho '2.1.2 (Claude Code)'\n"));
+    stage::first_run(&claude);
     let curl = stage::executable(&dir.join("curl"), "#!/bin/sh\necho 2.1.9\n");
+    stage::first_run(&curl);
     let marker = dir.join("started");
     let near = from_here(&dir);
     assert!(near.join("claude").is_file(), "the way {near:?} must reach the stand-in");
