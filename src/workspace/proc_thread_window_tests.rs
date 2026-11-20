@@ -126,16 +126,17 @@ fn a_thread_that_runs_only_its_agent_has_no_word_no_card_and_no_line_in_its_menu
 
 /// The holder that Cursio keeps in the group of an agent's adapter (`os_process::guard_group_gently`): a `/bin/sh` called `cursio-holder`, which the engine started
 /// after the adapter (the group's number is the adapter's), so its own number is the higher: the oldest child of an engine is taken for the agent's first program.
-fn the_holder() -> ProcStat {
-    proc(350, 200, 2, &["/bin/sh", "-c", "read line; kill -TERM -- \"-$1\"", "cursio-holder", "300"])
+/// A holder is a program of Unix (`os_process::is_holder`): a group on Windows is held by a job, which is in no listing of programs, so the group there has none to leave out.
+fn the_holder() -> Option<ProcStat> {
+    cfg!(unix).then(|| proc(350, 200, 2, &["/bin/sh", "-c", "read line; kill -TERM -- \"-$1\"", "cursio-holder", "300"]))
 }
 
 #[gpui_kit::test]
 fn the_holder_of_the_agents_group_is_no_row_no_word_and_no_line_in_the_menu_of_a_thread(cx: &mut TestAppContext) {
-    // Every adapter's group has one holder in it since the group began to be held: a shell of Cursio's own that nobody started. The card, the card of the tab, the
+    // Every adapter's group on a Unix has one holder in it since the group began to be held: a shell of Cursio's own that nobody started. The card, the card of the tab, the
     // word and the line of the menu listed it, as the one program of a Thread that ran nothing else, and a Thread that ran nothing said `Processes` in its menu.
     let mut procs = the_agent_alone();
-    procs.push(the_holder());
+    procs.extend(the_holder());
     let (_guard, handle, workspace) = a_thread_that_runs(cx, procs);
     let shown = drawn(cx, handle, "pane-proc-");
     assert!(!shown.contains(&format!("pane-proc-{THREAD}")), "no word in the head: {shown:?}");
@@ -148,7 +149,7 @@ fn the_holder_of_the_agents_group_is_no_row_no_word_and_no_line_in_the_menu_of_a
 #[gpui_kit::test]
 fn with_the_holder_in_the_group_the_build_of_a_thread_is_still_its_one_row(cx: &mut TestAppContext) {
     let mut procs = the_agent_with_a_build();
-    procs.push(the_holder());
+    procs.extend(the_holder());
     let (_guard, handle, workspace) = a_thread_that_runs(cx, procs);
     drawn(cx, handle, "pane-proc-");
     let card = cx.update(|cx| workspace.read(cx).settled_rows(THREAD, false, cx).iter().map(|row| row.pid).collect::<Vec<_>>());
