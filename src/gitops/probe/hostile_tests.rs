@@ -12,3 +12,17 @@ fn the_base_that_the_probe_refuses_is_named_up_to_where_a_whole_cluster_ends() {
         assert_eq!(refused, Some(Error::BadName { name: kept.to_string() }), "{what}");
     });
 }
+
+#[test]
+fn a_line_that_a_side_wrote_is_cut_where_a_whole_cluster_ends() {
+    // What a file holds is a stranger's: a card shows no more than `SIDE_CHARS` letters of a line, and never a family of emoji left as its first member.
+    hostile::each_cluster_at_the_cut(SIDE_CHARS, " and the rest of the line", |what, line, kept| {
+        assert_eq!(side_words(&[line.as_bytes()]), kept, "{what}");
+    });
+}
+
+#[test]
+fn the_count_of_a_cut_line_is_of_what_a_card_shows_and_not_of_the_marks_it_leaves_out() {
+    let line = format!("{}\u{1b}[31m{}", "x".repeat(SIDE_CHARS - 4), "y".repeat(50));
+    assert_eq!(side_words(&[line.as_bytes()]), format!("{}[31m", "x".repeat(SIDE_CHARS - 4)));
+}

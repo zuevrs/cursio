@@ -322,12 +322,14 @@ fn side_words(lines: &[&[u8]]) -> String {
         .iter()
         .take(SIDE_LINES)
         .map(|line| {
-            String::from_utf8_lossy(line)
+            // One letter past the count is read: that is all that `head` needs to cut where a whole cluster ends.
+            let shown: String = String::from_utf8_lossy(line)
                 .chars()
                 .map(|letter| if letter == '\t' { ' ' } else { letter })
                 .filter(|letter| !letter.is_control())
-                .take(SIDE_CHARS)
-                .collect::<String>()
+                .take(SIDE_CHARS + 1)
+                .collect();
+            crate::graphemes::head(&shown, SIDE_CHARS).to_string()
         })
         .collect::<Vec<_>>()
         .join("\n")
