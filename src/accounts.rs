@@ -488,6 +488,19 @@ fn names_a_device(name: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
 }
 
+/// Refuses the name of an account that the agent has in other letters: `Work` beside `work` is one folder on a Mac and on Windows, so it would be a second account of
+/// the store with the login of the first. Accounts are rotated into each other when one is out of its limit, and a rename says so already.
+fn refuse_a_twin(base: &Path, store: &Store, product: Product, profile: &str) -> Result<(), String> {
+    let names = profile_names_in(base, store, product);
+    if names.iter().any(|name| name == profile) {
+        return Ok(());
+    }
+    match names.iter().find(|name| name.eq_ignore_ascii_case(profile)) {
+        Some(other) => Err(format!("There is already an account called {other}")),
+        None => Ok(()),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 struct StoredWindow {
     used: f32,
@@ -824,11 +837,13 @@ fn add_with(base: &Path, product: Product, profile: &str, now: i64, click: bool)
     let env = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let profile = valid_profile_name(profile)?;
     let dir = profile_dir_in(base, product, profile);
-    let was_there = dir.is_dir();
-    ensure_private_dir(&dir)?;
 
     let _lock = lock_store(base)?;
     let mut store = load_store(base);
+    // Before a folder is made: where the letters of a name make another folder (a Linux), one that was made is listed as an account.
+    refuse_a_twin(base, &store, product, profile)?;
+    let was_there = dir.is_dir();
+    ensure_private_dir(&dir)?;
     let ps = store.products.entry(product_slug(product).to_string()).or_default();
     ps.profiles.entry(profile.to_string()).or_default();
     if !click && ps.active.is_none() {
@@ -856,6 +871,7 @@ fn use_profile_locked(
 ) -> Result<ProfileInfo, String> {
     let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let profile = valid_profile_name(profile)?;
+    refuse_a_twin(base, store, product, profile)?;
     let slug = product_slug(product);
     let dir = profile_dir_in(base, product, profile);
     let known = store
@@ -1662,9 +1678,11 @@ mod reset_clock_tests;
 // Renaming and removing an account of the Agents page.
 #[cfg(test)]
 mod rename_remove_tests;
-// Names that a system reads as another folder.
+// Names that a system reads as another folder, and an account in other letters.
 #[cfg(test)]
 mod names_tests;
+#[cfg(test)]
+mod twins_tests;
 
 #[cfg(test)]
 mod tests {
