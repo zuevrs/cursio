@@ -152,6 +152,17 @@ fn a_folder_a_pipe_or_a_link_to_nowhere_in_the_place_of_a_session_file_is_no_ses
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// What the test above says of a folder and of a file that never was, on a system that has no pipe or link to make in a test's own folder.
+#[test]
+fn a_folder_or_a_file_that_never_was_in_the_place_of_a_session_file_is_no_session() {
+    let dir = scratch("not-a-file-anywhere");
+    let folder = dir.join("folder.jsonl");
+    std::fs::create_dir(&folder).unwrap();
+    assert!(read_file(Product::Claude, &folder, origin(), &[]).is_none(), "a folder is not a session");
+    assert!(read_file(Product::Claude, &dir.join("never-was.jsonl"), origin(), &[]).is_none(), "and neither is a file that never was");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn the_files_of_a_turn_that_was_undone_are_not_listed_as_touched_in_the_brief_of_a_fork_after_the_undo() {
     // Turn 1 changed lex.rs and was kept. Turn 2 changed parse.rs and the person undid it (`Undo All`, the folder has parse.rs as it was). The person
