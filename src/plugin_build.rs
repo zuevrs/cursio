@@ -844,6 +844,10 @@ mod log_cut_tests;
 #[cfg(test)]
 mod ended_build_tests;
 
+// The stand-in build of `tests` that is a script on a Unix, as a batch file on Windows.
+#[cfg(all(test, windows))]
+mod standin_batch_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
