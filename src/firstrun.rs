@@ -325,8 +325,9 @@ pub fn sign_in_note(agent: Agent) -> &'static str {
 
 /// The line that a card has of its own for `sign_in_note`: what its card or a saved page says its sign-in does where a person goes through it in a pane, and, where nobody has seen how it
 /// goes, that. None for a card that has no line yet, which `sign_in_note` then gives the general words that are true of any command that ends and say nothing of this one. Every card
-/// of `VendorId::ALL` has one (`a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note`), so a card that is added is told to write its own and does not fall into the general words
-/// unseen (until 2026-11-20 four of the newest cards were told by a rule that read their line, or by the general words, and nothing said that their way had not been looked at).
+/// of `VendorId::ALL` has one (`a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note`). The match has no catch-all arm, so a card that is added does not compile until it is told here, and
+/// one that is told `None` is found by that test unless `NO_NOTE` gives a reason: it does not fall into the general words unseen (until 2026-11-20 seven cards were told by the general words and
+/// four by a rule that read their `sign_in` line, and nothing said that their way had not been looked at).
 fn own_sign_in_note(agent: Agent) -> Option<&'static str> {
     use crate::vendors::VendorId;
     Some(match agent.id() {
@@ -343,7 +344,9 @@ fn own_sign_in_note(agent: Agent) -> Option<&'static str> {
         VendorId::Claude | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode => {
             tr!("Go through what it asks there; Cursio has not seen this sign-in yet. This card comes back when it is done.")
         }
-        _ => return None,
+        // The stand-in card of a test build (`vendors::tenth`) has no line, which is how the test that a card without one is found has a card to find.
+        #[cfg(test)]
+        VendorId::Tenth => return None,
     })
 }
 
@@ -493,8 +496,9 @@ mod tests {
         assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_line_there);
     }
 
-    /// The cards that are left with the general words of `sign_in_note` on purpose, each with its reason: none is. A card that is added falls into the general words, which are true of any command
-    /// that ends and say nothing of how this one signs in, and `a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note` fails for it until it has a line in `own_sign_in_note` or a line here.
+    /// The cards that are left with the general words of `sign_in_note` on purpose, each with its reason: none is. A card that is added is told in `own_sign_in_note` (the match there has no catch-all
+    /// arm); told `None` it gets the general words, which are true of any command that ends and say nothing of how this one signs in, and `a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note`
+    /// fails for it until it has a line in `own_sign_in_note` or a line here.
     const NO_NOTE: &[(crate::vendors::VendorId, &str)] = &[];
 
     /// The cards among `cards` that would be told the general words and have no reason to be.
