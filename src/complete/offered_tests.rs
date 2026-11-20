@@ -66,3 +66,18 @@ fn a_list_of_sixty_thousand_words_is_arranged_in_the_time_of_a_list_and_not_of_i
     assert_eq!(arranged[0].word, "name-00000");
     assert!(took < crate::testkit::slack_for(Duration::from_secs(3)), "{took:?} for 60,000 words");
 }
+
+#[test]
+fn a_link_among_the_refs_of_a_repository_is_not_walked_into() {
+    let odd = Odd::new("complete-refs-link");
+    let refs = odd.path().join(".git").join("refs");
+    let heads = refs.join("heads");
+    std::fs::create_dir_all(&heads).unwrap();
+    std::fs::write(heads.join("main"), "0000\n").unwrap();
+    // A link in `heads` to the folder above it: a walk that follows it finds `heads` again, and a name for every turn that it takes.
+    if !odd.link(&refs, &heads.join("up")) {
+        return;
+    }
+    let found = git_refs_in(odd.path());
+    assert_eq!(words_of(&found), ["main"]);
+}
