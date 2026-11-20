@@ -657,11 +657,8 @@ fn lock_store(base: &Path) -> Result<StoreLock, String> {
             .read(true)
             .write(true)
             .open(&lock_path)
-            .map_err(|e| {
-                // Windows refuses a folder where a file is wanted as `access denied`, which says nothing of a folder (the other files of Cursio say `it is a folder`).
-                let e = if e.kind() == std::io::ErrorKind::PermissionDenied && lock_path.is_dir() { std::io::ErrorKind::IsADirectory.into() } else { e };
-                format!("{}: {}", lock_path.display(), crate::io_words::why(&e))
-            })?;
+            // Windows refuses a folder where a file is wanted as `access denied`, which says nothing of a folder: `why_at` looks at the path.
+            .map_err(|e| format!("{}: {}", lock_path.display(), crate::io_words::why_at(&lock_path, &e)))?;
         file.lock().map_err(|e| format!("{}: {}", lock_path.display(), crate::io_words::why(&e)))?;
         Ok(StoreLock { file })
     }
