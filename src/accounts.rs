@@ -2079,8 +2079,7 @@ mod tests {
         let said = format!("{}: part of the path is not a folder", base.display());
         assert_eq!(save_store(&base, &Store::default()), Err(said.clone()));
         assert_eq!(lock_store(&base).err(), Some(said));
-        // A folder where the lock should be.
-        #[cfg(unix)]
+        // A folder where the lock should be (a Windows refuses to open it as `access denied`, which `io_words::why_at` turns into the same words).
         {
             let base = root.join("accounts");
             std::fs::create_dir_all(base.join("accounts.lock")).unwrap();
