@@ -150,15 +150,21 @@ pub fn parse(output: &str) -> Vec<Candidate> {
 /// unless the completion has an order of its own for it.
 pub fn arrange(found: Vec<Candidate>) -> Vec<Candidate> {
     let mut kept: Vec<Candidate> = Vec::new();
+    // Where each word stands in `kept`: a word is found again in one step, and not by looking through all that came before it.
+    let mut place: HashMap<String, usize> = HashMap::new();
     for candidate in found {
-        match kept.iter_mut().find(|known| known.word == candidate.word) {
-            Some(known) => {
+        match place.get(&candidate.word) {
+            Some(&at) => {
+                let known = &mut kept[at];
                 if known.note.is_empty() {
                     known.note = candidate.note;
                 }
                 known.dir |= candidate.dir;
             }
-            None => kept.push(candidate),
+            None => {
+                place.insert(candidate.word.clone(), kept.len());
+                kept.push(candidate);
+            }
         }
     }
     let mut groups: Vec<String> = Vec::new();
