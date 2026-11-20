@@ -49,3 +49,23 @@ fn what_is_not_told_as_a_file_that_is_not_there_is_not_told_as_made() {
     let late = dir.join("late.txt").to_string_lossy().into_owned();
     assert!(made_of(&transcript.update(&write("tool_call", "l1", "completed", &late, Value::Null))).is_empty(), "a file that is there at the first telling is not told as made");
 }
+
+/// The path of a diff that an agent writes is a word of the agent's, and a path that leaves the disks of this computer (a share, a device: `os_fs::is_far`) is not asked of the disk: to ask
+/// is to go to the network with the name of the person. The test names a place of this very disk by the spelling of a device (`\\.\C:\...`), which the disk answers for with no network, so it
+/// shows whether the disk was asked: it says `not found` for the file that is not there, and the call would be told as one that made it.
+#[cfg(windows)]
+#[test]
+fn a_path_that_leaves_the_disks_of_this_computer_is_not_asked_of_the_disk_to_tell_a_file_made() {
+    let dir = crate::testkit::scratch::fresh("made-files-far");
+    let missing = dir.join("missing.txt");
+    let (plain, by_device) = (missing.to_string_lossy().into_owned(), format!(r"\\.\{}", missing.display()));
+    assert!(crate::os_fs::is_far(std::path::Path::new(&by_device)) && !crate::os_fs::is_far(&missing), "the spellings are what the test takes them for: {by_device}");
+    let mut transcript = Transcript::default();
+    assert!(made_of(&transcript.update(&write("tool_call", "f1", "pending", &by_device, Value::Null))).is_empty(), "a path of a device is not asked of the disk, to find the file not there");
+    assert_eq!(made_of(&transcript.update(&write("tool_call", "f2", "pending", &plain, Value::Null))), [("f2".to_string(), plain.clone())], "the same place by the name of its drive is asked, and is not there");
+    // A Thread that works in a folder that is named so (a share, as a Thread may) has what is below it asked, as the rows of its window do, and what is not below it is not.
+    let mut below = Transcript { folder: std::path::PathBuf::from(format!(r"\\.\{}", dir.display())), ..Transcript::default() };
+    assert_eq!(made_of(&below.update(&write("tool_call", "f3", "pending", &by_device, Value::Null))), [("f3".to_string(), by_device.clone())], "a path below the folder of the Thread is asked");
+    let mut elsewhere = Transcript { folder: std::path::PathBuf::from(format!(r"\\.\{}", dir.join("other").display())), ..Transcript::default() };
+    assert!(made_of(&elsewhere.update(&write("tool_call", "f4", "pending", &by_device, Value::Null))).is_empty(), "a path that is not below it is not");
+}
