@@ -284,6 +284,11 @@ impl Line {
 /// Whether a name is one the library keeps things under: lowercase letters, digits and hyphens, up to 64, with no
 /// hyphen at either end or two in a row (the Agent Skills rule, and a name that can never be taken for a flag).
 pub fn check_name(name: &str) -> Result<(), String> {
+    check_name_on(name, cfg!(windows))
+}
+
+/// `check_name` for a system that is said: the rule of Windows is asked with a flag, so that the tests run it on every system.
+fn check_name_on(name: &str, windows: bool) -> Result<(), String> {
     if name.is_empty() {
         return Err("a name is needed".to_string());
     }
@@ -295,6 +300,10 @@ pub fn check_name(name: &str) -> Result<(), String> {
     }
     if name.starts_with('-') || name.ends_with('-') || name.contains("--") {
         return Err(format!("`{name}` must not begin or end with a hyphen, or have two in a row"));
+    }
+    // A prompt is a file and a skill a folder of that name: on Windows the system reads `nul` as the device and not as a name (`nul` said that it "is there already").
+    if windows && crate::os_fs::names_a_device(name) {
+        return Err(format!("{name} is a name that Windows keeps for a device"));
     }
     Ok(())
 }
@@ -1869,6 +1878,8 @@ mod older_skill_tests;
 mod sandbox_note_tests;
 #[cfg(test)]
 mod staging_tests;
+#[cfg(test)]
+mod device_names_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

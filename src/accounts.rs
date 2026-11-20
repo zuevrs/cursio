@@ -8,6 +8,7 @@
 
 use crate::control::Args;
 use crate::limits::{self, Limits, Window};
+use crate::os_fs::names_a_device;
 use crate::sessions::Product;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -479,13 +480,6 @@ fn valid_profile_name_on(profile: &str, windows: bool) -> Result<&str, String> {
         return Err(format!("`{trimmed}` is not a valid profile name: Windows reads a name that ends with a dot as the folder without it, and the name of a device (`NUL`, `COM1`) as no folder"));
     }
     Ok(trimmed)
-}
-
-/// Whether `name` is one that Windows keeps for a device, in any case and with any ending.
-fn names_a_device(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
-    let numbered = |word: &str| stem.strip_prefix(word).is_some_and(|number| number.len() == 1 && number.bytes().all(|digit| digit.is_ascii_digit()));
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
 }
 
 /// Refuses the name of an account that the agent has in other letters: `Work` beside `work` is one folder on a Mac and on Windows, so it would be a second account of
