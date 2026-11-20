@@ -2,8 +2,8 @@
 //! only for what asks the person for something, and it reads the state of the pane and never the card the pane is of. This file walks every state that rule
 //! has (`rows`) with a Thread of EACH card of the registry (`VendorId::ALL`: the eight that keep sessions, which are the `Product`s, and the five that do
 //! not) and holds the head of each to the same table. A head that stays where another of the same state clears would be a card that the rule reads, and none
-//! does: a Thread that seems to keep its head longer than the next is in a state that asks, and a stop at a limit is one (as pressing as a failure, and the
-//! amber of waiting, `Status::Limit`).
+//! does: a Thread that seems to keep its head longer than the next is in a state that asks. A stop at a limit is not one any more (his A1028, the form answer
+//! `chip_only`: nothing is broken at a limit, so only its chip, the word `Limit`, stays at rest and the tile and the name come with the pointer, as for a pane at work).
 //!
 //! The table has one column that is a decision, `at_rest`. The person's answer to "which states keep the head" is a flip of the `at_rest` of the rows that
 //! the answer names (and of the rule itself, `AtRest::of`): nothing else in this file is touched. Which states there are is not a decision: the looks of a dot,
@@ -109,7 +109,8 @@ fn rows() -> Vec<Row> {
             "its turn stopped at a limit",
             &[Told::Failed(LIMIT_NO_TIME), Told::Failed(LIMIT_WITH_TIME)],
             Asks { dot: Some(Status::Limit), chip: Some(Stand::Limit), ..Default::default() },
-            true,
+            // Mended to the new fact (his A1028, `chip_only`): the tile and the name are the pointer's at a limit, as at work, and the chip stays (`a_limit_stays_drawn_at_rest...`).
+            false,
         ),
         row("the computer it is on does not answer", &[Told::NoAnswer], Asks { chip: Some(Stand::Link), ..Default::default() }, true),
         row("its agent was let go of while it was quiet", &[Told::Asleep], Asks { asleep: true, ..Default::default() }, true),
@@ -233,6 +234,11 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, id: (&'static str, Pa
         .unwrap_or_else(|| panic!("{id:?} is not in the window"))
 }
 
+/// Whether the head's chip of state is drawn while the pointer is away: `Some(drawn)`, or none where the head has no chip (a pane that ended well has none).
+fn chip_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Option<bool> {
+    cx.update_window(handle, |_, window, _| window.try_find(("pane-state", PANE)).map(|part| part.visible())).expect("the window is open")
+}
+
 /// What GPUI says of the picture of a button that comes with the head: `Some(drawn)`, or none where the button has no group to wait for (it is held open).
 fn picture(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str) -> Option<bool> {
     let id = ElementId::NamedChild(Arc::new(ElementId::from((name, PANE))), "picture".into());
@@ -351,12 +357,13 @@ fn the_head_of_a_thread_is_drawn_at_rest_for_the_same_states_whichever_card_it_i
 /// timer to the next, so a span costs the test's own time in proportion to its length (three hours were three minutes for the thirteen windows).
 const A_WHILE: Duration = Duration::from_secs(120);
 
-/// A limit does not end by itself: `Status::of_stop` and `rail::stopped_at_limit` read no clock, so the head of a Thread that stopped at one is still drawn at rest
-/// after the time that its words name has gone by, and stays so until the agent says something new or the person types in the pane (`Terminal::acknowledge`).
+/// A limit does not end by itself: `Status::of_stop` and `rail::stopped_at_limit` read no clock, so the chip of a Thread that stopped at one is still drawn at rest
+/// after the time that its words name has gone by, and stays so until the agent says something new or the person types in the pane (`Terminal::acknowledge`). The tile and the name
+/// are the pointer's at a limit (his A1028, `chip_only`), before the time and after it.
 /// The words of Droid, `Try again later after 6s`, are none of the forms that the window reads a reset from (`limit_resume::said_reset`), so for them it waits for
 /// nothing and tells the person nothing when the time is up, whatever the person has set (`limit_go_on`). Where the window does read a reset it tells of it once, and
 /// goes on by itself for a person who turned `limit_go_on` on: that depends on the wall clock, which a window test does not move, and it is not walked here.
-/// A Thread that ended well is the control: the same time leaves its head as clear as it found it.
+/// A Thread that ended well is the control: the same time leaves its head as clear as it found it, with no chip at all.
 /// This pins what is. Whether a limit should end when its time has come is not a thing that a test can say.
 #[gpui_kit::test]
 fn a_limit_stays_drawn_at_rest_after_the_time_it_names_has_passed(cx: &mut TestAppContext) {
@@ -365,29 +372,30 @@ fn a_limit_stays_drawn_at_rest_after_the_time_it_names_has_passed(cx: &mut TestA
         let scene = window_of(cx, card);
         let away = in_the_body_of(cx, &scene.ws);
         // The limit, and a turn that ended well beside it: the time changes nothing for the one, and the other is the control that it does not draw a head by itself.
-        for (told, drawn_at_rest) in [(Told::Failed(LIMIT_NO_TIME), true), (Told::Idle, false)] {
+        for (told, chip_at_rest) in [(Told::Failed(LIMIT_NO_TIME), Some(true)), (Told::Idle, None)] {
             put(cx, &scene, card, told);
             point_at(cx, scene.handle, away);
             let (tile, name, _) = head(cx, scene.handle);
+            let chip = chip_drawn(cx, scene.handle);
             time_passes(cx, scene.handle);
             point_at(cx, scene.handle, away);
             let (later_tile, later_name, _) = head(cx, scene.handle);
-            if [tile, name, later_tile, later_name] != [drawn_at_rest; 4] {
+            let later_chip = chip_drawn(cx, scene.handle);
+            if [tile, name, later_tile, later_name] != [false; 4] || chip != chip_at_rest || later_chip != chip_at_rest {
                 broken.push(format!(
-                    "{}, {told:?}: the head is {} / {} at once and {} / {} after {A_WHILE:?}, and should be {} both times",
+                    "{}, {told:?}: the tile and the name are {} / {} at once and {} / {} after {A_WHILE:?} and should be clear both times; the chip is {chip:?} and then {later_chip:?}, and should be {chip_at_rest:?} both times",
                     card.who,
                     words(tile),
                     words(name),
                     words(later_tile),
                     words(later_name),
-                    words(drawn_at_rest)
                 ));
             }
         }
         cx.update_window(scene.handle, |_, window, _| window.remove_window()).ok();
         cx.run_until_parked();
     }
-    assert!(broken.is_empty(), "a limit is drawn at rest, and goes on being drawn after its time:\n{}", broken.join("\n"));
+    assert!(broken.is_empty(), "the chip of a limit is drawn at rest and goes on being drawn after its time, the tile and the name are the pointer's:\n{}", broken.join("\n"));
 }
 
 /// `A_WHILE` goes by as the window's clocks tell it: the executor's, which every timer of the window waits on, and the motion clock.
