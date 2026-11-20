@@ -717,13 +717,16 @@ impl SchemeFile {
     /// The file's words.
     pub fn render(&self) -> String {
         let ansi: Vec<String> = self.ansi.iter().map(|colour| format!("\"{}\"", hex(*colour))).collect();
+        // The name goes in a string of TOML between quotes: a quote or a backslash would end or escape it, and a control character (the line break that
+        // Lua says by `\n` in a name) is no TOML at all, so the look would be a file that the list of looks cannot read.
+        let name: String = self.name.chars().filter(|ch| !ch.is_control() && !matches!(ch, '"' | '\\')).collect();
         format!(
             "# A look of Cursio's, made by `cursio import` from the colours of another terminal. `theme = \"{}\"` in config.toml\n\
              # chooses it; the file can be edited or deleted.\n\
              name = \"{}\"\nfamily = \"{}\"\nbackground = \"{}\"\nforeground = \"{}\"\ncursor = \"{}\"\nselection = \"{}\"\naccent = \"{}\"\n\
              ansi = [{}]\n",
             self.id,
-            self.name.replace(['"', '\\'], ""),
+            name,
             if self.light { "light" } else { "dark" },
             hex(self.bg),
             hex(self.fg),
@@ -1766,6 +1769,8 @@ mod cluster_cut_tests;
 mod scheme_id_tests;
 #[cfg(test)]
 mod name_cut_tests;
+#[cfg(test)]
+mod look_file_tests;
 #[cfg(test)]
 mod cursor_tests;
 #[cfg(test)]
