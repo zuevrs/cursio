@@ -95,8 +95,8 @@ offscreen = ["gui", "gpui-kit/test-support", "dep:image"]
 # The person's own pages in the Browser drawn by the system's web view (`browser_view = "native"`, `src/browser/native/`). A native view can stand between the window's
 # panes and what the window lays over them (its menus, sheets and palette) only where the window is drawn in layers, which GPUI Fast does and the GPUI that the program
 # is built on by default does not. The feature switches the whole renderer to GPUI Fast, so it is a build of its own and never the default: without it `native` in the
-# file is read as `mirror`.
-native-browser = ["gui", "gpui-kit/gpui-fast"]
+# file is read as `mirror`. On Windows it also brings in the binding for that system's own web view, WebView2 (`webview2-com`, below), which nothing calls yet.
+native-browser = ["gui", "gpui-kit/gpui-fast", "dep:webview2-com"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The screen as an agent's eyes and hands (`cursio screen`): the list of windows,
@@ -186,6 +186,11 @@ raw-window-handle = { version = "0.6", optional = true }
 # The handle of a window, for the number that is laid over its button on the taskbar (`os_taskbar`, `shell::handle_of`). It is the crate that the Mac side
 # above reads the same thing with and that GPUI has in its own tree: no new crate, and the lock file is as it was.
 raw-window-handle = { version = "0.6", optional = true }
+# The system's own web view on Windows (WebView2), for the Browser page that the `native-browser` build is to draw there as the system's web view is drawn on a Mac. Only a
+# Windows build that has that feature takes it in (`dep:webview2-com` in the feature): a Mac, a headless server and a Windows build without the feature do not have it in
+# their graph. It is built on the same `windows` crate as GPUI Fast's Windows layer, so a handle that one makes is the type that the other asks for, and on MSVC it links the
+# web view's loader into the program as a static library, so no `WebView2Loader.dll` has to stand beside it. The version is exact: a newer one is a step to look at, as for `markdown`.
+webview2-com = { version = "=0.39.1", optional = true }
 
 # On a Windows host only, and only for build.rs: the resource compiler's front end that puts the icon of the app (and, next to it, its version block and
 # its manifest) into cursio.exe and cursio-launch.exe, as release/windows/resource.rs says. It is the crate that GPUI's own build uses for its manifest, so
