@@ -172,6 +172,11 @@ fn key(cx: &mut TestAppContext, scene: &Scene, name: &str) {
     frame(cx, scene);
 }
 
+/// The second question was put just now (its quiet moment begins), or a good while ago (it is over): a test does not wait for the clock.
+fn quiet(cx: &mut TestAppContext, scene: &Scene, just_now: bool) {
+    cx.update(|cx| scene.workspace.update(cx, |ws, _| ws.cleanup_asked(just_now)));
+}
+
 /// The line at the foot of the window and its button, when it has one.
 fn line(cx: &mut TestAppContext, scene: &Scene) -> Option<(String, Option<Action>)> {
     cx.update(|cx| scene.workspace.read(cx).notices.shown().map(|notice| (notice.text.clone(), notice.action.clone())))
@@ -216,6 +221,8 @@ fn a_branch_that_git_does_not_see_as_merged_is_asked_about_a_second_time_and_one
     assert!(back.contains("task cleanup: project, list, 2 ticked"), "{back}");
     press(cx, &scene, "confirm");
     until(cx, &scene, "second question");
+    // The question has been read: its quiet moment is over, so that this press is the answer (a press right behind the one that asked it is not: `quiet_tests`).
+    quiet(cx, &scene, false);
     press(cx, &scene, "confirm");
     until_gone(cx, &scene);
 
@@ -303,6 +310,8 @@ fn the_default_branch_the_current_one_and_a_worktrees_are_never_in_a_clean_up_wh
     press(cx, &scene, "row-2");
     press(cx, &scene, "confirm");
     until(cx, &scene, "second question");
+    // The question has been read: its quiet moment is over, so that this press is the answer.
+    quiet(cx, &scene, false);
     press(cx, &scene, "confirm");
     until_gone(cx, &scene);
     for kept in ["main", "here-now", "task-branch"] {
@@ -344,3 +353,5 @@ fn the_sheet_fits_a_narrow_window_and_a_project_with_many_branches_scrolls_insid
     assert!(confirm.1 < 500.0, "the button is inside the window: {confirm:?}");
     drop(base);
 }
+
+mod quiet_tests;
