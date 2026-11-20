@@ -15,7 +15,7 @@ const MOST_COMMAND: usize = 150;
 
 /// The programs that only look, whatever they are given (a command that redirects or chains is turned away before this is asked).
 const LOOKS: &[&str] =
-    &["ls", "cat", "head", "tail", "wc", "pwd", "echo", "which", "file", "stat", "diff", "uniq", "date", "uname", "whoami", "grep", "basename", "dirname"];
+    &["ls", "cat", "head", "tail", "wc", "pwd", "echo", "which", "file", "stat", "diff", "date", "uname", "whoami", "grep", "basename", "dirname"];
 
 /// The programs with subcommands, and the subcommands of each that only look or build in the project. A command is remembered as the
 /// program and its subcommand: `cargo test` is not `cargo publish`.
@@ -1247,3 +1247,5 @@ mod tests {
 mod separators_tests;
 #[cfg(test)]
 mod windows_names_tests;
+#[cfg(test)]
+mod looks_that_write_tests;
