@@ -57,7 +57,11 @@ fn branch_of(message: &str) -> Option<String> {
 /// What `git stash list` said in the format that `stashes` asks for, the newest first.
 pub(super) fn stashes_in(said: &str) -> Vec<Stash> {
     let mut found = Vec::new();
-    for record in said.split('\x1e') {
+    // A record ends with the mark and a line break, which git writes after every one: the words have no line break, so a mark in them ends nothing. A list
+    // that was cut may end on the mark alone.
+    for record in said.split_inclusive("\x1e\n") {
+        // The end of the record is the mark and the line break; a mark before it is the words' own.
+        let record = record.strip_suffix("\x1e\n").or_else(|| record.strip_suffix('\x1e')).unwrap_or(record);
         // The words are the person's and may hold the mark that ends a field: they are all that is left of the record after the other two.
         let mut fields = record.trim_start_matches('\n').splitn(3, '\x1f');
         let (Some(oid), Some(time), Some(message)) = (fields.next(), fields.next(), fields.next()) else { continue };
