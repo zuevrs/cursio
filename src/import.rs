@@ -1789,6 +1789,8 @@ mod cursor_tests;
 #[cfg(test)]
 mod windows_places_tests;
 #[cfg(test)]
+mod windows_boundary_tests;
+#[cfg(test)]
 mod own_files_tests;
 #[cfg(test)]
 mod disk_failure_tests;

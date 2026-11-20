@@ -20,7 +20,9 @@ pub fn read_import_noting(home: &Path, named: &str, note: &dyn Fn(String)) -> Op
         Some(rest) => crate::os_paths::below(home, rest),
         None => Path::new(named).to_path_buf(),
     };
-    if !path.is_absolute() || path.components().any(|part| part == std::path::Component::ParentDir) || !path.starts_with(home) {
+    // From the letters of the path alone, before the system is asked about it (a share would be a call to another computer). Windows does not tell
+    // a capital letter of a folder from its small one, so a path written in the other letters is below the home all the same.
+    if !path.is_absolute() || path.components().any(|part| part == std::path::Component::ParentDir) || !crate::os_fs::is_within(&path, home) {
         return None;
     }
     let (home, path) = (crate::os_fs::canonical(home).ok()?, crate::os_fs::canonical(&path).ok()?);
