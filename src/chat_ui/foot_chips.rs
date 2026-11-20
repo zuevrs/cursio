@@ -235,6 +235,7 @@ impl ChatView {
         // What is not drawn is not named: a script draws frame after frame and never clears what it knows, so the card that was shut, and the chips that stood
         // in the card of `+N` or are folded behind it, are named again only by the frame that draws them.
         forget_named("chat-foot-chip-");
+        forget_named("chat-foot-first-");
         forget_named("chat-foot-card");
         // The rows are drawn after this, and read it: the way out of a failed turn is the card from here, not a button on its line.
         self.draws_foot.set(true);
@@ -322,7 +323,11 @@ impl ChatView {
             let card = error_card.map(|card| spot().child(self.card_shell(vec![card], list, cx)).into_any_element());
             return Foot { line, card, docked };
         }
-        let chips: Vec<AnyElement> = row.chips.iter().map(|chip| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), &mut acts, cx)).collect();
+        // The first chip of the strip is the one that its dot and its words are named for (`chat-foot-first-mark`, `chat-foot-first-words`): where the working line leads the strip the
+        // first thing of it is the line, and no chip is the first.
+        let leads = pill.is_none();
+        let chips: Vec<AnyElement> =
+            row.chips.iter().enumerate().map(|(ix, chip)| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), leads && ix == 0, &mut acts, cx)).collect();
         let more = row.more.map(|more| self.more_chip(more, open == Some(Slot::More), cx));
         let body: Option<Vec<AnyElement>> = match open {
             Some(Slot::Chip(Kind::Plan)) => plan.card.map(|card| vec![card]),
@@ -367,12 +372,12 @@ impl ChatView {
     }
 
     /// One chip of the row: a count that opens its card (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`), or the pill that says how the folder stands, which
-    /// keeps its own press and its own names inside a box that is the chip's name.
-    fn chip_element(&self, chip: &Chip, open: bool, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
+    /// keeps its own press and its own names inside a box that is the chip's name. `first` is whether the chip is the first thing of the strip.
+    fn chip_element(&self, chip: &Chip, open: bool, first: bool, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
         let piece = |taken: Option<AnyElement>| div().flex_none().children(taken);
         let kind = chip.kind;
         match kind {
-            Kind::Plan | Kind::Agents | Kind::Side | Kind::Queue | Kind::Files | Kind::Running | Kind::Busy => self.count_chip(chip, open, cx),
+            Kind::Plan | Kind::Agents | Kind::Side | Kind::Queue | Kind::Files | Kind::Running | Kind::Busy => self.count_chip(chip, open, first, cx),
             Kind::Changes => named(piece(acts.changes.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Ports => named(piece(acts.ports.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
         }
@@ -381,11 +386,14 @@ impl ChatView {
     /// A chip that opens a card: a label 24 high (`PILL`) with its words at `LABEL` in the quiet ink and 8 points at each side (Cursor's `4px 8px`), a dot before them only
     /// where the thing needs the person, no box at rest, the wash of a hover under the pointer, and the fill of a picked choice while its card is open (`chip_fill`,
     /// `chip_wash`, `chip_ink`). It is no stop of the Tab key: Tab belongs to the field and the terminal. The chip of a side opens no card of the row: its press brings
-    /// the side's own card back, where it was (b2677).
-    fn count_chip(&self, chip: &Chip, open: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// the side's own card back, where it was (b2677). The dot and the words of the chip that is the first of the strip are named, so that where they stand can be read.
+    fn count_chip(&self, chip: &Chip, open: bool, first: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let kind = chip.kind;
         let dot = chip.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), 7.0)));
+        let dot = dot.map(|dot| if first { named(dot, || "chat-foot-first-mark".to_string()) } else { dot });
+        let words = SharedString::from(chip.text.clone());
+        let words = if first { named(div().flex_none().child(words), || "chat-foot-first-words".to_string()).into_any_element() } else { words.into_any_element() };
         let (rest_ink, pointed_ink) = (chip_ink(theme, open), chip_ink(theme, true));
         #[cfg(test)]
         CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (rest_ink, pointed_ink, chip_fill(&theme, open))));
@@ -413,7 +421,7 @@ impl ChatView {
                 _ => this.foot_toggle(Slot::Chip(kind), cx),
             }))
             .children(dot)
-            .child(SharedString::from(chip.text.clone()));
+            .child(words);
         named(chip, move || kind.probe().to_string()).into_any_element()
     }
 
@@ -446,7 +454,7 @@ impl ChatView {
     /// The card of `+N`: one row for each chip that was folded, which is that chip as it would have stood in the row (a press on it does what it does there).
     fn more_card(&self, row: &Row, acts: &mut Acts, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let rows: Vec<AnyElement> = row.folded.iter().map(|chip| self.chip_element(chip, false, acts, cx)).collect();
+        let rows: Vec<AnyElement> = row.folded.iter().map(|chip| self.chip_element(chip, false, false, acts, cx)).collect();
         div()
             .w_full()
             .min_w_0()

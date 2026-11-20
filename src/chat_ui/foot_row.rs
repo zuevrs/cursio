@@ -171,7 +171,7 @@ pub(super) const LABEL: f32 = super::ROW;
 /// after it.
 pub(super) const SIDE: f32 = 8.0;
 const LETTER: f32 = 0.6 * LABEL;
-const LEAD: f32 = 15.0;
+pub(super) const LEAD: f32 = 15.0;
 /// What is between two chips.
 pub(super) const GAP: f32 = 8.0;
 /// What the working line keeps of the row when it stands in it: it shrinks to this and no further before a chip is folded.
