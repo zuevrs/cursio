@@ -100,6 +100,57 @@ fn a_forked_helper_has_what_it_said_after_its_directive_and_none_of_the_conversa
     assert_eq!(words_of(&lines), [(false, "Two callers, both in src/load.rs.".to_string()), (false, "Done.".to_string())]);
 }
 
+#[test]
+fn what_a_helper_said_stands_as_often_as_it_said_it_and_a_message_that_is_written_again_stands_once_whatever_it_grew_or_shrank_to() {
+    let lines = [
+        // Two messages that say the same words are two things said.
+        assistant("msg_a", json!([said("Done.")])),
+        assistant("msg_b", json!([said("Done.")])),
+        // Thinking and words that begin alike, in one message, are two blocks and not one that grew.
+        assistant("msg_c", json!([thought("Check the loader"), said("Check the loader tests.")])),
+        // A snapshot that has less of the message than an earlier one leaves the earlier one.
+        assistant("msg_d", json!([said("It is whole.")])),
+        assistant("msg_d", json!([said("It is")])),
+        // Words that are only blanks are nothing said.
+        assistant("msg_e", json!([said(" \n"), thought("  ")])),
+        // A message that names no id cannot be told from another that says the same: each of them stands.
+        assistant("", json!([said("No id.")])),
+        assistant("", json!([said("No id.")])),
+    ];
+    assert_eq!(
+        words_of(&lines),
+        [
+            (false, "Done.".to_string()),
+            (false, "Done.".to_string()),
+            (true, "Check the loader".to_string()),
+            (false, "Check the loader tests.".to_string()),
+            (false, "It is whole.".to_string()),
+            (false, "No id.".to_string()),
+            (false, "No id.".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn only_a_text_that_opens_with_the_tag_begins_a_fork_and_what_the_helper_says_after_its_directive_is_all_of_what_it_may_say() {
+    // A text that has the tag in the middle of it is the parent's own, and so is what the parent said after it.
+    let directive = json!([{"type": "text", "text": "<fork-boilerplate>\nYou are a fork.\n</fork-boilerplate>\nYour directive: check the callers"}]);
+    let lines = [
+        assistant("msg_parent", json!([said("The parent said this before it forked.")])),
+        user(json!([{"type": "text", "text": "Please keep the tag <fork-boilerplate> out of the files"}])),
+        assistant("msg_parent_2", json!([said("The parent said this too.")])),
+        user(directive.clone()),
+        assistant("msg_fork", json!([said("Two callers.")])),
+    ];
+    assert_eq!(words_of(&lines), [(false, "Two callers.".to_string())]);
+    // What a helper may say is 4 MiB (`MOST_WORDS`), counted from its directive: the copy of the parent's conversation that fills it to the byte (four messages of a mebibyte) does not use it up.
+    let copy = "p".repeat(1 << 20);
+    let mut lines: Vec<String> = (1..=4).map(|n| assistant(&format!("msg_copy_{n}"), json!([said(&copy)]))).collect();
+    lines.push(user(directive));
+    lines.push(assistant("msg_fork", json!([said("Two callers.")])));
+    assert_eq!(words_of(&lines), [(false, "Two callers.".to_string())]);
+}
+
 /// A home of Claude Code with one session, `s1`, whose folder holds the files of these helpers (`(agent id, the call that began it, lines)`), as the adapter reads
 /// them; the guard that puts the home where the program looks for it.
 struct Home {
