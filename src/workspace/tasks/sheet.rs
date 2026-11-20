@@ -26,6 +26,8 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
     let exist = |count: usize| if count == 1 { "exists" } else { "exist" };
     let branch = state.branch.as_deref().unwrap_or("its branch");
     let (mut words, how) = match (state.changed, state.alone) {
+        // Git could not say what is not committed: nothing is promised, whatever else is true (`State::unread`).
+        _ if state.unread => (unread_words(state), Line::Warning),
         (0, 0) if state.merged => (format!("All of it is in {}: the branch goes too.", state.base), Line::Good),
         (0, 0) => (format!("Nothing is lost: {branch} keeps its commits."), Line::Plain),
         (changed, 0) => (format!("{} will be lost.", many(changed, "uncommitted file", "uncommitted files")), Line::Bad),
@@ -49,13 +51,24 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
     (words, how)
 }
 
+/// What the question says when git could not give the status of the folder (`State::unread`): the files are not promised safe, whatever else is true, and the
+/// commits that git did say are said after it as they are when all was read.
+fn unread_words(state: &worktree::State) -> String {
+    let head = tr!("Its changes could not be checked, so uncommitted files in it may be lost.");
+    if state.alone == 0 {
+        return head.to_string();
+    }
+    let commits = archive_words(&worktree::State { unread: false, changed: 0, ..state.clone() }, false).0;
+    format!("{head} {commits}")
+}
+
 /// What the question says when the Board has read that GitHub merged the task's pull request. A squash merge puts the branch's work into the
 /// base as a commit that the branch does not have, so git alone says that the branch is not merged, and, once GitHub has deleted the branch
 /// there and git has forgotten it, that its commits are only here: words that read as a loss for a task whose work is in. The branch is
 /// kept with its commits either way, which is what the line says. Files that are not committed are still what they were (a loss), and a
-/// branch that git itself finds merged says its own words.
+/// branch that git itself finds merged says its own words, and so does a status that git could not give (nothing is calm while the files are not known).
 pub(super) fn archive_words_for(state: &worktree::State, agent_working: bool, merged_pr: Option<u64>) -> (String, Line) {
-    let Some(number) = merged_pr.filter(|_| state.changed == 0 && !state.merged) else { return archive_words(state, agent_working) };
+    let Some(number) = merged_pr.filter(|_| state.changed == 0 && !state.merged && !state.unread) else { return archive_words(state, agent_working) };
     let branch = state.branch.as_deref().unwrap_or("its branch");
     let kept = match state.alone {
         0 => format!("Nothing is lost: {branch} keeps its commits."),
@@ -70,16 +83,17 @@ pub(super) fn archive_words_for(state: &worktree::State, agent_working: bool, me
 }
 
 /// Whether taking the task away would lose work, as the question puts it: what is not committed, and commits that no remote has, unless
-/// GitHub merged the pull request (then those are the branch that was deleted over there, and the branch here keeps them).
+/// GitHub merged the pull request (then those are the branch that was deleted over there, and the branch here keeps them). A status that git could not give
+/// is a risk too: what is in the folder is not known.
 pub(super) fn archive_risky(state: &worktree::State, merged_pr: Option<u64>) -> bool {
-    state.changed > 0 || (state.alone > 0 && merged_pr.is_none())
+    state.unread || state.changed > 0 || (state.alone > 0 && merged_pr.is_none())
 }
 
 /// How the task is taken away. `Mode::Remove` is the one that never loses work, and it refuses commits that no remote has; for a merged pull
-/// request they are not a loss, and the removal that passes them is `Mode::Force`, which is only given when nothing is uncommitted (the caller
-/// looks again at the moment of the removal). The branch is kept either way unless git finds it merged.
+/// request they are not a loss, and the removal that passes them is `Mode::Force`, which is only given when nothing is uncommitted and the status
+/// was read (the caller looks again at the moment of the removal). The branch is kept either way unless git finds it merged.
 pub(super) fn archive_mode(force: bool, state: &worktree::State, merged_pr: Option<u64>) -> Mode {
-    if force || (state.alone > 0 && state.changed == 0 && merged_pr.is_some()) { Mode::Force } else { Mode::Remove }
+    if force || (state.alone > 0 && state.changed == 0 && !state.unread && merged_pr.is_some()) { Mode::Force } else { Mode::Remove }
 }
 
 /// The words on the way on of the question (S3-9 of the third audit, the owner's call): taking a task away removes its Worktree, which the
@@ -201,4 +215,27 @@ mod tests {
         assert!(archive_words(&state(0, 0, 0, true), true).0.ends_with("An agent is working in it and will be stopped."));
     }
 
+    #[test]
+    fn a_status_that_was_not_read_is_never_calm_and_never_forced_by_a_merged_pull_request() {
+        // What `state_of` says of a Task with one commit that no remote has, once git could not give its status.
+        let read = state(0, 1, 1, false);
+        let unread = worktree::State { unread: true, ..state(0, 1, 1, false) };
+        assert_eq!(archive_mode(false, &read, Some(12)), Mode::Force, "what goes on working: GitHub merged it, and the commit is on the branch");
+        assert_eq!(archive_mode(false, &unread, Some(12)), Mode::Remove, "Force takes what is not committed, and nobody knows what that is");
+        assert_eq!(archive_mode(true, &unread, Some(12)), Mode::Force, "unless the person pressed the button that says anyway");
+        assert!(!archive_risky(&read, Some(12)) && archive_risky(&unread, Some(12)) && archive_risky(&unread, None));
+        let nothing = worktree::State { unread: true, ..state(0, 0, 0, true) };
+        assert!(archive_risky(&nothing, None) && archive_risky(&nothing, Some(12)), "not even a Task that is all in main is calm while its files are not known");
+        // The words do not say that nothing is lost, with GitHub's word or without it, and the commits that git did say are said after them.
+        let head = "Its changes could not be checked, so uncommitted files in it may be lost.";
+        for merged_pr in [None, Some(12)] {
+            let (words, how) = archive_words_for(&unread, false, merged_pr);
+            assert_eq!(words, format!("{head} 1 commit exists only here; cursio/fix keeps it."));
+            assert!(matches!(how, Line::Warning));
+            let (words, how) = archive_words_for(&nothing, false, merged_pr);
+            assert_eq!(words, head);
+            assert!(matches!(how, Line::Warning));
+        }
+        assert!(archive_words(&nothing, true).0.ends_with("An agent is working in it and will be stopped."));
+    }
 }

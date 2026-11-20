@@ -57,10 +57,12 @@ pub enum Why {
     Open,
     /// Git would not take it away, in git's words.
     Git(String),
+    /// Git could not say what is not committed in it (it did not answer, refused the folder or found its index broken): nothing is taken away on a guess.
+    Unread,
 }
 
 impl Why {
-    /// A short word for the file: `locked`, `changed`, `after-the-merge`, `open`, `git`. What a person was told once is told by it.
+    /// A short word for the file: `locked`, `changed`, `after-the-merge`, `open`, `git`, `unread`. What a person was told once is told by it.
     pub fn key(&self) -> &'static str {
         match self {
             Why::Locked => "locked",
@@ -68,6 +70,7 @@ impl Why {
             Why::AfterTheMerge(_) => "after-the-merge",
             Why::Open => "open",
             Why::Git(_) => "git",
+            Why::Unread => "unread",
         }
     }
 
@@ -82,6 +85,7 @@ impl Why {
             Why::AfterTheMerge(None) => "its commits could not be compared with the merged pull request".to_string(),
             Why::Open => "a tab is open in it".to_string(),
             Why::Git(words) => format!("git would not take it away: {words}"),
+            Why::Unread => tr!(super::UNREAD).to_string(),
         }
     }
 }
@@ -138,6 +142,10 @@ pub fn verdict(now: i64, days: u32, merged_at: i64, state: &State, locked: bool,
     }
     if state.changed > 0 {
         return Verdict::Stays(Why::Changed(state.changed));
+    }
+    // A status that was not read says no files, which is not none: nothing is taken away on it, and `Force` least of all.
+    if state.unread {
+        return Verdict::Stays(Why::Unread);
     }
     match after_merge {
         Some(0) => {}
@@ -210,9 +218,11 @@ fn gone(why: &str) -> bool {
 
 /// The removal itself, which is Archive Task's: with `Force` (the commits are the merged pull request's) what is not committed is looked at
 /// AGAIN first, since `Force` would take it too. `None` is a Worktree that was taken away meanwhile.
-fn remove(project: &Path, entry: &Entry, mode: Mode) -> Option<What> {
+pub(super) fn remove(project: &Path, entry: &Entry, mode: Mode) -> Option<What> {
     if mode == Mode::Force {
         match archive(project, &entry.path, Mode::Check) {
+            // The same question as the first look, and a status that fails twice is not a clean folder twice.
+            Ok(again) if again.state.unread => return Some(What::Stays(Why::Unread)),
             Ok(again) if again.state.changed == 0 => {}
             Ok(again) => return Some(What::Stays(Why::Changed(again.state.changed))),
             Err(why) if gone(&why) => return None,
@@ -221,6 +231,8 @@ fn remove(project: &Path, entry: &Entry, mode: Mode) -> Option<What> {
     }
     match archive(project, &entry.path, mode) {
         Ok(done) if done.removed => Some(What::Cleaned { branch_kept: !done.branch_deleted }),
+        // Archive looked by itself and could not read the status: that is not a thing that git said.
+        Ok(done) if done.state.unread && !entry.locked => Some(What::Stays(Why::Unread)),
         Ok(done) => Some(What::Stays(Why::Git(done.kept.unwrap_or_else(|| "it was not taken away".to_string())))),
         Err(why) if gone(&why) => None,
         Err(why) => Some(What::Stays(Why::Git(why))),

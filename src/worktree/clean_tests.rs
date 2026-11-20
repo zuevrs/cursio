@@ -18,7 +18,7 @@ fn ask_at(now: i64) -> Ask {
 
 /// How a Task stands, for the table: files that are not committed, commits that no remote has, and commits that the base has not.
 fn standing(changed: usize, alone: usize, ahead: usize) -> State {
-    State { branch: Some("cursio/fix".to_string()), base: "main".to_string(), changed, files: Vec::new(), ahead, alone, merged: false }
+    State { branch: Some("cursio/fix".to_string()), base: "main".to_string(), changed, files: Vec::new(), ahead, alone, merged: false, unread: false }
 }
 
 #[test]
