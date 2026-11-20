@@ -484,10 +484,15 @@ fn clock_offset(at: i64) -> i64 {
     }
 }
 
-/// The local time of Windows is the clock of the computer with its summer time (`os_time::utc_offset`): a reading at `at` is told as that clock tells it.
+/// The local time of Windows is the clock of the computer with its summer time (`os_time::utc_offset`): a reading at `at` is told as that clock tells it. The time
+/// of a reading is what another computer said, and a clock of Windows ends long before the numbers do (`SystemTime` panics where it is added to past its end): a
+/// time that it cannot hold is told as it is, in UTC.
 #[cfg(windows)]
 fn windows_clock_offset(at: i64) -> i64 {
-    crate::os_time::utc_offset(UNIX_EPOCH + std::time::Duration::from_secs(at.max(0) as u64))
+    match UNIX_EPOCH.checked_add(std::time::Duration::from_secs(at.max(0) as u64)) {
+        Some(time) => crate::os_time::utc_offset(time),
+        None => 0,
+    }
 }
 
 #[cfg(all(not(test), windows))]
@@ -749,6 +754,8 @@ impl Source for RealSource {
     }
 }
 
+#[cfg(test)]
+mod far_clock_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
