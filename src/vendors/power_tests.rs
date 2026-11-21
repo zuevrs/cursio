@@ -390,7 +390,8 @@ fn unknown_on_either_side_is_not_refused_and_a_manager_that_cannot_be_read_is_sa
     // Mended to the NEW fact (b191): omp, Cursor Agent and OpenCode were in this list, and a plain start of them is not unknown any more but
     // Safe, like Claude's, so a Full helper is refused them; started with the words that raise them they have the level of those words.
     // Mended to the NEW fact (pack_grok_real_look_card_m): a plain `grok` is read Safe now, like omp's, so it moved to the loop below, and a Grok started with `--always-approve` is in the third; only dsh says nothing.
-    for manager in [&["dsh"][..]] {
+    {
+        let manager = &["dsh"][..];
         assert_eq!(refused(FULL_CLAUDE, Some(manager)), Ok(()), "{manager:?}");
         assert_eq!(refused("codex --full-auto", Some(manager)), Ok(()), "{manager:?}");
     }
