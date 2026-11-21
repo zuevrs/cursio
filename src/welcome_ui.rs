@@ -749,7 +749,7 @@ impl WelcomeView {
 
     /// A line of the status under the marks. In a short window its height is its own (20), not the font's, so that where it falls does not
     /// depend on the machine's fonts.
-    fn line(&self, text: impl Into<SharedString>) -> Div {
+    fn line(&self, text: impl IntoElement) -> Div {
         div()
             .flex_none()
             .pt(px(self.gap(6.0, 14.0)))
@@ -757,7 +757,7 @@ impl WelcomeView {
             .when(self.short, |line| line.line_height(px(20.0)))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(self.theme.text)
-            .child(text.into())
+            .child(text)
     }
 
     /// The line of an agent that has to sign in first, with the small action that starts its own sign-in in a terminal tab. In a short window
@@ -1039,7 +1039,21 @@ impl Render for WelcomeView {
         let mut parts: Vec<AnyElement> =
             vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks(mark, mark_gap)).into_any_element()];
         if !settled {
-            parts.push(self.line(tr!(LOOKING)).text_color(theme.text_dim).into_any_element());
+            // The ring that turns says that it is being done and that nothing is stuck; the words are as they were.
+            let looking = div()
+                .flex()
+                .items_center()
+                .gap(px(controls::SM))
+                .child(named(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .size(px(controls::ICON_SMALL))
+                        .child(widgets::spinner(controls::ICON_SMALL, theme.text_dim, "welcome-looking-ring")),
+                    || "welcome-looking-spin".to_string(),
+                ))
+                .child(tr!(LOOKING));
+            parts.push(self.line(looking).text_color(theme.text_dim).into_any_element());
         } else if none {
             parts.push(self.line(plan::none_found()).into_any_element());
         } else if let Some(line) = plan::ready_line(&self.ready_and_not_failed(&readiness)) {
