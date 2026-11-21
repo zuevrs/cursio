@@ -544,6 +544,8 @@ mod live_line_todos;
 mod thread_cards_one_style;
 mod air_rows;
 mod foot_axis;
+// The four points that the foot line keeps for its ring under the one row are the ring's own and soft: the chips have them where the line is full (his A1037g; the script `new_thread_a_gui` at 320).
+mod foot_soft_inset;
 mod note_rule;
 mod ring_size;
 mod pill_goes;

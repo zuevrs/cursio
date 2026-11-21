@@ -963,7 +963,7 @@ impl ChatView {
         let band_height = field::rest_height(self.row.rest);
         let band = self.states.update(cx, |states, cx| states.band(false, band_height, cx));
         // The foot row under the card (`slots::Bar::new` with `foot`): the same in an empty Thread and in one with messages, and none where a band stands in the card's place.
-        let foot_row = if band.is_none() { self.foot_row(agent_up && !working, &frame, cx) } else { None };
+        let foot_row = if band.is_none() { self.foot_row(agent_up && !working, if one_row { field::SEND_INSET } else { 0.0 }, &frame, cx) } else { None };
         // The working line and the chips of the row are ONE strip that stands on the field's top edge, the working line first (`foot_chips`): as wide as the field, its
         // bottom edge the field's top edge, with nothing of it over the field's border. It is no part of the flow, so nothing moves when a chip comes or goes, and it
         // stands in the same place whatever it holds.
@@ -1132,9 +1132,10 @@ impl ChatView {
                             .flex_col()
                             .children(offers)
                             .child(div().w_full().min_w_0().relative().flex().flex_col().children(over.card).child(field).children(over.line))
-                            // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROW`): one line of 24 right under the card, with the chips in the middle of it. It ends where
-                            // the Send ends (A933e): `SIDE_CONTROLS` in, and `SEND_INSET` further in under the one row, whose last control ends there (his A1037g).
-                            .child(named(div().w_full().min_w_0().flex_none().h(px(field::FOOT_ROW)).pl(px(field::FOOT_LEFT)).pr(px(if one_row { field::SIDE_CONTROLS + field::SEND_INSET } else { field::SIDE_CONTROLS })).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
+                            // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROW`): one line of 24 right under the card, with the chips in the middle of it. Its box ends
+                            // where the card's row does, `SIDE_CONTROLS` in, and the chips are planned for that width. The ring ends where the Send ends (A933e), `SEND_INSET` further in under the one row
+                            // (his A1037g): those 4 points are the ring's own, kept by the bar where the line has room (`slots::Bar::soft_end`), so that they never put a chip behind the overflow.
+                            .child(named(div().w_full().min_w_0().flex_none().h(px(field::FOOT_ROW)).pl(px(field::FOOT_LEFT)).pr(px(field::SIDE_CONTROLS)).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )
