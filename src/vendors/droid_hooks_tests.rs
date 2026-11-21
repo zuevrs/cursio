@@ -2,9 +2,9 @@
 //! its folder that hold hooks: `hooks.json`, keyed by the event names themselves, and the `hooks` key of `settings.json`, the same map. Every file here is in a folder of the test's own under the
 //! temporary folder (never a real `~/.factory`), and no program is run.
 //!
-//! WHERE THE FIXTURES COME FROM. The six reports below are the six that the orchestrator SAW a real Droid 1.17.0 send on 2026-11-21 (`R12` of `.par/ref/real_checks_matrix.md`: `SessionStart`,
-//! `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SessionEnd`), and they are the BYTES that Droid wrote: `.par/runs/agents_here/droid/evidence/hooks_seen/event_0.json` to `event_10.json`, each copied
-//! whole as one line (the paths in them are those of the private home of that look, and the tool is `Create`, Droid's own name for a write). An earlier version of this file shaped them by the field list of
+//! WHERE THE FIXTURES COME FROM. The six reports below are the six that a real Droid 1.17.0 was SEEN to send on 2026-11-21 (`SessionStart`,
+//! `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SessionEnd`), and they are the BYTES that Droid wrote, each copied
+//! whole as one line (the paths in them are those of the private home of that run, and the tool is `Create`, Droid's own name for a write). An earlier version of this file shaped them by the field list of
 //! Factory's page, before those files reached this machine; the real ones carry `permission_mode`, `message_id`, `has_images`, `CLAUDE_ENV_FILE` and a `tool_response` that is a STRING of JSON, and they name the tool
 //! `Create` where Claude Code says `Write` (`droid::claude_name`). `Notification` was never seen to fire (it needs a prompt that asks): its reports are built from the page's own words and say so in their names.
 //! THE TRAP of the two files is a sentence of the page (an event in `hooks.json` REPLACES the same event of `settings.json`), not a thing that was tried on a real Droid: the tests that hold it are built from the sentence.

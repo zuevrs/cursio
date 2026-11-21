@@ -1,4 +1,4 @@
-//! What the real Droid 1.17.0 showed the orchestrator on 2026-11-21 (`R12` of `.par/ref/real_checks_matrix.md`: a private home, no sign-in, no real model of Factory's, nothing of the person's own), as the
+//! What a real Droid 1.17.0 showed on 2026-11-21 (a private home, no sign-in, no real model of Factory's, nothing of the person's own), as the
 //! card of Droid says it now: the variable that names its home, the flag that prints its version, the file of its servers, what its first screen and its screen's model are, and the header that tells
 //! what was SEEN from what only a page says. Its hooks are `droid_hooks_tests`. Nothing here starts a program, and no file is read from a home that is not the test's own.
 
@@ -147,7 +147,7 @@ fn the_first_screen_of_droid_is_the_standard_one_and_says_nothing_that_the_sign_
     assert!(check.files.is_empty() && check.vars.is_empty() && check.command.is_none(), "no file and no variable says that Droid is signed in: the key is the person's own");
 }
 
-/// The orchestrator's real window of 2026-11-21 (`FACTS.md`, "IN A REAL WINDOW"; his word in `inbox.md` of 14:05): the Welcome screen said `Droid ready`, and the table of `What exactly?` had no row for
+/// A real window of 2026-11-21 (the first with a real Droid in it): the Welcome screen said `Droid ready`, and the table of `What exactly?` had no row for
 /// Droid, so that Continue gave it no hooks, no skill and no note. The row is the plan's `Gets` of the agent, and the file it names is the one that the card's hooks say they write.
 #[test]
 fn the_table_of_what_exactly_has_a_row_for_droid_that_names_the_file_of_its_hooks_and_gives_no_skill_for_no_folder_of_skills_is_known() {
@@ -195,7 +195,7 @@ fn the_screen_of_droid_has_no_flag_for_a_model_and_goes_back_to_a_session_by_the
     assert_eq!(spec.session.resume_words, ["droid", "--resume"]);
     assert!(matches!(spec.session.fork, ForkOnScreen::ResumeFlag(words) if words == ["--fork", "{id}"]), "droid --fork <id>");
     assert_eq!(spec.session.wire, "droid");
-    // SEEN since (the orchestrator's trial window with the airgap switch, `pictures/window_d98b6f93_droid_3_tui_resumed_same_session.webp`): `droid --resume <id>` of the id of a Thread opens the screen on
+    // SEEN since (a trial window with the airgap switch): `droid --resume <id>` of the id of a Thread opens the screen on
     // the same conversation. That is the screen's way back and the card's `session` words; it is no recorded handshake of ACP's `session/load` or `session/resume` coming back with what was said, which is
     // what `wake` asks for, so a Thread of Droid is still not let go of.
     assert!(matches!(spec.wake, wake::Wake::Never(_)));
