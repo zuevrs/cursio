@@ -20,11 +20,24 @@
 //! person is told that it was not kept (`download`, the Mac's `judge`): `Refusal::Download` with the name that the system gave the file (it reads `Content-Disposition` and the end of the address itself, and makes a
 //! name of its own when there is none), or `Refusal::Unshowable` for a file that has no name and that no server asked to save. The folder that the system would have saved in is the person's: only the name at the end
 //! of the path is ever read.
+//!
+//! A PAGE THAT DOES NOT LOAD (row 16). The end of a navigation of the page itself says whether it went well and, when it did not, a status of the system (`failure`). A page that did not load is told to the window as
+//! `Change::Failed` in short words for its status (a table: the status says what, in no more than a line). The page that says it to the person is the system's own, which the web view keeps showing (it is in
+//! the person's language and in the colours of the system), and none is drawn here. What did not fail: a navigation that was stopped, one that a handler cancelled and one that became a download leave the page that
+//! was there (the system calls the first and the last `connection aborted` and the second `operation cancelled`: measured), and a page that a server answered with an error status (404, 500: the server's own page
+//! is shown) is a page that loaded, as it is on the Mac.
 
 use super::super::Go;
 use super::super::model::{Navigation, Place, Refusal, allowed_page, navigation};
 use super::web::its;
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_WEB_ERROR_STATUS, COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED,
+    COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED, COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS,
+    COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED, COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET, COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED, COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE,
+    COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED, COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE,
+    COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT, COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR, COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED,
+    COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED, ICoreWebView2,
+};
 use windows::core::{HSTRING, PCWSTR};
 
 /// The five things that a page does to go somewhere. A call that the page refuses comes back as its words.
@@ -149,6 +162,36 @@ pub(super) fn download(disposition: &str, path: &str) -> Refusal {
     let name = crate::graphemes::head(path.rsplit(['\\', '/']).next().unwrap_or_default().trim(), 80).to_string();
     // A file that the server says to save, or one that has a name, is a download; one that has neither is a kind of file that the web view cannot show (the Mac's `judge` says the same).
     if attached || !name.is_empty() { Refusal::Download(name) } else { Refusal::Unshowable }
+}
+
+/// What a navigation of the page itself that ended says to the window: the words of why the page did not load, or nothing where it loaded or where nothing failed. `status` is the system's own number for the
+/// error (`COREWEBVIEW2_WEB_ERROR_STATUS`), `http` the status of the server's answer (0 where there was none).
+pub(super) fn failure(success: bool, status: i32, http: u16) -> Option<String> {
+    let status = COREWEBVIEW2_WEB_ERROR_STATUS(status);
+    if success || http >= 400 || status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED || status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+        return None;
+    }
+    // The statuses are the system's own (WebView2.h, `COREWEBVIEW2_WEB_ERROR_STATUS`); one that is not here, and `UNKNOWN`, which is what a refused connection says (measured), get the plain words.
+    let words = match status {
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT => tr!("The site's certificate is for another name"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED => tr!("The site's certificate has expired"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS => tr!("The certificate that was sent to the site has errors"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => tr!("The site's certificate was revoked"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => tr!("The site's certificate is not valid"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => tr!("The server could not be reached"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => tr!("The server took too long to answer"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE => tr!("The server's answer could not be understood"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET => tr!("The connection was reset"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => tr!("The computer is not connected to a network"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT => tr!("The connection to the server could not be made"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => tr!("The server's name could not be found"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED => tr!("The page sent the browser to an address that could not be followed"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR => tr!("The page stopped on an error that the system does not name"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED => tr!("The server asks for a sign-in that was not given"),
+        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED => tr!("The proxy asks for a sign-in that was not given"),
+        _ => tr!("The page could not be loaded"),
+    };
+    Some(words.to_string())
 }
 
 #[cfg(test)]
@@ -392,5 +435,72 @@ mod tests {
         assert_eq!(download("attachment", &kept_as(&long)), Refusal::Download("n".repeat(80)));
         let exact = "m".repeat(80);
         assert_eq!(download("attachment", &kept_as(&exact)), Refusal::Download(exact.clone()));
+    }
+
+    const UNKNOWN: i32 = 0;
+    const ABORTED: i32 = 9;
+    const CANCELLED: i32 = 14;
+    const GENERIC: &str = "The page could not be loaded";
+
+    #[test]
+    fn a_page_that_loaded_says_nothing() {
+        assert_eq!(failure(true, UNKNOWN, 200), None);
+        assert_eq!(failure(true, UNKNOWN, 0), None, "a page with no answer of a server: a `data:` page, the blank page");
+        assert_eq!(failure(true, 13, 0), None, "the flag is what says it, whatever the status holds");
+    }
+
+    #[test]
+    fn a_navigation_that_was_stopped_cancelled_or_turned_into_a_download_failed_in_nothing() {
+        assert_eq!(failure(false, ABORTED, 0), None, "a stop, and a download that the web view took out of the navigation (both measured)");
+        assert_eq!(failure(false, CANCELLED, 0), None, "a start that a handler cancelled (measured)");
+    }
+
+    #[test]
+    fn a_page_that_a_server_answered_with_an_error_status_is_a_page_that_loaded() {
+        for http in [400, 401, 403, 404, 410, 418, 500, 502, 503, 599] {
+            assert_eq!(failure(false, UNKNOWN, http), None, "{http}: the server's own page is shown, as the Mac's page shows it");
+        }
+        assert_eq!(failure(false, UNKNOWN, 399), Some(GENERIC.to_string()), "a status below 400 is no error page of a server");
+    }
+
+    #[test]
+    fn a_page_that_did_not_load_says_why_in_the_words_of_its_status() {
+        for (status, words) in [
+            (1, "The site's certificate is for another name"),
+            (2, "The site's certificate has expired"),
+            (3, "The certificate that was sent to the site has errors"),
+            (4, "The site's certificate was revoked"),
+            (5, "The site's certificate is not valid"),
+            (6, "The server could not be reached"),
+            (7, "The server took too long to answer"),
+            (8, "The server's answer could not be understood"),
+            (10, "The connection was reset"),
+            (11, "The computer is not connected to a network"),
+            (12, "The connection to the server could not be made"),
+            (13, "The server's name could not be found"),
+            (15, "The page sent the browser to an address that could not be followed"),
+            (16, "The page stopped on an error that the system does not name"),
+            (17, "The server asks for a sign-in that was not given"),
+            (18, "The proxy asks for a sign-in that was not given"),
+        ] {
+            assert_eq!(failure(false, status, 0).as_deref(), Some(words), "status {status}");
+        }
+    }
+
+    #[test]
+    fn a_status_that_the_table_does_not_have_is_a_page_that_did_not_load_all_the_same() {
+        for status in [UNKNOWN, 19, 100, -1, i32::MAX, i32::MIN] {
+            assert_eq!(failure(false, status, 0), Some(GENERIC.to_string()), "status {status}: a refused connection says no more than this (measured)");
+        }
+    }
+
+    #[test]
+    fn each_status_that_is_a_failure_has_words_of_its_own() {
+        let mut said: Vec<String> = (1..=18).filter(|status| *status != ABORTED && *status != CANCELLED).map(|status| failure(false, status, 0).expect("words")).collect();
+        let all = said.len();
+        said.sort();
+        said.dedup();
+        assert_eq!(said.len(), all, "{said:?}");
+        assert!(said.iter().all(|words| !words.is_empty() && words.chars().count() <= 70 && !words.ends_with('.')), "short words, with no full stop: {said:?}");
     }
 }

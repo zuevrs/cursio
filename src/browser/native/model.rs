@@ -50,8 +50,9 @@ impl Default for PageState {
     }
 }
 
-/// One thing a page said about itself.
-#[cfg(any(target_os = "macos", test))]
+/// One thing a page said about itself. The Windows page says only that a page did not load so far (`Failed`); the rest is said when it has the events for it.
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
+#[cfg_attr(all(windows, feature = "native-browser"), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     Url(String),
@@ -62,7 +63,7 @@ pub enum Change {
     Failed(String),
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 impl PageState {
     /// Takes a change in. A page that starts loading has not failed (yet), and one that is told to a new address forgets the failure of the old.
     pub fn apply(&mut self, change: Change) {
