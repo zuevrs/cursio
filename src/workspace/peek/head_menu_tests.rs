@@ -6,6 +6,7 @@
 use super::more_tests::{open, press_on, project, scene};
 use super::*;
 use crate::workspace::popover_kit::drawn;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::TestAppContext;
 
 #[test]
