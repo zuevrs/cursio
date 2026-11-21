@@ -200,6 +200,9 @@ pub mod model_list;
 // What the Grok card says of how it is started, updated, signed in to, installed and read: one test for each fact of the pages.
 #[cfg(test)]
 mod grok_tune_tests;
+// What the Grok card makes of what Grok Build 1.0.89 REALLY sent and printed when it was run once: the payloads of its hooks, its Customize cells, the question of a folder it has not met, and its start words and power.
+#[cfg(test)]
+mod grok_real_hooks_tests;
 // What the Gemini CLI card says of the one fault of its own that a page names (its hooks over ACP) and where it stops saying it.
 #[cfg(test)]
 mod gemini_tune_tests;
