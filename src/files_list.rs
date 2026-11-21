@@ -31,8 +31,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// Goes between a folder and what is in its place when there is nothing to show: a row
-/// that is not a file or a folder has no path of its own.
-const STAND_IN: char = '\u{1f}';
+/// that is not a file or a folder has no path of its own. It is the zero, the one mark
+/// that no name of a file or a folder can have on any system.
+const STAND_IN: char = '\0';
 
 /// How git says a file stands, and how much of a folder has changed, as they were when
 /// the rows were made.
@@ -539,6 +540,8 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
 
 #[cfg(all(test, feature = "offscreen"))]
 mod name_tests;
+#[cfg(test)]
+mod stand_in_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tip_tests;
 #[cfg(all(test, feature = "offscreen"))]
