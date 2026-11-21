@@ -17,10 +17,10 @@ use std::process::Command;
 // ---- a folder with git ----------------------------------------------------------------------------------------------------------------
 
 /// A folder of the test's own, taken away when the test is over.
-struct Folder(PathBuf);
+pub(super) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Folder {
+    pub(super) fn new(name: &str) -> Folder {
         let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
         let dir = base.join(format!("cursio-peek-more-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -28,7 +28,7 @@ impl Folder {
         Folder(dir)
     }
 
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -40,7 +40,7 @@ impl Drop for Folder {
 }
 
 /// Runs git for a test's own setup, as nobody in particular and with no hooks of whoever runs the tests.
-fn git(dir: &Path, args: &[&str]) {
+pub(super) fn git(dir: &Path, args: &[&str]) {
     let said = Command::new("git")
         .current_dir(dir)
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
@@ -56,7 +56,7 @@ fn text(count: usize, at: &[usize]) -> String {
 }
 
 /// A project with `f.txt` of `count` lines committed, then written over at `at` and not staged.
-fn project(name: &str, count: usize, at: &[usize]) -> Folder {
+pub(super) fn project(name: &str, count: usize, at: &[usize]) -> Folder {
     let folder = Folder::new(name);
     let dir = folder.path();
     git(dir, &["init", "-q", "-b", "main"]);
@@ -69,14 +69,14 @@ fn project(name: &str, count: usize, at: &[usize]) -> Folder {
 
 // ---- a window --------------------------------------------------------------------------------------------------------------------------
 
-struct Scene {
+pub(super) struct Scene {
     _guard: crate::probe::WindowGuard,
-    handle: AnyWindowHandle,
-    workspace: Entity<Workspace>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) workspace: Entity<Workspace>,
 }
 
 /// A window with one tab, the real keys bound, and the project in `folder`; `split` is the side by side view of a change.
-fn scene(cx: &mut TestAppContext, folder: &Path, split: bool) -> Scene {
+pub(super) fn scene(cx: &mut TestAppContext, folder: &Path, split: bool) -> Scene {
     let folder = folder.to_path_buf();
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
@@ -98,7 +98,7 @@ fn scene(cx: &mut TestAppContext, folder: &Path, split: bool) -> Scene {
 }
 
 /// One frame of the window, a little time after the last one, and what was asked away from the window comes back.
-fn frame(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn frame(cx: &mut TestAppContext, scene: &Scene) {
     cx.update_window(scene.handle, |_, window, cx| {
         crate::widgets::advance_clock(Duration::from_millis(300));
         window.render_frame(cx);
@@ -108,7 +108,7 @@ fn frame(cx: &mut TestAppContext, scene: &Scene) {
 }
 
 /// The change of `path` over the panes, as a click in the list of changes opens it, and frames until it is read.
-fn open(cx: &mut TestAppContext, scene: &Scene, path: &str, mark: files::Mark, scope: Option<gitops::Scope>) {
+pub(super) fn open(cx: &mut TestAppContext, scene: &Scene, path: &str, mark: files::Mark, scope: Option<gitops::Scope>) {
     cx.update_window(scene.handle, |_, window, cx| {
         scene.workspace.update(cx, |ws, cx| ws.card_peek(Change { path: path.to_string(), mark }, scope, window, cx))
     })
@@ -123,7 +123,7 @@ fn open(cx: &mut TestAppContext, scene: &Scene, path: &str, mark: files::Mark, s
 }
 
 /// A key as a person presses it, through the window's own dispatch, and the frames after it.
-fn press(cx: &mut TestAppContext, scene: &Scene, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, scene: &Scene, keys: &str) {
     cx.update_window(scene.handle, |_, window, cx| window.press(keys, cx)).expect("the window is open");
     cx.run_until_parked();
     frame(cx, scene);
@@ -131,7 +131,7 @@ fn press(cx: &mut TestAppContext, scene: &Scene, keys: &str) {
 }
 
 /// A click on a control of the change, and the frames after it (the file is read for the first one).
-fn press_on(cx: &mut TestAppContext, scene: &Scene, prefix: &str, name: &str) {
+pub(super) fn press_on(cx: &mut TestAppContext, scene: &Scene, prefix: &str, name: &str) {
     click(cx, scene.handle, prefix, name);
     cx.run_until_parked();
     frame(cx, scene);
@@ -184,7 +184,7 @@ fn said_lines(cx: &mut TestAppContext, scene: &Scene) -> Vec<Vec<String>> {
     })
 }
 
-fn offset_of(cx: &mut TestAppContext, scene: &Scene) -> f32 {
+pub(super) fn offset_of(cx: &mut TestAppContext, scene: &Scene) -> f32 {
     cx.update(|cx| scene.workspace.read(cx).files.card.peek.as_ref().map_or(0.0, |peek| f32::from(peek.scroll.offset().y)))
 }
 
