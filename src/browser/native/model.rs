@@ -50,9 +50,8 @@ impl Default for PageState {
     }
 }
 
-/// One thing a page said about itself. The Windows page says only that a page did not load so far (`Failed`); the rest is said when it has the events for it.
+/// One thing a page said about itself: where it is, what it is called, that it loads or stopped, which way it can go in its history, and that it could not be loaded.
 #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
-#[cfg_attr(all(windows, feature = "native-browser"), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     Url(String),

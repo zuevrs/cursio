@@ -78,7 +78,7 @@ pub enum Event {
     Pressed,
     /// The cursor that the page asks for may be another: the page said so, or the pointer came to the page or left it. The window is drawn again, and asks `Host::cursor` there.
     Cursor,
-    /// A tab's page changed in the way `Change` says (so far, only that it did not load).
+    /// A tab's page changed in the way `Change` says: its address, its title, whether it loads, which way it can go in its history, or that it did not load.
     Page { tab: TabId, change: Change },
     /// A page asked for a window of its own (a link with a target, `window.open`) and a person asked for it: a new tab at this address.
     NewTab { from: TabId, url: String },
