@@ -7,10 +7,10 @@
 
 use super::*;
 
-/// What `devin acp` answered to `initialize` on 2026-11-21, as far as it was kept (the record keeps 300 characters of the frame): protocol 1, `loadSession`, prompts with images and embedded
-/// context and no audio, a key of its own, `cognition.ai/untrustedPageContent` with the value `true`, under `_meta` among the capabilities of a prompt, and MCP over http and sse: all SEEN. The
-/// record ends inside the session capabilities, which are `additionalDirectories`, `close`, `delete` and `list` (their shape is the saved pages' of 2026-11-18, not seen), and the agent's name
-/// and title (`affogato`, `Devin Agent`) and the ONE way to sign in (`devin-browser`) are the pages' too: that part of the frame is not in what was kept.
+/// What `devin acp` answered to `initialize`: protocol 1, `loadSession`, prompts with images and embedded context and no audio, a key of its own,
+/// `cognition.ai/untrustedPageContent` with the value `true`, under `_meta` among the capabilities of a prompt, and MCP over http and sse. The record of 2026-11-21 keeps 300 characters of the
+/// frame and ends where the session capabilities begin; those (`additionalDirectories`, `close`, `delete` and `list`), the agent's name and title (`affogato` and `Devin Agent`) and the ONE way
+/// to sign in (`devin-browser`) are as a real run of 2026-11-18 noted them in words, the frame itself not being kept.
 fn devin_initialize() -> Value {
     json!({"jsonrpc": "2.0", "id": 1, "result": {
         "protocolVersion": 1,
@@ -62,24 +62,34 @@ fn the_refusal_that_the_real_devin_made_is_read_by_its_code_and_the_thread_asks_
     assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })), "and no bare error stands beside the card: {told:?}");
 }
 
-#[test]
-fn the_same_refusal_with_nobody_to_ask_ends_the_thread_in_one_line_that_names_the_way_to_sign_in() {
+/// The one line that a Thread with nobody to ask ends in after the refusal.
+fn the_line_it_ends_in() -> String {
     let mut talk = Talk::new(Options { command: devin_command(), interactive: false, ..chatty() });
     talk.ev(Ev::Start);
     talk.hears(devin_initialize());
     talk.hears(refused(2));
     assert!(talk.exit.is_some(), "nobody can answer: it ends");
     let told = talk.heard();
-    let said = told
-        .iter()
+    told.iter()
         .find_map(|event| match event {
             chat::Event::Note { text, bad: true } => Some(text.clone()),
             _ => None,
         })
-        .unwrap_or_else(|| panic!("the Thread says why it ended: {told:?}"));
+        .unwrap_or_else(|| panic!("the Thread says why it ended: {told:?}"))
+}
+
+#[test]
+fn the_same_refusal_with_nobody_to_ask_ends_the_thread_in_one_line_that_names_the_way_to_sign_in() {
+    let said = the_line_it_ends_in();
     assert!(said.starts_with("no session: Authentication failed:"), "{said}");
     assert!(said.contains("sign in with --auth: devin-browser (Log in with browser)"), "it says the one way that `initialize` listed, in its own name: {said}");
-    // What the window makes of those words: no prefix of the engine's, and nothing of the code's name.
+}
+
+// What the window makes of those words is the window's (`chat_states`), which the headless build has not.
+#[cfg(feature = "gui")]
+#[test]
+fn the_window_shows_that_line_with_no_prefix_of_the_engines_and_nothing_of_the_codes_name() {
+    let said = the_line_it_ends_in();
     let shown = crate::chat_states::failure_words(&said, None);
     assert!(shown.starts_with("Authentication failed:") && !shown.contains("no session"), "{shown}");
 }

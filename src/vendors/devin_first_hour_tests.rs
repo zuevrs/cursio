@@ -45,15 +45,19 @@ fn a_pc_is_shown_where_the_page_of_devin_is_and_never_a_line_for_a_unix_shell() 
 }
 
 #[test]
-fn the_sign_in_of_devin_is_the_command_of_its_page_and_only_the_key_of_its_acp_server_says_it_is_signed_in() {
+fn the_sign_in_of_devin_is_the_command_of_its_page_and_the_key_of_its_acp_server_or_its_credentials_file_says_it_is_signed_in() {
     assert_eq!(devin().sign_in, "devin auth login");
     assert_eq!(sign_in_line(the_agent()), "devin auth login", "what is typed into a terminal pane to sign in: Cursio never reads what it stores");
-    // `devin acp` reads `WINDSURF_API_KEY` when it is set (its page says so); the folder of the program says nothing, and the exit code of `devin auth status` is
-    // not known, so it is not asked.
+    // Mended to the new fact (the real look of the card): `devin acp` reads `WINDSURF_API_KEY` when it is set (its page says so), and the real program printed `Logged in (via Devin)` to
+    // `devin auth status` with the file `~/.local/share/devin/credentials.toml` in its home (SEEN, 2026-11-21), so that file says it is signed in too. The rest of its folder says nothing,
+    // and the exit code of `devin auth status` was not kept, so it is not asked.
+    const CREDENTIALS: &str = ".local/share/devin/credentials.toml";
     let check = devin().first_screen.signed_in;
-    assert_eq!((check.files, check.vars, check.command), (&[][..], &["WINDSURF_API_KEY"][..], None));
+    assert_eq!((check.files, check.vars, check.command), (&[CREDENTIALS][..], &["WINDSURF_API_KEY"][..], None));
     assert_eq!(signed_in_from(&check, &|name| name == "WINDSURF_API_KEY", &|_| false, None), Some(true));
-    assert_eq!(signed_in_from(&check, &|_| false, &|_| true, None), None, "nothing says it is signed out: a person who is not asked is not told so");
+    assert_eq!(signed_in_from(&check, &|_| false, &|file| file == CREDENTIALS, None), Some(true), "the file that the program keeps once it is signed in");
+    assert_eq!(signed_in_from(&check, &|_| false, &|file| file == ".config/devin/config.json", None), None, "its settings file is there on its first run, signed in or not");
+    assert_eq!(signed_in_from(&check, &|_| false, &|_| false, None), None, "nothing says it is signed out: a person who is not asked is not told so");
     // Mended to the new fact (the real look of the card): its folder is `~/.config/devin`, which was SEEN and is no guess; it still says nothing of whether the program is here, because
     // a folder stays when a program is taken off, so the program has to be (the line used to say that the name of the folder was a guess).
     assert!(devin().first_screen.needs_its_program, "a folder is left behind by a program that was taken off, so a folder of that name is not proof that it is here");
@@ -75,5 +79,5 @@ fn the_row_of_devin_on_the_agents_page_has_its_lines_its_key_its_sign_in_and_the
 fn devin_has_a_line_that_updates_it_and_no_version_that_is_known_to_fail_and_no_feed_that_was_read() {
     assert_eq!(devin().update_line, Some("devin update"), "the command of its page that checks for updates and installs them");
     assert!(matches!(devin().update_feed, super::update_feed::Feed::None), "no page says where its newest version is told, so none is asked");
-    assert!(devin().known_bad.is_empty(), "no version of it is known to fail with Cursio: none was run");
+    assert!(devin().known_bad.is_empty(), "no version of it is known to fail with Cursio: the one that was run (3000.14.30821) did what the cells say");
 }
