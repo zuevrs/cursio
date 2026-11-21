@@ -154,7 +154,9 @@ impl Engine {
     }
 }
 
-#[cfg(test)]
+// The only test below is for Windows (the spelling of a device), so on any other system the module would hold nothing that uses `super::*` and the
+// headless clippy of the Linux job fails on the unused import (f258, 2026-11-21): the module is built for Windows only.
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
