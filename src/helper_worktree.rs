@@ -606,3 +606,6 @@ mod tests;
 #[cfg(test)]
 #[path = "helper_worktree_make_tests.rs"]
 mod make_tests;
+#[cfg(all(test, windows))]
+#[path = "helper_worktree_windows_tests.rs"]
+mod windows_tests;
