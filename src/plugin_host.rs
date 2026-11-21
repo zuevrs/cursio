@@ -787,6 +787,11 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
 
 /// Resolves the first word of `manifest.run` in `plugin_dir` first, then in `PATH`.
 pub fn resolve_run_argv(manifest: &PluginManifest, plugin_dir: &Path) -> Result<(PathBuf, Vec<String>), String> {
+    resolve_run_argv_on(manifest, plugin_dir, &std::env::var_os("PATH").unwrap_or_default())
+}
+
+/// `resolve_run_argv` for the PATH that is given: the one that a bare name is looked for in.
+fn resolve_run_argv_on(manifest: &PluginManifest, plugin_dir: &Path, path: &std::ffi::OsStr) -> Result<(PathBuf, Vec<String>), String> {
     let Some(first) = manifest.run.first() else {
         return Err("manifest `run` is empty".into());
     };
@@ -802,7 +807,7 @@ pub fn resolve_run_argv(manifest: &PluginManifest, plugin_dir: &Path) -> Result<
     if first.contains('/') && !Path::new(first).is_absolute() {
         return Err(format!("program `{first}` was not found in {}", plugin_dir.display()));
     }
-    Ok((PathBuf::from(first), args))
+    Ok((run_names::program_on(first, path), args))
 }
 
 // ---- Discovery --------------------------------------------------------------
@@ -4901,6 +4906,9 @@ mod windows_path_tests;
 // Which file a word of `run` stands for on this system (`demo.exe` where cargo builds that): the program that is started and the files that an approval pins.
 #[cfg(test)]
 mod run_names_tests;
+// A bare name in `run` (`npm`) is the file that Windows means by it.
+#[cfg(test)]
+mod bare_name_tests;
 // What a plugin's process is given of the environment: the names that the system's own programs need, and the places of a Unix only on a Unix.
 #[cfg(test)]
 mod run_env_tests;

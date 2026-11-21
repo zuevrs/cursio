@@ -310,6 +310,12 @@ pub(crate) fn build_start_failure(program: &str, plugin_dir: &Path, error: &std:
     format!("plugin build could not start in {}: {}", plugin_dir.display(), crate::io_words::not_started(program, error))
 }
 
+/// The program that the first word of a build line starts, with the PATH that the build is given in `env`: a bare name there (`npm`) is the file that
+/// Windows means by it (`run_names::program_on`, as the host reads a bare name of a `run` line).
+fn build_program(word: &str, env: &BTreeMap<String, String>) -> PathBuf {
+    plugin_host::run_names::program_on(word, std::ffi::OsStr::new(env.get("PATH").map_or("", String::as_str)))
+}
+
 /// What a build prints on one of its pipes: the whole lines of it that fit in `most` bytes. The pipe is read to its end whatever is in it. A line that is not
 /// UTF-8 (the tools of a Windows that is not English print in the code page of the console) is taken as the text that it can be: a reader that stopped at it
 /// would shut the pipe on a build that has more to print, and the build would end with the code of a pipe that is shut and not with its own. A line is held to
@@ -382,7 +388,7 @@ pub fn build_plugin_dir(
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
-    let mut cmd = crate::os_exec::command(program);
+    let mut cmd = crate::os_exec::command(build_program(program, &env));
     cmd.args(&argv[1..])
         .current_dir(plugin_dir)
         .env_clear()
@@ -857,6 +863,9 @@ pub fn run_dev_loop(
 }
 
 
+// A bare name in a build line is the file that Windows means by it.
+#[cfg(test)]
+mod program_tests;
 #[cfg(test)]
 mod status_tests;
 

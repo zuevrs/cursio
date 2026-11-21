@@ -1,6 +1,7 @@
-//! Which file a word of a manifest's `run` line stands for in a plugin's folder. The program that is started and the files that an approval
-//! pins are one question, so the answer is here once.
+//! Which file a word of a manifest's `run` line stands for in a plugin's folder, and what a program that a line names is started as. The program
+//! that is started and the files that an approval pins are one question, and a build line asks the other one, so the answers are here once.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// The file that `word` stands for in `dir`, links followed: the word as it is written where that is a file, else the word with an ending that a
@@ -14,4 +15,17 @@ pub fn file_in(dir: &Path, word: &str) -> Option<PathBuf> {
         return Some(written);
     }
     crate::os_exec::program_names(word).into_iter().filter(|name| name != word).map(|name| dir.join(name)).find(|path| is_file(path))
+}
+
+/// What the first word of a line that names a program is started as, with `path` as the PATH that a bare name is looked for in. Windows knows a program
+/// by the endings of its own list (`PATHEXT`: `npm` is `npm.cmd`) and `Command::new` adds `.exe` to a bare name and nothing else, so there a bare name
+/// is started as the file that `os_exec::find_program` finds for it. Every other system leaves a bare name to the program that starts it (a Unix finds
+/// it by that program's PATH), and so does a name with a place in it (the plugin's own file) and a name that no folder has: starting it fails as it always did.
+pub fn program_on(word: &str, path: &OsStr) -> PathBuf {
+    if cfg!(windows)
+        && let Some(file) = crate::os_exec::find_program(word, path)
+    {
+        return file;
+    }
+    PathBuf::from(word)
 }
