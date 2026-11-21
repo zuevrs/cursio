@@ -19,6 +19,7 @@ use crate::browser::native::model::TabId;
 use gpui_kit::{Bounds, DevicePixels, Pixels, PlatformSurfaceAttachment, px};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use windows::core::IUnknown;
 
 /// A card this small or smaller, in points, in either direction is no card: the page is taken away, as the Mac's is (a pane that is being dragged shut shows nothing of a page).
 const LEAST: f32 = 2.0;
@@ -32,6 +33,8 @@ pub trait Leaf {
     fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String>;
     /// The page is shown, or hidden: a hidden page draws nothing and is told that it is not seen.
     fn show(&self, shown: bool) -> Result<(), String>;
+    /// The web view is hung on `visual`, which is the surface's own: what it draws is drawn there.
+    fn root(&self, visual: &IUnknown) -> Result<(), String>;
 }
 
 /// Where a page is to stand in this frame: the card in the window's device pixels, and the window's scale.
@@ -48,6 +51,8 @@ struct Job {
     fit: Option<(i32, i32, f64)>,
     /// The page is shown (true) or hidden (false).
     show: Option<bool>,
+    /// The page is hung on its surface's visual, and the window's composition is made to commit it.
+    root: bool,
 }
 
 /// A leaf, and what it was last told, so that a frame that changes nothing asks the web view nothing.
@@ -58,11 +63,13 @@ struct Slot {
     fitted: Option<(i32, i32, u64)>,
     /// Whether the page was last shown or hidden. None before either.
     shown: Option<bool>,
+    /// Whether the page was hung on its surface's visual. It is hung once, when it is first shown: a page that is not in front is not hung yet.
+    rooted: bool,
 }
 
 impl Slot {
     fn new(tab: TabId, leaf: Rc<dyn Leaf>) -> Slot {
-        Slot { tab, leaf, fitted: None, shown: None }
+        Slot { tab, leaf, fitted: None, shown: None, rooted: false }
     }
 
     /// What is to be done so that this leaf stands as `stand` says, or nowhere. The surface of a page that stands is put in its rectangle in every frame (the window learns from the call where the
@@ -81,6 +88,10 @@ impl Slot {
                     self.shown = Some(true);
                     job.show = Some(true);
                 }
+                if !self.rooted {
+                    self.rooted = true;
+                    job.root = true;
+                }
             }
             None => {
                 if self.shown != Some(false) {
@@ -94,10 +105,14 @@ impl Slot {
     }
 }
 
-/// Writes down a call of the web view that was refused. Nothing else is done: a page that cannot be sized is not a reason to leave the surface or the other pages alone.
-fn note(what: &str, result: Result<(), String>) {
-    if let Err(why) = result {
-        log::warn!("the page could not be {what}: {why}");
+/// Writes down a call of the web view that was refused, and says whether it was taken. Nothing else is done: a page that cannot be sized is not a reason to leave the surface or the other pages alone.
+fn note(what: &str, result: Result<(), String>) -> bool {
+    match result {
+        Ok(()) => true,
+        Err(why) => {
+            log::warn!("the page could not be {what}: {why}");
+            false
+        }
     }
 }
 
@@ -116,6 +131,23 @@ fn run(leaf: &dyn Leaf, job: Job) {
     }
     if let Some(shown) = job.show {
         note(if shown { "shown" } else { "hidden" }, leaf.show(shown));
+    }
+    if job.root {
+        hang(leaf);
+    }
+}
+
+/// Hangs the page on its surface's visual, and makes the window's composition commit it (layer::commit): nothing of the page is seen until it has. A page that could not be hung is not committed.
+fn hang(leaf: &dyn Leaf) {
+    let Some(surface) = leaf.surface() else { return };
+    let visual = surface.platform_handle().map_err(|error| error.to_string()).and_then(layer::visual_of);
+    match visual {
+        Ok(visual) => {
+            if note("hung on its surface", leaf.root(&visual)) {
+                layer::commit(surface);
+            }
+        }
+        Err(why) => log::warn!("the page could not find its surface's visual: {why}"),
     }
 }
 
@@ -194,15 +226,21 @@ mod tests {
         format!("{},{} {}x{}", bounds.origin.x.0, bounds.origin.y.0, bounds.size.width.0, bounds.size.height.0)
     }
 
-    /// What the window's composition keeps of a native surface: its rectangle. It writes every rectangle it is given in the log.
+    /// What the window's composition keeps of a native surface: its rectangle. It writes every rectangle it is given in the log, and keeps the place in the log of each one that was not the rectangle it had:
+    /// the window's composition asks the visual (and commits the device) only for those.
     struct Plane {
         name: &'static str,
         bounds: Cell<Bounds<DevicePixels>>,
         log: Log,
+        changes: RefCell<Vec<usize>>,
+        handle_is_a_visual: Cell<bool>,
     }
 
     impl PlatformSurfaceAttachment for Plane {
         fn set_bounds(&self, bounds: Bounds<DevicePixels>) -> gpui_kit::Result<()> {
+            if bounds != self.bounds.get() {
+                self.changes.borrow_mut().push(self.log.borrow().len());
+            }
             self.log.borrow_mut().push(format!("{} put {}", self.name, rect(bounds)));
             self.bounds.set(bounds);
             Ok(())
@@ -221,8 +259,19 @@ mod tests {
         }
 
         fn platform_handle(&self) -> gpui_kit::Result<Box<dyn Any>> {
-            Ok(Box::new(0_usize))
+            if self.handle_is_a_visual.get() { Ok(Box::new(layer::some_object())) } else { Ok(Box::new(0_usize)) }
         }
+    }
+
+    impl Plane {
+        fn changes(&self) -> Vec<usize> {
+            self.changes.borrow().clone()
+        }
+    }
+
+    /// What the placing does when it hangs a page on its surface: the page is hung, and the surface's rectangle is changed (one pixel wider) and put back, so that the window's composition commits.
+    fn hung(name: &str, x: i32, y: i32, width: i32, height: i32) -> Vec<String> {
+        vec![format!("{name} root"), format!("{name} put {x},{y} {}x{height}", width + 1), format!("{name} put {x},{y} {width}x{height}")]
     }
 
     /// A tab's leaf: a surface and a page that write what they are asked in the log. The page refuses where it is told to, as a web view that is closing does.
@@ -231,6 +280,7 @@ mod tests {
         plane: Plane,
         log: Log,
         refuses: Cell<bool>,
+        refuses_root: Cell<bool>,
     }
 
     impl Sheet {
@@ -253,11 +303,16 @@ mod tests {
             self.log.borrow_mut().push(format!("{} show {shown}", self.name));
             self.answer()
         }
+
+        fn root(&self, _visual: &IUnknown) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("{} root", self.name));
+            if self.refuses_root.get() { Err("the web view is closing".to_string()) } else { Ok(()) }
+        }
     }
 
     fn sheet(name: &'static str, log: &Log) -> Rc<Sheet> {
-        let plane = Plane { name, bounds: Cell::new(Bounds::default()), log: log.clone() };
-        Rc::new(Sheet { name, plane, log: log.clone(), refuses: Cell::new(false) })
+        let plane = Plane { name, bounds: Cell::new(Bounds::default()), log: log.clone(), changes: RefCell::new(Vec::new()), handle_is_a_visual: Cell::new(true) };
+        Rc::new(Sheet { name, plane, log: log.clone(), refuses: Cell::new(false), refuses_root: Cell::new(false) })
     }
 
     /// A placing of these sheets as tabs 1, 2, 3 ...
@@ -288,13 +343,15 @@ mod tests {
 
     #[test]
     fn the_page_is_put_in_the_card_and_fitted_to_it_at_100_125_and_150_percent() {
-        for (scale, put, fit) in [(1.0_f32, "40,40 560x400", "560x400 at 1"), (1.25, "50,50 700x500", "700x500 at 1.25"), (1.5, "60,60 840x600", "840x600 at 1.5")] {
+        for (scale, x, y, width, height) in [(1.0_f32, 40, 40, 560, 400), (1.25, 50, 50, 700, 500), (1.5, 60, 60, 840, 600)] {
             let log = new_log();
             let a = sheet("a", &log);
             let placing = placing(&[&a]);
             placing.select(1);
             placing.place(scale, standard());
-            assert_eq!(lines(&log), [format!("a put {put}"), format!("a fit {fit}"), "a show true".to_string()], "at {scale}");
+            let mut want = vec![format!("a put {x},{y} {width}x{height}"), format!("a fit {width}x{height} at {scale}"), "a show true".to_string()];
+            want.extend(hung("a", x, y, width, height));
+            assert_eq!(lines(&log), want, "at {scale}");
         }
     }
 
@@ -381,7 +438,9 @@ mod tests {
         let placing = placing(&[&a]);
         placing.select(1);
         placing.place(1.0, card(10.0, 10.0, 2.5, 2.5));
-        assert_eq!(lines(&log), ["a put 10,10 3x3", "a fit 3x3 at 1", "a show true"], "a card a little bigger than that is a card");
+        let mut want = vec!["a put 10,10 3x3".to_string(), "a fit 3x3 at 1".to_string(), "a show true".to_string()];
+        want.extend(hung("a", 10, 10, 3, 3));
+        assert_eq!(lines(&log), want, "a card a little bigger than that is a card");
     }
 
     #[test]
@@ -391,10 +450,15 @@ mod tests {
         let placing = placing(&[&a, &b]);
         placing.select(1);
         placing.place(1.0, standard());
-        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1", "a show true", "b put 0,0 0x0", "b show false"]);
+        let mut want = vec!["a put 40,40 560x400".to_string(), "a fit 560x400 at 1".to_string(), "a show true".to_string()];
+        want.extend(hung("a", 40, 40, 560, 400));
+        want.extend(["b put 0,0 0x0".to_string(), "b show false".to_string()]);
+        assert_eq!(lines(&log), want);
         placing.select(2);
         placing.place(1.0, standard());
-        assert_eq!(lines(&log), ["a put 40,40 0x0", "a show false", "b put 40,40 560x400", "b fit 560x400 at 1", "b show true"]);
+        let mut want = vec!["a put 40,40 0x0".to_string(), "a show false".to_string(), "b put 40,40 560x400".to_string(), "b fit 560x400 at 1".to_string(), "b show true".to_string()];
+        want.extend(hung("b", 40, 40, 560, 400));
+        assert_eq!(lines(&log), want, "the second page is hung when it is first shown, and the first is not hung again when it comes back");
         assert_eq!(a.plane.bounds(), Bounds { origin: point(DevicePixels(40), DevicePixels(40)), size: size(DevicePixels(0), DevicePixels(0)) });
         placing.select(1);
         placing.place(1.0, standard());
@@ -437,8 +501,89 @@ mod tests {
         let placing = placing(&[&a]);
         placing.select(1);
         placing.place(1.0, standard());
-        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1", "a show true"], "the fit was refused and the page is shown all the same");
+        let mut want = vec!["a put 40,40 560x400".to_string(), "a fit 560x400 at 1".to_string(), "a show true".to_string()];
+        want.extend(hung("a", 40, 40, 560, 400));
+        assert_eq!(lines(&log), want, "the fit was refused and the page is shown and hung all the same");
         placing.place(1.0, standard());
         assert_eq!(lines(&log), ["a put 40,40 560x400"], "what was refused is not asked again until something changes");
+    }
+
+    fn device(x: i32, y: i32, width: i32, height: i32) -> Bounds<DevicePixels> {
+        Bounds { origin: point(DevicePixels(x), DevicePixels(y)), size: size(DevicePixels(width), DevicePixels(height)) }
+    }
+
+    #[test]
+    fn a_page_is_hung_on_its_surface_and_committed_by_a_rectangle_that_changes_after_it() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        let all = lines(&log);
+        let hung_at = all.iter().position(|line| line == "a root").expect("the page was hung");
+        // The window's composition commits the device of a surface when the surface is given a rectangle that is not the one it has (a rectangle that is the same is not asked of the visual at
+        // all), and nothing of a page that was hung on a visual is seen until that device has committed.
+        assert!(a.plane.changes().iter().any(|&at| at > hung_at), "a change of the rectangle came after the page was hung: {all:?}");
+        assert_eq!(a.plane.bounds(), device(40, 40, 560, 400), "the surface ends in the card, as it was");
+    }
+
+    #[test]
+    fn a_page_is_hung_once_and_committed_once() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        lines(&log);
+        let changes = a.plane.changes().len();
+        for _ in 0..3 {
+            placing.place(1.0, standard());
+            assert_eq!(lines(&log), ["a put 40,40 560x400"]);
+        }
+        assert_eq!(a.plane.changes().len(), changes, "a frame that changes nothing is not a commit");
+        // A page that is hidden and shown again is hung already.
+        placing.place(1.0, None);
+        placing.place(1.0, standard());
+        assert!(!lines(&log).contains(&"a root".to_string()));
+    }
+
+    #[test]
+    fn a_page_that_is_not_in_front_is_not_hung_until_it_comes_to_the_front() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let placing = placing(&[&a, &b]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        let first = lines(&log);
+        assert!(first.contains(&"a root".to_string()) && !first.contains(&"b root".to_string()), "{first:?}");
+        placing.select(2);
+        placing.place(1.0, standard());
+        let second = lines(&log);
+        assert!(second.contains(&"b root".to_string()) && !second.contains(&"a root".to_string()), "{second:?}");
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_hung_is_not_committed_and_is_not_asked_again() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        a.refuses_root.set(true);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1", "a show true", "a root"], "no rectangle is changed after a root that was refused");
+        assert_eq!(a.plane.changes().len(), 1, "the one change is the card itself");
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400"]);
+    }
+
+    #[test]
+    fn a_surface_that_has_no_visual_is_not_hung() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        a.plane.handle_is_a_visual.set(false);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1", "a show true"], "a handle that is not a visual is nothing to hang a page on");
     }
 }

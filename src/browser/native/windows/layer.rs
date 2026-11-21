@@ -39,8 +39,23 @@ pub(super) fn take_away(surface: &dyn PlatformSurfaceAttachment) {
     let _ = surface.set_bounds(Bounds { origin: surface.bounds().origin, size: size(DevicePixels(0), DevicePixels(0)) });
 }
 
+/// Has the window's composition commit what is hung on the surface: the surface's rectangle is changed (one pixel wider) and put back at once. A web view that is hung on the surface's visual
+/// (`put_RootVisualTarget`) shows nothing until the device that made the visual commits, and the program cannot commit it. The window's composition does it each time a surface is given a rectangle
+/// that is not the one it has, and does not touch the visual when the rectangle is the same; so the rectangle is the one thing that a program can change to make it commit. A page that changes
+/// after that (a new frame, a scroll, another site) needs no more commits, because the web view's own process hands those to the window.
+///
+/// WHY A WIGGLE AND NOT A HOOK. A commit of its own would be a call in GPUI Fast: a method of the surface's attachment, or a hook after the order of the surfaces is set. The attachment has none, and the
+/// crate is one that Cursio takes as it is and cannot change. The wiggle asks only what the attachment offers, costs two commits of a device that commits at every frame that moves a card anyway, and
+/// is done once for each page, when it is hung. Where GPUI Fast gets such a call, this is the one place that changes.
+pub(super) fn commit(surface: &dyn PlatformSurfaceAttachment) {
+    let at = surface.bounds();
+    let wider = Bounds { origin: at.origin, size: size(DevicePixels(at.size.width.0 + 1), at.size.height) };
+    let _ = surface.set_bounds(wider);
+    let _ = surface.set_bounds(at);
+}
+
 /// The visual that a surface's handle is: an `IUnknown`, as GPUI Fast hands it out (the Mac's layer hands out a number, an `NSView`).
-fn visual_of(handle: Box<dyn Any>) -> Result<IUnknown, String> {
+pub(super) fn visual_of(handle: Box<dyn Any>) -> Result<IUnknown, String> {
     handle.downcast::<IUnknown>().map(|visual| *visual).map_err(|_| "the native view's handle is not a DirectComposition visual".to_string())
 }
 
@@ -63,32 +78,34 @@ impl Surface {
     }
 }
 
+/// A COM object to stand for a surface's visual in the tests of this folder: all that is asked of a visual is that it is an `IUnknown`.
+#[cfg(test)]
+pub(super) fn some_object() -> IUnknown {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+    // SAFETY: a stream on memory that it allocates itself (a null handle) and frees with its last reference; nothing else is touched.
+    let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }.expect("a stream on memory");
+    stream.into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use gpui_kit::{Point, px};
     use std::cell::{Cell, RefCell};
-    use windows::Win32::Foundation::HGLOBAL;
-    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
-
-    /// A COM object to stand for the layer's visual: all that the layer asks of it is that it is an `IUnknown`.
-    fn some_object() -> IUnknown {
-        // SAFETY: a stream on memory that it allocates itself (a null handle) and frees with its last reference; nothing else is touched.
-        let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }.expect("a stream on memory");
-        stream.into()
-    }
 
     /// What the window's composition keeps of a native surface: its rectangle, and every call it was given, in order. It refuses the rectangle where it is told to, as a visual that the
     /// system cannot place does.
     struct Stand {
         bounds: Cell<Bounds<DevicePixels>>,
         calls: RefCell<Vec<String>>,
+        rects: RefCell<Vec<Bounds<DevicePixels>>>,
         refuses: Cell<bool>,
     }
 
     impl Stand {
         fn new() -> Stand {
-            Stand { bounds: Cell::new(Bounds::default()), calls: RefCell::new(Vec::new()), refuses: Cell::new(false) }
+            Stand { bounds: Cell::new(Bounds::default()), calls: RefCell::new(Vec::new()), rects: RefCell::new(Vec::new()), refuses: Cell::new(false) }
         }
 
         fn calls(&self) -> Vec<String> {
@@ -99,6 +116,7 @@ mod tests {
     impl PlatformSurfaceAttachment for Stand {
         fn set_bounds(&self, bounds: Bounds<DevicePixels>) -> gpui_kit::Result<()> {
             self.calls.borrow_mut().push("bounds".to_string());
+            self.rects.borrow_mut().push(bounds);
             if self.refuses.get() {
                 return Err(std::io::Error::other("the system does not take the rectangle").into());
             }
@@ -197,6 +215,25 @@ mod tests {
         take_away(&stand);
         assert_eq!(stand.bounds(), Bounds::default());
         assert_eq!(stand.calls(), ["bounds", "bounds"], "the surface was asked both times, and nothing else of it");
+    }
+
+    #[test]
+    fn a_commit_is_a_rectangle_one_pixel_wider_that_is_put_back_at_once() {
+        let stand = Stand::new();
+        assert!(put(&stand, device(50, 50, 700, 500)));
+        stand.rects.borrow_mut().clear();
+        commit(&stand);
+        assert_eq!(*stand.rects.borrow(), [device(50, 50, 701, 500), device(50, 50, 700, 500)], "a rectangle that is not the one the surface has, and then the one it had");
+        assert_eq!(stand.bounds(), device(50, 50, 700, 500));
+    }
+
+    #[test]
+    fn a_surface_that_does_not_take_the_rectangle_is_not_made_to_commit_and_nothing_fails() {
+        let stand = Stand::new();
+        stand.refuses.set(true);
+        commit(&stand);
+        assert_eq!(stand.bounds(), Bounds::default());
+        assert_eq!(stand.calls(), ["bounds", "bounds"]);
     }
 
     #[test]
