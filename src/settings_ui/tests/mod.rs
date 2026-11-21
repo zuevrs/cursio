@@ -25,6 +25,7 @@ mod agents_health_said;
 mod agents_press;
 mod font_cells;
 mod pane_room;
+mod head_edge;
 mod lens_rows;
 mod scrollbar;
 mod selection_picks;
