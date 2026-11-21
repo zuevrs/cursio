@@ -9,15 +9,17 @@
 
 use super::super::model::{Place, TabId};
 use super::super::{Event, Events};
-use super::nav::{Going, Told};
+use super::nav::{self, Going, Told};
 use super::web::its;
 use super::wire;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2, ICoreWebView2NavigationStartingEventArgs, ICoreWebView2NavigationStartingEventHandler};
-use webview2_com::{NavigationStartingEventHandler, take_pwstr};
-use windows::core::PWSTR;
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2, ICoreWebView2NavigationStartingEventArgs, ICoreWebView2NavigationStartingEventHandler, ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2NewWindowRequestedEventHandler,
+};
+use webview2_com::{NavigationStartingEventHandler, NewWindowRequestedEventHandler, take_pwstr};
+use windows::core::{BOOL, PWSTR};
 
 /// The start of a navigation, as a handler is given it: the address that it is to, and the one thing that the handler can do about it.
 pub(super) trait Start {
@@ -65,18 +67,71 @@ fn start_handler(place: Place, tab: TabId, events: &Arc<Events>, going: &Rc<RefC
     NavigationStartingEventHandler::create(Box::new(move |_page, args| wire::tell(&handler_events, || on_start(&args?, place, tab, &going))))
 }
 
+/// A request of a page for a window of its own, as a handler is given it: the address, whether a person asked, and the one thing that the handler can do about it.
+pub(super) trait Asked {
+    /// The address that the window is to open at, in the system's own form.
+    fn uri(&self) -> Result<String, String>;
+    /// Whether a person asked for the window (a click or a key, as the system says it). A flag that cannot be read says no.
+    fn by_a_person(&self) -> bool;
+    /// The request is the program's to answer: the system opens no window of its own for it.
+    fn handle(&self) -> Result<(), String>;
+}
+
+impl Asked for ICoreWebView2NewWindowRequestedEventArgs {
+    fn uri(&self) -> Result<String, String> {
+        let mut text = PWSTR::null();
+        // SAFETY: the arguments are a live object of the event that is being handled, on this thread; the call writes a text that is the caller's to free, which `take_pwstr` does.
+        unsafe { self.Uri(&mut text) }.map_err(its("the address of a window that a page asked for"))?;
+        Ok(take_pwstr(text))
+    }
+
+    fn by_a_person(&self) -> bool {
+        let mut yes = BOOL(0);
+        // SAFETY: as above.
+        unsafe { self.IsUserInitiated(&mut yes) }.is_ok() && yes.as_bool()
+    }
+
+    fn handle(&self) -> Result<(), String> {
+        // SAFETY: as above.
+        unsafe { self.SetHandled(true) }.map_err(its("SetHandled"))
+    }
+}
+
+/// What a handler does with a request of the page of `tab` for a window: it answers it as handled first, whatever comes of it (a window that the system opens by itself is one that the program cannot hold, so one that cannot be
+/// handled is the end of the web view), and then tells the window to open a tab where the plan says so (`nav::new_window`).
+fn on_window(args: &dyn Asked, tab: TabId) -> Option<Event> {
+    if let Err(why) = args.handle() {
+        return Some(Event::Down { why: format!("a window that a page of tab {tab} asked for could not be handled: {why}") });
+    }
+    let uri = match args.uri() {
+        Ok(uri) => uri,
+        Err(why) => {
+            log::warn!("the address of a window that a page of tab {tab} asked for could not be read, so none is opened: {why}");
+            return None;
+        }
+    };
+    nav::new_window(&uri, args.by_a_person()).map(|url| Event::NewTab { from: tab, url })
+}
+
+/// The handler of the requests of a page for a window of its own.
+fn window_handler(tab: TabId, events: &Arc<Events>) -> ICoreWebView2NewWindowRequestedEventHandler {
+    let handler_events = events.clone();
+    NewWindowRequestedEventHandler::create(Box::new(move |_page, args| wire::tell(&handler_events, || on_window(&args?, tab))))
+}
+
 /// The handlers that a page has, with what it takes to take them away. Only what the plan has written so far is here.
 pub(super) struct Watching {
     view: ICoreWebView2,
     /// The numbers that the system gave each handler when it was added (`remove_X` takes them away); none for one that was not added.
     starting: Cell<Option<i64>>,
     frame_starting: Cell<Option<i64>>,
+    new_window: Cell<Option<i64>>,
 }
 
 impl Watching {
     /// Adds the handlers of the page of `tab`, which is `view`. A page that cannot be given all of them is a page that cannot be held to what it may do: none stays, and the page is not used.
     pub(super) fn add(view: &ICoreWebView2, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> Result<Watching, String> {
-        let watching = Watching { view: view.clone(), starting: Cell::new(None), frame_starting: Cell::new(None) };
+        let watching = Watching { view: view.clone(), starting: Cell::new(None), frame_starting: Cell::new(None), new_window: Cell::new(None) };
         match watching.add_all(tab, events, going) {
             Ok(()) => Ok(watching),
             Err(why) => {
@@ -94,6 +149,9 @@ impl Watching {
         // SAFETY: as above.
         unsafe { self.view.add_FrameNavigationStarting(&start_handler(Place::Frame, tab, events, going), &mut token) }.map_err(its("add_FrameNavigationStarting"))?;
         self.frame_starting.set(Some(token));
+        // SAFETY: as above.
+        unsafe { self.view.add_NewWindowRequested(&window_handler(tab, events), &mut token) }.map_err(its("add_NewWindowRequested"))?;
+        self.new_window.set(Some(token));
         Ok(())
     }
 
@@ -105,6 +163,9 @@ impl Watching {
         }
         if let Some(token) = self.frame_starting.take() {
             note("FrameNavigationStarting", unsafe { self.view.remove_FrameNavigationStarting(token) });
+        }
+        if let Some(token) = self.new_window.take() {
+            note("NewWindowRequested", unsafe { self.view.remove_NewWindowRequested(token) });
         }
     }
 }
@@ -192,6 +253,74 @@ mod tests {
         match heard(&args, Place::Main, &going) {
             Some(Event::Down { why }) => assert!(why.contains("tab 4") && why.contains("could not be cancelled") && why.contains("past cancelling"), "{why}"),
             other => panic!("the page cannot be held, which the window is told as the end of the web view: {other:?}"),
+        }
+    }
+
+    /// A request for a window that writes whether it was handled, and refuses to be read or to be handled where it is told to.
+    struct Request {
+        uri: Result<String, String>,
+        person: bool,
+        refuses: bool,
+        handled: Cell<bool>,
+    }
+
+    impl Request {
+        fn to(uri: &str, person: bool) -> Request {
+            Request { uri: Ok(uri.to_string()), person, refuses: false, handled: Cell::new(false) }
+        }
+    }
+
+    impl Asked for Request {
+        fn uri(&self) -> Result<String, String> {
+            self.uri.clone()
+        }
+
+        fn by_a_person(&self) -> bool {
+            self.person
+        }
+
+        fn handle(&self) -> Result<(), String> {
+            self.handled.set(true);
+            if self.refuses { Err("the request is past handling".to_string()) } else { Ok(()) }
+        }
+    }
+
+    #[test]
+    fn a_window_that_a_person_asked_for_is_handled_and_the_window_is_told_to_open_a_tab() {
+        let request = Request::to("https://example.com/pop?a=b", true);
+        assert_eq!(on_window(&request, 4), Some(Event::NewTab { from: 4, url: "https://example.com/pop?a=b".to_string() }));
+        assert!(request.handled.get(), "the system opens no window of its own");
+    }
+
+    #[test]
+    fn a_window_that_a_page_opens_by_itself_is_handled_and_is_no_tab() {
+        let request = Request::to("https://example.com/auto", false);
+        assert_eq!(on_window(&request, 4), None);
+        assert!(request.handled.get());
+    }
+
+    #[test]
+    fn a_window_at_an_address_that_is_no_page_of_the_web_is_handled_and_is_no_tab() {
+        for uri in ["mailto:a@b.c", "about:blank", "javascript:alert(1)", "file:///C:/Windows/win.ini"] {
+            let request = Request::to(uri, true);
+            assert_eq!(on_window(&request, 4), None, "{uri}");
+            assert!(request.handled.get(), "{uri}");
+        }
+    }
+
+    #[test]
+    fn an_address_that_cannot_be_read_is_handled_and_is_no_tab() {
+        let request = Request { uri: Err("the system gave no text".to_string()), person: true, refuses: false, handled: Cell::new(false) };
+        assert_eq!(on_window(&request, 4), None);
+        assert!(request.handled.get());
+    }
+
+    #[test]
+    fn a_window_that_cannot_be_handled_is_the_end_of_the_web_view() {
+        let request = Request { uri: Ok("https://example.com/pop".to_string()), person: true, refuses: true, handled: Cell::new(false) };
+        match on_window(&request, 4) {
+            Some(Event::Down { why }) => assert!(why.contains("tab 4") && why.contains("could not be handled") && why.contains("past handling"), "{why}"),
+            other => panic!("a window that the system opens by itself cannot be held, which the window is told as the end of the web view: {other:?}"),
         }
     }
 
