@@ -136,8 +136,8 @@
 //!                     unless the config says `new_tab = "thread"`, so a script that wants the page for the first frame says this instead); with
 //!                     `split` the Thread in front is split to the right and the new pane is the page, as Split right does where a new tab is a Thread,
 //!                     and with `split down` it is split down, as Split down does (the page is a Thread that has said nothing, so a second one splits
-//!                     it again: three pages one over the other, a half and two quarters of the height; the key Equalize panes, `ctrl-cmd-=`, gives each
-//!                     split a half and does not make them thirds, which a config with `autobalance_panes = true` does)
+//!                     it again: three pages one over the other, a half and two quarters of the height; the key Equalize panes, `ctrl-cmd-=`, makes them
+//!                     thirds, as a config with `autobalance_panes = true` does when a pane opens, and it gave every split a half until zone S6)
 //! sever               cut the connection to the session server
 //! procs COMMAND | MEMORY [| FOLDER] ; ...   what the pane in front runs, GIVEN (an offscreen build; `procs none` is nothing): under the golden
 //!                     check the window never looks at the machine for a pane's programs, and a look at a real one gives a memory word that moves

@@ -17,7 +17,7 @@ const C: PaneId = 103;
 
 /// The most that the widths of `n` panes in a row that are even may differ: every split takes the gap between its two sides from the room of the panes
 /// after it, so each pane is a gap's share (the gap over the panes still to come) narrower than the one before it; those add up to this, and a point for the
-/// arithmetic of the windows. It is under two hundredths of a row, where Equalize leaves the first of three panes twice as wide as the others.
+/// arithmetic of the windows. It is under two hundredths of a row, where a split at a half leaves the first of three panes twice as wide as the others.
 fn even_to(n: usize) -> f32 {
     GAP * (2..n).map(|j| 1.0 / j as f32).sum::<f32>() + 1.0
 }

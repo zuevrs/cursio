@@ -58,17 +58,33 @@ fn leaves(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<PaneId>
     cx.update(|cx| workspace.read(cx).tabs[0].root.leaves())
 }
 
+/// How far one press moves the first divider of the tab in front: a twentieth of the room its split divides (Rex Beta's `pane.resize` is five per cent of the split;
+/// it was a fixed 24 points, which is a twentieth of a window 480 points wide and a sliver of any other).
+fn step_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> f32 {
+    cx.update(|cx| {
+        let divider = workspace.read(cx).layout.dividers.first().expect("a divider").clone();
+        let room = match divider.axis {
+            Axis::Columns => divider.parent.w,
+            Axis::Rows => divider.parent.h,
+        };
+        crate::layout::RESIZE_SHARE * (room - GAP)
+    })
+}
+
+// Mended to the new fact (zone S6): the step of the key is a share of the room of the split, not 24 points; the two lines that read `RESIZE_STEP` read `step_of`.
 #[gpui_kit::test]
 fn control_command_and_an_arrow_moves_the_divider_one_step_the_way_of_the_arrow(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, &[1, 2], 1);
     let start = divider_at(cx, &workspace);
+    let step = step_of(cx, &workspace);
+    assert!((step - 24.0).abs() > 4.0, "the window is wide enough for a twentieth to be told from the old 24 points: {step}");
     press(cx, handle, "cmd-ctrl-right");
     let right = divider_at(cx, &workspace);
-    assert!((right - start - crate::layout::RESIZE_STEP).abs() <= 1.0, "a step to the right: {start} -> {right}");
+    assert!((right - start - step).abs() <= 1.0, "a step to the right: {start} -> {right}, a step is {step}");
     press(cx, handle, "cmd-ctrl-left");
     press(cx, handle, "cmd-ctrl-left");
     let left = divider_at(cx, &workspace);
-    assert!((start - left - crate::layout::RESIZE_STEP).abs() <= 1.0, "the divider went back and a step further: {start} -> {left}");
+    assert!((start - left - step).abs() <= 1.0, "the divider went back and a step further: {start} -> {left}, a step is {step}");
     // The panes are the same panes in the same order.
     assert_eq!(leaves(cx, &workspace), [1, 2]);
 }

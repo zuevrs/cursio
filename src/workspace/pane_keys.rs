@@ -1,5 +1,5 @@
 //! Two pairs of keys for the panes of the tab in front (`t1`, as a multiplexer has them; Tern's arrows): `⌃⌘` and an arrow moves a divider
-//! of the pane that has the keyboard one step (`layout::RESIZE_STEP`) the way of the arrow, and `⌥⇧⌘` and an arrow moves the PANE itself
+//! of the pane that has the keyboard one step (`layout::RESIZE_SHARE` of the room of its split) the way of the arrow, and `⌥⇧⌘` and an arrow moves the PANE itself
 //! against the pane that lies that way (`layout::rearrange`, the one rule that carrying a head and the menu's Move use), keeping the keyboard
 //! in it. Where the pane has no neighbour that way, nothing happens: no tab changes, nothing is said. The split buttons of the bar and ⌘D
 //! are `bar.rs` and `actions.rs`; this file is only the arrows.
@@ -19,7 +19,12 @@ impl Workspace {
             Axis::Columns => divider.rect.x + divider.rect.w / 2.0,
             Axis::Rows => divider.rect.y + divider.rect.h / 2.0,
         };
-        let moved = middle + if to_second { layout::RESIZE_STEP } else { -layout::RESIZE_STEP };
+        let room = match divider.axis {
+            Axis::Columns => divider.parent.w,
+            Axis::Rows => divider.parent.h,
+        };
+        let step = layout::RESIZE_SHARE * (room - GAP).max(1.0);
+        let moved = middle + if to_second { step } else { -step };
         let ratio = layout::ratio_for(divider.parent, divider.axis, GAP, moved);
         let path = divider.path.clone();
         let root = &mut self.tabs[self.active].root;
