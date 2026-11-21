@@ -24,7 +24,7 @@ fn stand_in(agent: &str) -> String {
 /// A window with one tab and one pane, `pane`: `agent` at `session`, in `folder`, in its own screen (the program `binary` in front, which says the title
 /// `title`) or in a Thread. Nothing of it is started.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn scene_of(cx: &mut TestAppContext, pane: PaneId, agent: &'static str, binary: &'static str, folder: &'static str, session: &'static str, form: Form, title: Option<&'static str>) -> Scene {
+fn scene_of(cx: &mut TestAppContext, pane: PaneId, agent: &'static str, binary: &'static str, folder: &'static str, session: &'static str, form: Form, title: Option<&'static str>) -> Scene {
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.agents.push(crate::config::AgentConfig { name: agent.to_string(), command: stand_in(agent) });
@@ -41,14 +41,14 @@ pub(super) fn scene_of(cx: &mut TestAppContext, pane: PaneId, agent: &'static st
 }
 
 /// The Thread of `agent` is up at `session` in this pane: the agent says who it is and which session, and the name of the session when it has named it.
-pub(super) fn thread_comes_up(terminal: &mut Terminal, agent: &str, folder: &str, session: &str, named: Option<&str>, cx: &mut Context<Terminal>) {
+fn thread_comes_up(terminal: &mut Terminal, agent: &str, folder: &str, session: &str, named: Option<&str>, cx: &mut Context<Terminal>) {
     let mut told = vec![chat::Event::Reset, chat::Event::Hello { who: agent.into(), cwd: format!("/tmp/{folder}"), ready: true, session: Some(session.into()) }];
     told.extend(named.map(|title| chat::Event::Titled { title: Some(title.into()) }));
     terminal.hears(&told, cx);
 }
 
 /// The agent's own screen is up in this pane: the program is in front, in `folder`, and says its title.
-pub(super) fn screen_comes_up(terminal: &mut Terminal, binary: &str, folder: &str, title: Option<&str>, resumes: Option<&str>, cx: &mut Context<Terminal>) {
+fn screen_comes_up(terminal: &mut Terminal, binary: &str, folder: &str, title: Option<&str>, resumes: Option<&str>, cx: &mut Context<Terminal>) {
     terminal.info_is(binary, Some(&format!("/tmp/{folder}")), None, cx);
     if let Some(session) = resumes {
         terminal.resumes(session.to_string());
