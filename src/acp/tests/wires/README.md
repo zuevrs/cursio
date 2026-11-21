@@ -40,7 +40,7 @@ Which of the agents of Cursio have a wire here, and why the others have none.
 | pi | `pi` | `pi-0.0.34-handshake-unsigned` | signed in: that needs an account |
 | Cursor Agent | `cursor` | none | its sessions are kept in a store that only it can edit, and the owner has not said yes |
 | OpenCode | `opencode` | none | the same: its sessions are kept in a store that only it can edit |
-| Gemini CLI | `gemini` | none | not installed on the machine that records |
+| Gemini CLI | `gemini` | none | a real 0.68.0 was run once (2026-11-21: `initialize`, `session/new`, `session/list`, two turns, in a private home, with a router for the model), but not under the tap, so its answers are typed into `src/acp/tests/gemini_real_wires.rs` and no file is kept here; a turn on a model of its own needs a Google account or a key of a person |
 | Grok | `grok` | none | run for real once (2026-11-21, a private home, no tap): its `initialize`, `session/new` and `session/list` answers and a turn that reads a file are typed from the scrubbed records into `src/acp/tests/grok_real_wire.rs`; no wire of it is kept here, and no turn with a real model was seen |
 | dsh | `dsh` | `dsh-0.0.1-handshake`, `dsh-0.0.1-pong`, `dsh-0.0.1-cancel` | |
 | Droid | `droid` | none | its answer to `initialize` was read once, with no sign-in, and typed into a test (`src/acp/tests/droid_dialect.rs`); nothing was recorded with the tap, and no signed-in session of it was seen |

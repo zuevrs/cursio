@@ -1,10 +1,12 @@
 //! Gemini CLI against the engine, one line at a time: how it starts, takes the state and the asks of a Thread, is stopped and signs in, and with which words its modes
-//! and models are written. The lines are Gemini's own as far as anybody has seen them: the answer to `initialize` of Gemini CLI 0.68.0 (nothing else was ever asked of
-//! it) and its `session/new` as its source builds it (`chat_options::fixtures::gemini`). A line that is this file's own assumption has the word ASSUMED over it. A real
-//! turn is owed, and what it has to look at is written in the ledger of owed checks.
+//! and models are written. The lines are Gemini's own as far as anybody has seen them: the answers to `initialize` and `session/new` of a real Gemini CLI 0.68.0 on 2026-11-21
+//! (`gemini_real_wires` has the whole of them, and the turns of a read tool and of a shell tool), and in `session()` the three older models that its source builds, which other tests
+//! of the chat share. A line that is this file's own assumption has the word ASSUMED over it: the last of the three options of an ask (the notes of the real request were cut before
+//! it), and the error that a `session/new` gives where the person is not signed in (the run that was made had a key).
 //!
-//! No agent runs here and no hook is ever fired. Over ACP the real Gemini never runs its `SessionStart` and `Notification` hooks (google-gemini/gemini-cli issue 30129,
-//! seen in 0.66.0), so what a Thread of it shows has to come from ACP alone, and these tests give the engine nothing else.
+//! No agent runs here and no hook is ever fired. Over ACP the real Gemini does not run its `SessionStart` and `Notification` hooks (google-gemini/gemini-cli issue 30129, seen in
+//! 0.66.0 and again in 0.68.0, which ran no `BeforeTool` or `AfterTool` there either), so what a Thread of it shows has to come from ACP alone, and these tests give the engine
+//! nothing else.
 
 use super::dialect_helpers::{ends_turn, footers, ids, methods_since, ready, say, setting, state_of, thread_of, values};
 use super::*;
@@ -17,36 +19,38 @@ fn gemini() -> Options {
     thread_of(VendorId::Gemini)
 }
 
-/// What Gemini CLI 0.68.0 answered to `initialize` (asked on 2026-11-18 with `initialize` alone, in a private home): protocol 1, its name, `loadSession`, NO
-/// `sessionCapabilities`, audio among what a prompt takes, the two kinds of tool server, and four ways to sign in. ASSUMED: the names of the four ways (only
-/// their ids were read), so each is named by its id here.
+/// What Gemini CLI 0.68.0 answered to `initialize` (a real run of 2026-11-21, in a private home): protocol 1, its name, `loadSession`, NO `sessionCapabilities`, audio among what a
+/// prompt takes, the two kinds of tool server, and four ways to sign in, each with a name and a line of its own; two of them carry a `_meta` (the key's provider, and the gateway's
+/// protocol). None has a `type`.
 pub(super) fn hello(id: u64) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "result": {
         "protocolVersion": 1,
+        "authMethods": [
+            {"id": "oauth-personal", "name": "Log in with Google", "description": "Log in with your Google account"},
+            {"id": "gemini-api-key", "name": "Gemini API key", "description": "Use an API key with Gemini Developer API", "_meta": {"api-key": {"provider": "google"}}},
+            {"id": "vertex-ai", "name": "Vertex AI", "description": "Use an API key with Vertex AI GenAI API"},
+            {"id": "gateway", "name": "AI API Gateway", "description": "Use a custom AI API Gateway", "_meta": {"gateway": {"protocol": "google", "restartRequired": "false"}}},
+        ],
         "agentInfo": {"name": "gemini-cli", "title": "Gemini CLI", "version": "0.68.0"},
         "agentCapabilities": {
             "loadSession": true,
             "promptCapabilities": {"image": true, "audio": true, "embeddedContext": true},
             "mcpCapabilities": {"http": true, "sse": true},
         },
-        "authMethods": [
-            {"id": "oauth-personal", "name": "oauth-personal"},
-            {"id": "gemini-api-key", "name": "gemini-api-key"},
-            {"id": "vertex-ai", "name": "vertex-ai"},
-            {"id": "gateway", "name": "gateway"},
-        ],
     }})
 }
 
-/// ASSUMED: the permission of Gemini over ACP is the protocol's own (three options, with the kinds of the protocol); the ids `proceed_once`, `proceed_always` and
-/// `cancel` are recalled from its source and not from a page.
+/// The options of a permission of Gemini over ACP, in the order that the real program sent them (0.68.0, an ask to run a shell command): the one for the whole session FIRST, then the
+/// plain one. SEEN: the first two, their ids, names and kinds. ASSUMED: the third, which is the one that its source builds (`cancel`, `Reject`), the notes of the request having been
+/// cut before it. Before 2026-11-21 this table had the plain one first, which was recalled from the source and not seen.
 pub(super) const ASK: [(&str, &str, &str); 3] = [
-    ("proceed_once", "Allow", "allow_once"),
     ("proceed_always", "Allow for this session", "allow_always"),
+    ("proceed_once", "Allow", "allow_once"),
     ("cancel", "Reject", "reject_once"),
 ];
 
-/// What Gemini answers to `session/new`, as its source builds it (`acpUtils.ts`: the modes and the models of the older kind, and no option of the new kind).
+/// What Gemini answers to `session/new` with the models that its source lists (the three older ones that the chat's other tests share, `chat_options::fixtures::gemini`): the real
+/// answer of 0.68.0 has the same four modes and six other models (`gemini_real_wires` types it whole), and neither has an option of the new kind.
 pub(super) fn session() -> Value {
     let mut made = fixtures::gemini();
     made["sessionId"] = json!("s1");
@@ -76,8 +80,9 @@ fn a_thread_of_gemini_takes_its_state_and_its_asks_from_acp_alone_and_waits_for_
     let told = talk.heard();
     let (ask, what, _title, offers) = ask_of(&told);
     assert_eq!(what, chat::AskKind::Permission);
-    assert_eq!(offers, ["Allow", "Allow for this session", "Reject"]);
-    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    // Mended to the order that the real program sends (the offer for the whole session first): the plain one is the second, and a person who answers it is answered `proceed_once`.
+    assert_eq!(offers, ["Allow for this session", "Allow", "Reject"]);
+    talk.says(chat::Input::Answer { ask, choice: Some(1) });
     let answer = talk.sent.last().unwrap();
     assert_eq!(answer["id"], 70);
     assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "proceed_once"}));
@@ -162,11 +167,12 @@ fn a_signed_out_gemini_is_offered_the_four_ways_it_lists_and_signs_in_by_the_one
     let (ask, what, title, offers) = ask_of(&told);
     assert_eq!(what, chat::AskKind::Question);
     assert_eq!(title, "Gemini CLI is not signed in");
-    assert_eq!(offers, ["oauth-personal", "gemini-api-key", "vertex-ai", "gateway"]);
+    // The offers are the names that the real program gave the four ways (a name for each, as the protocol has them), and the one that is chosen is told to it by its id.
+    assert_eq!(offers, ["Log in with Google", "Gemini API key", "Vertex AI", "AI API Gateway"]);
     talk.says(chat::Input::Answer { ask, choice: Some(1) });
     let sent = talk.sent.last().unwrap().clone();
     assert_eq!((sent["method"].as_str(), &sent["params"]), (Some("authenticate"), &json!({"methodId": "gemini-api-key"})));
-    // Signed in, it goes on to the session.
+    // Signed in (the real program answered `authenticate` of `gemini-api-key` with `{}`), it goes on to the session.
     talk.hears(json!({"jsonrpc": "2.0", "id": sent["id"].clone(), "result": {}}));
     assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
 }
