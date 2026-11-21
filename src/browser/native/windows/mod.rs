@@ -112,8 +112,11 @@ impl Host for Page {
         self.tabs.select(tab);
     }
 
+    /// A tab is let go of (`Tabs::close`); the window hears, where a clearing that its page was running will not end.
     fn close(&self, tab: TabId) {
-        self.tabs.close(tab);
+        if let Some(event) = self.tabs.close(tab) {
+            self.events.push(event);
+        }
     }
 
     fn go(&self, tab: TabId, to: Go) {
@@ -142,7 +145,8 @@ impl Host for Page {
         false
     }
 
-    /// What the pages kept is cleared (`Tabs::clear_data`): the window hears how it ended, from the system's handler, or at once where the call is not made (no page yet, or the system refused it).
+    /// What the pages kept is cleared (`Tabs::clear_data`): the window hears how it ended, from the system's handler, or at once where the call is not made (no page yet, or the system refused it), or from `close`
+    /// where the tab whose page was clearing is let go of and no other page can go on with it.
     fn clear_data(&self) {
         if let Err(why) = self.tabs.clear_data() {
             self.events.push(Event::NotCleared { why });

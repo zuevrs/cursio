@@ -5,11 +5,13 @@
 //! of its own in the person's own folder of the browser (`browser::profile::root`, `person-web`), never the agent's Chromium profile, and never a folder that another copy of Cursio shares (a copy with a
 //! data folder of its own has a store of its own). Every environment that is made on it is made with the same options: the runtime's own documentation says that a second environment (a second window of the
 //! same person) that asks for other options on the same folder is refused when it makes its first page (the header lists the folder and the options, `CreateCoreWebView2EnvironmentWithOptions` and
-//! `ICoreWebView2EnvironmentOptions`, and says nothing of the refusal). So the folder and the options are made here and nowhere else.
+//! `ICoreWebView2EnvironmentOptions`, and says nothing of the refusal; measured with a real runtime: the second environment is made, the request for its first page is answered with 0x8007139F, and a second
+//! environment with the same options makes its page). So the folder and the options are made here and nowhere else.
 //!
 //! WHAT THE PAGES KEPT is cleared through the profile that the person's pages share (`ICoreWebView2Profile2::ClearBrowsingDataAll`, which the header gives next to `ClearBrowsingData` and
 //! `ClearBrowsingDataInTimeRange`): the logins, cookies, caches and the rest of the store, and the folder stays where it is, so that no view has to be closed and no file deleted while the runtime holds it. The
 //! call is asynchronous: the system calls a handler back when it has done, and the window is told then (`Event::Cleared`), or told why it is not (`Event::NotCleared`). One clearing runs at a time (`Clearing`).
+//! A page that is let go of while it clears is not heard from again, so the clearing is asked again through another page, or the window is told that it is not known to be gone (`Clearing::again`, `Clearing::lost`).
 
 use super::super::Event;
 use super::runtime::{self, Settings};
@@ -32,34 +34,71 @@ pub(super) fn environment(store: &Path) -> Settings<'_> {
 pub(super) type Done = Box<dyn FnOnce(Result<(), String>) -> Option<Event>>;
 
 /// Where the clearing of what the pages kept is: one at a time. A person who asks twice before the first has ended is told once, by the first.
+///
+/// Each ask of the system is numbered, and an end is the end of its own ask only. A page that is let go of while it clears is not heard from again (measured with a real runtime: no end came in 12 s after the
+/// page was closed), so a clearing that runs through such a page is asked again through another (`again`), and the end of the first ask, if it comes after all, is not heard: it would tell the window twice, or
+/// end the second ask early.
 pub(super) struct Clearing {
-    running: Rc<Cell<bool>>,
+    /// The number of the ask that runs, or 0 where none does.
+    running: Rc<Cell<u32>>,
+    /// The number that the last ask was given.
+    last: Cell<u32>,
 }
 
 impl Clearing {
     pub(super) fn new() -> Clearing {
-        Clearing { running: Rc::new(Cell::new(false)) }
+        Clearing { running: Rc::new(Cell::new(0)), last: Cell::new(0) }
+    }
+
+    /// Whether a clearing runs.
+    pub(super) fn is_running(&self) -> bool {
+        self.running.get() != 0
     }
 
     /// A clearing is asked for. What is to be called when it ends, or None where one runs already (it tells the window when it ends, and a second would tell it twice). The window hears that what the pages
     /// kept is gone, or why it is not.
     pub(super) fn begin(&self) -> Option<Done> {
-        if self.running.replace(true) {
+        if self.is_running() {
             return None;
         }
+        Some(self.ask())
+    }
+
+    /// The ask that runs is given up (the page that it was made through is gone) and is made again through another page: what the new ask is to call when it ends. The end of the first is not heard from now on.
+    pub(super) fn again(&self) -> Done {
+        self.ask()
+    }
+
+    /// A new ask, and the call that ends it.
+    fn ask(&self) -> Done {
+        let number = self.last.get().checked_add(1).unwrap_or(1);
+        self.last.set(number);
+        self.running.set(number);
         let running = self.running.clone();
-        Some(Box::new(move |outcome| {
-            running.set(false);
+        Box::new(move |outcome| {
+            if running.get() != number {
+                return None;
+            }
+            running.set(0);
             Some(match outcome {
                 Ok(()) => Event::Cleared,
                 Err(why) => Event::NotCleared { why },
             })
-        }))
+        })
     }
 
     /// The call to the system was refused, so no end will come: another clearing may be asked for.
     pub(super) fn refused(&self) {
-        self.running.set(false);
+        self.running.set(0);
+    }
+
+    /// The ask that runs is given up and there is no page to ask again through, so no end will come: what the window hears (it is not known that what the pages kept is gone, and `why`), and another clearing may be
+    /// asked for. None where none runs.
+    pub(super) fn lost(&self, why: &str) -> Option<Event> {
+        if self.running.replace(0) == 0 {
+            return None;
+        }
+        Some(Event::NotCleared { why: why.to_string() })
     }
 }
 
@@ -126,5 +165,32 @@ mod tests {
         let _done = clearing.begin().expect("begun");
         clearing.refused();
         assert!(clearing.begin().is_some(), "no end comes for a call that was refused, so the next clearing is not kept waiting for it");
+    }
+
+    #[test]
+    fn an_ask_that_is_given_up_is_made_again_and_only_the_end_of_the_new_ask_is_heard() {
+        let clearing = Clearing::new();
+        let old = clearing.begin().expect("begun");
+        let new = clearing.again();
+        assert!(clearing.is_running());
+        assert!(clearing.begin().is_none(), "the new ask runs: a second clearing is no more than it");
+        assert_eq!(old(Ok(())), None, "the end of the ask that was given up is not heard: it would tell the window twice, or end the new ask early");
+        assert!(clearing.is_running(), "the new ask runs still, after the end of the old one came");
+        assert_eq!(new(Ok(())), Some(Event::Cleared), "the end of the new ask is heard once");
+        assert!(!clearing.is_running());
+        assert!(clearing.begin().is_some(), "and another clearing may be asked for");
+    }
+
+    #[test]
+    fn an_ask_that_is_given_up_with_no_page_to_ask_through_is_told_as_not_cleared_and_the_next_is_not_kept_waiting() {
+        let clearing = Clearing::new();
+        assert_eq!(clearing.lost("none runs"), None, "nothing is told of a clearing that does not run");
+        let old = clearing.begin().expect("begun");
+        assert_eq!(clearing.lost("its page was closed"), Some(Event::NotCleared { why: "its page was closed".to_string() }), "the window hears that it is not known to be gone, and why");
+        assert!(!clearing.is_running());
+        let next = clearing.begin().expect("another clearing may be asked for");
+        assert_eq!(old(Ok(())), None, "a late end of the ask that was given up is not heard, and does not end the next");
+        assert!(clearing.is_running());
+        assert_eq!(next(Ok(())), Some(Event::Cleared));
     }
 }

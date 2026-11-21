@@ -286,13 +286,15 @@ pub(super) struct Tabs {
     given_up: Cell<bool>,
     /// Where the clearing of what the pages kept is.
     clearing: Clearing,
+    /// The tab whose page the clearing that runs was asked through: when that tab is let go of, no end comes from its page.
+    clearing_via: Cell<Option<TabId>>,
 }
 
 impl Tabs {
     /// No tab is open. `spare` are the surfaces that were made ahead (a tab is opened where there is no window, and a surface can only be made with one), and `keys` is how a page that is shown gives the keyboard
     /// back to the window.
     pub(super) fn new(system: Rc<dyn System>, keys: Rc<dyn Keys>, spare: Vec<Rc<dyn Hold>>) -> Tabs {
-        Tabs { system, keys, placing: Placing::new(Vec::new()), list: RefCell::new(Vec::new()), spare: RefCell::new(spare), given_up: Cell::new(false), clearing: Clearing::new() }
+        Tabs { system, keys, placing: Placing::new(Vec::new()), list: RefCell::new(Vec::new()), spare: RefCell::new(spare), given_up: Cell::new(false), clearing: Clearing::new(), clearing_via: Cell::new(None) }
     }
 
     fn tab(&self, id: TabId) -> Option<Rc<Tab>> {
@@ -356,18 +358,24 @@ impl Tabs {
     }
 
     /// A tab is let go of, in this order: its page is hidden (it gives the keyboard back first if it is shown) and its surface is emptied, both by the placing; its page is closed; its surface is kept for the next tab.
-    pub(super) fn close(&self, id: TabId) {
+    /// What the window is to hear, if anything: that a clearing that this tab's page was running will not end (`clearing_after`).
+    pub(super) fn close(&self, id: TabId) -> Option<Event> {
         let gone = {
             let mut list = self.list.borrow_mut();
             list.iter().position(|entry| entry.id == id).map(|at| list.remove(at))
         };
-        if let Some(entry) = gone {
-            self.placing.release(id);
-            entry.tab.close();
-            if let Some(surface) = entry.surface {
-                self.spare.borrow_mut().push(surface);
-            }
+        let entry = gone?;
+        self.placing.release(id);
+        entry.tab.close();
+        if let Some(surface) = entry.surface {
+            self.spare.borrow_mut().push(surface);
         }
+        self.clearing_after(id)
+    }
+
+    /// The first tab whose page is made, and its page.
+    fn made_page(&self) -> Option<(TabId, Rc<dyn Made>)> {
+        self.list.borrow().iter().find_map(|entry| entry.tab.page().map(|page| (entry.id, page)))
     }
 
     /// What the pages kept is cleared. The store is one for all the tabs and is reached through the profile of a page, so the first tab whose page is made is asked, whichever it is; where there is none the error
@@ -375,23 +383,48 @@ impl Tabs {
     /// system (`Event::Cleared`, `Event::NotCleared`); an error here is the end, and nothing is left running.
     pub(super) fn clear_data(&self) -> Result<(), String> {
         let Some(done) = self.clearing.begin() else { return Ok(()) };
-        let page = self.list.borrow().iter().find_map(|entry| entry.tab.page());
-        let Some(page) = page else {
+        let Some((id, page)) = self.made_page() else {
             self.clearing.refused();
             return Err("no page is made yet, and what the pages kept is cleared through a page".to_string());
         };
         let asked = page.clear_data(done);
-        if asked.is_err() {
-            self.clearing.refused();
+        match &asked {
+            Ok(()) => self.clearing_via.set(Some(id)),
+            Err(_) => self.clearing.refused(),
         }
         asked
     }
 
-    /// Every tab is let go of, and every surface is left empty: the window is leaving nothing of the person's behind.
+    /// The tab `gone` was let go of. If the clearing that runs was asked through its page, no end will come from that page (measured with a real runtime: none came in 12 s after the page was closed, and the call
+    /// does not refuse), and the person would wait for ever and be refused a second clearing as no more than the first. So it is asked again through another page that is made, and the end of the first ask is not
+    /// heard (`Clearing::again`); where there is none, or the next page refuses, the window is told that it is not known that what the pages kept is gone (`Clearing::lost`).
+    fn clearing_after(&self, gone: TabId) -> Option<Event> {
+        if self.clearing_via.get() != Some(gone) {
+            return None;
+        }
+        self.clearing_via.set(None);
+        if !self.clearing.is_running() {
+            return None;
+        }
+        let Some((id, page)) = self.made_page() else {
+            return self.clearing.lost("the page that was clearing what the pages kept was closed before it answered, and no other page is made to ask again through");
+        };
+        match page.clear_data(self.clearing.again()) {
+            Ok(()) => {
+                self.clearing_via.set(Some(id));
+                None
+            }
+            Err(why) => self.clearing.lost(&format!("the page that was clearing what the pages kept was closed before it answered, and the next page refused: {why}")),
+        }
+    }
+
+    /// Every tab is let go of, and every surface is left empty: the window is leaving nothing of the person's behind. A clearing that runs is not asked again through the next page (`clearing_after`) and is not told:
+    /// the window is going.
     pub(super) fn close_all(&self) {
+        self.clearing_via.set(None);
         let ids: Vec<TabId> = self.list.borrow().iter().map(|entry| entry.id).collect();
         for id in ids {
-            self.close(id);
+            let _ = self.close(id);
         }
         for surface in self.spare.borrow().iter() {
             if let Some(attachment) = surface.attachment() {
@@ -778,6 +811,110 @@ mod tests {
         assert!(first.done.borrow().is_none(), "no end is waited for");
         first.refuses.set(false);
         assert_eq!(tabs.clear_data(), Ok(()), "a call that was refused leaves no clearing running");
+    }
+
+    /// Two tabs open, their pages made (and hidden): `p1` and `p2`, and the log cleared.
+    fn two_pages(log: &Log) -> (Tabs, Rc<Ground>, Rc<Page>, Rc<Page>) {
+        let ground = Rc::new(Ground::default());
+        let tabs = tabs_with(&ground, log, Vec::new());
+        tabs.open(1, "").expect("opened");
+        tabs.open(2, "").expect("opened");
+        let (first, second) = (page("p1", log), page("p2", log));
+        ground.answer(0, came(&first));
+        ground.answer(1, came(&second));
+        lines(log);
+        (tabs, ground, first, second)
+    }
+
+    #[test]
+    fn a_clearing_whose_page_is_let_go_of_before_it_answers_is_asked_again_through_another_page_and_the_window_hears_once() {
+        let log = new_log();
+        let (tabs, _ground, first, second) = two_pages(&log);
+        assert_eq!(tabs.clear_data(), Ok(()));
+        assert_eq!(lines(&log), ["p1 clear_data"], "the first page that is made is asked");
+        let old = first.done.take().expect("p1 was given the call to make when it ends");
+        assert_eq!(tabs.close(1), None, "another page is made: the clearing is asked again through it, and the window hears nothing yet");
+        assert_eq!(lines(&log), ["p1 close", "p2 clear_data"], "the first page is let go of, and then the second is asked");
+        assert_eq!(tabs.clear_data(), Ok(()), "the clearing that runs is the one that tells the window: a second is no more than it");
+        assert!(lines(&log).is_empty());
+        assert_eq!(old(Ok(())), None, "the end of the page that was let go of is not heard, if it comes: it would be a second end");
+        let new = second.done.take().expect("p2 was given the call to make when it ends");
+        assert_eq!(new(Ok(())), Some(Event::Cleared), "the window hears once, from the second page");
+        assert_eq!(tabs.clear_data(), Ok(()), "another clearing may be asked for");
+        assert_eq!(lines(&log), ["p2 clear_data"], "through the first page that is made, which is p2 now that p1 is gone");
+    }
+
+    #[test]
+    fn a_clearing_whose_only_page_is_let_go_of_is_told_as_not_cleared_and_the_next_is_not_kept_waiting() {
+        let (log, ground) = (new_log(), Rc::new(Ground::default()));
+        let tabs = tabs_over(&ground);
+        let first = page("p1", &log);
+        tabs.open(1, "").expect("opened");
+        ground.answer(0, came(&first));
+        lines(&log);
+        assert_eq!(tabs.clear_data(), Ok(()));
+        let old = first.done.take().expect("p1 was given the call to make when it ends");
+        match tabs.close(1) {
+            Some(Event::NotCleared { why }) => assert!(why.contains("no other page"), "{why}"),
+            other => panic!("the window hears that it is not known to be gone, not {other:?}"),
+        }
+        assert_eq!(old(Ok(())), None, "an end that comes after all is not heard: the window was told");
+        tabs.open(2, "").expect("opened");
+        let second = page("p2", &log);
+        ground.answer(1, came(&second));
+        assert_eq!(tabs.clear_data(), Ok(()), "the next clearing is asked for, not kept waiting for the one that was lost");
+        assert_eq!(lines(&log), ["p1 clear_data", "p1 close", "p2 show false", "p2 load Blank", "p2 clear_data"]);
+        let done = second.done.take().expect("p2 was given the call");
+        assert_eq!(done(Ok(())), Some(Event::Cleared));
+    }
+
+    #[test]
+    fn a_page_that_refuses_the_clearing_that_is_asked_again_is_told_as_not_cleared() {
+        let log = new_log();
+        let (tabs, _ground, _first, second) = two_pages(&log);
+        assert_eq!(tabs.clear_data(), Ok(()));
+        second.refuses.set(true);
+        match tabs.close(1) {
+            Some(Event::NotCleared { why }) => assert!(why.contains("refused") && why.contains("closing"), "{why}"),
+            other => panic!("the window hears that it is not known to be gone, not {other:?}"),
+        }
+        second.refuses.set(false);
+        assert_eq!(tabs.clear_data(), Ok(()), "a clearing that was lost leaves none running");
+    }
+
+    #[test]
+    fn a_tab_that_the_clearing_was_not_asked_through_is_let_go_of_and_the_clearing_runs_on() {
+        let log = new_log();
+        let (tabs, _ground, first, _second) = two_pages(&log);
+        assert_eq!(tabs.clear_data(), Ok(()));
+        lines(&log);
+        assert_eq!(tabs.close(2), None);
+        assert_eq!(lines(&log), ["p2 close"], "nothing is asked again: the page that clears is still there");
+        let done = first.done.take().expect("p1 was given the call to make when it ends");
+        assert_eq!(done(Ok(())), Some(Event::Cleared));
+    }
+
+    #[test]
+    fn a_window_that_leaves_does_not_ask_the_next_page_to_go_on_with_a_clearing() {
+        let log = new_log();
+        let (tabs, _ground, _first, _second) = two_pages(&log);
+        assert_eq!(tabs.clear_data(), Ok(()));
+        lines(&log);
+        tabs.close_all();
+        assert_eq!(lines(&log), ["p1 close", "p2 close"], "the pages are let go of, and none is asked to clear in the middle of it");
+    }
+
+    #[test]
+    fn a_tab_that_is_let_go_of_after_its_clearing_ended_asks_nothing_and_tells_nothing() {
+        let log = new_log();
+        let (tabs, _ground, first, _second) = two_pages(&log);
+        assert_eq!(tabs.clear_data(), Ok(()));
+        let done = first.done.take().expect("p1 was given the call to make when it ends");
+        assert_eq!(done(Ok(())), Some(Event::Cleared));
+        lines(&log);
+        assert_eq!(tabs.close(1), None, "the clearing ended: there is nothing to ask again");
+        assert_eq!(lines(&log), ["p1 close"]);
+        assert_eq!(tabs.close(1), None, "a tab is let go of once");
     }
 
     /// Two tabs open, both pages made (and hidden), tab 1 in front, `spare` surfaces ahead; what the pages were asked so far is gone from the log.
