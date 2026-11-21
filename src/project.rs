@@ -1065,7 +1065,7 @@ fn number(args: &crate::control::Args, name: &str) -> Result<Option<usize>, Stri
 fn process_number(args: &crate::control::Args, name: &str) -> Result<Option<u32>, String> {
     match number(args, name)? {
         None => Ok(None),
-        Some(found) => u32::try_from(found).map(Some).map_err(|_| format!("{name} is the number of a process, and {found} is too large to be one")),
+        Some(found) => u32::try_from(found).map(Some).map_err(|_| tr_f!("{name} is the number of a process, and {found} is too large to be one", name = name, found = found)),
     }
 }
 
