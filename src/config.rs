@@ -2274,7 +2274,8 @@ pub enum TabsPlace {
 }
 
 impl TabsPlace {
-    /// Every place, in the order the choice lists them.
+    /// Every place, in the order the choice lists them: the tests that walk each place take it from here, the row of Settings spells its four words out.
+    #[cfg(test)]
     pub const ALL: [TabsPlace; 4] = [TabsPlace::Top, TabsPlace::Bottom, TabsPlace::Left, TabsPlace::Right];
 
     /// The place a config puts the tabs at now.
