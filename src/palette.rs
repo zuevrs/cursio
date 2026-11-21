@@ -1036,6 +1036,12 @@ impl Command {
         crate::keymap::live::hint(self.key_id()?)
     }
 
+    /// Whether the keys of this command can be changed on the Keyboard page: `⌘↵` on its row of the palette goes to the recorder of its key
+    /// (Rex Beta's `⌘↵`, `Change Keybinding`), as a pick of `Change keybinding...` does.
+    pub(crate) fn has_rebindable_key(self) -> bool {
+        self.key_id().and_then(crate::keymap::table::row_of).is_some_and(|row| row.rebindable)
+    }
+
     /// The id of the row of the table of keys that is this command's, for the commands that have one. Every command is named here, so that a
     /// new one has to say whether it has keys.
     pub(crate) fn key_id(self) -> Option<&'static str> {
@@ -3237,6 +3243,10 @@ impl Palette {
                 self.set_query(&format!("{}{kept}", narrow.prefix().map(String::from).unwrap_or_default()), window, cx);
             }
             Choice::Prefix(narrow) => self.narrow_to(narrow, window, cx),
+            // `⌘↵` on a command that has a key to change is the pick of its row in `Change keybinding...`: the recorder of that key, which `Choice::Rebind` asks for.
+            Choice::Command(command) if alternate && command.has_rebindable_key() => {
+                cx.emit(PaletteEvent::Run { choice: Choice::Rebind(command), alternate: false, other: false })
+            }
             choice => cx.emit(PaletteEvent::Run { choice, alternate, other }),
         }
     }
@@ -4466,6 +4476,7 @@ impl Palette {
             Choice::More { .. } => vec![(ENTER, tr_const!("show all"))],
             Choice::Prefix(_) => vec![(ENTER, tr_const!("use it"))],
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
+            Choice::Command(command) if command.has_rebindable_key() => vec![(ENTER, tr_const!("run")), (with_command, tr_const!("change key"))],
             _ => vec![(ENTER, tr_const!("run"))],
         };
         if row.entry.copy.is_some() {
@@ -6110,3 +6121,6 @@ mod shell_rows_tests;
 // The commands that came with the choices of the shape of the window (his A1046b, A1046c): `Reveal the tabs` and `Show only online computers`: their titles, their words, and that neither has a key.
 #[cfg(test)]
 mod shape_choices_tests;
+// `⌘↵` on the row of a command whose key can be changed asks for the recorder of that key, and the foot says so (Rex Beta's `⌘↵ Change Keybinding`).
+#[cfg(test)]
+mod rebind_foot_tests;
