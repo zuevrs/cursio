@@ -65,6 +65,18 @@ fn a_stop_never_touches_a_number_that_belongs_to_another_program_now() {
 }
 
 #[test]
+fn a_scan_of_the_program_that_started_it_lists_a_program_it_started_by_its_name_and_its_start() {
+    let program = waits();
+    let (pid, started) = listed(&program);
+    let me = std::process::id() as i32;
+    let seen = scan(me);
+    let Some(found) = seen.iter().find(|one| one.pid == pid) else { panic!("the scan of {me} does not list the program {pid} that it started") };
+    assert_eq!(found.name, "ping");
+    assert_eq!((found.ppid, found.started), (me, started));
+    assert!(!seen.iter().any(|one| one.pid == me), "the program that is scanned is not one of those under it");
+}
+
+#[test]
 fn a_program_that_is_gone_is_not_a_failure_of_the_stop() {
     let mut gone = waits();
     let (pid, started) = listed(&gone);
