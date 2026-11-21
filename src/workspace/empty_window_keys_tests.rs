@@ -251,6 +251,7 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("FindNext", "cmd-g"),
     ("FindPrevious", "cmd-shift-g"),
     ("OpenHistory", "cmd-r"),
+    ("InsertRecentPath", "ctrl-cmd-i"),
     ("ToggleFiles", "cmd-b"),
     ("FindFile", "cmd-shift-b"),
     ("OpenTabs", "cmd-shift-o"),
