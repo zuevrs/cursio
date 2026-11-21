@@ -504,7 +504,10 @@ mod tests {
         let tall = cell_height(13.0, 1.23, 2.0);
         assert_eq!((tall * 2.0).fract(), 0.0);
         assert_eq!(cell_height(13.0, f32::NAN, 2.0), cell_height(13.0, 1.0, 2.0));
-        assert_eq!(cell_height(13.0, 9.0, 2.0), cell_height(13.0, 1.6, 2.0), "a value out of range is held in it");
+        // Mended to the NEW range (pack_zone_s04, S4-TM05): a value out of range is held to the end it passed, and the ends are 0.75 and 2 now, not 0.9 and 1.6.
+        assert_eq!(cell_height(13.0, 9.0, 2.0), cell_height(13.0, 2.0, 2.0), "a value out of range is held in it");
+        assert_eq!(cell_height(13.0, 0.1, 2.0), cell_height(13.0, 0.75, 2.0), "and so is one below it");
+        assert!(cell_height(13.0, 2.0, 2.0) > cell_height(13.0, 1.6, 2.0), "a line twice the usual is taller than one at the old most");
     }
 
     #[test]
