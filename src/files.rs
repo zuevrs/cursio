@@ -721,7 +721,9 @@ fn relative_to(path: &Path, base: &Path) -> Option<PathBuf> {
     use std::path::Component;
     let path: Vec<_> = path.components().collect();
     let base: Vec<_> = base.components().collect();
-    let common = path.iter().zip(&base).take_while(|(a, b)| a == b).count();
+    // Windows takes `C:\Work` for `c:\work`, and a disk with `\\?\` in front for the same disk: two parts are one where the system takes them for one place.
+    let same = |a: &Component, b: &Component| a == b || crate::os_fs::same_place(Path::new(a.as_os_str()), Path::new(b.as_os_str()));
+    let common = path.iter().zip(&base).take_while(|(a, b)| same(a, b)).count();
     let ups = base.len() - common;
     // More than the root of a disk or of a share must be shared: on Windows that root is two parts (`C:` and the `\` after it), on a Unix it is one.
     let root = base.iter().take_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir)).count();
