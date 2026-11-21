@@ -166,23 +166,32 @@ fn helpers_that_choose_one_name_at_once_each_get_a_worktree_of_their_own() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_helper_whose_worktree_cannot_be_made_is_refused_with_the_reason_and_nothing_is_left() {
     let (dir, top) = repository("nomake");
     let (project, ready) = ready(&top);
-    // A folder for the Worktrees that cannot be made (`/dev/null` is no folder): the disk says so in its words, and git is not begun, so that
+    // A folder for the Worktrees that cannot be made (`/dev/null` is no folder, nor is a file on Windows): the disk says so in its words, and git is not begun, so that
     // a branch of the new name is not left behind.
-    let config = Config { worktree_dir: Some("/dev/null/places".into()), ..plain() };
+    let no_folder = if cfg!(windows) {
+        let file = dir.join("no-folder");
+        fs::write(&file, "a file, not a folder").unwrap();
+        file.join("places").to_string_lossy().into_owned()
+    } else {
+        "/dev/null/places".to_string()
+    };
+    let config = Config { worktree_dir: Some(no_folder), ..plain() };
     let said = make(&project, &ready, &top, &Called::default(), &config).unwrap_err();
-    assert!(said.contains("cannot be made: part of the path is not a folder"), "{said}");
+    assert!(said.contains("cannot be made: "), "{said}");
+    if cfg!(unix) {
+        assert!(said.contains("cannot be made: part of the path is not a folder"), "{said}");
+    }
     assert!(!said.contains("os error"), "{said}");
     assert!(branches(&top).is_empty(), "no branch is left: {:?}", branches(&top));
     // Placed, it is a refusal that begins `refused:` (exit 5), with the reason in it and no start in the shared Folder.
     let placer = Placer::new(&config, Caller::Manager, false, false, &top.to_string_lossy(), |_| Ok(()));
     let said = placer.place("codex --full-auto", &Called::default()).unwrap_err();
     assert!(said.starts_with("refused: no Worktree could be made for this helper, so it was not started: "), "{said}");
-    assert!(said.contains("cannot be made: part of the path is not a folder"), "{said}");
+    assert!(said.contains("cannot be made: "), "{said}");
     assert!(branches(&top).is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
