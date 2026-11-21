@@ -529,24 +529,31 @@ pub fn scaffold_plugin(
         .filter(|s| !s.is_empty())
         .unwrap_or("A Cursio plugin");
 
-    let files: [(&str, String); 6] = [
+    let files: [(&str, String); 7] = [
         ("plugin.toml", render_plugin_toml(id, desc)),
         ("Cargo.toml", render_cargo_toml(id)),
         ("Cargo.lock", render_cargo_lock(id)),
         (".gitignore", "target/\n".to_string()),
         ("README.md", plugin_authoring_guide_md().to_string()),
         ("src/cursio_plugin.rs", stamped_sdk_rs()),
+        ("src/main.rs", render_main_rs(id)),
     ];
-    for (rel, content) in &files {
-        let path = dir.join(rel);
-        fs::write(&path, content)
-            .map_err(|e| format!("failed to write {}: {}", path.display(), crate::io_words::why(&e)))?;
-    }
-    let main_path = src_dir.join("main.rs");
-    fs::write(&main_path, render_main_rs(id))
-        .map_err(|e| format!("failed to write {}: {}", main_path.display(), crate::io_words::why(&e)))?;
+    write_crate(&dir, &files)?;
 
     Ok(dir)
+}
+
+/// Writes the files of a crate below `dir`, the folder that this call made, and where one cannot be written takes `dir` away again with what was written into it: a folder with
+/// a `plugin.toml` in it and no crate is a plugin that is listed and cannot be built, and `plugin new` would then refuse its id as one that is made already.
+fn write_crate(dir: &Path, files: &[(&str, String)]) -> Result<(), String> {
+    let written = files.iter().try_for_each(|(rel, content)| {
+        let path = dir.join(rel);
+        fs::write(&path, content).map_err(|e| format!("failed to write {}: {}", path.display(), crate::io_words::why(&e)))
+    });
+    if written.is_err() {
+        let _ = fs::remove_dir_all(dir);
+    }
+    written
 }
 
 #[cfg(test)]
@@ -679,4 +686,9 @@ mod toml_tests;
 #[cfg(test)]
 #[path = "plugin_scaffold_device_tests.rs"]
 mod device_tests;
+
+// What of a crate is left where a file of it cannot be written.
+#[cfg(test)]
+#[path = "plugin_scaffold_stopped_tests.rs"]
+mod stopped_tests;
 
