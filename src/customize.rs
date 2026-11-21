@@ -1040,3 +1040,5 @@ mod text_folding_tests;
 mod read_json_tests;
 #[cfg(test)]
 mod library_link_tests;
+#[cfg(all(test, windows))]
+mod locked_file_tests;
