@@ -276,13 +276,13 @@ fn keystroke_of_words(words: &str, cx: &gpui_kit::AsyncApp) -> Result<Keystroke,
 /// shell reads (`keymap::windows`, rules 1 and 2), so `ctrl-p` binds nothing and the palette stayed shut. A chord that a command of the table has on a Mac is therefore answered with the
 /// chord that the same command has on a PC, at the same place of its list (the PC's list keeps the Mac's order; where it is shorter, as for the palette's second key, the first one is
 /// taken), whatever order the script writes its modifiers in. A command that has no key on a PC leaves the words as they are: the press does nothing, and is never a Control chord that
-/// a program in a pane would read. A chord that no command holds takes the swap, and so do the four that a command has in a pane or in the main window and that a field, a pane's
-/// Control-C and Control-V, the browser and the Settings page's search read by hand with the secondary key: a script says the same words for both places, and those are the by-hand
-/// readings that it most often means. Words that name no `cmd` and every word on a Mac or in the window's own tests (they press the Mac's keys and pin what the table says of them)
+/// a program in a pane would read. A chord that no command holds takes the swap, and so do the five that a command has in a pane or in the main window and that a field, a pane's
+/// Control-C and Control-V, the browser, the Settings page's search, the palette's split and a Thread's send (Command-Return, which a terminal pane's `Split pane best fit` has too)
+/// read by hand with the secondary key: a script says the same words for both places, and those are the by-hand readings that it most often means. Words that name no `cmd` and every word on a Mac or in the window's own tests (they press the Mac's keys and pin what the table says of them)
 /// stay as they are.
 fn host_keys_of(words: &str) -> String {
     use crate::keymap::chord::Chord;
-    const READ_BY_HAND: [&str; 4] = ["cmd-a", "cmd-c", "cmd-f", "cmd-v"];
+    const READ_BY_HAND: [&str; 5] = ["cmd-a", "cmd-c", "cmd-enter", "cmd-f", "cmd-v"];
     if !crate::keymap::windows::windows_keys() {
         return words.to_string();
     }
