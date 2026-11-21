@@ -316,6 +316,12 @@ fn enable_lines(
     lines
 }
 
+/// What `enable`, `build` and `dev` say of a plugin whose manifest is not read. The reason quotes the text of the manifest (an id, a key), which is the plugin's own and may hold the
+/// bytes of an escape sequence or a mark that turns the text round, so it is made fit for a terminal as `enable_lines` makes the rest of what it prints of a manifest.
+fn invalid_manifest(id: &str, reason: &str) -> String {
+    format!("plugin `{id}` has an invalid manifest ({})", crate::plugin_proto::shown(reason, crate::plugin_proto::MAX_MANIFEST_BYTES))
+}
+
 fn enable(rest: &[String]) -> Result<i32, String> {
     if control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some() {
         return Err("only a person outside an agent pane may turn a plugin on".to_string());
@@ -340,7 +346,7 @@ fn enable(rest: &[String]) -> Result<i32, String> {
     let manifest = match &disc.manifest {
         Ok(m) => m,
         Err(reason) => {
-            return Err(format!("plugin `{id}` has an invalid manifest ({reason})"));
+            return Err(invalid_manifest(id, reason));
         }
     };
     if let Some(refusal) = plugin_host::needs::turn_on_refusal(manifest, &dir, plugin_host::needs::RUNNING) {
@@ -775,7 +781,7 @@ fn build_plugin(rest: &[String]) -> Result<i32, String> {
     let disc = plugin_host::discover_one(id, &dir);
     let manifest = match &disc.manifest {
         Ok(m) => m,
-        Err(reason) => return Err(format!("plugin `{id}` has an invalid manifest ({reason})")),
+        Err(reason) => return Err(invalid_manifest(id, reason)),
     };
     let outcome = crate::plugin_build::build_plugin_dir(
         id,
@@ -823,7 +829,7 @@ fn dev_plugin(rest: &[String]) -> Result<i32, String> {
     }
     let disc = plugin_host::discover_one(id, &dir);
     if let Err(reason) = &disc.manifest {
-        return Err(format!("plugin `{id}` has an invalid manifest ({reason})"));
+        return Err(invalid_manifest(id, reason));
     }
     crate::plugin_build::run_dev_loop(id, &dir, &config::data_dir(), &Budgets::default())
 }
