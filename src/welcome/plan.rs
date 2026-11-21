@@ -152,8 +152,8 @@ pub fn plan(rows: &[Row], on: bool) -> Plan {
 }
 
 /// Whether there is anything that Continue could write for the agent of this card: the hooks that its card says how to install, or the link of the
-/// skill of an agent that tells Cursio by itself. An agent whose card has neither (Droid: its pages name no file for hooks, and it says nothing of
-/// itself) is watched from its screen and in a Thread, and is not in the plan, so that the screen never says of it that something is written.
+/// skill of an agent that tells Cursio by itself. An agent whose card has neither (Droid was one until the real Droid 1.17.0 of 2026-11-21 gave it its hooks) is
+/// watched from its screen and in a Thread, and is not in the plan, so that the screen never says of it that something is written.
 pub(super) fn continue_can_write_for(card: &crate::vendors::VendorSpec) -> bool {
     card.hooks.is_some() || agents_health::tells_itself(card)
 }
@@ -400,7 +400,8 @@ mod tests {
         // (agent, how it is watched, skill, note, why it gets less)
         // Mended to the new fact: Hermes Agent is the eleventh card, so the table has ten rows, for it is in the plan (it tells Cursio by itself) and Droid, which has nothing for Continue to write, is not (the name of the test keeps the nine that it began with).
         // Mended to the new fact (the card of Devin CLI): Devin is in the plan too (it tells Cursio by itself), so the table has twelve rows.
-        let table: [(Agent, Watching, bool, bool, Vec<Less>); 12] = [
+        // Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `droid_hooks_tests`): Droid has hooks now, so Continue has something to write for it, it is in the plan and the table has thirteen rows.
+        let table: [(Agent, Watching, bool, bool, Vec<Less>); 13] = [
             (Claude, Writes, true, true, vec![]),
             (Codex, Writes, true, true, vec![]),
             (Cursor, Writes, true, true, vec![]),
@@ -411,6 +412,8 @@ mod tests {
             // These two are watched and not taught: no folder of skills is known for either of them, so they get no note either.
             (Gemini, Writes, false, false, vec![NoSkillsFolder]),
             (Grok, Writes, false, false, vec![NoSkillsFolder]),
+            // Droid is watched by the hooks that are written for it (its folder's `hooks.json`) and is not taught: no page and no look names a folder of skills for it, so no note either.
+            (Agent::from(crate::vendors::VendorId::Droid), Writes, false, false, vec![NoSkillsFolder]),
             // dsh reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`; this row was `false, false, [NoSkillsFolder]`), so it is taught, and its
             // hook takes the note at the start of a session.
             (Dsh, Writes, true, true, vec![]),
@@ -433,7 +436,7 @@ mod tests {
         }
         for &agent in Agent::all() {
             // Mended to the new fact (the card of Droid): a card with no hooks that tells nothing of itself has nothing for Continue to write, so it is not in the plan
-            // and has no row here (`vendors/droid_first_hour_tests.rs` says so for Droid).
+            // and has no row here (Droid was such a card, and has its row since its hooks were seen; `vendors/droid_first_hour_tests.rs`).
             assert!(seen.contains(&agent) || !continue_can_write_for(agent.spec()), "{} is in the table", agent.title());
         }
     }
@@ -463,7 +466,8 @@ mod tests {
         assert!(plan(&rows, false).agents().is_empty() && !plan(&rows, false).note());
         // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): Droid has nothing for Continue to write (no hooks, and it tells nothing of itself), so it is not in the plan, and the nine that were there and the two that tell Cursio by themselves (Hermes Agent and Antigravity) are: eleven of the twelve.
         // Mended to the new fact (the card of Devin CLI): Devin tells Cursio by itself too, so it is in the plan: twelve of the thirteen.
-        assert_eq!(plan(&rows, true).agents().len(), 12, "and on, it is for the twelve that Continue can write for: not for Droid, which has nothing to write");
+        // Mended to the new fact (the real Droid 1.17.0, 2026-11-21): Droid has hooks to write now, so it is in the plan too: all thirteen.
+        assert_eq!(plan(&rows, true).agents().len(), 13, "and on, it is for the thirteen that Continue can write for: Droid has its hooks since the real Droid 1.17.0 was seen");
     }
 
     #[test]

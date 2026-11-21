@@ -98,7 +98,8 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
 }
 
 /// Every agent that can have hooks (or the extension) is pressed by a test of its own below, and the list here is the one the page keeps.
-const WITH_HOOKS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"];
+// Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `vendors/droid_hooks_tests.rs`): Droid has hooks now, and its page has its press below; the list ended at dsh.
+const WITH_HOOKS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh", "droid"];
 
 #[test]
 fn every_agent_that_can_have_hooks_has_its_install_hooks_pressed_here() {
@@ -156,4 +157,10 @@ fn install_extension_of_opencode_puts_the_extension_in(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn install_hooks_of_dsh_puts_the_hooks_in(cx: &mut TestAppContext) {
     the_hooks_of(cx, Agent::Dsh);
+}
+
+/// Droid's hooks are in its folder's `hooks.json`, and the page of Droid in a home of the test's own puts them there (`Places::kept` knows Droid's folder there, as it knows Grok's and dsh's).
+#[gpui_kit::test]
+fn install_hooks_of_droid_puts_the_hooks_in(cx: &mut TestAppContext) {
+    the_hooks_of(cx, Agent::from(VendorId::Droid));
 }

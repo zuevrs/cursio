@@ -160,7 +160,6 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so its card has no floor and no start word (it keeps two rows for the modes a newer dsh may send, and only `plan` is known to be read-only)"),
     (VendorId::Omp, "hooks", Kind::ByDesign, "it speaks Warp's protocol by itself: there is nothing to install and its Thread is told by the agent"),
     (VendorId::Hermes, "hooks", Kind::Owed, "what its Thread says comes over its protocol, and nothing of its own screen is told to Cursio"),
-    (VendorId::Droid, "hooks", Kind::Owed, "its pages name the events of its hooks but show no file that holds a person's own, so nothing is written for it until one real look shows them"),
     (VendorId::Devin, "hooks", Kind::Owed, "it runs hooks, and no page that was read says which events it has or what a hook is told, so Cursio sets none up"),
     (VendorId::Antigravity, "hooks", Kind::Owed, "`/hooks` lists script hooks and nothing names their file or their words, so its notices come over ACP alone"),
     (VendorId::Hermes, "sessions", Kind::Owed, "where its sessions are written and in what shape is not known, so no list of its past sessions is read"),
@@ -182,7 +181,9 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 
 /// How many cells are owed (`Kind::Owed`) at the time of this sweep. It only goes DOWN: a line that is mended takes this number down with it, and a line that is added is a card that was
 /// added with a hole that nobody has said is owed. Mend the number, never raise it.
-const MOST_OWED: usize = 21;
+// Mended to the new fact (the real Droid 1.17.0, 2026-11-21: its hooks are seen and the card writes them, `droid_hooks_tests`): Droid's `hooks` line is out of `OWED`, so twenty cells are owed and not
+// twenty-one.
+const MOST_OWED: usize = 20;
 
 /// What the card says in one cell, and, where it says nothing, why.
 struct Cell {

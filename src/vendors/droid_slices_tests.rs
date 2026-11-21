@@ -1,6 +1,6 @@
 //! The slices of the card of Droid (`droid.rs`): what the words of a start line let it do (`power`), what is said of its effort, the quirks of its wording, what it keeps of the seven
-//! kinds of the Customize view, which flag no start of it carries, and that it has no sessions and no hooks of its own to read or write. A cell that no saved page settles stays empty
-//! or `Unknown`, and each test says which of the three it pins.
+//! kinds of the Customize view, which flag no start of it carries, and that it reads no session file (its hooks, since the real Droid 1.17.0 of 2026-11-21, are `droid_hooks_tests`). A cell that
+//! nothing settles stays empty or `Unknown`, and each test says which of the three it pins.
 
 use super::customize::{Cell, Kind, Standing};
 use super::power::{Level, asked_by, power_of, verdict};
@@ -89,27 +89,33 @@ fn its_quirks_are_the_usual_ones_until_a_saved_trace_shows_another_wording() {
 }
 
 #[test]
-fn what_it_keeps_of_the_seven_kinds_of_customize_is_unknown_and_never_none() {
+fn what_it_keeps_of_the_seven_kinds_of_customize_is_read_where_it_was_seen_and_unknown_and_never_none_elsewhere() {
     let spec = droid();
+    // Mended to the new fact (the real Droid 1.17.0, 2026-11-21): its MCP servers (`.factory/mcp.json`, written by `droid mcp add`) and Cursio's own hooks (`HOOKS`) are read by the card, so those two kinds are
+    // `Has`; the pin said that all seven were `Unknown`. The five that no page and no look names a place for stay `Unknown`, which is drawn as "does not read it", never as none.
     for kind in Kind::ALL {
         let cell = spec.customize.cell(kind);
-        assert!(matches!(cell, Cell::Unknown), "{}: its pages name no place for it", kind.slug());
+        if matches!(kind, Kind::Servers | Kind::Hooks) {
+            assert!(matches!(cell, Cell::Has(_)), "{}: seen, and read through the card", kind.slug());
+            continue;
+        }
+        assert!(matches!(cell, Cell::Unknown), "{}: nothing names a place for it", kind.slug());
         assert_eq!(cell.standing(), Standing::DoesNotRead, "{}", kind.slug());
     }
+    assert_eq!(Kind::ALL.into_iter().filter(|kind| matches!(spec.customize.cell(*kind), Cell::Unknown)).count(), 5, "seven kinds, two of them read now");
     // Spec mode (`--use-spec`) is one of the words of its power table, a row that raises nothing, and no kind of this view: nothing here is a screen of it.
     assert!(spec.power.words.iter().any(|word| word.flags == ["--use-spec"] && word.level == Level::Safe));
 }
 
 #[test]
-fn it_reads_no_session_file_and_has_no_hooks_of_its_own_to_read_or_write_until_a_look_finds_them() {
+fn it_reads_no_session_file_and_its_hooks_are_the_card_s_own_to_write_since_a_look_found_them() {
     let spec = droid();
     // Mended to the new fact (the door of Droid): Cursio still reads no session file of it (`sessions` is None and `keeps_local_session_files` is false), but it lists what Droid says when it is asked
     // (`asked_sessions`), so it is a product to go back to. The pin said that where its session files are was unknown, and that it was no product.
     assert!(spec.sessions.is_none() && !spec.keeps_local_session_files, "Cursio reads no session file of it");
     assert!(spec.asked_sessions.is_some(), "what it lists is what it says when it is asked");
     assert_eq!(crate::sessions::Product::try_from(by_key("droid").unwrap()), Ok(crate::sessions::Product::Droid), "so it is a product to go back to");
-    assert!(spec.hooks.is_none() && !spec.mcp_install, "its pages name the events of its hooks and no file that holds a person's own");
-    // What it would be given by `cursio hooks` is nothing: the command does not know it, and changes no file.
-    assert_eq!(crate::install::command("install", &["droid".to_string()]), 2);
-    assert_eq!(crate::install::change_for("install", "droid"), (Vec::new(), Some("droid has nothing to install".to_string())));
+    // Mended to the new fact (the real Droid 1.17.0, `droid_hooks_tests`): its hooks are seen, so `cursio hooks install droid` writes them, and the pin that said "nothing to install" (and ran the command, which
+    // now writes into a folder) is gone. What the command does is pinned on a folder of the test's own there; this test never touches the home of the machine. Its list of servers is not written to by Cursio.
+    assert!(spec.hooks.is_some() && !spec.mcp_install, "its hooks are written by the card, and nothing is written to its list of servers");
 }
