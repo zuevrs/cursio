@@ -407,7 +407,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Action | Keys |
 | --- | --- |
 | New tab (the page of tiles; a Terminal where `new_tab` says `terminal`) | ⌘T |
-| New Thread | ⌥⌘N |
+| New Thread | ⌥⌘N or ⌘N |
 | New Terminal | ⌥⌘T |
 | Close pane | ⌘W |
 | Close tab | ⇧⌘W |
@@ -417,6 +417,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Previous tab | ⇧⌘[ or ⌃⇧Tab |
 | Show the board | ⇧⌘\\ |
 | Minimize | ⌘M |
+| Full screen | ⌃⌘F |
 | Quit | ⌘Q |
 | Quit and end the sessions | ⌥⌘Q |
 
@@ -426,6 +427,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | --- | --- |
 | Split right (beside a Thread, the page of tiles) | ⌘D |
 | Split down (beside a Thread, the page of tiles) | ⇧⌘D |
+| Split along the longer side (a terminal pane) | ⌘↩ |
 | Next pane | ⌘] |
 | Previous pane | ⌘[ |
 | Pane left, right, up, down | ⌥⌘ and an arrow |
@@ -496,16 +498,16 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 **The ids of the commands** (the names that `[keys]` takes; `emoji-and-symbols`, `quote-selection`, `add-to-prompt` and `context-menu` are shown on the page and are not changed there)
 
 - Tabs: `new-tab`, `new-thread`, `new-terminal`, `close-tab`, `reopen-closed-tab`, `pin-tab`, `next-tab`, `previous-tab`, `show-all-tabs`, `rename-tab`, `move-tab-left`, `move-tab-right`, `move-tab-up`, `move-tab-down`, `tab-1` to `tab-9`
-- Panes: `close-pane`, `split-right`, `split-down`, `next-pane`, `previous-pane`, `focus-pane-left`, `focus-pane-right`, `focus-pane-up`, `focus-pane-down`, `equalize-panes`, `park-pane`, `parked-panes`, `resize-pane-left`, `resize-pane-right`, `resize-pane-up`, `resize-pane-down`, `move-pane-left`, `move-pane-right`, `move-pane-up`, `move-pane-down`, `zoom-pane`, `pop-out-pane`, `switch-form`
+- Panes: `close-pane`, `split-right`, `split-down`, `split-best-fit`, `next-pane`, `previous-pane`, `focus-pane-left`, `focus-pane-right`, `focus-pane-up`, `focus-pane-down`, `equalize-panes`, `park-pane`, `parked-panes`, `resize-pane-left`, `resize-pane-right`, `resize-pane-up`, `resize-pane-down`, `move-pane-left`, `move-pane-right`, `move-pane-up`, `move-pane-down`, `zoom-pane`, `pop-out-pane`, `switch-form`
 - Terminal: `copy`, `paste`, `select-all`, `clear-screen`, `previous-prompt`, `next-prompt`, `select-last-output`, `copy-last-output`, `select-block-output`, `emoji-and-symbols`
 - Go to: `next-attention`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `toggle-files`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`
 - Find: `find`, `find-next`, `find-previous`, `find-file`
 - Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`
-- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `quote-selection`, `add-to-prompt`, `open-settings`, `context-menu`
+- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `quote-selection`, `add-to-prompt`, `open-settings`, `context-menu`
 
 A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `cmd`, `shift` and then the key: `cmd-shift-]`, `alt-cmd-left`, `ctrl-tab`, `f5`. A word that is no key, and an id that is no command, are told on the Keyboard page and left out; the rest of the table still works.
 
-**Insert recent path** (the palette's `Insert recent path...`; no key until you give it one on the Keyboard page or with `Change keybinding...`, id `insert-recent-path`): a list of the folders that the panes of the tab in front are in now (the pane that has the keyboard first) and of the folders and files that the last commands run in this Mac's panes were about, newest first, each once, only what is still there, at most 30. A command is about the folder it was run in and about every word of its line that names a path (`cd ~/work/app`, `vim src/main.rs`, `--manifest-path=../x/Cargo.toml`); a bare name such as `build` may be a word of the program's and is not read as one, and a word with a variable or a pattern in it is left out. Return types the path into the pane that has the keyboard, whole and quoted for its shell (a name with a blank, a quote or a letter that is not ASCII stays one word), as `@path` where an agent has the keyboard, and sends nothing: the line is only begun. Shift and Return copy it instead. A window of another computer lists none: the record is this Mac's.
+**Insert recent path** (the palette's `Insert recent path...`, ⌃⌘I until you change it on the Keyboard page or with `Change keybinding...`, id `insert-recent-path`): a list of the folders that the panes of the tab in front are in now (the pane that has the keyboard first) and of the folders and files that the last commands run in this Mac's panes were about, newest first, each once, only what is still there, at most 30. A command is about the folder it was run in and about every word of its line that names a path (`cd ~/work/app`, `vim src/main.rs`, `--manifest-path=../x/Cargo.toml`); a bare name such as `build` may be a word of the program's and is not read as one, and a word with a variable or a pattern in it is left out. Return types the path into the pane that has the keyboard, whole and quoted for its shell (a name with a blank, a quote or a letter that is not ASCII stays one word), as `@path` where an agent has the keyboard, and sends nothing: the line is only begun. Shift and Return copy it instead. A window of another computer lists none: the record is this Mac's.
 
 **Double tap** (Settings, Keyboard: press `+` on a command and tap ⌘, ⌥, ⌃ or ⇧ twice): a command can be run by a modifier tapped twice, written `double-cmd`, `double-alt`, `double-ctrl` or `double-shift` in its list of `[keys]`. The two taps are 300 ms apart at most, with no other key between them (a key, another modifier or a pause longer than that begins the count again), and a modifier pressed along with a key is not a tap. No command has one until you give it one. A double tap is heard in any window of Cursio, a terminal pane or not; a click made while the modifier is held counts as a tap, as it does in every window of this kind. It works inside Cursio's own windows only: the keys that work from anywhere (`[hotkey]`, `[quick_entry]`) stay chords, because a double tap of a modifier outside the app would need the system to hand Cursio every key (Accessibility or Input Monitoring), a permission that Cursio does not ask for.
 

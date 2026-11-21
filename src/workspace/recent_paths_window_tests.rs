@@ -10,7 +10,7 @@ use crate::config::KeysConfig;
 use crate::testkit::scratch::Scratch;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-/// The chord of the tests: no command of the window has it, and `Insert recent path...` has no key of its own until one is given.
+/// The chord of the tests: no command of the window has it, and the tests give it to `Insert recent path...` in place of its own Control-Command-I.
 const CHORD: &str = "alt-cmd-j";
 
 /// The name of the file the tests list: Cyrillic, so that a name that is not ASCII is shown to stay whole.

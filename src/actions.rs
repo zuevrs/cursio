@@ -157,7 +157,7 @@ actions!(
         ThreadPageDown,
         ThreadStart,
         ThreadEnd,
-        // The View menu's Enter Full Screen and Exit Full Screen: the window goes to full screen and back (`palette::Command::ToggleFullScreen`). It has no key.
+        // The View menu's Enter Full Screen and Exit Full Screen: the window goes to full screen and back (`palette::Command::ToggleFullScreen`). Its key is Control-Command-F (`keymap/table.rs`).
         ToggleFullScreen,
     ]
 );

@@ -109,6 +109,7 @@ pub static ENTRIES: &[Entry] = &[
     keys("pin-tab", &[at(WORKSPACE, &["alt-shift-p"])]),
     keys("split-right", &[at(WORKSPACE, &["ctrl-shift-d"])]),
     keys("split-down", &[at(WORKSPACE, &["alt-shift-d"])]),
+    keys("split-best-fit", &[at(TERMINAL, &["alt-shift-enter"])]),
     keys("next-tab", &[at(WORKSPACE, &["ctrl-tab", "ctrl-pagedown"])]),
     keys("previous-tab", &[at(WORKSPACE, &["ctrl-shift-tab", "ctrl-pageup"])]),
     keys("show-all-tabs", &[at(WORKSPACE, &["ctrl-shift-\\"])]),
@@ -149,6 +150,7 @@ pub static ENTRIES: &[Entry] = &[
     keys("reset-interface", &[at(WORKSPACE, &["alt-shift-0"])]),
     keys("toggle-appearance", &[at(WORKSPACE, &["alt-shift-l"])]),
     keys("minimize", &[at(ANY, &["ctrl-shift-m"])]),
+    no_key("toggle-full-screen", "F11 is a key that a program in a pane is given and Alt-Enter is Windows Terminal's own, so the palette row is its door"),
     // The Mac's second key for the palette, Command-P, would be Control-P here, which a shell uses to go back in its history: it is left out.
     keys("command-palette", &[at(WORKSPACE, &["ctrl-shift-p"]), at("Chat", &["ctrl-shift-k"]), at("Palette", &["ctrl-shift-k"])]),
     keys("quote-selection", &[at(crate::chat_ui::BAR_CONTEXT, &["ctrl-shift-l"])]),
@@ -158,9 +160,10 @@ pub static ENTRIES: &[Entry] = &[
     keys("find-next", &[at(WORKSPACE, &["ctrl-shift-g"])]),
     keys("find-previous", &[at(WORKSPACE, &["alt-shift-g"])]),
     keys("command-history", &[at(WORKSPACE, &["ctrl-shift-r"])]),
-    // The Mac's row is a place for a key and no key (`build186`, l2), and so is this: `chords_in` reads the file's chords first, whatever the plan says,
-    // so a person gives it one on the Keyboard page or in the file, and `Plan::Keys` is a list of chords that are there.
-    no_key("insert-recent-path", "the Mac's row has none either: a chord that Cursio took by itself could be one that a program in a pane wants"),
+    // The Mac's row has Control-Command-I, which has no twin here (a chord with Command in it has none, and Control with a letter is a program's), so this row is a place
+    // for a key and no key: `chords_in` reads the file's chords first, whatever the plan says, so a person gives it one on the Keyboard page or in the file, and
+    // `Plan::Keys` is a list of chords that are there.
+    no_key("insert-recent-path", "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants"),
     keys("toggle-files", &[at(WORKSPACE, &["ctrl-shift-b"])]),
     keys("find-file", &[at(WORKSPACE, &["alt-shift-b"])]),
     keys("go-to-project", &[at(WORKSPACE, &["ctrl-shift-o"])]),

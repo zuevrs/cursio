@@ -22,6 +22,7 @@ shift-tab	zed::NoAction	Terminal
 ctrl-cmd-space	input::ShowCharacterPalette	Terminal
 cmd-t	cursio::NewTab	Workspace
 alt-cmd-n	cursio::NewThread	Workspace
+cmd-n	cursio::NewThread	Workspace
 alt-cmd-t	cursio::NewTerminal	Workspace
 cmd-w	cursio::ClosePane	Workspace
 cmd-w	cursio::ClosePane	Settings
@@ -33,6 +34,7 @@ cmd-shift-t	cursio::ReopenClosedTab	Workspace
 alt-cmd-p	cursio::PinTab	Workspace
 cmd-d	cursio::SplitRight	Workspace
 cmd-shift-d	cursio::SplitDown	Workspace
+cmd-enter	cursio::SplitBestFit	Terminal
 cmd-shift-]	cursio::NextTab	Workspace
 cmd-shift-[	cursio::PreviousTab	Workspace
 cmd-shift-\	cursio::ShowAllTabs	Workspace
@@ -74,6 +76,7 @@ alt-cmd--	cursio::DecreaseUiScale	Workspace
 alt-cmd-0	cursio::ResetUiScale	Workspace
 cmd-shift-l	cursio::ToggleAppearance	Workspace
 cmd-m	cursio::Minimize	
+ctrl-cmd-f	cursio::ToggleFullScreen	
 cmd-shift-p	cursio::TogglePalette	Workspace
 cmd-p	cursio::TogglePalette	Workspace
 cmd-k	cursio::TogglePalette	Chat
@@ -86,6 +89,7 @@ cmd-f	cursio::OpenFind	Workspace
 cmd-g	cursio::FindNext	Workspace
 cmd-shift-g	cursio::FindPrevious	Workspace
 cmd-r	cursio::OpenHistory	Workspace
+ctrl-cmd-i	cursio::InsertRecentPath	Workspace
 cmd-b	cursio::ToggleFiles	Workspace
 cmd-shift-b	cursio::FindFile	Workspace
 cmd-o	cursio::OpenProjects	Workspace
@@ -95,9 +99,11 @@ cmd-shift-a	cursio::AskAgent	Workspace
 alt-cmd-s	cursio::FocusSessions	Workspace
 alt-cmd-f	cursio::FocusFiles	Workspace
 alt-cmd-c	cursio::FocusChanges	Workspace
+cmd-e	cursio::FocusChanges	Workspace
 shift-f10	cursio::ContextMenu	Workspace
 menu	cursio::ContextMenu	Workspace
 ctrl-cmd-p	cursio::PopOutPane	Workspace
+alt-cmd-enter	cursio::PopOutPane	Workspace
 ctrl-cmd-t	cursio::SwitchForm	Workspace
 cmd-;	cursio::AskOnTheSide	Workspace
 alt-cmd-v	cursio::NextUnviewed	Workspace
@@ -169,6 +175,7 @@ cmd-shift-enter	zed::NoAction	Palette
 alt-cmd-s	zed::NoAction	Palette
 alt-cmd-f	zed::NoAction	Palette
 alt-cmd-c	zed::NoAction	Palette
+cmd-e	zed::NoAction	Palette
 shift-f10	zed::NoAction	Palette
 menu	zed::NoAction	Palette
 cmd-;	zed::NoAction	Palette
@@ -195,6 +202,7 @@ alt-cmd-shift-right	zed::NoAction	Palette
 alt-cmd-shift-up	zed::NoAction	Palette
 alt-cmd-shift-down	zed::NoAction	Palette
 ctrl-cmd-p	zed::NoAction	Palette
+alt-cmd-enter	zed::NoAction	Palette
 ctrl-cmd-t	zed::NoAction	Palette
 tab	zed::NoAction	QuickEntry
 shift-tab	zed::NoAction	QuickEntry

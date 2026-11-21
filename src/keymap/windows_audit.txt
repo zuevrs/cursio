@@ -20,7 +20,7 @@ copy-last-output | Terminal: cmd-shift-c | Terminal: ctrl-shift-u
 select-block-output | Terminal: cmd-shift-down | Terminal: ctrl-alt-down
 emoji-and-symbols | Terminal: ctrl-cmd-space | no key: Windows opens its own emoji panel with the Windows key and a full stop, which the system keeps for itself
 new-tab | Workspace: cmd-t | Workspace: ctrl-shift-t
-new-thread | Workspace: alt-cmd-n | Workspace: ctrl-shift-n
+new-thread | Workspace: alt-cmd-n cmd-n | Workspace: ctrl-shift-n
 new-terminal | Workspace: alt-cmd-t | Workspace: alt-shift-n
 close-pane | Workspace: cmd-w; Settings: cmd-w; Welcome: cmd-w; Import: cmd-w; QuickEntry: cmd-w | Workspace: ctrl-shift-w; Settings: ctrl-shift-w; Welcome: ctrl-shift-w; Import: ctrl-shift-w; QuickEntry: ctrl-shift-w
 close-tab | Workspace: cmd-shift-w | Workspace: alt-shift-w ctrl-f4
@@ -28,6 +28,7 @@ reopen-closed-tab | Workspace: cmd-shift-t | Workspace: alt-shift-t
 pin-tab | Workspace: alt-cmd-p | Workspace: alt-shift-p
 split-right | Workspace: cmd-d | Workspace: ctrl-shift-d
 split-down | Workspace: cmd-shift-d | Workspace: alt-shift-d
+split-best-fit | Terminal: cmd-enter | Terminal: alt-shift-enter
 next-tab | Workspace: cmd-shift-] ctrl-tab | Workspace: ctrl-tab ctrl-pagedown
 previous-tab | Workspace: cmd-shift-[ ctrl-shift-tab | Workspace: ctrl-shift-tab ctrl-pageup
 show-all-tabs | Workspace: cmd-shift-\ | Workspace: ctrl-shift-\
@@ -65,6 +66,7 @@ smaller-interface | Workspace: alt-cmd-- | Workspace: alt-shift--
 reset-interface | Workspace: alt-cmd-0 | Workspace: alt-shift-0
 toggle-appearance | Workspace: cmd-shift-l | Workspace: alt-shift-l
 minimize | any: cmd-m | any: ctrl-shift-m
+toggle-full-screen | any: ctrl-cmd-f | no key: F11 is a key that a program in a pane is given and Alt-Enter is Windows Terminal's own, so the palette row is its door
 command-palette | Workspace: cmd-shift-p cmd-p; Chat: cmd-k; Palette: cmd-k | Workspace: ctrl-shift-p; Chat: ctrl-shift-k; Palette: ctrl-shift-k
 quote-selection | SelectionBar: cmd-l | SelectionBar: ctrl-shift-l
 add-to-prompt | Peek: cmd-l | Peek: ctrl-shift-l
@@ -73,7 +75,7 @@ find | Workspace: cmd-f | Workspace: ctrl-shift-f
 find-next | Workspace: cmd-g | Workspace: ctrl-shift-g
 find-previous | Workspace: cmd-shift-g | Workspace: alt-shift-g
 command-history | Workspace: cmd-r | Workspace: ctrl-shift-r
-insert-recent-path | Workspace:  | no key: the Mac's row has none either: a chord that Cursio took by itself could be one that a program in a pane wants
+insert-recent-path | Workspace: ctrl-cmd-i | no key: its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants
 toggle-files | Workspace: cmd-b | Workspace: ctrl-shift-b
 find-file | Workspace: cmd-shift-b | Workspace: alt-shift-b
 go-to-project | Workspace: cmd-o | Workspace: ctrl-shift-o
@@ -82,9 +84,9 @@ go-to-session | Workspace: cmd-shift-s | Workspace: ctrl-shift-s
 ask-agent | Workspace: cmd-shift-a | Workspace: alt-shift-a
 focus-sessions | Workspace: alt-cmd-s | Workspace: alt-shift-s
 focus-files | Workspace: alt-cmd-f | Workspace: alt-shift-f
-focus-changes | Workspace: alt-cmd-c | Workspace: alt-shift-c
+focus-changes | Workspace: alt-cmd-c cmd-e | Workspace: alt-shift-c
 context-menu | Workspace: shift-f10 menu | Workspace: shift-f10 menu
-pop-out-pane | Workspace: ctrl-cmd-p | Workspace: alt-shift-x
+pop-out-pane | Workspace: ctrl-cmd-p alt-cmd-enter | Workspace: alt-shift-x
 switch-form | Workspace: ctrl-cmd-t | Workspace: ctrl-shift-x
 ask-on-the-side | Workspace: cmd-; | Workspace: ctrl-;
 next-unviewed-file | Workspace: alt-cmd-v | Workspace: alt-shift-v

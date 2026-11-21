@@ -136,7 +136,8 @@ pub static ROWS: &[Row] = &[
     },
     // Tabs and panes.
     row("new-tab", "New tab", Group::Tabs, || Box::new(NewTab), &[at(WORKSPACE, &["cmd-t"])]),
-    Row { quiet: false, ..row("new-thread", "New Thread", Group::Tabs, || Box::new(NewThread), &[at(WORKSPACE, &["alt-cmd-n"])]) },
+    // Command-N starts a Thread as well, the key that agent apps give a new agent; Option-Command-N stays the first chord, the one that the palette and the menus show.
+    Row { quiet: false, ..row("new-thread", "New Thread", Group::Tabs, || Box::new(NewThread), &[at(WORKSPACE, &["alt-cmd-n", "cmd-n"])]) },
     // A plain shell, whatever `new_tab` says that New Tab opens (the order of 2026-10-27 asked for Shift-Command-T, which Reopen Closed Tab has held since the
     // browser's own key was taken: Option and Command is its pair with New Thread's Option and Command and N).
     row("new-terminal", "New Terminal", Group::Tabs, || Box::new(NewTerminal), &[at(WORKSPACE, &["alt-cmd-t"])]),
@@ -153,6 +154,8 @@ pub static ROWS: &[Row] = &[
     row("pin-tab", "Pin tab", Group::Tabs, || Box::new(PinTab), &[at(WORKSPACE, &["alt-cmd-p"])]),
     row("split-right", "Split right", Group::Panes, || Box::new(SplitRight), &[at(WORKSPACE, &["cmd-d"])]),
     row("split-down", "Split down", Group::Panes, || Box::new(SplitDown), &[at(WORKSPACE, &["cmd-shift-d"])]),
+    // Command-Return splits along the longer side of a terminal pane. It is bound for a terminal only: a Thread's field sends with it, and in the palette it splits the row that is lit.
+    row("split-best-fit", tr_const!("Split pane best fit"), Group::Panes, || Box::new(SplitBestFit), &[at(TERMINAL, &["cmd-enter"])]),
     row("next-tab", "Next tab", Group::Tabs, || Box::new(NextTab), &[at(WORKSPACE, &["cmd-shift-]", "ctrl-tab"])]),
     row("previous-tab", "Previous tab", Group::Tabs, || Box::new(PreviousTab), &[at(WORKSPACE, &["cmd-shift-[", "ctrl-shift-tab"])]),
     // The Board, on the key that a browser has for all its tabs at once; the id is what a person's keymap names, so it stays.
@@ -199,6 +202,8 @@ pub static ROWS: &[Row] = &[
     row("reset-interface", "Reset the interface zoom", Group::Look, || Box::new(ResetUiScale), &[at(WORKSPACE, &["alt-cmd-0"])]),
     row("toggle-appearance", "Switch light or dark", Group::Look, || Box::new(ToggleAppearance), &[at(WORKSPACE, &["cmd-shift-l"])]),
     row("minimize", "Minimize", Group::App, || Box::new(Minimize), &[at(ANY, &["cmd-m"])]),
+    // Control-Command-F takes the window to full screen and back, the chord that macOS gives its own Enter Full Screen; the palette row and the View menu line say which of the two a press does now.
+    row("toggle-full-screen", tr_const!("Enter full screen"), Group::App, || Box::new(ToggleFullScreen), &[at(ANY, &["ctrl-cmd-f"])]),
     Row {
         quiet: false,
         ..row(
@@ -227,9 +232,9 @@ pub static ROWS: &[Row] = &[
     row("find-next", "Find next", Group::Find, || Box::new(FindNext), &[at(WORKSPACE, &["cmd-g"])]),
     row("find-previous", "Find previous", Group::Find, || Box::new(FindPrevious), &[at(WORKSPACE, &["cmd-shift-g"])]),
     Row { quiet: false, ..row("command-history", "Command history", Group::GoTo, || Box::new(OpenHistory), &[at(WORKSPACE, &["cmd-r"])]) },
-    // A place for a key and no key (`build186`, l2): a chord that Cursio took by itself would be one that a program in a pane could have wanted. A person
-    // gives it one on the Keyboard page or with `Change keybinding...`; it is a list as the history is, so it takes the place of the list that is open.
-    Row { quiet: false, ..row("insert-recent-path", "Insert recent path", Group::GoTo, || Box::new(InsertRecentPath), &[at(WORKSPACE, &[])]) },
+    // Control-Command-I: a chord with Command in it costs a program in a pane nothing (`edit::care`). It is a list as the history is, so it takes the place of the list that
+    // is open. A person may give it another key on the Keyboard page or with `Change keybinding...`, or none.
+    Row { quiet: false, ..row("insert-recent-path", "Insert recent path", Group::GoTo, || Box::new(InsertRecentPath), &[at(WORKSPACE, &["ctrl-cmd-i"])]) },
     row("toggle-files", "Show or hide files", Group::GoTo, || Box::new(ToggleFiles), &[at(WORKSPACE, &["cmd-b"])]),
     row("find-file", "Find a file", Group::Find, || Box::new(FindFile), &[at(WORKSPACE, &["cmd-shift-b"])]),
     Row { quiet: false, ..row("go-to-project", "Go to a project", Group::GoTo, || Box::new(OpenProjects), &[at(WORKSPACE, &["cmd-o"])]) },
@@ -241,10 +246,12 @@ pub static ROWS: &[Row] = &[
     // `Workspace`, `Terminal`, and `Input`.
     row("focus-sessions", "Show the sessions of the project", Group::GoTo, || Box::new(FocusSessions), &[at(WORKSPACE, &["alt-cmd-s"])]),
     row("focus-files", "Go to the files", Group::GoTo, || Box::new(FocusFiles), &[at(WORKSPACE, &["alt-cmd-f"])]),
-    row("focus-changes", "Show what changed", Group::GoTo, || Box::new(FocusChanges), &[at(WORKSPACE, &["alt-cmd-c"])]),
+    // Command-E shows what changed as well, the key that agent apps give a review of the changes; Option-Command-C stays the first chord.
+    row("focus-changes", "Show what changed", Group::GoTo, || Box::new(FocusChanges), &[at(WORKSPACE, &["alt-cmd-c", "cmd-e"])]),
     Row { rebindable: false, ..row("context-menu", "Open the context menu", Group::App, || Box::new(ContextMenu), &[at(WORKSPACE, &["shift-f10", "menu"])]) },
     // Picture in picture (Tern's key): the pane pops out of the split as a float, and the same key puts a float back.
-    row("pop-out-pane", "Pop out pane", Group::Panes, || Box::new(PopOutPane), &[at(WORKSPACE, &["ctrl-cmd-p"])]),
+    // Option-Command-Return floats a pane as well, the key that a terminal app gives a pane over the layout; Control-Command-P stays the first chord.
+    row("pop-out-pane", "Pop out pane", Group::Panes, || Box::new(PopOutPane), &[at(WORKSPACE, &["ctrl-cmd-p", "alt-cmd-enter"])]),
     // The head's switch between a Thread and the agent's own screen, as a key (`build133` t5): `⌃⌘T`, T for Thread and Terminal, beside `⌥⌘T` (New
     // Terminal) and `⌃⌘P` (Pop out pane). Nothing in this table or in `old_keys.txt` has it, a chord with ⌘ in it costs a program in a pane nothing
     // (`edit::care`), and every layout of `layout_fixtures_tests` types it as it is written. It does what the head's button does for the pane that has
