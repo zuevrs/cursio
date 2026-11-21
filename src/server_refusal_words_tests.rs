@@ -86,6 +86,8 @@ fn refusals() -> Vec<Row> {
         row("plugin_deny::nothing_asked", "refused: pane {target} asks nothing now", plugin_deny::nothing_asked(7), "wait until it asks", false),
         row("TARGET_BUSY", "refused: target pane is busy", TARGET_BUSY.to_string(), "try again when it is idle", false),
         row("power::verdict_in", "refused: a helper does not get more power than its Manager", too_much_power, "ask the user to start it", false),
+        // A key of the shell's line editor in a start line (a Tab here): the line that runs is not the line that was read, whatever it asks for.
+        row("power::editing_key_refusal", "refused: a start line may not hold a {name} key", crate::vendors::power::editing_key_refusal('\t'), "ask the user to start it", false),
         // The right to write into a pane (b2811): a piece that waited 30 s for another call to be written is told to send itself again.
         row("typed_line::still_being_written", "is still being written into pane {pane} by another call", typed_line::still_being_written(7), "send this one again", false),
         row("plugin_refusal", "refused: a plugin that names no agent as its Manager", power_cap::plugin_refusal("demo", crate::vendors::power::Level::Edits), "ask the user to start it", false),

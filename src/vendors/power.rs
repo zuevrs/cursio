@@ -915,6 +915,28 @@ pub fn verdict_in(asked: Level, name: &str, manager_argv: Option<&[String]>, mod
 /// The last words of every refusal: the person is the way out.
 const ASK: &str = "ask the user to start it";
 
+/// The first character of a start line that the shell would take for a KEY of its line editor and not for a letter of the line: any control character but the two that end
+/// a line (`\n`, `\r`). Backspace and Control-U take out what stands before them, Tab asks for a completion, Escape begins a sequence and Control-C drops the line, so the line
+/// that runs is not the line that a reader saw: `echo # <Control-U>claude --dangerously-skip-permissions` reads as an `echo` with a comment and runs as the agent. A start line
+/// is typed as it was given (`Server::type_start_line`) and nothing follows the keys of one, as `typed_line` follows the ones that an agent types by hand, so a helper's start
+/// that holds one is refused whole (`editing_key_refusal`): nobody means a Backspace in the line that starts an agent. None for a line that holds none, whatever else is in it.
+pub fn editing_key_in(line: &str) -> Option<char> {
+    line.chars().find(|&ch| (ch < ' ' || ch == '\x7f') && ch != '\n' && ch != '\r')
+}
+
+/// The refusal of a start line that holds a key of the shell's line editor (`editing_key_in`): what was found, said by the name of the key, and the one way that is the person's.
+pub fn editing_key_refusal(key: char) -> String {
+    let name = match key {
+        '\t' => "Tab".to_string(),
+        '\x1b' => "Escape".to_string(),
+        '\x08' | '\x7f' => "Backspace".to_string(),
+        // The others by the letter that Control makes of them: 0x15 is Control-U, 0x03 is Control-C.
+        control if (control as u32) < 0x20 => format!("Control-{}", char::from(control as u8 + 0x40)),
+        other => other.escape_default().to_string(),
+    };
+    format!("refused: a start line may not hold a {name} key, which the shell reads as a key and not as text, so what runs is not the line that was read; {ASK}")
+}
+
 /// `refusal`, a refusal of `verdict_in`, with the way out that a card names put before its last words, where the level that the helper asked for is what its
 /// start says by naming NO mode (`PowerTable::bare`): "a start that names no mode begins in auto: name one ..., or ask the user to start it". A helper that
 /// asked in words (a mode it named, a flag that raises) has told what it asked and is refused as it always was, and so is the start of an agent whose plain
