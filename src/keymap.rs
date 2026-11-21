@@ -68,8 +68,11 @@ mod scripts_tests;
 mod scripts_run_tests;
 #[cfg(test)]
 mod waits_tests;
-// The key of `Insert recent path...` (`build186`, l2): a row with a place for a key and no chord.
+// The key of `Insert recent path...` (`build186`, l2): its row, which had a place for a key and no chord at first and has Control-Command-I now.
 #[cfg(all(test, feature = "offscreen"))]
 mod insert_path_key_tests;
+// The chords of the two references for commands that the window had with no key or with another: full screen, a new Thread, what changed, a floating pane, a recent path, the split along the longer side.
+#[cfg(all(test, feature = "offscreen"))]
+mod reference_chords_tests;
 #[cfg(test)]
 mod windows_tests;

@@ -449,7 +449,8 @@ pub enum Command {
     ShowTabList,
     /// Splits the pane that has the keyboard to the right when it is at least as wide as it is tall, and down when it is taller, the pane judged in
     /// points as it is drawn (Rex's `Split Pane Best Fit`; `build132`, b648). It is `Split right` or `Split down`, chosen by the shape, so the rules
-    /// of those two (the new pane's folder, what a zoomed or a floating pane does) are theirs. It has no key of its own.
+    /// of those two (the new pane's folder, what a zoomed or a floating pane does) are theirs. In a terminal pane it has Command-Return (`split-best-fit` of
+    /// `keymap/table.rs`), which the palette does not write beside the row: there Command-Return splits the row that is lit.
     SplitBestFit,
     /// Puts the path of the settings file (`config::config_path`) on the clipboard, whole and on one line, and says `Copied the settings path`
     /// (Rex's `Copy Settings Path`; `build132`, b649). The About page of Settings has a button for the same line. It has no key of its own.
@@ -481,7 +482,7 @@ pub enum Command {
     /// (three at most). It has no key of its own.
     NewFloatingPane,
     /// The folders and files that the last commands of this Mac's panes were about, as a list: the one that is picked is typed into the pane that has the
-    /// keyboard, whole and quoted for its shell (`build186`, l2). It has a row in the table of keys and NO key until a person gives it one.
+    /// keyboard, whole and quoted for its shell (`build186`, l2). It has a row in the table of keys, with Control-Command-I until a person changes it.
     InsertRecentPath,
     /// The list of the vertical tabs goes to the other side of the window (`tabs_side`, build187, b673): `Put the tab list on the right` while it
     /// stands at the left, `Put the tab list on the left` while it stands at the right (`title_while_on`, the same way as the other switches). Listed
@@ -523,7 +524,7 @@ pub enum Command {
     ThreadNextPrompt,
     /// The window fills the screen, or goes back to being a window: `Enter full screen` while it is a window and `Exit full screen` while it fills the screen
     /// (`title_while_on`; each frame notes which, `Workspace::note_full_screen`). The View menu's line `Enter Full Screen` is the same command in the menu's
-    /// words (`app::full_screen_words`). A Mac has the green button as well, and a window of Windows has no other door to it. It has no key of its own. This is the
+    /// words (`app::full_screen_words`). A Mac has the green button as well, and a window of Windows has no other door to it. Its key is Control-Command-F on a Mac. This is the
     /// window itself, not `RailOverFullScreen`, which is where the rail shows over the full-screen windows of other apps.
     ToggleFullScreen,
     /// The window's top buttons come only under the pointer while the list of the vertical tabs is put away (`chrome_when_list_away`, design40): `Show the top
@@ -1201,8 +1202,8 @@ impl Command {
             | Command::ChromeOnHover
             | Command::JoinSession
             | Command::OpenSubscriptions
-            | Command::RestartShell
-            | Command::ToggleFullScreen => return None,
+            | Command::RestartShell => return None,
+            Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",

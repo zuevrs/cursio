@@ -1,5 +1,5 @@
 //! The two commands that `build132_rex_small_parity` adds to the palette (b648, b649): `Split pane best fit` and `Copy settings path`. Each is found by the
-//! words a person would say for it and first for its own, has no key of its own and opens no list.
+//! words a person would say for it and first for its own, has no key of its own in the palette and opens no list.
 use super::*;
 
 fn place(command: Command, query: &str) -> Option<usize> {
@@ -20,7 +20,8 @@ fn split_pane_best_fit_is_found_by_the_words_for_it_and_first_for_its_own() {
 }
 
 #[test]
-fn split_pane_best_fit_is_a_command_with_no_key_and_no_list() {
+fn split_pane_best_fit_is_a_command_with_no_hint_in_the_palette_and_no_list() {
+    // Its key is Command-Return in a terminal pane (`keymap/table.rs`, `split-best-fit`); the palette does not write it beside the row, because there Command-Return splits the row that is lit.
     assert!(Command::ALL.contains(&Command::SplitBestFit));
     assert_eq!(Command::ALL.iter().filter(|command| **command == Command::SplitBestFit).count(), 1);
     assert_eq!(Command::SplitBestFit.title(), "Split pane best fit");
