@@ -112,15 +112,23 @@ pub(super) fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): 
 #[gpui_kit::test]
 fn the_strip_at_the_bottom_is_the_last_row_of_the_window_under_the_panes_and_the_bar_keeps_its_own(cx: &mut TestAppContext) {
     let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Never);
-    let bar = bar_row();
+    // The bar at the top has no strip in it and is the title row; the row at the foot has its own height (both are 42 now, and were one `bar_row()` of 44 before the places had a height each).
+    let (bar, row) = (bar_row(), foot_row());
     let foot = spot(cx, handle, "strip-foot");
-    // The window is 700 high: the row is the last `bar_row()` of it, as wide as the window.
+    // The window is 700 high: the row is the last `foot_row()` of it, as wide as the window.
     assert!((foot[0]).abs() <= ROUNDING && (foot[2] - 1000.0).abs() <= ROUNDING, "as wide as the window: {foot:?}");
-    assert!((foot[1] - (WINDOW_HEIGHT - bar)).abs() <= ROUNDING && (foot[3] - bar).abs() <= ROUNDING, "the last {bar} points of a window {WINDOW_HEIGHT} high: {foot:?}");
+    assert!((foot[1] - (WINDOW_HEIGHT - row)).abs() <= ROUNDING && (foot[3] - row).abs() <= ROUNDING, "the last {row} points of a window {WINDOW_HEIGHT} high: {foot:?}");
     // What the strip is made of stands in that row, and none of it stands in the bar at the top.
     for name in ["tab-strip", "tab-0", "tab-1", "tab-2", "new-tab", "strip-free"] {
         let at = spot(cx, handle, name);
         assert!(inside(at, foot), "{name} {at:?} is in the row at the foot {foot:?}");
+    }
+    // The chips in it are the foot's own (26, centred in the row: 8 above and below), not the 34 of the bar's strip.
+    let chip = crate::design::top_row().foot.chip;
+    for name in ["tab-0", "tab-1", "tab-2"] {
+        let at = spot(cx, handle, name);
+        assert!((at[3] - chip).abs() <= ROUNDING, "{name} is {chip} high at the foot: {at:?}");
+        assert!((at[1] - foot[1] - (row - chip) / 2.0).abs() <= ROUNDING, "{name} has {} above it in the row: {at:?} in {foot:?}", (row - chip) / 2.0);
     }
     let all = all_boxes(cx, handle);
     for (name, at) in all.iter().filter(|(name, _)| name.starts_with("tab-") && name[4..].chars().all(|letter| letter.is_ascii_digit())) {
@@ -137,15 +145,20 @@ fn the_strip_at_the_bottom_is_the_last_row_of_the_window_under_the_panes_and_the
     // The panes end above the row, with the window's gutter between them, and begin where they began.
     let (top, bottom) = panes_span(cx, &workspace);
     assert!((foot[1] - bottom - GUTTER).abs() <= ROUNDING, "the panes end {GUTTER} above the row: panes end at {bottom}, the row begins at {}", foot[1]);
-    // The strip along the top is the same window with the row gone: the panes are the row taller, and the strip is in the bar.
+    // The strip along the top is the same window with the row gone: the panes are the row taller at the foot, the strip is in the bar, and the bar is the strip's own row (46), four points
+    // taller than the title row that held no strip, so the panes begin that much lower (they began where the 44 of every bar ended before the places had a height each).
     set_place(cx, &workspace, handle, StripAt::Top, TabsHide::Never);
     assert!(spots(cx, handle, "strip-foot").is_empty(), "no row at the foot with the strip along the top");
     assert!(!cx.update(|cx| workspace.read(cx).describe_sidebar(cx)).contains("strip:"), "and nothing is said of a strip that stands where it always stood");
     let strip = spot(cx, handle, "tab-strip");
-    assert!(strip[1] + strip[3] <= bar + ROUNDING, "the strip is in the bar's row: {strip:?}");
+    assert!(strip[1] + strip[3] <= strip_row() + ROUNDING, "the strip is in the bar's row of {}: {strip:?}", strip_row());
     let (top_at_top, bottom_at_top) = panes_span(cx, &workspace);
-    assert!((bottom_at_top - bottom - bar).abs() <= ROUNDING, "the panes are {bar} taller without the row: {bottom_at_top} against {bottom}");
-    assert!((top_at_top - top).abs() <= ROUNDING, "and begin where they began: {top_at_top} against {top}");
+    assert!((bottom_at_top - bottom - row).abs() <= ROUNDING, "the panes are {row} taller without the row at the foot: {bottom_at_top} against {bottom}");
+    assert!((top_at_top - top - (strip_row() - bar)).abs() <= ROUNDING, "and begin {} lower, under the taller bar: {top_at_top} against {top}", strip_row() - bar);
+    // The chips are the bar's strip's own (34, 6 above and below in the 46).
+    let chip = crate::design::top_row().strip.chip;
+    let tab = spot(cx, handle, "tab-0");
+    assert!((tab[3] - chip).abs() <= ROUNDING && (tab[1] - (strip_row() - chip) / 2.0).abs() <= ROUNDING, "a chip of {chip} in the middle of the bar's row of {}: {tab:?}", strip_row());
     // And back: the window is what it was, box for box.
     set_place(cx, &workspace, handle, StripAt::Bottom, TabsHide::Never);
     assert_eq!(all_boxes(cx, handle), all, "put back at the bottom, every box is where it was");
@@ -160,7 +173,7 @@ fn the_strip_with_one_tab_and_the_strip_at_the_top_keep_what_they_have(cx: &mut 
     // A strip along the top (the key as it was before the key was there, `top`) has no row of its own.
     set_place(cx, &workspace, handle, StripAt::Top, TabsHide::Never);
     assert!(spots(cx, handle, "strip-foot").is_empty());
-    assert!(spot(cx, handle, "tab-0")[1] + spot(cx, handle, "tab-0")[3] <= bar_row() + ROUNDING, "the tab is in the bar");
+    assert!(spot(cx, handle, "tab-0")[1] + spot(cx, handle, "tab-0")[3] <= strip_row() + ROUNDING, "the tab is in the bar");
 }
 
 #[gpui_kit::test]
@@ -182,7 +195,7 @@ fn a_tab_is_dragged_along_the_strip_at_the_foot_and_dropped_in_a_new_place(cx: &
     let (_held, handle, workspace) = strip_scene(cx, 1100.0, 4, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Never);
     assert_eq!(order(cx, &workspace), vec![100, 101, 102, 103]);
     let start = middle_of(cx, handle, "tab-0");
-    assert!(start.1 > WINDOW_HEIGHT - bar_row(), "the tab to carry is in the row at the foot: {start:?}");
+    assert!(start.1 > WINDOW_HEIGHT - foot_row(), "the tab to carry is in the row at the foot: {start:?}");
     press(cx, handle, start);
     glide(cx, handle, (start.0 + 6.0, start.1));
     glide(cx, handle, (start.0 + 10.0, start.1));
@@ -192,7 +205,7 @@ fn a_tab_is_dragged_along_the_strip_at_the_foot_and_dropped_in_a_new_place(cx: &
     glide(cx, handle, over);
     assert_eq!(spots(cx, handle, "tab-gap").len(), 1, "the gap shows where it would go, in the strip at the foot");
     let gap = spot(cx, handle, "tab-gap");
-    assert!(gap[1] >= WINDOW_HEIGHT - bar_row() - ROUNDING, "the gap is in the row at the foot: {gap:?}");
+    assert!(gap[1] >= WINDOW_HEIGHT - foot_row() - ROUNDING, "the gap is in the row at the foot: {gap:?}");
     release(cx, handle, over);
     assert!(spots(cx, handle, "tab-gap").is_empty(), "the gap is gone once the tab is let go");
     assert_eq!(order(cx, &workspace), vec![101, 102, 100, 103], "the tab went to the third place");
@@ -222,7 +235,7 @@ fn a_notice_stands_over_the_strip_at_the_foot_and_not_under_it(cx: &mut TestAppC
     // The same line with the strip along the top stands over the foot of the window, as it always did, and the row's height lower.
     set_place(cx, &workspace, handle, StripAt::Top, TabsHide::Never);
     let top = spot(cx, handle, "window-notice");
-    assert!((top[1] - notice[1] - bar_row()).abs() <= ROUNDING, "it stands {} lower with no row at the foot: {top:?} against {notice:?}", bar_row());
+    assert!((top[1] - notice[1] - foot_row()).abs() <= ROUNDING, "it stands {} lower with no row at the foot: {top:?} against {notice:?}", foot_row());
 }
 
 #[gpui_kit::test]
@@ -231,7 +244,7 @@ fn a_window_of_480_points_or_less_is_laid_out_with_the_row_at_the_foot_too(cx: &
     resize_to(cx, handle, 420.0);
     frames(cx, handle);
     let foot = spot(cx, handle, "strip-foot");
-    assert!((foot[2] - 420.0).abs() <= ROUNDING && (foot[1] - (WINDOW_HEIGHT - bar_row())).abs() <= ROUNDING, "{foot:?}");
+    assert!((foot[2] - 420.0).abs() <= ROUNDING && (foot[1] - (WINDOW_HEIGHT - foot_row())).abs() <= ROUNDING, "{foot:?}");
     let (_, bottom) = panes_span(cx, &workspace);
     assert!(bottom <= foot[1] - GUTTER + ROUNDING, "the panes end above the row in a narrow window: {bottom} against {foot:?}");
 }

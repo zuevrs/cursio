@@ -1554,21 +1554,49 @@ pub fn pane_head() -> PaneHead {
 
 // ---- the top row of the window ----------------------------------------------------------------------------------------
 
-/// The numbers of the window's top row in each of the two looks (`pane_style`), in one table: the height of the bar and, since it is the same row, of the first row of the
-/// list of the tabs at its left. Nothing else in the frame spells them (`design22_one_row_chrome`). With the tabs in a list the head of a pane stands IN this row (the
-/// bar's buttons at its right end: `workspace/head_row.rs`), so the row is also what a Thread gives up above its card, and the compact look lowers it with the head.
+/// A row of the window that holds the strip of tabs: how tall the row is and how tall the chips in it are. A chip stands in the middle of its row, so the room above it and below it is
+/// the same, half of what the chip leaves.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TopRow {
-    /// How tall the bar is: its buttons, and the head of a pane that stands in it, are in the middle.
-    pub bar: f32,
+pub struct ChipRow {
+    /// How tall the row is.
+    pub row: f32,
+    /// How tall a tab's chip is in it.
+    pub chip: f32,
 }
 
-/// The row as it always was: 44 high, so that a button of 28 (`rhythm::CONTROL`) has 8 above and below it.
-pub const TOP_ROW_COMFORTABLE: TopRow = TopRow { bar: 44.0 };
+/// The numbers of the window's rows of tabs in each of the two looks (`pane_style`), in one table with a name for each PLACE a row can be in. Nothing else in the frame spells them
+/// (`design22_one_row_chrome`; the places and their heights are Rex Beta's own, read from its build 2077): a layout asks the place, never a number.
+/// With the tabs in a list the head of a pane may stand IN the title row (the bar's buttons at its right end: `workspace/head_row.rs`), so the row is also what a Thread gives up above its card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TopRow {
+    /// The bar when the strip of tabs stands in it (the tabs along the top, `strip_at = "top"`), and the chips that stand in it.
+    pub strip: ChipRow,
+    /// The row that holds no strip: the bar of a window with the list of the vertical tabs or with the strip at the foot, and the first row of the list beside it, which is the same row so that
+    /// the traffic lights and the head of the list line up. Its buttons (28, `rhythm::CONTROL`) are in the middle.
+    pub title: f32,
+    /// The row at the window's foot that holds the strip (`strip_at = "bottom"`), and the chips that stand in it.
+    pub foot: ChipRow,
+    /// How much room the row at the foot keeps before its first piece.
+    pub foot_lead: f32,
+}
 
-/// Six lower, as the head goes lower (36 to 32 is four, and the bar's buttons are four points taller than the head's): 38 high, so that a button of 28 keeps 5 above and below
-/// it. The head that stands in the row is as tall (a button of 24 has 7), and the list's first row at the left is the same row.
-pub const TOP_ROW_COMPACT: TopRow = TopRow { bar: 38.0 };
+/// The comfortable look: the strip in the bar is 46 high with chips of 34 (6 above and below), the foot's row 42 with chips of 26 (8 above and below, 12 before the first piece), and the title
+/// row 42, which is the list's first row too. The bar of the window was 44 for every place, with chips of 28, before the places had each a height of their own.
+pub const TOP_ROW_COMFORTABLE: TopRow = TopRow {
+    strip: ChipRow { row: 46.0, chip: 34.0 },
+    title: 42.0,
+    foot: ChipRow { row: 42.0, chip: 26.0 },
+    foot_lead: 12.0,
+};
+
+/// The compact look: the strip in the bar is 40 high with chips of 32 (4 above and below), the foot's row and the title row stay 42 with the same chips of 26 and only 6 before the first
+/// piece. The compact bar was 38 for every place before; the head that stands in the title row is still lower than the row (`PANE_HEAD_COMPACT`).
+pub const TOP_ROW_COMPACT: TopRow = TopRow {
+    strip: ChipRow { row: 40.0, chip: 32.0 },
+    title: 42.0,
+    foot: ChipRow { row: 42.0, chip: 26.0 },
+    foot_lead: 6.0,
+};
 
 /// The numbers of the top row as they are drawn now.
 pub fn top_row() -> TopRow {

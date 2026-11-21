@@ -66,7 +66,8 @@ fn the_buttons_stand_at_the_right_end_of_the_top_row_as_tall_as_the_bar_and_the_
     let _guard = crate::probe::lock_window();
     assert_eq!(BUTTONS, [Button::Minimize.id(), Button::Maximize.id(), Button::Close.id()], "the names the window paints are the buttons' own");
     let seen = painted(cx, true, false, false, &["stage", BUTTONS[0], BUTTONS[1], BUTTONS[2]]);
-    let bar = crate::design::top_row().bar;
+    // The buttons are as tall as the title row (42; the bar was 44 for every place before the places had a height each).
+    let bar = crate::design::top_row().title;
     assert_eq!(seen[0], Some([0.0, 0.0, WINDOW.0, WINDOW.1]), "no row of the caption's own over the content: it begins at the window's top edge and has all of it");
     let [minimize, maximize, close] = [seen[1], seen[2], seen[3]].map(|at| at.expect("the three buttons are drawn in a Windows window"));
     for (name, at) in BUTTONS.iter().zip([minimize, maximize, close]) {

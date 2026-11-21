@@ -364,7 +364,8 @@ fn in_the_window_of_the_shell_the_bar_draws_the_buttons_unless_the_window_hides_
     let _windows = crate::caption::pretend_windows();
     let (_guard, handle, shell) = a_shell(cx, ChromeWhenListAway::Hover);
     let local = shell.read_with(cx, |shell, _| shell.local());
-    let bar = design::top_row().bar;
+    // The caption's buttons are as tall as the title row (42 now, 44 before the places of the bar had a height each).
+    let bar = design::top_row().title;
     // At rest the shell draws none of the three and the pill is not up.
     let seen = drawn(cx, handle);
     assert_eq!(button_height(&seen), None, "no button of the caption is drawn at rest: {:?}", keys(&seen));
@@ -398,7 +399,7 @@ fn in_the_window_of_the_shell_a_sheet_over_the_window_has_the_three_buttons_draw
     handle.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.open_welcome(window, cx))).expect("the window is open");
     let seen = names(cx, handle);
     let height = button_height(&seen).unwrap_or_else(|| panic!("the first screen is a sheet: the buttons are over it: {:?}", keys(&seen)));
-    assert!((height - design::top_row().bar).abs() <= SAME, "the buttons are the bar's, as tall as the bar: {height}");
+    assert!((height - design::top_row().title).abs() <= SAME, "the buttons are the bar's, as tall as the title row: {height}");
 }
 
 // What the row at the top keeps clear for the buttons and the pill, what stands at its edges, and no room for the lights of a Mac, in each place: read in its own file.

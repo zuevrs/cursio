@@ -126,7 +126,7 @@ fn on_windows_the_compact_look_has_a_lower_head_in_its_card_and_the_cards_begin_
     assert_eq!(card.y, design::GLASS_GUTTER, "the card begins the gutter under the window's top in the compact look as in the comfortable one");
     let head = seen["pane-head-100"];
     assert_eq!([head[1], head[3]], [card.y + PANE_EDGE, design::pane_head().height], "the head is inside the card: {head:?}");
-    assert!(head[3] < design::TOP_ROW_COMFORTABLE.bar - 8.0, "the compact head is lower than the comfortable one's: {head:?}");
+    assert!(head[3] < design::TOP_ROW_COMFORTABLE.title - 8.0, "the compact head is lower than the comfortable one's: {head:?}");
     assert_eq!(seen["pane-body-100"][1], card.y + PANE_EDGE + head[3], "and the Thread begins right under the lowered head");
     // The list's first row is what is left of the window's top row, its middle on the middle of the head (`one_surface::head_middle`): the button of it stands on that line, lowered with the head.
     let hide = seen["side-hide"];

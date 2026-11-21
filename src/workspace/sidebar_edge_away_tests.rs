@@ -622,23 +622,27 @@ fn the_row_at_the_top_left_is_the_pills_and_the_list_comes_only_below_it(cx: &mu
 }
 
 #[gpui_kit::test]
-fn in_the_compact_look_the_pills_strip_is_lower_than_the_bars_row_and_the_edge_begins_under_the_strip(cx: &mut TestAppContext) {
+fn in_the_compact_look_the_pills_strip_is_the_title_row_for_its_capsules_stand_inside_it_and_the_edge_begins_under_the_strip(cx: &mut TestAppContext) {
     let _restore = Restore;
     crate::design::set_pane_style(PaneStyle::Compact);
     let (_guard, handle, workspace) = open(cx, 900.0, TabsLayout::Vertical, TabsHide::Never, ChromeWhenListAway::Hover);
     put_away(cx, handle, &workspace);
     assert!(read(cx, &workspace, |ws| ws.sidebar.chrome.applies()));
     let strip = read(cx, &workspace, |ws| ws.chrome_zone().height);
-    let row = crate::design::top_row().bar;
-    assert!(strip > row, "the capsules of the pill stand lower than the bar's row in this look: the strip is {strip} and the row {row}");
-    // Where the two overlapped, a pointer at the edge brought the list while it was still in the strip that brings the pill.
-    for y in [row, (row + strip) / 2.0, strip - 0.5] {
-        point_at(cx, handle, OVER_THE_PANES, MIDDLE);
-        pass(cx, handle, 1500);
-        point_at(cx, handle, 3.0, y);
-        assert!(pill_is_up(cx, &workspace), "the pointer at ({y}) is in the strip");
-        assert!(!up(cx, &workspace), "and the list does not come at the edge there: the strip is the pill's");
-    }
+    let row = crate::design::top_row().title;
+    // MENDED to the new fact: the title row is 42 in the compact look as in the comfortable one (it was 38 here), and the capsules of the pill, which stand lower in this look because the head is 32,
+    // end at 40 (the gutter 8, half the head 16, half the capsule 16), inside the row. So the strip is the row and no more, as in the comfortable look; with the compact bar at 38 the capsules ended two
+    // points under it and the strip was 40.
+    let foot = read(cx, &workspace, |ws| ws.chrome_middle()) + crate::sidebar::reveal::CAPSULE / 2.0;
+    assert_eq!(foot, 40.0, "the capsules of the pill end at 40 in this look");
+    assert!(foot <= row, "and stand inside the title row of {row}");
+    assert_eq!(strip, row, "so the pill's strip is the title row high: {strip}");
+    // The pointer at the edge in the strip brings the pill and not the list, and the list comes under the strip.
+    point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+    pass(cx, handle, 1500);
+    point_at(cx, handle, 3.0, strip - 0.5);
+    assert!(pill_is_up(cx, &workspace), "the pointer at ({}) is in the strip", strip - 0.5);
+    assert!(!up(cx, &workspace), "and the list does not come at the edge there: the strip is the pill's");
     point_at(cx, handle, OVER_THE_PANES, MIDDLE);
     pass(cx, handle, 1500);
     point_at(cx, handle, 3.0, strip);

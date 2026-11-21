@@ -442,7 +442,9 @@ fn the_strip_reaches_the_foot_of_the_capsules_so_that_a_pointer_on_them_keeps_th
     let [_, top, _, height] = seen["chrome-pill-buttons"];
     let zone = read(cx, &workspace, |ws| ws.chrome_zone());
     assert!(zone.height + 1.0 >= top + height, "the strip ({}) reaches the foot of the capsule ({})", zone.height, top + height);
-    assert_eq!(zone.height, 44.0, "the strip is 44 points high in the comfortable look (the bar's row): REFERENCE.md and the changelog say so");
+    // MENDED to the new fact: the strip is the title row, 42 points in both looks (it was the bar's 44 in the comfortable look before the places of the bar had a height each); REFERENCE.md says 42 now, and the
+    // changelog's line of 0.1.0-alpha.4 is the version that had the 44.
+    assert_eq!(zone.height, 42.0, "the strip is 42 points high, the title row");
     assert_eq!(zone.width, 900.0, "and as wide as the window (it was 160 points at the top left until his A1044a-b)");
     // A pointer on the capsule's last row is as much in the strip as one on its middle: the pill stays as long as it is there.
     point_at(cx, handle, (seen["new-tab"][0] + 4.0, top + height - 1.0));

@@ -8,10 +8,12 @@ use crate::design::{self, Surface, Tone};
 /// A name for each tab of the strip, and what follows it when something does (the folder of the tab, or where it is).
 type Names = Vec<(String, Option<String>)>;
 
-/// The room before the mark in a tab's chip: the chip is `tabs::HEIGHT` and the mark `tabs::DISC`, so the chip has `(HEIGHT - DISC) / 2`,
-/// 6, above and under the mark, and the room at its left is the same: the gap round the mark is even. The picture of a tab that is
-/// closing (`chip_leaving`) has the same room, or the chip would jump when it is swapped for it.
-const MARK_ROOM: f32 = (tabs::HEIGHT - tabs::DISC) / 2.0;
+/// The room before the mark in a tab's chip of `chip` points: the mark is `tabs::DISC`, so the chip has `(chip - DISC) / 2` above and under the mark (7 in the strip in the bar, 6 in the
+/// compact look, 3 at the foot), and the room at its left is the same: the gap round the mark is even. The picture of a tab that is closing (`chip_leaving`) has the same room, or the chip
+/// would jump when it is swapped for it.
+fn mark_room_in(chip: f32) -> f32 {
+    (chip - tabs::DISC) / 2.0
+}
 /// How wide the chip of a tab is at least, and at most, while its name is being typed. `tabs_fill` leaves the most out of what the other tabs
 /// fill, so that a name that grows never pushes the last tab out of the strip.
 const RENAMING_LEAST: f32 = 200.0;
@@ -220,15 +222,16 @@ impl Workspace {
     pub(super) fn chip_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (width, serial, row) = (ghost.width, ghost.serial, &ghost.row);
+        let chip = self.chip_height();
         // The chip is its full size inside a box that narrows: a padding would keep the box from reaching nothing.
         let inside = div()
             .w(px(width))
-            .h(px(tabs::HEIGHT))
+            .h(px(chip))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .pl(px(MARK_ROOM))
+            .pl(px(mark_room_in(chip)))
             .rounded(px(design::R_CONTROL))
             .when(row.front, |this| this.picked_pill(&theme))
             .child(self.side_face_small(row))
@@ -244,7 +247,7 @@ impl Workspace {
                         .child(SharedString::from(row.title.clone())),
                 )
             });
-        let outside = div().h(px(tabs::HEIGHT)).w(px(width)).flex_none().overflow_hidden().child(inside);
+        let outside = div().h(px(chip)).w(px(width)).flex_none().overflow_hidden().child(inside);
         widgets::eased(true, outside, ("tab-leaves", serial), tabs::CLOSING, move |outside: gpui_kit::Div, done| {
             let (left, _) = tabs::closing_look(done);
             // The gap before the next chip goes with it, so that nothing jumps when the picture is taken away.
@@ -289,7 +292,7 @@ impl Workspace {
         let join = root.clone();
         let chip = div()
             .id(("tab-folded", id))
-            .h(px(tabs::HEIGHT))
+            .h(px(self.chip_height()))
             .pl(px(controls::MD))
             .pr(px(controls::MD))
             .max_w(px(220.0))
@@ -471,6 +474,8 @@ impl Workspace {
             let press = self.sidebar.numbers.press();
             // A hop that is in the air asks for the next frame (`tab_bounce`).
             self.keep_hopping(window);
+            // How tall a chip is where the strip stands: the row's own (`design::top_row`), not a button's.
+            let chip_h = self.chip_height();
 
             let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
                 #[cfg(test)]
@@ -561,8 +566,8 @@ impl Workspace {
                     .id(("tab", tab.id))
                     .group(group.clone())
                     .relative()
-                    .h(px(tabs::HEIGHT))
-                    .pl(px(if discs { MARK_ROOM } else { controls::MD }))
+                    .h(px(chip_h))
+                    .pl(px(if discs { mark_room_in(chip_h) } else { controls::MD }))
                     // The room that the x is in, after the title: the tab does not grow for it when it is pointed at. Where there is no x (the
                     // name is being typed) the room is kept as it was.
                     .pr(px(if close.is_some() { CLOSE_AFTER } else { 20.0 }))
@@ -607,7 +612,7 @@ impl Workspace {
                             this.click_tab(ix, event.modifiers(), event.click_count() >= 2, window, cx);
                         }))
                         .on_drag(carried, move |carried, _, _, cx| {
-                            cx.new(|_| TabGhost::new(carried.label.clone(), theme))
+                            cx.new(|_| TabGhost::new(carried.label.clone(), theme).of_chip(chip_h))
                         })
                     })
                     // Where a carried tab would land is the gap that the row opens (`tab_gap`), and the chips are not tinted for it. Every chip
@@ -864,7 +869,7 @@ impl Workspace {
         let count = self.tabs.len();
         // The strip is always the compact row. A gallery of live thumbnails used to open here behind an eye button, and nobody could
         // tell what the eye was for; it is gone, and every tab at once is the Board (⇧⌘\).
-        let bar_height = strip_bar_height(false);
+        let bar_height = strip_bar_height(false, self.row_of_the_bar());
         let alerts = self.board_alerts(&agents, cx);
         // Where the search, the one menu, the mark of an update and the Board's count stand in this frame (`chrome_buttons::plan`, his A858): in the column of the list while the list
         // is in the layout (its head and its foot draw them, `side_column`), at the right end of this bar everywhere else.
@@ -1689,9 +1694,23 @@ impl Workspace {
         )
     }
 
-    /// Height of the top bar (`44pt` when compact or in vertical sidebar mode, `116pt` when the horizontal thumbnail strip is expanded).
+    /// Height of the top bar: the row of its place (`row_of_the_bar`), or `116pt` when the horizontal thumbnail strip is expanded.
     pub(super) fn bar_height(&self) -> f32 {
-        bar::strip_bar_height(!self.vertical() && self.strip_expanded)
+        bar::strip_bar_height(!self.vertical() && self.strip_expanded, self.row_of_the_bar())
+    }
+
+    /// The row of the bar at the top of this window, which is as tall as what stands in it asks (`design::top_row`): the strip of the tabs along the top has a row taller than its chips
+    /// (`strip`: 46, or 40 in the compact look), and a bar with no strip in it (the list of the vertical tabs is beside it, or the strip stands at the foot) is the title row (`title`, 42),
+    /// which is the list's first row too. A window under 480 points that was asked for the list shows its strip in the bar and keeps the title row, as the bar is laid out without knowing the width.
+    pub(super) fn row_of_the_bar(&self) -> f32 {
+        if self.vertical() || self.strip_below() { bar_row() } else { strip_row() }
+    }
+
+    /// How tall a tab's chip is where the strip of this window stands: the foot's (`design::top_row().foot`) or the bar's (`strip`). Everything else pressed in a row, a button or the project's chip,
+    /// stays a control's height (`rhythm::CONTROL`), and stands on the same centre line as the chips.
+    pub(super) fn chip_height(&self) -> f32 {
+        let rows = design::top_row();
+        if self.strip_below() { rows.foot.chip } else { rows.strip.chip }
     }
 }
 
@@ -1747,9 +1766,9 @@ pub const STRIP_THUMB_HEIGHT: f32 = 96.0;
 #[cfg(test)]
 pub const MAX_STRIP_THUMB_CARDS: usize = 16;
 
-/// Returns the height of the horizontal top bar (`44pt` at rest, `38pt` in the compact look (`design::top_row`), `116pt` when expanded).
-pub fn strip_bar_height(expanded: bool) -> f32 {
-    if expanded { STRIP_EXPANDED_HEIGHT } else { bar_row() }
+/// Returns the height of the top bar: `row` at rest (`Workspace::row_of_the_bar`: 46 with the strip in it, 42 without, 40 and 42 in the compact look (`design::top_row`)), `116pt` when expanded.
+pub fn strip_bar_height(expanded: bool, row: f32) -> f32 {
+    if expanded { STRIP_EXPANDED_HEIGHT } else { row }
 }
 
 /// How much of the bar's right end the window's three buttons take (`caption::room`, in design points), given how far a list at the right of the window holds the corner
@@ -1835,9 +1854,11 @@ mod tests {
     }
 
     #[test]
-    fn strip_bar_height_expands_from_44pt_compact_to_116pt_gallery_of_168x96_cards() {
-        assert_eq!(strip_bar_height(false), 44.0);
-        assert_eq!(strip_bar_height(true), 116.0);
+    fn strip_bar_height_expands_from_the_row_of_its_place_to_116pt_gallery_of_168x96_cards() {
+        // The row at rest is the one of the place the bar is in, which the caller says (44 for every place until the places had a height each: 46 with the strip in the bar, 42 without).
+        assert_eq!(strip_bar_height(false, design::TOP_ROW_COMFORTABLE.strip.row), 46.0);
+        assert_eq!(strip_bar_height(false, design::TOP_ROW_COMFORTABLE.title), 42.0);
+        assert_eq!(strip_bar_height(true, 46.0), 116.0);
         assert_eq!((STRIP_THUMB_WIDTH, STRIP_THUMB_HEIGHT), (168.0, 96.0));
     }
 
@@ -1854,7 +1875,7 @@ mod tests {
 
         // Toggle strip-thumbnails-toggle state to expanded.
         expanded = true;
-        assert_eq!(strip_bar_height(expanded), 116.0);
+        assert_eq!(strip_bar_height(expanded, 46.0), 116.0);
 
         let expanded_cards = build_strip_thumbnail_cards(expanded, 3, 1, |ix| {
             computed += 1;
