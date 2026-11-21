@@ -17,7 +17,9 @@
 //! stands in every frame it places the pages (`mouse`), and a press on it tells the window that the page has the keyboard (`Event::Pressed`). The cursor over the page is the page's, as far as the window
 //! can draw it (`Host::cursor`, asked by the pane's paint; `Event::Cursor` has the window draw again when it changes). A page stands in its window where the card is, and is told when the window moves on the
 //! screen, so that the input method's windows and the page's menus stand where the person is typing and pointing (`text`). A drag of files, a link or some text that comes into the window from another program and
-//! is over the page is given to the page, and the page stays where it stands while such a drag is in the window (`Host::dragged_in`, asked by the pane). It is chosen by nothing
+//! is over the page is given to the page, and the page stays where it stands while such a drag is in the window (`Host::dragged_in`, asked by the pane). A page is taken where a person asks and only where the
+//! web is, and what it tells of a window, a download, a page that did not load and a process that ended is heard (`nav`, `watch`): the pages of a browser process that ended are made again, each at the address
+//! where it was, by the tabs when the window next places them. It is chosen by nothing
 //! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
 //! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
 
@@ -95,7 +97,12 @@ impl Page {
         // The person's store and the options of the environment on it are `state`'s: one folder and one set of options for every window.
         let store = state::store(root);
         let runtime = runtime::start(&state::environment(&store), events)?;
-        let tabs = Tabs::new(Rc::new(web::Live::new(runtime, handle, events.clone())), Rc::new(keys::Owner(handle)), vec![Rc::new(spare) as Rc<dyn Hold>]);
+        // The environment is made again, if the runtime's browser process ends, in the same way as the first: the same folder and the same options.
+        let remake = {
+            let events = events.clone();
+            Box::new(move || runtime::start(&state::environment(&store), &events))
+        };
+        let tabs = Tabs::new(Rc::new(web::Live::new(runtime, handle, events.clone(), remake)), Rc::new(keys::Owner(handle)), vec![Rc::new(spare) as Rc<dyn Hold>]);
         // A window with no drop target of its own is a window that takes no drags, and its page is made all the same: it takes no drops.
         let hook = match drops::Hook::install(handle, &mouse) {
             Ok(hook) => Some(hook),
@@ -146,14 +153,18 @@ impl Drop for Page {
 }
 
 impl Host for Page {
-    /// The pages are placed in the card, in every frame that draws it: a page that is made and has no surface is given one here, because the window is at hand (a surface can only be made with it). A surface that
-    /// cannot be made is the end of the web view (`Event::Down`, told once): the pages that have none could never be shown. Where the page in front stands now is where the mouse is forwarded to: it is told after the
-    /// pages are placed, in every frame, so that it follows a card that moves, a page that is shown or hidden and a tab that comes to the front. Where the window stands on the screen is read first, in every frame,
-    /// so that the pages that stand are told when it is not where they were told (`text`).
+    /// The pages are placed in the card, in every frame that draws it: a page that is made and has no surface is given one here, because the window is at hand (a surface can only be made with it), and the pages of a
+    /// browser process that ended are made again here (`Tabs::mend`). A surface that cannot be made, and a browser process that cannot be made again, are the end of the web view (`Event::Down`, told once): the pages that
+    /// have none could never be shown. What the mend found lost is told to the window as well (`Tabs::news`). Where the page in front stands now is where the mouse is forwarded to: it is told after the pages are
+    /// placed, in every frame, so that it follows a card that moves, a page that is shown or hidden and a tab that comes to the front. Where the window stands on the screen is read first, in every frame, so that the
+    /// pages that stand are told when it is not where they were told (`text`).
     fn place(&self, window: &mut Window, bounds: Option<Bounds<Pixels>>) {
         let scale = window.scale_factor();
         self.tabs.window_at(text::window_corner(self.window));
         let told = self.tabs.place(scale, bounds, &mut || layer::Surface::new(window, &self.mouse).map(|(surface, _visual)| Rc::new(surface) as Rc<dyn Hold>));
+        for event in self.tabs.news() {
+            self.events.push(event);
+        }
         self.mouse.aim(self.tabs.front());
         self.mouse.window_hovered(window.is_window_hovered());
         if let Err(why) = told {

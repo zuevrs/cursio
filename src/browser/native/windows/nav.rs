@@ -26,11 +26,20 @@
 //! the person's language and in the colours of the system), and none is drawn here. What did not fail: a navigation that was stopped, one that a handler cancelled and one that became a download leave the page that
 //! was there (the system calls the first and the last `connection aborted` and the second `operation cancelled`: measured), and a page that a server answered with an error status (404, 500: the server's own page
 //! is shown) is a page that loaded, as it is on the Mac.
+//!
+//! A PROCESS THAT ENDS (row 17). The system says which process of the runtime ended, by its kind (`process`: the ten kinds that the header names). The process that draws a page, or one that draws a frame of it
+//! (`Process::Render`), is the Mac's `terminated`: the runtime puts a page of its own that says so where the page was, the page is loaded again at once, and the window is told (`Event::Crashed`). The browser process
+//! (`Process::Browser`) ends every page of the environment at once, and the environment with them: the pages are made again in a new one, each tab at the address where its page was (`Going::address`, the address that the
+//! system said last: it follows a page that did not load, and it does not follow a download or a cancel: measured), which the tabs do when the window next places them (`Tabs::mend`). Neither is done for ever
+//! (`Mends`: three times in a minute): a page whose process ends a fourth time within the minute is left as it is, and a browser that ends a fourth time is not made again, which is the end of the web view
+//! (`Event::Down`). A page that does not answer and the other processes (the helpers, the graphics process, a plug-in) are left to the system, which goes on by itself, or whose page is only busy.
 
 use super::super::Go;
 use super::super::model::{Navigation, Place, Refusal, allowed_page, navigation};
 use super::web::its;
+use std::time::{Duration, Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
     COREWEBVIEW2_WEB_ERROR_STATUS, COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED,
     COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED, COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS,
     COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED, COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET, COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED, COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE,
@@ -105,9 +114,31 @@ pub(super) struct Going {
     blank_asked: bool,
     /// The address under which the system names the blank page, once it has said it.
     blank: Option<String>,
+    /// Where the page is, as the system last said it (`is_at`): the address that a page that is made again is taken to.
+    at: Option<String>,
+    /// The times that the page was loaded again after its process ended (`may_reload`).
+    reloads: Mends,
 }
 
 impl Going {
+    /// The system says that the page is at `uri` now (the address in its own form). Only an address that a page may go to is kept: the tab's own blank page and any other document that is not of the web are no place to take a
+    /// page to again.
+    pub(super) fn is_at(&mut self, uri: &str) {
+        if allowed_page(uri) {
+            self.at = Some(uri.trim().to_string());
+        }
+    }
+
+    /// Where the page is, where that is a place that a page may be taken to.
+    pub(super) fn address(&self) -> Option<String> {
+        self.at.clone()
+    }
+
+    /// Whether the page may be loaded again at `now`, after the process that draws it ended: it may where it has not been loaded again too often lately (`Mends`), and the time is then counted.
+    pub(super) fn may_reload(&mut self, now: Instant) -> bool {
+        self.reloads.allow(now)
+    }
+
     /// The tab is about to ask for its blank page (`Load::Blank`).
     pub(super) fn asks_for_blank(&mut self) {
         self.blank_asked = true;
@@ -192,6 +223,59 @@ pub(super) fn failure(success: bool, status: i32, http: u16) -> Option<String> {
         _ => tr!("The page could not be loaded"),
     };
     Some(words.to_string())
+}
+
+/// Which of the runtime's processes ended, as far as a page is concerned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Process {
+    /// The process that draws the page, or one that draws a frame of it: the runtime makes another by itself and puts its own page that says so where the page was, and the page is loaded again.
+    Render,
+    /// The browser process, which every page of the environment is made through: every page ends with it and the environment is no more, so the environment is made again and every tab is given a page again.
+    Browser,
+    /// Any other (a helper of the runtime, the graphics process, a plug-in), or a page that does not answer: the runtime goes on by itself or the page is only busy, and nothing is done.
+    Other,
+}
+
+/// What the end of a process asks for, by its kind (`COREWEBVIEW2_PROCESS_FAILED_KIND`: the header gives the ten kinds and what each is named for, and what is done for each is measured and written above).
+pub(super) fn process(kind: i32) -> Process {
+    match COREWEBVIEW2_PROCESS_FAILED_KIND(kind) {
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => Process::Browser,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED | COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED => Process::Render,
+        _ => Process::Other,
+    }
+}
+
+/// How often a thing may be mended before it is left as it is: at most `most` times within `within`. A page whose process ends each time that it is loaded is not loaded again for ever, and a runtime whose browser
+/// process ends each time that it is started is not started again for ever.
+#[derive(Debug)]
+pub(super) struct Mends {
+    most: usize,
+    within: Duration,
+    /// When the mends that were let be done happened, the oldest first.
+    at: Vec<Instant>,
+}
+
+impl Mends {
+    pub(super) fn new(most: usize, within: Duration) -> Mends {
+        Mends { most, within, at: Vec::new() }
+    }
+
+    /// Whether a mend at `now` may be done: it may where fewer than `most` were done in the last `within`, and it is counted then. One that may not be done is not counted, so the time that passes is what lets the next one be done.
+    pub(super) fn allow(&mut self, now: Instant) -> bool {
+        self.at.retain(|then| now.saturating_duration_since(*then) < self.within);
+        if self.at.len() >= self.most {
+            return false;
+        }
+        self.at.push(now);
+        true
+    }
+}
+
+impl Default for Mends {
+    /// A page is loaded again three times in a minute, and then it is left as it is.
+    fn default() -> Mends {
+        Mends::new(3, Duration::from_secs(60))
+    }
 }
 
 #[cfg(test)]
@@ -502,5 +586,78 @@ mod tests {
         said.dedup();
         assert_eq!(said.len(), all, "{said:?}");
         assert!(said.iter().all(|words| !words.is_empty() && words.chars().count() <= 70 && !words.ends_with('.')), "short words, with no full stop: {said:?}");
+    }
+
+    #[test]
+    fn the_process_that_draws_a_page_or_a_frame_of_it_is_loaded_again_and_the_browser_process_is_the_end_of_every_page() {
+        assert_eq!(process(1), Process::Render, "RENDER_PROCESS_EXITED");
+        assert_eq!(process(3), Process::Render, "FRAME_RENDER_PROCESS_EXITED");
+        assert_eq!(process(0), Process::Browser, "BROWSER_PROCESS_EXITED");
+    }
+
+    #[test]
+    fn a_process_that_the_runtime_mends_by_itself_or_a_page_that_is_only_busy_is_left_alone() {
+        for (kind, name) in [(2, "RENDER_PROCESS_UNRESPONSIVE"), (4, "UTILITY"), (5, "SANDBOX_HELPER"), (6, "GPU"), (7, "PPAPI_PLUGIN"), (8, "PPAPI_BROKER"), (9, "UNKNOWN")] {
+            assert_eq!(process(kind), Process::Other, "{name}");
+        }
+        for kind in [-1, 10, 11, 100, i32::MAX, i32::MIN] {
+            assert_eq!(process(kind), Process::Other, "kind {kind}: one that the table does not have asks for nothing");
+        }
+    }
+
+    /// A moment that a test can move: `start` and so many seconds after it.
+    fn at(start: Instant, seconds: u64) -> Instant {
+        start + Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn a_thing_is_mended_three_times_in_a_minute_and_then_left_as_it_is_until_the_minute_has_passed() {
+        let (start, mut mends) = (Instant::now(), Mends::default());
+        assert!(mends.allow(at(start, 0)) && mends.allow(at(start, 1)) && mends.allow(at(start, 2)), "three times at once is the most");
+        assert!(!mends.allow(at(start, 3)), "a fourth in the same minute is left as it is");
+        assert!(!mends.allow(at(start, 59)), "and a fifth, to the last second of the minute of the first");
+        assert!(mends.allow(at(start, 60)), "the first of the three is a minute old: one may be done, and it is counted");
+        assert!(!mends.allow(at(start, 60)), "but not two");
+        assert!(mends.allow(at(start, 62)), "the second is a minute old at 61, and the third at 62");
+    }
+
+    #[test]
+    fn a_mend_that_was_left_undone_is_not_counted_so_a_thing_that_is_left_for_a_long_time_is_mended_again() {
+        let (start, mut mends) = (Instant::now(), Mends::new(1, Duration::from_secs(10)));
+        assert!(mends.allow(at(start, 0)));
+        for second in 1..10 {
+            assert!(!mends.allow(at(start, second)), "second {second}: asked and left undone, as often as it is asked");
+        }
+        assert!(mends.allow(at(start, 10)), "the ones that were left undone did not move the time that the first was done at");
+    }
+
+    #[test]
+    fn a_mend_that_is_asked_for_before_the_last_one_is_not_a_reason_to_fail() {
+        let (start, mut mends) = (Instant::now(), Mends::new(1, Duration::from_secs(10)));
+        assert!(mends.allow(at(start, 5)));
+        assert!(!mends.allow(at(start, 0)), "a clock that went back is not asked to count: the one done at 5 is still within the ten seconds");
+    }
+
+    #[test]
+    fn a_page_is_where_the_system_says_and_only_a_place_that_a_page_may_be_taken_to_is_kept() {
+        let mut going = Going::default();
+        assert_eq!(going.address(), None, "a page that has not been anywhere");
+        going.is_at("https://example.com/a?b=c#d");
+        assert_eq!(going.address().as_deref(), Some("https://example.com/a?b=c#d"));
+        for elsewhere in ["about:blank", "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+", "chrome-error://chromewebdata/", "file:///C:/Windows/win.ini", "javascript:alert(1)", "", "https://user@elsewhere.example/"] {
+            going.is_at(elsewhere);
+            assert_eq!(going.address().as_deref(), Some("https://example.com/a?b=c#d"), "{elsewhere:?} is no place to take the page to again");
+        }
+        going.is_at("  http://example.org/next  ");
+        assert_eq!(going.address().as_deref(), Some("http://example.org/next"), "the address with no space round it, as a tab goes to one");
+    }
+
+    #[test]
+    fn a_page_is_loaded_again_by_its_own_count_of_the_times_and_a_page_that_is_new_has_none() {
+        let start = Instant::now();
+        let (mut one, mut other) = (Going::default(), Going::default());
+        assert!(one.may_reload(at(start, 0)) && one.may_reload(at(start, 1)) && one.may_reload(at(start, 2)));
+        assert!(!one.may_reload(at(start, 3)));
+        assert!(other.may_reload(at(start, 3)), "the count is the page's own: another page that ended is loaded again");
     }
 }

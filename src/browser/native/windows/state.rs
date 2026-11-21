@@ -12,6 +12,7 @@
 //! `ClearBrowsingDataInTimeRange`): the logins, cookies, caches and the rest of the store, and the folder stays where it is, so that no view has to be closed and no file deleted while the runtime holds it. The
 //! call is asynchronous: the system calls a handler back when it has done, and the window is told then (`Event::Cleared`), or told why it is not (`Event::NotCleared`). One clearing runs at a time (`Clearing`).
 //! A page that is let go of while it clears is not heard from again, so the clearing is asked again through another page, or the window is told that it is not known to be gone (`Clearing::again`, `Clearing::lost`).
+//! The same holds where the browser process ends while it clears (measured: no end comes, neither well nor ill, and the environment is made again): the window is told that it is not known to be gone.
 
 use super::super::Event;
 use super::runtime::{self, Settings};

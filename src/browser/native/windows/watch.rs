@@ -1,26 +1,33 @@
 //! What a page tells while it is used: the handlers of its events, which the system calls back (rows 13 to 17 of the plan for the Windows page).
 //!
-//! A handler turns what the system said into plain values, asks the rule that is written for it (`nav` for where a page is taken, what a window or a download is), does the one thing that the system lets it do about it
-//! (cancel a navigation, handle a request for a window, refuse a download, and so on for the rows that follow) and tells the window what the window has to hear (`wire::tell`). What a handler is given is the system's own object (the arguments of the event), which belongs to the thread and
-//! is never kept: the rule sees values, and the calls that the handler makes on the arguments are behind a small trait for each (`Start`, `Asked`, `Saving`), so that what a handler does with a decision is a test with a stand-in. The
-//! handlers of a page are added when the page is made, before anything is loaded in it (`Watching::add`), and taken away when it is let go of (`Watching::stop`).
+//! A handler turns what the system said into plain values, asks the rule that is written for it (`nav` for where a page is taken, what a window, a download, a page that did not load or a process that ended is), does the
+//! one thing that the system lets it do about it (cancel a navigation, handle a request for a window, refuse a download, load a page again) and tells the window what the window has to hear (`wire::tell`). What a
+//! handler is given is the system's own object (the arguments of the event), which belongs to the thread and is never kept: the rule sees values, and the calls that the handler makes on the arguments are behind a small
+//! trait for each (`Start`, `Asked`, `Saving`, `Ended`, `Died`, `Where`), so that what a handler does with a decision is a test with a stand-in. The handlers of a page are added when the page is made, before anything is
+//! loaded in it (`Watching::add`), and taken away when it is let go of (`Watching::stop`).
+//!
+//! TWO HANDLERS KEEP SOMETHING (rows 16 and 17). The handler of a change of the page's address keeps where the page is (`Going::is_at`: it is where a page that is made again in its place is taken to). The handler of a process that
+//! ended loads the page again with the page that the system calls it with (it holds no web view of its own, so that no page holds itself), or, for the browser process, sets the flag (`lost`) that every page of the
+//! environment shares and that the tabs' system reads to know that the environment is gone.
 //!
 //! The files that make handlers do not name the window at all, and a test reads them for it (`wire`).
 
 use super::super::model::{Change, Place, TabId};
 use super::super::{Event, Events};
-use super::nav::{self, Going, Told};
+use super::nav::{self, Browse, Going, Process, Told};
 use super::web::its;
 use super::wire;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_WEB_ERROR_STATUS, ICoreWebView2, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2DownloadStartingEventHandler, ICoreWebView2NavigationCompletedEventArgs,
-    ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2NavigationStartingEventArgs, ICoreWebView2NavigationStartingEventHandler,
-    ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2_4,
+    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_REASON, COREWEBVIEW2_WEB_ERROR_STATUS, ICoreWebView2, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2DownloadStartingEventHandler,
+    ICoreWebView2NavigationCompletedEventArgs, ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2NavigationStartingEventArgs,
+    ICoreWebView2NavigationStartingEventHandler, ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2ProcessFailedEventArgs, ICoreWebView2ProcessFailedEventArgs2,
+    ICoreWebView2ProcessFailedEventHandler, ICoreWebView2SourceChangedEventHandler, ICoreWebView2_4,
 };
-use webview2_com::{DownloadStartingEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, take_pwstr};
+use webview2_com::{DownloadStartingEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler, take_pwstr};
 use windows::core::{BOOL, Interface, PWSTR};
 
 /// The start of a navigation, as a handler is given it: the address that it is to, and the one thing that the handler can do about it.
@@ -234,7 +241,114 @@ fn completed_handler(tab: TabId, events: &Arc<Events>) -> ICoreWebView2Navigatio
     NavigationCompletedEventHandler::create(Box::new(move |_page, args| wire::tell(&handler_events, || on_completed(&args?, tab))))
 }
 
-/// The handlers that a page has, with what it takes to take them away. Only what the plan has written so far is here.
+/// A process of the runtime that ended, as a handler is given it.
+pub(super) trait Died {
+    /// The kind of the process (`COREWEBVIEW2_PROCESS_FAILED_KIND`, as its number). A kind that cannot be read is an error, and nothing is known to be done for it.
+    fn kind(&self) -> Result<i32, String>;
+    /// What the system says of how the process ended, for the log: the reason and the exit code, where the arguments have them.
+    fn how(&self) -> String;
+}
+
+impl Died for ICoreWebView2ProcessFailedEventArgs {
+    fn kind(&self) -> Result<i32, String> {
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND(0);
+        // SAFETY: the arguments are a live object of the event that is being handled, on this thread.
+        unsafe { self.ProcessFailedKind(&mut kind) }.map_err(its("ProcessFailedKind"))?;
+        Ok(kind.0)
+    }
+
+    fn how(&self) -> String {
+        // The reason and the exit code are told by a later interface of the arguments, which a runtime that is old may not have.
+        let Ok(more) = self.cast::<ICoreWebView2ProcessFailedEventArgs2>() else { return "the system says no more".to_string() };
+        let (mut reason, mut code) = (COREWEBVIEW2_PROCESS_FAILED_REASON(0), 0i32);
+        // SAFETY: as above.
+        let (reason, code) = unsafe { (more.Reason(&mut reason).map(|()| reason.0), more.ExitCode(&mut code).map(|()| code)) };
+        format!("reason {}, exit code {}", reason.map_or_else(|_| "unknown".to_string(), |number| number.to_string()), code.map_or_else(|_| "unknown".to_string(), |number| format!("{number:#x}")))
+    }
+}
+
+/// What a handler does with the end of a process of the runtime that the page of `tab` has (`nav::process` says what each kind asks for), `page` being the page itself and `now` the time. The process that draws
+/// the page ended: the page is loaded again, and the window is told so (`Event::Crashed`, which the Mac's page says as well); a page that has been loaded again too often lately is left as it is, on the system's own page that
+/// says that it stopped (`Going::may_reload`), and the window is not told that a page was loaded again when it was not. The browser process ended: every page of the environment ended with it, which `lost` is set for (the tabs
+/// make the environment again, and a page for each tab, the next time that they place their pages), and the window is told. Any other process is written down and no more.
+fn on_died(args: &dyn Died, tab: TabId, going: &RefCell<Going>, lost: &Cell<bool>, now: Instant, page: &dyn Browse) -> Option<Event> {
+    let kind = match args.kind() {
+        Ok(kind) => kind,
+        Err(why) => {
+            log::warn!("a process of the runtime ended in the page of tab {tab}, and its kind could not be read, so the page is left as it is: {why}");
+            return None;
+        }
+    };
+    match nav::process(kind) {
+        Process::Render => {
+            if !going.borrow_mut().may_reload(now) {
+                log::warn!("the process that draws the page of tab {tab} ended again and again (kind {kind}, {}), so the page is left as it is", args.how());
+                return None;
+            }
+            match page.reload() {
+                Ok(()) => {
+                    log::warn!("the process that draws the page of tab {tab} ended (kind {kind}, {}), and the page is loaded again", args.how());
+                    Some(Event::Crashed { tab })
+                }
+                Err(why) => {
+                    log::warn!("the process that draws the page of tab {tab} ended (kind {kind}, {}), and the page could not be loaded again: {why}", args.how());
+                    None
+                }
+            }
+        }
+        Process::Browser => {
+            log::warn!("the browser process of the runtime ended, as the page of tab {tab} says ({}): the pages are made again", args.how());
+            lost.set(true);
+            Some(Event::Crashed { tab })
+        }
+        Process::Other => {
+            log::info!("a process of the runtime ended in the page of tab {tab} (kind {kind}, {}), and nothing is done", args.how());
+            None
+        }
+    }
+}
+
+/// The handler of the processes of the runtime that end, which reloads the page that the system calls it with.
+fn died_handler(tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>, lost: &Rc<Cell<bool>>) -> ICoreWebView2ProcessFailedEventHandler {
+    let (handler_events, going, lost) = (events.clone(), going.clone(), lost.clone());
+    ProcessFailedEventHandler::create(Box::new(move |page, args| wire::tell(&handler_events, || on_died(&args?, tab, &going, &lost, Instant::now(), &page?))))
+}
+
+/// Where a page is, as a handler asks the page itself.
+pub(super) trait Where {
+    /// The address of the page's document, in the system's own form.
+    fn source(&self) -> Result<String, String>;
+}
+
+impl Where for ICoreWebView2 {
+    fn source(&self) -> Result<String, String> {
+        let mut text = PWSTR::null();
+        // SAFETY: a call on an interface that is alive, from the thread that made it; the call writes a text that is the caller's to free, which `take_pwstr` does.
+        unsafe { self.Source(&mut text) }.map_err(its("Source"))?;
+        Ok(take_pwstr(text))
+    }
+}
+
+/// What a handler does when the system says that the address of the page of `tab` changed: where the page is is kept (`Going::is_at`), for a page that has to be made again where this one was. Nobody is told.
+fn on_source(page: &dyn Where, tab: TabId, going: &RefCell<Going>) {
+    match page.source() {
+        Ok(uri) => going.borrow_mut().is_at(&uri),
+        Err(why) => log::debug!("where the page of tab {tab} is could not be read: {why}"),
+    }
+}
+
+/// The handler of the changes of the address of the page.
+fn source_handler(tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> ICoreWebView2SourceChangedEventHandler {
+    let (handler_events, going) = (events.clone(), going.clone());
+    SourceChangedEventHandler::create(Box::new(move |page, _args| {
+        wire::tell(&handler_events, || {
+            on_source(&page?, tab, &going);
+            None
+        })
+    }))
+}
+
+/// The handlers that a page has, with what it takes to take them away.
 pub(super) struct Watching {
     view: ICoreWebView2,
     /// The numbers that the system gave each handler when it was added (`remove_X` takes them away); none for one that was not added.
@@ -243,13 +357,25 @@ pub(super) struct Watching {
     completed: Cell<Option<i64>>,
     new_window: Cell<Option<i64>>,
     download: Cell<Option<i64>>,
+    source: Cell<Option<i64>>,
+    died: Cell<Option<i64>>,
 }
 
 impl Watching {
-    /// Adds the handlers of the page of `tab`, which is `view`. A page that cannot be given all of them is a page that cannot be held to what it may do: none stays, and the page is not used.
-    pub(super) fn add(view: &ICoreWebView2, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> Result<Watching, String> {
-        let watching = Watching { view: view.clone(), starting: Cell::new(None), frame_starting: Cell::new(None), completed: Cell::new(None), new_window: Cell::new(None), download: Cell::new(None) };
-        match watching.add_all(tab, events, going) {
+    /// Adds the handlers of the page of `tab`, which is `view`. `lost` is set when the browser process of the runtime ends (`on_died`). A page that cannot be given all of them is a page that cannot be held to what it may do:
+    /// none stays, and the page is not used.
+    pub(super) fn add(view: &ICoreWebView2, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>, lost: &Rc<Cell<bool>>) -> Result<Watching, String> {
+        let watching = Watching {
+            view: view.clone(),
+            starting: Cell::new(None),
+            frame_starting: Cell::new(None),
+            completed: Cell::new(None),
+            new_window: Cell::new(None),
+            download: Cell::new(None),
+            source: Cell::new(None),
+            died: Cell::new(None),
+        };
+        match watching.add_all(tab, events, going, lost) {
             Ok(()) => Ok(watching),
             Err(why) => {
                 watching.stop();
@@ -258,7 +384,7 @@ impl Watching {
         }
     }
 
-    fn add_all(&self, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> Result<(), String> {
+    fn add_all(&self, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>, lost: &Rc<Cell<bool>>) -> Result<(), String> {
         let mut token = 0i64;
         // SAFETY: calls on a view that is alive, from the thread that made it; each handler is a live object that the call takes its own reference to.
         unsafe { self.view.add_NavigationStarting(&start_handler(Place::Main, tab, events, going), &mut token) }.map_err(its("add_NavigationStarting"))?;
@@ -276,6 +402,12 @@ impl Watching {
         // SAFETY: as above.
         unsafe { downloads.add_DownloadStarting(&download_handler(tab, events), &mut token) }.map_err(its("add_DownloadStarting"))?;
         self.download.set(Some(token));
+        // SAFETY: as above.
+        unsafe { self.view.add_SourceChanged(&source_handler(tab, events, going), &mut token) }.map_err(its("add_SourceChanged"))?;
+        self.source.set(Some(token));
+        // SAFETY: as above.
+        unsafe { self.view.add_ProcessFailed(&died_handler(tab, events, going, lost), &mut token) }.map_err(its("add_ProcessFailed"))?;
+        self.died.set(Some(token));
         Ok(())
     }
 
@@ -296,6 +428,12 @@ impl Watching {
         }
         if let (Some(token), Ok(downloads)) = (self.download.take(), self.view.cast::<ICoreWebView2_4>()) {
             note("DownloadStarting", unsafe { downloads.remove_DownloadStarting(token) });
+        }
+        if let Some(token) = self.source.take() {
+            note("SourceChanged", unsafe { self.view.remove_SourceChanged(token) });
+        }
+        if let Some(token) = self.died.take() {
+            note("ProcessFailed", unsafe { self.view.remove_ProcessFailed(token) });
         }
     }
 }
@@ -570,5 +708,153 @@ mod tests {
         let other = Attempt::to("data:text/html;charset=utf-8;base64,PGI+eDwvYj4=");
         assert!(matches!(heard(&other, Place::Main, &going), Some(Event::Refused { .. })));
         assert!(other.cancelled.get());
+    }
+
+    /// A process that ended, with the kind that the system gave (or the reason that it could not be read).
+    struct Death(Result<i32, String>);
+
+    impl Died for Death {
+        fn kind(&self) -> Result<i32, String> {
+            self.0.clone()
+        }
+
+        fn how(&self) -> String {
+            "reason 3, exit code 0x80000003".to_string()
+        }
+    }
+
+    /// The page as a handler reloads it: it counts the reloads and refuses them where it is told to, and writes down any other call that it is asked.
+    #[derive(Default)]
+    struct Pane {
+        reloads: Cell<u32>,
+        refuses: bool,
+        other: RefCell<Vec<&'static str>>,
+    }
+
+    impl Browse for Pane {
+        fn navigate(&self, _url: &str) -> Result<(), String> {
+            self.other.borrow_mut().push("navigate");
+            Ok(())
+        }
+
+        fn back(&self) -> Result<(), String> {
+            self.other.borrow_mut().push("back");
+            Ok(())
+        }
+
+        fn forward(&self) -> Result<(), String> {
+            self.other.borrow_mut().push("forward");
+            Ok(())
+        }
+
+        fn reload(&self) -> Result<(), String> {
+            self.reloads.set(self.reloads.get() + 1);
+            if self.refuses { Err("the page is past loading again".to_string()) } else { Ok(()) }
+        }
+
+        fn stop(&self) -> Result<(), String> {
+            self.other.borrow_mut().push("stop");
+            Ok(())
+        }
+    }
+
+    /// What the window hears when a process of kind `kind` ended in the page of tab 4 at `now`.
+    fn died(kind: i32, going: &RefCell<Going>, lost: &Cell<bool>, now: Instant, pane: &Pane) -> Option<Event> {
+        on_died(&Death(Ok(kind)), 4, going, lost, now, pane)
+    }
+
+    fn seconds_after(start: Instant, seconds: u64) -> Instant {
+        start + std::time::Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn a_page_whose_process_ended_is_loaded_again_and_the_window_is_told() {
+        for kind in [1, 3] {
+            let (going, lost, pane) = (RefCell::new(Going::default()), Cell::new(false), Pane::default());
+            assert_eq!(died(kind, &going, &lost, Instant::now(), &pane), Some(Event::Crashed { tab: 4 }), "kind {kind}");
+            assert_eq!(pane.reloads.get(), 1, "kind {kind}: the page is loaded again");
+            assert!(!lost.get(), "kind {kind}: the browser is still there");
+            assert!(pane.other.borrow().is_empty(), "kind {kind}: nothing else is asked of the page: {:?}", pane.other.borrow());
+        }
+    }
+
+    #[test]
+    fn the_end_of_the_browser_process_loads_nothing_marks_the_environment_as_lost_and_the_window_is_told() {
+        let (going, lost, pane) = (RefCell::new(Going::default()), Cell::new(false), Pane::default());
+        assert_eq!(died(0, &going, &lost, Instant::now(), &pane), Some(Event::Crashed { tab: 4 }));
+        assert!(lost.get(), "the tabs are to make the environment again");
+        assert_eq!(pane.reloads.get(), 0, "a page that is gone with its browser is not asked anything");
+        assert!(pane.other.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_process_that_the_runtime_mends_by_itself_or_a_page_that_is_only_busy_is_written_down_and_no_more() {
+        for kind in [2, 4, 5, 6, 7, 8, 9, 10, -1] {
+            let (going, lost, pane) = (RefCell::new(Going::default()), Cell::new(false), Pane::default());
+            assert_eq!(died(kind, &going, &lost, Instant::now(), &pane), None, "kind {kind}");
+            assert_eq!(pane.reloads.get(), 0, "kind {kind}");
+            assert!(!lost.get(), "kind {kind}");
+            assert!(pane.other.borrow().is_empty(), "kind {kind}");
+        }
+    }
+
+    #[test]
+    fn a_page_whose_process_ends_again_and_again_is_loaded_again_three_times_in_a_minute_and_then_left_on_the_systems_own_page() {
+        let (start, going, lost, pane) = (Instant::now(), RefCell::new(Going::default()), Cell::new(false), Pane::default());
+        for second in [0, 1, 2] {
+            assert_eq!(died(1, &going, &lost, seconds_after(start, second), &pane), Some(Event::Crashed { tab: 4 }), "second {second}");
+        }
+        assert_eq!(died(1, &going, &lost, seconds_after(start, 3), &pane), None, "the fourth in a minute is left as it is, and the window is not told that the page was loaded again when it was not");
+        assert_eq!(pane.reloads.get(), 3);
+        assert_eq!(died(1, &going, &lost, seconds_after(start, 61), &pane), Some(Event::Crashed { tab: 4 }), "a page that is left for a while is loaded again");
+        assert_eq!(pane.reloads.get(), 4);
+    }
+
+    #[test]
+    fn the_end_of_the_browser_process_is_not_counted_against_the_page_that_is_loaded_again() {
+        let (start, going, lost, pane) = (Instant::now(), RefCell::new(Going::default()), Cell::new(false), Pane::default());
+        for second in 0..5 {
+            assert_eq!(died(0, &going, &lost, seconds_after(start, second), &pane), Some(Event::Crashed { tab: 4 }), "every page of the environment says that the browser ended");
+        }
+        assert_eq!(died(1, &going, &lost, seconds_after(start, 5), &pane), Some(Event::Crashed { tab: 4 }));
+        assert_eq!(pane.reloads.get(), 1);
+    }
+
+    #[test]
+    fn a_reload_that_the_page_refuses_is_written_down_and_the_window_is_not_told_that_the_page_was_loaded_again() {
+        let (going, lost, pane) = (RefCell::new(Going::default()), Cell::new(false), Pane { refuses: true, ..Pane::default() });
+        assert_eq!(died(1, &going, &lost, Instant::now(), &pane), None);
+        assert_eq!(pane.reloads.get(), 1, "it was asked");
+        assert!(!lost.get());
+    }
+
+    #[test]
+    fn a_kind_that_cannot_be_read_leaves_the_page_as_it_is() {
+        let (going, lost, pane) = (RefCell::new(Going::default()), Cell::new(false), Pane::default());
+        assert_eq!(on_died(&Death(Err("the system gave no kind".to_string())), 4, &going, &lost, Instant::now(), &pane), None);
+        assert_eq!(pane.reloads.get(), 0);
+        assert!(!lost.get());
+    }
+
+    /// A page that says where it is, or why it cannot.
+    struct Here(Result<String, String>);
+
+    impl Where for Here {
+        fn source(&self) -> Result<String, String> {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn where_the_page_is_comes_from_the_system_and_what_it_says_that_is_no_place_for_a_page_changes_nothing() {
+        let going = RefCell::new(Going::default());
+        on_source(&Here(Ok("https://example.com/a#b".to_string())), 4, &going);
+        assert_eq!(going.borrow().address().as_deref(), Some("https://example.com/a#b"));
+        on_source(&Here(Ok("data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+".to_string())), 4, &going);
+        on_source(&Here(Ok("about:blank".to_string())), 4, &going);
+        on_source(&Here(Err("the system gave no text".to_string())), 4, &going);
+        assert_eq!(going.borrow().address().as_deref(), Some("https://example.com/a#b"), "the blank page, an address that cannot be read and a document that is not of the web leave the place where it was");
+        on_source(&Here(Ok("https://example.com/c".to_string())), 4, &going);
+        assert_eq!(going.borrow().address().as_deref(), Some("https://example.com/c"));
     }
 }

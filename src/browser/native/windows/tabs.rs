@@ -16,6 +16,13 @@
 //! out of the window's composition, so the surface that a closed tab leaves is used again by the next page before another is made. A tab that is let go of is released in this order: its page is hidden (the keyboard
 //! is given back to the window first, if the page is shown: `Stood::show`), its surface is emptied, its page is closed, and its surface is kept for the next tab.
 //!
+//! WHERE THE BROWSER PROCESS ENDS (row 17 of the plan). Every page of the environment ends with it, and the environment too. The system says so (`System::ended`, from what a page tells), and nothing is done until the window next places the
+//! pages (`Tabs::mend`, at the top of `place`: the window is there then, and it is the one place that every frame passes): each tab's page is let go of, the environment is made again (`System::restart`) and each tab is asked for a
+//! page again, which loads the address that the old one was at (`Made::address`) and stands on the surface that the tab had. A tab keeps its own surface through this, because a surface tells the placing when the window's
+//! composition has rebuilt it by the number of its tab. What the environment that ended answers after that is not heard (`epoch`: each answer is the answer of the environment that it was asked of). A browser that ends
+//! again and again is not made again for ever (`Mends`), and one that cannot be made again is the end of the web view; the window is told once (`Event::Down`, by `place`). A clearing that was running is not answered by the system,
+//! so the mend tells it as lost (`Tabs::news`).
+//!
 //! THE KEYBOARD (row 21 of the plan; the rule and what the system keeps are in `keys`). The pane asks `Tabs::holder` every frame and `Tabs::focus` when who has the keyboard is not who it wants to have it: the page
 //! in front takes it when it is shown, and the window has it back in every other case, so that it is never left with nobody.
 
@@ -24,11 +31,13 @@ use super::super::{Event, Go, Holder};
 use super::keys::Keys;
 use super::layer;
 use super::mouse::{Card, Drag, Message, Pointed};
+use super::nav::Mends;
 use super::place::{Leaf, Placing};
 use super::state::{Clearing, Done};
 use gpui_kit::{Bounds, Pixels, PlatformSurfaceAttachment};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 use windows::core::IUnknown;
 
 /// What a tab's page loads when it is made.
@@ -114,6 +123,8 @@ pub(super) trait Made: Pointed {
     fn ask(&self, ask: &Ask) -> Result<(), String>;
     /// What the pages kept (the store is the profile that all of them share) is cleared; `done` is called when that has ended, and never when this call is refused.
     fn clear_data(&self, done: Done) -> Result<(), String>;
+    /// Where the page is, as far as the system has said (the address of its document): what a page that is made again in its place is taken to. None where the page has been nowhere that a page may be taken to.
+    fn address(&self) -> Option<String>;
     /// The page is let go of: its web view ends and the system's objects of it are let go of.
     fn close(&self);
 }
@@ -192,6 +203,10 @@ impl Pointed for Stood {
 /// so that a tab has one way of knowing).
 pub(super) trait System {
     fn make(&self, tab: TabId, then: Then);
+    /// Whether the browser process of the runtime ended, which takes every page that was made and the environment with it: a page that is asked for now is asked of an environment that is gone.
+    fn ended(&self) -> bool;
+    /// The environment is made again, as it was made the first time. `ended` says no after it, and `make` asks the new environment. An error is the words of why it was not made, and `ended` says what it said.
+    fn restart(&self) -> Result<(), String>;
 }
 
 /// Where a tab is in its life.
@@ -295,14 +310,39 @@ impl Tab {
             page.close();
         }
     }
+
+    /// Whether the tab waits for its page: it is asked for, or has to be.
+    fn is_creating(&self) -> bool {
+        matches!(&*self.state.borrow(), State::Creating(_))
+    }
+
+    /// The page of this tab is gone with the browser process: it is let go of, and the tab waits for a page that is made again in its place, which loads the address that the page was at (the blank page where it had been
+    /// nowhere that a page may be taken to) and is asked what the tab is asked meanwhile. A tab that is waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
+    pub(super) fn lose(&self) {
+        let before = std::mem::replace(&mut *self.state.borrow_mut(), State::Closed);
+        match before {
+            State::Ready(page) => {
+                let load = page.address().map_or(Load::Blank, |at| Load::of(&at));
+                page.close();
+                *self.state.borrow_mut() = State::Creating(Queue { load, asks: Vec::new() });
+            }
+            other => *self.state.borrow_mut() = other,
+        }
+    }
 }
+
+/// A page that is made and has not joined the placing yet: the tab that it is for, the page, and the surface that the tab has kept for it, if it has one.
+type Waiting = (TabId, Rc<dyn Made>, Option<Rc<dyn Hold>>);
 
 /// A tab that is open.
 struct Entry {
     id: TabId,
     tab: Rc<Tab>,
-    /// The surface that its page stands on, once the page is made and has joined the placing.
+    /// The surface that its page stands on, once the page is made and has joined the placing. A tab keeps its surface when its page is made again (`Tabs::mend`): the surface tells the placing when the window's composition
+    /// has rebuilt it, by the number of the tab, so a surface that went to another tab would hang the wrong page.
     surface: Option<Rc<dyn Hold>>,
+    /// Whether the page that is made has joined the placing. A page that is made again has not, until the window next places the pages.
+    joined: bool,
 }
 
 /// The tabs of a window: the open ones, the system that makes their pages, and the placing that shows the page of the tab in front.
@@ -321,13 +361,35 @@ pub(super) struct Tabs {
     clearing_via: Cell<Option<TabId>>,
     /// What the page in front last refused when it was asked for the keyboard: written to the log once, and again only when the words are others, because the pane asks every frame.
     refused: RefCell<Option<String>>,
+    /// The number of the environment that the pages are asked of: it goes up each time that the environment is made again (`mend`), so that an answer that comes from one that was let go of is told apart.
+    epoch: Rc<Cell<u32>>,
+    /// When the environment was made again lately: a runtime whose browser process ends each time that it is started is not started again for ever.
+    remakes: RefCell<Mends>,
+    /// Set when the environment could not be made again, or is not any more: the window has been told once (`place`), and nothing is tried again.
+    remaking_given_up: Cell<bool>,
+    /// What a mend found lost and the window is to hear (`news`).
+    news: RefCell<Vec<Event>>,
 }
 
 impl Tabs {
     /// No tab is open. `spare` are the surfaces that were made ahead (a tab is opened where there is no window, and a surface can only be made with one), and `keys` is where the keyboard of the window is told of:
     /// who has it, and how it is given back to the window.
     pub(super) fn new(system: Rc<dyn System>, keys: Rc<dyn Keys>, spare: Vec<Rc<dyn Hold>>) -> Tabs {
-        Tabs { system, keys, placing: Placing::new(Vec::new()), list: RefCell::new(Vec::new()), spare: RefCell::new(spare), given_up: Cell::new(false), clearing: Clearing::new(), clearing_via: Cell::new(None), refused: RefCell::new(None) }
+        Tabs {
+            system,
+            keys,
+            placing: Placing::new(Vec::new()),
+            list: RefCell::new(Vec::new()),
+            spare: RefCell::new(spare),
+            given_up: Cell::new(false),
+            clearing: Clearing::new(),
+            clearing_via: Cell::new(None),
+            refused: RefCell::new(None),
+            epoch: Rc::new(Cell::new(0)),
+            remakes: RefCell::new(Mends::new(3, Duration::from_secs(60))),
+            remaking_given_up: Cell::new(false),
+            news: RefCell::new(Vec::new()),
+        }
     }
 
     /// Who has the keyboard of the window now.
@@ -375,9 +437,69 @@ impl Tabs {
             return Err(format!("tab {id} is open already"));
         }
         let tab = Tab::new(id, Load::of(url));
-        self.list.borrow_mut().push(Entry { id, tab: tab.clone(), surface: None });
-        // The entry is there before the system is asked: the answer may come inside the call.
-        self.system.make(id, Box::new(move |outcome| tab.made(outcome)));
+        self.list.borrow_mut().push(Entry { id, tab: tab.clone(), surface: None, joined: false });
+        // The entry is there before the system is asked: the answer may come inside the call. Where the browser process is gone the environment is gone with it, and the page is asked for when it is made again (`mend`).
+        if !self.system.ended() {
+            self.ask_for(tab);
+        }
+        Ok(())
+    }
+
+    /// The system is asked for the page of `tab`. The answer is the tab's, unless the environment that it comes from was let go of meanwhile (`mend`): a page that such an environment made is closed, and its failure is no news.
+    fn ask_for(&self, tab: Rc<Tab>) {
+        let (asked_in, epoch) = (self.epoch.get(), self.epoch.clone());
+        self.system.make(
+            tab.id,
+            Box::new(move |outcome| {
+                if epoch.get() == asked_in {
+                    return tab.made(outcome);
+                }
+                match outcome {
+                    Ok(page) => page.close(),
+                    Err(why) => log::info!("the page of tab {}, which was asked of an environment that is gone, was not made: {why}", tab.id),
+                }
+                None
+            }),
+        );
+    }
+
+    /// The browser process of the runtime ended: every page that was made is gone with it, and so is the environment. Nothing is done until the pages are next placed (`place`), when the window is there to place them again:
+    /// each tab's page is let go of and its surface kept, the environment is made again, and each tab is asked for a page that loads the address that the old one was at. A tab that was waiting for its page is asked again, of the new
+    /// environment. A clearing that was running is told as lost first (`news`). A runtime that ends again and again, and one that cannot be made again, are the end of the web view (the words are the window's to be told, once).
+    fn mend(&self) -> Result<(), String> {
+        if self.remaking_given_up.get() || !self.system.ended() {
+            return Ok(());
+        }
+        // A clearing that ran through the environment that ended is not answered, neither well nor ill (measured with a real runtime), and a second that is asked for is no more than the first: the window is told that it is
+        // not known to be gone, whether or not the environment is made again.
+        self.clearing_via.set(None);
+        if let Some(event) = self.clearing.lost("the web view's browser process ended while what the pages kept was being cleared") {
+            self.news.borrow_mut().push(event);
+        }
+        if !self.remakes.borrow_mut().allow(Instant::now()) {
+            self.remaking_given_up.set(true);
+            return Err("the web view's browser process ended again and again, so its pages are not made again".to_string());
+        }
+        let tabs: Vec<Rc<Tab>> = self.list.borrow().iter().map(|entry| entry.tab.clone()).collect();
+        for tab in &tabs {
+            // The page is hidden first, which gives the keyboard back to the window if the page was shown (`Stood::show`), and then it is let go of.
+            self.placing.release(tab.id);
+            tab.lose();
+        }
+        for entry in self.list.borrow_mut().iter_mut() {
+            entry.joined = false;
+        }
+        // From here on, what the environment that ended answers is not heard (`ask_for`).
+        self.epoch.set(self.epoch.get().wrapping_add(1));
+        if let Err(why) = self.system.restart() {
+            self.remaking_given_up.set(true);
+            return Err(format!("the web view's environment could not be made again: {why}"));
+        }
+        for tab in tabs {
+            if tab.is_creating() {
+                self.ask_for(tab);
+            }
+        }
         Ok(())
     }
 
@@ -412,17 +534,23 @@ impl Tabs {
     /// `make` makes, which is asked for with the window), then the placing shows the page of the tab in front and hides the others. A surface that `make` could not make is the error, the first time: the pages
     /// that have none stay hidden, and none is tried for again.
     pub(super) fn place(&self, scale: f32, bounds: Option<Bounds<Pixels>>, make: &mut dyn FnMut() -> Result<Rc<dyn Hold>, String>) -> Result<(), String> {
+        // The pages of a browser process that ended are made again first, so that the pages that are asked for are placed as they come.
+        let mended = self.mend();
         let told = if self.given_up.get() { Ok(()) } else { self.stand(make) };
         self.placing.place(scale, bounds);
-        told
+        mended.and(told)
     }
 
-    /// Gives a surface to each page that is made and has none, and hands the page to the placing.
+    /// What the window is to hear that no call of its own brings: what a mend found lost. Each is told once.
+    pub(super) fn news(&self) -> Vec<Event> {
+        self.news.borrow_mut().drain(..).collect()
+    }
+
+    /// Gives a surface to each page that is made and has not joined the placing (a page that is made again has its tab's own surface still), and hands the page to the placing.
     fn stand(&self, make: &mut dyn FnMut() -> Result<Rc<dyn Hold>, String>) -> Result<(), String> {
-        let waiting: Vec<(TabId, Rc<dyn Made>)> = self.list.borrow().iter().filter(|entry| entry.surface.is_none()).filter_map(|entry| entry.tab.page().map(|page| (entry.id, page))).collect();
-        for (id, page) in waiting {
-            let spare = self.spare.borrow_mut().pop();
-            let surface = match spare {
+        let waiting: Vec<Waiting> = self.list.borrow().iter().filter(|entry| !entry.joined).filter_map(|entry| entry.tab.page().map(|page| (entry.id, page, entry.surface.clone()))).collect();
+        for (id, page, own) in waiting {
+            let surface = match own.or_else(|| self.spare.borrow_mut().pop()) {
                 Some(surface) => surface,
                 None => match make() {
                     Ok(surface) => surface,
@@ -434,6 +562,7 @@ impl Tabs {
             };
             if let Some(entry) = self.list.borrow_mut().iter_mut().find(|entry| entry.id == id) {
                 entry.surface = Some(surface.clone());
+                entry.joined = true;
             }
             self.placing.adopt(id, Rc::new(Stood { surface, page, keys: self.keys.clone(), shown: Cell::new(false) }));
         }
@@ -545,6 +674,8 @@ mod tests {
         done: RefCell<Option<Done>>,
         /// The keyboard that the page takes and loses, for a test that looks at where it is (`two_seated`).
         seat: RefCell<Option<Rc<Seat>>>,
+        /// Where the page says it is.
+        at: RefCell<Option<String>>,
     }
 
     impl Page {
@@ -606,6 +737,10 @@ mod tests {
             Ok(())
         }
 
+        fn address(&self) -> Option<String> {
+            self.at.borrow().clone()
+        }
+
         fn close(&self) {
             self.lose_the_keyboard();
             let _ = self.said("close".to_string());
@@ -628,7 +763,7 @@ mod tests {
     }
 
     fn page(name: &'static str, log: &Log) -> Rc<Page> {
-        Rc::new(Page { name, log: log.clone(), refuses: Cell::new(false), done: RefCell::new(None), seat: RefCell::new(None) })
+        Rc::new(Page { name, log: log.clone(), refuses: Cell::new(false), done: RefCell::new(None), seat: RefCell::new(None), at: RefCell::new(None) })
     }
 
     fn came(page: &Rc<Page>) -> Result<Rc<dyn Made>, String> {
@@ -639,11 +774,32 @@ mod tests {
     #[derive(Default)]
     struct Ground {
         asked: RefCell<Vec<Option<Then>>>,
+        /// The tab that each request was for, in the order that they were made.
+        tabs: RefCell<Vec<TabId>>,
+        /// Whether the browser process of the runtime ended, as a page says it.
+        ended: Cell<bool>,
+        /// How often the environment was made again, and the words of why it was not (the next time) where the test says so.
+        restarts: Cell<u32>,
+        restart_fails: RefCell<Option<String>>,
     }
 
     impl System for Ground {
-        fn make(&self, _tab: TabId, then: Then) {
+        fn make(&self, tab: TabId, then: Then) {
+            self.tabs.borrow_mut().push(tab);
             self.asked.borrow_mut().push(Some(then));
+        }
+
+        fn ended(&self) -> bool {
+            self.ended.get()
+        }
+
+        fn restart(&self) -> Result<(), String> {
+            self.restarts.set(self.restarts.get() + 1);
+            if let Some(why) = self.restart_fails.borrow().clone() {
+                return Err(why);
+            }
+            self.ended.set(false);
+            Ok(())
         }
     }
 
@@ -665,6 +821,14 @@ mod tests {
     impl System for Quick {
         fn make(&self, _tab: TabId, then: Then) {
             let _ = then(came(&self.0));
+        }
+
+        fn ended(&self) -> bool {
+            false
+        }
+
+        fn restart(&self) -> Result<(), String> {
+            Ok(())
         }
     }
 
@@ -1500,5 +1664,217 @@ mod tests {
         assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p1 close", "p2 close"]);
         assert!(tabs.list.borrow().is_empty());
         assert_eq!(tabs.spare.borrow().len(), 2, "both surfaces are kept, empty");
+    }
+
+    /// Two tabs whose pages are made (`p1` is at `https://one.example/a`, `p2` has been nowhere) and stand on surfaces of their own, tab 1 in front. Nothing that was asked of the pages so far is in the log.
+    fn two_standing(log: &Log) -> (Tabs, Rc<Ground>, Rc<Page>, Rc<Page>) {
+        let ground = Rc::new(Ground::default());
+        let tabs = tabs_with(&ground, log, pads(2));
+        tabs.open(1, "").expect("opened");
+        tabs.open(2, "").expect("opened");
+        tabs.select(1);
+        let (first, second) = (page("p1", log), page("p2", log));
+        ground.answer(0, came(&first));
+        ground.answer(1, came(&second));
+        *first.at.borrow_mut() = Some("https://one.example/a".to_string());
+        let maker = Maker::new();
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        assert_eq!(maker.made.get(), 0, "the two surfaces that were made ahead are enough");
+        lines(log);
+        (tabs, ground, first, second)
+    }
+
+    /// The surface of each open tab, in the order that the tabs are in.
+    fn surfaces(tabs: &Tabs) -> Vec<Option<Rc<dyn Hold>>> {
+        tabs.list.borrow().iter().map(|entry| entry.surface.clone()).collect()
+    }
+
+    #[test]
+    fn the_pages_of_a_browser_process_that_ended_are_made_again_where_they_were_and_stand_on_the_surfaces_of_their_tabs() {
+        let log = new_log();
+        let (tabs, ground, _first, _second) = two_standing(&log);
+        let before = surfaces(&tabs);
+        let maker = Maker::new();
+        // Each page of the environment says that the browser process ended: the flag is one, and so is the mending.
+        for _ in 0..3 {
+            ground.ended.set(true);
+        }
+        assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
+        assert_eq!(ground.restarts.get(), 1, "the environment is made again, once");
+        assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p1 close", "p2 close"], "each page that is gone is let go of: the one that was shown gives the keyboard back and is hidden, and then both are closed");
+        assert_eq!(ground.tabs.borrow().as_slice(), [1, 2, 1, 2], "a page is asked for again for each tab, in the order that the tabs are in");
+        let (new_first, new_second) = (page("n1", &log), page("n2", &log));
+        assert_eq!(ground.answer(2, came(&new_first)), Some(Event::Made { tab: 1 }));
+        assert_eq!(ground.answer(3, came(&new_second)), Some(Event::Made { tab: 2 }));
+        assert_eq!(lines(&log), ["n1 show false", "n1 load Url(\"https://one.example/a\")", "n2 show false", "n2 load Blank"], "the page of a tab loads where the old page was, and a page that was nowhere loads the blank page");
+        assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
+        assert_eq!(lines(&log), ["n1 fit 560x400 at 1", "n1 show true", "n2 show false"], "the tab in front is still the tab in front: its new page is fitted and shown, and the other is hidden");
+        assert_eq!(maker.made.get(), 0, "no surface is made for a page that is made again");
+        assert!(tabs.spare.borrow().is_empty());
+        let after = surfaces(&tabs);
+        assert!(before.iter().zip(&after).all(|(old, new)| matches!((old, new), (Some(old), Some(new)) if Rc::ptr_eq(old, new))), "each tab keeps its own surface: a surface says when it is rebuilt by the number of its tab");
+        assert_eq!(ground.restarts.get(), 1, "and the pages that are made again are no reason to make the environment again");
+    }
+
+    #[test]
+    fn a_tab_that_is_let_go_of_while_the_browser_process_is_gone_is_not_asked_for_again() {
+        let log = new_log();
+        let (tabs, ground, _first, _second) = two_standing(&log);
+        ground.ended.set(true);
+        tabs.close(2);
+        assert_eq!(lines(&log), ["p2 close"]);
+        tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())).expect("mended");
+        assert_eq!(ground.tabs.borrow().as_slice(), [1, 2, 1]);
+    }
+
+    #[test]
+    fn a_tab_that_waits_for_its_page_when_the_browser_process_ends_is_asked_again_and_the_answer_of_the_old_environment_is_not_heard() {
+        let (log, ground) = (new_log(), Rc::new(Ground::default()));
+        let tabs = tabs_with(&ground, &log, pads(2));
+        tabs.open(1, "https://one.example/").expect("opened");
+        tabs.open(2, "").expect("opened");
+        tabs.ask(1, Ask::Zoom(1.5));
+        ground.ended.set(true);
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()));
+        assert_eq!(ground.tabs.borrow().as_slice(), [1, 2, 1, 2], "both are asked for again of the new environment");
+        assert_eq!(ground.answer(0, Err("the system said 0x8007139f".to_string())), None, "a page that the environment that ended could not make is no end of the web view");
+        let stale = page("old", &log);
+        assert_eq!(ground.answer(1, came(&stale)), None, "and one that it made is nobody's");
+        assert_eq!(lines(&log), ["old close"], "it is let go of, not shown, not loaded, and not asked");
+        assert!(tabs.tab(1).is_some_and(|tab| !tab.is_ready()) && tabs.tab(2).is_some_and(|tab| !tab.is_ready()), "both tabs wait for the new environment's pages still");
+        let fresh = page("n1", &log);
+        assert_eq!(ground.answer(2, came(&fresh)), Some(Event::Made { tab: 1 }));
+        assert_eq!(lines(&log), ["n1 show false", "n1 load Url(\"https://one.example/\")", "n1 ask Zoom(1.5)"], "what was asked of the tab while it waited is asked of the page that comes");
+    }
+
+    #[test]
+    fn a_tab_that_is_opened_while_the_browser_process_is_gone_is_asked_for_its_page_when_the_environment_is_made_again() {
+        let (log, ground) = (new_log(), Rc::new(Ground::default()));
+        let tabs = tabs_with(&ground, &log, pads(1));
+        ground.ended.set(true);
+        tabs.open(3, "https://three.example/").expect("opened");
+        assert_eq!(ground.count(), 0, "an environment that is gone is asked for nothing, and no failure of it brings the web view down");
+        assert!(tabs.tab(3).is_some_and(|tab| tab.is_creating()));
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()));
+        assert_eq!(ground.restarts.get(), 1);
+        assert_eq!(ground.tabs.borrow().as_slice(), [3]);
+        assert_eq!(ground.answer(0, came(&page("n3", &log))), Some(Event::Made { tab: 3 }));
+        assert_eq!(lines(&log), ["n3 show false", "n3 load Url(\"https://three.example/\")"]);
+    }
+
+    #[test]
+    fn an_environment_that_cannot_be_made_again_is_the_end_of_the_web_view_and_is_told_once() {
+        let log = new_log();
+        let (tabs, ground, _first, _second) = two_standing(&log);
+        *ground.restart_fails.borrow_mut() = Some("the system said 0x80070057".to_string());
+        ground.ended.set(true);
+        let why = tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())).expect_err("the environment is not made again");
+        assert!(why.contains("could not be made again") && why.contains("0x80070057"), "{why}");
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "the window is told once");
+        assert_eq!(ground.restarts.get(), 1, "and it is not tried again");
+        assert_eq!(ground.tabs.borrow().as_slice(), [1, 2], "no page is asked for of an environment that was not made");
+    }
+
+    #[test]
+    fn a_browser_process_that_ends_again_and_again_is_not_made_again_for_ever() {
+        let log = new_log();
+        let (tabs, ground, _first, _second) = two_standing(&log);
+        for round in 1..=3 {
+            ground.ended.set(true);
+            assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "round {round}");
+        }
+        ground.ended.set(true);
+        let why = tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())).expect_err("a fourth time in a minute");
+        assert!(why.contains("again and again"), "{why}");
+        assert_eq!(ground.restarts.get(), 3, "the fourth is not made");
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "the window is told once");
+        assert_eq!(ground.restarts.get(), 3);
+    }
+
+    #[test]
+    fn a_clearing_that_runs_when_the_browser_process_ends_is_told_as_not_cleared_once_and_the_next_is_asked_through_the_new_page() {
+        let log = new_log();
+        let (tabs, ground, first, _second) = two_standing(&log);
+        assert_eq!(tabs.clear_data(), Ok(()));
+        let old = first.done.take().expect("p1 was given the call to make when it ends");
+        // Measured with a real runtime: the system answers no clearing that was running when the browser process ended, neither well nor ill, and a second clearing that is asked for after is no more than the first.
+        ground.ended.set(true);
+        assert!(tabs.news().is_empty(), "nothing is known before the pages are placed again");
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()));
+        match tabs.news().as_slice() {
+            [Event::NotCleared { why }] => assert!(why.contains("browser process"), "{why}"),
+            other => panic!("the window hears that it is not known to be gone: {other:?}"),
+        }
+        assert!(tabs.news().is_empty(), "and it hears it once");
+        assert_eq!(old(Ok(())), None, "an end that comes after all is not heard: the window was told");
+        let fresh = page("n1", &log);
+        assert_eq!(ground.answer(2, came(&fresh)), Some(Event::Made { tab: 1 }));
+        lines(&log);
+        assert_eq!(tabs.clear_data(), Ok(()), "the next clearing is asked for, and not kept waiting for the one that was lost");
+        assert_eq!(lines(&log), ["n1 clear_data"]);
+        let done = fresh.done.take().expect("n1 was given the call");
+        assert_eq!(done(Ok(())), Some(Event::Cleared));
+    }
+
+    #[test]
+    fn a_clearing_that_runs_is_not_left_waiting_where_the_environment_is_not_made_again_and_no_clearing_is_told_where_none_ran() {
+        let log = new_log();
+        let (tabs, ground, first, _second) = two_standing(&log);
+        assert_eq!(tabs.clear_data(), Ok(()));
+        let _old = first.done.take().expect("p1 was given the call");
+        *ground.restart_fails.borrow_mut() = Some("the system said 0x80070057".to_string());
+        ground.ended.set(true);
+        assert!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())).is_err());
+        assert!(matches!(tabs.news().as_slice(), [Event::NotCleared { .. }]), "the clearing is told as lost whether or not the environment is made again");
+        let quiet_log = new_log();
+        let (quiet, quiet_ground, _, _) = two_standing(&quiet_log);
+        quiet_ground.ended.set(true);
+        assert_eq!(quiet.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()));
+        assert!(quiet.news().is_empty(), "no clearing ran, so none is told");
+    }
+
+    #[test]
+    fn a_page_that_was_somewhere_is_made_again_there_and_one_that_was_nowhere_a_page_may_go_is_made_blank() {
+        let log = new_log();
+        for (at, load) in [
+            (Some("https://one.example/a?b=c#d"), "Url(\"https://one.example/a?b=c#d\")"),
+            (None, "Blank"),
+            (Some("about:blank"), "Blank"),
+            (Some("file:///C:/Windows/win.ini"), "Blank"),
+            (Some("chrome-error://chromewebdata/"), "Blank"),
+        ] {
+            let tab = Tab::new(1, Load::Blank);
+            let old = page("old", &log);
+            *old.at.borrow_mut() = at.map(str::to_string);
+            tab.made(came(&old));
+            lines(&log);
+            tab.lose();
+            assert_eq!(lines(&log), ["old close"], "{at:?}: the page that is gone is let go of, once");
+            assert!(tab.is_creating() && !tab.is_ready(), "{at:?}");
+            tab.ask(Ask::Zoom(1.25));
+            tab.ask(Ask::Go(Go::Reload));
+            let new = page("new", &log);
+            assert_eq!(tab.made(came(&new)), Some(Event::Made { tab: 1 }));
+            assert_eq!(lines(&log), ["new show false", &format!("new load {load}"), "new ask Zoom(1.25)"], "{at:?}: the page loads where the old one was; what was asked of the old one is not asked of the new");
+        }
+    }
+
+    #[test]
+    fn a_tab_that_has_no_page_or_is_let_go_of_is_left_as_it_is_and_one_that_waits_keeps_what_it_waits_with() {
+        let log = new_log();
+        let failed = Tab::new(1, Load::Blank);
+        failed.made(Err("no".to_string()));
+        failed.lose();
+        assert!(matches!(&*failed.state.borrow(), State::Failed));
+        let closed = Tab::new(2, Load::Blank);
+        closed.close();
+        closed.lose();
+        assert!(matches!(&*closed.state.borrow(), State::Closed));
+        let waiting = Tab::new(3, Load::Url("https://three.example/".to_string()));
+        waiting.ask(Ask::Zoom(2.0));
+        waiting.lose();
+        assert!(waiting.is_creating());
+        assert_eq!(waiting.made(came(&page("n3", &log))), Some(Event::Made { tab: 3 }));
+        assert_eq!(lines(&log), ["n3 show false", "n3 load Url(\"https://three.example/\")", "n3 ask Zoom(2.0)"]);
     }
 }
