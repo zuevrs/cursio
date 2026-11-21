@@ -7,7 +7,7 @@
 //! what the person's hand does (the buttons, the wheel and the pointer) and how it is sent to the page in front, since a page gets none of it by itself, and `cursor` is the table that turns the cursor that a page
 //! asks for into one that the window can draw; `text` is what typing needs of the host (the keys that are an input method's, and where the page stands in its window, which the input method's windows are put by),
 //! and `drops` is what is dragged into a page (the window's own drop target takes every drag that comes over the window, so a drop target of ours stands in front of it and gives the page the drags that are over it); `nav` is where a page is taken (the calls that take it, and the rule of where it may go) and `watch` is what a page tells while it is used (the handlers of its
-//! events), and `read` is what the window is told of the page itself (its address, its title, whether it loads and which way it can go, and why it did not load), told when it differs from what the window was told; `find` is what the page decides of a search in it (a new search or the next match, what ends one, and whether anything was found, which the window is told); the other (`pick`) is declared here at once, and says which part it is for until that part is written.
+//! events), and `read` is what the window is told of the page itself (its address, its title, whether it loads and which way it can go, and why it did not load), told when it differs from what the window was told; `find` is what the page decides of a search in it (a new search or the next match, what ends one, and whether anything was found, which the window is told); `door` is what the window's door tells of the keyboard (who has it, as the system says, and what the pages' controllers say); the other (`pick`) is declared here at once, and says which part it is for until that part is written.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. A tab's page is made, hidden, some
@@ -25,6 +25,7 @@
 
 mod chords;
 mod cursor;
+mod door;
 mod drops;
 mod find;
 mod keys;
@@ -45,7 +46,7 @@ mod web;
 mod wire;
 
 use super::model::{Caps, TabId};
-use super::{Event, Events, Go, Holder, Host};
+use super::{Event, Events, Go, Holder, Host, KeyFacts};
 use gpui_kit::{Bounds, CursorStyle, Pixels, Window};
 use keys::Keys;
 use mouse::Mouse;
@@ -115,6 +116,12 @@ impl Page {
         };
         Ok(Page { events: events.clone(), mouse, tabs, window: handle, hook })
     }
+}
+
+/// What the system says of the keyboard of the program's window, for the door's `focus json` (`door`). It is asked on the window's main thread, where the door answers: the focus window that the system names is
+/// the calling thread's own.
+pub fn keyboard_facts() -> Option<KeyFacts> {
+    Some(door::now())
 }
 
 /// The window's own handle (`HWND`) as the number that it is: the pages are made for it. A window that cannot say has no page.
@@ -260,6 +267,16 @@ mod tests {
         assert!(!caps().persistent_store, "nothing keeps a person's logins on this system yet");
         assert_eq!(resolve(None, caps()), BrowserView::Mirror, "the default view is the system's own, and it is not given where the store is not there");
         assert_eq!(resolve(Some(BrowserView::Native), caps()), BrowserView::Mirror);
+    }
+
+    #[test]
+    fn the_door_is_told_of_no_window_to_ask_in_a_test_and_the_system_says_that_a_program_with_no_window_has_none_of_the_keyboard() {
+        // The gate: a test is no window that the system can be asked about, whatever the desktop has in front.
+        assert_eq!(crate::browser::native::keyboard_facts(), None, "a test has no window of its own: `focus json` says that there is none to ask");
+        // The Windows answer itself, asked of a program that has no window: nothing of it is in front and nothing of it has the keyboard.
+        let facts = keyboard_facts().expect("the system is asked");
+        assert!(!facts.app_active && !facts.key_window && !facts.in_page, "{facts:?}");
+        assert_eq!((facts.window.as_str(), facts.first_responder.as_str()), ("none", "none"));
     }
 
     #[test]

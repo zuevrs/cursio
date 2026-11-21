@@ -272,7 +272,8 @@ fn system_give_back(window: &Window) {
 }
 
 /// What the system says of the keyboard of the app's window, for the door's `focus json` (`railstatus`): a window whose letters reach nothing can then say why. The first
-/// responder is what a letter needs: `GPUIView` is where it is typed, and the class of the window itself means nobody has the keyboard.
+/// responder is what a letter needs: `GPUIView` is where it is typed, and the class of the window itself means nobody has the keyboard. On Windows (`windows::door`) the first responder is the class of the window that
+/// has the keyboard (the window's own class is where a letter is heard, and `none` is nobody), and `in_page` is what the page's controller says of the keyboard.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyFacts {
     /// Whether the app is the one in front. An app that is not gets no key at all.
@@ -296,6 +297,12 @@ pub fn keyboard_facts() -> Option<KeyFacts> {
     {
         if ASKS_THE_SYSTEM {
             return macos::keyboard_facts();
+        }
+    }
+    #[cfg(all(windows, feature = "native-browser"))]
+    {
+        if ASKS_THE_SYSTEM {
+            return windows::keyboard_facts();
         }
     }
     None
