@@ -551,11 +551,14 @@ impl QuickEntryView {
         )
     }
 
+    /// The chip that says who the words go to. What a pane is called may be as long as a title is, and a chip as wide as its words would push the buttons after it out of the
+    /// card, where they are cut off: the chip gives way instead, the folder before the name (as a row of the rail does), and the name ends in an ellipsis.
     fn chip(&self, target: &Target, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let chip = div()
             .id("quick-entry-target")
-            .flex_none()
+            .min_w_0()
+            .flex_shrink(1.0)
             .h(px(28.0))
             .pl(px(4.0))
             .pr(px(8.0))
@@ -568,9 +571,9 @@ impl QuickEntryView {
             .when(self.list.is_some(), |this| this.selected_tone(&theme, Tone::Floating))
             .cursor_pointer()
             .child(self.tile(target, 20.0))
-            .child(div().text_size(px(13.0)).text_color(theme.text).font_weight(FontWeight::MEDIUM).child(target.label()))
+            .child(div().min_w_0().flex_shrink(1.0).truncate().text_size(px(13.0)).text_color(theme.text).font_weight(FontWeight::MEDIUM).child(target.label()))
             .when_some(target.place().map(str::to_string), |this, place| {
-                this.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(place))
+                this.child(div().min_w_0().flex_shrink(2.0).truncate().text_size(px(12.0)).text_color(theme.text_dim).child(place))
             })
             .child(glyph(assets::CHEVRON_DOWN, 12.0, theme.text_dim))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_list(cx)));
@@ -924,3 +927,6 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod list_follow_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod long_name_tests;
