@@ -1,4 +1,13 @@
 //! Vendor specification for Gemini CLI.
+//!
+//! What stands on a REAL Gemini CLI and what stands on a page. A real 0.68.0 (npm, run on 2026-11-21 in a private home, with a local router in place of a model account and nobody's sign-in) gave: its `--help` (the
+//! options are read against it in `gemini_real_help_tests`), the ACP handshake, `session/new`, a `session/list` that it refuses, two turns over ACP (a read tool and a shell tool), its hooks on its own screen and over ACP
+//! (`gemini_real_hooks_tests`), a session file, and the first screens of a folder that it had not met and of a home with no sign-in. SEEN, and worded in its cell with the version and the day: the handshake, the modes
+//! and the models (`default_acp_command`, `effort_look`, `MODE_LOOK`); the permission ask, whose first offer is the broadest (`acp_quirks`; the Thread's side is `acp::tests::gemini_real_wires`); the fault of issue 30129,
+//! still there (`can_take_session_start_hint`, `known_bad`); no `session/list` (`asked_sessions`); the files of a session, a JSONL (`keeps_local_session_files`); the power table and the flags of a start (`POWER`,
+//! `terminal_picks`, `session`); the first screens (`first_screen`). STILL A PAGE'S WORD, or nobody's: `Notification` over a real ask on the SCREEN, `gemini mcp add` writing its file, a `--resume` of a session that its own
+//! screen made (a Thread's, by its id, was seen to come back), a real sign-in (`oauth-personal`, `vertex-ai`, `gateway`: never a person's own), `SessionStart` over ACP on a version newer than 0.68.0, a turn after a `session/load`, the folders of subagents and plugins,
+//! Windows, and the `theme` key of the settings sheet. Where a cell says `0.68.0` it is a fact of that version and that day, never of "latest".
 
 use super::{McpConfigShape, VendorHooks, VendorId, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
@@ -17,7 +26,7 @@ pub static HOOKS: GeminiHooks = GeminiHooks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Gemini CLI keeps of the seven kinds of the Customize view and where (`customize.rs`): rules as the agent sheet names them, commands as TOML
-/// files. Its skills are behind an experimental flag and have no settled folder (the card's own reason). Its settings are `~/.gemini/settings.json` and `<project>/.gemini/settings.json`,
+/// files. Its skills are behind an experimental flag and have no settled folder (the card's own reason; the real help of 0.68.0, 2026-11-21, lists `gemini skills <command>` "Manage agent skills" as a command of its own with no word of a folder, so the reason is a page's, and the cell and its shown words stay as they are). Its settings are `~/.gemini/settings.json` and `<project>/.gemini/settings.json`,
 /// the project's winning (its settings page), which is where the servers and the hooks are; its hooks page names `/etc/gemini-cli/settings.json` and extensions as further layers.
 /// Subagents and plugins stay `Unknown`: no page that was read names a folder for either (an extension is a layer of its hooks, and where one lives is not said).
 const CUSTOMIZE: super::customize::Customize = {
@@ -120,7 +129,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     power: POWER,
     // The npm package that `install_line` names.
     update_feed: super::update_feed::Feed::Npm("@google/gemini-cli"),
-    // None: no line was verified (it runs its own update where `enableAutoUpdate` is on). A newer one is told and has no button; the version that is known not to work has one (`known_bad`).
+    // None: no line was verified (it runs its own update where `enableAutoUpdate` is on, which a real 0.68.0 did at its first start in a home that had no settings file: it installed 0.70.0 with npm, 2026-11-21).
+    // A newer one is told and has no button; the version that is known not to work has one (`known_bad`).
     update_line: None,
     // Its mode `plan`: "Read-only mode". Its `acpUtils.ts` lists the mode only where plan mode is on (the note of the fixture), and a Thread that
     // has no such mode in its list is given no side (`chat_ui/side`: the mode is looked for in what the agent said).
@@ -153,6 +163,12 @@ pub const SPEC: VendorSpec = VendorSpec {
         words: "In this Gemini CLI the SessionStart and Notification hooks never run over ACP (github.com/google-gemini/gemini-cli/issues/30129), so a Thread takes its state from ACP alone and only its own screen reports through hooks; update it when a newer one is out.",
         fix_line: NPM_LINE,
     }],
+    // The first screens of a real 0.68.0 (2026-11-21) in a folder that it had not met: `Do you trust the files in this folder?` with `1. Trust folder (NAME)` (the default), `2. Trust parent folder (NAME)` and
+    // `3. Don't trust`, then `Gemini CLI is restarting to apply the trust changes...` and the program starts again by itself (with `GEMINI_CLI_NO_RELAUNCH=true` the process just ENDS, and a pane would see it exit); then, with
+    // no sign-in, `? Get started` / `How would you like to authenticate for this project?` with `1. Sign in with Google`, `2. Use Gemini API Key`, `3. Vertex AI`, `No authentication method selected.` and `(Use Enter to select)`.
+    // A home that has no settings file UPDATES ITSELF at its first start (`Gemini CLI update available! 0.68.0 -> 0.70.0 ... Attempting to automatically update now...` installed the newer one with npm) unless
+    // `<home>/.gemini/settings.json` says `{"general":{"enableAutoUpdate":false,"enableAutoUpdateNotification":false}}`; with `GEMINI_CLI_TRUST_WORKSPACE=true` and that file its screen starts with no question at all, and
+    // after a switch from a Thread it shows the same session. `FirstScreen` has no field for the program's own dialogs, so they stand here.
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks, and what it answered",
         // `~/.gemini` is also where Antigravity keeps its folder (`antigravity-cli`: its card), so the folder being there is no sign of this agent (b2804). What its own card says it keeps
@@ -328,8 +344,8 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
     bare: None,
 };
 
-/// What the settings sheet says of Gemini CLI (`agent_sheet`). NOT SEEN on a real file (Gemini CLI is not on the Mac this was built on):
-/// `theme` is from its documentation, from memory, and newer builds keep it under `ui`, so both places are read.
+/// What the settings sheet says of Gemini CLI (`agent_sheet`). The file is real (a real 0.68.0 read `general.enableAutoUpdate` and `general.enableAutoUpdateNotification` from it on 2026-11-21, and its hooks are
+/// in it), but the key of this sheet is not seen: `theme` is from its documentation, from memory, and newer builds keep it under `ui`, so both places are read.
 const SHEET: SettingsSheet = SettingsSheet {
     door: "Gemini CLI settings",
     file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
