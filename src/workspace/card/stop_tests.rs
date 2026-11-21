@@ -15,6 +15,7 @@ fn the_buttons_of_the_open_file_and_of_the_change_that_is_looked_at_are_of_an_ov
         "peek-next-file",
         "peek-unified",
         "peek-split",
+        "peek-menu",
         "peek-send-0",
         "peek-stage-3",
         "peek-revert-1",

@@ -102,6 +102,12 @@ const TOOLS_FROM: f32 = 520.0;
 const TOGGLE_ROOM: f32 = controls::SM + 140.0;
 /// What the two buttons to the other files take (round buttons of 22 points), with the gap before each.
 const STEPS_ROOM: f32 = controls::SM + 22.0 + controls::SM + 22.0;
+/// How wide the overlay has to be for the head to hold the three dots, the menu of the file (the one that a row of the Changes list has on its right
+/// button). The head is full to its last point at 685 with everything that can come before them, at the longest counts of a big change, so the
+/// dots wait until the overlay is 700 wide; narrower, the menu is that right button's.
+const MENU_FROM: f32 = 700.0;
+/// What the three dots take of the head, with the gap before them: a round button of 22 points.
+const MENU_ROOM: f32 = controls::SM + 22.0;
 
 /// What the head of the overlay holds besides the mark, the path, the counts and the way to close: the words and buttons that come
 /// and go, so that `path_room` can leave room for each.
@@ -115,14 +121,16 @@ struct Parts {
     toggle: bool,
     /// The buttons to the file before this one and the file after it.
     steps: bool,
+    /// The three dots: the menu of the file.
+    menu: bool,
 }
 
 impl Parts {
-    /// What the head holds when the overlay is `width` wide: the switch and the buttons to the other files only from `TOOLS_FROM`, and
-    /// only for a change that is shown.
+    /// What the head holds when the overlay is `width` wide: the switch and the buttons to the other files only from `TOOLS_FROM`, the three dots
+    /// only from `MENU_FROM`, and both only for a change that is shown.
     fn of(width: f32, shown: bool, updated: bool, hint: bool) -> Parts {
         let tools = shown && width >= TOOLS_FROM;
-        Parts { updated, hint, toggle: tools, steps: tools }
+        Parts { updated, hint, toggle: tools, steps: tools, menu: shown && width >= MENU_FROM }
     }
 }
 
@@ -141,6 +149,7 @@ fn head_taken(counts: Option<&diff::Count>, parts: Parts) -> f32 {
         + if parts.hint { controls::SM + 150.0 } else { 0.0 }
         + if parts.toggle { TOGGLE_ROOM } else { 0.0 }
         + if parts.steps { STEPS_ROOM } else { 0.0 }
+        + if parts.menu { MENU_ROOM } else { 0.0 }
         + 22.0
         + controls::SM
 }
@@ -193,6 +202,14 @@ fn fit_path(path: &str, most: usize) -> (String, String) {
         }
     }
     (String::new(), name)
+}
+
+/// The whole path of the change as the tip of the path in the head, and only where the head shows less of it: the folders were cut back to the last
+/// ones behind an ellipsis or dropped for a long name, or the name itself was cut. A path that is shown whole has nothing to add. It is the rule of the
+/// rows of the Changes list (`ship_view::path_tip`) and of the Files tree for a name that it cut, and the same tip.
+fn head_path_tip(path: &str, shown: (&str, &str)) -> Option<String> {
+    let whole = fit_path(path, usize::MAX);
+    (shown != (whole.0.as_str(), whole.1.as_str())).then(|| path.trim_end_matches('/').to_string())
 }
 
 /// The colour a mark is told in, in the list and over the change.
@@ -285,6 +302,47 @@ const NONE_STAGED: &str = "Nothing of it is staged any more.";
 /// What is said of a change that is not text: git says only that it differs. It is the one thing a viewed file's tick can know of such a
 /// change (`Looked::print`).
 const NOT_TEXT: &str = "It is not text: git says only that it differs.";
+/// What is said over a change whose every changed line differs from its other side in whitespace only: the lines are drawn as git has them, and
+/// a person who looks for what changed is told at once that no letter of it did.
+const ONLY_WHITESPACE: &str = "Only whitespace changed: the letters are the same.";
+
+/// Whether a change is nothing but whitespace: something was put in or taken out, and what is left of the lines of each side once every space, tab
+/// and line end is dropped is the same (an indent that moved, a blank line that went, two lines joined or one split). A change with a letter on one
+/// side only is not, and nor is a file that is not text or a change of no lines. The two sides are walked together and the walk ends at the first
+/// letter that differs, so a change that is not whitespace only costs a look at its first lines at each frame.
+fn only_whitespace(shown: &diff::Diff) -> bool {
+    fn letters(shown: &diff::Diff, side: diff::Side) -> impl Iterator<Item = char> + '_ {
+        shown.hunks.iter().flat_map(|hunk| &hunk.lines).filter(move |line| line.side == side).flat_map(|line| line.text.chars()).filter(|ch| !ch.is_whitespace())
+    }
+    !shown.binary && shown.counts() != (0, 0) && letters(shown, diff::Side::Added).eq(letters(shown, diff::Side::Removed))
+}
+
+/// Where `n` and `p` go in the body that is drawn here (the kit's viewer has its own, `kit::hop`). The blocks of the body are the pieces of the change
+/// one for one and a last one after them; `top` is the block at the top of the view, `into` whether the view has gone past its start, and `pieces`
+/// how many blocks are pieces. `n` goes to the start of the next piece. `p` goes to the start of the piece that is read, and from its start to the one
+/// before it. An end stays an end (none), and so does a change that has no piece.
+fn piece_hop(top: usize, into: bool, pieces: usize, forward: bool) -> Option<usize> {
+    if pieces == 0 {
+        return None;
+    }
+    if forward {
+        return (top + 1 < pieces).then_some(top + 1);
+    }
+    match (top >= pieces, into) {
+        // Under the last piece, in what follows it: the last piece is the one that was read.
+        (true, _) => Some(pieces - 1),
+        (false, true) => Some(top),
+        (false, false) => top.checked_sub(1),
+    }
+}
+
+/// Which block of the body is at the top of the view, and whether the view has gone past its start: `tops` are where the blocks begin and `seen` is where
+/// the view begins, in the one space the scroll keeps them in. A view within a point of a start is at it: an offset that was set to a start is a hair
+/// off it after the arithmetic, and `n` from there must go on and not stay.
+fn block_at(tops: &[f32], seen: f32) -> (usize, bool) {
+    let top = tops.iter().rposition(|start| *start <= seen + 1.0).unwrap_or(0);
+    (top, tops.get(top).is_some_and(|start| seen - start > 1.0))
+}
 
 impl Card {
     /// The comments of the file that is looked at, and the one that is being written, go with their lines (see
@@ -952,6 +1010,7 @@ impl Workspace {
             "end" if !kit => go(f32::MAX),
             "n" if kit => self.kit_hop(true, cx),
             "p" if kit => self.kit_hop(false, cx),
+            "n" | "p" if !kit => self.peek_hop(event.keystroke.key == "n"),
             "c" if kit => self.kit_comment_here(window, cx),
             "s" if kit => self.kit_send_selection(window, cx),
             // More lines around the piece that is being read: `z` twenty on each side of it, `shift-z` every stretch whole.
@@ -1047,6 +1106,10 @@ impl Workspace {
                 let mut blocks: Vec<gpui_kit::AnyElement> = Vec::new();
                 let block = || div().flex_none().w_full().flex().flex_col();
                 let mut column = block();
+                // A change that is no more than whitespace says so before its first piece, inside the first block, so that the blocks stay the pieces one for one.
+                if only_whitespace(shown) {
+                    column = column.child(probe::named(said(ONLY_WHITESPACE, theme), || "peek-only-whitespace".to_string()));
+                }
                 let mut cut = false;
                 for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
                     if left == 0 {
@@ -1185,6 +1248,7 @@ impl Workspace {
         let theme = self.theme;
         let counts = counts.map(|(added, removed)| diff::Count { added, removed, binary: false });
         let (folders, name) = fit_path(&peek.path, path_room(width, counts.as_ref(), parts));
+        let whole_path = head_path_tip(&peek.path, (folders.as_str(), name.as_str()));
         let (before, after) = self.peek_neighbours(peek);
         let tint = mark_tint(peek.mark, theme);
         div()
@@ -1216,15 +1280,23 @@ impl Workspace {
             )
             // The file and the folders before it are one line in one size (`name_and_rest`): the folders were `SECOND` beside a name of `TITLE`.
             // `path_room` counts the letters of this line at `TITLE`, so it is the width that it takes now.
+            // The line holds the room it had, as the wrapper is a row of one that shrinks as it did; the whole path is its tip where the line shows less of it.
             .child(
-                super::name_and_rest::name_and_rest(
-                    TITLE,
-                    6.0,
-                    (SharedString::from(name), theme.text, gpui_kit::FontWeight::SEMIBOLD),
-                    Some(folders).filter(|folders| !folders.is_empty()).map(|folders| (SharedString::from(folders), theme.text_faint)),
-                    ("peek-title", 0),
-                )
-                .font_family(mono.clone()),
+                div()
+                    .id("peek-path")
+                    .min_w_0()
+                    .flex()
+                    .when_some(whole_path, |line, whole| line.tooltip(widgets::tip_of(whole, None, theme)))
+                    .child(
+                        super::name_and_rest::name_and_rest(
+                            TITLE,
+                            6.0,
+                            (SharedString::from(name), theme.text, gpui_kit::FontWeight::SEMIBOLD),
+                            Some(folders).filter(|folders| !folders.is_empty()).map(|folders| (SharedString::from(folders), theme.text_faint)),
+                            ("peek-title", 0),
+                        )
+                        .font_family(mono.clone()),
+                    ),
             )
             .children(
                 counts
@@ -1241,6 +1313,7 @@ impl Workspace {
                 head.child(self.step_button("peek-prev-file", assets::CHEVRON_UP, "Previous file", "[", before, false, window, cx))
                     .child(self.step_button("peek-next-file", assets::CHEVRON_DOWN, "Next file", "]", after, true, window, cx))
             })
+            .when(parts.menu, |head| head.child(self.menu_button(window, cx)))
             .child(
                 self.card_stop(
                     "peek-close",
@@ -1302,6 +1375,43 @@ impl Workspace {
             return button.into_any_element();
         }
         self.card_stop(id, button, 999.0, window, cx, move |this, window, cx| this.peek_file(forward, window, cx)).flex_none().into_any_element()
+    }
+
+    /// The three dots of the head: the menu of the file that the change is of, the one that a row of the Changes list has on its right button, for an
+    /// overlay that has the room (`MENU_FROM`). It is a stop of the Tab key, and Enter or Space on it opens the menu where the button is.
+    fn menu_button(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let button = probe::named(
+            round_button("peek-menu", assets::MORE, theme, 22.0)
+                .tooltip(widgets::tip("More", None, None, theme))
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.peek_menu(event.position(), window, cx))),
+            || "peek-menu".to_string(),
+        );
+        self.card_stop("peek-menu", button, 999.0, window, cx, |this, window, cx| {
+            let spot = probe::context_menu_at("peek-menu", (600.0, 80.0), window);
+            this.peek_menu(spot, window, cx);
+        })
+        .flex_none()
+        .into_any_element()
+    }
+
+    /// The menu of the file that the change is of, opened where the three dots (or the key on them) asked for it: the lines of a row of the Changes list.
+    fn peek_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = self.files.card.peek.as_ref().map(|peek| peek.root.join(&peek.path)) {
+            self.open_files_menu(path, false, at, window, cx);
+        }
+    }
+
+    /// `n` and `p` in the body that Cursio draws: the view goes to the start of the next piece of the change, or of the one that is read and then of the
+    /// one before it (`piece_hop`). The places are read off the scroll, whose blocks are the pieces and one more.
+    fn peek_hop(&self, forward: bool) {
+        let Some(peek) = self.files.card.peek.as_ref() else { return };
+        let scroll = &peek.scroll;
+        let tops: Vec<f32> = (0..scroll.children_count()).filter_map(|ix| scroll.bounds_for_item(ix)).map(|block| f32::from(block.top())).collect();
+        let (top, into) = block_at(&tops, f32::from(scroll.bounds().top() - scroll.offset().y));
+        if let Some(to) = piece_hop(top, into, tops.len().saturating_sub(1), forward) {
+            scroll.scroll_to_top_of_item(to);
+        }
     }
 
     /// The title of the tip of a button that adds `what` to the prompt of the agent in front: the button has the one name of the act
@@ -1983,6 +2093,14 @@ mod add_key_tests;
 mod sent_notes_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod review_chip_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod whitespace_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod hop_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod head_menu_tests;
+#[cfg(test)]
+mod head_tip_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2203,7 +2321,7 @@ mod tests {
         assert!(bare > path_room(600.0, Some(&long), Parts::default()));
         // The narrowest overlay (320 pt) still has the name of a file; and no width, not even none, has less than that.
         assert!(narrow >= 6);
-        assert_eq!(path_room(0.0, None, Parts { updated: true, hint: true, toggle: true, steps: true }), 6);
+        assert_eq!(path_room(0.0, None, Parts { updated: true, hint: true, toggle: true, steps: true, menu: true }), 6);
         // More width never takes room from the path.
         let mut last = 0;
         for width in (0..1600).step_by(40) {

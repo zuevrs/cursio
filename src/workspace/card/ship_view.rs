@@ -146,6 +146,13 @@ pub(super) fn notice(theme: Theme, bad: bool) -> gpui_kit::Div {
         .text_color(theme.text_dim)
 }
 
+/// The whole path of a changed file, as the tip of its row, only where the row shows less of it: the folders were cut from their middle, or a word stands
+/// where they would be (a rename, a conflict, a file that changed since it was viewed). A row that shows all of its folders, and a file at the root of the
+/// project, have nothing to add. It is the Files tree's rule for a name that it cut (`files_list::name_tip`, b322), and the same tip.
+fn path_tip(path: &str, folders: &str, aside: &str) -> Option<String> {
+    (!folders.is_empty() && aside != folders).then(|| path.trim_end_matches('/').to_string())
+}
+
 /// What a light of the chip is as a tone of the Branch view, which is how a dot is given its colour (`branch_dot`): the four lights are the four
 /// tones (green is done, amber waits for something or has a conflict to settle, red fails, grey has nothing to say and keeps the faint ink it had).
 fn light_tone(light: Light) -> crate::chat_ui::BranchTone {
@@ -775,6 +782,8 @@ impl Workspace {
             if quiet { div().opacity(viewed::QUIET).child(counts).into_any_element() } else { counts.into_any_element() }
         });
         let menu_open = self.files_menu.is_some();
+        // The whole path, for a row that shows less of it, and not while a menu is open (a tip over a menu is in the way).
+        let whole_path = path_tip(&entry.file.path, &folders, &aside).filter(|_| !menu_open);
         let discarding = if armed {
             let button = div()
                 .id(("ship-discard", ix))
@@ -843,11 +852,13 @@ impl Workspace {
                 })
                 .child(
                     div()
+                        .id(("change-path", ix))
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_baseline()
                         .gap(px(design::XS))
+                        .when_some(whole_path, |line, whole| line.tooltip(widgets::tip_of(whole, None, theme)))
                         .child(probe::named(
                             div()
                                 .flex_none()
@@ -2531,6 +2542,9 @@ mod ship_cut_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_write_window_tests.rs"]
 mod ship_write_window_tests;
+#[cfg(test)]
+#[path = "ship_path_tip_tests.rs"]
+mod ship_path_tip_tests;
 
 
 
