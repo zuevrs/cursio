@@ -269,7 +269,12 @@ pub struct Wanted {
     query: String,
     letters: Vec<char>,
     ascii: Option<Vec<u8>>,
+    /// The words of a query that has several (at most `MOST_WORDS`), each held up on its own (`holds_each_word`); none for a query of one word, and none for a pasted sentence.
+    words: Vec<Wanted>,
 }
+
+/// How many words a query may have to be looked for word by word: a sentence that was pasted is looked for as it stands.
+const MOST_WORDS: usize = 8;
 
 impl Wanted {
     pub fn new(query: &str) -> Wanted {
@@ -277,11 +282,26 @@ impl Wanted {
         let query = crate::fold::form(query);
         let letters: Vec<char> = query.chars().filter(|ch| !ch.is_whitespace()).map(lower).collect();
         let ascii = letters.iter().all(char::is_ascii).then(|| letters.iter().map(|ch| *ch as u8).collect());
-        Wanted { query: query.into_owned(), letters, ascii }
+        let words = if (2..=MOST_WORDS).contains(&query.split_whitespace().count()) { query.split_whitespace().map(Wanted::new).collect() } else { Vec::new() };
+        Wanted { query: query.into_owned(), letters, ascii, words }
     }
 
     pub fn is_empty(&self) -> bool {
         self.letters.is_empty()
+    }
+
+    /// A query of several words that no field holds whole is looked for word by word, as Rex Beta's search takes its terms: every word is the title's (a name, a
+    /// word or a run of its letters; the English name too, `key`, as `Look::of` reads it) or a word of the keywords or of the second line, in any order
+    /// (`tab new` is `New tab`).
+    fn holds_each_word(&self, cand: &Cand, key: &str) -> bool {
+        !self.words.is_empty()
+            && self.words.iter().all(|word| {
+                let meant = |text: &str| title_match(word, text).is_some_and(|(_, intended)| intended);
+                meant(cand.title)
+                    || (!key.is_empty() && meant(key))
+                    || loose(&word.query, cand.keywords).is_some()
+                    || loose(&word.query, cand.detail).is_some()
+            })
     }
 
     /// The query is one word of three letters or more (`changes`): not words typed with a space between them, and not the one or two letters
@@ -559,12 +579,17 @@ impl Look {
             Some((_, true)) if wanted.is_a_word() => Some(wanted.run_in(text)),
             _ => None,
         };
-        Look {
+        let mut look = Look {
             title: title.map(|(score, _)| score),
             run,
             keywords: if cand.keywords.is_empty() { None } else { loose(query, cand.keywords) },
             detail: if cand.detail.is_empty() { None } else { loose(query, cand.detail) },
+        };
+        // No field holds the query whole: a row that has every one of its words stands where a word of the keywords does, below any row that has the query as typed.
+        if look.title.is_none() && look.keywords.is_none() && look.detail.is_none() && wanted.holds_each_word(cand, key) {
+            look.keywords = Some(4);
         }
+        look
     }
 
     /// The row has the word that was typed: as a word of its title, or as a word of its own words (its keywords, its second line).
@@ -1273,3 +1298,8 @@ mod goto_length_tests;
 #[cfg(test)]
 #[path = "goto/text_folding_windows_tests.rs"]
 mod text_folding_windows_tests;
+
+// A query of several words finds the row that has them all, in any order (`tab new` is `New tab`).
+#[cfg(test)]
+#[path = "goto_terms_tests.rs"]
+mod goto_terms_tests;
