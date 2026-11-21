@@ -531,9 +531,11 @@ impl States {
                 || "chat-ended-detail-lines".to_string(),
             )
         });
-        // Only S2 above and below. Where the line and the buttons stand in one row (a pane of about 540 points and more) the band is as high as the
-        // row that the field is at rest, and the list above does not move; where the buttons wrap under the line the two rows take more than the
-        // 44 of the row, and the list above gives way once by what the second row takes (`window_tests/field_edges.rs` says the numbers).
+        // Only S2 above and below, and less where the row that the field is at rest is lower than the buttons and S2 on both sides make (the one row is 40 and the buttons 28, so 6). Where
+        // the line and the buttons stand in one row (a pane of about 540 points and more) the band is as high as the row that the field is at rest, and the list above does not move; where
+        // the buttons wrap under the line the two rows take more than the 40 of the row, and the list above gives way once by what the second row takes (`window_tests/field_edges.rs` says
+        // the numbers).
+        let across = ((room - BUTTON) / 2.0).clamp(0.0, S2);
         let card = div()
             .id("chat-ended-card")
             .track_focus(&self.focus)
@@ -541,7 +543,7 @@ impl States {
             .min_w_0()
             .min_h(px(room))
             .px(px(S4))
-            .py(px(S2))
+            .py(px(across))
             .flex()
             .flex_wrap()
             .items_center()

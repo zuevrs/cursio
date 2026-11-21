@@ -351,7 +351,7 @@ pub(super) fn in_the_card(name: &str) -> bool {
 /// is from the left one: his A1037g; the foot line's box ends 8 in whatever the shape, and only its ring is kept `SEND_INSET` further in where the line has the room), 4 from the next at the left
 /// and at the right, none over another and none out of the card; the card's
 /// row ends with the model, the voice and the send, in that order, and the foot line has the access and the rest of its row at the left, and the ring, which ends it, at the right.
-/// Where the card is the ONE ROW (no higher than 44) the `+` stands at its left, the text begins after it, a gap from it, and the model, the voice and the send stand at the right of the
+/// Where the card is the ONE ROW (no higher than 40) the `+` stands at its left, the text begins after it, a gap from it, and the model, the voice and the send stand at the right of the
 /// text, which has the room between (at least `field::TEXT_FLOOR`) and is on the middle of the row (its line raised by its x-height: `chat-words-line` is the box that is centred).
 /// Returns the controls of the card from the left, and then the controls of the foot line from the left.
 pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
@@ -1345,7 +1345,7 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 let foot_names: Vec<&String> = bar_names(&boxes).into_iter().filter(|name| !card_names.contains(name)).collect();
                 assert_eq!(rows_of(&boxes, &foot_names), 1, "and the foot row is one row at {width}px, {appearance:?}: {foot_names:?}");
                 // Where the text and the controls fit side by side (the ring and the chip of the access are short, so a pane of 860 points has room for them) the card is the one row
-                // of 44 and the text is centred in it, 2 points over where the stacked card begins it; otherwise it is the stacked card.
+                // of 40 and the text is centred in it, where the stacked card begins it too (8 under the card's top; it was 2 points over where the stacked card began it); otherwise it is the stacked card.
                 let one_row = (field_h - field::ONE_ROW).abs() <= 0.5;
                 let above_text = boxes["chat-input"].1 - field_top - field::TOP;
                 assert!(above_text >= -0.5 || one_row, "the text starts under the top of the card at {width}px: {above_text}");
@@ -1486,7 +1486,7 @@ fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_
             let bar: Vec<&String> = bar_names(&boxes).into_iter().filter(|name| matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop")).collect();
             let control_rows = rows_of(&boxes, &bar);
             assert_eq!(control_rows, 1, "the card's controls are one row in a pane of 860 points: {bar:?}");
-            // Empty and with one line the card is the row of 44 (three chips here, the ring is not there at 42 per cent, and 860 points leave the text its
+            // Empty and with one line the card is the row of 40 (three chips here, the ring is not there at 42 per cent, and 860 points leave the text its
             // room); from two lines it is the stacked card, a line of text over a row of controls and a line for each row more.
             let want = if rows <= field::REST_ROWS { field::ONE_ROW } else { field::height(rows, control_rows, field::LINE) };
             assert!((field.3 - want).abs() <= 0.5, "{rows} rows are written: the card is {} high and should be {want}", field.3);

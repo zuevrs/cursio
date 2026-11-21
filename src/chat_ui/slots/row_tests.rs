@@ -41,10 +41,11 @@ fn a_thread_at_rest_is_a_row_in_a_pane_of_700_and_the_words_have_all_that_the_co
 fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is_a_row_down_to_the_floor() {
     let items = long_name();
     let at = |pane: f32| one_row(bar_in(pane), &items, Some(SHORTER));
-    // The whole chip (190) leaves the words their 160 from a bar of 458 (a pane of 506); the chip with its mark and its level (70) from a bar of 338 (a pane of 386); under that it is
-    // its mark alone (28), and the words have their floor of 88 from a bar of 224 (a pane of 272). Each is 4 more than it was: the last control ends 4 in from the bar's room now
-    // (`field::SEND_INSET`, his A1037g), and the words and the chip give those 4.
-    for (pane, form) in [(900.0, Form::Whole), (520.0, Form::Whole), (506.0, Form::Whole), (505.0, Form::Level), (400.0, Form::Level), (386.0, Form::Level), (385.0, Form::Mark), (300.0, Form::Mark), (290.0, Form::Mark)] {
+    // The whole chip (190) leaves the words their 160 from a bar of 446 (a pane of 494); the chip with its mark and its level (70) from a bar of 326 (a pane of 374); under that it is
+    // its mark alone (24), and the words have their floor of 88 from a bar of 208 (a pane of 256). Mended to the new fact (the controls are 24 and were 28, so each edge is 12 points
+    // of pane nearer, and the floor 16: three controls stand in the row beside the words and four beside the mark alone): they were 506, 386 and 272. The last control ends 4 in from the
+    // bar's room (`field::SEND_INSET`, his A1037g), and the words and the chip give those 4.
+    for (pane, form) in [(900.0, Form::Whole), (520.0, Form::Whole), (494.0, Form::Whole), (493.0, Form::Level), (400.0, Form::Level), (374.0, Form::Level), (373.0, Form::Mark), (300.0, Form::Mark), (290.0, Form::Mark)] {
         let row = at(pane);
         assert!(row.fits, "a pane of {pane} is a row: {row:?}");
         assert_eq!(row.form, form, "a pane of {pane}: {row:?}");
@@ -53,7 +54,7 @@ fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is
             assert!(row.text >= field::TEXT_LEAST - EPS, "the words keep their least with the chip as it is: a pane of {pane}: {}", row.text);
         }
     }
-    assert!(!at(271.0).fits && at(272.0).fits, "the floor of the words ({}) is the edge: {} at 271 and {} at 272", field::TEXT_FLOOR, at(271.0).text, at(272.0).text);
+    assert!(!at(255.0).fits && at(256.0).fits, "the floor of the words ({}) is the edge: {} at 255 and {} at 256", field::TEXT_FLOOR, at(255.0).text, at(256.0).text);
     // The edge of each form is whole: the room that a form needs gives it, a point less gives the next.
     let wanted = |model: f32| field::TEXT_LEAST + field::PLUS_INSET + HEIGHT + GAP + GAP + model + GAP + HEIGHT + GAP + HEIGHT + field::SEND_INSET;
     assert_eq!(one_row(wanted(190.0), &items, Some(SHORTER)).form, Form::Whole);
@@ -118,8 +119,9 @@ fn a_bar_with_no_width_and_no_controls_is_no_row_and_makes_no_number_that_is_not
 #[test]
 fn the_stacked_cards_bar_keeps_its_four_controls_in_one_row_with_the_chip_as_whole_as_the_room_lets_it_be() {
     let items = long_name();
-    // Held: the `+`, the voice and the send are 28 each and the chip is 190, 70 or 28, with 4 between the four: 286, 166 or 124 (`STACK_LEAST`).
-    for (width, form) in [(400.0, Form::Whole), (286.0, Form::Whole), (285.9, Form::Level), (166.0, Form::Level), (165.9, Form::Mark), (STACK_LEAST, Form::Mark)] {
+    // Held: the `+`, the voice and the send are 24 each and the chip is 190, 70 or 24, with 4 between the four: 274, 154 or 108 (`STACK_LEAST`). Mended to the new fact (the controls were 28:
+    // 286, 166 and 124).
+    for (width, form) in [(400.0, Form::Whole), (274.0, Form::Whole), (273.9, Form::Level), (154.0, Form::Level), (153.9, Form::Mark), (STACK_LEAST, Form::Mark)] {
         let (plan, said) = stacked_forms(width, &items, Some(SHORTER)).unwrap_or_else(|| panic!("{width} has room for the four with the mark alone"));
         assert_eq!(said, form, "{width}");
         assert_eq!(plan.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Voice, Slot::Send]], "{width}: one row, the `+` at the left and the model, the mic and the send at the right");

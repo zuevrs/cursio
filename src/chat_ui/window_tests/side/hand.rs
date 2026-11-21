@@ -283,9 +283,11 @@ fn the_corner_makes_the_card_wider_and_taller_at_once(cx: &mut TestAppContext) {
     near(grip.0, card.0, "the corner is at the card's left edge");
     near(grip.1 + grip.3, card.1 + card.3, "and at its foot");
     let at = middle(grip);
-    take(cx, side.handle, at, (at.0 - 80.0, at.1 + 50.0));
-    close_to(card_of(&side.now(cx)), (card.0 - 80.0, card.1, card.2 + 80.0, card.3 + 50.0), "wider to the left and taller down");
-    record(side.made(cx), 0.0, 0.0, Some(card.2 + 80.0), Some(card.3 + 50.0), "what the hand made");
+    // Mended to the new fact: a card that is not yet answered is its head and its field, 126 high now (the field is 40, it was 44, and the card was 130), and a hand never makes a card lower than `fit::LEAST`,
+    // 180: the 50 that this took it down by were 176, which the least takes up to 180. A hand that takes it 60 down makes it 186, over the least, and is held to nothing.
+    take(cx, side.handle, at, (at.0 - 80.0, at.1 + 60.0));
+    close_to(card_of(&side.now(cx)), (card.0 - 80.0, card.1, card.2 + 80.0, card.3 + 60.0), "wider to the left and taller down");
+    record(side.made(cx), 0.0, 0.0, Some(card.2 + 80.0), Some(card.3 + 60.0), "what the hand made");
 }
 
 #[gpui_kit::test]

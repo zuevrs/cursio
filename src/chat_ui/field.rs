@@ -2,7 +2,7 @@
 //! the test of the layout read the same ones; nothing in this file draws.
 //!
 //! The field is thin, as the one in Cursor is, and it has two shapes (`Shape`). At rest, and while what is written is one line that the
-//! row has room for, it is ONE ROW of 44 points: the `+` at the left, `SIDE` in from the card's edge where the words of every row of the Thread begin
+//! row has room for, it is ONE ROW of 40 points: the `+` at the left, `SIDE` in from the card's edge where the words of every row of the Thread begin
 //! (`PLUS_INSET`), the words after it, and at the right the chip of the model with its mark and how much it thinks, the voice and the send, all in the one row (the
 //! owner's A909 to A910, way C: Cursor's field). The chip of the model says less before the words do (`slots::Form`: whole, the mark and the level, the mark
 //! alone), and the row is the row at every width that has room for the words' `TEXT_FLOOR`. When the text needs a second line, or something is attached to the
@@ -122,12 +122,12 @@ pub(super) fn foot_mark(path: &'static str, name: &'static str, theme: Theme) ->
 /// when the prose was 13 at 1.5 (19.5, which would have been drawn as 20); the card was kept inside Cursor's numbers of that time, and it is
 /// the same card at Cursor's glass ones.
 pub(super) const LINE: f32 = super::PROSE_LINE_DRAWN;
-/// The room above the text, between the text and the controls, and under the controls.
-pub(super) const TOP: f32 = 12.0;
+/// The room above the text, between the text and the controls, and under the controls: 8 each, so the first line has as much over it as the controls have under them.
+pub(super) const TOP: f32 = 8.0;
 pub(super) const GAP: f32 = 8.0;
 pub(super) const BOTTOM: f32 = 8.0;
-/// A row of controls: the Send button, which is the tallest of them.
-pub(super) const CONTROLS: f32 = 28.0;
+/// A row of controls: the round buttons and the chips of the card are 24 across and high, Send, Stop and the microphone among them.
+pub(super) const CONTROLS: f32 = 24.0;
 /// The room at the sides of the card: the text and the files stand 12 from its edge, the controls 8 (their own padding makes up the rest).
 pub(super) const SIDE: f32 = 12.0;
 pub(super) const SIDE_CONTROLS: f32 = 8.0;
@@ -144,22 +144,22 @@ const _: () = assert!(TEXT_INSET == SIDE_CONTROLS, "the bar's own room is the te
 /// the words of the stacked card begin), and the bar's room is `SIDE_CONTROLS`, so this much more. The text begins after the `+` and the gap that follows it.
 pub(super) const PLUS_INSET: f32 = SIDE - SIDE_CONTROLS;
 /// How far in from the bar's own room the last control of the one row ends (the Send, the Stop, or the microphone that stands in Send's place): the mirror of `PLUS_INSET`, so that the two
-/// round buttons, which are one size, stand one distance from the card's two edges, 12.6 points (his A1037g: the row stood 12.6 from its left edge and 8.6 from its right, and read as
-/// uneven). The words and the chip of the model give the room. The stacked card keeps its controls `SIDE_CONTROLS` from both edges, as its words stand `SIDE` in at both.
+/// round buttons, which are one size, stand one distance from the card's two edges, 12 points (his A1037g: the row stood 12.6 from its left edge and 8.6 from its right, and read as
+/// uneven; the disc fills its box now, so the two are 12 and 12). The words and the chip of the model give the room. The stacked card keeps its controls `SIDE_CONTROLS` from both edges, as
+/// its words stand `SIDE` in at both.
 pub(super) const SEND_INSET: f32 = PLUS_INSET;
 
 /// How high the card is when it is one row (`Shape::OneRow`): the row of controls with `SIDE_CONTROLS` over it and under it, as the stacked
-/// card has them at its foot. The text is in the same row, so a line of it (`LINE`) is centred in these 44 and the card has no room of its
+/// card has them at its foot. The text is in the same row, so a line of it (`LINE`) is centred in these 40 and the card has no room of its
 /// own for it.
 pub(super) const ONE_ROW: f32 = 2.0 * SIDE_CONTROLS + CONTROLS;
-/// The circle that is DRAWN for the `+`: 0.61 of the one row's height, as Cursor draws it (his A964e: ours was 0.67, the whole 28). The click box is still the controls' `CONTROLS`
-/// and the picture is still the middle of it; the circle is the smaller disc behind the picture, in the middle of that box. Cursor puts it 0.20 of the height from the card's
-/// left edge, and ours stands 12.6 (0.29): the box of the `+` is on the axis of the words of every row of the Thread (`PLUS_INSET`, the owner's A933e), and that is not moved.
-pub(super) const PLUS_CIRCLE: f32 = 0.61 * ONE_ROW;
-/// The circle that is DRAWN for Send, for Stop and for the microphone: the `+`'s own size (his A1028, the form answer `discs`: the field's two round buttons were 34 and 30 pixels across in his
-/// picture, 0.61 and 0.55 of the row, the two numbers of Cursor's input that his A964e took, and he saw the row as uneven). It is in the middle of its click box of `CONTROLS`, so the room round
-/// the circle in the box is 0.58 and its distance from the card's right edge is 8.6 points, 0.195 of the height, in the stacked card; in the one row the box ends `SEND_INSET` further in,
-/// so the circle stands 12.6 from the right edge (0.29), where the `+`'s stands from the left one (his A1037g).
+/// The circle that is DRAWN for the `+`: the click box's own size, `CONTROLS`, which is 0.60 of the one row's height (his A964e asked for 0.61 of it; 0.61 of 40 is 24.4, which would not fit the
+/// 24 that every control of the row is). The disc fills its box, so what is seen and what is pressed are one thing. It stands 12 from the card's left edge, not the 8 of the reference's own
+/// row: the box of the `+` is on the axis of the words of every row of the Thread (`PLUS_INSET`, the owner's A933e), and that is not moved.
+pub(super) const PLUS_CIRCLE: f32 = CONTROLS;
+/// The circle that is DRAWN for Send, for Stop and for the microphone: the `+`'s own size (his A1028, the form answer `discs`: the field's round buttons were 34 and 30 pixels across in his
+/// picture, and he saw the row as uneven), so the four are ONE size. It fills its click box of `CONTROLS`, so its distance from the card's right edge is the box's own: 8 points, 0.20 of
+/// the height, in the stacked card; in the one row the box ends `SEND_INSET` further in, so the circle stands 12 from the right edge, where the `+`'s stands from the left one (his A1037g).
 pub(super) const SEND_CIRCLE: f32 = PLUS_CIRCLE;
 /// How much room the row tries to give the words, the kit's own padding at its sides included: the chip of the model says less (the mark and the level, then the mark
 /// alone: `slots::one_row`) before the words have less than this. It is the words of an empty field ("Ask anything, @ for files") and some more.
@@ -258,7 +258,7 @@ pub(super) fn chip_under(shape: Shape) -> f32 {
     rest_height(shape)
 }
 
-/// How far under the top of the card the chip of the model begins: in the row it is centred in the 44 (`SIDE_CONTROLS` over it), in the stacked card it is the right of the
+/// How far under the top of the card the chip of the model begins: in the row it is centred in the 40 (`SIDE_CONTROLS` over it), in the stacked card it is the right of the
 /// bottom row of controls, `BOTTOM` over the card's foot, so a menu that opens over it ends this far from the card's top.
 pub(super) fn model_under(shape: Shape) -> f32 {
     match shape {
@@ -289,10 +289,11 @@ mod tests {
     use super::*;
     use crate::chat_ui::{PROSE, PROSE_LINE};
 
+    // Mended to the new numbers (the room over the first line is 8 and the controls are 24): an empty card is 8 + the line + 8 + 24 + 8, which was 75.5 with the 12 over the first line and the controls' 28.
     #[test]
     fn an_empty_field_is_a_row_of_text_over_a_row_of_controls() {
-        assert_eq!(height(REST_ROWS, 1, 19.5), 75.5);
-        assert_eq!(height(0, 1, 19.5), 75.5, "a field with nothing in it still has its one row");
+        assert_eq!(height(REST_ROWS, 1, 19.5), 67.5);
+        assert_eq!(height(0, 1, 19.5), 67.5, "a field with nothing in it still has its one row");
     }
 
     #[test]
@@ -305,10 +306,10 @@ mod tests {
 
     #[test]
     fn a_bar_with_a_second_row_adds_a_row_and_the_room_between_and_never_takes_one_away() {
-        assert_eq!(height(1, 2, 19.5), 75.5 + CONTROLS + S1, "the second row is a Send button's height and the gap");
-        assert_eq!(height(1, 3, 19.5), 75.5 + 64.0, "three rows: three Send buttons and two gaps");
-        assert_eq!(height(1, 5, 19.5), 75.5 + 128.0, "five rows: five Send buttons and four gaps");
-        assert_eq!(height(1, 0, 19.5), 75.5, "a bar has one row at least, whatever was counted");
+        assert_eq!(height(1, 2, 19.5), 67.5 + CONTROLS + S1, "the second row is a Send button's height and the gap");
+        assert_eq!(height(1, 3, 19.5), 67.5 + 56.0, "three rows: three Send buttons of 24 and two gaps");
+        assert_eq!(height(1, 5, 19.5), 67.5 + 112.0, "five rows: five Send buttons and four gaps");
+        assert_eq!(height(1, 0, 19.5), 67.5, "a bar has one row at least, whatever was counted");
     }
 
     #[test]
@@ -321,8 +322,8 @@ mod tests {
         assert!(height(REST_ROWS, 1, LINE) <= height(REST_ROWS, 1, cursor_line), "an empty card is {} high", height(REST_ROWS, 1, LINE));
         assert!(height(5, 1, LINE) <= height(5, 1, cursor_line), "a card of five rows is {} high", height(5, 1, LINE));
         assert_eq!(LINE, 24.0, "the line of 15 points at 1.6 is 24, and is drawn as 24");
-        // The stacked card is what it was (80 and 176); the one row is the new fact that an empty field has, and it is not a copy of 80.
-        assert_eq!((height(REST_ROWS, 1, LINE), height(5, 1, LINE)), (80.0, 176.0), "a stacked card of one row is 80 high and one of five rows 176");
+        // Mended to the new numbers (the room over the first line is 8, and the controls are 24): the stacked card was 80 and 176, and is 72 and 168. The one row is the fact that an empty field has, and it is not a copy of 72.
+        assert_eq!((height(REST_ROWS, 1, LINE), height(5, 1, LINE)), (72.0, 168.0), "a stacked card of one row is 72 high and one of five rows 168");
     }
 
     #[test]
@@ -334,15 +335,15 @@ mod tests {
     }
 
     /// The card's table (build163_thread_field_one_row): what the shape is, and what it costs, for every kind of field there is. The
-    /// numbers are the owner's (`A617`, "as Cursor's"): 44 at rest and with one line, and from two lines, with a file, or in a room too
+    /// numbers are the owner's (`A617`): 40 at rest and with one line (44 until the controls were 24 and not 28), and from two lines, with a file, or in a room too
     /// narrow for the text, the card that was before the row, so that the pictures of the narrow panes and of the growing fields are what
     /// they were.
     #[test]
-    fn the_card_is_one_row_of_44_at_rest_and_with_one_line_and_the_old_card_from_two_lines_or_a_file_or_a_narrow_room() {
-        assert_eq!(ONE_ROW, 44.0, "the one row is the controls' 28 with 8 over and 8 under");
+    fn the_card_is_one_row_of_40_at_rest_and_with_one_line_and_the_old_card_from_two_lines_or_a_file_or_a_narrow_room() {
+        assert_eq!(ONE_ROW, 40.0, "the one row is the controls' 24 with 8 over and 8 under");
         let wide = Some(300.0);
         let rest = shape(REST_ROWS, false, wide);
-        assert_eq!((rest, rest_height(rest)), (Shape::OneRow, 44.0), "an empty field is one row");
+        assert_eq!((rest, rest_height(rest)), (Shape::OneRow, 40.0), "an empty field is one row");
         assert_eq!(shape(1, false, wide), Shape::OneRow, "and so is a field with one line that fits");
         // From two lines it is the old card, by the old rule: a line more for each row, to ten.
         for (rows, old) in [(2, 104.0), (3, 128.0), (5, 176.0), (10, 296.0), (14, 296.0)] {
@@ -351,17 +352,17 @@ mod tests {
         }
         // Something attached stands over the text, and the card makes room for it as it did.
         let with_file = shape(1, true, wide);
-        assert_eq!((with_file, card_height(with_file, 1, 1, LINE)), (Shape::Stacked, 80.0), "a file or a quote is over the text, so the card is stacked");
+        assert_eq!((with_file, card_height(with_file, 1, 1, LINE)), (Shape::Stacked, 72.0), "a file or a quote is over the text, so the card is stacked");
         // A room that is too short for the words, or none at all (the controls do not fit beside the words' floor): the old card, as it was. Mended to the new fact (A910):
         // the floor is `TEXT_FLOOR` (the chip of the model says less before the words do), and the 160 of `TEXT_LEAST` is what the chip's forms try to give them.
         for room in [Some(TEXT_FLOOR - 1.0), Some(0.0), Some(-20.0), None] {
             let narrow = shape(1, false, room);
-            assert_eq!((narrow, rest_height(narrow)), (Shape::Stacked, 80.0), "a room of {room:?} is no row");
+            assert_eq!((narrow, rest_height(narrow)), (Shape::Stacked, 72.0), "a room of {room:?} is no row");
         }
         assert_eq!(shape(1, false, Some(TEXT_FLOOR)), Shape::OneRow, "a room of exactly the floor is a row");
         assert_eq!(shape(1, false, Some(TEXT_LEAST - 1.0)), Shape::OneRow, "and so is one under what the chip tries to give: never the stacked card for one line of words");
         // The one row is what it says whatever it was asked: it does not grow, for what grows is another shape.
-        assert_eq!(card_height(Shape::OneRow, 7, 2, LINE), 44.0);
+        assert_eq!(card_height(Shape::OneRow, 7, 2, LINE), 40.0);
     }
 
     #[test]
@@ -380,22 +381,22 @@ mod tests {
     }
 
     #[test]
-    fn the_drawn_circles_are_one_size_a_share_of_the_row_and_sit_in_click_boxes_that_stay_28() {
-        // Mended to the new fact (his A1028, the form answer `discs`): the `+` is 0.61 of the height, as the pictures of Cursor's input had it (A964e), and Send, Stop and the microphone were 0.55 there and are
-        // the `+`'s size now: his picture showed 34 and 30 pixels across and he read the row as uneven. Ours were the whole 28, 0.64 of the 44 (measured 0.67), before A964e.
-        assert!((PLUS_CIRCLE / ONE_ROW - 0.61).abs() < 0.0005, "{}", PLUS_CIRCLE / ONE_ROW);
+    fn the_drawn_circles_are_one_size_the_whole_of_their_click_boxes_of_24() {
+        // Mended to the new fact (his A1028, the form answer `discs`, and the composer's new numbers): the four round buttons are ONE disc, and the disc is the whole of its click
+        // box, 24 across, 0.60 of the one row of 40 (it was 0.61 of 44, 26.84 across in a box of 28, and 0.61 of 40 would be 24.4, which does not fit the 24 that every control of the row is).
+        assert!((PLUS_CIRCLE / ONE_ROW - 0.60).abs() < 0.0005, "{}", PLUS_CIRCLE / ONE_ROW);
         assert_eq!(SEND_CIRCLE, PLUS_CIRCLE, "the two round buttons of the row are one size");
-        // The click boxes are what they were: the controls' 28 (Send and Stop are `SEND`), and a circle is inside its box, so a press that was a hit is one still.
-        assert_eq!((CONTROLS, SEND), (28.0, 28.0), "the click box of every round control of the row is 28");
-        const { assert!(PLUS_CIRCLE < CONTROLS && SEND_CIRCLE < CONTROLS, "the circles are smaller than the boxes") };
-        // Send's circle is in the middle of its box. In the stacked card the box ends `SIDE_CONTROLS` from the card's edge: its own distance from the edge is 0.195 of the height there (Cursor's 0.22 went with its smaller circle).
+        // The click boxes are the controls' 24 (Send and Stop are `SEND`), and the disc is its box, so what is seen is what a press finds.
+        assert_eq!((CONTROLS, SEND), (24.0, 24.0), "the click box of every round control of the row is 24");
+        assert_eq!((PLUS_CIRCLE, SEND_CIRCLE), (CONTROLS, SEND), "and the disc is the whole of it");
+        // Send's circle is in the middle of its box, which fills it. In the stacked card the box ends `SIDE_CONTROLS` from the card's edge: its own distance from the edge is 0.20 of the height of the row there.
         let from_the_right = SIDE_CONTROLS + (CONTROLS - SEND_CIRCLE) / 2.0;
-        assert!((from_the_right / ONE_ROW - 0.195).abs() < 0.005, "Send's circle is {from_the_right} from the right edge: {}", from_the_right / ONE_ROW);
+        assert!((from_the_right / ONE_ROW - 0.20).abs() < 0.005, "Send's circle is {from_the_right} from the right edge: {}", from_the_right / ONE_ROW);
         // The `+`'s circle is in the middle of its box too, and the box stays on the axis of the words (A933e): the circle's own edge is a little in from it, never out.
         let from_the_left = SIDE + (CONTROLS - PLUS_CIRCLE) / 2.0;
         assert!((SIDE..SIDE + 1.0).contains(&from_the_left), "the `+`'s circle is {from_the_left} from the left edge, its box on the axis at {SIDE}");
         // Mended to the new fact (his A1037g): in the one row the box of the round button that ends the row is `SEND_INSET` further in, so its circle stands where the `+`'s does at the other edge (it was 8.6 from
-        // the right edge and 12.6 from the left, and he read the row as uneven).
+        // the right edge and 12.6 from the left, and he read the row as uneven; it is 12 and 12 now).
         assert!((SEND_INSET + from_the_right - from_the_left).abs() < 1e-4, "in the one row the two circles are one distance from the card's two edges: {} and {from_the_left}", SEND_INSET + from_the_right);
     }
 
