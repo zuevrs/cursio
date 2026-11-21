@@ -181,7 +181,7 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 /// added with a hole that nobody has said is owed. Mend the number, never raise it.
 // Mended to the new fact (the real Droid 1.17.0, 2026-11-21: its hooks are seen and the card writes them, `droid_hooks_tests`; a real `agy` 1.5.11: `antigravity_hooks_tests`; and the real look
 // of Devin's card: its hooks are set up now, six events of a run were seen): the `hooks` lines of Droid, Antigravity and Devin are all out of `OWED`, so eighteen cells are owed and not twenty-one; and the door of Hermes Agent
-// (its sessions are asked of it) takes its `sessions` line out too: seventeen.
+// (its sessions are asked of it) takes its `sessions` line out too: seventeen; and the table of power that the card of Grok Build carries takes its `power` line out: sixteen.
   const MOST_OWED: usize = 16;
 
 /// What the card says in one cell, and, where it says nothing, why.
