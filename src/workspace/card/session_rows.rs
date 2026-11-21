@@ -37,8 +37,11 @@ pub(super) const DIGESTS: usize = 24;
 const DOUBLE: Duration = Duration::from_millis(250);
 /// How long what was read of the marks file is believed: another window may have written to it since.
 pub(super) const MARKS_FOR: Duration = Duration::from_secs(3);
-/// What the window and the banner say when a session is put away: that it is not gone, and where it is.
-const ARCHIVED: &str = "Archived, not deleted: it is under Archived at the foot of the list.";
+/// What the window and the banner say when a session is put away from the panel: that it is not gone, and where it is, which is the fold `Archived (N)` at the panel's foot.
+const ARCHIVED: &str = tr_const!("Archived, not deleted: it is under Archived at the foot of the list.");
+/// The same where the group of the list of tabs is the place (`Card::in_list`): it has no foot, and the funnel's switch `Show archived` is where they are listed again
+/// (`funnel_lines_in_list`, his A904, way C; b3077: the line went on sending a reader to a foot that the group had not had since).
+const ARCHIVED_IN_THE_LIST: &str = tr_const!("Archived, not deleted: Show archived in the funnel lists it again.");
 
 // ---- the pure part: which rows, in which order ---------------------------------------------------------------------------
 
@@ -703,8 +706,9 @@ impl Workspace {
         let before = self.files.card.marks.archiving(&item.key);
         self.mark_session(&item.key, Edit::Archive(archive), cx);
         if archive {
-            self.notice_offering(ARCHIVED, notice::Action::UndoArchive { key: item.key.clone(), before }, cx);
-            cx.emit(WorkspaceEvent::Tell(ARCHIVED.to_string()));
+            let said = tr!(if self.files.card.in_list.get() { ARCHIVED_IN_THE_LIST } else { ARCHIVED });
+            self.notice_offering(said, notice::Action::UndoArchive { key: item.key.clone(), before }, cx);
+            cx.emit(WorkspaceEvent::Tell(said.to_string()));
         }
     }
 
