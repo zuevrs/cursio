@@ -155,3 +155,7 @@ Opens {name}’s own screen: {what}, then quit it. This card comes back when it 
 Sign in opens {name}’s own screen in a tab: {what} ({command}).	Вход откроет собственный экран {name} во вкладке: {what} ({command}).
 sign in there, paste the code from the browser if it asks	войдите там, вставьте код из браузера, если он спросит
 choose "Paste a token manually" if the browser shows a code, paste it there	выберите «Paste a token manually», если браузер показывает код, и вставьте его там
+Signing in to {who}…	Вход в {who}…
+The browser asks for a code?	Браузер просит код?
+Sign in at the terminal	Войти в терминале
+the agent	агент

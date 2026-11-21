@@ -504,6 +504,12 @@ impl ChatView {
                 _ => None,
             })
         };
+        // The agent signs itself in, in the browser (`Event::SignInByAgent`): the pill says so from the first frame, and offers this pane's terminal for a page that asks for a code where
+        // the card of the agent has a line to sign in by (`sign_in_way`). No card asks while it goes on. The field still takes words for the agent, as it does while it starts.
+        if let Some(escape) = log.agent_signing.filter(|_| !log.ready && open_ask.is_none()) {
+            let who = log.who.clone();
+            return Some(pill.children(self.signing_parts(&who, escape, cx)).into_any_element());
+        }
         if !log.ready && open_ask.is_none() {
             // The rows of a preview stand in the place of the card of the start: the field says who it connects to (`connecting_words`), and the
             // pill is not said twice. The seconds of a first install of the agent are still its own (`Preparing`).
