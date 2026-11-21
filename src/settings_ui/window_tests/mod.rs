@@ -509,3 +509,5 @@ mod draw_visuals_row;
 mod scene_background_rows;
 // Two plugins that give a scene of the same name: each of the two rows says its plugin (b2966).
 mod scene_background_alike;
+// The third word `Hidden` of the row `Tab list`, the switch of the window's width and the switch `Only online` of the Computers page: drawn where they belong, and a press picks the key (his A1046a-c).
+mod rex_shape_choices_rows;

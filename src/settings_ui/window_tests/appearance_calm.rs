@@ -79,8 +79,9 @@ fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_th
     // `New tab opens` went to General (six before that, with the choice `Tab list side`, `tabs_side`, build187, after `Sidebar swipe`): mended to the new fact (the cap of eight
     // above is as it was). MENDED again (his A980b, the form answer `tab_rows` = C): the card has FIVE rows now, for `Sidebar swipe` and `Auto-hide the tab list` are the ONE row `Tab list` (Tab details, Tab list
     // side, Tab list, Bar when the list is away, Model under Threads); the cap and the other cards are as they were. His A1039f changed the name of the second only: `Tab list side` is the row `Tab position` now, five rows still.
+    // MENDED to the new fact (his A1046a, rule 8): the card has SIX rows, for the switch `Resize the window with the tab list` (`window_follows_list`) stands in it, after `Tab list`; the cap of eight is as it was.
     let rows_of = |head: &str| cards.iter().find(|card| card.head.as_deref() == Some(head)).map(|card| card.rows);
-    assert_eq!((rows_of("Startup"), rows_of("Icons"), rows_of("Tab list")), (None, Some(4), Some(5)), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
+    assert_eq!((rows_of("Startup"), rows_of("Icons"), rows_of("Tab list")), (None, Some(4), Some(6)), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
     assert_eq!(rows_of("Tabs and menu bar"), None, "the card of twelve is gone");
 }
 

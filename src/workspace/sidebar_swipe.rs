@@ -37,7 +37,8 @@ impl Workspace {
     /// file says (off unless it says a word), as it has always been. The key stays in the file and is not shown on the page.
     fn swipe_mode(&self) -> SidebarSwipe {
         match self.config.tabs_hide {
-            crate::config::TabsHide::Auto => SidebarSwipe::Always,
+            // A list that is hidden (`on hover` or `hidden`) is brought by two fingers: with `hidden` it is one of the three hands that bring it, the pointer is none.
+            crate::config::TabsHide::Auto | crate::config::TabsHide::Hidden => SidebarSwipe::Always,
             crate::config::TabsHide::Never => self.config.sidebar_swipe,
         }
     }

@@ -26,9 +26,10 @@ impl Workspace {
         self.config.tabs == TabsLayout::Horizontal && self.config.strip_at == StripAt::Bottom
     }
 
-    /// Whether the strip hides until the pointer is at its edge (`tabs_hide = "auto"` with the tabs along the top): the list's key read for the strip.
+    /// Whether the strip hides until it is asked for (`tabs_hide = "auto"` or `"hidden"` with the tabs along the top): the list's key read for the strip. With `auto` the pointer at its edge asks;
+    /// with `hidden` only a hand does (`tabs_hidden.rs`).
     pub(super) fn strip_hides(&self) -> bool {
-        self.config.tabs == TabsLayout::Horizontal && self.config.tabs_hide == TabsHide::Auto
+        self.config.tabs == TabsLayout::Horizontal && self.config.tabs_hide.hides()
     }
 
     /// How much of the window's height the strip's row takes in the LAYOUT: the whole row where the strip stands at the foot and does not hide, nothing everywhere else (a strip in the bar's row

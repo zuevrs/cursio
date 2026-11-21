@@ -194,9 +194,9 @@ pub(super) fn drawer_edge(width: f32, out: f32) -> f32 {
 const CAST_UNDER_HAIR: f32 = 1.0;
 
 impl Workspace {
-    /// Whether the setting asks for a list that hides: it is on and the tabs are in the list.
+    /// Whether the setting asks for a list that hides: it is `auto` or `hidden` and the tabs are in the list.
     pub(super) fn tabs_hide_on(&self) -> bool {
-        self.config.tabs_hide == TabsHide::Auto && self.vertical()
+        self.config.tabs_hide.hides() && self.vertical()
     }
 
     /// Whether the list is hidden in a window this wide: the setting is on and the list would have room (a window under 480 points has the
@@ -328,6 +328,8 @@ impl Workspace {
         // The rule is written for a list at the left: a list at the right is fed the pointer as a mirror shows it (`sidebar::from_edge`).
         let side = self.tabs_side();
         let place = at.map(|at| (model::from_edge(side, view.width, crate::scale::design(f32::from(at.x))), crate::scale::design(f32::from(at.y))));
+        // With `hidden` the pointer is never at the edge: nothing it does brings the drawer (`tabs_hidden.rs`).
+        let place = place.filter(|_| self.config.tabs_hide != TabsHide::Hidden);
         // The edge is the window's own margin (the gutter of 8 on a Mac, the rim of `INSET` on Windows; both are wider than `hide::EDGE`), which no pane covers; a program that has the mouse is asked all the same, for a
         // layout in which a pane would reach it.
         let free = match at {

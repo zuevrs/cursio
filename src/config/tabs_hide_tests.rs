@@ -1,5 +1,5 @@
-//! `tabs_hide` (build124 t2): the list of the vertical tabs that hides until the pointer is at the left edge. `never` unless the file says `auto`; the two
-//! words and no others (a word that is not one is a mistake of the file with its line, and the rest of the file is kept, as fix150 reads it); one key at the
+//! `tabs_hide` (build124 t2): the list of the vertical tabs that hides until the pointer is at the left edge. `never` unless the file says `auto` or `hidden` (the third word, his A1046b: the
+//! tabs hide and the pointer brings nothing); the three words and no others (a word that is not one is a mistake of the file with its line, and the rest of the file is kept, as fix150 reads it); one key at the
 //! top of the file when the setting writes it; the template names it at its default; the reference says what it does and what it does not do.
 
 use super::*;
@@ -8,10 +8,11 @@ use crate::config_edit::{Pick, apply};
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
 #[test]
-fn it_is_never_unless_the_file_says_auto_and_each_word_reads_back() {
+fn it_is_never_unless_the_file_says_auto_or_hidden_and_each_word_reads_back() {
     assert_eq!(Config::default().tabs_hide, TabsHide::Never);
     assert_eq!(Config::parse("").unwrap().tabs_hide, TabsHide::Never);
-    for (word, mode) in [("never", TabsHide::Never), ("auto", TabsHide::Auto)] {
+    // Extended to the new fact (his A1046b, rule 8): `hidden` is a word of it, the third, appended after the two that were.
+    for (word, mode) in [("never", TabsHide::Never), ("auto", TabsHide::Auto), ("hidden", TabsHide::Hidden)] {
         let read = Config::parse(&format!("tabs_hide = \"{word}\"\n")).unwrap().tabs_hide;
         assert_eq!(read, mode, "{word}");
         assert_eq!(read.word(), word, "the word that is written is the word that was read");
@@ -21,8 +22,9 @@ fn it_is_never_unless_the_file_says_auto_and_each_word_reads_back() {
 }
 
 #[test]
-fn a_word_that_is_not_one_of_the_two_is_a_mistake_of_the_file_and_the_rest_is_kept() {
-    for word in ["on", "Auto", "ALWAYS", "hide", "", "yes", "1", "hover", "off", "sometimes"] {
+fn a_word_that_is_not_one_of_the_three_is_a_mistake_of_the_file_and_the_rest_is_kept() {
+    // Renamed from `..._one_of_the_two_...` (his A1046b, rule 8): the words that are mistakes are the same and two more are added, `Hidden` and `HIDDEN`: a word is written in lower case.
+    for word in ["on", "Auto", "ALWAYS", "hide", "", "yes", "1", "hover", "off", "sometimes", "Hidden", "HIDDEN", "hiding", "none"] {
         assert!(Config::parse(&format!("tabs_hide = \"{word}\"")).is_err(), "{word:?}");
     }
     assert!(Config::parse("tabs_hide = true").is_err(), "a yes or a no is not a word of it");
@@ -59,6 +61,22 @@ fn the_setting_writes_one_key_at_the_top_and_nothing_else_moves() {
 }
 
 #[test]
+fn the_third_word_is_written_as_hidden_in_the_one_key_and_a_wrong_case_costs_the_key_and_not_the_file() {
+    for start in [TEMPLATE, "theme = \"dark\"\ntabs = \"vertical\"\n\n[terminal]\nscrollback = 5000\n"] {
+        let text = apply(start, &Pick::TabsHide(TabsHide::Hidden).changes()).unwrap();
+        assert_eq!(Config::parse(&text).unwrap().tabs_hide, TabsHide::Hidden);
+        assert_eq!(keys(&text), 1, "one key is written, never two:\n{text}");
+        assert!(text.contains("tabs_hide = \"hidden\""), "the word of the file for it is hidden:\n{text}");
+        let back = apply(&text, &Pick::TabsHide(TabsHide::Auto).changes()).unwrap();
+        assert_eq!(Config::parse(&back).unwrap().tabs_hide, TabsHide::Auto, "and the same key goes to another word in place");
+        assert_eq!(keys(&back), 1);
+    }
+    let (config, left_out) = Config::parse_keeping_the_good_keys("tabs = \"vertical\"\ntabs_hide = \"Hidden\"\n").unwrap();
+    assert_eq!((config.tabs, config.tabs_hide), (TabsLayout::Vertical, TabsHide::Never), "a word that is not read is the default, and the good key stays");
+    assert_eq!(left_out.len(), 1, "{left_out:?}");
+}
+
+#[test]
 fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
     let line = "# tabs_hide = \"never\"";
     assert_eq!(TEMPLATE.lines().filter(|template| *template == line).count(), 1, "{line}");
@@ -73,7 +91,8 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 fn the_reference_says_what_the_hiding_does_and_does_not_do() {
     let row = REFERENCE.lines().find(|line| line.starts_with("| `tabs_hide` |")).expect("the table has a row for tabs_hide");
     for word in [
-        "`never` or `auto`",
+        // MENDED to the new fact (his A1046b): the key has a third word, `hidden`, and the row names the three where it named two (`never` or `auto`).
+        "`never`, `auto` or `hidden`",
         "left edge",
         "over the panes",
         "`tabs` is not changed",
@@ -91,7 +110,11 @@ fn the_reference_says_what_the_hiding_does_and_does_not_do() {
         // MENDED to the new fact (his A980b): the row of Settings, Appearance is `Tab list` (it was `Auto-hide the tab list`, and before that `Hide the tab list`), with the choices `Always` and `On hover` since
         // his A1039f (they were `Always shown` and `Hidden at the edge`: one pair of words for the list and the strip), and the manual says the names that the page shows.
         "`Tab list`",
-        "`Always` and `On hover`",
+        // MENDED to the new fact (his A1046b): the choices are three now, `Always`, `On hover` and `Hidden` (the two were `Always` and `On hover`), and the row says how the tabs come back.
+        "`Always`, `On hover` and `Hidden`",
+        "`hidden`",
+        "`Reveal the tabs`",
+        "never locked out",
     ] {
         assert!(row.contains(word), "the row of tabs_hide in REFERENCE.md does not say {word}");
     }

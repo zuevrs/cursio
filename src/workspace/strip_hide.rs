@@ -16,7 +16,7 @@
 
 use super::sidebar_hide::drawer_edge;
 use super::*;
-use crate::config::StripAt;
+use crate::config::{StripAt, TabsHide};
 use crate::design::{self, motion::Curve};
 use crate::sidebar::hide::{self, Drawer, Moment, Reach};
 use gpui_kit::{AnyElement, MouseExitEvent, Pixels, Point};
@@ -199,6 +199,8 @@ impl Workspace {
             return;
         }
         let place = at.map(|at| self.strip_place(at, view));
+        // With `hidden` the pointer is never at the edge: nothing it does brings the strip (`tabs_hidden.rs`).
+        let place = place.filter(|_| self.config.tabs_hide != TabsHide::Hidden);
         // The band that brings the strip is its own row: at the top the bar's, which no pane covers, and at the foot the last row over the panes, where a program that has the mouse (a pane that asked for it) keeps the strip
         // from coming over it.
         let free = match at {

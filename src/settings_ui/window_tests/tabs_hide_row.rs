@@ -1,5 +1,6 @@
-//! The row `Tab list` on the Appearance page (`tabs_hide`, build124 t2; named `Hide the tab list` until fix434, `Auto-hide the tab list` until his A980b): two choices, `Always` and `On hover`, that are
-//! drawn as a track and write the word of the key (`never`, `auto`) and nothing else, the sentence under the title, the line `describe` gives a script, the place of the row (in the group of the tabs, after
+//! The row `Tab list` on the Appearance page (`tabs_hide`, build124 t2; named `Hide the tab list` until fix434, `Auto-hide the tab list` until his A980b): three choices, `Always`, `On hover` and `Hidden` (MENDED, his A1046b,
+//! rule 8: it was two, and the third word is pinned in `rex_shape_choices_rows.rs`), that are
+//! drawn as a track and write the word of the key (`never`, `auto`, `hidden`) and nothing else, the sentence under the title, the line `describe` gives a script, the place of the row (in the group of the tabs, after
 //! `Tab position`) and a search that finds it by the words a person has. MENDED to the new fact (his A980b, the form answer `tab_rows` = C): this was the switch of the row `Auto-hide the tab list` (probe
 //! `hide-tab-list`, a press turned it on and off); the one row `Tab list` took its place and the place of `Sidebar swipe` (`tab_list_row.rs` pins that the page has no row for the swipe), and each test below says
 //! what it was before. MENDED again to the new fact (his A1039f): the same two choices hide the strip along the top or the bottom as they hide the list, so they are `Always` and `On hover` for both, and the line
@@ -19,7 +20,8 @@ fn the_appearance_page_has_a_row_for_the_list_and_a_press_on_a_choice_writes_tha
     let boxes = drawn(cx, handle);
     // MENDED (his A980b): the choices are `tabs-hide-always-shown` and `tabs-hide-hidden-at-the-edge` (the scripts press these), the title box is `settings-row-tab-list`, and the switch `hide-tab-list` and the
     // title box `settings-row-auto-hide-the-tab-list` of the row that was are gone. MENDED again (his A1039f): the words are `Always` and `On hover`, so the choices are `tabs-hide-always` and `tabs-hide-on-hover`.
-    for name in ["tabs-hide-always", "tabs-hide-on-hover", "settings-row-tab-list"] {
+    // MENDED again to the new fact (his A1046b): a third choice, `tabs-hide-hidden`, stands beside them.
+    for name in ["tabs-hide-always", "tabs-hide-on-hover", "tabs-hide-hidden", "settings-row-tab-list"] {
         assert!(boxes.has(name), "{name} is on the Appearance page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("hide") || name.contains("tab-list")).collect::<Vec<_>>());
     }
     for gone in ["hide-tab-list", "settings-row-auto-hide-the-tab-list", "settings-row-hide-the-tab-list"] {

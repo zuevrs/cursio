@@ -6,13 +6,39 @@
 //! computer to the front as its heading does and goes no further: nothing typed there is sent while the link is down. A computer with no row to
 //! list says so in one quiet line, and a heading folds (`Machines::toggle_fold`, in memory: each computer's window has a fold of its own for its
 //! projects, and a computer's fold that went with the window in front would change with it).
+//!
+//! The switch `Only online` (`computers_only_online`, his A1046c, off unless the person turns it on) leaves out of the list a computer that is not connected now: its heading is not drawn (it has no rows to draw: one with rows is never left out), and one quiet line after
+//! the last computer says how many are left out. Two kinds stay whatever their link says: the computer in front, and a computer whose window has rows in the list (a link that dropped
+//! keeps its rows, veiled, and a person must not lose sight of tabs that are open). What is left out is decided by `is_left_out`, one function of four facts, and nothing is closed or disconnected by it.
 
 use super::*;
 use crate::machines::Status;
 use std::sync::Arc;
 
-/// How tall the one quiet line of a computer with nothing to list is.
+/// How tall the one quiet line of a computer with nothing to list is, and the one under the last computer that says how many were left out.
 pub(super) const QUIET: f32 = 28.0;
+
+/// Whether the list leaves a computer out while the switch `Only online` is on (his A1046c): one that is not connected, unless it is the computer in front or its window has rows in the list. A link that dropped
+/// keeps its rows (`Machines::tabs_of`), so a computer that was in use does not vanish from under its tabs; one that is still being reached, or could not be, has no window and no rows, and is left out.
+/// With the switch off nothing is left out.
+pub(super) fn is_left_out(only_online: bool, status: Status, in_front: bool, has_rows: bool) -> bool {
+    only_online && !in_front && !has_rows && !matches!(status, Status::Ready)
+}
+
+/// Whether the entry of a computer in the list's table is one that is left out: the computer in front has none, and is never left out.
+pub(super) fn left_out(far: &Option<Far>) -> bool {
+    far.as_ref().is_some_and(Far::left_out)
+}
+
+/// How many of the computers the list leaves out, for the quiet line that says so.
+pub(super) fn left_out_count(fars: &[Option<Far>]) -> usize {
+    fars.iter().filter(|far| left_out(far)).count()
+}
+
+/// What the quiet line after the last computer says: how many were left out, without naming them.
+pub(super) fn left_out_words(n: usize) -> String {
+    tr_n!(n, "{n} computer hidden", "{n} computers hidden")
+}
 
 /// What the list in front draws for one computer that is not in front: its rows as that computer's window last told them, in the order the list
 /// puts them, and how it stands.
@@ -27,6 +53,8 @@ pub(super) struct Far {
     veiled: bool,
     /// The window holds a session with it, so its tabs are known; one that is still being reached, or could not be, has none to list.
     reached: bool,
+    /// The switch `Only online` leaves it out of the list: it has no heading and no rows to draw (`is_left_out`; the keys have no place there either, because one with rows is never left out).
+    left_out: bool,
     /// The eye is on in the window that draws the list: it is what the agents do, two lines each.
     activity: bool,
     /// The list says the model under a Thread (`list_rows = "with_model"`) and has no eye on, whose second line is the state of the agent: a row that
@@ -48,6 +76,9 @@ impl Far {
     /// The things to draw, in order: the project headings (a computer with one project has none, and a folded computer has none), the rows, or the
     /// one quiet line when there is no row. A fold that put every row away leaves the number at the heading and nothing under it.
     pub(super) fn items(&self) -> Vec<FarItem> {
+        if self.left_out {
+            return Vec::new();
+        }
         let groups: Vec<&model::Group> = self.sections.iter().flat_map(|section| &section.groups).collect();
         if groups.is_empty() {
             return if self.folded && self.away > 0 { Vec::new() } else { vec![FarItem::Quiet] };
@@ -113,9 +144,18 @@ impl Far {
         self.veiled
     }
 
+    /// Whether the switch `Only online` leaves this computer out of the list.
+    pub(super) fn left_out(&self) -> bool {
+        self.left_out
+    }
+
     /// What a script reads of what stands under the heading: the headings and rows as the front computer's are written, and the quiet line.
     pub(super) fn describe(&self) -> String {
         let mut out = String::new();
+        // The switch `Only online` leaves it out: the list draws nothing of it, and the dump says so in a line of its own (a line that ends in a newline is no text of the window).
+        if self.left_out {
+            out.push_str("    left out\n");
+        }
         for item in self.items() {
             match item {
                 FarItem::Heading(_, name) => out.push_str(&format!("    heading {name}\n")),
@@ -206,7 +246,9 @@ impl Workspace {
         };
         let (sections, away) = if folded { model::put_away(&rows, sections) } else { (sections, 0) };
         let with_model = self.config.list_rows.shows_model() && !activity;
-        Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, activity, with_model }
+        // This is asked only for a computer that is not in front: the one in front has no entry and is never left out.
+        let left_out = is_left_out(self.config.computers_only_online, chip.status, false, !rows.is_empty());
+        Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, left_out, activity, with_model }
     }
 
     /// The places of the keys down the list as it is drawn when another computer is open beside this one: the rows of each computer under its heading,
@@ -266,6 +308,25 @@ impl Workspace {
             FarItem::Row(at) => self.side_far_row(ix, far, *at, numbers, window, cx),
             FarItem::Quiet => self.side_far_quiet(ix, far),
         }
+    }
+
+    /// The one quiet line after the last computer that says how many the switch `Only online` left out (`left_out_words`): it names none of them and takes no press. It is drawn only while some are left out.
+    pub(super) fn side_left_out_note(&self, n: usize) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        probe::named(
+            div()
+                .mx(px(SIDE))
+                .px(px(controls::MD))
+                .h(px(QUIET))
+                .flex_none()
+                .flex()
+                .items_center()
+                .text_size(px(STATE_SIZE))
+                .text_color(theme.text_faint)
+                .child(SharedString::from(left_out_words(n))),
+            || "side-computers-hidden".to_string(),
+        )
+        .into_any_element()
     }
 
     /// The name of one of the projects of a computer that is not in front, small and quiet as the headings of the list are. It folds nothing and is
@@ -401,3 +462,8 @@ impl Workspace {
         div().mx(px(SIDE)).flex_none().child(probe::named(body, move || format!("side-far-tab-{ix}-{place}"))).into_any_element()
     }
 }
+
+// The switch `Only online` in the list (his A1046c): who is left out, who stays, the quiet line that says how many, and the command of the palette.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_only_online_tests.rs"]
+mod only_online_tests;

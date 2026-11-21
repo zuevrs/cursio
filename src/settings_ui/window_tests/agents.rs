@@ -79,7 +79,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("dock-badge-counts-*", "a segment: the pill of a tab whose root is 24 high (build105, t3: the two words of what the Dock number counts)"),
     ("settings-new-tab-*", "a segment: the pill of a tab whose root is 24 high (build115, t4: the two words of what a new tab opens; a press just over or under one picks it, `new_tab_row.rs`)"),
     // MENDED to the new fact (his A980b): `sidebar-swipe-*` (Off, Option and Always of the swipe of the tab list, build118 t4) went with its row; `tabs-hide-*` are the two segments of the row `Tab list`.
-    ("tabs-hide-*", "a segment: the pill of a tab whose root is 24 high (his A980b: whether the tab list hides until the pointer touches its edge; his A1039f: the words are Always and On hover, and the strip hides by them too)"),
+    ("tabs-hide-*", "a segment: the pill of a tab whose root is 24 high (his A980b: whether the tab list hides until the pointer touches its edge; his A1039f: the words are Always and On hover, and the strip hides by them too; his A1046b: and Hidden, a third)"),
     // MENDED to the new fact (his A1039f): the row of the place is a choice of four words, a list under the chip `select-tabs-side`, and `tabs-side-*` are the words of that list while it is open (they were the pills of a
     // segment, Left and Right, build187, b673).
     ("tabs-side-*", "a word of the open list under the chip `select-tabs-side` (Top, Bottom, Left and Right, where the tabs stand)"),

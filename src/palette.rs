@@ -547,6 +547,13 @@ pub enum Command {
     /// seconds apart: what `Continue all 3` on the strip of such a Thread does (`workspace/continue_all.rs`, b2414). Listed while two or more Threads stand so. It is a press,
     /// never by itself, and it has no key of its own.
     ContinueAllCut,
+    /// The tabs that are hidden (`tabs_hide = "hidden"`, the choice `Hidden` of the row `Tab list` of Settings, Appearance) are brought by hand, the list as its drawer or the strip, and stay until
+    /// Escape, a press in a pane or the same door (`workspace/tabs_hidden.rs`, his A1046b). Listed while the tabs are hidden and not on show. It has no key of its own: F6 brings the list's
+    /// drawer, and the View menu's `Show or Hide Tab List` brings either.
+    RevealTabs,
+    /// The computers that are not connected are left out of the list of the tabs, or every computer is listed again: the switch `Only online` of Settings, Computers, saved the same way
+    /// (`computers_only_online`, his A1046c). It has no key of its own.
+    ToggleOnlyOnline,
 }
 
 impl Command {
@@ -750,6 +757,8 @@ impl Command {
         Command::ChromeOnHover,
         Command::JoinSession,
         Command::OpenSubscriptions,
+        Command::RevealTabs,
+        Command::ToggleOnlyOnline,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -936,6 +945,8 @@ impl Command {
             Command::Notices => tr_const!("Notices"),
             Command::HideTabList => tr_const!("Hide the tab list"),
             Command::ShowTabList => tr_const!("Show the tab list"),
+            Command::RevealTabs => tr_const!("Reveal the tabs"),
+            Command::ToggleOnlyOnline => tr_const!("Show only online computers"),
             Command::SplitBestFit => tr_const!("Split pane best fit"),
             Command::CopySettingsPath => tr_const!("Copy settings path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),
@@ -979,6 +990,7 @@ impl Command {
             Command::ToggleEachProcess => tr!("Disable each process in tabs"),
             Command::ToggleListModel => tr!("Hide model under Threads"),
             Command::ToggleFileIcons => tr!("Use calm file icons"),
+            Command::ToggleOnlyOnline => tr!("Show every computer"),
             Command::ToggleActivity => tr!("Show every tab in the tab list"),
             Command::TabsSide => tr!("Put the tab list on the left"),
             Command::TabsStripAt => tr!("Put the tabs at the top"),
@@ -1210,6 +1222,8 @@ impl Command {
             | Command::ChromeOnHover
             | Command::JoinSession
             | Command::OpenSubscriptions
+            | Command::RevealTabs
+            | Command::ToggleOnlyOnline
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
@@ -1493,6 +1507,8 @@ impl Command {
             Command::Notices => tr_const!("notices notifications messages log history told said mcp servers did not start update finished command problems what happened missed bell"),
             Command::HideTabList => tr_const!("hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole"),
             Command::ShowTabList => tr_const!("show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole"),
+            Command::RevealTabs => tr_const!("reveal tabs tab list strip sidebar side column vertical horizontal hidden hide bring back show drawer edge toolbar bar open"),
+            Command::ToggleOnlyOnline => tr_const!("show only online computers computer machines machine hosts host ssh connected connection offline reachable list tabs hide leave out every all"),
             Command::SplitBestFit => tr_const!("split pane divide shape wide tall fit best auto automatic right down"),
             Command::CopySettingsPath => tr_const!("copy settings path config file toml where is the config folder location clipboard paste edit open find cursio"),
             Command::CheckForUpdates => tr_const!("check for updates update updates newer new version look now latest release github download available upgrade cursio"),
@@ -6091,3 +6107,6 @@ mod browser_tab_tests;
 // The rows `New Tab: SHELL` for the shells of a PC (`os_shell::list`, b2507): their titles, the words that find them, and what a pick of one is called by.
 #[cfg(test)]
 mod shell_rows_tests;
+// The commands that came with the choices of the shape of the window (his A1046b, A1046c): `Reveal the tabs` and `Show only online computers`: their titles, their words, and that neither has a key.
+#[cfg(test)]
+mod shape_choices_tests;
