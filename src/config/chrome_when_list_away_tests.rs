@@ -88,6 +88,8 @@ fn the_setting_writes_one_key_and_nothing_else_moves() {
     }
 }
 
+// Mended to the new fact (his A1044a-b, rule 8): the row said the pill goes "1.2 seconds" after the pointer has left; Rex's top buttons wait for nothing and come and go in 120 ms, kept
+// by 12 points under the row, so the row says those numbers.
 #[test]
 fn the_reference_says_what_the_two_words_do_and_do_not_do() {
     let row = REFERENCE.lines().find(|line| line.starts_with("| `chrome_when_list_away` |")).expect("the table has a row for chrome_when_list_away");
@@ -95,7 +97,9 @@ fn the_reference_says_what_the_two_words_do_and_do_not_do() {
         "`always` or `hover`",
         "the list of the vertical tabs is put away",
         "top row of the window (44 points high",
-        "1.2 seconds",
+        "in 120 ms",
+        "12 points under that row",
+        "the moment the pointer is past those 12 points",
         "full screen",
         "700 points",
         "`Bar when the list is away`",

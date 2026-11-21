@@ -473,11 +473,12 @@ impl Workspace {
     /// The window's buttons are put in the middle of the row they stand in: `middle` is how far that is from the window's top edge, in design points, half the bar's
     /// height when there is a bar, the cards' top and half the head's when the head is the row. Only when that changes IN REAL POINTS (the platform moves the native
     /// buttons, and a scale that changes moves the middle of the same design points: b1010), so a window that never goes to one row and never changes its scale never
-    /// asks. The place is what is kept and not the row's height, so that a switch between the bar and one row moves them whatever the two heights are.
+    /// asks. The place is what is kept and not the row's height, so that a switch between the bar and one row moves them whatever the two heights are. While the pill that holds them
+    /// comes or goes they stand as far above that middle as the pill's capsule does (`Chrome::lift`: eight points at rest, none when it is all in), so they slide with it.
     fn put_the_lights(&self, middle: f32, window: &Window) {
         // The system's own size of the buttons first: where they go depends on it, and reading it forgets the place that the window's first placing gave them for the usual size.
         self.sidebar.one_row.read_the_lights(window);
-        let real = crate::scale::lens(middle);
+        let real = crate::scale::lens(middle + self.sidebar.chrome.lift());
         if !self.sidebar.one_row.lights_need_placing(real) {
             return;
         }

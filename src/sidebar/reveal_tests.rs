@@ -1,5 +1,7 @@
 //! The rule of the pill that shows the window's top buttons under the pointer while the list is away (`reveal.rs`, design40): what brings it, what holds it, what ends it,
-//! and the glide that it comes and goes on. No window: a pointer, a clock and the moment.
+//! and the glide that it comes and goes on. No window: a pointer and the moment. Mended to the new facts by his A1044a-b (2026-11-21, rule 8): Rex's top buttons take no wait, are
+//! brought by a band as wide as the window, are kept by a margin of 12 points under it, come and go in 120 ms and slide eight points as they fade; the numbers themselves are
+//! `zone_rex_tests`.
 
 use super::reveal::*;
 use std::time::{Duration, Instant};
@@ -13,57 +15,63 @@ fn usual() -> Option<f32> {
     Some(LightsSize::USUAL.capsule())
 }
 
-/// The usual strip for the pill at the usual scale, 44 high.
-fn zone() -> Zone {
+/// The band of a window 900 wide: all of its width, 44 high, with the margin under it.
+fn band() -> Zone {
+    Zone::across(900.0, 44.0)
+}
+
+/// The usual band for the pill of a Windows window at the usual scale, 44 high: as far as the pill and a margin.
+fn corner() -> Zone {
     Zone::of(shape(1.0, 2, usual()).right, 44.0)
 }
 
 /// A moment in which the pill may come: the window is in front, nothing is down, nothing is held, nothing covers it.
 fn free() -> Moment {
-    Moment { zone: zone(), free: true, pressed: false, held: false, covered: false }
+    Moment { zone: band(), free: true, pressed: false, held: false, covered: false }
 }
 
-/// A pill that the pointer brought, with the pointer still in the strip at `t0`.
-fn up_at(t0: Instant) -> Pill {
+/// A pill that the pointer brought, with the pointer still in the band.
+fn up() -> Pill {
     let mut pill = Pill::default();
     pill.point(Some((40.0, 20.0)));
-    assert!(pill.settle(&free(), t0), "the pointer in the strip brings it");
+    assert!(pill.settle(&free()), "the pointer in the band brings it");
     pill
 }
 
 #[test]
-fn the_three_numbers_are_the_ones_to_try_and_are_named_in_the_designs_table() {
-    // Rex's motion is in no still, so these are the numbers to try; each is a name of `design::motion`, so a change of the table moves them together.
-    assert_eq!((COME.time, GO.time, WAIT), (ms(150), ms(300), ms(1200)));
-    assert_eq!((COME.time, GO.time, WAIT), (crate::design::motion::NORMAL, crate::design::motion::SLOWER, crate::design::motion::HOLD));
-    assert!(GO.time > COME.time, "what leaves takes longer than what comes");
+fn the_numbers_are_those_of_rexs_own_top_buttons_and_are_named_in_the_designs_table() {
+    // Each is a name of `design::motion`, so a change of the table moves them together.
+    assert_eq!((COME.time, GO.time), (ms(120), ms(120)));
+    assert_eq!((COME, GO), (crate::design::motion::CHROME_IN, crate::design::motion::CHROME_OUT));
+    assert_eq!((COME.curve, GO.curve), (crate::design::motion::Curve::EASE_OUT, crate::design::motion::Curve::EASE_IN), "an ease-out coming in and an ease-in going out");
+    assert_eq!((SLIDE, ZONE_MARGIN), (8.0, 12.0));
     assert_eq!(NARROW, 700.0);
 }
 
 #[test]
-fn the_pointer_in_the_strip_brings_the_pill_and_a_pointer_elsewhere_does_not() {
-    let now = Instant::now();
+fn the_pointer_in_the_band_brings_the_pill_and_a_pointer_elsewhere_does_not() {
     let mut pill = Pill::default();
     assert!(!pill.is_up(), "at rest it is down");
-    for place in [(200.0, 20.0), (40.0, 60.0), (600.0, 10.0), (-1.0, 20.0), (40.0, -1.0), (400.0, 400.0)] {
+    // Past the foot of the band (44), past either edge of the window, and in the margin that only keeps a pill: none of these brings it.
+    for place in [(40.0, 44.0), (40.0, 50.0), (40.0, 55.9), (40.0, 60.0), (900.0, 20.0), (-1.0, 20.0), (40.0, -1.0), (400.0, 400.0)] {
         pill.point(Some(place));
-        assert!(!pill.settle(&free(), now), "{place:?} is outside the strip");
+        assert!(!pill.settle(&free()), "{place:?} is outside the band");
     }
-    for place in [(0.0, 0.0), (40.0, 20.0), (100.0, 43.9), (159.0, 20.0)] {
+    // The band is the width of the window: the right end of it brings the pill as the left does.
+    for place in [(0.0, 0.0), (40.0, 20.0), (100.0, 43.9), (159.0, 20.0), (450.0, 20.0), (600.0, 10.0), (880.0, 10.0), (899.5, 20.0)] {
         let mut pill = Pill::default();
         pill.point(Some(place));
-        assert!(pill.settle(&free(), now), "{place:?} is in the strip");
+        assert!(pill.settle(&free()), "{place:?} is in the band");
     }
     let mut pill = Pill::default();
     pill.point(None);
-    assert!(!pill.settle(&free(), now), "a pointer that is not in the window brings nothing");
+    assert!(!pill.settle(&free()), "a pointer that is not in the window brings nothing");
     pill.point(Some((f32::NAN, 10.0)));
-    assert!(!pill.settle(&free(), now), "a pointer with no number for a place is nowhere");
+    assert!(!pill.settle(&free()), "a pointer with no number for a place is nowhere");
 }
 
 #[test]
 fn the_pointer_does_not_bring_it_while_the_window_is_not_in_front_a_button_is_down_or_something_covers_the_window() {
-    let now = Instant::now();
     for (name, moment) in [
         ("not free", Moment { free: false, ..free() }),
         ("a button is down", Moment { pressed: true, ..free() }),
@@ -71,89 +79,81 @@ fn the_pointer_does_not_bring_it_while_the_window_is_not_in_front_a_button_is_do
     ] {
         let mut pill = Pill::default();
         pill.point(Some((40.0, 20.0)));
-        assert!(!pill.settle(&moment, now), "{name}");
+        assert!(!pill.settle(&moment), "{name}");
     }
-    // A pointer that arrives with a button down and lets it go in the strip brings it then.
+    // A pointer that arrives with a button down and lets it go in the band brings it then.
     let mut pill = Pill::default();
     pill.point(Some((40.0, 20.0)));
-    assert!(!pill.settle(&Moment { pressed: true, ..free() }, now));
-    assert!(pill.settle(&free(), now + ms(10)), "the button is up and the pointer is where it was");
+    assert!(!pill.settle(&Moment { pressed: true, ..free() }));
+    assert!(pill.settle(&free()), "the button is up and the pointer is where it was");
 }
 
 #[test]
-fn it_goes_the_wait_after_the_pointer_has_left_and_not_before() {
-    let t0 = Instant::now();
-    let mut pill = up_at(t0);
-    pill.point(Some((300.0, 300.0)));
-    assert!(pill.settle(&free(), t0), "the pointer has just left: it stays");
-    assert_eq!(pill.leaves_in(t0), Some(WAIT), "and the clock begins");
-    assert!(pill.settle(&free(), t0 + ms(1199)), "a millisecond short of 1.2 s it is still there");
-    assert_eq!(pill.leaves_in(t0 + ms(1199)), Some(ms(1)));
-    assert!(!pill.settle(&free(), t0 + ms(1200)), "at 1.2 s it goes");
-    assert_eq!(pill.leaves_in(t0 + ms(1200)), None, "and no clock runs for a pill that is down");
+fn it_goes_the_moment_the_pointer_is_past_the_margin_under_the_band_and_not_before() {
+    let mut pill = up();
+    // The margin is the 12 points under the band's 44: the pill is kept there, up to the last point of it.
+    for place in [(40.0, 44.0), (300.0, 50.0), (900.0 - 1.0, 55.9)] {
+        pill.point(Some(place));
+        assert!(pill.settle(&free()), "{place:?} is in the margin: the pill stays");
+    }
+    // Past it the pill goes in the answer to that very pointer, with nothing to wait for.
+    pill.point(Some((300.0, 56.0)));
+    assert!(!pill.settle(&free()), "56 is past the margin (44 and 12)");
+    assert!(!pill.is_up());
+    // The margin only holds: a pointer that comes back into it does not bring the pill again.
+    pill.point(Some((300.0, 50.0)));
+    assert!(!pill.settle(&free()), "the margin brings nothing");
+    pill.point(Some((300.0, 20.0)));
+    assert!(pill.settle(&free()), "the band does");
 }
 
 #[test]
-fn a_pointer_that_comes_back_in_time_keeps_it_and_the_wait_begins_again_from_the_next_leaving() {
-    let t0 = Instant::now();
-    let mut pill = up_at(t0);
-    pill.point(Some((300.0, 300.0)));
-    assert!(pill.settle(&free(), t0));
-    pill.point(Some((100.0, 20.0)));
-    assert!(pill.settle(&free(), t0 + ms(1000)), "back in the strip at 1.0 s");
-    assert_eq!(pill.leaves_in(t0 + ms(1000)), None, "no clock runs while it is over the strip");
-    pill.point(Some((300.0, 300.0)));
-    assert!(pill.settle(&free(), t0 + ms(1500)));
-    assert!(pill.settle(&free(), t0 + ms(2600)), "the wait began at 1.5 s, not at 0");
-    assert!(!pill.settle(&free(), t0 + ms(2700)));
-}
-
-#[test]
-fn a_pointer_that_leaves_the_window_begins_the_wait_too() {
-    let t0 = Instant::now();
-    let mut pill = up_at(t0);
+fn a_pointer_that_leaves_the_window_puts_it_away_at_once() {
+    let mut pill = up();
     pill.point(None);
-    assert!(pill.settle(&free(), t0));
-    assert!(!pill.settle(&free(), t0 + WAIT));
+    assert!(!pill.settle(&free()), "the pointer is not in the window: the pill is gone with no wait");
 }
 
 #[test]
-fn an_open_menu_of_the_corner_holds_it_for_as_long_as_it_is_open_and_the_wait_begins_when_it_is_shut() {
-    let t0 = Instant::now();
-    let mut pill = up_at(t0);
+fn an_open_menu_of_the_corner_holds_it_for_as_long_as_it_is_open_and_it_goes_when_it_is_shut_if_the_pointer_is_past_the_margin() {
+    let mut pill = up();
     pill.point(Some((300.0, 300.0)));
     let held = Moment { held: true, ..free() };
-    assert!(pill.settle(&held, t0), "the pointer left, a menu is open");
-    assert!(pill.settle(&held, t0 + ms(60_000)), "a minute later the menu is still open: so is the pill");
-    assert_eq!(pill.leaves_in(t0 + ms(60_000)), None, "no clock runs while something holds it");
-    assert!(pill.settle(&free(), t0 + ms(60_001)), "the menu is shut: the wait begins now");
-    assert!(pill.settle(&free(), t0 + ms(61_200)));
-    assert!(!pill.settle(&free(), t0 + ms(61_201)));
+    assert!(pill.settle(&held), "the pointer left, a menu is open");
+    assert!(pill.settle(&held), "and as long as the menu is open so is the pill");
+    assert!(!pill.settle(&free()), "the menu is shut and the pointer is far from the band: it goes now, with no wait");
+    // A menu shut with the pointer in the margin leaves the pill, as the pointer does.
+    let mut pill = up();
+    pill.point(Some((300.0, 50.0)));
+    assert!(pill.settle(&held));
+    assert!(pill.settle(&free()), "the menu is shut and the pointer is in the margin: the pill stays");
 }
 
 #[test]
-fn something_that_covers_the_window_puts_it_away_at_once_and_it_does_not_come_back_by_itself() {
-    let t0 = Instant::now();
-    let mut pill = up_at(t0);
-    assert!(!pill.settle(&Moment { covered: true, ..free() }, t0 + ms(5)), "the palette opened over a pill that the pointer holds");
-    assert_eq!(pill.leaves_in(t0 + ms(5)), None);
-    assert!(pill.settle(&free(), t0 + ms(10)), "what covered it is gone and the pointer is in the strip: it comes again, as it does for a pointer that arrives");
+fn something_that_covers_the_window_puts_it_away_at_once_and_it_comes_again_for_a_pointer_in_the_band() {
+    let mut pill = up();
+    assert!(!pill.settle(&Moment { covered: true, ..free() }), "the palette opened over a pill that the pointer holds");
+    assert!(pill.settle(&free()), "what covered it is gone and the pointer is in the band: it comes again, as it does for a pointer that arrives");
 }
 
 #[test]
-fn a_press_outside_the_strip_puts_it_away_at_once_and_a_press_in_the_strip_or_in_a_menu_of_its_own_does_not() {
-    let t0 = Instant::now();
-    let mut pill = up_at(t0);
+fn a_press_outside_the_band_puts_it_away_at_once_and_a_press_in_the_band_or_in_a_menu_of_its_own_does_not() {
+    let mut pill = up();
     pill.point(Some((300.0, 300.0)));
-    assert!(pill.settle(&free(), t0));
     pill.press(&free());
     assert!(!pill.is_up(), "a press in a pane: the person is working there");
-    // A press in the strip is on a button, or on the head in the pill's gap: the pill stays.
-    let mut pill = up_at(t0);
+    // The margin under the band is part of a pane too: a press there is the pane's.
+    let mut pill = up();
+    pill.point(Some((300.0, 50.0)));
+    assert!(pill.settle(&free()), "the margin keeps the pill");
+    pill.press(&free());
+    assert!(!pill.is_up(), "and a press in it puts the pill away");
+    // A press in the band is on a button, or on the head in the pill's gap: the pill stays.
+    let mut pill = up();
     pill.press(&free());
     assert!(pill.is_up());
     // A press that dismisses a menu of the corner is that menu's.
-    let mut pill = up_at(t0);
+    let mut pill = up();
     pill.point(Some((300.0, 300.0)));
     pill.press(&Moment { held: true, ..free() });
     assert!(pill.is_up());
@@ -165,41 +165,42 @@ fn a_press_outside_the_strip_puts_it_away_at_once_and_a_press_in_the_strip_or_in
 
 #[test]
 fn forgetting_puts_it_away_and_keeps_where_the_pointer_is() {
-    let t0 = Instant::now();
-    let mut pill = up_at(t0);
+    let mut pill = up();
     pill.point(Some((300.0, 300.0)));
-    pill.settle(&free(), t0);
     pill.forget();
     assert!(!pill.is_up());
-    assert_eq!(pill.leaves_in(t0), None);
     assert_eq!(pill.pointer(), Some((300.0, 300.0)), "the pointer's place is the window's to know, whatever the pill does");
 }
 
 #[test]
-fn the_glide_begins_where_it_was_ends_exactly_where_it_goes_and_comes_faster_than_it_goes() {
+fn the_glide_begins_where_it_was_ends_exactly_where_it_goes_and_each_way_is_120_ms() {
     let t0 = Instant::now();
     let coming = Glide::new(0.0, 1.0, t0);
     assert_eq!(coming.at(t0), 0.0);
     assert_eq!(coming.at(t0 + COME.time), 1.0, "all in, to the last bit, when its time is over");
     assert_eq!(coming.at(t0 + ms(10_000)), 1.0, "and no more than that");
-    assert!(!coming.over(t0 + ms(149)) && coming.over(t0 + ms(150)));
+    assert!(!coming.over(t0 + ms(119)) && coming.over(t0 + ms(120)));
     let going = Glide::new(1.0, 0.0, t0);
     assert_eq!(going.at(t0), 1.0);
     assert_eq!(going.at(t0 + GO.time), 0.0);
-    assert!(!going.over(t0 + ms(299)) && going.over(t0 + ms(300)));
+    assert!(!going.over(t0 + ms(119)) && going.over(t0 + ms(120)));
     // Both only ever move one way.
     let mut last = 0.0;
-    for step in 0..=15 {
+    for step in 0..=12 {
         let now = coming.at(t0 + ms(10 * step));
         assert!(now >= last, "the way in does not go back at {step}0 ms");
         last = now;
     }
     let mut last = 1.0;
-    for step in 0..=30 {
+    for step in 0..=12 {
         let now = going.at(t0 + ms(10 * step));
         assert!(now <= last, "the way out does not come back at {step}0 ms");
         last = now;
     }
+    // An ease-out coming in is quick at first, an ease-in going out is slow at first: half way through its time one is well past half way and the other has hardly left.
+    assert!(coming.at(t0 + ms(60)) > 0.6 && going.at(t0 + ms(60)) > 0.6, "{} and {}", coming.at(t0 + ms(60)), going.at(t0 + ms(60)));
+    assert!(coming.at(t0 + ms(12)) > 0.15, "the way in has done a sixth of it in a tenth of its time: {}", coming.at(t0 + ms(12)));
+    assert!(1.0 - going.at(t0 + ms(12)) < 0.05, "the way out has hardly begun after a tenth of its time: {}", going.at(t0 + ms(12)));
     // A glide that is turned half way begins from where the pill was, and takes the time of its own direction.
     let turned = Glide::new(0.4, 1.0, t0);
     assert_eq!((turned.at(t0), turned.at(t0 + COME.time)), (0.4, 1.0));
@@ -207,10 +208,20 @@ fn the_glide_begins_where_it_was_ends_exactly_where_it_goes_and_comes_faster_tha
 }
 
 #[test]
-fn the_strip_is_never_narrower_than_the_pill_and_a_margin() {
+fn the_pill_stands_eight_points_toward_the_top_edge_when_it_is_away_and_comes_down_to_its_place_as_it_fades_in() {
+    assert_eq!(lift(0.0), -8.0, "away: eight points up");
+    assert_eq!(lift(1.0), 0.0, "in: at its place");
+    assert_eq!(lift(0.5), -4.0, "the slide is as far along as the fade is");
+    assert_eq!((lift(-1.0), lift(2.0)), (-8.0, 0.0), "a share out of its range is held to it");
+}
+
+#[test]
+fn the_band_is_the_width_of_the_window_and_the_corners_is_never_narrower_than_the_pill_and_a_margin() {
+    assert_eq!(Zone::across(900.0, 44.0), Zone { width: 900.0, height: 44.0, margin: ZONE_MARGIN }, "all the window across, the row down, and the margin under it");
+    assert_eq!(Zone::across(0.0, 0.0), Zone { width: 1.0, height: 1.0, margin: ZONE_MARGIN }, "a window with no size has a band of a point and not none");
     let plain = shape(1.0, 2, usual());
     assert!(plain.right + ZONE_MARGIN <= ZONE_WIDTH, "the usual pill ends at {} inside a strip of {ZONE_WIDTH}", plain.right);
-    assert_eq!(Zone::of(plain.right, 44.0), Zone { width: ZONE_WIDTH, height: 44.0 });
+    assert_eq!(corner(), Zone { width: ZONE_WIDTH, height: 44.0, margin: ZONE_MARGIN });
     // The buttons the system draws on this Mac (14 across on a pitch of 23, fix422) make the pill 8 points wider, and the strip is made for it: it grows with the pill, to 166.
     let drawn = shape(1.0, 2, Some(LightsSize { diameter: 14.0, pitch: 23.0 }.capsule()));
     assert_eq!(drawn.right, plain.right + 8.0, "the capsule is 76 wide and not 68");
@@ -221,9 +232,12 @@ fn the_strip_is_never_narrower_than_the_pill_and_a_margin() {
     assert!(small.right > plain.right, "{} then {}", plain.right, small.right);
     assert!(strip.width >= small.right + ZONE_MARGIN, "{strip:?} for a pill that ends at {}", small.right);
     // The pointer on the last point of the pill is in the strip.
-    assert!(strip.holds(Some((small.right - 0.5, 20.0))));
+    assert!(strip.in_band(Some((small.right - 0.5, 20.0))));
     // The look's own row is the height; a compact look has less.
     assert_eq!(Zone::of(plain.right, 38.0).height, 38.0);
+    // The margin is under the band and no wider than the band: it keeps a pill that is up and takes no part of the band's width.
+    assert!(strip.in_reach(Some((10.0, 44.0 + ZONE_MARGIN - 0.5))) && !strip.in_band(Some((10.0, 44.0 + 0.5))));
+    assert!(!strip.in_reach(Some((strip.width, 20.0))) && !strip.in_reach(Some((10.0, 44.0 + ZONE_MARGIN))));
 }
 
 #[test]

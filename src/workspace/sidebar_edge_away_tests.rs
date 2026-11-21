@@ -609,9 +609,12 @@ fn the_row_at_the_top_left_is_the_pills_and_the_list_comes_only_below_it(cx: &mu
     assert!(!up(cx, &workspace), "the last point of the strip is the pill's still");
     point_at(cx, handle, 3.0, strip);
     assert!(up(cx, &workspace), "the first point under it is the list's");
-    // The pill waits its 1.2 s and goes, and the drawer is where the pointer is: the two do not take each other's place.
+    // Mended to the new fact (his A1044a-b, rule 8): the pill has no wait now. The 12 points under the strip only keep a pill that is up, so it stays as long as the pointer rests there
+    // (no timer runs) and goes the moment the pointer is past them; the drawer is where the pointer is, and the two do not take each other's place.
     pass(cx, handle, 1500);
-    assert!(!pill_is_up(cx, &workspace), "the pill went after its wait");
+    assert!(pill_is_up(cx, &workspace), "the pointer rests in the 12 points under the strip: the pill that is up is kept");
+    point_at(cx, handle, 3.0, strip + 13.0);
+    assert!(!pill_is_up(cx, &workspace), "past those 12 points the pill goes at once, with no wait");
     assert!(up(cx, &workspace), "the pointer is still at the edge: the drawer stays");
     // The pointer that goes up the edge into the corner is in the drawer's column still: the drawer stays, and the pill comes for the strip.
     point_at(cx, handle, 3.0, 20.0);

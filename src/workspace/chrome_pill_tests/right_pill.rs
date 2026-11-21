@@ -212,8 +212,9 @@ fn on_windows_no_control_of_the_row_stands_in_the_band_that_brings_the_pill_and_
 
 // ---- what holds the pill and what puts it away -------------------------------------------------------------------------------------------------
 
+// Mended to the new fact (his A1044a-b, rule 8): it went the wait after the pointer left (1.0 s and 0.4 s later); Rex's top buttons wait for nothing, so it goes in the frame of the pointer that left.
 #[gpui_kit::test]
-fn on_windows_the_pill_stays_while_the_pointer_is_on_it_goes_the_wait_after_it_left_and_a_press_elsewhere_puts_it_away_at_once(cx: &mut TestAppContext) {
+fn on_windows_the_pill_stays_while_the_pointer_is_on_it_goes_when_it_left_and_a_press_elsewhere_puts_it_away_at_once(cx: &mut TestAppContext) {
     let _windows = crate::caption::pretend_windows();
     let (_guard, handle, workspace) = open_in(cx, WIDTH, ChromeWhenListAway::Hover, Place::ListLeft, &[100]);
     point_at(cx, handle, IN_THE_BAND);
@@ -226,12 +227,9 @@ fn on_windows_the_pill_stays_while_the_pointer_is_on_it_goes_the_wait_after_it_l
     // A press on a button is on the pill: it stays (what the system does for the button is the platform's).
     press_at(cx, handle, MouseButton::Left, middle_of(seen["caption-close"]), 1);
     assert!(up(cx, &workspace), "a press on a button of the pill does not put it away");
-    // It goes the wait after the pointer left.
+    // It goes when the pointer left: there is no wait.
     leave(cx, handle, (WIDTH, 2.0));
-    pass(cx, handle, 1000);
-    assert!(up(cx, &workspace), "the wait of {:?} is not over", reveal::WAIT);
-    pass(cx, handle, 400);
-    assert!(!up(cx, &workspace), "the wait is over");
+    assert!(!up(cx, &workspace), "the pointer left the window: the pill is gone");
     assert!(!drawn(cx, handle).contains_key("caption-close"), "and the buttons go with it");
     // A press anywhere else puts it away at once.
     point_at(cx, handle, IN_THE_BAND);

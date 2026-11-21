@@ -6,8 +6,9 @@
 //! at its corner: the window's own buttons, the way back for the list and Sessions are not drawn and take no press, so the place where they stood is empty. The head of the
 //! first card keeps that place clear all the same (`head_padding`: its mark and its name begin `HEAD_CLEARANCE` right of the pill's right edge, fix390, A786), so that the pill, when
 //! it comes, lies over nothing but the empty place and nothing in the head moves. They come as a pill over the top left corner, the window's own buttons in a capsule and the other two
-//! in another, while the pointer is in the strip at the corner; it stays while the pointer is there or a menu of the corner is open, and goes `reveal::WAIT` after the pointer has
-//! left. The cards do not move for it: nothing is laid out again when it comes. The keys and the commands that bring the list back work as they did.
+//! in another, while the pointer is in the band along the top of the window (as wide as the window, down to the foot of the capsules); it stays while the pointer is in that band or in the
+//! margin under it or a menu of the corner is open, and goes the moment the pointer is past the margin: it fades and slides eight points as it comes and goes (`reveal::lift`), and
+//! nothing waits. The cards do not move for it: nothing is laid out again when it comes. The keys and the commands that bring the list back work as they did.
 //!
 //! The window's own buttons are the system's views (GPUI moves them and does not hide them): `macos::set_lights_alpha` makes them as clear as the pill is, and hides them when it is
 //! away, so that they take no press either. A window that is not a Mac's has none, and its pill is the one capsule.
@@ -18,7 +19,8 @@
 //! either), and the window that keeps them drawn is the one the key says `always` for, one under `reveal::NARROW`, one that is maximized, and one in full screen, which has none. At rest the
 //! bar and the heads keep no room for them, so the head's own buttons stand at the edge; while the pill is shown they keep clear of it (`caption::room`: the pill's room, which the window
 //! says to the shell in each frame, `caption::pill::tell`). The strip that brings the pill is the free band along the top edge above the head's buttons (they are where the pointer
-//! goes for them, and must not give way when it only comes near); the strip that holds it is the pill and a margin round it. The pointer is measured from the right corner.
+//! goes for them, and must not give way when it only comes near); the strip that holds it is the pill and a margin round it. The pointer is measured from the right corner. It goes
+//! the moment the pointer is past that margin, as the Mac's does.
 //!
 //! The ears are one layer of the frame that paints nothing and hears the pointer in the capture phase, as the drawer's do (`sidebar_hide.rs`): no pane and no card that occludes
 //! can hide the pointer from it, and it stops nothing. With the key off there is no layer at all.
@@ -39,7 +41,7 @@ pub(super) fn head_padding(pill_right: f32, scale: f32, own: f32, margin: f32, e
     (pill_right + HEAD_CLEARANCE - margin - edge / scale).max(own)
 }
 
-/// What the last pointer event or frame knew of the window that the timer and the next frame need again.
+/// What the last pointer event or frame knew of the window that the next pointer event and the next frame need again.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct View {
     /// The window is in front.
@@ -62,8 +64,6 @@ pub(super) struct Chrome {
     view: View,
     /// A button was down at the last event of the pointer.
     pressed: bool,
-    /// The timer that ends the wait; none while no clock runs.
-    timer: Option<Task<()>>,
     /// Whether the last frame drew the window with its buttons away at rest.
     applies: bool,
     /// Whether the last frame drew the pill as up.
@@ -93,7 +93,7 @@ impl super::sidebar::SidebarState {
 
 impl Chrome {
     pub(super) fn new() -> Self {
-        Chrome { pill: Pill::default(), view: View::default(), pressed: false, timer: None, applies: false, was_up: false, glide: None, shown: 1.0, lights: 1.0 }
+        Chrome { pill: Pill::default(), view: View::default(), pressed: false, applies: false, was_up: false, glide: None, shown: 1.0, lights: 1.0 }
     }
 
     /// Whether the last frame was drawn with the window's top buttons away at rest.
@@ -119,16 +119,15 @@ impl Chrome {
         self.lights
     }
 
-    /// Whether a frame has been asked at the end of the pill's wait (the timer is set).
-    #[cfg(test)]
-    pub(super) fn waits(&self) -> bool {
-        self.timer.is_some()
+    /// How far toward the window's top edge the pill stands in the last frame, as a distance to add to its top (`reveal::lift`): the window's own buttons, which the system draws, are
+    /// put where the pill's capsule is, so they take this too.
+    pub(super) fn lift(&self) -> f32 {
+        reveal::lift(self.shown)
     }
 
-    /// Everything that belongs to a pill that is not drawn: the rule's state, the glide and the clock. Where the pointer is stays known.
+    /// Everything that belongs to a pill that is not drawn: the rule's state and the glide. Where the pointer is stays known.
     fn let_go(&mut self) {
         self.pill.forget();
-        self.timer = None;
         self.was_up = false;
         self.glide = None;
         self.shown = 1.0;
@@ -185,14 +184,14 @@ impl Workspace {
         reveal::shape(crate::scale::factor(), self.pill_button_count(), lights)
     }
 
-    /// The strip that brings the pill: the row of the window's buttons, as far to the right as the pill goes and a margin, and down to the foot of the capsules if they stand lower than
-    /// the row, so that a pointer on the lowest edge of a capsule is still in the strip that holds it.
+    /// The band that brings the pill: as wide as the window and as high as the row of the window's buttons, or down to the foot of the capsules if they stand lower than the row, so that a
+    /// pointer on the lowest edge of a capsule is still in the band, with the margin under it that keeps a pill that is up (`Zone::across`).
     pub(super) fn chrome_zone(&self) -> Zone {
         if crate::caption::windows_window() {
             return self.caption_zone(self.sidebar.chrome.pill.is_up());
         }
         let foot = self.chrome_middle() + reveal::CAPSULE / 2.0;
-        Zone::of(self.chrome_shape().right, bar_row().max(foot))
+        Zone::across(self.sidebar.chrome.view.width, bar_row().max(foot))
     }
 
     /// The strip of a Windows window, measured from its top right corner (`chrome_place`): while the pill is away, the free band along the top edge above the buttons of the row, so that the
@@ -303,10 +302,9 @@ impl Workspace {
         if was != self.sidebar.chrome.pill.is_up() {
             cx.notify();
         }
-        self.arm_the_pill_timer(cx);
     }
 
-    /// The rule asked again, after a pointer event or when the timer ends: the window is drawn again when what is on show changes. Nothing is asked of a window that does not
+    /// The rule asked again, after a pointer event: the window is drawn again when what is on show changes. Nothing is asked of a window that does not
     /// hide its buttons now: the pointer's place is kept and that is all.
     fn settle_the_pill(&mut self, cx: &mut Context<Self>) {
         if !self.sidebar.chrome.applies {
@@ -314,34 +312,13 @@ impl Workspace {
         }
         let moment = self.chrome_moment(cx);
         let was = self.sidebar.chrome.pill.is_up();
-        let up = self.sidebar.chrome.pill.settle(&moment, widgets::now());
+        let up = self.sidebar.chrome.pill.settle(&moment);
         if up != was {
             cx.notify();
         }
-        self.arm_the_pill_timer(cx);
     }
 
-    /// The timer of the wait: set while a clock runs (the pointer is away from a pill that is up and nothing holds it), put down when none does. A timer that is set is not set
-    /// again at each move of the pointer: when it ends the rule is asked, and a time that is not yet over sets it again for what is left.
-    fn arm_the_pill_timer(&mut self, cx: &mut Context<Self>) {
-        let chrome = &mut self.sidebar.chrome;
-        let Some(left) = chrome.pill.leaves_in(widgets::now()) else {
-            chrome.timer = None;
-            return;
-        };
-        if chrome.timer.is_some() {
-            return;
-        }
-        chrome.timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(left + Duration::from_millis(20)).await;
-            let _ = this.update(cx, |this, cx| {
-                this.sidebar.chrome.timer = None;
-                this.settle_the_pill(cx);
-            });
-        }));
-    }
-
-    /// The key `chrome_when_list_away` was changed: what the old way had (a pill that was up, the clock that ends it, the window's buttons that were hidden) is let go, and the
+    /// The key `chrome_when_list_away` was changed: what the old way had (a pill that was up, the window's buttons that were hidden) is let go, and the
     /// next frame draws the window as the new way has it.
     pub(super) fn chrome_when_list_away_changed(&mut self, cx: &mut Context<Self>) {
         self.sidebar.chrome.let_go();
@@ -381,7 +358,7 @@ impl Workspace {
         }
         let moment = self.chrome_moment(cx);
         let now = widgets::now();
-        let up = self.sidebar.chrome.pill.settle(&moment, now);
+        let up = self.sidebar.chrome.pill.settle(&moment);
         let moves = widgets::moves();
         let chrome = &mut self.sidebar.chrome;
         if !chrome.applies {
@@ -409,7 +386,6 @@ impl Workspace {
             _ => 0.0,
         };
         chrome.shown = reveal;
-        self.arm_the_pill_timer(cx);
         if windows {
             // The buttons are not drawn at rest and the bar keeps no room for them; while the pill is shown (and while it fades) it keeps the room of the pill. Said before the bar and the
             // heads are made, which read it in this frame.
@@ -434,7 +410,8 @@ impl Workspace {
     /// The pill over the panes: the window's own buttons stand in the first capsule (the system draws them; the capsule is the ground they stand on) and the way back for the list
     /// and Sessions in the second, on the floating tone with the edge and the shadow of what floats. It fades with `reveal`. Its capsules hold what is under them (`occlude`) only while
     /// the rule has it up: one that is going has no hold on the pane, though a button that can still be seen can still be pressed. Nothing is drawn while it is away, so that a click on
-    /// its place falls on the pane. A Windows window's pill is the one capsule of the caption's three buttons at the top right (`caption::pill::pill`).
+    /// its place falls on the pane. It stands `reveal::lift` above its place while it comes and goes: eight points at rest, none when it is all in. A Windows window's pill is the one
+    /// capsule of the caption's three buttons at the top right (`caption::pill::pill`).
     pub(super) fn render_chrome_pill(&self, frame: Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         if frame.reveal <= 0.0 {
             return None;
@@ -462,7 +439,7 @@ impl Workspace {
                 div()
                     .id("chrome-pill")
                     .absolute()
-                    .top_0()
+                    .top(px(reveal::lift(frame.reveal)))
                     .left_0()
                     .opacity(frame.reveal)
                     // The room of the window's own buttons takes the window by a press, as it did in the corner of the head.
