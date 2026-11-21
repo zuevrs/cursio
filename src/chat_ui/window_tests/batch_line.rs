@@ -113,7 +113,8 @@ fn the_action_turns_to_the_past_in_the_same_place_when_the_agent_says_something_
     assert!(!after.contains_key("chat-runverb-1-at-work"), "and it is not swept any more: {:?}", verbs(&after));
     let (now, stat) = (at(&after, "chat-runverb-1"), at(&after, "chat-runplus-1"));
     assert!((now.0 - verb.0).abs() <= 0.5 && (now.1 - verb.1).abs() <= 0.5, "the action stays where it was: {verb:?} then {now:?}");
-    assert!((stat.0 - plus.0).abs() <= 8.0, "and so does the stat, but for the width of the verb, which is a word longer or shorter than `Editing`: {plus:?} then {stat:?}");
+    // Mended to the new fact (the words of the line are 15, `THREAD_ROW`, where they were 14): `Editing` and `Edited` differ by 9 points at 15 (by 8 at 14), and the stat is that much to the left.
+    assert!((stat.0 - plus.0).abs() <= 9.5, "and so does the stat, but for the width of the verb, which is a word longer or shorter than `Editing`: {plus:?} then {stat:?}");
     // The words that the dump gives are the same as they were.
     assert_eq!(describe(cx, &view), vec!["run 1: Edited 1 file, explored 1 file, ran 1 command +2 -1".to_string()]);
 }
