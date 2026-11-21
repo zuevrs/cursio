@@ -1,12 +1,13 @@
-//! The round controls of the field's row as they are drawn (his A964e: Cursor's `+` is a disc of 0.61 of the field's height and its Send and Stop one of 0.55; ours were the whole click
-//! box, 28 points, 0.67 of the one row of 44; since his A1028 the two are one size, the `+`'s 0.61, for he read two sizes as uneven). The click boxes stay as they were, 28 by 28 where the row put them, and the disc that is seen is drawn in the middle of each: this reads
+//! The round controls of the field's row as they are drawn (his A964e: the `+` was a disc of 0.61 of the field's height and Send and Stop one of 0.55; ours were the whole click
+//! box, 28 points, 0.67 of the one row of 44; since his A1028 the two are one size, for he read two sizes as uneven; since the composer's new numbers the controls are 24 and the disc is the whole
+//! of its box, 0.60 of the one row of 40, since 0.61 of 40 would not fit). The click boxes are 24 by 24 where the row puts them, and the disc that is seen is drawn in the middle of each, which it fills: this reads
 //! the boxes that the window names (`chat-attach`, `chat-voice` where the microphone stands in Send's place, `chat-send`, `chat-stop`) and the discs that it names (`chat-attach-circle`,
 //! `chat-voice-circle`, `chat-send-circle`, `chat-stop-circle`) and the quads that were painted where the discs are, at the usual width and at 300 points, at rest (nothing written, dictation
 //! on: the round button in Send's place is the microphone, the owner's A959), with a message written (Send, and the bare microphone beside it, which has no disc) and while the agent works.
-//! The test window has one pixel to the point, so a size that is not whole (26.84) is drawn whole, and what is read is held to within that pixel; the exact numbers are pinned in `field.rs`.
+//! The test window has one pixel to the point, so a size that is not whole is drawn whole, and what is read is held to within that pixel; the exact numbers are pinned in `field.rs`.
 //!
-//! What stays as it was and is said here: Cursor puts the `+`'s disc 0.20 of the height (8.8 points) from the card's left edge and ours stands 12.6 (0.29), because the box of the `+` is on
-//! the axis of the words of every row of the Thread (the owner's A933e, pinned in `foot_axis.rs`). Send's disc stands where the `+`'s does at the other edge, 12.6 from the right one (his
+//! What stays as it was and is said here: the `+`'s disc stands 12 from the card's left edge (0.30 of the height), where the reference's own row has 8, because the box of the `+` is on
+//! the axis of the words of every row of the Thread (the owner's A933e, pinned in `foot_axis.rs`). Send's disc stands where the `+`'s does at the other edge, 12 from the right one (his
 //! A1037g: it was 8.6, 0.195 of the height, and the one row read as uneven; `one_row_axes.rs` pins the two sides as each other's mirror).
 
 use super::composer_axis::drawn_in;
@@ -55,7 +56,7 @@ struct Round<'a> {
     fill: gpui_kit::Hsla,
 }
 
-/// What is wrong with one round control in this frame: its click box is 28 by 28, its disc is `across` points and in the middle of the box, and a quad of `fill` that is round
+/// What is wrong with one round control in this frame: its click box is 24 by 24, its disc is `across` points and in the middle of the box, and a quad of `fill` that is round
 /// all the way was painted where the disc is.
 fn read(window: &Window, seen: &std::collections::BTreeMap<String, Box4>, round: Round, when: &str, faults: &mut Vec<String>) {
     let Round { control, disc, across, fill } = round;
@@ -63,8 +64,9 @@ fn read(window: &Window, seen: &std::collections::BTreeMap<String, Box4>, round:
         faults.push(format!("{when}: `{control}` or `{disc}` is not drawn: {:?}", seen.keys().filter(|name| name.starts_with("chat-s") || name.starts_with("chat-att") || name.starts_with("chat-v")).collect::<Vec<_>>()));
         return;
     };
-    if (boxed.2 - 28.0).abs() > 0.01 || (boxed.3 - 28.0).abs() > 0.01 {
-        faults.push(format!("{when}: the click box of `{control}` is {} by {}, and not 28 by 28", boxed.2, boxed.3));
+    // Mended to the new fact (the controls of the card's row are 24; the click box was 28 by 28 with a disc of 26.84 in it).
+    if (boxed.2 - 24.0).abs() > 0.01 || (boxed.3 - 24.0).abs() > 0.01 {
+        faults.push(format!("{when}: the click box of `{control}` is {} by {}, and not 24 by 24", boxed.2, boxed.3));
     }
     if (circle.2 - across).abs() > PIXEL || (circle.3 - across).abs() > PIXEL {
         faults.push(format!("{when}: the disc `{disc}` is {} by {} and not {across}: {circle:?}", circle.2, circle.3));
@@ -108,11 +110,11 @@ fn look_at(window: &mut Window, cx: &mut App, theme: Theme, width: f32, state: &
     let as_stop = send == "chat-stop";
     read(window, &seen, Round { control: "chat-attach", disc: "chat-attach-circle", across: field::PLUS_CIRCLE, fill: attach_fills(&theme).fill }, &when, faults);
     read(window, &seen, Round { control: send, disc: &format!("{send}-circle"), across: field::SEND_CIRCLE, fill: send_colours(theme, lit, as_stop).fill }, &when, faults);
-    // The shares of the one row's height, mended to the new fact (his A1028): both discs are the `+`'s 0.61 (Send's was Cursor's 0.55), and the places of the discs from the card's edges.
+    // The shares of the one row's height, mended to the new fact (his A1028, and the composer's new numbers): both discs are the box's 24, 0.60 of the row of 40 (they were 0.61 of 44), and the places of the discs from the card's edges.
     let (plus_disc, send_disc) = (seen["chat-attach-circle"], seen[&format!("{send}-circle")]);
-    assert!((plus_disc.2 / field.3 - 0.61).abs() < 0.015, "{when}: the `+`'s disc is {} of the height", plus_disc.2 / field.3);
-    assert!((send_disc.2 / field.3 - 0.61).abs() < 0.015, "{when}: Send's disc is {} of the height", send_disc.2 / field.3);
-    // Mended to the new fact (his A1037g): the one row's last disc stands where the `+`'s does at the other edge, 12.6 points (0.29 of the height); it was 8.6 (0.195).
+    assert!((plus_disc.2 / field.3 - 0.60).abs() < 0.015, "{when}: the `+`'s disc is {} of the height", plus_disc.2 / field.3);
+    assert!((send_disc.2 / field.3 - 0.60).abs() < 0.015, "{when}: Send's disc is {} of the height", send_disc.2 / field.3);
+    // Mended to the new fact (his A1037g): the one row's last disc stands where the `+`'s does at the other edge, 12 points (0.30 of the height); it was 8.6 (0.195), then 12.6.
     let from_the_right = field.0 + field.2 - (send_disc.0 + send_disc.2);
     let mirror = field::SEND_INSET + field::SIDE_CONTROLS + (field::CONTROLS - field::SEND_CIRCLE) / 2.0;
     assert!((from_the_right - mirror).abs() < PIXEL, "{when}: the disc of {send} is {from_the_right} from the right edge, and not {mirror}: {} of the height", from_the_right / field.3);
@@ -129,7 +131,7 @@ fn not_drawn(seen: &std::collections::BTreeMap<String, Box4>, names: &[&str], wh
 }
 
 #[gpui_kit::test]
-fn the_round_controls_are_discs_of_one_share_in_boxes_of_28_at_the_usual_width_and_at_300_points(cx: &mut TestAppContext) {
+fn the_round_controls_are_discs_of_one_size_that_fill_their_boxes_of_24_at_the_usual_width_and_at_300_points(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_rest());
     let theme = cx.update_window(handle, |_, _, cx| view.read(cx).theme).unwrap();
     let mut faults = Vec::new();
@@ -212,7 +214,7 @@ fn let_go_far_away(window: &mut Window, cx: &mut App) {
 #[gpui_kit::test]
 fn the_discs_take_the_fills_of_the_pointer_from_the_boxes_that_are_clicked(cx: &mut TestAppContext) {
     // The disc that is seen is not the thing that is pressed: the `+` is the library's button that opens a list, and the microphone in Send's place is the round button of the one stop of
-    // the Tab key, each in its box of 28. The disc takes the fill for a pointer that is on the box (pointed at) from the group that the box is, and the microphone's disc takes the press
+    // the Tab key, each in its box of 24. The disc takes the fill for a pointer that is on the box (pointed at) from the group that the box is, and the microphone's disc takes the press
     // from it too. The `+` has no held press to read: the library's popover opens the list on the press itself, and that button says `prevent_default`, which keeps a group behind it from
     // being pressed. The microphone's press is held and let go far away, so that nothing is clicked: a click on it asks whoever listens for dictation.
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_rest());

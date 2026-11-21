@@ -1882,8 +1882,8 @@ pub(super) const COPIED: Duration = widgets::Dur::CONFIRM;
 /// How big the buttons under a message are.
 pub(super) const STRIP: f32 = 24.0;
 /// How big the button that sends or stops is: the one round button, which Send and Stop both are, so that it does not move or change its
-/// size when one becomes the other.
-pub(super) const SEND: f32 = 28.0;
+/// size when one becomes the other. It is as big as every control of the card's row (`field::CONTROLS`), and its disc fills it (`field::SEND_CIRCLE`).
+pub(super) const SEND: f32 = field::CONTROLS;
 /// How much of that size it is at the moment that it becomes the other.
 pub(super) const SEND_FROM: f32 = 0.92;
 

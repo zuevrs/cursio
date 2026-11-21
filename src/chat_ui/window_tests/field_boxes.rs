@@ -1,5 +1,5 @@
 //! The card of the field at rest is ONE ROW, as Cursor's (`field`, `slots`): with nothing written in it, or one line, the `+` stands at its left, the text between, then the
-//! model's chip, the mic and the send at the right, all in 44 points (the owner's A910, way C: the model is in the row; the access, the where chain and the ring are the ONE foot
+//! model's chip, the mic and the send at the right, all in 40 points (the owner's A910, way C: the model is in the row; the access, the where chain and the ring are the ONE foot
 //! line of 24 points under the card, with no model in it); with two lines, a file in it or a line that the row has no room for, it is the stacked card (the words over, and the bottom row
 //! `+`, the model, the mic and the send). The row is the row at every width from 300 points up: where the text would have less than its 160 the chip of the model says less (its mark and
 //! its level, then its mark alone), and it is never the stacked card for one line, nor the model's chip under the card. Read by the boxes that the window names, at the widths of the task
@@ -63,7 +63,7 @@ fn said_of_the_model(boxes: &Boxes) -> u8 {
     }
 }
 
-/// What a card that is the one row has to be, box by box: the card is 44 high, the `+` stands at its left (`field::SIDE` in from the card's edge, where the words of
+/// What a card that is the one row has to be, box by box: the card is 40 high, the `+` stands at its left (`field::SIDE` in from the card's edge, where the words of
 /// every row begin) and then the text, and the model's chip, the mic and the send at the right in that order, each a gap from the next (never over another), the text has its 160
 /// points or more (or the chip says less of the model, down to its mark, and the text has what is left, `field::TEXT_FLOOR` at the least), and everything is in the middle of
 /// the row and 8 points in from the card's edges, the `+` 12 (`assert_the_bar` reads the middle, the edges and the gaps of every control of the bar); the model's chip is IN the
@@ -106,7 +106,7 @@ fn assert_the_row(boxes: &Boxes, when: &str) {
     );
 }
 
-/// What the stacked card has to be: a line of text over the row of controls, 80 points, and the bar in the one row at its foot.
+/// What the stacked card has to be: a line of text over the row of controls, 72 points, and the bar in the one row at its foot.
 fn assert_the_stack(boxes: &Boxes, rows: usize, when: &str) {
     let field = boxes["chat-field"];
     let want = field::height(rows, 1, field::LINE);
@@ -195,7 +195,7 @@ fn two_lines_make_the_stacked_card_and_clearing_them_makes_the_row_again(cx: &mu
             assert_the_stack(&two, 2, &format!("with two lines at {width} points"));
             let three = drawn_with(&view, "one\ntwo\nthree", window, cx);
             assert_the_stack(&three, 3, &format!("with three lines at {width} points"));
-            // The text cleared (or sent): the row again, with its 44 and the same boxes as at rest.
+            // The text cleared (or sent): the row again, with its 40 and the same boxes as at rest.
             let cleared = drawn_with(&view, "", window, cx);
             assert_the_row(&cleared, &format!("after the text is cleared at {width} points"));
             for name in ["chat-field", "chat-attach", "chat-input", "chat-setting-model", "chat-voice"] {
@@ -249,7 +249,7 @@ fn a_thread_with_nothing_to_choose() -> Vec<Event> {
 fn the_plus_of_the_row_stands_at_the_left_where_the_words_of_every_row_begin_and_the_words_begin_after_it(cx: &mut TestAppContext) {
     // The owner's A793 («а че это у нас + съехал куда то вправо»): in the one row the `+` is the first thing of the card, `field::SIDE` in from its edge where the
     // words of every row begin, and the words of the field begin after it; the model, the mic and the send stay at the right. Seen at 240, 360, 640 and 900 points: a pane
-    // of 240 is the stacked card (80 high where the row is 44), and the stacked card is not touched, so there the test holds it to what it was: the `+` is the
+    // of 240 is the stacked card (72 high where the row is 40), and the stacked card is not touched, so there the test holds it to what it was: the `+` is the
     // first of the bar under the text, 8 in. (A pane of 300 and up is the row, with the model's chip in it: his A910.)
     for (width, model) in [(240.0f32, None), (360.0, None), (640.0, None), (640.0, Some(LONG)), (900.0, None), (900.0, Some(LONG))] {
         let said = match model {

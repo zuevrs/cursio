@@ -688,3 +688,5 @@ mod edit_box_twin;
 mod edit_box_chip;
 // The card of a command as Cursor's is: the row says the agent's words (`Ran <purpose>`), the card holds the command whole after a `$` and the output under it in one box (his A1038a).
 mod command_card;
+// The composer's numbers: the one row of 40, the model's chip, the four round buttons as one disc of 24, the 8 over the first line, a field that grows to three quarters of its pane (420 at most) and the line under it at 20 (his A933e, A964e, A1028, A1037g, A959).
+mod zone_s13_numbers;

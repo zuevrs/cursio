@@ -6,7 +6,7 @@
 //! second line, a newline, a file, a quote or an offer makes the stacked card: the words over, and in its bottom row the `+` at the left and the model, the mic and the send at the right.
 //!
 //! Read by the boxes that the window names (no pictures: the scripted pictures are drawn by the golden check, elsewhere). His case is the first test: a pane of 640 points, the folder `~`,
-//! `deepseek-official` at `Max`, `Supervised`, one line of words, and the card was the stacked 80 in design57 where it is the row of 44 now. The last two say that the axis is one:
+//! `deepseek-official` at `Max`, `Supervised`, one line of words, and the card was the stacked 80 in design57 where it is the row of 40 now. The last two say that the axis is one:
 //! the centres of the `+`, of the line of the words, of the model's chip, of the mic and of the send are the same line, within a quarter of a point, in the row and in the stacked card.
 
 use super::composer_and_bar::{assert_the_bar, boxes_drawn, drawn_with};

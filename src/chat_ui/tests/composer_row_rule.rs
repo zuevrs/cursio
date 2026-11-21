@@ -481,7 +481,8 @@ fn kept(plan: &slots::Plan) -> Vec<Slot> {
 fn the_access_chip_is_the_picture_alone_only_where_that_keeps_more_of_the_bar() {
     let (whole, small) = (112.0, 42.0);
     // The room of every control with the words of the access, and with its picture alone: the six controls and the five gaps between them.
-    let need = |access: f32| 28.0 * 4.0 + 185.0 + access + slots::GAP * 5.0;
+    // Mended to the new fact: the round controls are `slots::HEIGHT` wide (24; they were the 28 that stood here).
+    let need = |access: f32| slots::HEIGHT * 4.0 + 185.0 + access + slots::GAP * 5.0;
     let (narrow, plan) = drawn_in(need(whole) + 1.0, whole, small);
     assert!(!narrow && plan.behind.is_empty() && kept(&plan).len() == 6, "room for every word: the chip is whole: {plan:?}");
     let (narrow, plan) = drawn_in(need(whole) - 1.0, whole, small);

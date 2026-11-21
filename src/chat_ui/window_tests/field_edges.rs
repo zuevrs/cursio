@@ -56,13 +56,14 @@ fn the_band_of_an_ended_thread_is_one_row_high_where_its_line_and_buttons_fit_in
 #[gpui_kit::test]
 fn the_band_takes_a_second_row_where_it_is_too_narrow_for_its_line_and_its_buttons_and_the_list_gives_way_by_what_it_takes(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    // The band's two rows are 74.5 high (the one row is 44, so the second is 30.5 more); the card stays under it, so the list gives way by the band and the 8 between the two.
+    // The band's two rows are 70.5 high (the one row is 40, so the second is 30.5 more; mended to the new fact, they were 74.5 and 44 with the controls' 28: the band's padding is 6 above and
+    // below now, so that its one row is as high as the field's, `chat_states::ended`); the card stays under it, so the list gives way by the band and the 8 between the two.
     // Pinned as the fact that it is (the cure that was chosen is in the report: the row stays from 440 points, and no pane of 440 to 530 points loses the row for it).
     for width in [530.0f32, 500.0, 480.0, 440.0, 410.0] {
         let (given, card, card_after, band) = given_up_at_the_end(cx, width);
         assert_eq!(card, field::ONE_ROW, "{width}: the card at rest is the one row");
         assert_eq!(card_after, field::ONE_ROW, "{width}: the card under the band is the one row too");
-        assert!((band - 74.5).abs() <= 1.0, "{width}: the band is two rows, 74.5 high ({band})");
+        assert!((band - 70.5).abs() <= 1.0, "{width}: the band is two rows, 70.5 high ({band})");
         assert!((given - (band + S2)).abs() <= 1.0, "{width}: the list gives way by the band and the room between ({given})");
     }
 }

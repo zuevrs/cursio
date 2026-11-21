@@ -47,9 +47,10 @@ fn the_field_of_the_side_is_the_threads_field_in_small_with_a_round_send_button_
     let field = boxes["chat-side-field"];
     let send = boxes.get("side-send").copied().unwrap_or_else(|| panic!("a send button: {:?}", names(&boxes)));
     assert!(!boxes.contains_key("side-stop") && !boxes.contains_key("chat-side-mark"), "nothing works at rest: {:?}", names(&boxes));
-    assert!((send.2 - 28.0).abs() < 0.5 && (send.3 - 28.0).abs() < 0.5, "the button is the Thread's, 28 points round: {send:?}");
-    // The box is the Thread's one row (44) with the card's padding under it, and the button stands 8 points from its right edge and its foot.
-    assert!((field.3 - (44.0 + 12.0)).abs() < 1.0, "{field:?}");
+    // Mended to the new fact (the controls of the Thread's field are 24 and its one row 40; they were 28 and 44).
+    assert!((send.2 - 24.0).abs() < 0.5 && (send.3 - 24.0).abs() < 0.5, "the button is the Thread's, 24 points round: {send:?}");
+    // The box is the Thread's one row (40) with the card's padding under it, and the button stands 8 points from its right edge and its foot.
+    assert!((field.3 - (40.0 + 12.0)).abs() < 1.0, "{field:?}");
     let (right, foot) = (field.0 + field.2 - 12.0, field.1 + field.3 - 12.0);
     assert!((right - 8.0 - (send.0 + send.2)).abs() < 1.0, "the button is at the right end: {send:?} in {field:?}");
     assert!((foot - 8.0 - (send.1 + send.3)).abs() < 1.0, "and is 8 points from the foot: {send:?} in {field:?}");
@@ -65,7 +66,7 @@ fn the_field_grows_with_its_lines_and_the_button_stays_at_its_foot(cx: &mut Test
     assert!((b.3 - a.3 - 48.0).abs() < 2.5, "two more lines of 24 points: {a:?} then {b:?}");
     let send = three["side-send"];
     assert!((b.1 + b.3 - 12.0 - 8.0 - (send.1 + send.3)).abs() < 1.0, "the button stays at the foot of the box: {send:?} in {b:?}");
-    assert!((send.2 - 28.0).abs() < 0.5, "and is not made smaller: {send:?}");
+    assert!((send.2 - 24.0).abs() < 0.5, "and is not made smaller: {send:?}");
 }
 
 #[gpui_kit::test]
@@ -202,7 +203,7 @@ fn the_button_and_the_field_stay_inside_the_card_and_inside_the_sheet(cx: &mut T
             assert!(one.1 >= card.1 - 0.5 && one.1 + one.3 <= card.1 + card.3 + 0.5, "{width}: {name} {one:?} is within the height of the card {card:?}");
         }
         let (stop, close) = (boxes["side-stop"], boxes["chat-side-close"]);
-        assert!((stop.2 - 28.0).abs() < 0.5, "{width}: the square keeps its size: {stop:?}");
+        assert!((stop.2 - 24.0).abs() < 0.5, "{width}: the square keeps its size: {stop:?}");
         assert!(boxes["chat-side-mark"].0 + boxes["chat-side-mark"].2 <= close.0 + 0.5, "{width}: the mark stands beside the close button and not over it");
         // The Thread's own send button is not under the card, nor under the sheet that a pane under 480 points has in place of a card (`layout::SHEET_BELOW`:
         // the sheet used to cover the Thread's field, and its rule is the card's now).

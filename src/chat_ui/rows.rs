@@ -1451,7 +1451,7 @@ pub(super) fn edit_row(
             .bg(colours.fill)
             .group_hover(group.clone(), move |style| style.bg(colours.hover))
             .group_active(group.clone(), move |style| style.bg(colours.press))
-            .child(glyph(assets::SEND, crate::controls::ICON, colours.text));
+            .child(glyph(assets::SEND, crate::controls::ICON_SMALL, colours.text));
         let button = div()
             .id(("msg-edit-send", ix))
             .group(group)

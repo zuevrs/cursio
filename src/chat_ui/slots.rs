@@ -9,7 +9,7 @@
 //! words of the plan while it is nearly gone, and the ring of the context from `calm::RING_FROM` per cent full. A bar that has no chip of
 //! the model has no menu to hold them and keeps them as they were (`calm::plan`).
 //!
-//! The controls, then (the owner's A910, way C, build305): the CARD's row, each control 28 high and 4 from the next, the whole row 8 in from the sides and the bottom of the card: the
+//! The controls, then (the owner's A910, way C, build305): the CARD's row, each control 24 high and 4 from the next, the whole row 8 in from the sides and the bottom of the card: the
 //! `+` at the left, the model's chip, the voice and the Send (or Stop) at the right, where the eye ends. The model is in the card, in the row of the words, and it says less before the
 //! words of the field have less than `field::TEXT_LEAST`: its mark, name and level, then its mark and level, then its mark alone (`Form`, `one_row`, `stacked_forms`); never the stacked
 //! card for one line of words. The FOOT LINE under the card is ONE line of 24 with its chips 24 high: the access chip, the chain of where the Thread works, the settings that are not
@@ -29,8 +29,8 @@ mod row;
 #[cfg(test)]
 mod row_tests;
 
-/// How high every control of the bar is (the Send button's 28), and the room between one and the next.
-pub(super) const HEIGHT: f32 = 28.0;
+/// How high every control of the bar is (the card's `field::CONTROLS`, the Send button's too), and the room between one and the next.
+pub(super) const HEIGHT: f32 = field::CONTROLS;
 pub(super) const GAP: f32 = S1;
 /// How big the ring of the context is: its stroke is part of this. The button that holds it keeps the press size of the line it stands in (`field::FOOT_CHIP`), so a ring that is
 /// smaller than the chips beside it (the owner's A933f: «иконка контекстного окна кажется большой») moves nothing around it.
@@ -46,7 +46,7 @@ pub(super) const WHERE_LEAST: f32 = 72.0;
 /// What a width is let go over by, so that a sum of fractions that comes to the width does not tip a control out of its row.
 const EPS: f32 = 0.01;
 /// How wide the bar of the card is at least for all of its controls to stand in ONE row with the model's chip as its mark alone: the `+`, the model, the voice and the send,
-/// each 28 and 4 from the next. Under it (a pane under about 170 points, which gives up) the bar is planned as it always was, with an overflow.
+/// each 24 and 4 from the next. Under it (a pane under about 150 points, which gives up) the bar is planned as it always was, with an overflow.
 pub(super) const STACK_LEAST: f32 = 4.0 * HEIGHT + 3.0 * GAP;
 /// Where the buttons of plugins begin in the order of keeping: after any setting that an agent has (a place is a handful at most).
 const PLUGINS_LAST: usize = 64;
@@ -1078,19 +1078,20 @@ mod tests {
     /// The widths of the controls of a session with five settings (Mode, Model, Effort, Sandbox, Approval): the `+`, the model with how much
     /// it thinks (a name like `Claude Sonnet 4.5 · High`), the mode (`Default`), the sandbox and how it asks (`Sandbox: ...`), the
     /// overflow, the ring, the voice and the send. They are those of a real font, as the scene of the bar measured them (`Model One`
-    /// 112, `Default` 90, the buttons 28); an agent whose settings have longer words (`Sandbox: Workspace write` is 183) has the last of
-    /// them behind the overflow at 860 as well.
+    /// 112, `Default` 90); an agent whose settings have longer words (`Sandbox: Workspace write` is 183) has the last of them behind the
+    /// overflow at 860 as well. Mended to the new fact (the controls of the card's row are `HEIGHT`, 24, and were 28): the round buttons are
+    /// the bar's own height, as `rows` takes them, so that the planner is given the widths the bar draws.
     fn five_settings() -> Vec<Item> {
         [
-            (Slot::Attach, 28.0),
+            (Slot::Attach, HEIGHT),
             (Slot::Model, 200.0),
             (Slot::Mode, 100.0),
             (Slot::Other(0), 136.0),
             (Slot::Other(1), 126.0),
             (Slot::More, MORE),
-            (Slot::Ring, 28.0),
-            (Slot::Voice, 28.0),
-            (Slot::Send, 28.0),
+            (Slot::Ring, HEIGHT),
+            (Slot::Voice, HEIGHT),
+            (Slot::Send, HEIGHT),
         ]
         .into_iter()
         .map(|(slot, width)| Item { slot, width })
@@ -1152,7 +1153,7 @@ mod tests {
         assert_eq!(plan.rows, vec![vec![Slot::Model, Slot::More, Slot::Send]], "the model, the overflow and the send, in one row");
         assert_eq!(plan.behind, vec![Slot::Attach, Slot::Mode, Slot::Other(0), Slot::Other(1), Slot::Ring, Slot::Voice]);
         let cut = plan.model.expect("the model is wider than the room that is left");
-        assert!((cut + GAP + MORE + GAP + 28.0 - width).abs() < 0.01, "the model is exactly what is left of the row: {cut} of {width}");
+        assert!((cut + GAP + MORE + GAP + HEIGHT - width).abs() < 0.01, "the model is exactly what is left of the row: {cut} of {width}");
         assert!((MODEL_LEAST..200.0).contains(&cut), "it is cut, and not below its least: {cut}");
     }
 
@@ -1226,8 +1227,10 @@ mod tests {
     fn the_second_row_is_for_a_bar_too_narrow_for_the_model_the_overflow_and_the_send() {
         let items = five_settings();
         assert_eq!(rows(bar_in(300.0), true), 1, "300 points have the one row");
-        assert_eq!(rows(bar_in(208.0), true), 1);
-        assert_eq!(rows(bar_in(207.0), true), 2, "below a bar of {} the model has the row to itself", MODEL_LEAST + 2.0 * GAP + MORE + HEIGHT);
+        // Mended to the new fact (the overflow and the send are 24 each now, so the bar is 152 wide where the model's least, the two gaps and the two buttons are, and it was 160): the
+        // pane that has it is 200 points wide (the bar's own room is 48 less), and it was 208.
+        assert_eq!(rows(bar_in(200.0), true), 1);
+        assert_eq!(rows(bar_in(199.0), true), 2, "below a bar of {} the model has the row to itself", MODEL_LEAST + 2.0 * GAP + MORE + HEIGHT);
         assert_eq!(rows(10.0, false), 1, "with no model, there is nothing that cannot be cut");
         assert_eq!(height(1), HEIGHT);
         assert_eq!(height(2), 2.0 * HEIGHT + GAP);
@@ -1247,7 +1250,7 @@ mod tests {
         let plan = plan(bar_in(140.0), &items);
         assert_eq!(plan.rows, vec![vec![Slot::Attach, Slot::Send]]);
         assert_eq!(plan.model, None);
-        let send = [Item { slot: Slot::Send, width: 28.0 }, Item { slot: Slot::More, width: MORE }];
+        let send = [Item { slot: Slot::Send, width: HEIGHT }, Item { slot: Slot::More, width: MORE }];
         assert_eq!(super::plan(bar_in(140.0), &send).rows, vec![vec![Slot::Send]], "and the send alone is a bar");
     }
 
@@ -1310,8 +1313,10 @@ mod tests {
 
     #[test]
     fn the_buttons_of_plugins_are_the_last_to_be_kept_and_go_behind_the_overflow_before_anything_the_bar_had() {
-        // 764 points hold the bar and one button of a plugin and not two: both are behind the overflow, and the bar has all it had.
-        let two = plan(bar_in(860.0), &with_plugins(2));
+        // Mended to the new fact (the buttons are 24 and were 28, so a bar of 764 holds the settings and TWO buttons of plugins, 742, where it held one): 730 points of bar (a pane of 778) hold the
+        // bar and the overflow (714) and not a button beside them (742): both are behind the overflow, and the bar has all it had.
+        assert_eq!(plan(bar_in(860.0), &with_plugins(2)).behind, vec![], "a pane of 860 has room for the two");
+        let two = plan(bar_in(778.0), &with_plugins(2));
         assert_eq!(two.behind, vec![Slot::Plugin(0), Slot::Plugin(1)]);
         assert_eq!(two.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Mode, Slot::Other(0), Slot::Other(1), Slot::More, Slot::Ring, Slot::Voice, Slot::Send]]);
         // At every width a button of a plugin stands only where nothing but buttons of plugins is behind the overflow, and the buttons
@@ -1345,15 +1350,15 @@ mod tests {
 
     #[test]
     fn a_button_behind_the_overflow_costs_the_room_of_the_overflow_so_the_last_setting_goes_too_where_the_bar_was_just_wide_enough() {
-        // The five settings, the ring, the voice and the send are 702 wide in all: nothing is behind the overflow, and so there is none.
-        assert_eq!(plan(702.0, &five_settings()).behind, vec![]);
+        // The five settings, the ring, the voice and the send are 686 wide in all (702 when the buttons were 28): nothing is behind the overflow, and so there is none.
+        assert_eq!(plan(686.0, &five_settings()).behind, vec![]);
         // With a button of a plugin that has no room, the overflow is needed, and it takes the room of the last setting: that is as
-        // much as a button costs the bar, between 702 and 734 points of it, and the order in which the others leave does not change.
-        let plan = plan(702.0, &with_plugins(1));
+        // much as a button costs the bar, between 686 and 714 points of it, and the order in which the others leave does not change.
+        let plan = plan(686.0, &with_plugins(1));
         assert_eq!(plan.behind, vec![Slot::Other(1), Slot::Plugin(0)]);
         assert!(plan.shown().contains(&Slot::More));
-        // A bar that has room for the button has room for the whole of it: 702 and the button and its gap.
-        assert_eq!(super::plan(734.0, &with_plugins(1)).behind, vec![]);
+        // A bar that has room for the button has room for the whole of it: 686 and the button and its gap.
+        assert_eq!(super::plan(714.0, &with_plugins(1)).behind, vec![]);
     }
 
     /// How wide the chip of how much is left is: `55% left` in 11 points, and the padding of a chip.
@@ -1426,9 +1431,9 @@ mod tests {
 
     #[test]
     fn the_chip_does_not_make_the_last_setting_go_where_the_bar_was_just_wide_enough_for_all_of_them() {
-        // 702 points hold the five settings, the ring, the voice and the send and nothing more, so there is no overflow; the chip is
+        // 686 points (702 with the buttons of 28) hold the five settings, the ring, the voice and the send and nothing more, so there is no overflow; the chip is
         // not a reason for one.
-        let plan = plan(702.0, &and_left(five_settings()));
+        let plan = plan(686.0, &and_left(five_settings()));
         assert_eq!(plan.behind, vec![]);
         assert!(!plan.shown().contains(&Slot::More) && !plan.shown().contains(&Slot::Left), "{plan:?}");
         assert!(plan.shown().contains(&Slot::Other(1)), "the last setting is where it was: {plan:?}");
@@ -1442,7 +1447,7 @@ mod tests {
         // `build16_form_calm`: the gear of omp's settings left the bar for the menu of the model, and with it the mode and every option that is
         // as the agent usually has it (`calm::plan`), so a bar at rest is the plus, the model, the voice and the send. The room of 360 points
         // (a narrow pane) held four of the nine things of `five_settings` and put five behind the overflow; it holds all four of these.
-        let rest: Vec<Item> = [(Slot::Attach, 28.0), (Slot::Model, 200.0), (Slot::Voice, 28.0), (Slot::Send, 28.0)]
+        let rest: Vec<Item> = [(Slot::Attach, HEIGHT), (Slot::Model, 200.0), (Slot::Voice, HEIGHT), (Slot::Send, HEIGHT)]
             .into_iter()
             .map(|(slot, width)| Item { slot, width })
             .collect();

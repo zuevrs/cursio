@@ -45,8 +45,8 @@ fn a_quiet_turn() -> Vec<Event> {
     ]
 }
 
-/// The one row at `width` with the strip over it, in the state called `state`: the `+`'s disc and the last disc are as far from the card's two edges as each other (12.6 points, the
-/// `+`'s box being `SIDE` in), the dot of the strip's first chip is centred over the `+`, and the words of that chip begin where the words of the field do.
+/// The one row at `width` with the strip over it, in the state called `state`: the `+`'s disc and the last disc are as far from the card's two edges as each other (12 points, the
+/// `+`'s box being `SIDE` in and the disc filling it), the dot of the strip's first chip is centred over the `+`, and the words of that chip begin where the words of the field do.
 fn the_row(window: &mut Window, cx: &mut App, width: f32, state: &str, dotted: bool, faults: &mut Vec<String>) {
     drawn_in(window, cx, width);
     let when = format!("one row, {width} points, {state}");
@@ -60,7 +60,7 @@ fn the_row(window: &mut Window, cx: &mut App, width: f32, state: &str, dotted: b
         return;
     };
     let (from_left, from_right) = (plus.0 - field.0, field.0 + field.2 - (last.0 + last.2));
-    // The `+`'s box is `SIDE` in and its disc is in the middle of the 28 of the box; the last disc is its mirror.
+    // The `+`'s box is `SIDE` in and its disc is in the middle of the box (the disc fills its 24); the last disc is its mirror.
     let disc_in = field::PLUS_INSET + field::SIDE_CONTROLS + (field::CONTROLS - field::PLUS_CIRCLE) / 2.0;
     near(faults, format!("{when}: the `+`'s disc from the card's left edge"), from_left, disc_in, PIXEL);
     near(faults, format!("{when}: the last disc from the card's right edge"), from_right, disc_in, PIXEL);
@@ -168,7 +168,8 @@ fn the_first_chip_is_given_the_places_that_put_its_dot_and_its_words_on_the_two_
     use crate::chat_ui::foot_chips::{STRIP_SIDE, row_axes};
     use crate::chat_ui::foot_row::{self, Chip, Dot, Kind};
     let axes = row_axes();
-    assert_eq!((axes.mark, axes.words), (26.0, 48.0), "the middle of the `+`'s disc, and where the words of the field begin");
+    // Mended to the new numbers (the controls are 24, and the `+`'s box is `SIDE` in): the middle of its disc is 12 + 12, and the words begin after the box, the gap of 4 and the kit's 4. It was 26 and 48 with the box of 28.
+    assert_eq!((axes.mark, axes.words), (24.0, 44.0), "the middle of the `+`'s disc, and where the words of the field begin");
     let dotted = Chip { kind: Kind::Busy, text: "Mac is busy".into(), dot: Some(Dot::Waiting), lead: false };
     let plain = Chip { kind: Kind::Running, text: "Running 2".into(), dot: None, lead: false };
     let own = STRIP_SIDE + foot_row::SIDE;

@@ -128,7 +128,7 @@ pub(super) fn attach_fills(theme: &Theme) -> design::Fills {
 
 /// The `+` of the field's bar before it opens its list (his A810, as Cursor's): the bar's round button with the same picture at the same size, a box of `slots::HEIGHT`. The mic beside it
 /// stays bare. It is the library's button, which is what a list hangs from (`plus_button`), and it is a stop of the Tab key. It is the click box and the picture and has no fill of its
-/// own: the disc that is seen is behind it (`attach_circle`), 0.61 of the row and not the whole box, as Cursor draws it (his A964e).
+/// own: the disc that is seen is behind it (`attach_circle`), the whole box, 24 points and 0.60 of the one row (`field::PLUS_CIRCLE`; his A964e asked for 0.61, which does not fit).
 pub(super) fn plus_base() -> Button {
     Button::new("chat-attach-button")
         .icon(Icon::empty().path(assets::PLUS))
@@ -743,7 +743,7 @@ impl ChatView {
                 // Send is the arrow at the size of a button's picture; with nothing written and dictation on it is the microphone, at the same size and in the same place.
                 let id = if mic_here { "chat-voice" } else { "chat-send" };
                 let group = "chat-send-group";
-                // The disc that is seen is `field::SEND_CIRCLE` across (his A1028: the `+`'s size, 0.61 of the row), in the middle of the box that is clicked, which is `SEND` as it was; it is the
+                // The disc that is seen is `field::SEND_CIRCLE` across (his A1028: the `+`'s size, which is the whole of the box now), in the middle of the box that is clicked, which is `SEND`; it is the
                 // same disc for the arrow and for the microphone that stands in its place. The box is the group and the disc takes the fills of the pointer from it; a button that changed
                 // fades, and it is the disc that fades and grows to its size.
                 let circle_id = if mic_here { "chat-voice-circle" } else { "chat-send-circle" };
@@ -758,7 +758,12 @@ impl ChatView {
                     .bg(colours.fill)
                     .group_hover(group, move |style| style.bg(colours.hover))
                     .group_active(group, move |style| style.bg(colours.press))
-                    .child(glyph(if mic_here { assets::MIC } else { assets::SEND }, crate::controls::ICON, colours.text));
+                    // The arrow is half of its disc, 12 on the 24, where the microphone keeps the 16 of a button's picture.
+                    .child(if mic_here {
+                        glyph(assets::MIC, crate::controls::ICON, colours.text)
+                    } else {
+                        glyph(assets::SEND, crate::controls::ICON_SMALL, colours.text)
+                    });
                 let from = colours_of(self.morph.from_lit, false);
                 let circle = if epoch == 0 {
                     circle.into_any_element()
@@ -927,7 +932,7 @@ impl ChatView {
             .children(self.suggestion_tab(cx));
         let input = named(input, || "chat-input".to_string());
         // What goes along the bottom control bar of the card, with no rule above it (the field is one card): the `+` attachment button at the left, and the voice and the
-        // Send/Stop button at the right, one row of 28 point controls (`slots`). The model, the settings, where the Thread works and the ring of the context are the foot row
+        // Send/Stop button at the right, one row of 24 point controls (`slots`). The model, the settings, where the Thread works and the ring of the context are the foot row
         // under the card (`foot_row`). In the one row the text is the bar's own control, between the `+` and the voice; in the stacked card it stands over the bar, with nothing
         // above the bar (the text has its own room over it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
         let one_row = shape == field::Shape::OneRow;
@@ -1018,7 +1023,7 @@ impl ChatView {
                     )
                 })
         });
-        // The card has the corner of the field (`design::R_FIELD`, 20: nearly a capsule at its one row, as Cursor's input is; the panels that stand over it keep the 14 of
+        // The card has the corner of the field (`design::R_FIELD`, 18: nearly a capsule at its one row; the panels that stand over it keep the 14 of
         // a panel): all four of its corners are round, but where the strip stands on it (`foot_chips`), which has the round corners at the top: the card's are square
         // there, and the two are one block with no notch where they meet. It is the same corner whether the card is one row or stacked and however far it grows.
         // Where the band stands above the field the strip stands on the band, and the field is a card of its own under it with all its corners round.
@@ -1047,7 +1052,7 @@ impl ChatView {
         let field = div()
             .w_full()
             .min_w_0()
-            // Never thinner than an empty field is: the one row of 44, and a line of text over a row of the controls where the card is
+            // Never thinner than an empty field is: the one row of 40, and a line of text over a row of the controls where the card is
             // stacked, which has more than a row to hold.
             .min_h(px(field::rest_height(shape)))
             .relative()

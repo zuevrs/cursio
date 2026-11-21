@@ -2586,14 +2586,15 @@ mod tests {
         assert_eq!(room_of(700.0, stacked), 450.0);
         assert_eq!(room_of(600.0, stacked), 350.0);
         // A window shorter than that gives the card what the pane leaves it with the field under it (the least window of the app, 360 high,
-        // leaves 160: the 240 that stood here for it pushed the field out of the window, `fix23_ask_card_short`), and no less than its
-        // words and its buttons need, which only a window under 337 points is given: the 240 that stood here for 300 and for 0 is what the
+        // leaves 168: the 240 that stood here for it pushed the field out of the window, `fix23_ask_card_short`), and no less than its
+        // words and its buttons need, which only a window under 329 points is given: the 240 that stood here for 300 and for 0 is what the
         // field could not afford, and 137 is what `window_tests/ask_card_keeps.rs` measured of the card's own parts. A tall window stops at a
         // screen of rows. (Mended to the field's line of 24, `build15_thread_type_b`: the field is 80 high and not 78, so 160 and 337 are 162
         // and 335 less and plus two points; they are read from the field and the card, not pasted. The same was done for the line of 22 in
-        // `build14_thread_type`.)
+        // `build14_thread_type`. Mended again to the new fact, the stacked field of 72 (the controls' 24 and 8 over the first line, where they were 28 and 12): the field and its two gaps are
+        // 88 and not 96, so the room is 8 more everywhere it follows the field: 168 and 329 for 160 and 337.)
         let below = stacked + 2.0 * S2;
-        assert_eq!(room_of(360.0, stacked), 160.0);
+        assert_eq!(room_of(360.0, stacked), 168.0);
         assert_eq!(room_of(360.0, stacked), 360.0 - OVER - UNDER - below);
         assert_eq!(room_of(300.0, stacked), pictures::CARD_KEEPS);
         assert_eq!(room_of(0.0, stacked), pictures::CARD_KEEPS);
@@ -2608,17 +2609,17 @@ mod tests {
 
     #[test]
     fn any_card_is_given_what_the_pane_leaves_it_with_the_field_under_it_and_a_card_with_pictures_never_more() {
-        // The least window of the app, 560 x 360: the bars and the padding take 104 of it, the field and its two gaps 96 (94 while the field's
-        // line was 22 and the field 78, and 91 on a line of 19 and a field of 75; `build14_thread_type`, `build15_thread_type_b`).
+        // The least window of the app, 560 x 360: the bars and the padding take 104 of it, the field and its two gaps 88 (96 while the field was 80, with the controls' 28 and 12 over the
+        // first line; 94 while the field's line was 22 and the field 78, and 91 on a line of 19 and a field of 75; `build14_thread_type`, `build15_thread_type_b`).
         let stacked = field::rest_height(field::Shape::Stacked);
         let below = stacked + 2.0 * S2;
-        assert_eq!(below, 96.0);
-        assert_eq!(cap_of(360.0, stacked), 160.0);
-        assert_eq!(cap_of(700.0, stacked), 500.0);
+        assert_eq!(below, 88.0);
+        assert_eq!(cap_of(360.0, stacked), 168.0);
+        assert_eq!(cap_of(700.0, stacked), 508.0);
         // Never less than the words and the buttons of a card need, however short the window.
         assert_eq!(cap_of(0.0, stacked), pictures::CARD_KEEPS);
         let least = OVER + UNDER + below + pictures::CARD_KEEPS;
-        assert_eq!(least, 337.0);
+        assert_eq!(least, 329.0);
         assert_eq!(cap_of(least, stacked), pictures::CARD_KEEPS);
         assert_eq!(cap_of(least + 1.0, stacked), pictures::CARD_KEEPS + 1.0);
         // One point of window is one point of card.
@@ -2634,14 +2635,14 @@ mod tests {
     }
 
     #[test]
-    fn the_one_row_leaves_the_card_36_points_more_than_the_stacked_card_does() {
-        // build163_thread_field_one_row: the field under the card is 44 high where the pane has the room for the one row, and 80 where it has not,
-        // so the card is given the 36 points that the field gave back, whatever the window; a window too short for the words and the buttons
-        // of a card gives it what it needs, as it did.
+    fn the_one_row_leaves_the_card_32_points_more_than_the_stacked_card_does() {
+        // build163_thread_field_one_row: the field under the card is 40 high where the pane has the room for the one row, and 72 where it has not,
+        // so the card is given the 32 points that the field gave back, whatever the window; a window too short for the words and the buttons
+        // of a card gives it what it needs, as it did. (Mended to the new fact: the controls are 24 and the first line 8 under the top, so the two fields are 40 and 72 and the 36 are 32.)
         let (stacked, row) = (field::rest_height(field::Shape::Stacked), field::rest_height(field::Shape::OneRow));
-        assert_eq!(stacked - row, 36.0);
+        assert_eq!(stacked - row, 32.0);
         for height in [360.0, 480.0, 700.0, 900.0] {
-            assert_eq!(cap_of(height, row) - cap_of(height, stacked), 36.0, "the card of a window {height} high has the 36 points");
+            assert_eq!(cap_of(height, row) - cap_of(height, stacked), 32.0, "the card of a window {height} high has the 32 points");
         }
         assert_eq!(cap_of(360.0, row), 360.0 - OVER - UNDER - (row + 2.0 * S2));
         assert_eq!(cap_of(0.0, row), pictures::CARD_KEEPS, "the least that a card needs is what a window too short for it gives it");

@@ -53,6 +53,8 @@ const S5: f32 = 24.0;
 const META: f32 = crate::chat_ui::THREAD_META;
 const ROW: f32 = crate::chat_ui::THREAD_ROW;
 const PROSE: f32 = crate::chat_ui::PROSE;
+/// How high the buttons of a card of these states are (`look_button`): the band of an ended Thread keeps its padding to the row that the field is at rest by it.
+const BUTTON: f32 = 28.0;
 /// How many lines of what the program printed the fold of a failure holds.
 const MOST_DETAILS: usize = 8;
 /// How long a line of it is, in characters.
@@ -1143,7 +1145,7 @@ impl States {
             .label(label)
             .custom(look)
             .with_size(Size::Small)
-            .h(px(28.0))
+            .h(px(BUTTON))
             .px(px(S3))
             .rounded(px(design::R_CONTROL))
             .text_size(px(ROW))
