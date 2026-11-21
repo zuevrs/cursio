@@ -74,6 +74,12 @@ fn the_line_leaves_the_update_to_the_head_and_its_own_arm_types_the_cards_line_a
 fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
     let (key, name) = (agent.spec().key, agent.title());
     let home = home_of(&format!("fix-each-hooks-{key}"));
+    // Devin makes its settings file the first time it runs, and Cursio never makes it (`devin_command_at`): the home of a Devin that is here has the file, with a key of the person's own in it.
+    if agent.id() == VendorId::Devin {
+        let folder = agent.spec().default_home_in(&home);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("config.json"), "{\"version\": 1}\n").unwrap();
+    }
     let before = Places::under(&home).look(agent);
     assert_eq!(before.hooks, Some(Hooks::Open), "{key}: no hooks in a home with nothing in it");
     let (_guard, handle, view, id) = the_row(cx, &home, name, State::NeedsSignIn);
@@ -98,8 +104,8 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
 }
 
 /// Every agent that can have hooks (or the extension) is pressed by a test of its own below, and the list here is the one the page keeps.
-// Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `vendors/droid_hooks_tests.rs`): Droid has hooks now, and its page has its press below; the list ended at dsh.
-const WITH_HOOKS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh", "droid"];
+// Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `vendors/droid_hooks_tests.rs`): Droid and Devin have hooks now, and its page has its press below; the list ended at dsh.
+const WITH_HOOKS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh", "droid", "devin"];
 
 #[test]
 fn every_agent_that_can_have_hooks_has_its_install_hooks_pressed_here() {
@@ -163,4 +169,9 @@ fn install_hooks_of_dsh_puts_the_hooks_in(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn install_hooks_of_droid_puts_the_hooks_in(cx: &mut TestAppContext) {
     the_hooks_of(cx, Agent::from(VendorId::Droid));
+}
+
+#[gpui_kit::test]
+fn install_hooks_of_devin_puts_the_hooks_in(cx: &mut TestAppContext) {
+    the_hooks_of(cx, Agent::from(VendorId::Devin));
 }

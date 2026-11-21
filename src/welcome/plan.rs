@@ -423,9 +423,9 @@ mod tests {
             // Antigravity has no hooks of Cursio's (the format of its own is not known) and no folder of skills that a page names: its Thread tells Cursio how it is, and
             // nothing is written for it.
             (Antigravity, Itself, false, false, vec![TellsItself, NoSkillsFolder]),
-            // Devin has no hooks that Cursio sets up (no page that was read says what its hook is told) and no folder of skills that is known, so it is given
-            // less in both ways: told by its Thread alone, and not taught. The card has no name in `named`: it is one card of the registry like any other.
-            (Agent::from(crate::vendors::VendorId::Devin), Itself, false, false, vec![TellsItself, NoSkillsFolder]),
+            // Mended to the new fact (the real look of Devin's card): Devin has hooks that Cursio sets up now (six events of a run were seen), so it is watched, and it has no folder of
+            // skills that is known, so it is not taught. The card has no name in `named`: it is one card of the registry like any other.
+            (Agent::from(crate::vendors::VendorId::Devin), Writes, false, false, vec![NoSkillsFolder]),
         ];
         let mut seen = Vec::new();
         for (agent, watching, skill, note, less) in table {
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn devin_is_ready_where_it_is_and_has_not_said_it_is_signed_out_and_continue_writes_nothing_for_it() {
+    fn devin_is_ready_where_it_is_and_has_not_said_it_is_signed_out_and_continue_writes_its_hooks_and_no_skill() {
         let devin = Agent::from(crate::vendors::VendorId::Devin);
         // Nothing that a page says tells Cursio whether Devin is signed in (the exit code of `devin auth status` is on no page), so one that is here and has not said it is
         // signed out is ready, as most programs are; one that says so is asked to sign in first, and one that is not here is grey.
@@ -454,10 +454,11 @@ mod tests {
         let who = readiness(&rows);
         assert_eq!((who.ready, who.needs_sign_in), (vec![Agent::Claude], vec![devin]));
         assert_eq!(sign_in_line(devin), "Devin needs sign-in");
-        // It is told by its Thread alone: Continue writes nothing for it, and says so in one line.
+        // Mended to the new fact (the real look of Devin's card): it is watched by hooks that Continue writes, and it is not taught, which is said in the one line that says it of
+        // every agent that is watched and has no folder of skills (it used to be told by its Thread alone, with nothing written for it).
         let plan = plan(&[row(devin, true, None)], true);
         assert_eq!(plan.agents(), [devin]);
-        assert_eq!(plan.exceptions(), ["Devin tells Cursio by itself: nothing is written for it."]);
+        assert_eq!(plan.exceptions(), ["Devin is watched and not taught: there is no skills folder to teach in."]);
     }
 
     #[test]

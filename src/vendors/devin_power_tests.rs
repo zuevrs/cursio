@@ -1,7 +1,8 @@
 //! What the words of a start line raise Devin CLI to (the card of Devin, its fifth part): the five values of `--permission-mode` as the page of its commands and flags words
-//! them (`normal` with its alias `auto`, `accept-edits`, `smart`, `dangerous` with `yolo` and `bypass`, and `autonomous`, which asks for `--sandbox`). No word was seen on a real
-//! help and no turn of any mode was read, so no mode of its Thread is given a level (`mode_power` is empty: the ids of its modes are unknown) and a Thread that is in a mode is
-//! read by the words it began with. Cursio itself never starts it with a word that raises it.
+//! them (`normal` with its alias `auto`, `accept-edits`, `smart`, `dangerous` with `yolo` and `bypass`, and `autonomous`, which asks for `--sandbox`). The text that the real `--help`
+//! has for each value was not read for the words (they say so), so they stand on the page. What the real program showed (2026-11-21) is the five ids of the modes of its session
+//! (`accept-edits`, `smart`, `ask`, `plan`, `bypass`: `devin_modes_tests` has a test of each), so a Thread that is in one of those is read by its mode and any other by the words it
+//! began with. Cursio itself never starts it with a word that raises it.
 
 use super::VendorId;
 use super::power::{Level, asked_by, level_of, mode_level, verdict};
@@ -51,11 +52,14 @@ fn a_thread_of_devin_reads_the_words_after_its_dashes_as_the_agents_own() {
 }
 
 #[test]
-fn the_card_says_it_asks_by_default_and_names_no_mode_of_its_thread() {
+fn the_card_says_it_asks_by_default_and_names_the_five_modes_that_its_session_offered_and_no_other() {
     assert_eq!(devin().power.floor, Level::Safe, "`normal` is the mode it begins in, and it asks");
     assert!(devin().power.is_known() && devin().power.bare.is_none(), "a plain start asks for nothing more");
-    assert!(devin().power.mode_power.is_empty(), "no id of a mode of its session was read, so no mode is given a level");
-    for id in ["normal", "accept-edits", "smart", "dangerous", "autonomous", "plan"] {
+    // Mended to the new fact (the real look of the card): the ids of its session's modes were seen, so the card names those five and, in this order, nothing else.
+    let ids: Vec<&str> = devin().power.mode_power.iter().map(|row| row.id).collect();
+    assert_eq!(ids, ["accept-edits", "smart", "ask", "plan", "bypass"]);
+    // The words of `--permission-mode` that were not among the ids are still start words only: nothing is guessed of a mode whose id nobody has seen.
+    for id in ["normal", "auto", "dangerous", "yolo", "autonomous", "default", "Plan", "accept_edits"] {
         assert_eq!(mode_level(devin(), id), Level::Unknown, "{id}: nothing is guessed of a mode that nobody has seen the id of");
     }
 }

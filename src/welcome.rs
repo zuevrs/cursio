@@ -69,9 +69,9 @@ impl Agent {
     }
 
     /// Whether its folder is not enough to say it is here: Cursor's is the
-    /// editor's, which people have without the agent, and the name of Devin's
-    /// is a guess. Read first for every card (`standing_found`), also for one
-    /// that tells by itself.
+    /// editor's, which people have without the agent, and Devin's, which a
+    /// program that was taken off leaves behind. Read first for every card
+    /// (`standing_found`), also for one that tells by itself.
     fn needs_its_program(self) -> bool {
         self.spec().first_screen.needs_its_program
     }
@@ -172,7 +172,7 @@ pub fn look_with(running: &[&str]) -> Vec<Entry> {
 /// How an agent stands from what was found of it: whether its program is here, whether a card that tells by itself has its folder (`used`), and what its folder says
 /// of Cursio's hooks. Nothing is looked at here, so a test gives the facts.
 fn standing_found(agent: Agent, here: bool, used: bool, hooked: &Hooked) -> Standing {
-    // First, for every card: a folder that is no proof of the agent (Cursor's is the editor's, Devin's is a name that nobody has seen) says nothing, whatever else the card says (b2807).
+    // First, for every card: a folder that is no proof of the agent (Cursor's is the editor's, Devin's is left behind by a program that was taken off) says nothing, whatever else the card says (b2807).
     if agent.needs_its_program() && !here {
         Standing::Absent
     } else if agent.tells_by_itself() {
@@ -337,22 +337,26 @@ mod tests {
         // The line before said that Droid was another, whose card had no hooks and told nothing of itself.
         for &agent in Agent::all() {
             assert_eq!(agent.tells_when_it_asks(), agent != Agent::Cursor, "{agent:?}");
-            // Mended to the new fact (the card of Devin CLI): the one folder of Devin's that a page names is a project folder, and the name of its folder at home is a guess, so its
-            // program has to be here, as Cursor's has (the editor's folder is not the agent's).
+            // Mended to the new fact (the card of Devin CLI): the one folder of Devin's that a page names is a project folder, and its folder at home (`~/.config/devin`, seen) stays when
+            // the program is taken off, so its program has to be here, as Cursor's has (the editor's folder is not the agent's).
             assert_eq!(agent.needs_its_program(), agent == Agent::Cursor || agent == Agent::from(crate::vendors::VendorId::Devin), "{agent:?}");
         }
     }
 
-    /// b2807: a card whose folder is no proof that it is here (`needs_its_program`: Cursor's is the editor's, Devin's is a name that nobody has seen) is absent without its program,
-    /// whatever else its card says, and so is one that tells by itself (Devin's card says both). omp tells by itself and its folder is its own: there the folder is proof.
+    /// b2807: a card whose folder is no proof that it is here (`needs_its_program`: Cursor's is the editor's, Devin's is left behind by a program that was taken off) is absent without its
+    /// program, whatever else its card says. omp tells by itself and its folder is its own: there the folder is proof.
+    /// Mended to the new fact (the real look of Devin's card): Devin has hooks now and no longer tells by itself, so a Devin that is here stands as any card with hooks does (open, or
+    /// what its file says), and the first lines of this test, which asked for the pair "needs its program and tells by itself", ask for the first half of it.
     #[test]
-    fn a_card_that_needs_its_program_is_absent_without_it_though_its_folder_is_there_and_though_it_tells_by_itself() {
+    fn a_card_that_needs_its_program_is_absent_without_it_though_its_folder_is_there() {
         let devin = Agent::from(crate::vendors::VendorId::Devin);
-        assert!(devin.needs_its_program() && devin.tells_by_itself(), "Devin's card says both: the pair that this is about");
-        assert_eq!(standing_found(devin, false, true, &Hooked::NotHere), Standing::Absent, "a folder `.devin` at home and no `devin` program");
+        assert!(devin.needs_its_program() && !devin.tells_by_itself(), "Devin's card needs its program and has hooks: it is told by them");
+        assert_eq!(standing_found(devin, false, true, &Hooked::NotHere), Standing::Absent, "a folder `~/.config/devin` at home and no `devin` program");
         assert_eq!(standing_found(devin, false, false, &Hooked::NotHere), Standing::Absent, "neither");
-        assert_eq!(standing_found(devin, true, false, &Hooked::NotHere), Standing::Itself, "the program and no folder yet");
-        assert_eq!(standing_found(devin, true, true, &Hooked::NotHere), Standing::Itself, "both");
+        assert_eq!(standing_found(devin, true, false, &Hooked::NotHere), Standing::Open, "the program and no folder yet: it can be set up once it has made its file");
+        assert_eq!(standing_found(devin, true, true, &Hooked::NotHere), Standing::Open, "both");
+        assert_eq!(standing_found(devin, true, true, &Hooked::No), Standing::Open, "its file has no hook of Cursio's");
+        assert_eq!(standing_found(devin, true, true, &Hooked::Yes), Standing::Done, "its file has them all");
         // Every card that says it needs its program is absent without it, whatever its folder says: the next card that says it needs no line here.
         for &agent in Agent::all().iter().filter(|agent| agent.needs_its_program()) {
             for used in [false, true] {

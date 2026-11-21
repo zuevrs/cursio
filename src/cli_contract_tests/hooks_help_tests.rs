@@ -36,7 +36,8 @@ fn the_sentence_of_the_hooks_in_the_help_names_every_agent_that_has_hooks_by_its
     for spec in agents_with_hooks() {
         assert!(said.contains(spec.display_name), "the help of `cursio hooks` does not name {}: {said}", spec.display_name);
     }
-    assert!(said.contains("pi, OpenCode or dsh say it by themselves"), "the sentence ends with the agents as the REFERENCE says them: {said}");
+    // Mended to the new fact: Devin got hooks (`vendors::devin`), so it is the last of the agents, in the order of the registry after those that stood in the list before it.
+    assert!(said.contains("pi, OpenCode, dsh or Devin say it by themselves"), "the sentence ends with the agents as the REFERENCE says them: {said}");
 }
 
 #[test]
