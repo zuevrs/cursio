@@ -95,7 +95,7 @@ fn a_tab_of_one_pane_has_nothing_to_balance() {
     assert!(matches!(root, Node::Leaf(7)), "a lone pane stays what it is: {root:?}");
 }
 
-// Mended to the new fact (zone S6): Equalize panes (the key, the menu) is `balance` now, as Rex Beta's Balance is, so it no longer gives every SPLIT a half. What it was is what a
+// Mended to the new fact (zone S6): Equalize panes (the key, the menu) is `balance` now, as Rex Beta's even split of a tab is, so it no longer gives every SPLIT a half. What it was is what a
 // split gives, and that is what the second half of this test pins: a row of three that nobody balanced is a half and two quarters.
 #[test]
 fn a_row_of_three_panes_is_a_third_each_where_a_split_gives_the_first_one_half() {

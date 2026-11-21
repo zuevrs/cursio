@@ -86,7 +86,7 @@ impl Workspace {
             Command::PreviousPane => self.step_pane(-1, window, cx),
             Command::EqualizePanes => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
-                    // Every pane an even share, not every split a half (Rex Beta's Balance): a row of three is a third each.
+                    // Every pane an even share, not every split a half (as Rex Beta shares them): a row of three is a third each.
                     tab.root.balance();
                     self.touch(cx);
                     cx.notify();
