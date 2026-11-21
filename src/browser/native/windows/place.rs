@@ -19,6 +19,7 @@
 //! page is 840 by 600 pixels at 60, 60, then 700 by 500 at 50, 50, then 560 by 400 at 40, 40 for a card of 560 by 400 points at 40, 40, and the page itself reports 560 by 400 at 1.5, 1.25 and 1.0 times.
 
 use super::layer;
+use super::mouse::{Card, Pointed};
 use crate::browser::native::model::TabId;
 use gpui_kit::{Bounds, DevicePixels, Pixels, PlatformSurfaceAttachment, px};
 use std::cell::{Cell, RefCell};
@@ -29,8 +30,9 @@ use windows::core::IUnknown;
 const LEAST: f32 = 2.0;
 
 /// A tab's page as the placing sees it: the surface that it stands on and the web view that hangs on the surface. Each call that asks something of the web view is the one call of the
-/// system's web view that does it, and a call that the web view refuses comes back as its words, which the placing writes to the log before it goes on.
-pub trait Leaf {
+/// system's web view that does it, and a call that the web view refuses comes back as its words, which the placing writes to the log before it goes on. The mouse is the page's as well (`Pointed`): the leaf in front
+/// is the one that the mouse is forwarded to (`Placing::front_card`).
+pub trait Leaf: Pointed {
     /// The surface of the window's composition that the page stands on. None when the window no longer has it.
     fn surface(&self) -> Option<&dyn PlatformSurfaceAttachment>;
     /// The page is `width` by `height` device pixels, drawn at `scale` (1.25 on a screen of 125 percent).
@@ -181,12 +183,14 @@ fn exact(scale: f32) -> f64 {
 pub struct Placing {
     slots: RefCell<Vec<Slot>>,
     front: Cell<Option<TabId>>,
+    /// Where the card stood in the last frame that placed the pages, in the pixels and at the scale that the mouse's points are made from: none after a frame with no card.
+    card: Cell<Option<Card>>,
 }
 
 impl Placing {
     /// A placing for these tabs' leaves. None is in front until `select` says which.
     pub fn new(leaves: Vec<(TabId, Rc<dyn Leaf>)>) -> Rc<Placing> {
-        let placing = Rc::new(Placing { slots: RefCell::new(Vec::new()), front: Cell::new(None) });
+        let placing = Rc::new(Placing { slots: RefCell::new(Vec::new()), front: Cell::new(None), card: Cell::new(None) });
         for (tab, leaf) in leaves {
             placing.adopt(tab, leaf);
         }
@@ -214,11 +218,23 @@ impl Placing {
         self.front.set(Some(tab));
     }
 
+    /// Whether this tab is the one that was selected: its page is in front from the next frame on, or is already.
+    pub fn is_front(&self, tab: TabId) -> bool {
+        self.front.get() == Some(tab)
+    }
+
     /// The leaf of the tab in front, if it is shown now: the only page that can have the keyboard (a page that is hidden or not in front has no window that hears). None while no frame has placed it, after a frame with
     /// no card, and where the tab in front has no leaf yet.
     pub fn in_front(&self) -> Option<Rc<dyn Leaf>> {
         let front = self.front.get()?;
         self.slots.borrow().iter().find(|slot| slot.tab == front && slot.shown == Some(true)).map(|slot| slot.leaf.clone())
+    }
+
+    /// The leaf in front, as `in_front` has it, and where its card stands (the corner in the window's device pixels and the window's own scale, as the last frame placed it): what the mouse is forwarded to. None
+    /// where `in_front` has none, and where the last frame had no card.
+    pub fn front_card(&self) -> Option<(Rc<dyn Leaf>, Card)> {
+        let card = self.card.get()?;
+        Some((self.in_front()?, card))
     }
 
     /// The tab's leaf is let go of: its page is hidden and its surface is taken away (a surface cannot be removed from the window's composition here, it is left empty), and the leaf is not placed again.
@@ -239,6 +255,8 @@ impl Placing {
         let card = bounds
             .filter(|card| card.size.width > px(LEAST) && card.size.height > px(LEAST))
             .map(|card| (layer::device_bounds(card, scale), exact(scale)));
+        // The mouse's points are the window's divided by the scale as the window has it (32 bits), so the scale that is kept is that one and not `exact`'s.
+        self.card.set(card.map(|(device, _)| Card { left: device.origin.x.0, top: device.origin.y.0, scale }));
         let front = self.front.get();
         // The leaves are asked outside the borrow: a web view that answers by calling into the window must not find the list locked.
         let jobs: Vec<(Rc<dyn Leaf>, Job)> = self
@@ -258,6 +276,7 @@ impl Placing {
 
 #[cfg(test)]
 mod tests {
+    use super::super::mouse::Message;
     use super::*;
     use gpui_kit::{Point, point, size};
     use std::any::Any;
@@ -389,6 +408,13 @@ mod tests {
         }
     }
 
+    impl Pointed for Sheet {
+        fn mouse(&self, message: Message) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("{} mouse {} {:#x} {} {},{}", self.name, message.kind, message.keys, message.data, message.at.0, message.at.1));
+            self.answer()
+        }
+    }
+
     fn sheet(name: &'static str, log: &Log) -> Rc<Sheet> {
         let plane = Plane { name, bounds: Cell::new(Bounds::default()), log: log.clone(), changes: RefCell::new(Vec::new()), handle_is_a_visual: Cell::new(true), visual: RefCell::new(layer::some_object()), callback: RefCell::new(None) };
         Rc::new(Sheet { name, plane, log: log.clone(), refuses: Cell::new(false), refuses_root: Cell::new(false), hung_on: RefCell::new(Vec::new()) })
@@ -500,6 +526,67 @@ mod tests {
         assert_eq!(lines(&log), Vec::<String>::new(), "nothing is asked of what is hidden already");
         placing.place(1.0, standard());
         assert_eq!(lines(&log), ["a put 40,40 560x400", "a show true"], "the page comes back where it was, and at the size it had, which it is not told again");
+    }
+
+    fn say(leaf: &dyn Leaf) {
+        leaf.mouse(Message { kind: 512, keys: 0, data: 0, at: (1, 2) }).expect("the leaf takes it");
+    }
+
+    #[test]
+    fn the_leaf_in_front_and_where_its_card_stands_are_what_the_mouse_is_forwarded_to() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let placing = placing(&[&a, &b]);
+        assert!(placing.front_card().is_none(), "no tab is in front before one is selected");
+        placing.select(1);
+        assert!(placing.front_card().is_none(), "and a leaf that no frame has placed is not shown, so the mouse has nothing to go to");
+        placing.place(1.25, standard());
+        lines(&log);
+        let (leaf, card) = placing.front_card().expect("the leaf of tab 1 is in front");
+        assert_eq!(card, Card { left: 50, top: 50, scale: 1.25 }, "the corner of the card in the window's pixels, and the window's scale");
+        say(leaf.as_ref());
+        assert_eq!(lines(&log), ["a mouse 512 0x0 0 1,2"], "it is the leaf of tab 1");
+        placing.select(2);
+        placing.place(1.5, card_at(10.0, 20.0));
+        lines(&log);
+        let (leaf, card) = placing.front_card().expect("the leaf of tab 2 is in front");
+        assert_eq!(card, Card { left: 15, top: 30, scale: 1.5 });
+        say(leaf.as_ref());
+        assert_eq!(lines(&log), ["b mouse 512 0x0 0 1,2"], "it is the leaf of tab 2");
+    }
+
+    fn card_at(x: f32, y: f32) -> Option<Bounds<Pixels>> {
+        card(x, y, 300.0, 200.0)
+    }
+
+    #[test]
+    fn a_frame_with_no_card_or_a_page_that_is_hidden_leaves_the_mouse_nothing_to_go_to() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        assert!(placing.front_card().is_some());
+        placing.place(1.0, None);
+        assert!(placing.front_card().is_none(), "a frame with no card");
+        placing.place(1.0, card(10.0, 10.0, 1.0, 1.0));
+        assert!(placing.front_card().is_none(), "a card of no size is no card");
+        placing.place(1.0, standard());
+        assert!(placing.front_card().is_some(), "and the card is back");
+        placing.release(1);
+        assert!(placing.front_card().is_none(), "a leaf that is let go of is not in front");
+    }
+
+    #[test]
+    fn the_scale_that_the_mouse_is_given_is_the_windows_own_number_and_not_the_rounded_one_that_the_page_is_told() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.1, card_at(0.0, 0.0));
+        let (_, card) = placing.front_card().expect("in front");
+        assert_eq!(card.scale.to_bits(), 1.1_f32.to_bits(), "the points of an event were divided by this number, so they are multiplied by it");
+        assert!(lines(&log).contains(&"a fit 330x220 at 1.1".to_string()), "while the page is told 1.1");
     }
 
     #[test]

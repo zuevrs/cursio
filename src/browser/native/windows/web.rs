@@ -6,6 +6,7 @@
 //! and keeps the objects in the page that it makes, never in the window.
 
 use super::super::Events;
+use super::mouse::{Message, Pointed};
 use super::runtime::{self, Runtime};
 use super::state::Done;
 use super::tabs::{Ask, Load, Made, System, Then};
@@ -14,11 +15,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, ICoreWebView2, ICoreWebView2_13, ICoreWebView2CompositionController, ICoreWebView2Controller, ICoreWebView2Controller3,
-    ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2,
+    COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, ICoreWebView2, ICoreWebView2_13, ICoreWebView2CompositionController, ICoreWebView2Controller,
+    ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2,
 };
 use webview2_com::{ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler};
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
 /// A page that has nothing to show yet: a page of the colour of the system's own, so that a new tab is not a white block in a dark window (the same words as the Mac's blank page).
@@ -199,6 +200,20 @@ impl Made for Web {
     }
 }
 
+impl Pointed for Web {
+    fn mouse(&self, message: Message) -> Result<(), String> {
+        send(&self.composition, message)
+    }
+}
+
+/// One message of the mouse is sent to the page through its composition controller: the page draws into a visual and has no window of its own that the system's mouse could reach, so what the person's hand does is
+/// sent to it. The kinds are the numbers of the messages of Windows and the keys are their `MK_` bits (`mouse` says which), and the point is in the page's own pixels.
+fn send(composition: &ICoreWebView2CompositionController, message: Message) -> Result<(), String> {
+    let (kind, keys) = (COREWEBVIEW2_MOUSE_EVENT_KIND(message.kind), COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS(message.keys as i32));
+    // SAFETY: a call on an interface that is alive, from the thread that made it; the arguments are numbers, and the point is passed by value.
+    unsafe { composition.SendMouseInput(kind, keys, message.data, POINT { x: message.at.0, y: message.at.1 }) }.map_err(its("SendMouseInput"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::super::Event;
@@ -306,6 +321,24 @@ mod tests {
             [Event::Down { why }] => assert!(why.contains("panicked") && why.contains("a tab that cannot take its page"), "{why}"),
             other => panic!("the end of the web view is told once: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_message_of_the_mouse_reaches_the_controller_with_its_kind_keys_data_and_point_each_in_its_place() {
+        let (composition, seen) = stand_in::composition();
+        send(&composition, Message { kind: 522, keys: 0x4 | 0x8, data: (-120_i32) as u32, at: (-5, 300) }).expect("the controller takes it");
+        send(&composition, Message { kind: 513, keys: 0x1, data: 0, at: (75, 50) }).expect("the controller takes it");
+        send(&composition, Message { kind: 523, keys: 0x20, data: 1, at: (0, 0) }).expect("the controller takes it");
+        assert_eq!(*seen.mouse.lock().expect("the stand-in's list"), [(522, 0xc, 0xFFFF_FF88, -5, 300), (513, 0x1, 0, 75, 50), (523, 0x20, 1, 0, 0)], "kind, keys, data, x, y: a wheel with Shift and Control, a press of the left button, the Back button");
+    }
+
+    #[test]
+    fn a_controller_that_refuses_the_mouse_says_so_in_words_with_the_name_of_the_call() {
+        let (composition, seen) = stand_in::composition();
+        seen.refuses.store(true, std::sync::atomic::Ordering::Relaxed);
+        let why = send(&composition, Message { kind: 512, keys: 0, data: 0, at: (1, 1) }).expect_err("refused");
+        assert!(why.starts_with("SendMouseInput: "), "{why}");
+        assert_eq!(seen.mouse.lock().expect("the stand-in's list").len(), 1, "the call was made");
     }
 
     #[test]

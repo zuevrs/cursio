@@ -23,6 +23,7 @@ use super::super::model::{TabId, allowed_page};
 use super::super::{Event, Go, Holder};
 use super::keys::Keys;
 use super::layer;
+use super::mouse::{Card, Message, Pointed};
 use super::place::{Leaf, Placing};
 use super::state::{Clearing, Done};
 use gpui_kit::{Bounds, Pixels, PlatformSurfaceAttachment};
@@ -95,8 +96,8 @@ impl Queue {
 }
 
 /// A tab's page, once it is made: what the tab asks of it. The system's own is `web::Web`; a test's is a stand-in that writes what it is asked. A call that the page refuses comes back as its words, which the tab
-/// writes to the log before it goes on.
-pub(super) trait Made {
+/// writes to the log before it goes on. The mouse is what a page is sent besides (`Pointed`).
+pub(super) trait Made: Pointed {
     /// The page is `width` by `height` device pixels, drawn at `scale` (1.25 on a screen of 125 percent).
     fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String>;
     /// The page is shown, or hidden.
@@ -164,6 +165,12 @@ impl Leaf for Stood {
 
     fn focus(&self) -> Result<(), String> {
         self.page.focus()
+    }
+}
+
+impl Pointed for Stood {
+    fn mouse(&self, message: Message) -> Result<(), String> {
+        self.page.mouse(message)
     }
 }
 
@@ -371,6 +378,16 @@ impl Tabs {
         self.placing.select(id);
     }
 
+    /// Whether this tab is the one that was selected (`select`).
+    pub(super) fn is_front(&self, id: TabId) -> bool {
+        self.placing.is_front(id)
+    }
+
+    /// The page in front, if it is shown now, and where its card stands: what the mouse is forwarded to (`Mouse::aim`, asked after the frame that placed the pages). None while no page is shown.
+    pub(super) fn front(&self) -> Option<(Rc<dyn Pointed>, Card)> {
+        self.placing.front_card().map(|(leaf, card)| (leaf as Rc<dyn Pointed>, card))
+    }
+
     /// The pages are placed in the card (`bounds`, in the window's points, none for no card) at the window's `scale`: every page that is made and has no surface yet is given one first (a spare one, else the one that
     /// `make` makes, which is asked for with the window), then the placing shows the page of the tab in front and hides the others. A surface that `make` could not make is the error, the first time: the pages
     /// that have none stay hidden, and none is tried for again.
@@ -483,7 +500,10 @@ impl Tabs {
 #[cfg(test)]
 mod tests {
     use super::super::keys::{self, Facts};
+    use super::super::mouse::{self, Mouse, Wheel};
+    use super::super::stand_in;
     use super::*;
+    use gpui_kit::PlatformInput;
 
     /// What the pages did, in order, in one log.
     type Log = Rc<RefCell<Vec<String>>>;
@@ -565,6 +585,12 @@ mod tests {
         fn close(&self) {
             self.lose_the_keyboard();
             let _ = self.said("close".to_string());
+        }
+    }
+
+    impl Pointed for Page {
+        fn mouse(&self, message: Message) -> Result<(), String> {
+            self.said(format!("mouse {} {:#x} {} {},{}", message.kind, message.keys, message.data, message.at.0, message.at.1))
         }
     }
 
@@ -1098,6 +1124,60 @@ mod tests {
         assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
         assert_eq!(maker.made.get(), 1, "a page has its surface once");
         assert!(lines(&log).is_empty(), "a frame that changes nothing asks the pages nothing");
+    }
+
+    /// A move of the pointer to the window's pixel (`x`, `y`) at 125 percent, as the window's composition hands it to a surface (the points are the pixels divided by the scale).
+    fn moved_to(x: i32, y: i32) -> PlatformInput {
+        let at = |pixels: i32| gpui_kit::px(pixels as f32 / 1.25);
+        PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position: gpui_kit::point(at(x), at(y)), pressed_button: None, modifiers: gpui_kit::Modifiers::default() })
+    }
+
+    #[test]
+    fn the_page_in_front_is_what_the_mouse_is_forwarded_to_and_it_follows_the_tab_in_front() {
+        let log = new_log();
+        let (tabs, _ground) = two_made(&log, 2);
+        let maker = Maker::new();
+        let mut make = || maker.make();
+        assert!(tabs.is_front(1) && !tabs.is_front(2), "tab 1 was selected");
+        assert!(tabs.front().is_none(), "no frame has placed the pages, so none is shown");
+        tabs.place(1.25, standard(), &mut make).expect("placed");
+        lines(&log);
+        let (events, _woken) = stand_in::listening();
+        let mouse = Mouse::new(events);
+        mouse.aim(tabs.front());
+        // The card's corner is the window's pixel 50, 50 at 125 percent: the pixel 75, 75 is the page's own 25, 25.
+        mouse.input(&moved_to(75, 75), &Wheel::system);
+        assert_eq!(lines(&log), ["p1 mouse 512 0x0 0 25,25"], "the page of the tab in front is sent the move");
+        tabs.select(2);
+        tabs.place(1.25, standard(), &mut make).expect("placed");
+        mouse.aim(tabs.front());
+        assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p2 fit 700x500 at 1.25", "p2 show true", "p1 mouse 675 0x0 0 0,0"], "the page that is no longer in front is told that the pointer has left it");
+        mouse.input(&moved_to(75, 75), &Wheel::system);
+        assert_eq!(lines(&log), ["p2 mouse 512 0x0 0 25,25"], "the next move is the other page's");
+        tabs.place(1.25, None, &mut make).expect("placed");
+        mouse.aim(tabs.front());
+        assert_eq!(lines(&log), ["keys give_back", "p2 show false", "p2 mouse 675 0x0 0 0,0"], "no card, no page that is shown: the mouse has nothing to go to");
+        assert_eq!(mouse.input(&moved_to(75, 75), &Wheel::system), mouse::unhandled(), "and the window keeps the event");
+        assert!(lines(&log).is_empty());
+    }
+
+    #[test]
+    fn a_tab_that_is_let_go_of_while_the_mouse_is_aimed_at_its_page_ends_the_aim_with_the_next_frame() {
+        let log = new_log();
+        let (tabs, _ground) = two_made(&log, 2);
+        let maker = Maker::new();
+        let mut make = || maker.make();
+        tabs.place(1.25, standard(), &mut make).expect("placed");
+        let (events, _woken) = stand_in::listening();
+        let mouse = Mouse::new(events);
+        mouse.aim(tabs.front());
+        mouse.input(&moved_to(75, 75), &Wheel::system);
+        lines(&log);
+        tabs.close(1);
+        assert!(tabs.front().is_none(), "the page of the tab that was let go of is not in front");
+        lines(&log);
+        mouse.aim(tabs.front());
+        assert_eq!(lines(&log), ["p1 mouse 675 0x0 0 0,0"], "it was still the mouse's, and is told the pointer has left it");
     }
 
     #[test]
