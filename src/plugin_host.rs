@@ -930,11 +930,17 @@ pub fn is_secret_env_name(name: &str) -> bool {
         || upper.starts_with("CLAUDE_")
 }
 
+/// The names of a Windows process that the system's own programs ask for, and that say nothing of a person: where the system is (`SystemRoot`,
+/// `SystemDrive`, `windir`: a program that is started without `SystemRoot` cannot open a socket, os error 10106, for its network library cannot
+/// find its own files), what runs a script (`ComSpec`, `PATHEXT`) and where a temporary file goes (`TEMP`, `TMP`: without them a program takes
+/// `C:\windows\`). A Unix has none of them. A build is started with them too: its environment is made from this one (`plugin_build::build_env`).
+pub const SYSTEM_ENV_VARS: [&str; 7] = ["SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP"];
+
 /// Builds the scrubbed environment map for a plugin child process.
 ///
-/// Only the allow-list (`HOME`, `USER`, `LOGNAME`, `LANG`, `PATH` with `/opt/homebrew/bin:/usr/local/bin` added,
-/// `TERM=dumb`, `NO_COLOR=1`, `CURSIO_SOCK`, `CURSIO_PLUGIN=<id>`) and the exact variable names listed by the
-/// user in `[plugin.<id>] env = [...]` are included. `CURSIO_PANE` is never passed even if listed.
+/// Only the allow-list (`HOME`, `USER`, `LOGNAME`, `LANG`, on Windows the names of `SYSTEM_ENV_VARS`, `PATH` with, on a Unix,
+/// `/opt/homebrew/bin:/usr/local/bin` added, `TERM=dumb`, `NO_COLOR=1`, `CURSIO_SOCK`, `CURSIO_PLUGIN=<id>`) and the exact variable names
+/// listed by the user in `[plugin.<id>] env = [...]` are included. `CURSIO_PANE` is never passed even if listed.
 pub fn build_plugin_env(
     plugin_id: &str,
     sock_path: &Path,
@@ -947,12 +953,24 @@ pub fn build_plugin_env(
             env.insert(key.to_string(), val);
         }
     }
+    // The names that Windows' own programs cannot start without: only where they are the system's.
+    if cfg!(windows) {
+        for key in SYSTEM_ENV_VARS {
+            if let Some(val) = lookup(key) {
+                env.insert(key.to_string(), val);
+            }
+        }
+    }
 
     let base_path = lookup("PATH").unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".to_string());
     let mut path_parts: Vec<String> = crate::agents::path_dirs(std::ffi::OsStr::new(&base_path)).iter().map(|dir| dir.to_string_lossy().into_owned()).collect();
-    for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
-        if !path_parts.iter().any(|part| part == extra) {
-            path_parts.push(extra.to_string());
+    // The two places of a Mac's package manager and of a Unix's own programs are places of those systems. Windows reads a name that begins with a slash
+    // as a folder of the current drive (`C:\opt\homebrew\bin`), which no one made and any account may.
+    if !cfg!(windows) {
+        for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            if !path_parts.iter().any(|part| part == extra) {
+                path_parts.push(extra.to_string());
+            }
         }
     }
     env.insert("PATH".to_string(), path_parts.join(&crate::os_exec::path_separator().to_string()));
@@ -4883,6 +4901,9 @@ mod windows_path_tests;
 // Which file a word of `run` stands for on this system (`demo.exe` where cargo builds that): the program that is started and the files that an approval pins.
 #[cfg(test)]
 mod run_names_tests;
+// What a plugin's process is given of the environment: the names that the system's own programs need, and the places of a Unix only on a Unix.
+#[cfg(test)]
+mod run_env_tests;
 #[cfg(test)]
 mod remove_tests;
 #[cfg(test)]
@@ -5032,8 +5053,9 @@ pattern = "*.linear"
         assert_eq!(env.get("NO_COLOR").map(String::as_str), Some("1"));
         assert_eq!(env.get("CURSIO_PLUGIN").map(String::as_str), Some("linear-tasks"));
         assert_eq!(env.get("CURSIO_SOCK").map(String::as_str), Some("/tmp/cursio.sock"));
-        assert!(env.get("PATH").unwrap().contains("/opt/homebrew/bin"));
-        assert!(env.get("PATH").unwrap().contains("/usr/local/bin"));
+        // The two places of a Unix are on a Unix's PATH and no other's: on Windows `/opt/homebrew/bin` is a folder of the current drive that any account may make.
+        assert_eq!(env.get("PATH").unwrap().contains("/opt/homebrew/bin"), !cfg!(windows));
+        assert_eq!(env.get("PATH").unwrap().contains("/usr/local/bin"), !cfg!(windows));
         assert!(!env.contains_key("CURSIO_PANE"));
         assert!(!env.contains_key("OPENAI_API_KEY"));
         assert!(!env.contains_key("ANTHROPIC_API_KEY"));
