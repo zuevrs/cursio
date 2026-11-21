@@ -95,8 +95,9 @@ offscreen = ["gui", "gpui-kit/test-support", "dep:image"]
 # The person's own pages in the Browser drawn by the system's web view (`browser_view = "native"`, `src/browser/native/`). A native view can stand between the window's
 # panes and what the window lays over them (its menus, sheets and palette) only where the window is drawn in layers, which GPUI Fast does and the GPUI that the program
 # is built on by default does not. The feature switches the whole renderer to GPUI Fast, so it is a build of its own and never the default: without it `native` in the
-# file is read as `mirror`. On Windows it also brings in the binding for that system's own web view, WebView2 (`webview2-com`, below), which nothing calls yet.
-native-browser = ["gui", "gpui-kit/gpui-fast", "dep:webview2-com"]
+# file is read as `mirror`. On Windows it also brings in the binding for that system's own web view, WebView2 (`webview2-com`, below) and the `windows` crate that names its
+# handles (`windows`, below); the Windows page is made as far as the layer it stands in (`src/browser/native/windows/`) and its pages are not shown yet.
+native-browser = ["gui", "gpui-kit/gpui-fast", "dep:webview2-com", "dep:windows"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The screen as an agent's eyes and hands (`cursio screen`): the list of windows,
@@ -191,6 +192,27 @@ raw-window-handle = { version = "0.6", optional = true }
 # their graph. It is built on the same `windows` crate as GPUI Fast's Windows layer, so a handle that one makes is the type that the other asks for, and on MSVC it links the
 # web view's loader into the program as a static library, so no `WebView2Loader.dll` has to stand beside it. The version is exact: a newer one is a step to look at, as for `markdown`.
 webview2-com = { version = "=0.39.1", optional = true }
+# The `windows` crate itself: the one copy that GPUI Fast's Windows layer and `webview2-com` are built on (the lock has one `windows 0.62`), named here so that the layer's handle (an
+# `IUnknown`) and the window's own (an `HWND`) are written by their types, as the crates that make them give them. Only a Windows build with `native-browser` takes it in, and the
+# features are the ones that the graph of that build has already, so no package and no feature is new to it.
+windows = { version = "0.62", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # On a Windows host only, and only for build.rs: the resource compiler's front end that puts the icon of the app (and, next to it, its version block and
 # its manifest) into cursio.exe and cursio-launch.exe, as release/windows/resource.rs says. It is the crate that GPUI's own build uses for its manifest, so

@@ -1,0 +1,1 @@
+//! What the pages keep and what they say of the state of the web view: the person's store, what is cleared, and what the page reports (rows 18 to 20, 29 and 32 of the plan for the Windows page). Not written yet.
