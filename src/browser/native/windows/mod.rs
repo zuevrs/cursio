@@ -7,7 +7,7 @@
 //! what the person's hand does (the buttons, the wheel and the pointer) and how it is sent to the page in front, since a page gets none of it by itself, and `cursor` is the table that turns the cursor that a page
 //! asks for into one that the window can draw; `text` is what typing needs of the host (the keys that are an input method's, and where the page stands in its window, which the input method's windows are put by),
 //! and `drops` is what is dragged into a page (the window's own drop target takes every drag that comes over the window, so a drop target of ours stands in front of it and gives the page the drags that are over it); `nav` is where a page is taken (the calls that take it, and the rule of where it may go) and `watch` is what a page tells while it is used (the handlers of its
-//! events); the other (`pick`) is declared here at once, and says which part it is for until that part is written.
+//! events), and `read` is what the window is told of the page itself (its address, its title, whether it loads and which way it can go, and why it did not load), told when it differs from what the window was told; the other (`pick`) is declared here at once, and says which part it is for until that part is written.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. A tab's page is made, hidden, some
@@ -18,7 +18,7 @@
 //! can draw it (`Host::cursor`, asked by the pane's paint; `Event::Cursor` has the window draw again when it changes). A page stands in its window where the card is, and is told when the window moves on the
 //! screen, so that the input method's windows and the page's menus stand where the person is typing and pointing (`text`). A drag of files, a link or some text that comes into the window from another program and
 //! is over the page is given to the page, and the page stays where it stands while such a drag is in the window (`Host::dragged_in`, asked by the pane). A page is taken where a person asks and only where the
-//! web is, and what it tells of a window, a download, a page that did not load and a process that ended is heard (`nav`, `watch`): the pages of a browser process that ended are made again, each at the address
+//! web is, and what it tells of a window, a download, its address, title, loading and history, a page that did not load and a process that ended is heard (`nav`, `watch`, `read`): the pages of a browser process that ended are made again, each at the address
 //! where it was, by the tabs when the window next places them. It is chosen by nothing
 //! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
 //! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
@@ -32,6 +32,7 @@ mod mouse;
 mod nav;
 mod pick;
 mod place;
+mod read;
 mod runtime;
 mod state;
 #[cfg(test)]

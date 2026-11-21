@@ -36,6 +36,7 @@
 
 use super::super::Go;
 use super::super::model::{Navigation, Place, Refusal, allowed_page, navigation};
+use super::read::Reading;
 use super::web::its;
 use std::time::{Duration, Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -118,9 +119,16 @@ pub(super) struct Going {
     at: Option<String>,
     /// The times that the page was loaded again after its process ended (`may_reload`).
     reloads: Mends,
+    /// What the window was told of the page, and what the events say of it that the page does not (row 18, `read`).
+    reading: Reading,
 }
 
 impl Going {
+    /// What the page tells the window of itself (`read`).
+    pub(super) fn reading(&mut self) -> &mut Reading {
+        &mut self.reading
+    }
+
     /// The system says that the page is at `uri` now (the address in its own form). Only an address that a page may go to is kept: the tab's own blank page and any other document that is not of the web are no place to take a
     /// page to again.
     pub(super) fn is_at(&mut self, uri: &str) {
@@ -220,9 +228,14 @@ pub(super) fn failure(success: bool, status: i32, http: u16) -> Option<String> {
         COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR => tr!("The page stopped on an error that the system does not name"),
         COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED => tr!("The server asks for a sign-in that was not given"),
         COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED => tr!("The proxy asks for a sign-in that was not given"),
-        _ => tr!("The page could not be loaded"),
+        _ => return Some(unnamed_failure()),
     };
     Some(words.to_string())
+}
+
+/// The plain words for a page that did not load, for a status that has none of its own (a refused connection says `UNKNOWN`), and for the system's page of an error before its status is known (`read`).
+pub(super) fn unnamed_failure() -> String {
+    tr!("The page could not be loaded").to_string()
 }
 
 /// Which of the runtime's processes ended, as far as a page is concerned.

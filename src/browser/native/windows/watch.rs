@@ -1,4 +1,4 @@
-//! What a page tells while it is used: the handlers of its events, which the system calls back (rows 13 to 17 of the plan for the Windows page).
+//! What a page tells while it is used: the handlers of its events, which the system calls back (rows 13 to 18 of the plan for the Windows page).
 //!
 //! A handler turns what the system said into plain values, asks the rule that is written for it (`nav` for where a page is taken, what a window, a download, a page that did not load or a process that ended is), does the
 //! one thing that the system lets it do about it (cancel a navigation, handle a request for a window, refuse a download, load a page again) and tells the window what the window has to hear (`wire::tell`). What a
@@ -10,11 +10,17 @@
 //! ended loads the page again with the page that the system calls it with (it holds no web view of its own, so that no page holds itself), or, for the browser process, sets the flag (`lost`) that every page of the
 //! environment shares and that the tabs' system reads to know that the environment is gone.
 //!
+//! WHAT A PAGE IS (row 18). The same handlers tell the window what the page is: the address, the title, whether the page loads, whether it can go back and forward, and whether it did not load. The rule is in
+//! `read` (what the events say, and what the page says of itself when they come); the handlers only give it the system's arguments, and put what it says in events (`said`). A start that is followed tells that the
+//! page loads, the commit of a document (`ContentLoading`) tells that a page of an error was shown, and the end of a navigation tells that the load ended or why the page did not load; a change of the address, the
+//! title or the history is read from the page. More than one event may come of one thing that the system said (`wire::tell_all`).
+//!
 //! The files that make handlers do not name the window at all, and a test reads them for it (`wire`).
 
 use super::super::model::{Change, Place, TabId};
 use super::super::{Event, Events};
 use super::nav::{self, Browse, Going, Process, Told};
+use super::read::{Says, or_nowhere};
 use super::web::its;
 use super::wire;
 use std::cell::{Cell, RefCell};
@@ -22,18 +28,32 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_REASON, COREWEBVIEW2_WEB_ERROR_STATUS, ICoreWebView2, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2DownloadStartingEventHandler,
+    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_REASON, COREWEBVIEW2_WEB_ERROR_STATUS, ICoreWebView2, ICoreWebView2ContentLoadingEventArgs, ICoreWebView2ContentLoadingEventHandler,
+    ICoreWebView2DocumentTitleChangedEventHandler, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2DownloadStartingEventHandler, ICoreWebView2HistoryChangedEventHandler,
     ICoreWebView2NavigationCompletedEventArgs, ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2NavigationStartingEventArgs,
     ICoreWebView2NavigationStartingEventHandler, ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2ProcessFailedEventArgs, ICoreWebView2ProcessFailedEventArgs2,
     ICoreWebView2ProcessFailedEventHandler, ICoreWebView2SourceChangedEventHandler, ICoreWebView2_4,
 };
-use webview2_com::{DownloadStartingEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler, take_pwstr};
+use webview2_com::{
+    ContentLoadingEventHandler, DocumentTitleChangedEventHandler, DownloadStartingEventHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler, take_pwstr,
+};
 use windows::core::{BOOL, Interface, PWSTR};
 
-/// The start of a navigation, as a handler is given it: the address that it is to, and the one thing that the handler can do about it.
+/// What a page said of itself, as the events that the window hears: one for each change.
+fn said(tab: TabId, changes: Vec<Change>) -> Vec<Event> {
+    changes.into_iter().map(|change| Event::Page { tab, change }).collect()
+}
+
+/// The start of a navigation, as a handler is given it: the address that it is to, who asked for it, and the one thing that the handler can do about it.
 pub(super) trait Start {
     /// The address, in the system's own form.
     fn uri(&self) -> Result<String, String>;
+    /// The system's number for the navigation: the same at each start of a redirect, at the commit of its document and at its end. A number that cannot be read is 0, which no navigation has.
+    fn id(&self) -> u64;
+    /// Whether a person asked for it. The system says so of what the program asks for as well (an address, a back, a forward), and not of what a page does by itself, nor of the system's own try again of its page of an
+    /// error (`read`). A flag that cannot be read says no.
+    fn by_a_person(&self) -> bool;
     /// The navigation is not made.
     fn cancel(&self) -> Result<(), String>;
 }
@@ -46,6 +66,21 @@ impl Start for ICoreWebView2NavigationStartingEventArgs {
         Ok(take_pwstr(text))
     }
 
+    fn id(&self) -> u64 {
+        let mut id = 0u64;
+        // SAFETY: as above.
+        match unsafe { self.NavigationId(&mut id) } {
+            Ok(()) => id,
+            Err(_) => 0,
+        }
+    }
+
+    fn by_a_person(&self) -> bool {
+        let mut yes = BOOL(0);
+        // SAFETY: as above.
+        unsafe { self.IsUserInitiated(&mut yes) }.is_ok() && yes.as_bool()
+    }
+
     fn cancel(&self) -> Result<(), String> {
         // SAFETY: as above.
         unsafe { self.SetCancel(true) }.map_err(its("SetCancel"))
@@ -53,27 +88,38 @@ impl Start for ICoreWebView2NavigationStartingEventArgs {
 }
 
 /// What a handler does with the start of a navigation of `place` in the page of `tab`: it asks the rule, cancels what is not followed, and says what the window is to hear. An address that cannot be read is not
-/// followed (a page that cannot be vetted goes nowhere), and a navigation that is not followed and cannot be cancelled is the end of the web view: the page cannot be held to what the plan says it may do.
-fn on_start(args: &dyn Start, place: Place, tab: TabId, going: &RefCell<Going>) -> Option<Event> {
-    let told = match args.uri() {
-        Ok(uri) => going.borrow_mut().starting(place, &uri),
+/// followed (a page that cannot be vetted goes nowhere), and a navigation that is not followed and cannot be cancelled is the end of the web view: the page cannot be held to what the plan says it may do. A navigation
+/// of the page itself that is followed is a load of the page (`read`); one of a frame, or one that is not followed, is none.
+fn on_start(args: &dyn Start, page: &dyn Says, place: Place, tab: TabId, going: &RefCell<Going>) -> Vec<Event> {
+    let (uri, told) = match args.uri() {
+        Ok(uri) => {
+            let told = going.borrow_mut().starting(place, &uri);
+            (uri, told)
+        }
         Err(why) => {
             log::warn!("the address of a navigation in tab {tab} could not be read, so it is not followed: {why}");
-            Told { cancel: true, say: None }
+            (String::new(), Told { cancel: true, say: None })
         }
     };
+    let followed = !told.cancel;
     let cancelled = if told.cancel { args.cancel() } else { Ok(()) };
     match (cancelled, told.say) {
-        (Err(why), _) => Some(Event::Down { why: format!("a navigation in tab {tab} that is not followed could not be cancelled: {why}") }),
-        (Ok(()), Some(what)) => Some(Event::Refused { tab, what }),
-        (Ok(()), None) => None,
+        (Err(why), _) => vec![Event::Down { why: format!("a navigation in tab {tab} that is not followed could not be cancelled: {why}") }],
+        (Ok(()), Some(what)) => vec![Event::Refused { tab, what }],
+        (Ok(()), None) if followed && place == Place::Main => said(tab, going.borrow_mut().reading().starting(page, args.id(), &uri, args.by_a_person())),
+        (Ok(()), None) => Vec::new(),
     }
 }
 
 /// The handler of the starts of the navigations of `place`: the page itself (`NavigationStarting`) or its frames (`FrameNavigationStarting`, which the system gives the same arguments).
 fn start_handler(place: Place, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> ICoreWebView2NavigationStartingEventHandler {
     let (handler_events, going) = (events.clone(), going.clone());
-    NavigationStartingEventHandler::create(Box::new(move |_page, args| wire::tell(&handler_events, || on_start(&args?, place, tab, &going))))
+    NavigationStartingEventHandler::create(Box::new(move |page, args| {
+        wire::tell_all(&handler_events, || match &args {
+            Some(args) => on_start(args, or_nowhere(&page), place, tab, &going),
+            None => Vec::new(),
+        })
+    }))
 }
 
 /// A request of a page for a window of its own, as a handler is given it: the address, whether a person asked, and the one thing that the handler can do about it.
@@ -191,6 +237,8 @@ fn download_handler(tab: TabId, events: &Arc<Events>) -> ICoreWebView2DownloadSt
 
 /// How a navigation of the page itself ended, as a handler is given it. A value that cannot be read is the one that says nothing went wrong: a page is not told as a failure for what the system did not say.
 pub(super) trait Ended {
+    /// The system's number for the navigation (`Start::id`).
+    fn id(&self) -> u64;
     /// Whether the page loaded.
     fn success(&self) -> bool;
     /// The system's number for what went wrong (`COREWEBVIEW2_WEB_ERROR_STATUS`).
@@ -199,12 +247,23 @@ pub(super) trait Ended {
     fn http(&self) -> u16;
 }
 
-/// What a handler does with the end of a navigation of the page of `tab`: a page that did not load is told to the window as a failure, in the words that `nav::failure` has for it.
-fn on_completed(args: &dyn Ended, tab: TabId) -> Option<Event> {
-    nav::failure(args.success(), args.status(), args.http()).map(|why| Event::Page { tab, change: Change::Failed(why) })
+/// What a handler does with the end of a navigation of the page of `tab`: a page that did not load is told to the window as a failure, in the words that `nav::failure` has for it, and a page that does not load any
+/// more is told so (`read`).
+fn on_completed(args: &dyn Ended, page: &dyn Says, tab: TabId, going: &RefCell<Going>) -> Vec<Event> {
+    let failure = nav::failure(args.success(), args.status(), args.http());
+    said(tab, going.borrow_mut().reading().ended(page, args.id(), failure))
 }
 
 impl Ended for ICoreWebView2NavigationCompletedEventArgs {
+    fn id(&self) -> u64 {
+        let mut id = 0u64;
+        // SAFETY: the arguments are a live object of the event that is being handled, on this thread.
+        match unsafe { self.NavigationId(&mut id) } {
+            Ok(()) => id,
+            Err(_) => 0,
+        }
+    }
+
     fn success(&self) -> bool {
         let mut yes = BOOL(0);
         // SAFETY: the arguments are a live object of the event that is being handled, on this thread.
@@ -236,9 +295,72 @@ impl Ended for ICoreWebView2NavigationCompletedEventArgs {
 }
 
 /// The handler of the ends of the navigations of the page itself.
-fn completed_handler(tab: TabId, events: &Arc<Events>) -> ICoreWebView2NavigationCompletedEventHandler {
-    let handler_events = events.clone();
-    NavigationCompletedEventHandler::create(Box::new(move |_page, args| wire::tell(&handler_events, || on_completed(&args?, tab))))
+fn completed_handler(tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> ICoreWebView2NavigationCompletedEventHandler {
+    let (handler_events, going) = (events.clone(), going.clone());
+    NavigationCompletedEventHandler::create(Box::new(move |page, args| {
+        wire::tell_all(&handler_events, || match &args {
+            Some(args) => on_completed(args, or_nowhere(&page), tab, &going),
+            None => Vec::new(),
+        })
+    }))
+}
+
+/// A document that the page committed, as a handler is given it.
+pub(super) trait Committed {
+    /// The system's number for the navigation that the document is of (`Start::id`).
+    fn id(&self) -> u64;
+    /// Whether the document is the system's own page of an error. A flag that cannot be read says no.
+    fn error_page(&self) -> bool;
+}
+
+impl Committed for ICoreWebView2ContentLoadingEventArgs {
+    fn id(&self) -> u64 {
+        let mut id = 0u64;
+        // SAFETY: the arguments are a live object of the event that is being handled, on this thread.
+        match unsafe { self.NavigationId(&mut id) } {
+            Ok(()) => id,
+            Err(_) => 0,
+        }
+    }
+
+    fn error_page(&self) -> bool {
+        let mut yes = BOOL(0);
+        // SAFETY: as above.
+        unsafe { self.IsErrorPage(&mut yes) }.is_ok() && yes.as_bool()
+    }
+}
+
+/// What a handler does with the commit of a document of the page of `tab`: a page of an error is told as failed before its title comes, and any other document is a page that loads (`read`).
+fn on_commit(args: &dyn Committed, page: &dyn Says, tab: TabId, going: &RefCell<Going>) -> Vec<Event> {
+    said(tab, going.borrow_mut().reading().committed(page, args.id(), args.error_page()))
+}
+
+/// The handler of the documents that the page commits (`ContentLoading`).
+fn commit_handler(tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> ICoreWebView2ContentLoadingEventHandler {
+    let (handler_events, going) = (events.clone(), going.clone());
+    ContentLoadingEventHandler::create(Box::new(move |page, args| {
+        wire::tell_all(&handler_events, || match &args {
+            Some(args) => on_commit(args, or_nowhere(&page), tab, &going),
+            None => Vec::new(),
+        })
+    }))
+}
+
+/// What a handler does when the page of `tab` says that its address, its title or its history changed: what differs from what the window was told is told (`read`).
+fn on_changed(page: &dyn Says, tab: TabId, going: &RefCell<Going>) -> Vec<Event> {
+    said(tab, going.borrow_mut().reading().changed(page))
+}
+
+/// The handler of the changes of the page's title.
+fn title_handler(tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> ICoreWebView2DocumentTitleChangedEventHandler {
+    let (handler_events, going) = (events.clone(), going.clone());
+    DocumentTitleChangedEventHandler::create(Box::new(move |page, _args| wire::tell_all(&handler_events, || on_changed(or_nowhere(&page), tab, &going))))
+}
+
+/// The handler of the changes of the page's history (what it can go back and forward to).
+fn history_handler(tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> ICoreWebView2HistoryChangedEventHandler {
+    let (handler_events, going) = (events.clone(), going.clone());
+    HistoryChangedEventHandler::create(Box::new(move |page, _args| wire::tell_all(&handler_events, || on_changed(or_nowhere(&page), tab, &going))))
 }
 
 /// A process of the runtime that ended, as a handler is given it.
@@ -329,7 +451,8 @@ impl Where for ICoreWebView2 {
     }
 }
 
-/// What a handler does when the system says that the address of the page of `tab` changed: where the page is is kept (`Going::is_at`), for a page that has to be made again where this one was. Nobody is told.
+/// What a handler does when the system says that the address of the page of `tab` changed: where the page is is kept (`Going::is_at`), for a page that has to be made again where this one was. What the window is
+/// told of the change is `on_changed`'s.
 fn on_source(page: &dyn Where, tab: TabId, going: &RefCell<Going>) {
     match page.source() {
         Ok(uri) => going.borrow_mut().is_at(&uri),
@@ -341,9 +464,11 @@ fn on_source(page: &dyn Where, tab: TabId, going: &RefCell<Going>) {
 fn source_handler(tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> ICoreWebView2SourceChangedEventHandler {
     let (handler_events, going) = (events.clone(), going.clone());
     SourceChangedEventHandler::create(Box::new(move |page, _args| {
-        wire::tell(&handler_events, || {
-            on_source(&page?, tab, &going);
-            None
+        wire::tell_all(&handler_events, || {
+            if let Some(page) = &page {
+                on_source(page, tab, &going);
+            }
+            on_changed(or_nowhere(&page), tab, &going)
         })
     }))
 }
@@ -359,6 +484,9 @@ pub(super) struct Watching {
     download: Cell<Option<i64>>,
     source: Cell<Option<i64>>,
     died: Cell<Option<i64>>,
+    content: Cell<Option<i64>>,
+    title: Cell<Option<i64>>,
+    history: Cell<Option<i64>>,
 }
 
 impl Watching {
@@ -374,6 +502,9 @@ impl Watching {
             download: Cell::new(None),
             source: Cell::new(None),
             died: Cell::new(None),
+            content: Cell::new(None),
+            title: Cell::new(None),
+            history: Cell::new(None),
         };
         match watching.add_all(tab, events, going, lost) {
             Ok(()) => Ok(watching),
@@ -393,7 +524,7 @@ impl Watching {
         unsafe { self.view.add_FrameNavigationStarting(&start_handler(Place::Frame, tab, events, going), &mut token) }.map_err(its("add_FrameNavigationStarting"))?;
         self.frame_starting.set(Some(token));
         // SAFETY: as above.
-        unsafe { self.view.add_NavigationCompleted(&completed_handler(tab, events), &mut token) }.map_err(its("add_NavigationCompleted"))?;
+        unsafe { self.view.add_NavigationCompleted(&completed_handler(tab, events, going), &mut token) }.map_err(its("add_NavigationCompleted"))?;
         self.completed.set(Some(token));
         // SAFETY: as above.
         unsafe { self.view.add_NewWindowRequested(&window_handler(tab, events), &mut token) }.map_err(its("add_NewWindowRequested"))?;
@@ -408,6 +539,15 @@ impl Watching {
         // SAFETY: as above.
         unsafe { self.view.add_ProcessFailed(&died_handler(tab, events, going, lost), &mut token) }.map_err(its("add_ProcessFailed"))?;
         self.died.set(Some(token));
+        // SAFETY: as above.
+        unsafe { self.view.add_ContentLoading(&commit_handler(tab, events, going), &mut token) }.map_err(its("add_ContentLoading"))?;
+        self.content.set(Some(token));
+        // SAFETY: as above.
+        unsafe { self.view.add_DocumentTitleChanged(&title_handler(tab, events, going), &mut token) }.map_err(its("add_DocumentTitleChanged"))?;
+        self.title.set(Some(token));
+        // SAFETY: as above.
+        unsafe { self.view.add_HistoryChanged(&history_handler(tab, events, going), &mut token) }.map_err(its("add_HistoryChanged"))?;
+        self.history.set(Some(token));
         Ok(())
     }
 
@@ -435,6 +575,15 @@ impl Watching {
         if let Some(token) = self.died.take() {
             note("ProcessFailed", unsafe { self.view.remove_ProcessFailed(token) });
         }
+        if let Some(token) = self.content.take() {
+            note("ContentLoading", unsafe { self.view.remove_ContentLoading(token) });
+        }
+        if let Some(token) = self.title.take() {
+            note("DocumentTitleChanged", unsafe { self.view.remove_DocumentTitleChanged(token) });
+        }
+        if let Some(token) = self.history.take() {
+            note("HistoryChanged", unsafe { self.view.remove_HistoryChanged(token) });
+        }
     }
 }
 
@@ -448,6 +597,7 @@ fn note(what: &str, result: windows::core::Result<()>) {
 #[cfg(test)]
 mod tests {
     use super::super::super::model::{Change, Refusal};
+    use super::super::read::Face;
     use super::*;
 
     /// The start of a navigation that writes whether it was cancelled, and refuses to read or to cancel where it is told to.
@@ -455,11 +605,13 @@ mod tests {
         uri: Result<String, String>,
         refuses_cancel: bool,
         cancelled: Cell<bool>,
+        id: u64,
+        person: bool,
     }
 
     impl Attempt {
         fn to(uri: &str) -> Attempt {
-            Attempt { uri: Ok(uri.to_string()), refuses_cancel: false, cancelled: Cell::new(false) }
+            Attempt { uri: Ok(uri.to_string()), refuses_cancel: false, cancelled: Cell::new(false), id: 1, person: true }
         }
     }
 
@@ -468,32 +620,64 @@ mod tests {
             self.uri.clone()
         }
 
+        fn id(&self) -> u64 {
+            self.id
+        }
+
+        fn by_a_person(&self) -> bool {
+            self.person
+        }
+
         fn cancel(&self) -> Result<(), String> {
             self.cancelled.set(true);
             if self.refuses_cancel { Err("the navigation is past cancelling".to_string()) } else { Ok(()) }
         }
     }
 
-    fn heard(args: &Attempt, place: Place, going: &RefCell<Going>) -> Option<Event> {
-        on_start(args, place, 4, going)
+    /// What the window hears of the start of a navigation in the page of tab 4, which says where it is by `page`.
+    fn heard_on(args: &Attempt, page: &Face, place: Place, going: &RefCell<Going>) -> Vec<Event> {
+        on_start(args, page, place, 4, going)
+    }
+
+    fn heard(args: &Attempt, place: Place, going: &RefCell<Going>) -> Vec<Event> {
+        heard_on(args, &Face::at("https://example.com/", "Example", false, false), place, going)
+    }
+
+    /// What the window hears of a page of tab `tab` that says these things of itself.
+    fn page(tab: u32, changes: Vec<Change>) -> Vec<Event> {
+        changes.into_iter().map(|change| Event::Page { tab, change }).collect()
+    }
+
+    /// A page at rest that the window was told all about: what the reading of it has seen is not told again.
+    fn at_rest() -> (RefCell<Going>, Face) {
+        let (going, face) = (RefCell::new(Going::default()), Face::at("https://example.com/", "Example", false, false));
+        let _ = going.borrow_mut().reading().changed(&face);
+        (going, face)
     }
 
     #[test]
-    fn a_start_that_a_page_may_make_is_left_alone_and_the_window_hears_nothing() {
-        let going = RefCell::new(Going::default());
-        for (place, uri) in [(Place::Main, "https://example.com/a?b=c"), (Place::Main, "about:blank"), (Place::Frame, "https://example.com/embed"), (Place::Frame, "data:text/html,x"), (Place::Frame, "blob:https://example.com/9")] {
+    fn a_start_that_a_page_may_make_is_left_alone_and_the_window_hears_only_that_the_page_loads() {
+        for (place, uri, loads) in [
+            (Place::Main, "https://example.com/a?b=c", true),
+            (Place::Main, "about:blank", true),
+            (Place::Frame, "https://example.com/embed", false),
+            (Place::Frame, "data:text/html,x", false),
+            (Place::Frame, "blob:https://example.com/9", false),
+        ] {
+            let going = RefCell::new(Going::default());
             let args = Attempt::to(uri);
-            assert_eq!(heard(&args, place, &going), None, "{uri}");
+            let told = if loads { page(4, vec![Change::Loading(true)]) } else { Vec::new() };
+            assert_eq!(heard(&args, place, &going), told, "{uri}");
             assert!(!args.cancelled.get(), "{uri}: followed");
         }
     }
 
     #[test]
-    fn a_start_that_leaves_the_web_is_cancelled_and_the_window_is_told_what_was_refused() {
+    fn a_start_that_leaves_the_web_is_cancelled_and_the_window_is_told_what_was_refused_and_that_no_page_loads() {
         let going = RefCell::new(Going::default());
         for uri in ["file:///C:/Windows/win.ini", "mailto:a@b.c", "javascript:alert(1)", "ms-settings:display", "https://example.com@elsewhere.test/"] {
             let args = Attempt::to(uri);
-            assert_eq!(heard(&args, Place::Main, &going), Some(Event::Refused { tab: 4, what: Refusal::Address }), "{uri}");
+            assert_eq!(heard(&args, Place::Main, &going), vec![Event::Refused { tab: 4, what: Refusal::Address }], "{uri}");
             assert!(args.cancelled.get(), "{uri}: cancelled");
         }
     }
@@ -502,24 +686,24 @@ mod tests {
     fn a_frame_that_is_stopped_is_cancelled_and_the_window_is_not_told() {
         let going = RefCell::new(Going::default());
         let args = Attempt::to("file:///C:/Windows/win.ini");
-        assert_eq!(heard(&args, Place::Frame, &going), None);
+        assert_eq!(heard(&args, Place::Frame, &going), Vec::new());
         assert!(args.cancelled.get());
     }
 
     #[test]
     fn an_address_that_cannot_be_read_is_not_followed_and_the_window_is_not_told() {
         let going = RefCell::new(Going::default());
-        let args = Attempt { uri: Err("the system gave no text".to_string()), refuses_cancel: false, cancelled: Cell::new(false) };
-        assert_eq!(heard(&args, Place::Main, &going), None);
+        let args = Attempt { uri: Err("the system gave no text".to_string()), ..Attempt::to("") };
+        assert_eq!(heard(&args, Place::Main, &going), Vec::new());
         assert!(args.cancelled.get(), "a page that cannot be vetted goes nowhere");
     }
 
     #[test]
     fn a_navigation_that_is_not_followed_and_cannot_be_cancelled_is_the_end_of_the_web_view() {
         let going = RefCell::new(Going::default());
-        let args = Attempt { uri: Ok("file:///C:/Windows/win.ini".to_string()), refuses_cancel: true, cancelled: Cell::new(false) };
-        match heard(&args, Place::Main, &going) {
-            Some(Event::Down { why }) => assert!(why.contains("tab 4") && why.contains("could not be cancelled") && why.contains("past cancelling"), "{why}"),
+        let args = Attempt { refuses_cancel: true, ..Attempt::to("file:///C:/Windows/win.ini") };
+        match heard(&args, Place::Main, &going).as_slice() {
+            [Event::Down { why }] => assert!(why.contains("tab 4") && why.contains("could not be cancelled") && why.contains("past cancelling"), "{why}"),
             other => panic!("the page cannot be held, which the window is told as the end of the web view: {other:?}"),
         }
     }
@@ -659,14 +843,25 @@ mod tests {
         }
     }
 
-    /// The end of a navigation, with the three things that a handler reads of it.
+    /// The end of a navigation (number 1, as `Attempt` starts them), with the three things that a handler reads of it.
     struct Finish {
         success: bool,
         status: i32,
         http: u16,
+        id: u64,
+    }
+
+    impl Finish {
+        fn of(success: bool, status: i32, http: u16) -> Finish {
+            Finish { success, status, http, id: 1 }
+        }
     }
 
     impl Ended for Finish {
+        fn id(&self) -> u64 {
+            self.id
+        }
+
         fn success(&self) -> bool {
             self.success
         }
@@ -682,16 +877,17 @@ mod tests {
 
     #[test]
     fn a_page_that_did_not_load_is_told_to_the_window_as_a_failure_in_the_words_of_its_status() {
-        let finish = Finish { success: false, status: 13, http: 0 };
-        assert_eq!(on_completed(&finish, 4), Some(Event::Page { tab: 4, change: Change::Failed("The server's name could not be found".to_string()) }));
-        let refused = Finish { success: false, status: 0, http: 0 };
-        assert_eq!(on_completed(&refused, 9), Some(Event::Page { tab: 9, change: Change::Failed("The page could not be loaded".to_string()) }));
+        let (going, face) = at_rest();
+        assert_eq!(on_completed(&Finish::of(false, 13, 0), &face, 4, &going), page(4, vec![Change::Failed("The server's name could not be found".to_string())]));
+        let (going, face) = at_rest();
+        assert_eq!(on_completed(&Finish::of(false, 0, 0), &face, 9, &going), page(9, vec![Change::Failed("The page could not be loaded".to_string())]));
     }
 
     #[test]
     fn a_page_that_loaded_or_was_stopped_or_was_answered_by_a_server_with_an_error_is_not_told_as_a_failure() {
         for (success, status, http) in [(true, 0, 200), (true, 0, 0), (false, 9, 0), (false, 14, 0), (false, 0, 404), (false, 0, 500)] {
-            assert_eq!(on_completed(&Finish { success, status, http }, 4), None, "success {success}, status {status}, http {http}");
+            let (going, face) = at_rest();
+            assert_eq!(on_completed(&Finish::of(success, status, http), &face, 4, &going), Vec::new(), "success {success}, status {status}, http {http}");
         }
     }
 
@@ -700,14 +896,77 @@ mod tests {
         let going = RefCell::new(Going::default());
         going.borrow_mut().asks_for_blank();
         let own = "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+";
-        for _ in 0..2 {
+        for told in [page(4, vec![Change::Loading(true)]), Vec::new()] {
             let args = Attempt::to(own);
-            assert_eq!(heard(&args, Place::Main, &going), None);
+            assert_eq!(heard(&args, Place::Main, &going), told, "the page loads, and is told to once");
             assert!(!args.cancelled.get());
         }
         let other = Attempt::to("data:text/html;charset=utf-8;base64,PGI+eDwvYj4=");
-        assert!(matches!(heard(&other, Place::Main, &going), Some(Event::Refused { .. })));
+        assert!(matches!(heard(&other, Place::Main, &going).as_slice(), [Event::Refused { .. }]));
         assert!(other.cancelled.get());
+    }
+
+    #[test]
+    fn a_navigation_that_is_followed_tells_the_window_that_the_page_loads_and_its_end_that_it_stopped() {
+        let (going, face) = at_rest();
+        assert_eq!(heard_on(&Attempt::to("https://example.com/b"), &face, Place::Main, &going), page(4, vec![Change::Loading(true)]));
+        assert_eq!(on_completed(&Finish::of(true, 0, 200), &face, 4, &going), page(4, vec![Change::Loading(false)]));
+    }
+
+    #[test]
+    fn a_navigation_that_the_handler_cancelled_is_no_load_and_its_end_says_nothing_of_the_page() {
+        let (going, face) = at_rest();
+        assert_eq!(heard_on(&Attempt::to("mailto:a@b.c"), &face, Place::Main, &going), vec![Event::Refused { tab: 4, what: Refusal::Address }]);
+        assert_eq!(on_completed(&Finish::of(false, 14, 0), &face, 4, &going), Vec::new(), "the end of a navigation that was cancelled says `operation cancelled`");
+    }
+
+    /// The commit of a document, with its number and whether it is the system's page of an error.
+    struct Commit {
+        id: u64,
+        error: bool,
+    }
+
+    impl Committed for Commit {
+        fn id(&self) -> u64 {
+            self.id
+        }
+
+        fn error_page(&self) -> bool {
+            self.error
+        }
+    }
+
+    #[test]
+    fn a_page_of_an_error_is_told_as_failed_when_it_commits_and_the_systems_own_try_again_is_no_load() {
+        let (going, face) = at_rest();
+        let gone = "https://gone.invalid/";
+        assert_eq!(heard_on(&Attempt::to(gone), &face, Place::Main, &going), page(4, vec![Change::Loading(true)]));
+        face.show(gone, "Example", false, false);
+        assert_eq!(on_commit(&Commit { id: 1, error: true }, &face, 4, &going), page(4, vec![Change::Url(gone.to_string()), Change::Failed("The page could not be loaded".to_string())]));
+        assert_eq!(on_completed(&Finish::of(false, 13, 0), &face, 4, &going), page(4, vec![Change::Failed("The server's name could not be found".to_string())]));
+        // A second later the system loads the page of the error again, with no word of a person, at the address that the page is at, and ends it as `connection aborted`.
+        let again = Attempt { person: false, id: 2, ..Attempt::to(gone) };
+        assert_eq!(heard_on(&again, &face, Place::Main, &going), Vec::new());
+        assert_eq!(on_completed(&Finish { id: 2, ..Finish::of(false, 9, 0) }, &face, 4, &going), Vec::new());
+    }
+
+    #[test]
+    fn what_the_page_says_of_itself_is_told_as_it_changes_in_the_order_address_title_history() {
+        let (going, face) = at_rest();
+        assert_eq!(heard_on(&Attempt::to("https://example.com/b"), &face, Place::Main, &going), page(4, vec![Change::Loading(true)]));
+        face.show("https://example.com/b", "B", true, false);
+        assert_eq!(on_changed(&face, 4, &going), page(4, vec![Change::Url("https://example.com/b".to_string()), Change::Title("B".to_string()), Change::History { back: true, forward: false }]));
+        assert_eq!(on_changed(&face, 4, &going), Vec::new(), "what the window was told is not told again");
+    }
+
+    #[test]
+    fn a_handler_that_is_given_no_page_still_cancels_and_still_tells_how_a_load_ended() {
+        let going = RefCell::new(Going::default());
+        let args = Attempt::to("mailto:a@b.c");
+        assert_eq!(on_start(&args, or_nowhere(&None), Place::Main, 4, &going), vec![Event::Refused { tab: 4, what: Refusal::Address }]);
+        assert!(args.cancelled.get());
+        assert_eq!(on_completed(&Finish::of(false, 13, 0), or_nowhere(&None), 4, &going), page(4, vec![Change::Failed("The server's name could not be found".to_string())]));
+        assert_eq!(on_changed(or_nowhere(&None), 4, &going), page(4, vec![Change::Loading(false)]), "a page that says nothing has no address, title or history to tell, and it is at rest");
     }
 
     /// A process that ended, with the kind that the system gave (or the reason that it could not be read).

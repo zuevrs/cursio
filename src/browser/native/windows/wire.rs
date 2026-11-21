@@ -28,6 +28,16 @@ pub(super) fn tell(events: &Events, make: impl FnOnce() -> Option<Event>) -> win
     Ok(())
 }
 
+/// `tell` for a handler that has more than one thing to say of what the system said (a page that changed in more than one way): the events are put in the queue in order, the window is woken for each, and a panic is
+/// told as one event of the end of the web view, with none of what `make` had not finished saying.
+pub(super) fn tell_all(events: &Events, make: impl FnOnce() -> Vec<Event>) -> windows::core::Result<()> {
+    match catch_unwind(AssertUnwindSafe(make)) {
+        Ok(told) => told.into_iter().for_each(|event| events.push(event)),
+        Err(panic) => events.push(Event::Down { why: format!("a handler of the web view panicked: {}", panic_words(panic.as_ref())) }),
+    }
+    Ok(())
+}
+
 /// What a panic said, where it said it in words.
 fn panic_words(panic: &(dyn Any + Send)) -> &str {
     panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str)).unwrap_or("it said nothing in words")
@@ -121,8 +131,32 @@ mod tests {
     }
 
     #[test]
+    fn a_handler_with_more_than_one_thing_to_say_pushes_them_in_order_and_wakes_the_window_for_each() {
+        let (events, mut woken) = stand_in::listening();
+        assert!(tell_all(&events, || vec![down("first"), down("second"), down("third")]).is_ok());
+        assert_eq!(told_in_words(&events), ["first", "second", "third"]);
+        let mut wakes = 0;
+        while woken.try_recv().is_ok() {
+            wakes += 1;
+        }
+        assert_eq!(wakes, 3, "one wake for each event");
+        assert!(tell_all(&events, Vec::new).is_ok());
+        assert!(events.take().is_empty(), "nothing to say is not told");
+        assert!(woken.try_recv().is_err(), "and does not wake the window");
+    }
+
+    #[test]
+    fn a_handler_with_many_things_to_say_that_panics_is_told_as_one_end_of_the_web_view_and_does_not_cross_into_the_system() {
+        let (events, _woken) = stand_in::listening();
+        assert!(tell_all(&events, || panic!("a text of the handler")).is_ok());
+        let told = told_in_words(&events);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].contains("panicked") && told[0].contains("a text of the handler"), "{}", told[0]);
+    }
+
+    #[test]
     fn the_files_that_make_handlers_know_no_window() {
-        for (name, text) in [("runtime.rs", include_str!("runtime.rs")), ("wire.rs", include_str!("wire.rs")), ("web.rs", include_str!("web.rs")), ("watch.rs", include_str!("watch.rs"))] {
+        for (name, text) in [("runtime.rs", include_str!("runtime.rs")), ("wire.rs", include_str!("wire.rs")), ("web.rs", include_str!("web.rs")), ("watch.rs", include_str!("watch.rs")), ("read.rs", include_str!("read.rs"))] {
             for word in [concat!("gpui", "_kit"), concat!("gpui", "::"), concat!("&mut ", "Window"), concat!("Context", "<")] {
                 assert!(!text.contains(word), "{name} names the window ({word}): a handler would be able to run window code");
             }

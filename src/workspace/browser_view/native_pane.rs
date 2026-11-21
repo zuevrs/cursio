@@ -663,9 +663,10 @@ impl Workspace {
         }
     }
 
-    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), that a
-    /// page did not load, that a page stopped and was loaded again (a page whose process ended, or each page when the browser's did and the pages were made again), that a page asked for a window, what a page refused to do, how
-    /// the clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
+    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), what a
+    /// page says of itself (its address, its title, whether it loads, which way it can go, that it did not load), that a page stopped and was loaded again (a page whose process ended, or each page when the browser's did and the
+    /// pages were made again), that a page asked for a window, what a page refused to do, how the clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and the window keeps its pictures
+    /// for the rest of its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
@@ -719,7 +720,7 @@ impl Workspace {
         gpui_kit::Keystroke { modifiers: gpui_kit::Modifiers { control: stroke.ctrl, alt: stroke.alt, shift: stroke.shift, ..Default::default() }, key: stroke.key.clone(), key_char: None }
     }
 
-    /// A tab's page said something of itself. The Mac's web view says all of it, and the one of Windows that a page did not load (`native_hear`); a window test that stands in for a view says what its one page's address is.
+    /// A tab's page said something of itself. The web view of either system says all of it (`native_hear`); a window test that stands in for a view says what its one page's address is.
     #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), all(test, feature = "offscreen")))]
     pub(super) fn native_page_said(&mut self, tab: TabId, change: model::Change, cx: &mut Context<Self>) {
         let Some(native) = self.browser.native.as_mut() else { return };
