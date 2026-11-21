@@ -58,6 +58,11 @@ fn home_of(name: &str) -> (PathBuf, Places) {
 fn folder_of(home: &Path, agent: Agent) -> PathBuf {
     let folder = agent.spec().default_home_in(home);
     std::fs::create_dir_all(&folder).unwrap();
+    // Mended to the new fact (the real look of Devin's card): Cursio puts its hooks into the file that Devin makes for itself (`config.json`) and never makes that file, so the folder of
+    // a Devin that has run has it, with a key of its own in it as a person's has.
+    if agent.id() == crate::vendors::VendorId::Devin {
+        std::fs::write(folder.join("config.json"), "{\"version\": 1}\n").unwrap();
+    }
     folder
 }
 

@@ -730,6 +730,10 @@ impl VendorHooks for ClaudeHooks {
         if report.get("hookEventName").is_some() || text(report, "hook_event_name") != Some("Stop") {
             return None;
         }
+        // A Devin session that ran this copy of the hook is not a turn of Claude Code's either (`claude` says nothing of it).
+        if super::devin::is_devin_report(report, super::devin::env_says_devin()) {
+            return None;
+        }
         Some(effort_of(report))
     }
 
@@ -762,6 +766,10 @@ impl VendorHooks for ClaudeHooks {
             return None;
         }
         if !matches!(text(report, "source"), None | Some("startup" | "resume" | "clear" | "compact" | "fork")) {
+            return None;
+        }
+        // A Devin session that ran this copy of the hook is not Claude Code's: nothing says that its start takes what a hook prints (`can_take_session_start_hint`).
+        if super::devin::is_devin_report(report, super::devin::env_says_devin()) {
             return None;
         }
         Some(
@@ -910,6 +918,11 @@ pub fn claude(report: &Value) -> Verdict {
     }
     if event.starts_with(|first: char| first.is_ascii_lowercase()) {
         return super::cursor::cursor(report);
+    }
+    // Devin reads the settings of Claude Code too, so the hooks that Cursio put there run for a Devin session as well and would tell its pane as Claude Code, with Devin's ids. Devin's own
+    // entry (`devin::devin`) tells it, and this copy says nothing, so that a pane is told once, and never as the wrong agent.
+    if super::devin::is_devin_report(report, super::devin::env_says_devin()) {
+        return Verdict::Nothing;
     }
     match event {
         // Work begins, with what it was asked... (When a helper is done, what it

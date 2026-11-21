@@ -1,25 +1,38 @@
 //! Vendor specification for Devin CLI, the coding agent of Cognition (the program `devin`).
 //!
 //! Devin speaks the Agent Client Protocol itself: `devin acp` is a server over standard input and output, and no adapter stands between it and
-//! Cursio. Every cell below is what the program's own help and its entry in the ACP registry say, as they were read on 2026-11-18, and what its
-//! answer to `initialize` says; a cell that none of them says is `Unknown`, `None` or empty, with the reason over the line, and is never a guess.
-//! No signed-in turn of the program has been read, so what only a turn shows (how its tool results are worded, where its sessions are kept, the
-//! ids of its modes) is left open.
+//! Cursio. The cells below hold two kinds of fact, and the comment over a cell says which it is:
+//! - SEEN: what the real program, version 3000.14.30821, did when it was run on 2026-11-21 in a home of its own, through a local router and with
+//!   no account of anybody's: its own screens, its `--help`, `initialize`, `session/new` and a turn that read a file over ACP, the six hooks that a
+//!   run of it made, and the files it wrote (`config.json`, `mcp_config.json`, what `devin mcp add` puts in the second);
+//! - THE PAGES': what its own documentation and its entry in the ACP registry said when they were read on 2026-11-18, and nothing ran.
+//!
+//! `initialize` was seen on the build of 2026-11-18 and on this one alike (the same capabilities), so the words of its answer are both builds'.
+//! A real turn needs an account, or a stand-in for the model's server that stands outside this repository; with neither, what the card says of a
+//! turn (how its tools are worded, what it asks) is what the wires of a run showed and no more. A cell that none of the two says is `Unknown`,
+//! `None` or empty, with the reason over the line, and is never a guess.
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
-use super::{VendorId, VendorSpec};
+use super::{VendorHooks, VendorId, VendorSpec};
+use crate::hooks::{Told, Verdict, normal, other_step, run_for, text, wants};
+use crate::install::{Hooked, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json};
+use crate::wire::AgentState;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 
-/// What Devin keeps of the seven kinds of the Customize view (`customize.rs`): its help lists commands that print where each kind is kept
-/// (`devin skills paths`, `devin rules paths`, `devin plugins`) and names a project folder `.devin/` for its hooks, and no page that was read says
-/// where any of them is, so none is read: every kind stays `Unknown`, which is drawn as a line that says Cursio does not read it, never as none.
+/// What Devin keeps of the seven kinds of the Customize view (`customize.rs`). Two kinds are read, from what the real program showed (SEEN, 2026-11-21): its servers, which
+/// `devin mcp add` writes to the file that the card's `mcp_*` facts name, and the hooks of its `config.json`, in the nested shape that its page gives (a project file
+/// `.devin/hooks.v1.json` has the object for its whole file with no `hooks` key above it, a shape that no reader of the view has, so it is not read). The five
+/// others stay `Unknown`, which is drawn as a line that says Cursio does not read it, never as none: its help lists commands that PRINT where skills, rules and plugins are kept
+/// (`devin skills paths`, `devin rules paths`, `devin plugins`), and no run of them has been read.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Cell, Customize};
+    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, Place, Spot};
     Customize {
         skills: Cell::Unknown,
-        servers: Cell::Unknown,
+        servers: Cell::Has(Place::FROM_CARD),
         rules: Cell::Unknown,
         commands: Cell::Unknown,
-        hooks: Cell::Unknown,
+        hooks: Cell::Has(Place::of(&[Spot::new(Base::Agent, SETTINGS_FILE, HOOKS_NESTED)])),
         subagents: Cell::Unknown,
         plugins: Cell::Unknown,
     }
@@ -41,6 +54,177 @@ impl super::VendorAskedStore for DevinAsked {
     }
 }
 
+/// Where Devin keeps its settings in the person's home, as the real program put them (SEEN, 2026-11-21, on macOS): `config.json` and `mcp_config.json` here, the sign-in in
+/// `~/.local/share/devin/credentials.toml`, its sessions in `~/.local/share/devin/cli/sessions.db` (SQLite) and its logs under `~/.local/share/devin/cli/logs`. `HOME` moves
+/// all of it (a run in a home of its own put every file there) and no variable of Devin's moves this folder alone (`--config PATH` moves its settings file only). The XDG
+/// variables were NOT tried, so a person who sets `XDG_CONFIG_HOME` may have the folder somewhere else and Cursio does not look there. Nothing says where a PC keeps it: on
+/// Windows this is a name that was not seen (`devin_windows_tests`).
+const HOME_REL: &str = ".config/devin";
+
+/// The file of Devin's own settings in that folder. It holds the person's keys (`version`, `shell`, `theme_mode` ...) and, under `hooks`, their hooks.
+const SETTINGS_FILE: &str = "config.json";
+
+/// Where Devin keeps its settings now: `HOME_REL` below the home of the person who runs this.
+pub fn devin_folder() -> PathBuf {
+    crate::os_paths::below(&crate::procinfo::home().unwrap_or_default(), HOME_REL)
+}
+
+/// The events of Devin that Cursio is told of: a session begins and ends, a turn begins and ends, a tool is done, and it asks to be allowed.
+/// SEEN on a real run (2026-11-21, through ACP): `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` and `SessionEnd`. NOT seen: `PermissionRequest`, which its page names
+/// as the event for a decision about a permission (the run asked for none), so what Cursio reads of it is the shape of Claude Code's and is the one event of this list that was never
+/// run. `PreToolUse` is seen and not set up: a tool that is done says the agent is at work again, as it does for Claude Code, and each event is one more program started on every
+/// tool. `PostCompaction` was not seen and tells nothing a pane shows.
+pub const DEVIN_EVENTS: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PermissionRequest", "Stop", "SessionEnd"];
+
+/// One of Cursio's hooks, as it stands in Devin's `config.json` (its page gives `{"matcher", "hooks": [{"type": "command", "command", "timeout"}]}`, as Claude Code's does). The entry
+/// carries no `matcher`, which is every tool, and no `timeout`: what unit that counts in is on no page that was read, and a hook that answers at once never needs it. A file with only
+/// entries of this shape was never given to the real program (owed).
+pub fn devin_hook() -> Value {
+    json!({ "type": "command", "command": run_for("devin") })
+}
+
+/// The settings with Cursio's hooks in them, and which events were added to; `None` when they were all there already. The person's other keys and hooks stay where they were, in
+/// their order (`hooks_add` keeps what it does not name).
+pub fn devin_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
+    hooks_add(text, "devin", &DEVIN_EVENTS, &devin_hook())
+}
+
+/// The settings without Cursio's hooks, and which events had them: what a hook of the person's own has beside Cursio's stays.
+pub fn devin_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
+    hooks_remove(text, "devin")
+}
+
+/// Which of the events the settings have a hook of Cursio's for.
+pub fn devin_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
+    hooks_has(text, "devin", &DEVIN_EVENTS)
+}
+
+/// What `install`, `uninstall` and `status` come to for the file `path`, which is Devin's own `config.json` and so is never taken away, whatever is left in it: only what Cursio put
+/// there goes. Cursio does not MAKE the file: Devin makes it itself the first time it runs (it is there, with the person's keys in it, after any run), and what Devin does with a file
+/// that has only `hooks` in it, with no `version`, was never tried, so a Devin that has not run yet is told to be started once and nothing is written for it.
+pub(crate) fn devin_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+    if verb == "install" && !path.exists() {
+        return (Vec::new(), Some(format!("{} is not there yet: Devin makes it when it first runs, so start it once and set it up again", shown(path))));
+    }
+    json_command(
+        path,
+        verb,
+        dry,
+        |path| status_json(path, "devin", &DEVIN_EVENTS.len(), devin_has),
+        |text| devin_add(text).map(|done| done.map(|(text, _)| text)),
+        |text| devin_remove(text).map(|done| done.map(|(text, _)| text)),
+    )
+}
+
+/// What Devin's hooks are told, on standard input, when something happens: Claude Code's shape, in `snake_case` (SEEN, 2026-11-21, six events of a run through ACP). `UserPromptSubmit` has
+/// `prompt`, `prompt_id` and `source`; `PostToolUse` has `tool_name`, `tool_input`, `tool_use_id` and a `tool_response` of `{success, output}`; `Stop` has `last_assistant_message` and
+/// `stop_hook_active`; `SessionStart` has `source` (`startup` seen); `SessionEnd` has `reason`. Its `session_id` is two words (`innate-mind`), never a UUID. A `PermissionRequest` was never
+/// seen, and is read like Claude Code's. The names of its tools were not looked at one by one, so a tool is told in the words that every agent's tool is (`hooks::normal`).
+pub fn devin(report: &Value) -> Verdict {
+    let Some(event) = text(report, "hook_event_name") else {
+        return Verdict::Nothing;
+    };
+    let input = || report.get("tool_input").unwrap_or(&Value::Null);
+    match event {
+        "UserPromptSubmit" => Verdict::Say(Told {
+            state: Some(AgentState::Working),
+            task: text(report, "prompt").map(str::to_string),
+            ..Told::default()
+        }),
+        // A tool that is done is a step; one that is about to run says the agent is at work and no more, as for Claude Code.
+        "PreToolUse" | "PostToolUse" => {
+            let step = text(report, "tool_name").filter(|_| event != "PreToolUse").and_then(|tool| other_step(tool, input()));
+            Verdict::Say(Told { state: Some(AgentState::Working), activity: step, ..Told::default() })
+        }
+        "PermissionRequest" => Verdict::state(
+            AgentState::Waiting,
+            Some(match text(report, "tool_name") {
+                Some(tool) => {
+                    let (name, shaped) = normal(tool, input());
+                    wants(&name, &shaped).unwrap_or_else(|| format!("Wants to use {tool}"))
+                }
+                None => "Wants a permission".to_string(),
+            }),
+        ),
+        "Stop" => Verdict::state(AgentState::Done, text(report, "last_assistant_message").map(str::to_string)),
+        "SessionStart" => match text(report, "source") {
+            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
+            // The middle of a session that went on after its context was made smaller.
+            Some(_) => Verdict::Nothing,
+        },
+        "SessionEnd" => Verdict::Clear,
+        _ => Verdict::Nothing,
+    }
+}
+
+/// Whether a report that reached `cursio hook` under ANOTHER agent's name is Devin's. With `read_config_from.claude` on, which is the default (its page, `config/read-config-from`), Devin runs the
+/// hooks that Cursio put in Claude Code's settings (`~/.claude/settings.json`, `.claude/settings.json`, `~/.claude.json`) for its own sessions too, so one Devin session reaches a pane twice: through
+/// its own entry (`cursio hook devin`) and through that copy (`cursio hook claude`), where it would be told as Claude Code with Devin's ids. Two marks say whose it is. Its `session_id` is two
+/// words of lower-case letters joined by a dash (`innate-mind`, SEEN), and Claude Code's is a UUID; and the environment of a hook that Devin runs has `DEVIN_PROJECT_DIR` (SEEN, beside
+/// `CLAUDE_PROJECT_DIR`, which is only there for the compatibility), which says it where the id has some other look, unless the id is a UUID (a Claude Code that was started from a shell that Devin
+/// started has the variable and its own kind of id). `devin_env` is what the environment says.
+pub(crate) fn is_devin_report(report: &Value, devin_env: bool) -> bool {
+    let id = text(report, "session_id");
+    id.is_some_and(is_two_words) || (devin_env && !id.is_some_and(is_uuid))
+}
+
+/// Whether this process is a hook that Devin runs: its environment has `DEVIN_PROJECT_DIR`. A test never reads the environment of the machine it runs on (it gives `is_devin_report` the
+/// fact), so a test run from inside Devin's own shell is the same as one run anywhere.
+pub(crate) fn env_says_devin() -> bool {
+    !cfg!(test) && std::env::var_os("DEVIN_PROJECT_DIR").is_some_and(|dir| !dir.is_empty())
+}
+
+/// Two words of lower-case letters, two to fourteen of them each, with one dash between: the look of a session id of Devin's that was seen (`innate-mind`).
+fn is_two_words(id: &str) -> bool {
+    let mut words = id.split('-');
+    let (Some(first), Some(second), None) = (words.next(), words.next(), words.next()) else { return false };
+    [first, second].iter().all(|word| (2..=14).contains(&word.len()) && word.bytes().all(|letter| letter.is_ascii_lowercase()))
+}
+
+/// A UUID as Claude Code writes its session ids: 36 characters, a dash after the eighth, thirteenth, eighteenth and twenty-third, and hexadecimal digits between.
+fn is_uuid(id: &str) -> bool {
+    id.len() == 36 && id.bytes().enumerate().all(|(at, byte)| if matches!(at, 8 | 13 | 18 | 23) { byte == b'-' } else { byte.is_ascii_hexdigit() })
+}
+
+/// How Cursio is told what Devin does in a pane of its own screen: the hooks of its `config.json` (user level), so that they hold for every folder and every pane, as they do for the
+/// other agents that Cursio sets up once for a person. The project file of its page, `.devin/hooks.v1.json`, is one folder's and is a file a team commits, so it is not Cursio's to write.
+pub struct DevinHooks;
+
+pub static HOOKS: DevinHooks = DevinHooks;
+
+impl VendorHooks for DevinHooks {
+    fn parse_hook_stdin(&self, report: &Value) -> Verdict {
+        devin(report)
+    }
+
+    fn folder(&self) -> PathBuf {
+        devin_folder()
+    }
+
+    fn is_installed_in(&self, folder: &Path) -> (Hooked, String) {
+        let path = folder.join(SETTINGS_FILE);
+        let place = shown(&path);
+        if !folder.exists() {
+            return (Hooked::NotHere, place);
+        }
+        let text = match read_for_status(&path) {
+            Ok(text) => text,
+            Err(problem) => return (Hooked::Unreadable(problem), place),
+        };
+        let state = match devin_has(text.as_deref()) {
+            Err(problem) => Hooked::Unreadable(format!("{place} {problem}")),
+            Ok(have) if have.is_empty() => Hooked::No,
+            Ok(have) if have.len() == DEVIN_EVENTS.len() => Hooked::Yes,
+            Ok(have) => Hooked::Partly(have.len(), DEVIN_EVENTS.len()),
+        };
+        (state, place)
+    }
+
+    fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        devin_command_at(&folder.join(SETTINGS_FILE), verb, dry)
+    }
+}
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Devin,
     key: "devin",
@@ -55,44 +239,53 @@ pub const SPEC: VendorSpec = VendorSpec {
     requires_base_binary_on_path: false,
     // `devin [OPTIONS] [prompt]`: the first message is the word after the options.
     initial_prompt_flag: Some(""),
-    // No variable of Devin's moves a folder: `DEVIN_MODEL`, `DEVIN_PERMISSION_MODE` and `DEVIN_SANDBOX` are settings of a start.
+    // No variable of Devin's moves its folder (SEEN, 2026-11-21: `HOME` moves everything it keeps, and `--config PATH` moves its settings file alone). `DEVIN_MODEL`, `DEVIN_PERMISSION_MODE` and
+    // `DEVIN_SANDBOX` are settings of a start. The XDG variables were NOT tried, so the card does not say that they are ignored: it only does not follow them (`HOME_REL`).
     config_env_var: None,
     config_env_vars: &[],
-    // The only folder of Devin's that a page names is a project folder, `.devin/` (its hooks file); where its folder in the person's home is, no
-    // page that was read says. The name is the one that folder suggests and is not a fact, so nothing is written into it, and the card says
-    // (`needs_its_program`, in `first_screen`) that a folder of that name is no proof that Devin is here.
-    default_home_rel: ".devin",
+    // SEEN, 2026-11-21: `<home>/.config/devin` (`HOME_REL`). The folder that this said before, `.devin`, was a guess made from the PROJECT folder of its hooks and servers
+    // (`.devin/hooks.v1.json`, `.devin/mcp_config.json`), which is a folder of a project and not of the person.
+    default_home_rel: HOME_REL,
     keeps_local_session_files: false,
     link_keeps_address: true,
     elicit_other_suffix: None,
     logo: "cursio/logo-devin.svg",
-    // No page that was read says where the files of its servers are: the scopes `local`, `project` and `user` of `devin mcp add` name three places and
-    // not their files, so none is named here.
-    mcp_config_rel: None,
+    // SEEN, 2026-11-21: `devin mcp add -s user NAME -- COMMAND ARGS` writes `<home>/.config/devin/mcp_config.json`, in Devin's own folder, as `{"mcpServers": {NAME: {"command": ..., "args":
+    // [...], "transport": "stdio"}}}`. The other two scopes of its page are project files, `.devin/mcp_config.json` and `.devin/mcp_config.local.json` (listed in its help, not run).
+    mcp_config_rel: Some("mcp_config.json"),
     mcp_config_alt_rels: &[],
     mcp_config_in_home_root: false,
-    mcp_shape: None,
+    mcp_shape: Some(super::McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
+    // The word that tells a program from a remote server in an entry is `transport` (`"stdio"`), not `type`: Cursio writes no entry of its own here (`mcp_cli_setup` has Devin's own
+    // command write it), so this is only what a reader of an entry is told, and `type` is not what the real file has.
     mcp_entry_has_type: false,
+    // A remote server is `devin mcp add NAME URL` on its page, and was not run, so the key that holds its address is the one that every other card's JSON has, and not a fact of Devin's.
     mcp_remote_url_key: "url",
-    // The two commands of its page that put a tool server on the list that is for every folder (`--scope user`) and take it off again (`devin mcp add [-s SCOPE] NAME -- COMMAND
-    // ARGS`, `devin mcp remove NAME [-s SCOPE]`). They are written down and not used: `mcp_install` stays false, for they were never run against a real Devin.
+    // The two commands that put Cursio's tools on the list that is for every folder and take them off. `add` was RUN, with `-s user`, and wrote the entry above (SEEN, 2026-11-21): the short
+    // flag is the one that was typed. `remove` was NOT run: it is the word of its page (`devin mcp remove NAME [-s SCOPE]`) with the long flag as this card had it, the one word here that
+    // was not typed against the real program. Under the team settings of an organization that turns servers off, `add` printed `MCP servers are disabled by your organization` and wrote
+    // nothing: that line is Devin's own, and it reaches a person as `Devin: MCP servers are disabled by your organization` (`mcp_setup::change_one` tells the first line of what a program
+    // said, after its name), so the settings do not call it a fault of Cursio's.
     mcp_cli_setup: Some(super::McpCliSetup {
-        add_prefix: &["mcp", "add", "--scope", "user", "cursio", "--"],
+        add_prefix: &["mcp", "add", "-s", "user", "cursio", "--"],
         remove_args: &["mcp", "remove", "cursio", "--scope", "user"],
         deferred_description: false,
     }),
-    mcp_project_discovery_rels: &[],
-    mcp_home_discovery_rels: &[],
+    mcp_project_discovery_rels: &[".devin/mcp_config.json", ".devin/mcp_config.local.json"],
+    mcp_home_discovery_rels: &[".config/devin/mcp_config.json"],
     mcp_has_embedded_projects_table: false,
     skills_subdir: None,
     no_skills_reason: None,
     parent_dir_marks_presence: false,
     can_take_session_start_hint: false,
     prompt_folders: &[],
-    // It runs hooks (a project file `.devin/hooks.v1.json`, and `/hooks` lists them) and no page that was read says which events it has or what a
-    // hook is told, so Cursio sets none up and is told how it is by the Thread alone (`first_screen.tells_by_itself`).
-    hooks: None,
+    // SEEN, 2026-11-21: it runs the hooks of its `config.json` (`hooks` key, Claude Code's shape) and six events of a run were caught, so Cursio sets them up there (`DevinHooks`, which says why
+    // the user file and not the project's) and a pane of its own screen is told how it is by them. A Thread is told by the Thread itself and needs none.
+    hooks: Some(&HOOKS),
     sessions: None,
+    // What a `read` looked like on the wire (SEEN, 2026-11-21, a turn through ACP): a `tool_call` of kind `read` titled `Read file`, then three `tool_call_update`, and no permission ask.
+    // Nothing in that turn asks for a quirk, so the card keeps `NO_QUIRKS`; how a command's result is worded was not in it. The recording of that turn is not in `acp/tests/wires`: `acp/tests/
+    // devin_read_turn.rs` gives the engine the SHAPE that was told (kind `read`, three updates, no ask), built by hand, and pins that nothing there needs a quirk; a test on the recorded wire is owed.
     acp_quirks: &super::NO_QUIRKS,
     // Its sessions are the ones it says it has when it is asked, as Gemini CLI's and Droid's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),
@@ -114,8 +307,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0x7E0DA0, glow: 0xB44AD6 },
         ramp: Ramp::Dots,
     },
-    // The five values of `--permission-mode` and the sandbox, as the page of its commands and flags words them (read 2026-11-18; no help of a real program showed them). It
-    // asks by default (`normal`), so its floor is `Safe`. No id of a mode of its session was read, so `mode_power` names none: a Thread that is in a mode is read by the words it began with.
+    // The values of `--permission-mode` and the sandbox, as the page of its commands and flags words them (read 2026-11-18). The text that the real `--help` has for each value (3000.14.30821)
+    // was not read for this table, so the WORDS below still stand on the page and say so; what was SEEN of the real program is the ids of the modes of its session (`mode_power`). It asks by
+    // default (`normal`), so its floor is `Safe`.
     power: super::power::PowerTable {
         floor: super::power::Level::Safe,
         words: &[
@@ -174,14 +368,48 @@ pub const SPEC: VendorSpec = VendorSpec {
                 why: "not raised: its page (read 2026-11-18, not seen on a real help) says --sandbox runs its commands inside the operating system's sandbox, which limits it; the mode autonomous is the word that asks for more",
             },
         ],
-        mode_power: &[],
+        // The ids of the modes that `session/new` of the real program offered (SEEN, 2026-11-21): `accept-edits`, `smart`, `ask`, `plan` and `bypass`. `normal`, `dangerous` and `autonomous`
+        // were not among them, so a Thread that is in a mode that none of these names is read by the words it began with. What each lets it do without asking is the page's (read 2026-11-18):
+        // the ids were seen and what they mean was not run.
+        mode_power: &[
+            super::power::ModePower {
+                id: "accept-edits",
+                name: "accept edits",
+                level: super::power::Level::Edits,
+                why: "its CLI commands page (read on 2026-11-18) says Accept Edits auto-approves the edits of the workspace and a command still asks; the id was seen in a `session/new` of the real program (2026-11-21)",
+            },
+            super::power::ModePower {
+                id: "smart",
+                name: "smart",
+                level: super::power::Level::Edits,
+                why: "its CLI commands page (read on 2026-11-18) says Smart approves workspace edits like Accept Edits and lets a fast model judge whether other actions are safe, asking as normal when it does not: read as Claude Code's auto, files change without asking; the id was seen in a `session/new` of the real program (2026-11-21)",
+            },
+            super::power::ModePower {
+                id: "ask",
+                name: "ask",
+                level: super::power::Level::Safe,
+                why: "its CLI commands page (read on 2026-11-18) says the `ask` profile answers questions with read-only tools (grep, glob, read, todo, ask_user_question); the id was seen in a `session/new` of the real program (2026-11-21)",
+            },
+            super::power::ModePower {
+                id: "plan",
+                name: "plan",
+                level: super::power::Level::Safe,
+                why: "its CLI commands page (read on 2026-11-18) says Plan proposes changes with read-only tools and changes nothing; the id was seen in a `session/new` of the real program (2026-11-21)",
+            },
+            super::power::ModePower {
+                id: "bypass",
+                name: "bypass",
+                level: super::power::Level::Full,
+                why: "its CLI commands page (read on 2026-11-18) says Bypass auto-approves every permission prompt, destructive commands among them; the id was seen in a `session/new` of the real program (2026-11-21)",
+            },
+        ],
         bare: None,
     },
     // No feed: no page says where Devin tells its newest version (the registry lists 3000.14.30821, which is not a feed), so none is asked.
     update_feed: super::update_feed::Feed::None,
     // Its page: `devin update` checks for updates and installs them.
     update_line: Some("devin update"),
-    // No mode id of its session start was read, so no mode is named.
+    // The ids of its modes are known now (`power.mode_power`), but none of them is a mode for a question asked on the side, and no turn of one was run, so no mode is named.
     side: super::side::NO_SIDE,
     // Not with certainty: its answer to `initialize` says `loadSession`, and no session of it has been gone back to and read.
     wake: super::wake::Wake::Never("its start says it loads a session and nobody has gone back to one of its sessions"),
@@ -198,21 +426,30 @@ pub const SPEC: VendorSpec = VendorSpec {
     // so that one is said in the words of the row on the Agents page.
     sign_in: "devin auth login",
     known_bad: &[],
-    // Cursio sets nothing up for it and is told how it is by its Thread; the first screen says so, as it does of omp.
-    // The folder `.devin` is a guess of a name (`default_home_rel`), so it is not proof that Devin is here: its program has to be (the first screen reads that for a card that sets hooks
-    // up; for one that tells by itself, as this one does, it also counts a folder that has been used). `devin acp` reads `WINDSURF_API_KEY` when it is
-    // set, which says it is signed in; nothing says it is signed out (the exit code of `devin auth status` is on no page), so a Devin that is here and has not said so is ready.
+    // The first screen is the standard one now that Devin has hooks to set up: the words are `STANDARD`'s (`Shows when it works, waits for you or asks`) and it does NOT tell Cursio how it is by
+    // itself in a pane (that was the card's reading while it had no hooks, and a Thread's own telling is no help to a pane of its screen). `tells_when_it_asks` is `STANDARD`'s `true` on the
+    // word of its page alone: `PermissionRequest` is the event that says it, and no run has made one (SEEN, 2026-11-21: the six events of a run did not include it), so it is the one thing here that
+    // was not seen. The folder `~/.config/devin` is Devin's alone now (SEEN), but a folder is left behind by a program that is gone, so its program still has to be here
+    // (`needs_its_program`). `devin acp` reads `WINDSURF_API_KEY` when it is set, which says it is signed in; nothing says it is signed out (the exit code of `devin auth status` is on no page).
+    //
+    // The two screens that the real program showed with no account of anybody's (SEEN, 2026-11-21, 3000.14.30821), whose words `devin_screens_tests` keeps:
+    // - the WALL, until it is signed in: `How would you like to log in?` with `Log in with browser`, `Paste a token manually`, `Log in with Windsurf for Enterprise` and `esc cancel`;
+    // - the READY, signed in: `Logged in.`, then `Do you trust the authors of this directory?` (`Yes, trust` / `No, exit`), then the title `Devin CLI` over `v3000.14.30821`, the line
+    //   `Ask Devin to build features, fix bugs, or work on your code` where a message is typed, and a foot with the model's name (`SWE-1.6 Fast` was seen) and
+    //   `Use Shift+Tab to cycle permission modes, and /plan and /ask to switch profiles`.
     first_screen: super::first_hour::FirstScreen {
-        gives: "Nothing to set up: Cursio is told how it is by its Thread",
         needs_its_program: true,
-        tells_by_itself: true,
         signed_in: super::first_hour::SignedIn { vars: &["WINDSURF_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
+    // SEEN in `devin --help`, 2026-11-21: `--model MODEL` (the variable `DEVIN_MODEL` says the same; given with `-c` or `-r` it switches the model of the conversation that is resumed), and
+    // `devin acp --model` for the server. The screen takes the model on its start line, so the card names the flag and the tab's pick is typed with it.
     terminal_model_flag: Some("--model"),
-    // `devin --resume <id>` (short form `-r`, not typed) goes back to a session in its own screen, and `devin -c` to the last one (its pages of commands and flags, saved 2026-11-18); sessions that run in the
-    // cloud (`--cloud`) are not Cursio's. NOT seen: that the id that a Thread's `session/new` gives is the id that `--resume` takes, and `devin --resume` of such an id on a real Devin opening the same
-    // conversation; that is owed to one run of the real program. No words fork a session in its screen: its `initialize` lists `close`, `delete` and `list` among its session capabilities and no `fork` and no `resume`.
+    // SEEN in `devin --help`, 2026-11-21: `-r` / `--resume [SESSION_ID]` goes back to a session in its own screen, `-c` / `--continue` to the last one, `-p` / `--print [PROMPT]` runs one turn
+    // and prints it, and `--prompt-file`; the first message of a screen is the word after the options (`devin [OPTIONS] [prompt]`, `initial_prompt_flag`). The card types the long flag. Sessions that
+    // run in the cloud (`--cloud`) are not Cursio's. NOT seen: that the id that a Thread's `session/new` gives is the id that `--resume` takes, and `devin --resume` of such an id on a real
+    // Devin screen opening the same conversation (the session id of its hooks is two words, `innate-mind`, and `--resume` was not run with one); that is owed to one run of the real program.
+    // No words fork a session in its screen: its `initialize` lists `close`, `delete` and `list` among its session capabilities (and, SEEN, `loadSession`) and no `fork`.
     session: super::session_facts::SessionFacts {
         resume_words: &["devin", "--resume"],
         format: None,
@@ -221,9 +458,13 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "devin",
         in_a_thread: super::session_facts::InAThread::Never,
     },
-    mcp_install: false,
+    // True: `devin mcp add -s user` was run and wrote the file and the entry that `mcp_config_rel` and `mcp_shape` name (SEEN, 2026-11-21), and `cursio mcp install` puts Cursio's tools on
+    // that list by that command, as it does for Claude Code and Codex, so what is written is Devin's own business and the entry is read back from the file it names.
+    mcp_install: true,
     extension: None,
-    hook_words: super::hook_words::HookWords::NONE,
+    // Its settings run `cursio hook devin`. It has no event that is the start of a session for the five-line hint (`can_take_session_start_hint` is false: nothing says its `SessionStart`
+    // takes what a hook prints), so it names none.
+    hook_words: super::hook_words::HookWords { runs_hook_command: true, ..super::hook_words::HookWords::NONE },
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
@@ -235,7 +476,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
+    // SEEN, 2026-11-21: `devin --version` (and `-V`, and the subcommand `devin version`) printed the version, `3000.14.30821`. The flag is the one that is run.
     version_args: Some(&["--version"]),
+    // MEASURED, 2026-11-21, through a local router: `initialize` 0.1 to 0.3 s and the first answer 7 s. That is faster than the 20 s that a start of any agent is allowed before a Thread tells that
+    // it has said nothing, and the field is a bound for a start that is SLOW (omp and Hermes Agent say 45), so the card keeps the default; a test pins it for every card but those two.
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     first_session_within_secs: None,
     customize: CUSTOMIZE,

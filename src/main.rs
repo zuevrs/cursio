@@ -568,10 +568,11 @@ usage: cursio                 open the window
        cursio --skill         print the Markdown skill guide for coding agents
        cursio status working|waiting|done|error [message]
                               say how the agent in this pane is (see `cursio hooks`)
-       cursio hooks [install|uninstall|status|look] [claude|codex|gemini|cursor|grok|droid|pi|opencode|dsh]
+       cursio hooks [install|uninstall|status|look] [claude|codex|gemini|cursor|grok|droid|pi|opencode|dsh|devin]
                     [--dry-run] [--no-trust] [--machine NAME]
                               how to have Claude Code, Codex, Gemini CLI, Cursor
-                              Agent, Grok, Droid, pi, OpenCode or dsh say it by themselves
+                              Agent, Grok, Droid, pi, OpenCode, dsh or Devin say it
+                              by themselves
                               (install does it, keeping the settings as they were,
                               and for Codex tells it to trust them, unless
                               --no-trust; with --machine, on another computer;

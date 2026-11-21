@@ -72,7 +72,7 @@ You get to answer an agent without going to its tab, or even to the window.
 
 When the window is behind another app or hidden, Cursio speaks up through the system, and the number on the Dock icon is how many agents ask for you.
 
-For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, pi, OpenCode and dsh, `cursio hooks install` puts a few lines in the agent's own settings, keeping what was there. The setup screen does it for you. An agent that is a Thread says exactly how it stands, and omp says it by itself. For any other program Cursio goes by its screen falling quiet.
+For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, pi, OpenCode, dsh and Devin, `cursio hooks install` puts a few lines in the agent's own settings, keeping what was there. The setup screen does it for you. An agent that is a Thread says exactly how it stands, and omp says it by itself. For any other program Cursio goes by its screen falling quiet.
 
 [agents.md](agents.md) has each agent: what is changed, what is read, and how to take it back.
 

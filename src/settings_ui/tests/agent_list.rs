@@ -60,8 +60,8 @@ fn each_agent_of_the_first_run_can_have_hooks_and_a_skill_but_omp_has_no_hooks_a
         (A::from(crate::vendors::VendorId::Hermes), false, false),
         // Antigravity tells Cursio how it is by itself over its own protocol, so nothing is written for hooks, and no folder of skills is known of it.
         (antigravity, false, false),
-        // Devin has no hooks that a page named and no folder of skills: there is nothing of Cursio's to put into it.
-        (A::from(crate::vendors::VendorId::Devin), false, false),
+        // Mended to the new fact (the real look of Devin's card): Devin has hooks that Cursio sets up now (six events of a run were seen) and no folder of skills that is known.
+        (A::from(crate::vendors::VendorId::Devin), true, false),
     ];
     assert_eq!(table.len(), A::all().len(), "every agent of the first run is in the table");
     for (agent, hooks, skill) in table {

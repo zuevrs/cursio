@@ -1,6 +1,7 @@
 //! What a person is shown of Devin CLI before it is signed in, and what the first screen knows of it (the card of Devin, its fourth part). Every line below is what the
-//! page of its commands and the entry of its registry say; no program runs, and no word of it is a guess: what no page says (the words of a signed-out `session/new`, the
-//! exit code of `devin auth status`) is left out of the card, and the stand-in's turns that assume it are marked as assumed.
+//! page of its commands and the entry of its registry say, or what the real program showed when it was run (the setup pill and the screens are in `devin_screens_tests`); no
+//! program runs here, and no word of it is a guess: what no page and no run says (the words of a signed-out `session/new`, the exit code of `devin auth status`) is left out of the
+//! card, and the stand-in's turns that assume it are marked as assumed.
 
 use super::VendorId;
 use super::windows::install_for;
@@ -53,7 +54,9 @@ fn the_sign_in_of_devin_is_the_command_of_its_page_and_only_the_key_of_its_acp_s
     assert_eq!((check.files, check.vars, check.command), (&[][..], &["WINDSURF_API_KEY"][..], None));
     assert_eq!(signed_in_from(&check, &|name| name == "WINDSURF_API_KEY", &|_| false, None), Some(true));
     assert_eq!(signed_in_from(&check, &|_| false, &|_| true, None), None, "nothing says it is signed out: a person who is not asked is not told so");
-    assert!(devin().first_screen.needs_its_program, "its folder is a guess of a name, so a folder of that name is not proof that it is here");
+    // Mended to the new fact (the real look of the card): its folder is `~/.config/devin`, which was SEEN and is no guess; it still says nothing of whether the program is here, because
+    // a folder stays when a program is taken off, so the program has to be (the line used to say that the name of the folder was a guess).
+    assert!(devin().first_screen.needs_its_program, "a folder is left behind by a program that was taken off, so a folder of that name is not proof that it is here");
 }
 
 #[test]

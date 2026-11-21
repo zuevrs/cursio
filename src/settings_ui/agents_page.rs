@@ -45,7 +45,7 @@ fn skill_agent(agent: welcome::Agent) -> Option<Who> {
     Who::try_from(crate::vendors::VendorId::from(agent)).ok().filter(|who| who.has_skills())
 }
 
-/// What can be put into this agent: hooks where its card has them (omp tells Cursio how it is by itself, and Devin's card has none that a page named, so each has no hooks),
+/// What can be put into this agent: hooks where its card has them (omp tells Cursio how it is by itself, so it has no hooks),
 /// and a skill where it reads a folder of them; Gemini and Grok have hooks and no folder of skills (dsh has one, `~/.dsh/skills`, since `p3_11_dsh_skills`). Whether an agent can have hooks is what its card says, so
 /// an agent whose card has none yet (Droid: its pages name no file for them) is offered nothing, not a switch that cannot be turned. Whether an agent has hooks is its card's to say (`hooks`: none for omp,
 /// and for Hermes Agent, which has neither hooks nor a folder of skills), so a card that says none has nothing here and its row says nothing of being set up. Hooks are read from the card: an agent whose card has none, or that tells
@@ -212,14 +212,14 @@ fn left_alone(agent: welcome::Agent) -> Vec<String> {
     vec![format!("{}: {}", agent.title(), tr!(TRIAL_WORDS))]
 }
 
-/// Where the files of the agents are read and written. A test gives it a folder of its own: Grok, dsh and Droid keep theirs where `Folders`
+/// Where the files of the agents are read and written. A test gives it a folder of its own: Grok, dsh, Droid and Devin keep theirs where `Folders`
 /// has no place for them, and every other agent's files, the extension of pi and OpenCode too, are in the folder that `Folders` gives it.
 #[derive(Clone)]
 pub(crate) struct Places {
     pub library: Library,
     pub folders: Folders,
-    /// A throwaway home: where Grok keeps its files, and dsh, and Droid (its hooks are in its folder since the real Droid 1.17.0 was seen). None is this person's computer.
-    throwaway: Option<(PathBuf, PathBuf, PathBuf)>,
+    /// A throwaway home: where Grok keeps its files, and dsh, Droid (its hooks are in its folder since the real Droid 1.17.0 was seen) and Devin. None is this person's computer.
+    throwaway: Option<(PathBuf, PathBuf, PathBuf, PathBuf)>,
     /// Whether the data folder of this window is not the person's own (a trial: `CURSIO_HOME` is a folder of its own) while the folders of the agents are still the person's. Such a window
     /// shows how an agent stands there and never writes in its folders (b2362).
     trial: bool,
@@ -238,7 +238,7 @@ impl Places {
         Places {
             library: Library::at(home.join("library")),
             folders: Folders::under(home),
-            throwaway: Some((kept(welcome::Agent::Grok), kept(welcome::Agent::Dsh), kept(welcome::Agent::from(crate::vendors::VendorId::Droid)))),
+            throwaway: Some((kept(welcome::Agent::Grok), kept(welcome::Agent::Dsh), kept(welcome::Agent::from(crate::vendors::VendorId::Droid)), kept(welcome::Agent::from(crate::vendors::VendorId::Devin)))),
             trial: false,
         }
     }
@@ -249,13 +249,14 @@ impl Places {
         Places { library: Library::at(data.join("library")), trial: true, ..Places::under(home) }
     }
 
-    /// The folder of an agent that is not asked of `Folders`: Grok's, dsh's and Droid's, in a throwaway home.
+    /// The folder of an agent that is not asked of `Folders`: Grok's, dsh's, Droid's and Devin's, in a throwaway home (Devin has hooks and no folder of skills, as they have not).
     fn kept(&self, agent: welcome::Agent) -> Option<&std::path::Path> {
-        let (grok, dsh, droid) = self.throwaway.as_ref()?;
+        let (grok, dsh, droid, devin) = self.throwaway.as_ref()?;
         match agent {
             welcome::Agent::Grok => Some(grok),
             welcome::Agent::Dsh => Some(dsh),
             _ if agent.id() == crate::vendors::VendorId::Droid => Some(droid),
+            _ if agent.id() == crate::vendors::VendorId::Devin => Some(devin),
             _ => None,
         }
     }
