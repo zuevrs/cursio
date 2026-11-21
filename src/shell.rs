@@ -1287,7 +1287,7 @@ impl Shell {
                 if let Some((pane, terminal)) = opened {
                     self.watch_sign_in(*agent, left, pane, &terminal, window, cx);
                 }
-                self.notifier.announce("Cursio", crate::firstrun::sign_in_note(*agent), cx);
+                self.notifier.announce("Cursio", &crate::firstrun::sign_in_note(*agent), cx);
             }
             WelcomeEvent::TypeInNewTab(line) => {
                 // What the same control of Settings, Agents does (`SettingsEvent::TypeInNewTab`): a new shell tab with the line typed and not

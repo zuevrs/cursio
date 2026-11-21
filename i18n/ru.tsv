@@ -148,3 +148,10 @@ Click an element to copy it. Esc stops.	Нажмите на элемент, чт
 Copied the element: this tab has no Thread to add it to	Элемент скопирован: у этой вкладки нет Thread, куда его добавить
 Can't reach {host}	Не удаётся открыть {host}
 This page could not be opened	Не удалось открыть страницу
+Opens {name}’s own screen: {what}, and you are back here.	Откроется собственный экран {name}: {what}, и вы вернётесь сюда.
+Opens {name}’s own screen: {what}, quit it, and you are back here.	Откроется собственный экран {name}: {what}, закройте его, и вы вернётесь сюда.
+Opens {name}’s own screen: {what}. This card comes back when it is done.	Откроется собственный экран {name}: {what}. Эта карточка вернётся, когда всё будет готово.
+Opens {name}’s own screen: {what}, then quit it. This card comes back when it ends.	Откроется собственный экран {name}: {what}, затем закройте его. Эта карточка вернётся, когда он закроется.
+Sign in opens {name}’s own screen in a tab: {what} ({command}).	Вход откроет собственный экран {name} во вкладке: {what} ({command}).
+sign in there, paste the code from the browser if it asks	войдите там, вставьте код из браузера, если он спросит
+choose "Paste a token manually" if the browser shows a code, paste it there	выберите «Paste a token manually», если браузер показывает код, и вставьте его там

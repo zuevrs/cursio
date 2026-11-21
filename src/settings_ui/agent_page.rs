@@ -636,6 +636,10 @@ impl SettingsView {
 
     /// What the sentence says: the window that Sign in opens is the agent's own, and the line is the one its card signs in with.
     fn agent_page_sign_in_text(agent: welcome::Agent) -> String {
+        // An agent whose Thread signs in at the terminal of its pane says what to do on its own screen in the words that Welcome and the Thread's card use for it (`firstrun::code_words`).
+        if let Some(words) = crate::firstrun::settings_sign_in_words(agent.spec()) {
+            return words;
+        }
         let (name, command) = (agent.title(), agent.spec().sign_in);
         if command.is_empty() {
             tr_f!("Sign in opens {name}\u{2019}s own screen in a tab, where it signs you in.", name = name)

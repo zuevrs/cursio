@@ -319,8 +319,53 @@ pub fn sign_in_line(agent: Agent) -> String {
 /// What to tell the person once the sign-in is in a pane. The first screen comes back by itself when the program of that pane ends
 /// (`shell::sign_in_back`), and this says so. For the agents with no command to sign in the program is the agent itself, which goes on
 /// after the person has signed in, so it is when they leave it that the screen comes back.
-pub fn sign_in_note(agent: Agent) -> &'static str {
-    own_sign_in_note(agent).unwrap_or_else(|| tr!("Go through it there: this card comes back when it is done."))
+pub fn sign_in_note(agent: Agent) -> std::borrow::Cow<'static, str> {
+    own_sign_in_note(agent).unwrap_or_else(|| std::borrow::Cow::Borrowed(tr!("Go through it there: this card comes back when it is done.")))
+}
+
+/// What a person does on the agent's own screen when the card sends the sign-in of its Thread to a terminal (`SignInRoute::AtTerminal`: the page that the agent opens ends in a code, and a Thread has no
+/// place to paste it): the instruction, in the words that the three places that offer the sign-in share, which are the note that Welcome announces (`sign_in_note`), the sentence of Settings, Agents
+/// (`settings_sign_in_words`) and the line under `Sign in` on the card of the Thread (`thread_sign_in_words`). Each adds what is its own, where the person is afterwards. None for a card whose
+/// Thread signs itself in, and for one that has no line to run.
+pub fn code_words(spec: &crate::vendors::VendorSpec) -> Option<&'static str> {
+    use crate::vendors::{SignInRoute, VendorId};
+    if spec.sign_in_route != SignInRoute::AtTerminal || spec.sign_in.is_empty() {
+        return None;
+    }
+    Some(if spec.id == VendorId::Devin {
+        // Its own screen lists `Paste a token manually` among the ways to log in, which is where a one-time code goes.
+        tr!("choose \"Paste a token manually\" if the browser shows a code, paste it there")
+    } else {
+        tr!("sign in there, paste the code from the browser if it asks")
+    })
+}
+
+/// What Welcome announces once the sign-in of an agent whose card sends it to a terminal is in a tab: what to do there (`code_words`), and that the card comes back, when the command ends by itself or
+/// when the person leaves the agent's first screen.
+fn at_terminal_note(spec: &crate::vendors::VendorSpec) -> Option<String> {
+    let (name, what) = (spec.display_name, code_words(spec)?);
+    Some(if spec.sign_in_is_first_screen() {
+        tr_f!("Opens {name}\u{2019}s own screen: {what}, then quit it. This card comes back when it ends.", name = name, what = what)
+    } else {
+        tr_f!("Opens {name}\u{2019}s own screen: {what}. This card comes back when it is done.", name = name, what = what)
+    })
+}
+
+/// What Settings, Agents says that `Sign in` does for an agent whose card sends it to a terminal: the same instruction (`code_words`), and the line that is run.
+pub fn settings_sign_in_words(spec: &crate::vendors::VendorSpec) -> Option<String> {
+    let what = code_words(spec)?;
+    Some(tr_f!("Sign in opens {name}\u{2019}s own screen in a tab: {what} ({command}).", name = spec.display_name, what = what, command = spec.sign_in))
+}
+
+/// What the card of a sign-in in a Thread says under `Sign in` for an agent whose card sends it to a terminal: the same instruction (`code_words`), and that the person is back in the Thread once
+/// they are done (a first screen goes on after the sign-in, so they quit it).
+pub fn thread_sign_in_words(spec: &crate::vendors::VendorSpec) -> Option<String> {
+    let (name, what) = (spec.display_name, code_words(spec)?);
+    Some(if spec.sign_in_is_first_screen() {
+        tr_f!("Opens {name}\u{2019}s own screen: {what}, quit it, and you are back here.", name = name, what = what)
+    } else {
+        tr_f!("Opens {name}\u{2019}s own screen: {what}, and you are back here.", name = name, what = what)
+    })
 }
 
 /// The line that a card has of its own for `sign_in_note`: what its card or a saved page says its sign-in does where a person goes through it in a pane, and, where nobody has seen how it
@@ -328,16 +373,20 @@ pub fn sign_in_note(agent: Agent) -> &'static str {
 /// of `VendorId::ALL` has one (`a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note`). The match has no catch-all arm, so a card that is added does not compile until it is told here, and
 /// one that is told `None` is found by that test unless `NO_NOTE` gives a reason: it does not fall into the general words unseen (until 2026-11-20 seven cards were told by the general words and
 /// four by a rule that read their `sign_in` line, and nothing said that their way had not been looked at).
-fn own_sign_in_note(agent: Agent) -> Option<&'static str> {
+fn own_sign_in_note(agent: Agent) -> Option<std::borrow::Cow<'static, str>> {
     use crate::vendors::VendorId;
-    Some(match agent.id() {
+    use std::borrow::Cow;
+    Some(Cow::Borrowed(match agent.id() {
         // pi and omp sign in inside the program: `/login` lists the providers (pi 1.5.2's own source, omp's own screen).
         VendorId::Pi | VendorId::Omp => tr!("Type /login in it. This card comes back when it ends."),
-        // Gemini CLI, dsh, Droid and Antigravity are typed as their program alone, and the program asks on its first screen (Antigravity says so in its own words: "Authenticate once with an
-        // interactive `agy` session first"; Droid's card says its first screen asks, which no page confirms). The program goes on after the sign-in, so the card comes back when the person leaves it.
-        VendorId::Gemini | VendorId::Dsh | VendorId::Droid | VendorId::Antigravity => tr!("It asks how to sign in on its first screen. This card comes back when it ends."),
-        // Grok's enterprise page says `grok login` opens the browser, and Devin's page says its login does; both are commands that end, which is what brings the card back.
-        VendorId::Grok | VendorId::Devin => tr!("It opens a page in your browser to sign in. This card comes back when it is done."),
+        // dsh and Droid are typed as their program alone, and the program asks on its first screen (Droid's card says its first screen asks, which no page confirms). The program goes on after
+        // the sign-in, so the card comes back when the person leaves it.
+        VendorId::Dsh | VendorId::Droid => tr!("It asks how to sign in on its first screen. This card comes back when it ends."),
+        // Gemini CLI, Antigravity, Grok and Devin send the sign-in of their Thread to a terminal, because the page that the agent opens may end in a code to paste (`SignInRoute::AtTerminal`): the note says
+        // what to do on the agent's own screen in the words that Settings and the Thread's card use (`code_words`). Grok's and Devin's commands end by themselves, which brings the card back; Gemini CLI and Antigravity
+        // are typed as their program alone, which goes on after the sign-in, so the card comes back when the person leaves it (Antigravity says so in its own words: "Authenticate once with an interactive
+        // `agy` session first").
+        VendorId::Gemini | VendorId::Antigravity | VendorId::Grok | VendorId::Devin => return at_terminal_note(agent.spec()).map(Cow::Owned),
         // `hermes acp --setup` is the terminal way that Hermes Agent's own handshake names: it sets up the provider, and a person whose model comes through a router gives the router's address in it.
         VendorId::Hermes => tr!("It sets up its provider there: answer what it asks. This card comes back when it is done."),
         // Claude Code, Codex, Cursor Agent and OpenCode have a command that ends, and nothing says how it asks: no login of them was ever seen in a Thread, only their handshakes (`acp/auth.rs`).
@@ -347,7 +396,7 @@ fn own_sign_in_note(agent: Agent) -> Option<&'static str> {
         // The stand-in card of a test build (`vendors::tenth`) has no line, which is how the test that a card without one is found has a card to find.
         #[cfg(test)]
         VendorId::Tenth => return None,
-    })
+    }))
 }
 
 // ---- when no agent is here ----------------------------------------------------------------------------------------------
@@ -535,6 +584,55 @@ mod tests {
     }
 
     #[test]
+    fn the_three_places_that_offer_a_sign_in_at_the_terminal_say_the_same_words_and_name_the_same_line() {
+        use crate::vendors::{SignInRoute, VendorId};
+        for card in VendorId::ALL {
+            let spec = card.spec();
+            let agent = Agent::from(card);
+            if spec.sign_in_route != SignInRoute::AtTerminal {
+                assert!(
+                    code_words(spec).is_none() && settings_sign_in_words(spec).is_none() && thread_sign_in_words(spec).is_none(),
+                    "{card:?}: an agent whose Thread signs itself in has no words of an own screen to paste a code on"
+                );
+                continue;
+            }
+            let what = code_words(spec).expect("a card that signs in at the terminal says what to do there");
+            let (note, settings, thread) = (sign_in_note(agent), settings_sign_in_words(spec).expect("Settings says it"), thread_sign_in_words(spec).expect("the Thread's card says it"));
+            let own = format!("{}\u{2019}s own screen", spec.display_name);
+            for (place, words) in [("Welcome's note", &*note), ("Settings' sentence", settings.as_str()), ("the Thread's card", thread.as_str())] {
+                assert!(words.contains(what) && words.contains(&own), "{card:?}: {place} says what to do on the agent's own screen, as the others do: {words}");
+            }
+            // The line that Welcome types into a tab, that Settings shows and runs there, and that the Thread runs at the terminal of its pane (`acp/tests/sign_in_route.rs` reads it from `Out::Login`) is the
+            // card's one `sign_in`.
+            assert_eq!(sign_in_line(agent), spec.sign_in, "{card:?}");
+            assert!(settings.contains(&format!("({})", spec.sign_in)), "{card:?}: {settings}");
+        }
+    }
+
+    #[test]
+    fn the_card_of_a_thread_says_under_sign_in_what_the_agents_own_screen_is_for_and_how_the_person_is_back() {
+        use crate::vendors::VendorId;
+        let words = |card: VendorId| thread_sign_in_words(card.spec());
+        assert_eq!(
+            words(VendorId::Grok).as_deref(),
+            Some("Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.")
+        );
+        // Devin's own screen takes a one-time code as a token that is pasted.
+        assert_eq!(
+            words(VendorId::Devin).as_deref(),
+            Some("Opens Devin\u{2019}s own screen: choose \"Paste a token manually\" if the browser shows a code, paste it there, and you are back here.")
+        );
+        // A first screen goes on after the sign-in: the person quits it to come back.
+        for card in [VendorId::Gemini, VendorId::Antigravity] {
+            let line = words(card).expect("a card that signs in at the terminal");
+            assert!(line.ends_with(", quit it, and you are back here."), "{card:?}: {line}");
+        }
+        for card in [VendorId::Codex, VendorId::Droid, VendorId::Claude, VendorId::Cursor, VendorId::OpenCode, VendorId::Pi, VendorId::Omp, VendorId::Dsh, VendorId::Hermes] {
+            assert_eq!(words(card), None, "{card:?} signs in as it did");
+        }
+    }
+
+    #[test]
     fn what_each_way_of_signing_in_says_is_what_the_card_and_its_pages_say() {
         use crate::vendors::VendorId;
         let note = |card: VendorId| sign_in_note(Agent::from(card));
@@ -544,9 +642,22 @@ mod tests {
             assert_eq!(note(card).ends_with("when it is done."), ends_by_itself, "{card:?}: {}", note(card));
             assert_eq!(note(card).ends_with("when it ends."), !ends_by_itself, "{card:?}: {}", note(card));
         }
-        // The two that say what a page says the browser does.
-        assert_eq!(note(VendorId::Grok), "It opens a page in your browser to sign in. This card comes back when it is done.");
-        assert_eq!(note(VendorId::Devin), note(VendorId::Grok));
+        // MENDED to the new fact: the four whose card sends the sign-in of a Thread to a terminal (`SignInRoute::AtTerminal`, because a page of theirs may end in a code to paste) say what to do on the
+        // agent's own screen, in the words that Settings and the Thread's card use for it (`code_words`). Grok and Devin said what a page says their command does (it opens the browser), and
+        // Gemini CLI and Antigravity that the first screen asks; none of them said where a code goes. Devin's own screen lists a token that is pasted by hand, so its words are its own.
+        assert_eq!(note(VendorId::Grok), "Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks. This card comes back when it is done.");
+        assert_eq!(
+            note(VendorId::Devin),
+            "Opens Devin\u{2019}s own screen: choose \"Paste a token manually\" if the browser shows a code, paste it there. This card comes back when it is done."
+        );
+        assert_eq!(
+            note(VendorId::Gemini),
+            "Opens Gemini CLI\u{2019}s own screen: sign in there, paste the code from the browser if it asks, then quit it. This card comes back when it ends."
+        );
+        assert_eq!(
+            note(VendorId::Antigravity),
+            "Opens Antigravity\u{2019}s own screen: sign in there, paste the code from the browser if it asks, then quit it. This card comes back when it ends."
+        );
         // The four whose sign-in nobody has seen say so, in words, and are not given the general words.
         for card in [VendorId::Claude, VendorId::Codex, VendorId::Cursor, VendorId::OpenCode] {
             assert!(note(card).contains("has not seen this sign-in yet"), "{card:?}: {}", note(card));
