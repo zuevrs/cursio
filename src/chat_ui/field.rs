@@ -177,6 +177,18 @@ pub(super) fn mark_chip_side(height: f32) -> f32 {
     (height - MARK) / 2.0
 }
 
+/// How far in from its edge a chip of `height` puts the first thing it shows: the chip of the model is the card's own and stands in its row at the height of the round buttons, and has
+/// `CARD_CHIP_SIDE` at its sides; the chips of the foot line are lower and keep `S2`; and a chip that is the agent's mark alone (`mark_only`) has what makes it as wide as it is high.
+pub(super) fn chip_side(height: f32, mark_only: bool) -> f32 {
+    if mark_only {
+        mark_chip_side(height)
+    } else if height > FOOT_CHIP {
+        CARD_CHIP_SIDE
+    } else {
+        S2
+    }
+}
+
 /// How far the middle of the x-height of a label lies UNDER the middle of the line that GPUI sets it in, as a part of the size of the font: GPUI puts the baseline at
 /// `(line - (ascent + descent)) / 2 + ascent` from the top of the line, so the middle of the x-height is `((ascent - descent) - x_height) / 2` under the middle of the
 /// line, which is 0.083 of the size for the system's UI font at the sizes of the card (measured in the owner's screenshot of 2026-11-15: 1.04 points at 12.5, the labels' x-height
@@ -201,6 +213,8 @@ pub(super) const FIT_SAFETY: f32 = 6.0;
 const LONGEST_LINE: usize = 300;
 /// What a width is let go over by, so that a sum of fractions that comes to the width does not tip the card out of its shape.
 const EPS: f32 = 0.01;
+/// How far in from its edge the chip of the model puts its first thing: 10, where a chip of the foot line has `S2`. The parts of a chip stand 4 from each other in both (`S1`).
+pub(super) const CARD_CHIP_SIDE: f32 = 10.0;
 /// The size of the words in the line under the field, and the line they are set on: 13 on 18, so the line of 20 has a point over and under its words (`foot_words`). Everything else that is
 /// small keeps `META`.
 pub(super) const FOOT_WORDS: f32 = 13.0;
@@ -322,6 +336,15 @@ mod tests {
         assert_eq!(height(1, 3, 19.5), 67.5 + 56.0, "three rows: three Send buttons of 24 and two gaps");
         assert_eq!(height(1, 5, 19.5), 67.5 + 112.0, "five rows: five Send buttons and four gaps");
         assert_eq!(height(1, 0, 19.5), 67.5, "a bar has one row at least, whatever was counted");
+    }
+
+    #[test]
+    fn a_chip_has_ten_at_its_sides_in_the_card_and_eight_in_the_foot_line_and_the_mark_alone_has_what_makes_it_as_wide_as_it_is_high() {
+        assert_eq!((CARD_CHIP_SIDE, S2), (10.0, 8.0));
+        assert_eq!(chip_side(CONTROLS, false), 10.0, "the model's chip stands in the card's row, at the height of the round buttons");
+        assert_eq!(chip_side(FOOT_CHIP, false), 8.0, "a chip of the foot line keeps 8");
+        assert_eq!(chip_side(CONTROLS, true), (CONTROLS - MARK) / 2.0, "the mark alone is as wide as the chip is high");
+        assert_eq!(chip_side(FOOT_CHIP, true), (FOOT_CHIP - MARK) / 2.0);
     }
 
     #[test]
