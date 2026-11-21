@@ -195,6 +195,35 @@ fn the_first_line_of_the_stacked_card_stands_8_under_its_top_and_two_lines_make_
     .unwrap();
 }
 
+// ==== item 5: how far the field grows ====
+
+/// The field grows to three quarters of its pane, and to 420 at most, before its text scrolls: a tall pane shows 17 rows of 24, and a short or a narrow one never gets a field taller than three
+/// quarters of it (and never less than one row).
+#[gpui_kit::test]
+fn the_field_grows_to_three_quarters_of_its_pane_and_to_420_at_most_and_a_short_pane_never_gets_a_taller_one(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
+    let long = (1..=40).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+    let mut seen = Vec::new();
+    cx.update_window(handle, |_, window, cx| {
+        for (width, height) in [(860.0f32, 300.0f32), (300.0, 400.0), (860.0, 480.0), (300.0, 560.0), (860.0, 700.0), (860.0, 900.0)] {
+            drawn_at(window, cx, width, height);
+            let boxes = drawn_with(&view, &long, window, cx);
+            let (pane, field) = (boxes["chat"], boxes["chat-field"]);
+            let allowed = (0.75 * pane.3).min(420.0);
+            let rows = ((field.3 - field::TOP - field::GAP - field::CONTROLS - field::BOTTOM) / field::LINE).round();
+            let most = (allowed / field::LINE).floor().max(1.0);
+            seen.push((width, height, pane.3, field.3, rows));
+            assert!(rows >= 1.0, "a field has one row at least: {pane:?} {field:?}");
+            assert!(rows * field::LINE <= allowed + 0.5, "the field shows {rows} rows of {} in a pane {} high at {width} points, and three quarters of it, held to 420, is {allowed}: {field:?}", field::LINE, pane.3);
+            assert!((rows - most).abs() < 0.01, "the field shows {rows} rows in a pane {} high at {width} points, and it grows to {most}: {field:?}", pane.3);
+        }
+    })
+    .unwrap();
+    println!("width, window, pane, card, rows: {seen:?}");
+    let tall = seen.last().expect("a window was drawn");
+    assert_eq!(tall.3, 456.0, "a tall pane shows 17 rows: 8 over, 17 of 24, 8, the controls' 24 and 8 under: {tall:?}");
+}
+
 // ==== item 6: the line under the field ====
 
 /// The line under the field is 20 high, its chips are as high as it is, and its words are 13 on a line of 18 (the access's word is as wide as `Supervised` is set at 13).

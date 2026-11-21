@@ -84,6 +84,8 @@ pub(super) struct Kept {
     pub fill_turn: Cell<Option<(bool, u32)>>,
     /// The ink of the chevron while the model's chip is made (`None` the rest of the time, so that the chips of the foot line keep the quiet words' ink they have).
     pub caret: Cell<Option<gpui_kit::Hsla>>,
+    /// How many rows the field was last told it may grow to (`ChatView::settle_most_rows`): none before the first frame, which is the most that there is (`field::MAX_ROWS`).
+    pub most_rows: Cell<Option<usize>>,
 }
 
 /// How wide `text` is set on one line in the field's own size, in points of the design: in the window's own font, rounded up to a whole point
@@ -165,6 +167,17 @@ impl ChatView {
         }
         self.row.known = true;
         self.row.shape
+    }
+
+    /// Tells the field how many rows it may grow to in this pane (`field::most_rows`: three quarters of the pane, held to 420 points), where the pane's last frame says it is not the
+    /// number it was told. The pane is measured in real points one frame after the card, so the first frame of a pane has the most that there is; nothing is asked of the field while the
+    /// number stays, so a pane that is not being resized costs it nothing.
+    pub(super) fn settle_most_rows(&mut self, cx: &mut Context<Self>) {
+        let most = field::most_rows(self.rest.marks.pane_height().map(crate::scale::design));
+        if self.row.most_rows.get().unwrap_or(field::MAX_ROWS) != most {
+            self.composer.update(cx, |state, cx| state.set_auto_grow(field::REST_ROWS, most, cx));
+        }
+        self.row.most_rows.set(Some(most));
     }
 
     /// Whether the agent works now, as the field draws itself by it: the fill steps back and the signs in it are quieter (`field::working`).
