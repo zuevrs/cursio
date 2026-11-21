@@ -80,15 +80,27 @@ pub fn read(turn: &Turn) -> Result<Reading, String> {
 /// intermediate changes made by newer turns in the sequence so that files modified by turn `k + 1` do not
 /// appear as false-positive conflicts on turn `k`.
 pub fn read_many(turns: &[Turn]) -> Vec<(Turn, Reading)> {
+    read_many_with(turns, read, |root, a, b| checkpoint::turn_diff(root, a, b).ok())
+}
+
+/// `read_many` with what it asks of git given: what a turn reads as (`read_one`), and what differs between two checkpoints (`diff`, None where git cannot say).
+fn read_many_with(
+    turns: &[Turn],
+    read_one: impl Fn(&Turn) -> Result<Reading, String>,
+    mut diff: impl FnMut(&Path, &str, &str) -> Option<Vec<checkpoint::FileChange>>,
+) -> Vec<(Turn, Reading)> {
     let mut out = Vec::new();
     let mut after_newer: std::collections::HashMap<(PathBuf, String), Checkpoint> = std::collections::HashMap::new();
     let mut newer_conflicts: std::collections::HashSet<(PathBuf, String)> = std::collections::HashSet::new();
     for turn in turns.iter().rev() {
-        let Ok(mut reading) = read(turn) else {
+        let Ok(mut reading) = read_one(turn) else {
             continue;
         };
+        // What differs between the end of this turn and the start of a newer one, which git is asked once for each such start and not once for each file that both turns changed:
+        // the paths that differ, and none where git cannot say.
+        let mut between: std::collections::HashMap<String, Option<std::collections::HashSet<String>>> = std::collections::HashMap::new();
         if !after_newer.is_empty()
-            && let Ok(turn_changes) = checkpoint::turn_diff(&turn.root, &reading.start.tree, &reading.end.tree)
+            && let Some(turn_changes) = diff(&turn.root, &reading.start.tree, &reading.end.tree)
         {
             for change in turn_changes {
                 let mut entries: Vec<(String, bool)> = Vec::with_capacity(2);
@@ -107,9 +119,14 @@ pub fn read_many(turns: &[Turn]) -> Vec<(Turn, Reading)> {
                         continue;
                     };
                     let changed_between = newer_conflicts.contains(&key)
-                        || checkpoint::turn_diff(&turn.root, &reading.end.tree, &newer_start.tree)
-                            .map(|diff| diff.iter().any(|c| c.path == path || c.from.as_deref() == Some(path.as_str())))
-                            .unwrap_or(true);
+                        || between
+                            .entry(newer_start.tree.clone())
+                            .or_insert_with(|| {
+                                diff(&turn.root, &reading.end.tree, &newer_start.tree)
+                                    .map(|changes| changes.into_iter().flat_map(|change| [Some(change.path), change.from]).flatten().collect())
+                            })
+                            .as_ref()
+                            .is_none_or(|touched| touched.contains(&path));
                     if changed_between {
                         reading.put_back.retain(|p| p != &path);
                         reading.delete.retain(|p| p != &path);
@@ -628,3 +645,5 @@ mod tests {
 // Undo All takes away a file that the agent made, by the checkpoints of the turn (b2161).
 #[cfg(test)]
 mod made_gone_tests;
+#[cfg(test)]
+mod read_many_asks_tests;
