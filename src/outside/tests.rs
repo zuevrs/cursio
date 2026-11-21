@@ -193,6 +193,32 @@ fn this_process_is_found_by_the_system_and_by_ps() {
     }
 }
 
+// Windows has the list of its programs and no call for one: this one is in it, and so is a program that it started, by its parent and the name of its file.
+#[cfg(windows)]
+#[test]
+fn this_process_and_a_program_it_started_are_found_in_the_list_of_the_system() {
+    use std::process::{Command, Stdio};
+    let me = std::process::id();
+    let found = processes()(me).expect("the list of the system has this process");
+    assert_eq!(found.tty, "??", "no program there has a terminal of its own to be told by");
+    assert!(!found.comm.is_empty());
+    assert!(is_alive(me));
+    assert!(!is_alive(0) && !is_alive(1) && !is_alive(u32::MAX));
+    // A program that this one started and that stays a while, as a server that an agent left does.
+    let mut child = Command::new("ping.exe").args(["-n", "60", "127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("a program that waits starts");
+    let started = child.id();
+    let look = processes();
+    let seen = look(started);
+    let alive = is_alive(started);
+    // A hook that ran under it finds it as its agent: it is no shell and no launcher.
+    let agent = find_agent(started, &look);
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(seen, Some(Proc { ppid: me, tty: "??".to_string(), comm: "ping".to_string() }));
+    assert!(alive);
+    assert_eq!(agent, Some((started, "??".to_string())));
+}
+
 #[test]
 fn a_word_makes_a_row_and_a_repeat_of_it_is_no_news() {
     let mut table = Table::new(Rules::STANDARD);
