@@ -104,6 +104,9 @@ pub enum Command {
     PreviousTab,
     /// The tabs, to go to one by name: those that ask something of the user first.
     GoToTab,
+    /// The tab that was in front before this one comes to the front, and the same command again goes back: two presses toggle between the last two tabs
+    /// (Rex Beta's `Go to Recent Tab`; `workspace/goto.rs`). Listed while another tab has been in front. It has no key of its own.
+    GoToRecentTab,
     /// What is selected, put on the line of an agent, to ask about it.
     AskAgent,
     NextPane,
@@ -582,6 +585,7 @@ impl Command {
         Command::NextTab,
         Command::PreviousTab,
         Command::GoToTab,
+        Command::GoToRecentTab,
         Command::ShowAllTabs,
         Command::AskAgent,
         Command::NextPane,
@@ -789,6 +793,7 @@ impl Command {
             Command::NextTab => tr_const!("Next tab"),
             Command::PreviousTab => tr_const!("Previous tab"),
             Command::GoToTab => tr_const!("Go to a tab"),
+            Command::GoToRecentTab => tr_const!("Go to recent tab"),
             Command::AskAgent => tr_const!("Ask agent"),
             Command::NextPane => tr_const!("Next pane"),
             Command::PreviousPane => tr_const!("Previous pane"),
@@ -1197,6 +1202,7 @@ impl Command {
             | Command::OpenGuide
             | Command::ToggleSecureKeyboardEntry
             | Command::ReleaseNotes
+            | Command::GoToRecentTab
             | Command::InstallCommandLine
             | Command::FoldLongOutput
             | Command::TreeLens
@@ -1335,6 +1341,7 @@ impl Command {
             Command::NextTab => tr_const!("switch forward"),
             Command::PreviousTab => tr_const!("switch back"),
             Command::GoToTab => tr_const!("list tabs switch find open jump inbox needs you asks waiting projects quickly"),
+            Command::GoToRecentTab => tr_const!("last previous toggle alternate swap"),
             Command::AskAgent => tr_const!("selected selection text paste send explain error output question ask agent claude codex line prompt highlight"),
             Command::NextPane => tr_const!("focus switch forward"),
             Command::PreviousPane => tr_const!("focus switch back"),

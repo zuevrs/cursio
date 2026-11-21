@@ -160,6 +160,15 @@ impl Goto {
 }
 
 impl Workspace {
+    /// `Go to recent tab`: the tab that was in front before this one comes to the front. It is in front now, so the next press finds this one as the tab that
+    /// was before it: two presses toggle between the last two tabs. With no other tab to go to nothing happens.
+    pub(super) fn go_to_recent_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.tab_to_return_to(self.active);
+        if let Some(at) = before.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)) {
+            self.select_tab_at(at, window, cx);
+        }
+    }
+
     // ---- what is looked through ------------------------------------------------
 
     /// The files and the commands the search looks through, as they are now; what is not read yet is being read, and the palette
@@ -618,4 +627,9 @@ mod goto_asked_tests;
 #[cfg(test)]
 #[path = "goto_words_tests.rs"]
 mod goto_words_tests;
+
+// `Go to recent tab`: the tab that was in front before, and again back (Rex Beta's `Go to Recent Tab`).
+#[cfg(test)]
+#[path = "goto_recent_tab_tests.rs"]
+mod goto_recent_tab_tests;
 

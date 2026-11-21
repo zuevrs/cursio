@@ -630,6 +630,8 @@ impl Workspace {
                     Command::LockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| !self.is_project_locked(root)),
                     Command::UnlockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| self.is_project_locked(root)),
                     Command::CloseOtherTabs | Command::CloseTabsToTheRight => self.tabs.len() > 1,
+                    // The tab that was in front before this one, when it is still there (`tab_history.rs`): the same question as closing the tab in front asks.
+                    Command::GoToRecentTab => self.tab_to_return_to(self.active).is_some(),
                     Command::ReopenClosedTab | Command::ReopenClosedTabs => !self.closed.is_empty(),
                     Command::ForwardPort | Command::UpdateThere | Command::SendFile | Command::FetchFile => self.machine.is_some(),
                     // Zoom needs a tab with company; Unzoom a pane that is zoomed; a pane breaks out of a tab that has others.

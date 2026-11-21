@@ -214,6 +214,7 @@ fn part_of(command: Command) -> Part {
         MinimizeAllFloatingPanes => Part::In(3),
         NewFloatingPane => Part::In(8),
         GoToTab => Part::In(2),
+        GoToRecentTab => Part::In(4),
         MarkAgent => Part::In(1),
         MakeManager => Part::In(1),
         UnmakeManager => Part::In(1),
