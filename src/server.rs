@@ -6284,6 +6284,7 @@ fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
 /// The bytes that type the start line `line` into a pane: every line end in it is the Return (`\r`), as `say_bytes` makes it. A console of Windows reads an `\n` as Ctrl+Enter, and the
 /// shell there keeps the line, typed and not run; a shell on a Unix takes either. The line is made, and judged (`check_plugin_power` reads an `\n` as the end of a command and an `\r`
 /// as a blank, so a line that has a comment in it and an agent after the comment is read whole), with its line ends as they were given, and it is changed only here, where it is typed.
+/// Every other control character in it reaches the shell as a key of its line editor, so a helper's start that holds one is refused before the pane is made (`power::editing_key_in`).
 fn start_bytes(line: &str) -> Vec<u8> {
     line.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
 }
@@ -7039,7 +7040,7 @@ mod overlap_tests;
 /// what a `Launch` or an `OpenTab` of an agent asks for (`vendors::power` says what a line asks for and what a Manager is).
 #[path = "server_power.rs"]
 mod power_cap;
-pub(crate) use power_cap::as_lines;
+pub(crate) use power_cap::{as_lines, typed_keys_read, typed_text_read};
 
 /// What that look refuses and what it lets through, at the door itself and before any pane is made.
 #[cfg(test)]
@@ -7477,6 +7478,11 @@ mod typed_line;
 #[cfg(test)]
 #[path = "server_typed_line_tests.rs"]
 mod typed_line_tests;
+
+/// That a key of the shell's line editor in a helper's start line is refused whole, and that what a helper types on another computer meets the cap of its Manager.
+#[cfg(test)]
+#[path = "server_power_start_controls_tests.rs"]
+mod power_start_controls_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

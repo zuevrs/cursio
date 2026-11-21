@@ -12,6 +12,10 @@
 //! tool `pane_send`) is read as a start when its target is a plain shell, and the typing of a plugin (`panes.send`, `agents.prompt`, `agents.answer`) by
 //! `check_plugin_typing`, so that the cap is not a door that opens by typing the line where the shell reads it. Text for an agent is a prompt and is not read.
 //!
+//! A start line is typed as it was given, so a control character in it is a KEY of the shell's line editor and not a letter of the line (`power::editing_key_in`): `echo # <Control-U>claude
+//! --dangerously-skip-permissions` reads as an `echo` with a comment and runs as the agent. A start that an agent makes and that holds one is refused whole, whatever it asks for, at the doors that
+//! read a start (`Request::Launch`, `Request::OpenTab`, a plugin's start); a person's own start never is. What an agent TYPES is not refused for its keys: `typed_line` follows them one by one.
+//!
 //! The cap only REFUSES, whole, with words (exit 5 for the command line, `Reply::Refused` for the windows as the caps of `[orchestration]`
 //! do), before anything is made: a tab refused for its last pane has made none. It never changes what a helper is given and never lowers
 //! it. What a start line asks for, and what a Manager is, is read by `vendors::power` from the cards; this file only finds the caller's
@@ -33,6 +37,20 @@ const MODE_ID: usize = 64;
 /// was not read. Every text that is read for the cap is read as these lines.
 pub(crate) fn as_lines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// What a command line reads of `text` that it types into a pane of ANOTHER computer (`cursio send`, `agent prompt` with `--machine`), where the pane's own line is that server's to keep and
+/// this one cannot ask: the lines that `text`, with a Return after it when `enter`, makes of an empty line, as one text for the reader of a start, and the least that they ask for. It is
+/// the reading that `Request::Say` is given here (`typed_line`), so the two never disagree on what a Backspace or an arrow does to what stands before it.
+pub(crate) fn typed_text_read(text: &str, enter: bool) -> (String, Level) {
+    let typing = typed_line::Line::default().typing(0, &typed_line::Typed::Text { text, enter });
+    (typing.text(), typing.floor())
+}
+
+/// `typed_text_read` for the keys that `cursio keys` types, by their names.
+pub(crate) fn typed_keys_read(keys: &[String]) -> (String, Level) {
+    let typing = typed_line::Line::default().typing(0, &typed_line::Typed::Keys(keys));
+    (typing.text(), typing.floor())
 }
 
 impl PaneInner {
@@ -127,10 +145,18 @@ impl Server {
         let Some(parent) = parent else {
             return Ok(());
         };
+        // A key of the shell's line editor in a start line (a Backspace, a Tab, a Control-U: `power::editing_key_in`) is no letter of the line to the shell, so the line that runs is not the line that
+        // is read below: `echo # <Control-U>claude --dangerously-skip-permissions` reads as a comment. A start line is typed as it was given and nothing follows its keys, so such a start is refused whole,
+        // whatever it asks for, once its Manager is known to be an agent (below: a person's own start is never refused). What an agent types with `Say` is followed key by key (`typed_line`), and
+        // keys are what `cursio keys` is made of, so it is not looked at for them.
+        let key = match request {
+            Request::Say { .. } => None,
+            _ => lines.iter().find_map(|line| power::editing_key_in(line)),
+        };
         let read: Vec<String> = lines.iter().copied().map(as_lines).collect();
         let lines: Vec<&str> = read.iter().map(String::as_str).collect();
         let asked = power::asked_by_all(lines.iter().copied()).join(floor);
-        if !asked.above(Level::Safe) {
+        if key.is_none() && !asked.above(Level::Safe) {
             return Ok(());
         }
         // Text for an agent is a prompt for it and starts nothing: only what a plain shell is told is read by a shell. A pane that is not there is left to the typing itself, which says so.
@@ -147,6 +173,12 @@ impl Server {
             if !pane.is_agent(&lock(&pane.inner), &config) {
                 return Ok(());
             }
+        }
+        // The windows are told of this refusal as of the other: the row of the Manager says why its helper did not start.
+        if let Some(key) = key {
+            let message = power::editing_key_refusal(key);
+            self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
+            return Err(message);
         }
         let name = manager
             .as_ref()
@@ -204,6 +236,10 @@ impl Server {
             return Ok(());
         };
         let line = as_lines(line);
+        // A key of the line editor is refused whichever pane the plugin names: nobody typed this line, so no person's own start excuses it (`check_power_floor` says why a key is refused).
+        if let Some(key) = power::editing_key_in(&line) {
+            return Err(power::editing_key_refusal(key));
+        }
         let asked = power::asked_by(&line);
         if !asked.above(Level::Safe) {
             return Ok(());

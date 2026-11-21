@@ -1521,21 +1521,64 @@ pub(crate) fn check_local_parent_caps(config: &Config, parent: Option<u32>) -> R
 /// command runs in and `lines` are what it would type to start the agents; a start with no parent is a person's, and so is one from a plain
 /// shell's pane. A pane that the local server does not show is an agent whose words cannot be read.
 pub(crate) fn check_helper_power(parent: Option<u32>, lines: &[&str]) -> Result<(), String> {
+    // A key of the shell's line editor in a line that is typed as it is given is refused whole, whatever the line asks for (`power::editing_key_in`).
+    let key = lines.iter().find_map(|line| power::editing_key_in(line));
+    judge_helper(parent, lines, Level::Unknown, key)
+}
+
+/// `check_machine_power` for what a command TYPES into a pane of another computer (`send`, `agent prompt`, `keys`): the other computer's server is sent no sender under `--machine`
+/// (`remote_safe_parent`), so it takes the text for a person's and does not read it, and a helper could type `claude --dangerously-skip-permissions` into a shell there that it could
+/// not start here. What is typed is read as the server reads what an agent types into a plain shell (`read`: the lines that it makes of an empty line, and the least that they ask for),
+/// and refused in the words of a start of that text. A key of the line editor is NOT refused here, as it is in a start: `keys` is made of them (`ctrl-c`, `tab`, the arrows), and
+/// the text of a prompt may hold a Tab. A pane of the other computer is not told apart, so a message to an agent there that reads as a start (it begins with an agent's name and
+/// a word that raises its power) is refused too, and a piece that is spelled over several calls is not followed (the line of that pane is the other server's to keep). Nothing is
+/// read for no `--machine`, which the server of the pane judges itself, and none for a command that no pane runs, which is a person's.
+pub(crate) fn check_machine_typing(machine: Option<&MachineConfig>, parent: Option<u32>, read: impl FnOnce() -> (String, Level)) -> Result<(), String> {
+    if machine.is_none() || parent.is_none() {
+        return Ok(());
+    }
+    let (text, floor) = read();
+    judge_helper(parent, &[text.as_str()], floor, None)
+}
+
+/// The look of `check_helper_power` and `check_machine_typing`: `lines` are read against the power of the Manager in `parent` as the server reads them, and what they ask for is at least
+/// `floor`. `key` is the key of the line editor that a start line holds, which is refused whole when the pane is an agent's, whatever the line asks for.
+fn judge_helper(parent: Option<u32>, lines: &[&str], floor: Level, key: Option<char>) -> Result<(), String> {
     let Some(parent) = parent else {
         return Ok(());
     };
     // As the server reads them: a Return ends a line, as a new line does.
     let read: Vec<String> = lines.iter().copied().map(crate::server::as_lines).collect();
     let lines: Vec<&str> = read.iter().map(String::as_str).collect();
-    let asked = power::asked_by_all(lines.iter().copied());
-    if !asked.above(Level::Safe) {
+    let asked = power::asked_by_all(lines.iter().copied()).join(floor);
+    if key.is_none() && !asked.above(Level::Safe) {
         return Ok(());
     }
     let config = Config::load().0;
     let panes = connect_to(None, false).and_then(|mut line| panes_of(&mut line)).unwrap_or_default();
     // This command is a child of the pane's shell like the agent is, so it leaves itself out when it looks for the agent's words.
-    power_verdict_among(&panes, &config, parent, asked, |info| power::agent_words_below(info.pid, Some(std::process::id())))
-        .map_err(|message| power::with_way_out(message, lines.iter().copied(), asked))
+    let words_of = |info: &PaneInfo| power::agent_words_below(info.pid, Some(std::process::id()));
+    match key {
+        Some(key) => editing_key_among(&panes, &config, parent, key, words_of),
+        None => power_verdict_among(&panes, &config, parent, asked, words_of).map_err(|message| power::with_way_out(message, lines.iter().copied(), asked)),
+    }
+}
+
+/// The refusal of a start line that holds the key `key` of the shell's line editor, among the panes of the local server: whole where the pane `parent` is an agent's (the reading is
+/// `power_verdict_among`'s, so a person's own start, from no pane or a plain shell's, is never refused), with the words of `power::editing_key_refusal` and no way out that a card names.
+pub(crate) fn editing_key_among(
+    panes: &[PaneInfo],
+    config: &Config,
+    parent: u32,
+    key: char,
+    words_of: impl Fn(&PaneInfo) -> Option<Vec<String>>,
+) -> Result<(), String> {
+    let info = panes.iter().find(|pane| pane.id == parent);
+    let words = info.and_then(words_of);
+    if !is_agent_among(info, words.as_deref(), config) {
+        return Ok(());
+    }
+    Err(power::editing_key_refusal(key))
 }
 
 /// The verdict of `check_helper_power` among the panes of the local server, with the reading of a pane's words given, so that a test says what
@@ -2012,6 +2055,8 @@ fn say_with(
     when_idle: bool,
     force: bool,
 ) -> Result<(), String> {
+    // On another computer the text is read here, for the Manager that this pane's agent has: that server is sent no sender (`remote_safe_parent`).
+    check_machine_typing(machine(), env_pane(), || crate::server::typed_text_read(text, enter))?;
     expect_ok(
         line.call(&Request::Say {
             pane,
@@ -2038,6 +2083,8 @@ fn keys(rest: &[String]) -> Done {
     if let Some(unknown) = keys.iter().find(|key| key_bytes(key, false).is_none()) {
         return Err(format!("{unknown} is not a key"));
     }
+    // As `send` does: the keys of a command on another computer are read here, as the text that they type.
+    check_machine_typing(machine(), env_pane(), || crate::server::typed_keys_read(&keys))?;
     let mut line = connect(false)?;
     let pane = target(&mut line, pane)?;
     expect_ok(
