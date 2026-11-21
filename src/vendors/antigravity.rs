@@ -591,7 +591,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its `initialize` of 1.5.11 says that it can load and resume a session. In a window (1.5.14) a Thread of it came back from its own screen with the same turn, which is the way back from a
     // screen and not a Thread that was let go of while quiet, and no handshake of it is kept in `traces/`, which is what this field asks for: so it is not let go of yet (owed).
     wake: super::wake::Wake::Never(
-        "its start says it can load and resume a session; a Thread of it came back from its own screen with the same turn, but none was seen to come back after it was let go of while quiet, and no handshake of it is kept in `traces/`",
+        "its start says it can load and resume a session; a Thread of it came back from its own screen with the same turn, but none was seen to come back after it was let go of while quiet, and no recording of its start is kept in `traces/`",
     ),
     // Its real `initialize` of 1.5.11 has no `mcpCapabilities` (that field names only http and sse), and a stdio entry is the protocol's baseline that every agent has to take, so the door
     // stays `Stdio`. Whether `agy acp` takes `--tools` (Cursio's own tools in `session/new`) is NOT seen: no turn of it called one, and a card has no word yet for "takes no tool server".
