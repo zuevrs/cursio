@@ -172,13 +172,27 @@ pub(super) struct Settings<'a> {
 type Waiting = Vec<Box<dyn FnOnce(&ICoreWebView2Environment)>>;
 
 /// The runtime of one window's pages: the environment that they are made in, once it is there. The system gives it to a handler on the thread that asked: inside the call of `start` (which is what the
-/// runtime of a Windows 11 did when it was measured, and what nothing here may rely on) or later, from that thread's message loop (which, for a window, is the window's own, and nothing waits for it).
+/// runtime of a Windows 11 did when it was measured, and what nothing here may rely on) or later, from that thread's message loop (which, for a window, is the window's own, and nothing waits for it). A copy of a runtime is
+/// the same runtime: `web::Live` takes one for the time of a request, so that the runtime that it keeps can be replaced while no borrow of it is held.
+#[derive(Clone)]
 pub(super) struct Runtime {
     environment: Rc<OnceCell<ICoreWebView2Environment>>,
     waiting: Rc<RefCell<Waiting>>,
 }
 
 impl Runtime {
+    /// A runtime whose environment has not come, and does not: what a test of the code that asks it for pages stands in with.
+    #[cfg(test)]
+    pub(super) fn waiting() -> Runtime {
+        Runtime { environment: Rc::new(OnceCell::new()), waiting: Rc::new(RefCell::new(Waiting::new())) }
+    }
+
+    /// How many requests wait for the environment.
+    #[cfg(test)]
+    pub(super) fn pending(&self) -> usize {
+        self.waiting.borrow().len()
+    }
+
     /// Whether the environment has come.
     #[cfg(test)]
     pub(super) fn ready(&self) -> bool {

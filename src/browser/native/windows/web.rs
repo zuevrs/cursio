@@ -5,6 +5,10 @@
 //! A page is a composition controller: the page is drawn into a visual that the window's composition gives (`layer`), and it is a controller of the browser that is made for a parent window (the system still asks
 //! for an `HWND`, the window's own, although nothing of the page is drawn in it). The handler that the system calls back with it only turns what it was given into the answer that `tabs` waits for (`wire::tell`),
 //! and keeps the objects in the page that it makes, never in the window.
+//!
+//! THE ENVIRONMENT IS MADE AGAIN WHERE ITS BROWSER PROCESS ENDS (row 17). The browser process ends every page of its environment and the environment itself, and every call on them is refused from then on (measured). A page says
+//! it (`watch`), `Live` keeps what it said (`ended`), and `restart` makes the environment again in the way that the first was made, on the same folder and with the same options (a second environment on the folder with
+//! other options is refused: `state`), which is what the window gave it to do (`remake`) and what the tabs ask for when they place their pages (`tabs`).
 
 use super::super::model::TabId;
 use super::super::{Event, Events};
@@ -45,31 +49,51 @@ pub(super) fn its(what: &'static str) -> impl Fn(windows::core::Error) -> String
 
 /// The system, as the tabs ask it for a page: the runtime's environment (which comes when it comes), and the window that the pages are made for.
 pub(super) struct Live {
-    runtime: Runtime,
+    /// The runtime that the pages are made in now: it is replaced when it is made again (`restart`).
+    runtime: RefCell<Runtime>,
     /// The window's own handle (`HWND`), as the number that it is.
     window: isize,
     events: Arc<Events>,
+    /// How the runtime is made again: the way that the window made the first (`restart`).
+    remake: Box<dyn Fn() -> Result<Runtime, String>>,
+    /// Set by a page when the browser process of the runtime ended (`watch::on_died`): the pages and the environment are gone.
+    lost: Rc<Cell<bool>>,
 }
 
 impl Live {
-    pub(super) fn new(runtime: Runtime, window: isize, events: Arc<Events>) -> Live {
-        Live { runtime, window, events }
+    pub(super) fn new(runtime: Runtime, window: isize, events: Arc<Events>, remake: Box<dyn Fn() -> Result<Runtime, String>>) -> Live {
+        Live { runtime: RefCell::new(runtime), window, events, remake, lost: Rc::new(Cell::new(false)) }
     }
 }
 
 impl System for Live {
     /// The request waits for the environment if it has not come, and is made when it does (`Runtime::when_ready`: inside the system's handler of the environment).
     fn make(&self, tab: TabId, then: Then) {
-        let (window, events) = (self.window, self.events.clone());
-        self.runtime.when_ready(move |environment| ask_for_a_page(environment, window, tab, &events, then));
+        let (window, events, lost) = (self.window, self.events.clone(), self.lost.clone());
+        // The runtime is let go of by the borrow before it is asked: a request that the environment answers at once may ask for another.
+        let runtime = self.runtime.borrow().clone();
+        runtime.when_ready(move |environment| ask_for_a_page(environment, window, tab, &events, &lost, then));
+    }
+
+    fn ended(&self) -> bool {
+        self.lost.get()
+    }
+
+    /// The environment is made again as the first was, on the same folder and with the same options (`state`), and it replaces the one whose browser process ended; the system gives it later (`Runtime`). The pages that were made in the
+    /// old one have been let go of by the tabs, one by one, so nothing is left that holds it.
+    fn restart(&self) -> Result<(), String> {
+        let runtime = (self.remake)()?;
+        *self.runtime.borrow_mut() = runtime;
+        self.lost.set(false);
+        Ok(())
     }
 }
 
-/// Asks the environment for a composition controller for `window`, for the page of `tab`. The answer is `then`'s, whichever way it comes (`ask_with`).
-fn ask_for_a_page(environment: &ICoreWebView2Environment, window: isize, tab: TabId, events: &Arc<Events>, then: Then) {
+/// Asks the environment for a composition controller for `window`, for the page of `tab`. The answer is `then`'s, whichever way it comes (`ask_with`). `lost` is what the page sets when the browser process ends.
+fn ask_for_a_page(environment: &ICoreWebView2Environment, window: isize, tab: TabId, events: &Arc<Events>, lost: &Rc<Cell<bool>>, then: Then) {
     match environment.cast::<ICoreWebView2Environment3>() {
         // SAFETY: the window is this program's own and stands for as long as its pages do; the handler is a live object that the call takes its own reference to, and the system calls it back on this thread.
-        Ok(environment3) => ask_with(events, tab, then, |handler| unsafe { environment3.CreateCoreWebView2CompositionController(HWND(window as *mut _), handler) }),
+        Ok(environment3) => ask_with(events, tab, lost, then, |handler| unsafe { environment3.CreateCoreWebView2CompositionController(HWND(window as *mut _), handler) }),
         Err(why) => {
             let words = format!("the runtime cannot make a page that is drawn into a visual: {}", runtime::words(&why));
             let _ = wire::tell(events, || then(Err(words)));
@@ -79,14 +103,14 @@ fn ask_for_a_page(environment: &ICoreWebView2Environment, window: isize, tab: Ta
 
 /// Makes the handler that the system is to call back with the page of `tab`, and gives it to `call`, which is the call to the system. The answer is `then`'s, whichever way it comes: through the handler that the
 /// system calls, or here, where the system refuses the request (it calls no handler for a request that it refused).
-fn ask_with(events: &Arc<Events>, tab: TabId, then: Then, call: impl FnOnce(&ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler) -> windows::core::Result<()>) {
+fn ask_with(events: &Arc<Events>, tab: TabId, lost: &Rc<Cell<bool>>, then: Then, call: impl FnOnce(&ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler) -> windows::core::Result<()>) {
     let waiting = Rc::new(RefCell::new(Some(then)));
-    let (handler_waiting, handler_events) = (waiting.clone(), events.clone());
+    let (handler_waiting, handler_events, handler_lost) = (waiting.clone(), events.clone(), lost.clone());
     let handler = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(move |made, controller| {
         wire::tell(&handler_events, || {
             let then = handler_waiting.borrow_mut().take()?;
             then(match (made, controller) {
-                (Ok(()), Some(composition)) => Web::dress(composition, tab, handler_events.clone()).map(|web| Rc::new(web) as Rc<dyn Made>),
+                (Ok(()), Some(composition)) => Web::dress(composition, tab, handler_events.clone(), &handler_lost).map(|web| Rc::new(web) as Rc<dyn Made>),
                 (Ok(()), None) => Err("the system made a page and gave none".to_string()),
                 (Err(why), _) => Err(format!("the system did not make the page: {}", runtime::words(&why))),
             })
@@ -129,7 +153,7 @@ pub(super) struct Web {
 impl Web {
     /// The page of `tab` that the system gave. It is told that the scale is the window's (it is not left to find it from the screen: the surface and the page can never disagree), it is given its handlers before
     /// anything is loaded in it, and its changes of cursor and its keys are followed. A page that cannot be made ready is closed.
-    fn dress(composition: ICoreWebView2CompositionController, tab: TabId, events: Arc<Events>) -> Result<Web, String> {
+    fn dress(composition: ICoreWebView2CompositionController, tab: TabId, events: Arc<Events>, lost: &Rc<Cell<bool>>) -> Result<Web, String> {
         let controller: ICoreWebView2Controller = composition.cast().map_err(its("the page's controller"))?;
         let drags = match composition.cast::<ICoreWebView2CompositionController3>() {
             Ok(drags) => Some(drags),
@@ -139,7 +163,7 @@ impl Web {
             }
         };
         let going = Rc::new(RefCell::new(Going::default()));
-        match Self::ready(&controller, tab, &events, &going) {
+        match Self::ready(&controller, tab, &events, &going, lost) {
             Ok((scaled, view, watching)) => {
                 let cursor = Rc::new(Cell::new(0));
                 let following = match follow_cursor(&composition, &cursor, &events) {
@@ -168,14 +192,14 @@ impl Web {
         }
     }
 
-    fn ready(controller: &ICoreWebView2Controller, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> Result<(ICoreWebView2Controller3, ICoreWebView2, Watching), String> {
+    fn ready(controller: &ICoreWebView2Controller, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>, lost: &Rc<Cell<bool>>) -> Result<(ICoreWebView2Controller3, ICoreWebView2, Watching), String> {
         let scaled: ICoreWebView2Controller3 = controller.cast().map_err(its("the page's scale"))?;
         // SAFETY: calls on interfaces that are alive, from the thread that made them.
         let view = unsafe {
             scaled.SetShouldDetectMonitorScaleChanges(false).map_err(its("SetShouldDetectMonitorScaleChanges"))?;
             controller.CoreWebView2().map_err(its("CoreWebView2"))?
         };
-        let watching = Watching::add(&view, tab, events, going)?;
+        let watching = Watching::add(&view, tab, events, going, lost)?;
         Ok((scaled, view, watching))
     }
 }
@@ -205,6 +229,10 @@ impl Made for Web {
     fn focus(&self) -> Result<(), String> {
         // SAFETY: as above. The reason is PROGRAMMATIC, which is the window's own wish: `NEXT` and `PREVIOUS` are the Tab key's, and move the keyboard to the first or the last control of the page.
         unsafe { self.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) }.map_err(its("MoveFocus"))
+    }
+
+    fn address(&self) -> Option<String> {
+        self.going.borrow().address()
     }
 
     fn load(&self, load: &Load) -> Result<(), String> {
@@ -415,7 +443,7 @@ mod tests {
     /// `ask_with` over a system that takes the request and keeps the handler that it was given to call back.
     fn asked(events: &Arc<Events>, heard: &Heard) -> ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler {
         let kept = RefCell::new(None);
-        ask_with(events, 7, then_into(heard), |handler| {
+        ask_with(events, 7, &Rc::new(Cell::new(false)), then_into(heard), |handler| {
             *kept.borrow_mut() = Some(handler.clone());
             Ok(())
         });
@@ -456,7 +484,7 @@ mod tests {
         let (events, mut woken) = stand_in::listening();
         let heard = Heard::default();
         let kept = RefCell::new(None);
-        ask_with(&events, 7, then_into(&heard), |handler| {
+        ask_with(&events, 7, &Rc::new(Cell::new(false)), then_into(&heard), |handler| {
             *kept.borrow_mut() = Some(handler.clone());
             Err(windows::core::Error::from(HRESULT(0x8007_0057_u32 as i32)))
         });
@@ -475,7 +503,7 @@ mod tests {
         let (environment, _released) = stand_in::environment("157.0.4341.60");
         let (events, _woken) = stand_in::listening();
         let heard = Heard::default();
-        ask_for_a_page(&environment, 0, 7, &events, then_into(&heard));
+        ask_for_a_page(&environment, 0, 7, &events, &Rc::new(Cell::new(false)), then_into(&heard));
         let why = heard.borrow()[0].clone().expect_err("no page");
         assert!(why.contains("cannot make a page that is drawn into a visual"), "{why}");
         assert_eq!(events.take().len(), 1, "the window is told what the tab says");
@@ -486,7 +514,7 @@ mod tests {
         let (events, _woken) = stand_in::listening();
         let handler = {
             let kept = RefCell::new(None);
-            ask_with(&events, 7, Box::new(|_| panic!("a tab that cannot take its page")), |handler| {
+            ask_with(&events, 7, &Rc::new(Cell::new(false)), Box::new(|_| panic!("a tab that cannot take its page")), |handler| {
                 *kept.borrow_mut() = Some(handler.clone());
                 Ok(())
             });
@@ -499,6 +527,46 @@ mod tests {
             [Event::Down { why }] => assert!(why.contains("panicked") && why.contains("a tab that cannot take its page"), "{why}"),
             other => panic!("the end of the web view is told once: {other:?}"),
         }
+    }
+
+    /// A live system over a runtime that never gives its environment, and a way to make the runtime again that counts how often it is used (and says no where it is told to).
+    fn live_with(made_again: &Rc<Cell<u32>>, refuses: bool) -> (Live, Runtime) {
+        let (events, _woken) = stand_in::listening();
+        let (counted, first) = (made_again.clone(), Runtime::waiting());
+        let remake: Box<dyn Fn() -> Result<Runtime, String>> = Box::new(move || {
+            counted.set(counted.get() + 1);
+            if refuses { Err("the system said 0x80070057".to_string()) } else { Ok(Runtime::waiting()) }
+        });
+        (Live::new(first.clone(), 0, events, remake), first)
+    }
+
+    #[test]
+    fn a_system_whose_browser_process_ended_is_made_again_in_a_new_environment_and_asks_that_one() {
+        let made_again = Rc::new(Cell::new(0));
+        let (live, first) = live_with(&made_again, false);
+        assert!(!live.ended(), "nothing has ended");
+        live.make(1, Box::new(|_| None));
+        assert_eq!(first.pending(), 1, "a request waits for the environment of the runtime that was made first");
+        live.lost.set(true);
+        assert!(live.ended(), "a page said that the browser process ended");
+        assert_eq!(live.restart(), Ok(()));
+        assert!(!live.ended(), "the environment is a new one, whose browser process has not ended");
+        assert_eq!(made_again.get(), 1);
+        live.make(2, Box::new(|_| None));
+        assert_eq!(first.pending(), 1, "the old environment is asked for nothing more");
+        assert_eq!(live.runtime.borrow().pending(), 1, "the request waits for the new one");
+    }
+
+    #[test]
+    fn an_environment_that_cannot_be_made_again_leaves_the_old_one_and_what_was_lost_as_they_were() {
+        let made_again = Rc::new(Cell::new(0));
+        let (live, first) = live_with(&made_again, true);
+        live.lost.set(true);
+        assert_eq!(live.restart(), Err("the system said 0x80070057".to_string()));
+        assert!(live.ended(), "the browser process is still gone");
+        live.make(1, Box::new(|_| None));
+        assert_eq!(first.pending(), 1, "no new environment was put in place of the old");
+        assert_eq!(made_again.get(), 1);
     }
 
     #[test]
