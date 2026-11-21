@@ -66,7 +66,7 @@ smaller-interface | Workspace: alt-cmd-- | Workspace: alt-shift--
 reset-interface | Workspace: alt-cmd-0 | Workspace: alt-shift-0
 toggle-appearance | Workspace: cmd-shift-l | Workspace: alt-shift-l
 minimize | any: cmd-m | any: ctrl-shift-m
-toggle-full-screen | any: ctrl-cmd-f | no key: f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is its door
+toggle-full-screen | any: ctrl-cmd-f | no key: f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is the way in
 command-palette | Workspace: cmd-shift-p cmd-p; Chat: cmd-k; Palette: cmd-k | Workspace: ctrl-shift-p; Chat: ctrl-shift-k; Palette: ctrl-shift-k
 quote-selection | SelectionBar: cmd-l | SelectionBar: ctrl-shift-l
 add-to-prompt | Peek: cmd-l | Peek: ctrl-shift-l

@@ -9,8 +9,9 @@ use crate::palette::Command;
 /// commands that were given keys after build83's base (Pop out pane and Return pane to split share one), written in the same hand-written way, and
 /// the two that move a tab a row up and down in the list at the side (build96, t5) and Back and Forward (build99, t1) and F6 and Shift-F6 (build99, t2), whose keys were new then,
 /// and the last two, Go to your previous message and Go to your next message (the walk between a person's messages in a Thread): the Terminal's two prompt keys in the Thread's
-/// own context.
-const OLD: [(Command, &str); 61] = [
+/// own context. The last two of all, Enter full screen and Insert recent path, had no key when this list was written and the table has given each one since: mended to the new fact,
+/// they were in the list of the commands with none (`a_command_that_had_no_keys_still_has_none` reads this list).
+const OLD: [(Command, &str); 63] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -72,6 +73,8 @@ const OLD: [(Command, &str); 61] = [
     (Command::PreviousArea, "⇧F6"),
     (Command::ThreadPreviousPrompt, "⌘↑"),
     (Command::ThreadNextPrompt, "⌘↓"),
+    (Command::ToggleFullScreen, "⌃⌘F"),
+    (Command::InsertRecentPath, "⌃⌘I"),
 ];
 
 #[test]

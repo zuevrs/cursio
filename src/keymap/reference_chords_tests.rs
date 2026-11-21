@@ -37,7 +37,7 @@ fn full_screen_has_control_command_f_wherever_the_keyboard_is_and_the_palette_na
 }
 
 #[test]
-fn a_new_thread_is_command_n_as_well_as_option_command_n_and_the_hint_stays_the_second() {
+fn a_new_thread_is_command_n_as_well_as_option_command_n_and_the_hint_stays_option_command_n() {
     assert_eq!(chords("new-thread", "Workspace"), ["alt-cmd-n", "cmd-n"]);
     let row = row_of("new-thread").expect("a row");
     assert_eq!(row.default_chords_as(false)[row.hint], "alt-cmd-n", "the palette and the menus keep showing the chord that they showed");
