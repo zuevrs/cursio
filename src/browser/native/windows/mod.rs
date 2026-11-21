@@ -3,18 +3,20 @@
 //! stand in and `place` is where they stand in it; `runtime` is the web view's runtime that the pages need; `wire` is the one door of every handler that the system calls back (what a handler may do:
 //! put an event in the window's queue); `state` is what the pages keep (so far the person's store: one folder and one set of options); `tabs` is the tabs and what a tab is while its page is made, and `web` is the
 //! system's own web view of a tab and the calls that make it; `keys` is who has the keyboard and how it goes between the window and the page in front (which keys are the page's is not written yet); `mouse` is
-//! what the person's hand does (the buttons, the wheel and the pointer) and how it is sent to the page in front, since a page gets none of it by itself; the others (`nav`, `text`, `pick`) are declared here at once,
-//! and each says which part it is for until that part is written.
+//! what the person's hand does (the buttons, the wheel and the pointer) and how it is sent to the page in front, since a page gets none of it by itself, and `cursor` is the table that turns the cursor that a page
+//! asks for into one that the window can draw; the others (`nav`, `text`, `pick`) are declared here at once, and each says which part it is for until that part is written.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. A tab's page is made, hidden, some
 //! time after the tab is opened, and loads the address or a blank page; the tab waits for it and what is asked of the tab meanwhile waits too (`tabs`). Each page stands on a surface of its own, given to it when
 //! the window next places the pages (the surface of a tab that is let go of is used again). The keyboard is the page in front's where the pane wants it there and the window's everywhere else, and it is never
 //! left with nobody: a page gives it back before it is hidden, and the pane asks who has it in every frame (`keys`). The mouse of the window's surfaces goes to the page in front, which the window tells where its card
-//! stands in every frame it places the pages (`mouse`), and a press on it tells the window that the page has the keyboard (`Event::Pressed`). It is chosen by nothing
+//! stands in every frame it places the pages (`mouse`), and a press on it tells the window that the page has the keyboard (`Event::Pressed`). The cursor over the page is the page's, as far as the window
+//! can draw it (`Host::cursor`, asked by the pane's paint; `Event::Cursor` has the window draw again when it changes). It is chosen by nothing
 //! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
 //! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
 
+mod cursor;
 mod keys;
 mod layer;
 mod mouse;
@@ -32,7 +34,7 @@ mod wire;
 
 use super::model::{Caps, TabId};
 use super::{Event, Events, Go, Holder, Host};
-use gpui_kit::{Bounds, Pixels, Window};
+use gpui_kit::{Bounds, CursorStyle, Pixels, Window};
 use keys::Keys;
 use mouse::Mouse;
 use tabs::{Ask, Hold, Tabs};
@@ -186,6 +188,11 @@ impl Host for Page {
     /// Who has the keyboard, asked of the system: nobody is told apart from the window (a window of a page that is hidden, or no window at all, while the window is the active one).
     fn holder(&self) -> Holder {
         self.tabs.holder()
+    }
+
+    /// The cursor that the page in front asks for while the pointer is over it, as far as the window can draw it; none elsewhere (`Mouse::cursor`).
+    fn cursor(&self) -> Option<CursorStyle> {
+        self.mouse.cursor()
     }
 
     /// What the pages kept is cleared (`Tabs::clear_data`): the window hears how it ended, from the system's handler, or at once where the call is not made (no page yet, or the system refused it), or from `close`

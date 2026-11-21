@@ -4,14 +4,16 @@
 
 use super::super::{Event, Events};
 use futures::channel::mpsc::UnboundedReceiver;
+use std::cell::RefCell;
 use std::ffi::c_void;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_POINTER_EVENT_KIND, ICoreWebView2CompositionController, ICoreWebView2CompositionController_Vtbl, ICoreWebView2Environment,
-    ICoreWebView2Environment_Vtbl,
+    COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_POINTER_EVENT_KIND, ICoreWebView2CompositionController, ICoreWebView2CompositionController_Vtbl,
+    ICoreWebView2CursorChangedEventHandler, ICoreWebView2Environment, ICoreWebView2Environment_Vtbl,
 };
-use windows::Win32::Foundation::{E_FAIL, E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, POINT, S_OK};
+use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, POINT, S_OK};
 use windows::Win32::UI::WindowsAndMessaging::HCURSOR;
 use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PWSTR};
 
@@ -29,6 +31,7 @@ pub(super) fn why_down(event: &Event) -> &str {
         Event::Down { why } => why,
         Event::Made { .. } => "(a page was made, which is no end of the web view)",
         Event::Pressed => "(the mouse went down on a page, which is no end of the web view)",
+        Event::Cursor => "(the cursor that is shown may be another, which is no end of the web view)",
         Event::Cleared | Event::NotCleared { .. } => "(what the pages kept was cleared, or not, which is no end of the web view)",
     }
 }
@@ -125,6 +128,31 @@ pub(super) struct Controlled {
     pub mouse: Mutex<Vec<(i32, i32, u32, i32, i32)>>,
     /// Set to have `SendMouseInput` refused, as a controller that is closing does.
     pub refuses: AtomicBool,
+    /// The number that `SystemCursorId` answers with: the cursor that the page asks for now.
+    pub cursor: AtomicU32,
+    /// Set to have `SystemCursorId` answer a failure instead of the number.
+    pub cursor_unreadable: AtomicBool,
+    /// The handler that `add_CursorChanged` was given, with the registration that it answered, until `remove_CursorChanged` takes that back.
+    pub listener: RefCell<Option<(i64, ICoreWebView2CursorChangedEventHandler)>>,
+    /// Set to have `add_CursorChanged` refused.
+    pub listening_refused: AtomicBool,
+    /// Each registration that `remove_CursorChanged` was told to take back, in order (a number that was not given out is refused).
+    pub taken_back: Mutex<Vec<i64>>,
+}
+
+/// The registration that the first `add_CursorChanged` answers: the system's own are other numbers, and a test that takes back the wrong one is refused.
+pub(super) const FIRST_REGISTRATION: i64 = 4096;
+
+impl Controlled {
+    /// The page asks for the cursor `id` from now on, and its event is raised, as the system does: the handler that is registered is called with the controller as its sender. Whether there was a handler to call
+    /// (an event that nobody listens to is raised to nobody), and what it answered the system.
+    pub(super) fn ask_for(&self, composition: &ICoreWebView2CompositionController, id: u32) -> Option<windows::core::Result<()>> {
+        self.cursor.store(id, Ordering::Relaxed);
+        // The handler is cloned out, so that nothing of the stand-in is borrowed while the handler runs (it may call the controller back).
+        let handler = self.listener.borrow().as_ref().map(|(_, handler)| handler.clone())?;
+        // SAFETY: the handler and the controller are live objects; this is the call that the system makes when the cursor that a page asks for changes.
+        Some(unsafe { handler.Invoke(composition, None::<&IUnknown>) })
+    }
 }
 
 /// What the composition controller's table points at: the count of the references to it and what it was told.
@@ -133,7 +161,7 @@ struct Composition {
     /// Read by COM, never by this file.
     _vtable: &'static ICoreWebView2CompositionController_Vtbl,
     count: AtomicU32,
-    seen: Arc<Controlled>,
+    seen: Rc<Controlled>,
 }
 
 static COMPOSITION: ICoreWebView2CompositionController_Vtbl = ICoreWebView2CompositionController_Vtbl {
@@ -143,14 +171,15 @@ static COMPOSITION: ICoreWebView2CompositionController_Vtbl = ICoreWebView2Compo
     SendMouseInput: take_mouse,
     SendPointerInput: no_pointer,
     Cursor: no_cursor,
-    SystemCursorId: no_cursor_id,
-    add_CursorChanged: no_listening,
-    remove_CursorChanged: no_stopping,
+    SystemCursorId: say_cursor_id,
+    add_CursorChanged: take_listener,
+    remove_CursorChanged: take_back_listener,
 };
 
-/// A composition controller that takes the mouse it is sent and writes it in the `Controlled` that comes with it, and answers nothing else.
-pub(super) fn composition() -> (ICoreWebView2CompositionController, Arc<Controlled>) {
-    let seen = Arc::new(Controlled::default());
+/// A composition controller that takes the mouse it is sent, says the cursor that it is told the page asks for, keeps the handler of the changes of cursor, and writes all of it in the `Controlled` that comes with
+/// it; it answers nothing else.
+pub(super) fn composition() -> (ICoreWebView2CompositionController, Rc<Controlled>) {
+    let seen = Rc::new(Controlled::default());
     let object = Box::new(Composition { _vtable: &COMPOSITION, count: AtomicU32::new(1), seen: seen.clone() });
     // SAFETY: the block starts with the pointer to the table of the interface, as a COM object does, and it is given with the one reference that `count` says it has; `release_composition` frees it at the end of its last.
     (unsafe { ICoreWebView2CompositionController::from_raw(Box::into_raw(object).cast()) }, seen)
@@ -213,16 +242,52 @@ unsafe extern "system" fn no_cursor(_this: *mut c_void, _cursor: *mut HCURSOR) -
     E_NOTIMPL
 }
 
-unsafe extern "system" fn no_cursor_id(_this: *mut c_void, _id: *mut u32) -> HRESULT {
-    E_NOTIMPL
+unsafe extern "system" fn say_cursor_id(this: *mut c_void, id: *mut u32) -> HRESULT {
+    if id.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `query_composition`.
+    let seen = &unsafe { &*this.cast::<Composition>() }.seen;
+    if seen.cursor_unreadable.load(Ordering::Relaxed) {
+        return E_FAIL;
+    }
+    // SAFETY: `id` is the caller's, and is not null.
+    unsafe { *id = seen.cursor.load(Ordering::Relaxed) };
+    S_OK
 }
 
-unsafe extern "system" fn no_listening(_this: *mut c_void, _handler: *mut c_void, _token: *mut i64) -> HRESULT {
-    E_NOTIMPL
+unsafe extern "system" fn take_listener(this: *mut c_void, handler: *mut c_void, token: *mut i64) -> HRESULT {
+    if handler.is_null() || token.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `query_composition`.
+    let seen = &unsafe { &*this.cast::<Composition>() }.seen;
+    if seen.listening_refused.load(Ordering::Relaxed) {
+        return E_FAIL;
+    }
+    // SAFETY: the handler is the caller's live object; borrowing it from its pointer takes no reference, and the clone is this stand-in's own (as the system takes its own reference to what it is given).
+    let Some(handler) = (unsafe { ICoreWebView2CursorChangedEventHandler::from_raw_borrowed(&handler) }).cloned() else {
+        return E_POINTER;
+    };
+    *seen.listener.borrow_mut() = Some((FIRST_REGISTRATION, handler));
+    // SAFETY: `token` is the caller's, and is not null.
+    unsafe { *token = FIRST_REGISTRATION };
+    S_OK
 }
 
-unsafe extern "system" fn no_stopping(_this: *mut c_void, _token: i64) -> HRESULT {
-    E_NOTIMPL
+unsafe extern "system" fn take_back_listener(this: *mut c_void, token: i64) -> HRESULT {
+    // SAFETY: as in `query_composition`.
+    let seen = &unsafe { &*this.cast::<Composition>() }.seen;
+    if let Ok(mut taken) = seen.taken_back.lock() {
+        taken.push(token);
+    }
+    let mut listener = seen.listener.borrow_mut();
+    if listener.as_ref().is_some_and(|(held, _)| *held == token) {
+        *listener = None;
+        S_OK
+    } else {
+        E_INVALIDARG
+    }
 }
 
 #[cfg(test)]

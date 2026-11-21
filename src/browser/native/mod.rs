@@ -65,7 +65,7 @@ pub enum Event {
     Cleared,
 }
 
-/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, and how the clearing of what the pages kept ended. What the Mac's tells besides comes with the pages that Windows does not make yet.
+/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, that the cursor of the page may be another, and how the clearing of what the pages kept ended. What the Mac's tells besides comes with the pages that Windows does not make yet.
 /// A callback of the system makes one and nothing else (`windows::wire`), which is why the queue below takes them from any thread.
 #[cfg(all(windows, feature = "native-browser"))]
 #[derive(Debug, PartialEq)]
@@ -76,6 +76,8 @@ pub enum Event {
     Made { tab: TabId },
     /// The mouse went down on the page: the keyboard is the page's now. The window's composition gives a press to the page and not to the card under it, so the card's own focus never hears it.
     Pressed,
+    /// The cursor that the page asks for may be another: the page said so, or the pointer came to the page or left it. The window is drawn again, and asks `Host::cursor` there.
+    Cursor,
     /// What the browser had kept (cookies, logins, caches) is gone.
     Cleared,
     /// What the browser had kept is still there, for the reason that `why` says (it is for the log): the person is told so.
@@ -177,6 +179,12 @@ pub trait Host {
     }
     /// Takes away what the person's browser has kept: cookies, logins, caches.
     fn clear_data(&self);
+    /// The cursor that the page in front asks for, while the pointer is over it; none where it is not (or the page is none). A page that is drawn into the window's composition is not a window of its own that the system asks
+    /// for a cursor, so the window shows the page's (asked in every frame that draws the card, with the paint). Only Windows has pages of that kind.
+    #[cfg(all(windows, feature = "native-browser"))]
+    fn cursor(&self) -> Option<gpui_kit::CursorStyle> {
+        None
+    }
 }
 
 /// Who has the keyboard of `window`, asked of the system, for a window that has no pages to ask: a page that was taken out of the window a moment ago may have left the keyboard with
