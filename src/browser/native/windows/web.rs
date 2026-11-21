@@ -18,8 +18,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2Environment3, ICoreWebView2Profile2,
 };
 use webview2_com::{ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler};
-use windows::Win32::Foundation::HWND;
-use windows::core::{HSTRING, Interface, PCWSTR};
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
 /// A page that has nothing to show yet: a page of the colour of the system's own, so that a new tab is not a white block in a dark window (the same words as the Mac's blank page).
 pub(super) const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><body style=\"background:Canvas\"></body>";
@@ -89,7 +89,11 @@ fn ask_with(events: &Arc<Events>, then: Then, call: impl FnOnce(&ICoreWebView2Cr
 
 /// A page that is made: the objects of its controller, which are the system's own.
 pub(super) struct Web {
+    /// The page's composition controller: what is drawn goes to the visual that it is hung on.
+    composition: ICoreWebView2CompositionController,
     controller: ICoreWebView2Controller,
+    /// The controller's scale and its own detection of it.
+    scaled: ICoreWebView2Controller3,
     view: ICoreWebView2,
     /// Where what a callback of this page has to say is put (`wire::tell`).
     events: Arc<Events>,
@@ -100,7 +104,7 @@ impl Web {
     fn dress(composition: ICoreWebView2CompositionController, events: Arc<Events>) -> Result<Web, String> {
         let controller: ICoreWebView2Controller = composition.cast().map_err(its("the page's controller"))?;
         match Self::ready(&controller) {
-            Ok(view) => Ok(Web { controller, view, events }),
+            Ok((scaled, view)) => Ok(Web { composition, controller, scaled, view, events }),
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
                 let _ = unsafe { controller.Close() };
@@ -109,20 +113,34 @@ impl Web {
         }
     }
 
-    fn ready(controller: &ICoreWebView2Controller) -> Result<ICoreWebView2, String> {
+    fn ready(controller: &ICoreWebView2Controller) -> Result<(ICoreWebView2Controller3, ICoreWebView2), String> {
         let scaled: ICoreWebView2Controller3 = controller.cast().map_err(its("the page's scale"))?;
         // SAFETY: calls on interfaces that are alive, from the thread that made them.
         unsafe {
             scaled.SetShouldDetectMonitorScaleChanges(false).map_err(its("SetShouldDetectMonitorScaleChanges"))?;
-            controller.CoreWebView2().map_err(its("CoreWebView2"))
+            let view = controller.CoreWebView2().map_err(its("CoreWebView2"))?;
+            Ok((scaled, view))
         }
     }
 }
 
 impl Made for Web {
+    fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String> {
+        // SAFETY: calls on interfaces that are alive, from the thread that made them. The scale is set first, so that the size is taken in the scale that the page is drawn at.
+        unsafe {
+            self.scaled.SetRasterizationScale(scale).map_err(its("SetRasterizationScale"))?;
+            self.controller.SetBounds(RECT { left: 0, top: 0, right: width, bottom: height }).map_err(its("SetBounds"))
+        }
+    }
+
     fn show(&self, shown: bool) -> Result<(), String> {
         // SAFETY: a call on an interface that is alive, from the thread that made it.
         unsafe { self.controller.SetIsVisible(shown) }.map_err(its("SetIsVisible"))
+    }
+
+    fn root(&self, visual: &IUnknown) -> Result<(), String> {
+        // SAFETY: as above; the visual is the surface's own, which stands for as long as the window's composition does.
+        unsafe { self.composition.SetRootVisualTarget(visual) }.map_err(its("SetRootVisualTarget"))
     }
 
     fn load(&self, load: &Load) -> Result<(), String> {

@@ -6,7 +6,8 @@
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. A tab's page is made, hidden, some
-//! time after the tab is opened, and loads the address or a blank page; the tab waits for it and what is asked of the tab meanwhile waits too (`tabs`). It is chosen by nothing
+//! time after the tab is opened, and loads the address or a blank page; the tab waits for it and what is asked of the tab meanwhile waits too (`tabs`). Each page stands on a surface of its own, given to it when
+//! the window next places the pages (the surface of a tab that is let go of is used again), and a page that is shown gives the keyboard back to the window before it is hidden (`keys`). It is chosen by nothing
 //! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
 //! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
 
@@ -28,7 +29,7 @@ mod wire;
 use super::model::{Caps, TabId};
 use super::{Event, Events, Go, Host};
 use gpui_kit::{Bounds, Pixels, Window};
-use tabs::{Ask, Tabs};
+use tabs::{Ask, Hold, Tabs};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -48,15 +49,13 @@ fn caps_of(composition: bool, runtime: bool, shown: bool) -> Caps {
     Caps { composition, persistent_store: runtime && shown }
 }
 
-/// The pages of a window on Windows: the leaves that they stand on, one for each tab, the surface that the next tab's page will stand on, and the tabs, whose pages are made in the runtime.
+/// The pages of a window on Windows: the tabs, whose pages are made in the runtime and each stands on a surface of the window's composition that the tabs give it.
 pub struct Page {
-    placing: Rc<place::Placing>,
-    /// Where the window is told what the pages say that has no tab of its own (what happened to the clearing of what they kept).
+    /// Where the window is told what the pages say that has no tab of its own (that a surface could not be made, what happened to the clearing of what they kept).
     events: Arc<Events>,
-    /// A tab is opened (`open`) where there is no window, and a surface can only be made with one (the window's composition is borrowed from it), so the first tab's surface is made ahead, with the page.
-    spare: layer::Surface,
     /// The tabs, and what they ask the system for: the runtime is asked for with the page, so that it is there by the time that a tab is opened (the system gives it inside that call or some time after, and a tab
-    /// that is opened before waits for it).
+    /// that is opened before waits for it). A tab is opened where there is no window, and a surface can only be made with one (the window's composition is borrowed from it), so the first tab's surface is made
+    /// ahead, with the page, and the others are made when the window places the pages.
     tabs: Tabs,
 }
 
@@ -73,8 +72,8 @@ impl Page {
         // The person's store and the options of the environment on it are `state`'s: one folder and one set of options for every window.
         let store = state::store(root);
         let runtime = runtime::start(&state::environment(&store), events)?;
-        let tabs = Tabs::new(Rc::new(web::Live::new(runtime, handle, events.clone())));
-        Ok(Page { placing: place::Placing::new(Vec::new()), events: events.clone(), spare, tabs })
+        let tabs = Tabs::new(Rc::new(web::Live::new(runtime, handle, events.clone())), Rc::new(keys::Owner(handle)), vec![Rc::new(spare) as Rc<dyn Hold>]);
+        Ok(Page { events: events.clone(), tabs })
     }
 }
 
@@ -90,17 +89,19 @@ fn hwnd_of(window: &Window) -> Result<isize, String> {
 impl Drop for Page {
     /// A page that is let go of leaves nothing of the person's in the window: every page is hidden and closed, and every surface is emptied. The tabs go before the runtime that made their pages does.
     fn drop(&mut self) {
-        self.placing.place(1.0, None);
         self.tabs.close_all();
-        if let Some(surface) = self.spare.attachment() {
-            layer::take_away(surface);
-        }
     }
 }
 
 impl Host for Page {
+    /// The pages are placed in the card, in every frame that draws it: a page that is made and has no surface is given one here, because the window is at hand (a surface can only be made with it). A surface that
+    /// cannot be made is the end of the web view (`Event::Down`, told once): the pages that have none could never be shown.
     fn place(&self, window: &mut Window, bounds: Option<Bounds<Pixels>>) {
-        self.placing.place(window.scale_factor(), bounds);
+        let scale = window.scale_factor();
+        let told = self.tabs.place(scale, bounds, &mut || layer::Surface::new(window).map(|(surface, _visual)| Rc::new(surface) as Rc<dyn Hold>));
+        if let Err(why) = told {
+            self.events.push(Event::Down { why });
+        }
     }
 
     fn open(&self, tab: TabId, url: &str) -> Result<(), String> {
@@ -108,11 +109,10 @@ impl Host for Page {
     }
 
     fn select(&self, tab: TabId) {
-        self.placing.select(tab);
+        self.tabs.select(tab);
     }
 
     fn close(&self, tab: TabId) {
-        self.placing.release(tab);
         self.tabs.close(tab);
     }
 
