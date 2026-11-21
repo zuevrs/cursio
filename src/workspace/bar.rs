@@ -380,7 +380,7 @@ impl Workspace {
 
     /// The bar over the panes, from `edges.left` (where a sidebar at the left ends: nothing without one) to `edges.right` short of the right edge of the
     /// window (where a sidebar at the right begins: `tabs_side`). The traffic lights are at its left end whenever no list stands there.
-    pub(super) fn render_bar(&self, edges: crate::sidebar::Edges, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_bar(&self, edges: crate::sidebar::Edges, window: &mut Window, cx: &mut Context<Self>) -> super::strip_bottom::BarRows {
         #[cfg(test)]
         STRIP_CHIPS_BUILT.with(|count| count.set(0));
         let theme = self.theme;
@@ -403,8 +403,14 @@ impl Workspace {
         let put_away = self.list_put_away(window_width);
         let vertical = self.vertical() && (listed || hides || put_away);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
+        // The strip at the window's foot (`strip_at = "bottom"`, `strip_bottom.rs`) is not part of this row, and a strip that hides (`tabs_hide = "auto"`, `strip_hide.rs`) is not made while it is down: its pieces are
+        // built here, once, only while the strip is drawn at all, and go to the row that holds them. A window under 480 points that was asked for the list has its strip in this row as ever: both ask the setting of the
+        // tabs and not what is drawn, so they are false for it.
+        let strip_below = draw_strip && self.strip_below();
+        let build_strip = draw_strip && self.strip_shown();
         // Whether the bar names the tab in front, because the list does not (it is away, or its list leaves that tab out).
-        let front_in_bar = crate::sidebar::front_in_bar(vertical, listed, self.front_is_listed(cx));
+        // A strip that hides is not in the bar while it is down: the bar names the tab in front where it stood, as it does where the list is away.
+        let front_in_bar = crate::sidebar::front_in_bar(vertical, listed, self.front_is_listed(cx)) || (draw_strip && !build_strip);
         // With the list at the left the heads of the panes at the top stand in this row (`head_row.rs`): the bar draws its buttons at the right end of it, and the tab in front is
         // named by the head of its pane. A list at the right is not that (`heads_in_the_bar`): its heads stay in their cards and the bar names the tab as it always did.
         let merged = self.heads_are_in_the_bar();
@@ -424,7 +430,7 @@ impl Workspace {
         let agents = self.agents(cx);
         // The chip at the left of the strip: the project whose tabs the strip shows, or `All projects` (`strip_scope.rs`). A bar with no strip has none, and keeps the project's chip at the right.
         let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
-        let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if draw_strip {
+        let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if build_strip {
             // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
             let host = (self.machines.read(cx).chips.len() > 1)
                 .then(|| machines::chips_in(&self.machines, theme, window_width >= machines::WORDS_FROM, &self.this_mac_label(), cx));
@@ -910,8 +916,8 @@ impl Workspace {
             + if files_at_left.is_some() { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if sessions_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if draw_strip { self.scope_room(window_width) } else { 0.0 }
-            + if draw_strip { tabs::ALL_TABS_ROOM } else { 0.0 }
-            + if new_tab_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if draw_strip && !strip_below { tabs::ALL_TABS_ROOM } else { 0.0 }
+            + if new_tab_drawn && !strip_below { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + mark_room
             + controls::SM
             + caption;
@@ -985,7 +991,185 @@ impl Workspace {
             (0.0, bar_height, edges.right, INSET + caption)
         };
         let shadow_room = self.shadow_room(strip_row.is_empty());
-        div()
+        // The pieces of the strip, made once and put in the row that the strip stands in: this one (`strip_at = "top"`), or the row at the window's foot (`strip_bottom.rs`). `foot` says which, for the
+        // one thing that differs: the strip's free end takes the window by it only in the bar.
+        let strip_parts = move |this: gpui_kit::Div, foot: bool, cx: &mut Context<Self>| -> gpui_kit::Div {
+            this
+                // The machines, only when there is more than one to tell apart.
+                .when(build_strip, |this| {
+                    this.children(host)
+                        .children(has_pins.then(|| {
+                            div()
+                                .id("tab-pins")
+                                .flex_none()
+                                .h_full()
+                                .flex()
+                                .items_center()
+                                .gap(px(tabs::GAP))
+                                .rounded(px(design::R_SMALL))
+                                .hover(|style| style)
+                                .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
+                                .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                                    cx.stop_propagation();
+                                    this.drop_paths_on_strip(dropped.paths(), window, cx);
+                                }))
+                                .children(pinned_row)
+                        }))
+                        // The strip, over the whole height of the bar so that what a raised tab casts is not cut, with a fade at each end that
+                        // has more beyond it.
+                        .child(
+                            div()
+                                .relative()
+                                .h_full()
+                                .min_w_0()
+                                .flex()
+                                // A strip of no width is still a child of the bar and has a gap on each side of it: one of them is taken back, so that the
+                                // list of tabs stands one gap from the sessions' toggle, as it stands from the plus.
+                                .when(no_room, |this| this.invisible().w(px(0.0)).ml(px(-controls::SM)).overflow_hidden())
+                                .child(
+                                    div()
+                                        .id("tab-strip")
+                                        .h_full()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(tabs::GAP))
+                                        // The box reaches `shadow_room` past the tabs on each side, and the margin takes the same back: the strip is as wide in the bar as it was
+                                        // and its tabs stand where they stood; only what it clips to is wider (`SHADOW_ROOM`). Everything that reads the strip's width for room
+                                        // takes the room out again (`strip_room_real`).
+                                        .px(px(shadow_room))
+                                        .mx(px(-shadow_room))
+                                        .rounded(px(design::R_SMALL))
+                                        .overflow_x_scroll()
+                                        .track_scroll(&self.tab_scroll)
+                                        .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
+                                        .hover(|style| style)
+                                        .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
+                                        .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                                            cx.stop_propagation();
+                                            this.drop_paths_on_strip(dropped.paths(), window, cx);
+                                        }))
+                                        .children(strip_row)
+                                        // The name of the strip is at the strip's own place, inside the room: a mark that filled the whole box would be a child as wide as the box, and
+                                        // the scroll counts a box's padding again on top of the extent of its children (it would say the strip scrolls by the room).
+                                        .children(probe::mark(|| "tab-strip".to_string()).map(|mark| {
+                                            div().absolute().top_0().bottom_0().left(px(shadow_room)).right(px(shadow_room)).child(mark)
+                                        })),
+                                )
+                                .when(more_before && fades, |this| this.child(edge_fade(ground, true)))
+                                .when(more_after && fades, |this| this.child(edge_fade(ground, false))),
+                        )
+                })
+                .when(hidden && build_strip, |this| {
+                    // How wide it is is what it takes of the strip (`chip_room`): with ten tabs its words are a digit wider than with nine.
+                    let chip_width = self.chip_width.clone();
+                    this.child(probe::named(
+                        controls::chip("tabs-all", count.to_string(), theme)
+                            .boxed(design::rhythm::CONTROL)
+                            .on(Tone::Ground)
+                            .chevron()
+                            .tooltip(widgets::tip("All tabs", None, None, theme))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
+                            // Takes no room: it is how wide the chip is.
+                            .child(canvas(move |bounds, _, _| chip_width.set(f32::from(bounds.size.width)), |_, _, _, _| {}).absolute().size_full()),
+                        || "tabs-all".to_string(),
+                    ))
+                })
+                .when(build_strip, |this| {
+                    this.when(new_tab_drawn, |this| this.child(probe::named(
+                        controls::bar_button("new-tab", assets::PLUS, theme)
+                            .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
+                                btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
+                            })
+                            // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
+                            // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_closed_menu(event.position, window, cx);
+                                }),
+                            )
+                            // Dropped past the last tab, a tab goes to the end, and the gap of the row is there while it is over the plus. The plus
+                            // is lit only for a tab that is not the last already.
+                            .drag_over::<DraggedTab>(move |style, carried, _, _| {
+                                if carried.from + 1 < count { tab_drop::lit_for_carried(style, &theme) } else { style }
+                            })
+                            .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
+                                let inside = event.bounds.contains(&event.event.position);
+                                this.strip_over_end(event.drag(cx).id, inside, cx);
+                            }))
+                            .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
+                                let last = this.tabs.len().saturating_sub(1);
+                                this.move_tab(carried.id, last, cx);
+                            }))
+                            // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights.
+                            .drag_over::<DraggedPane>({
+                                let lights = self.pane_would_break_out();
+                                move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
+                            })
+                            .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
+                                this.break_pane_out(carried.id, window, cx);
+                            }))
+                            // Folders carried from Finder open a tab for each.
+                            .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
+                            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                                cx.stop_propagation();
+                                this.drop_paths_on_strip(dropped.paths(), window, cx);
+                            })),
+                        || "new-tab".to_string(),
+                    )))
+                    .child({
+                        let spare = self.spare.clone();
+                        probe::named(
+                            div()
+                                .id("strip-free")
+                                .flex_1()
+                                .h_full()
+                                .rounded(px(design::R_SMALL))
+                                .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
+                                .hover(|style| style)
+                                // The free end of a strip in the bar is a place to take the window by; one at the window's foot has nothing to take it by.
+                                .when(!foot, |this| crate::caption::drags_the_window(this))
+                                // The free part of the bar is where the window is dressed: a right press opens Customize View.
+                                .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx))
+                                // A tab carried to the free space of the strip goes to the end, as on the plus, and the gap of the row is there.
+                                .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
+                                    let inside = event.bounds.contains(&event.event.position);
+                                    this.strip_over_end(event.drag(cx).id, inside, cx);
+                                }))
+                                .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
+                                    let last = this.tabs.len().saturating_sub(1);
+                                    this.move_tab(carried.id, last, cx);
+                                }))
+                                // A pane carried to the free space of the strip has a tab of its own, as on the plus.
+                                .drag_over::<DraggedPane>({
+                                    let lights = self.pane_would_break_out();
+                                    move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
+                                })
+                                .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
+                                    this.break_pane_out(carried.id, window, cx);
+                                }))
+                                // Folders carried from Finder to the free space of the strip open a tab for each.
+                                .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
+                                .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                                    cx.stop_propagation();
+                                    this.drop_paths_on_strip(dropped.paths(), window, cx);
+                                }))
+                                // Takes no room: it is how wide the free space is.
+                                .child(
+                                    canvas(move |bounds, _, _| spare.set(f32::from(bounds.size.width)), |_, _, _, _| {})
+                                        .absolute()
+                                        .size_full(),
+                                ),
+                            || "strip-free".to_string(),
+                        )
+                    })
+                })
+        };
+        let mut foot_pieces: Option<gpui_kit::Div> = None;
+        let bar = div()
             .absolute()
             .top(px(row_top))
             .left(px(left + if over { seen.margins.left } else { 0.0 }))
@@ -1020,184 +1204,24 @@ impl Workspace {
             // The chip that names the strip's project (`strip_scope.rs`) is the first thing of the strip, before the machines: its menu is where a person picks the project whose tabs
             // the strip shows, and the older sessions are a line of it as well (`Earlier sessions…`).
             .children(scope_chip)
-            // The machines, only when there is more than one to tell apart.
-            .when(draw_strip, |this| {
-                this.children(host)
-                    .children(has_pins.then(|| {
-                        div()
-                            .id("tab-pins")
-                            .flex_none()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(tabs::GAP))
-                            .rounded(px(design::R_SMALL))
-                            .hover(|style| style)
-                            .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
-                            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
-                                cx.stop_propagation();
-                                this.drop_paths_on_strip(dropped.paths(), window, cx);
-                            }))
-                            .children(pinned_row)
-                    }))
-                    // The strip, over the whole height of the bar so that what a raised tab casts is not cut, with a fade at each end that
-                    // has more beyond it.
-                    .child(
-                        div()
-                            .relative()
-                            .h_full()
-                            .min_w_0()
-                            .flex()
-                            // A strip of no width is still a child of the bar and has a gap on each side of it: one of them is taken back, so that the
-                            // list of tabs stands one gap from the sessions' toggle, as it stands from the plus.
-                            .when(no_room, |this| this.invisible().w(px(0.0)).ml(px(-controls::SM)).overflow_hidden())
-                            .child(
-                                div()
-                                    .id("tab-strip")
-                                    .h_full()
-                                    .min_w_0()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(tabs::GAP))
-                                    // The box reaches `shadow_room` past the tabs on each side, and the margin takes the same back: the strip is as wide in the bar as it was
-                                    // and its tabs stand where they stood; only what it clips to is wider (`SHADOW_ROOM`). Everything that reads the strip's width for room
-                                    // takes the room out again (`strip_room_real`).
-                                    .px(px(shadow_room))
-                                    .mx(px(-shadow_room))
-                                    .rounded(px(design::R_SMALL))
-                                    .overflow_x_scroll()
-                                    .track_scroll(&self.tab_scroll)
-                                    .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
-                                    .hover(|style| style)
-                                    .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
-                                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
-                                        cx.stop_propagation();
-                                        this.drop_paths_on_strip(dropped.paths(), window, cx);
-                                    }))
-                                    .children(strip_row)
-                                    // The name of the strip is at the strip's own place, inside the room: a mark that filled the whole box would be a child as wide as the box, and
-                                    // the scroll counts a box's padding again on top of the extent of its children (it would say the strip scrolls by the room).
-                                    .children(probe::mark(|| "tab-strip".to_string()).map(|mark| {
-                                        div().absolute().top_0().bottom_0().left(px(shadow_room)).right(px(shadow_room)).child(mark)
-                                    })),
-                            )
-                            .when(more_before && fades, |this| this.child(edge_fade(ground, true)))
-                            .when(more_after && fades, |this| this.child(edge_fade(ground, false))),
-                    )
+            // The strip's pieces stand here, in the bar's row, unless the strip is at the window's foot (`strip_below`: then they go to the row there) or is hidden and has not come.
+            .map(|this| {
+                if !build_strip {
+                    this
+                } else if strip_below {
+                    foot_pieces = Some(strip_parts(div(), true, cx));
+                    this
+                } else {
+                    strip_parts(this, false, cx)
+                }
             })
             .children(front)
             // With nothing named here the free part of the bar is a place to take the window by, as the strip's free end is.
-            .when(vertical && !front_in_bar && !merged, |this| {
+            .when((vertical || strip_below) && !front_in_bar && !merged, |this| {
                 this.child(
                     crate::caption::drags_the_window(div().flex_1().h_full())
                         .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx)),
                 )
-            })
-            .when(hidden && draw_strip, |this| {
-                // How wide it is is what it takes of the strip (`chip_room`): with ten tabs its words are a digit wider than with nine.
-                let chip_width = self.chip_width.clone();
-                this.child(probe::named(
-                    controls::chip("tabs-all", count.to_string(), theme)
-                        .boxed(design::rhythm::CONTROL)
-                        .on(Tone::Ground)
-                        .chevron()
-                        .tooltip(widgets::tip("All tabs", None, None, theme))
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
-                        // Takes no room: it is how wide the chip is.
-                        .child(canvas(move |bounds, _, _| chip_width.set(f32::from(bounds.size.width)), |_, _, _, _| {}).absolute().size_full()),
-                    || "tabs-all".to_string(),
-                ))
-            })
-            .when(draw_strip, |this| {
-                this.when(new_tab_drawn, |this| this.child(probe::named(
-                    controls::bar_button("new-tab", assets::PLUS, theme)
-                        .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
-                            btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
-                        })
-                        // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
-                        // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.open_closed_menu(event.position, window, cx);
-                            }),
-                        )
-                        // Dropped past the last tab, a tab goes to the end, and the gap of the row is there while it is over the plus. The plus
-                        // is lit only for a tab that is not the last already.
-                        .drag_over::<DraggedTab>(move |style, carried, _, _| {
-                            if carried.from + 1 < count { tab_drop::lit_for_carried(style, &theme) } else { style }
-                        })
-                        .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
-                            let inside = event.bounds.contains(&event.event.position);
-                            this.strip_over_end(event.drag(cx).id, inside, cx);
-                        }))
-                        .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
-                            let last = this.tabs.len().saturating_sub(1);
-                            this.move_tab(carried.id, last, cx);
-                        }))
-                        // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights.
-                        .drag_over::<DraggedPane>({
-                            let lights = self.pane_would_break_out();
-                            move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
-                        })
-                        .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
-                            this.break_pane_out(carried.id, window, cx);
-                        }))
-                        // Folders carried from Finder open a tab for each.
-                        .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
-                        .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
-                            cx.stop_propagation();
-                            this.drop_paths_on_strip(dropped.paths(), window, cx);
-                        })),
-                    || "new-tab".to_string(),
-                )))
-                .child({
-                    let spare = self.spare.clone();
-                    probe::named(
-                        div()
-                            .id("strip-free")
-                            .flex_1()
-                            .h_full()
-                            .rounded(px(design::R_SMALL))
-                            .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
-                            .hover(|style| style)
-                            .map(crate::caption::drags_the_window)
-                            // The free part of the bar is where the window is dressed: a right press opens Customize View.
-                            .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx))
-                            // A tab carried to the free space of the strip goes to the end, as on the plus, and the gap of the row is there.
-                            .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
-                                let inside = event.bounds.contains(&event.event.position);
-                                this.strip_over_end(event.drag(cx).id, inside, cx);
-                            }))
-                            .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
-                                let last = this.tabs.len().saturating_sub(1);
-                                this.move_tab(carried.id, last, cx);
-                            }))
-                            // A pane carried to the free space of the strip has a tab of its own, as on the plus.
-                            .drag_over::<DraggedPane>({
-                                let lights = self.pane_would_break_out();
-                                move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
-                            })
-                            .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
-                                this.break_pane_out(carried.id, window, cx);
-                            }))
-                            // Folders carried from Finder to the free space of the strip open a tab for each.
-                            .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
-                            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
-                                cx.stop_propagation();
-                                this.drop_paths_on_strip(dropped.paths(), window, cx);
-                            }))
-                            // Takes no room: it is how wide the free space is.
-                            .child(
-                                canvas(move |bounds, _, _| spare.set(f32::from(bounds.size.width)), |_, _, _, _| {})
-                                    .absolute()
-                                    .size_full(),
-                            ),
-                        || "strip-free".to_string(),
-                    )
-                })
             })
             // In the row with the heads: a mark that takes no room and says where the buttons begin, so that the last head stops short of them (`head_row.rs`).
             .when(merged, |this| this.child(self.group_marker()))
@@ -1241,7 +1265,10 @@ impl Workspace {
                                 .when(!carried, |this| this.child(self.more_button("bar-more", cx))),
                         )
                     }),
-            )
+            );
+        // The strip at the window's foot is its own row: the same pieces, as wide as the window (`strip_bottom.rs`).
+        let foot = foot_pieces.map(|pieces| self.strip_foot_row(pieces, self.strip_out(), self.strip_fill()));
+        super::strip_bottom::BarRows { bar: bar.into_any_element(), foot }
     }
 
     /// The search: the one button that opens the palette. It is the last button of the head of the list while the list stands in the layout and the bar's own at its right end

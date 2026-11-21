@@ -954,6 +954,14 @@ mod palette_computers_order_tests;
 mod strip_scope;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_scope_tests;
+// The strip of the horizontal tabs at the window's foot (`strip_at = "bottom"`, his A1039f): its row, the room it takes and the places that stand over the foot of the panes.
+mod strip_bottom;
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_bottom_tests;
+// The strip that hides until the pointer is at its edge (`tabs_hide = "auto"` read with the strip, his A1039f): the list's rule, fed the pointer as a mirror shows it.
+mod strip_hide;
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_hide_tests;
 // A switch of agent that would end what the old agent left running asks first (b2080): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod leaving_switch_window_tests;
@@ -2596,6 +2604,8 @@ impl Render for Workspace {
         let left = edges.left;
         // A list that hides is not in the layout (`edges` are 0); its drawer, when it is up, lies over the panes (`sidebar_hide.rs`).
         let drawer = self.hide_frame(window, cx);
+        // The strip of the horizontal tabs that hides is looked at the same way: how far out it is, when it hides (`strip_hide.rs`).
+        let strip_out = self.strip_frame(window, cx);
         // The top buttons that come only under the pointer while the list is away (`chrome_pill.rs`): decided before the one row is, which asks whether it has a corner.
         let chrome = self.chrome_frame(window, cx);
         // The sessions take the left of what is left (beside the sidebar when there is one), the files and the changes
@@ -2614,7 +2624,8 @@ impl Render for Workspace {
         // The ground the cards leave: the one gutter of 8 all round and between the cards, none beside a list, in a window of a Mac in either style; the rim of a ground in a window of
         // Windows (`one_surface.rs`).
         let margins = self.margins(f32::from(viewport.width));
-        let cards = tabs_side::room((f32::from(viewport.width), f32::from(viewport.height)), edges, top, (sessions_width, files_width), margins, files_at);
+        // The strip at the window's foot takes its row off the height that the cards have (`strip_bottom.rs`).
+        let cards = tabs_side::room((f32::from(viewport.width), self.cards_height(f32::from(viewport.height))), edges, top, (sessions_width, files_width), margins, files_at);
         // A panel that went to the other edge since the frame before glides across (`files_panel::Crossing`); the panes are laid out where they end.
         self.follow_files_edge(cards.files.map(|rect| (rect.x, files_at)), cx);
         let area = cards.panes;
@@ -2695,6 +2706,8 @@ impl Render for Workspace {
             .on_modifiers_changed(cx.listener(Self::on_tab_numbers_modifiers))
             // Escape puts the drawer of a hidden list away, and is not sent on to the program of the pane when it did (`sidebar_hide.rs`).
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.hide_key(event, window, cx)))
+            // The same for the strip that hides (`strip_hide.rs`).
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.strip_key(event, cx)))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(|this, action: &RunKeyScript, window, cx| this.run_key_script(action.0, window, cx)))
@@ -2824,14 +2837,20 @@ impl Render for Workspace {
             .children(self.swipe_ears(cx))
             // The ear of the drawer (`sidebar_hide.rs`): the pointer at the list's edge, a press, the pointer leaving; none while the list does not hide.
             .children(self.hide_ears(cx))
+            // The ear of the strip that hides (`strip_hide.rs`): the pointer at its edge, a press, the pointer leaving; none while the strip does not hide.
+            .children(self.strip_ears(cx))
             // The ear of the pill (`chrome_pill.rs`): the pointer in the strip at the top left corner, a press, the pointer leaving; none unless the buttons are asked to show on hover.
             .children(self.chrome_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(edges.list(), area.x, cx);
         // The bar's buttons that stand OVER the heads of the cards (a window of a Mac) are laid after the cards, over them: see below.
         let mut layer: Vec<gpui_kit::AnyElement> = Vec::new();
+        // The strip's own row at the window's foot (`strip_at = "bottom"`): in the layer, under the menus and sheets, while it does not hide; the one that hides comes over the panes below.
+        let mut foot: Option<gpui_kit::AnyElement> = None;
         if !one_row && !over {
-            layer.push(self.render_bar(edges, window, cx).into_any_element());
+            let rows = self.render_bar(edges, window, cx);
+            layer.push(rows.bar);
+            foot = rows.foot;
         }
         if let Some(rect) = cards.sessions {
             layer.push(self.render_sessions(rect, window, cx).into_any_element());
@@ -2857,7 +2876,12 @@ impl Render for Workspace {
         layer.extend(files_over_panes);
         // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes.
         if over {
-            layer.push(self.render_bar(edges, window, cx).into_any_element());
+            let rows = self.render_bar(edges, window, cx);
+            layer.push(rows.bar);
+            foot = rows.foot;
+        }
+        if !self.strip_hides() {
+            layer.extend(foot.take());
         }
         layer.extend(self.render_floats(area, window, cx));
         // While a pane is carried: where it would land, said by one box over the panes.
@@ -2872,9 +2896,14 @@ impl Render for Workspace {
         let drawer = drawer.filter(|_| edges.list() <= 0.0 && leaving.is_none());
         let drawer_fill = self.drawer_fill();
         let design_size = (f32::from(viewport.width), f32::from(viewport.height));
+        // The strip at the window's foot that hides is over the panes while it is up or on its way, and the same is done for it on the Glass: its strip of the layer is cut away (`layer_above_strip`).
+        let strip_over = strip_out.filter(|out| *out > 0.0 && self.strip_below());
         root = match drawer {
             Some((out, width)) if drawer_fill.is_none() => self.layer_beside_drawer(root, layer, width, out, design_size, window.viewport_size()),
-            _ => self.slide_layer(root, layer, design_size),
+            _ => match strip_over {
+                Some(out) if drawer_fill.is_none() => self.layer_above_strip(root, layer, out, design_size, window.viewport_size()),
+                _ => self.slide_layer(root, layer, design_size),
+            },
         };
         // While the person's own pages in the Browser are the system's view, everything laid over the panes below is one layer drawn with `deferred`: the window's composition puts
         // the view between the panes and that layer, so a menu, a sheet or the palette is over the page and not under it. With the pictures nothing is changed.
@@ -2891,6 +2920,10 @@ impl Render for Workspace {
         } else if let Some(mark) = self.render_hide_mark(window, cx) {
             // No drawer and a tab that needs the person: a thin mark at the left edge says so.
             root = root.child(mark);
+        }
+        // The strip at the window's foot that hides: over the panes, under the menus and sheets, as the drawer is.
+        if let Some(foot) = foot.take() {
+            root = root.child(foot);
         }
         // The ring that F6 drew round the area that got the keyboard.
         if let Some(ring) = self.render_focus_ring(&layout.panes, focused, window) {

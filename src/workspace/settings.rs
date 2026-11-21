@@ -321,6 +321,10 @@ impl Workspace {
             // The top buttons are drawn at rest, or come with the pointer: what the old way had (a pill that was up, the clock that ends it) is let go.
             self.chrome_when_list_away_changed(cx);
         }
+        if new.strip_at != old.strip_at || new.tabs != old.tabs {
+            // The strip goes to the other edge, or the tabs go to the list: what the old place had (a strip that was up, the clock that ends it) is let go.
+            self.strip_at_changed(cx);
+        }
         if new.tabs_side != old.tabs_side {
             // The list goes to the other edge: the drawer, the swipe and the menu of the old edge are let go, and the width that the new edge kept is the list's.
             self.tabs_side_changed(new.tabs_side, cx);

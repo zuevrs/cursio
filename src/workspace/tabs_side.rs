@@ -154,7 +154,7 @@ impl Workspace {
     /// Where the cards stand in a window of this size, the panels at the widths they are drawn at: what `render` lays out, asked for by what must know it between frames.
     pub(super) fn card_room(&self, window: (f32, f32)) -> Room {
         let width = window.0;
-        room(window, self.list_edges(width), self.cards_top(width), self.docks(width), self.margins(width), self.files_edge(width))
+        room((width, self.cards_height(window.1)), self.list_edges(width), self.cards_top(width), self.docks(width), self.margins(width), self.files_edge(width))
     }
 
     /// The edge of the panes that the Files and Changes panel stands at in a window this wide (build314, his A914e: one sidebar for each edge of the window): the one the list does NOT

@@ -2178,10 +2178,11 @@ fn style_in(text: &str) -> (InterfaceStyle, Option<String>) {
     choose_style(style, glass)
 }
 
-/// Whether the list of the vertical tabs hides itself until the pointer is at the left edge of the window, as `tabs_hide` says it (build124, t2):
-/// `never` is what the window has always done (the list stands beside the panes), `auto` takes the list out of the layout and lays it over the
-/// panes as a drawer while the pointer is at the edge or a key asks for it (`workspace/sidebar_hide.rs`). It does nothing with the tabs along the
-/// top and it never changes `tabs`: a person who turns it off finds the list where it was.
+/// Whether the tabs hide themselves until the pointer is at their edge of the window, as `tabs_hide` says it (build124, t2): `never` is what the
+/// window has always done (the tabs are drawn where they stand), `auto` takes them out of the layout and brings them back while the pointer is at
+/// the edge where they stand or a key asks for them. With the list of the vertical tabs the list is laid over the panes as a drawer at the left
+/// or the right edge (`workspace/sidebar_hide.rs`); with the strip of the horizontal tabs the strip comes back at the top, in the bar's row, or
+/// at the bottom, over the panes (`workspace/strip_hide.rs`). It never changes `tabs`: a person who turns it off finds the tabs where they were.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TabsHide {
@@ -2227,6 +2228,70 @@ impl TabsSide {
         match self {
             TabsSide::Left => TabsSide::Right,
             TabsSide::Right => TabsSide::Left,
+        }
+    }
+}
+
+/// Which edge of the window the strip of the horizontal tabs stands at, as `strip_at` says it (the owner's A1039f): `top` is what the window has
+/// always done (the strip is in the bar's row, beside the traffic lights), `bottom` makes the strip the last row of the window, under the panes, and
+/// leaves the bar at the top with the traffic lights, the project and the buttons. It is read with `tabs = "horizontal"` and ignored with the list of
+/// the vertical tabs (as `tabs_side` is read with the list), and it never changes `tabs`: a person who turns it back finds the strip where it was.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum StripAt {
+    #[default]
+    Top,
+    Bottom,
+}
+
+impl StripAt {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            StripAt::Top => "top",
+            StripAt::Bottom => "bottom",
+        }
+    }
+
+    /// The other edge, which the palette's one command goes to.
+    pub fn other(self) -> Self {
+        match self {
+            StripAt::Top => StripAt::Bottom,
+            StripAt::Bottom => StripAt::Top,
+        }
+    }
+}
+
+/// Where the tabs stand, as the ONE choice of Settings says it: four words for what two layouts and their two edges write (`tabs` with `strip_at` for the strip,
+/// `tabs` with `tabs_side` for the list). `Top` and `Bottom` are the strip, `Left` and `Right` the list. Choosing a place writes `tabs` and the key of that layout's
+/// edge and nothing else (`config_edit::Pick::TabsPlace`): the other layout's edge, and `tabs_hide`, stay as the file has them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TabsPlace {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl TabsPlace {
+    /// Every place, in the order the choice lists them.
+    pub const ALL: [TabsPlace; 4] = [TabsPlace::Top, TabsPlace::Bottom, TabsPlace::Left, TabsPlace::Right];
+
+    /// The place a config puts the tabs at now.
+    pub fn of(config: &Config) -> Self {
+        match (config.tabs, config.strip_at, config.tabs_side) {
+            (TabsLayout::Horizontal, StripAt::Top, _) => TabsPlace::Top,
+            (TabsLayout::Horizontal, StripAt::Bottom, _) => TabsPlace::Bottom,
+            (TabsLayout::Vertical, _, TabsSide::Left) => TabsPlace::Left,
+            (TabsLayout::Vertical, _, TabsSide::Right) => TabsPlace::Right,
+        }
+    }
+
+    /// The layout of the tabs this place is.
+    pub fn layout(self) -> TabsLayout {
+        match self {
+            TabsPlace::Top | TabsPlace::Bottom => TabsLayout::Horizontal,
+            TabsPlace::Left | TabsPlace::Right => TabsLayout::Vertical,
         }
     }
 }
@@ -4213,12 +4278,15 @@ pub struct Config {
     /// equal to it, so the older key still works in both directions. A file with neither key: `InterfaceStyle::UNTIL_SAID` (`glass`) in a person's own window and `classic` in a window that
     /// a script drives and in a unit test (`persons_own_window`).
     pub interface_style: InterfaceStyle,
-    /// `never` or `auto`: whether the list of the vertical tabs hides until the pointer is at the left edge of the window (`workspace/sidebar_hide.rs`).
-    /// `never` until the file says otherwise; it does nothing with the tabs along the top.
+    /// `never` or `auto`: whether the tabs hide until the pointer is at the edge where they stand: the list of the vertical tabs at the left or the right edge
+    /// (`workspace/sidebar_hide.rs`), the strip of the horizontal tabs at the top or the bottom (`workspace/strip_hide.rs`). `never` until the file says otherwise.
     pub tabs_hide: TabsHide,
     /// `left` or `right`: which side of the window the list of the vertical tabs stands on (`workspace/tabs_side.rs`, `sidebar::edges`). `left` until the
     /// file says otherwise; it is read with `tabs = "vertical"` and does nothing with the tabs along the top. Each side keeps the width it was given.
     pub tabs_side: TabsSide,
+    /// `top` or `bottom`: which edge of the window the strip of the horizontal tabs stands at (`workspace/strip_bottom.rs`). `top` until the file says
+    /// otherwise; it is read with `tabs = "horizontal"` and does nothing with the list of the vertical tabs.
+    pub strip_at: StripAt,
     /// `session` or `needs_you`: how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order (`workspace/sidebar.rs`,
     /// `sidebar::by_need`). `session` until the file says otherwise; the list with the funnel not lit is not changed by it.
     pub eye_group: EyeGroup,
@@ -4459,6 +4527,7 @@ impl Default for Config {
             interface_style: InterfaceStyle::unsaid(),
             tabs_hide: TabsHide::Never,
             tabs_side: TabsSide::Left,
+            strip_at: StripAt::Top,
             eye_group: EyeGroup::Session,
             list_rows: ListRows::Title,
             bar_buttons_hidden: None,
@@ -5156,18 +5225,27 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Settings, Appearance and the palette write it.
 # tabs = "vertical"
 
-# "never" or "auto": with "auto" the list of the vertical tabs is not drawn beside the panes. It comes over the
-# panes, as a drawer, when the pointer is at the left edge of the window, and goes when the pointer has left it.
-# A key, the tab button and a swipe still bring it and put it away; with "auto" the swipe is on by itself. It does
-# nothing with the tabs along the top, and it does not change `tabs`. Settings, Appearance, `Tab list` writes it
-# ("Always shown" is "never", "Hidden at the edge" is "auto").
+# "never" or "auto": with "auto" the tabs hide until they are needed. The list of the vertical tabs is not drawn beside the
+# panes: it comes over the panes, as a drawer, when the pointer is at the left edge of the window (the right edge when the
+# list stands at the right), and goes when the pointer has left it. A key, the tab button and a swipe still bring it and put it
+# away; with "auto" the swipe is on by itself. The strip of the horizontal tabs is not drawn: it comes when the pointer is at
+# the top edge of the window (in the bar's row, where it stands) or at the bottom edge (over the panes, when the strip stands
+# at the bottom), and goes when the pointer has left it; the key of the tab button brings it by hand. It does not change `tabs`.
+# Settings, Appearance, `Tab list` writes it ("Always" is "never", "On hover" is "auto").
 # tabs_hide = "never"
 
 # "left" or "right": which side of the window the list of the vertical tabs stands on. "right" puts the list, its drawer, its swipe and its
 # resize edge at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel goes to the left of the panes
 # (and its button in the bar with it), so that each edge has one sidebar. Each side keeps the width you gave it. It does nothing with the tabs along
-# the top. The palette's "Put the tab list on the right" and "Put the tab list on the left" and Settings, Appearance, "Tab list side" write this.
+# the top. The palette's "Put the tab list on the right" and "Put the tab list on the left" and Settings, Appearance, "Tab position" write this.
 # tabs_side = "left"
+
+# "top" or "bottom": which edge of the window the strip of the horizontal tabs stands at. "top" is the strip in the bar's row, beside the traffic
+# lights. "bottom" makes the strip the last row of the window, under the panes: the bar stays at the top with the traffic lights, the project and
+# the buttons, and the new-tab button, the folded tabs and dragging a tab work as at the top. It is read when the tabs are "horizontal" and
+# does nothing with the list of the vertical tabs. The palette's "Put the tabs at the bottom" and "Put the tabs at the top" and Settings,
+# Appearance, "Tab position" (Top, Bottom, Left, Right) write this.
+# strip_at = "top"
 
 # "session" or "needs_you": how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order. "session" is the
 # list as it always was: the tabs in the order of their sessions, under their projects. "needs_you" puts what needs you first: what
@@ -9792,3 +9870,7 @@ mod draw_visuals_tests;
 // The key `thread_background` when it names a scene that a plugin gives: read as it stands, kept as written, and any other word a fault of that key alone (b2695).
 #[cfg(test)]
 mod thread_background_scene_tests;
+
+// `strip_at`: which edge of the window the strip of the horizontal tabs stands at, the one choice of the place of the tabs, and what the hide key reads with the strip (the owner's A1039f).
+#[cfg(test)]
+mod strip_at_tests;

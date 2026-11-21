@@ -20,7 +20,7 @@ use std::time::Duration;
 
 /// The one gutter of a Mac's window (`design::GLASS_GUTTER`): since design34 the window's margins are the window's own and not the style's, so the panes of these windows (every
 /// window of a test is a Mac's) begin the gutter of 8 from the window's edge in the Classic as they did in the Glass, where they used to begin the rim of 12.
-const GUTTER: f32 = crate::design::GLASS_GUTTER;
+pub(super) const GUTTER: f32 = crate::design::GLASS_GUTTER;
 
 /// The window lock of a test of this file. `open` turns the process's flag for motion to "asked for less" (nothing glides unless a test asks for it),
 /// and the flag outlives the test's app: the next window test in the same process that does not ask, the hop of a tab or the glide of a split,
@@ -50,7 +50,15 @@ impl Drop for Held {
 pub(super) type Scene = (Held, AnyWindowHandle, Entity<Workspace>);
 
 /// A window `width` points wide with two tabs, the tabs in the strip or in the list as `layout` says and the hiding as `hide` says.
-fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hide: TabsHide) -> Scene {
+pub(super) fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hide: TabsHide) -> Scene {
+    open_with(cx, width, 2, |config| {
+        config.tabs = layout;
+        config.tabs_hide = hide;
+    })
+}
+
+/// `open` with `count` tabs and the config as `set` leaves it (the tests of the strip say `strip_at` here, with the same lock, the same pinned clock and no motion).
+pub(super) fn open_with(cx: &mut TestAppContext, width: f32, count: u32, set: impl FnOnce(&mut crate::config::Config)) -> Scene {
     let clock = crate::widgets::step_clock_in_test();
     let guard = Held { _lock: crate::probe::lock_window(), _clock: clock };
     let options = gpui_kit::WindowOptions {
@@ -65,9 +73,8 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hide: TabsHide)
         gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| {
                 let mut ws = quiet_workspace(window, cx);
-                ws.config.tabs = layout;
-                ws.config.tabs_hide = hide;
-                for n in 0..2u32 {
+                set(&mut ws.config);
+                for n in 0..count {
                     tab_of(&mut ws, &[100 + n], &format!("tab {n}"), window, cx);
                 }
                 ws.active = 0;
@@ -135,7 +142,7 @@ pub(super) fn settle(cx: &mut TestAppContext) {
 }
 
 /// What the window asks of its shell from now on: the settings that came out of it.
-fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<Vec<Pick>>> {
+pub(super) fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<Vec<Pick>>> {
     let picks: Rc<RefCell<Vec<Pick>>> = Rc::default();
     let log = picks.clone();
     cx.update(|cx| {
@@ -150,12 +157,12 @@ fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<
 }
 
 /// Whether the palette of the window lists the command now.
-fn offered(cx: &mut TestAppContext, workspace: &Entity<Workspace>, command: Command) -> bool {
+pub(super) fn offered(cx: &mut TestAppContext, workspace: &Entity<Workspace>, command: Command) -> bool {
     cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(command)))
 }
 
 /// The config is told a layout, or a hiding, as `apply_config` is when the shell has saved the pick.
-fn set_config(cx: &mut TestAppContext, workspace: &Entity<Workspace>, layout: TabsLayout, hide: TabsHide) {
+pub(super) fn set_config(cx: &mut TestAppContext, workspace: &Entity<Workspace>, layout: TabsLayout, hide: TabsHide) {
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             let config = Config { tabs: layout, tabs_hide: hide, ..ws.config.clone() };
@@ -165,7 +172,7 @@ fn set_config(cx: &mut TestAppContext, workspace: &Entity<Workspace>, layout: Ta
     settle(cx);
 }
 
-fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, command: Command) {
+pub(super) fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, command: Command) {
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| ws.run_command(command, window, cx));
     })
@@ -180,12 +187,13 @@ fn each_command_is_offered_where_it_has_something_to_do(cx: &mut TestAppContext)
     assert!(offered(cx, &workspace, hide) && !offered(cx, &workspace, always), "the list is always shown: the one thing to say is that it hides");
     set_config(cx, &workspace, TabsLayout::Vertical, TabsHide::Auto);
     assert!(!offered(cx, &workspace, hide) && offered(cx, &workspace, always), "the list hides: the one thing to say is that it stays");
-    // With the tabs along the top there is no list: hiding it is not offered, and turning the hiding off (a key the file still has) is.
+    // MENDED to the new fact (his A1039f, rule 8): the tabs along the top are a strip, and the strip hides by the same key as the list does, so hiding is offered there too, and letting it stay once
+    // the file says it hides. (It said: with the tabs along the top there is no list, so hiding it is not offered.)
     set_config(cx, &workspace, TabsLayout::Horizontal, TabsHide::Never);
-    assert!(!offered(cx, &workspace, hide), "there is no list to hide along the top");
+    assert!(offered(cx, &workspace, hide), "the strip along the top can hide until the pointer is at its edge");
     assert!(!offered(cx, &workspace, always), "and nothing that is hidden to show");
     set_config(cx, &workspace, TabsLayout::Horizontal, TabsHide::Auto);
-    assert!(offered(cx, &workspace, always), "a file that says auto can be put back from the palette, whichever way the tabs are");
+    assert!(offered(cx, &workspace, always) && !offered(cx, &workspace, hide), "a strip that hides is let to stay from the palette, as a list is");
 }
 
 #[gpui_kit::test]
@@ -251,7 +259,7 @@ pub(super) fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
 }
 
 /// One event through the window's real input path, and a frame after it.
-fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, events: Vec<PlatformInput>) {
+pub(super) fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, events: Vec<PlatformInput>) {
     cx.update_window(handle, |_, window, cx| {
         for event in events {
             window.dispatch_event(event, cx);
@@ -261,7 +269,7 @@ fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, events: Vec<PlatformIn
     .expect("the window is open");
 }
 
-fn here(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
+pub(super) fn here(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
     gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y))
 }
 
@@ -271,7 +279,7 @@ pub(super) fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32,
 }
 
 /// The pointer left the window through (`x`, `y`).
-fn leave(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+pub(super) fn leave(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
     send(cx, handle, vec![PlatformInput::MouseExited(MouseExitEvent { position: here(x, y), pressed_button: None, modifiers: Modifiers::none() })]);
 }
 
@@ -290,7 +298,7 @@ pub(super) fn press_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32,
 }
 
 /// A press on the control that a frame drew under this name.
-fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     spots(cx, handle, "");
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn; seen:\n{}", crate::probe::all()));
     press_at(cx, handle, x, y, 2);
@@ -320,7 +328,7 @@ fn swipe(cx: &mut TestAppContext, handle: AnyWindowHandle, at: f32, total: f32) 
 }
 
 /// The key, as a person types it, through the window's real input path.
-fn type_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn type_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.simulate_keystrokes(handle, keys);
     cx.run_until_parked();
     draw(cx, handle);
@@ -341,7 +349,7 @@ pub(super) fn up(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool
 }
 
 /// What brought the drawer, while it is up.
-fn cause(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<Cause> {
+pub(super) fn cause(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<Cause> {
     read(cx, workspace, |ws| ws.sidebar.hiding.drawer.cause())
 }
 
@@ -351,7 +359,7 @@ fn panes_begin(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> f32 {
 }
 
 /// The window is made `width` points wide, and drawn again.
-fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
+pub(super) fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
         window.bounds_changed(cx);
@@ -376,7 +384,7 @@ fn asks(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, as
 }
 
 /// The names that a frame drew, for a message that says what was there.
-fn names(seen: &std::collections::BTreeMap<String, [f32; 4]>) -> Vec<&str> {
+pub(super) fn names(seen: &std::collections::BTreeMap<String, [f32; 4]>) -> Vec<&str> {
     seen.keys().map(String::as_str).collect()
 }
 
@@ -964,7 +972,10 @@ fn tabs_along_the_top_have_no_drawer_and_hear_nothing(cx: &mut TestAppContext) {
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     assert!(!up(cx, &workspace));
     let seen = spots(cx, handle, "");
-    assert!(seen.contains_key("tab-strip") && !seen.contains_key("tabs-list") && !seen.contains_key("tabs-drawer"), "{:?}", names(&seen));
+    // MENDED to the new fact (his A1039f, rule 8): this said `tab-strip` is drawn. The strip hides by the same setting now (`strip_hide_tests.rs`), so with `auto` it is not drawn at rest, and the pointer at
+    // the LEFT edge brings nothing: the strip's own edge is the top one (or the bottom one with `strip_at = "bottom"`), so there is still no drawer, no list button and no column.
+    assert!(!seen.contains_key("tab-strip") && !seen.contains_key("tabs-list") && !seen.contains_key("tabs-drawer"), "{:?}", names(&seen));
+    assert!(!read(cx, &workspace, |ws| ws.strip_is_up()), "the left edge is nobody's edge for the strip");
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(860.0)), 0.0);
 }
 

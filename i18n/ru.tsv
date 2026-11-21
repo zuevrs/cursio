@@ -112,3 +112,11 @@ via {name}	через {name}
 at least {sum}	не меньше {sum}
 Of the agents open now	Среди открытых сейчас агентов
 {at} file to look over	{at} файл на проверку	{at} файла на проверку	{at} файлов на проверку
+Always	Всегда
+On hover	При наведении
+A strip of tabs in the bar along the top	Полоса вкладок в верхней панели
+A strip of tabs under the panes, along the bottom	Полоса вкладок под панелями, вдоль нижнего края
+Comes back when the pointer touches the top edge	Возвращается, когда указатель касается верхнего края
+Comes up when the pointer touches the bottom edge	Поднимается, когда указатель касается нижнего края
+Put the tabs at the bottom	Поставить вкладки внизу
+Put the tabs at the top	Поставить вкладки вверху

@@ -518,7 +518,8 @@ impl Workspace {
         let id = notice.id;
         // The line stands over the foot of the panes by what it always stood: where the cards leave the gutter of 8 at the window's foot (a Mac, in either style, since design34) it is raised
         // by the 4 points they no longer leave of the rim of 12.
-        let rise = INSET - self.surface.get().margins.bottom;
+        // The strip of the tabs at the window's foot (`strip_at = "bottom"`) is a row under the panes: the line stands over it, over the foot of the panes, not over the strip.
+        let rise = INSET - self.surface.get().margins.bottom + self.strip_foot();
         Some(line(
             notice,
             area,

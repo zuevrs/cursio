@@ -158,19 +158,17 @@ pub(super) const LENS_LONG: (&str, &str) = (
 pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic translucent window blur transparent frosted vibrancy desktop see through contrast text solid look panels sidebar controls";
 /// What the search is matched against for the row `Tab list` (`tabs_hide`), beside its title. The row took the place of two, `Sidebar swipe` (build118 t4) and `Auto-hide the tab list` (build124 t2, fix434), so the
 /// words of BOTH stay (`window_tests/sidebar_swipe_row.rs` holds the two old lists and asks for each word): a person who looks for the swipe, the trackpad, `hide` or the Dock finds the row where they went.
-pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar";
-/// What the row says under its title (his A980b): what `Hidden at the edge` does at the edge the list stands at (`tabs_side`): the list slides out when the pointer touches the edge or when the
-/// fingers swipe in from it (the swipe is on whenever the list is hidden at the edge, `workspace::sidebar_swipe`), and why the choice does nothing where there is no list. It is two lines at most in the column the two
-/// choices leave it, and does not begin with the words of the choice that stands beside it (his A1013d). The page and the index of its search both read this one function.
-pub(super) fn tab_list_words(vertical: bool, side: config::TabsSide) -> &'static str {
-    match (vertical, side) {
-        (true, config::TabsSide::Left) => {
-            tr!("Slides out when the pointer touches the left edge or two fingers swipe right")
-        }
-        (true, config::TabsSide::Right) => {
-            tr!("Slides out when the pointer touches the right edge or two fingers swipe left")
-        }
-        (false, _) => tr!("Does nothing while Tabs is Horizontal: there is no list"),
+pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot";
+/// What the row says under its title (his A980b): what `On hover` does at the place the tabs stand at (`TabsPlace`, his A1039f): the list slides out when the pointer touches its edge or when the
+/// fingers swipe in from it (the swipe is on whenever the list hides, `workspace::sidebar_swipe`), and the strip along the top comes back into the bar's row, the one along the bottom comes up over the panes, when the
+/// pointer touches their edge (`workspace::strip_hide`). The strip has no swipe. It is two lines at most in the column the two choices leave it, and does not begin with the words of the choice that stands
+/// beside it (his A1013d). The page and the index of its search both read this one function.
+pub(super) fn tab_list_words(place: config::TabsPlace) -> &'static str {
+    match place {
+        config::TabsPlace::Left => tr!("Slides out when the pointer touches the left edge or two fingers swipe right"),
+        config::TabsPlace::Right => tr!("Slides out when the pointer touches the right edge or two fingers swipe left"),
+        config::TabsPlace::Top => tr!("Comes back when the pointer touches the top edge"),
+        config::TabsPlace::Bottom => tr!("Comes up when the pointer touches the bottom edge"),
     }
 }
 /// How often the window looks at the readout of the row `Tab list` while it is on the screen.
@@ -212,13 +210,16 @@ pub(super) fn swipe_heard_words(heard: Heard, now: std::time::Instant, side: con
     };
     tr_f!("Heard {age}: {what}", age = age, what = what)
 }
-/// What the search is matched against for the row `Tab list side` (`tabs_side`, build187), beside its title.
+/// What the search is matched against for the row `Tab position` (`TabsPlace`: `tabs`, `strip_at` and `tabs_side`; it was `Tab list side`, `tabs_side`, build187), beside its title. The words of the old row stay.
 pub(super) const TABS_SIDE_WORDS: &str =
-    "tab list side left right sidebar side column vertical tabs mirror flip move put place position where edge window other side of the window traffic lights drawer swipe";
-/// What the row says under its title: which edge, that the panel of Files and Changes goes to the other one (build314, his A914e: each edge has ONE sidebar), and why the choice does
-/// nothing where there is no list.
-pub(super) fn tabs_side_words(vertical: bool) -> &'static str {
-    if vertical { tr!("The edge the list stands at; Files and Changes go to the other") } else { "Does nothing while Tabs is Horizontal: there is no list" }
+    "tab position list side left right sidebar side column vertical tabs mirror flip move put place position where edge window other side of the window traffic lights drawer swipe top bottom strip horizontal foot under below along";
+/// What the row says under its title: which edge, that the panel of Files and Changes goes to the other one (build314, his A914e: each edge has ONE sidebar), and for the strip, where it stands.
+pub(super) fn tabs_side_words(place: config::TabsPlace) -> &'static str {
+    match place {
+        config::TabsPlace::Left | config::TabsPlace::Right => tr!("The edge the list stands at; Files and Changes go to the other"),
+        config::TabsPlace::Top => tr!("A strip of tabs in the bar along the top"),
+        config::TabsPlace::Bottom => tr!("A strip of tabs under the panes, along the bottom"),
+    }
 }
 /// What the search is matched against for the row `Bar when the list is away` (`chrome_when_list_away`, design40), beside its title.
 pub(super) const CHROME_AWAY_WORDS: &str =
@@ -385,19 +386,21 @@ impl SettingsView {
         );
         // How the list of the vertical tabs is shown (`tabs_hide`, his A980b): in the layout beside the panes, or hidden at the edge, where the pointer and a swipe of two fingers bring it out. It is the one choice for what
         // were two rows, the swipe and the auto-hide, that overlapped and that he could not tell apart (A914d, A914f, A979g); the swipe has no setting of its own on this page.
+        // The same two words for the list and for the strip (his A1039f): the tabs are always drawn, or only while the pointer is at the edge they stand at.
         let tab_list = self.segments(
             "tabs-hide",
-            &[(tr!("Always shown"), config::TabsHide::Never), (tr!("Hidden at the edge"), config::TabsHide::Auto)],
+            &[(tr!("Always"), config::TabsHide::Never), (tr!("On hover"), config::TabsHide::Auto)],
             config.tabs_hide,
             Pick::TabsHide,
             cx,
         );
-        // Which edge of the window the list of the vertical tabs stands at (`tabs_side`, build187): a choice of two, as the layout is.
+        // Where the tabs stand (his A1039f): ONE choice of four words, a strip along the top or the bottom, or the list at the left or the right edge (`TabsPlace`). It is the old choice of the list's edge with the strip's two
+        // places added, so the page has no row for the strip's own; it is a list under a chip, as every choice of four words is (`controls::SELECT_FROM`), and its words keep the names of a track's (`tabs-side-top` ...).
         let tabs_side = self.segments(
             "tabs-side",
-            &[("Left", config::TabsSide::Left), ("Right", config::TabsSide::Right)],
-            config.tabs_side,
-            Pick::TabsSide,
+            &[("Top", config::TabsPlace::Top), ("Bottom", config::TabsPlace::Bottom), ("Left", config::TabsPlace::Left), ("Right", config::TabsPlace::Right)],
+            config::TabsPlace::of(config),
+            Pick::TabsPlace,
             cx,
         );
         // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer.
@@ -482,7 +485,7 @@ impl SettingsView {
             ),
             // The edge the list stands at, with the rows about the list and not straight under the `Tabs` pictures (a row there pushes Interface size and
             // Density down past what the scripts click without scrolling): it is a choice of two beside the layout's two, a row after what a tab says of itself.
-            self.row("Tab list side", tabs_side_words(config.tabs == config::TabsLayout::Vertical), TABS_SIDE_WORDS, tabs_side),
+            self.row("Tab position", tabs_side_words(config::TabsPlace::of(config)), TABS_SIDE_WORDS, tabs_side),
             // How the list is shown, in the place of the two rows that were here (his A980b: `Sidebar swipe` and `Auto-hide the tab list`): after the edge it stands at and not straight under the `Tabs` pictures, as a row
             // there would push Interface size and Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the list at the side it may be
             // hidden at the edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide. While it is hidden at the edge, a second line under its sentence says what the last gesture the window heard came
@@ -537,7 +540,7 @@ impl SettingsView {
     /// gesture the window heard came to, so that a person who swipes can see whether it worked (fix434). The sentence is the one the search reads too (`tab_list_words`).
     fn tab_list_row(&self, control: impl IntoElement + 'static) -> Item {
         let config = &self.config;
-        let says = tab_list_words(config.tabs == config::TabsLayout::Vertical, config.tabs_side);
+        let says = tab_list_words(config::TabsPlace::of(config));
         let says = match self.swipe_readout() {
             Some(heard) => format!("{says}\n{heard}"),
             None => says.to_string(),
@@ -606,7 +609,18 @@ impl SettingsView {
         format!("  list rows: {}\n", self.config.list_rows.word())
     }
 
-    /// What the row `Tab list side` says, for a script: the word the file has and, with the tabs along the top, that there is no list to put on a side.
+    /// What the row `Tab position` says, for a script: where the tabs stand now, the word of the one choice (`TabsPlace`).
+    pub(super) fn describe_tabs_place(&self) -> String {
+        let word = match config::TabsPlace::of(&self.config) {
+            config::TabsPlace::Top => "top",
+            config::TabsPlace::Bottom => "bottom",
+            config::TabsPlace::Left => "left",
+            config::TabsPlace::Right => "right",
+        };
+        format!("  tabs place: {word}\n")
+    }
+
+    /// What the key `tabs_side` says, for a script: the word the file has and, with the tabs along the top, that there is no list to put on a side.
     pub(super) fn describe_tabs_side(&self) -> String {
         let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to put on a side)" };
         format!("  tabs side: {}{idle}\n", self.config.tabs_side.word())
@@ -619,10 +633,10 @@ impl SettingsView {
         format!("  chrome when list away: {}{idle}\n", self.config.chrome_when_list_away().word())
     }
 
-    /// What the row `Tab list` says, for a script: the word the file has for `tabs_hide` and, with the tabs along the top, that there is no list to hide; and, while the list is hidden at the edge and a swipe was
-    /// heard, the line that says what the last gesture came to.
+    /// What the row `Tab list` says, for a script: the word the file has for `tabs_hide` (it hides the strip along the top or the bottom as it hides the list: his A1039f); and, while the list is hidden at the edge and a
+    /// swipe was heard, the line that says what the last gesture came to.
     pub(super) fn describe_tabs_hide(&self) -> String {
-        let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to hide)" };
+        let idle = "";
         let heard = self.swipe_readout().map(|heard| format!("  tabs hide heard: {heard}\n")).unwrap_or_default();
         format!("  tabs hide: {}{idle}\n{heard}", self.config.tabs_hide.word())
     }

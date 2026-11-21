@@ -77,12 +77,16 @@ fn the_reference_says_what_the_hiding_does_and_does_not_do() {
         "left edge",
         "over the panes",
         "`tabs` is not changed",
-        "nothing with the tabs along the top",
+        // MENDED to the new fact (his A1039f): the key was "nothing with the tabs along the top"; it is read with the strip of the horizontal tabs now (it comes back at the top edge, in the bar's row, or at the
+        // bottom edge, over the panes), and the manual says so.
+        "strip of the horizontal tabs",
+        "top edge",
+        "bottom edge",
         "under 480 points",
-        // MENDED to the new fact (his A980b): the row of Settings, Appearance is `Tab list` (it was `Auto-hide the tab list`, and before that `Hide the tab list`), with the choices `Always shown` and `Hidden at
-        // the edge`, and the manual says the names that the page shows.
+        // MENDED to the new fact (his A980b): the row of Settings, Appearance is `Tab list` (it was `Auto-hide the tab list`, and before that `Hide the tab list`), with the choices `Always` and `On hover` since
+        // his A1039f (they were `Always shown` and `Hidden at the edge`: one pair of words for the list and the strip), and the manual says the names that the page shows.
         "`Tab list`",
-        "`Hidden at the edge`",
+        "`Always` and `On hover`",
     ] {
         assert!(row.contains(word), "the row of tabs_hide in REFERENCE.md does not say {word}");
     }

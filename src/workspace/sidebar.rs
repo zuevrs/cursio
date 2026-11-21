@@ -2768,9 +2768,9 @@ impl Workspace {
 
     /// What the sidebar says, as text: how it is, and each machine with its groups and rows.
     pub(super) fn describe_sidebar(&self, cx: &gpui_kit::App) -> String {
-        // A window with the tabs along the top says nothing of it, but of what its strip says for tabs of one name.
+        // A window with the tabs along the top says nothing of it, but of what its strip says for tabs of one name, and where the strip stands when that is not the top in the bar's row or when it hides (`strip_bottom.rs`).
         if !self.vertical() {
-            return self.describe_strip_words(cx);
+            return self.describe_strip() + &self.describe_strip_words(cx);
         }
         let rows = self.sidebar_rows(cx);
         let mut out = format!(

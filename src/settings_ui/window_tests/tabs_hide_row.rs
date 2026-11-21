@@ -1,8 +1,9 @@
-//! The row `Tab list` on the Appearance page (`tabs_hide`, build124 t2; named `Hide the tab list` until fix434, `Auto-hide the tab list` until his A980b): two choices, `Always shown` and `Hidden at the edge`, that are
-//! drawn like `Tab list side` and write the word of the key (`never`, `auto`) and nothing else, the sentence under the title (and what it says instead while the tabs are along the top), the line `describe` gives a
-//! script, the place of the row (in the group of the tabs, after `Tab list side`) and a search that finds it by the words a person has. MENDED to the new fact (his A980b, the form answer `tab_rows` = C): this was the
-//! switch of the row `Auto-hide the tab list` (probe `hide-tab-list`, a press turned it on and off); the one row `Tab list` took its place and the place of `Sidebar swipe` (`tab_list_row.rs` pins that the page has
-//! no row for the swipe), and each test below says what it was before.
+//! The row `Tab list` on the Appearance page (`tabs_hide`, build124 t2; named `Hide the tab list` until fix434, `Auto-hide the tab list` until his A980b): two choices, `Always` and `On hover`, that are
+//! drawn as a track and write the word of the key (`never`, `auto`) and nothing else, the sentence under the title, the line `describe` gives a script, the place of the row (in the group of the tabs, after
+//! `Tab position`) and a search that finds it by the words a person has. MENDED to the new fact (his A980b, the form answer `tab_rows` = C): this was the switch of the row `Auto-hide the tab list` (probe
+//! `hide-tab-list`, a press turned it on and off); the one row `Tab list` took its place and the place of `Sidebar swipe` (`tab_list_row.rs` pins that the page has no row for the swipe), and each test below says
+//! what it was before. MENDED again to the new fact (his A1039f): the same two choices hide the strip along the top or the bottom as they hide the list, so they are `Always` and `On hover` for both, and the line
+//! for a script no longer says that there is no list to hide.
 
 use super::cursor_rows::into_view;
 use super::*;
@@ -17,36 +18,38 @@ fn the_appearance_page_has_a_row_for_the_list_and_a_press_on_a_choice_writes_tha
     assert!(line.contains("tabs hide: never"), "the list is always shown until a choice or the file says otherwise: {line}");
     let boxes = drawn(cx, handle);
     // MENDED (his A980b): the choices are `tabs-hide-always-shown` and `tabs-hide-hidden-at-the-edge` (the scripts press these), the title box is `settings-row-tab-list`, and the switch `hide-tab-list` and the
-    // title box `settings-row-auto-hide-the-tab-list` of the row that was are gone.
-    for name in ["tabs-hide-always-shown", "tabs-hide-hidden-at-the-edge", "settings-row-tab-list"] {
+    // title box `settings-row-auto-hide-the-tab-list` of the row that was are gone. MENDED again (his A1039f): the words are `Always` and `On hover`, so the choices are `tabs-hide-always` and `tabs-hide-on-hover`.
+    for name in ["tabs-hide-always", "tabs-hide-on-hover", "settings-row-tab-list"] {
         assert!(boxes.has(name), "{name} is on the Appearance page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("hide") || name.contains("tab-list")).collect::<Vec<_>>());
     }
     for gone in ["hide-tab-list", "settings-row-auto-hide-the-tab-list", "settings-row-hide-the-tab-list"] {
         assert!(!boxes.has(gone), "{gone} belonged to the row that the one row `Tab list` replaced");
     }
-    into_view(cx, handle, &view, "tabs-hide-hidden-at-the-edge");
-    click(cx, handle, "tabs-hide-hidden-at-the-edge");
-    assert_eq!(*picked.borrow(), [Pick::TabsHide(TabsHide::Auto)], "a press on `Hidden at the edge` writes `auto`, and nothing else");
+    into_view(cx, handle, &view, "tabs-hide-on-hover");
+    click(cx, handle, "tabs-hide-on-hover");
+    assert_eq!(*picked.borrow(), [Pick::TabsHide(TabsHide::Auto)], "a press on `On hover` writes `auto`, and nothing else");
     // One window at a time: the lock of the first is let go before the second is opened.
     drop(_guard);
     let on = Config::parse("tabs = \"vertical\"\ntabs_hide = \"auto\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &on);
     let (picked, _listening) = listen(cx, &view);
     assert!(said(cx, &view).contains("tabs hide: auto\n"));
-    into_view(cx, handle, &view, "tabs-hide-always-shown");
-    click(cx, handle, "tabs-hide-always-shown");
+    into_view(cx, handle, &view, "tabs-hide-always");
+    click(cx, handle, "tabs-hide-always");
     assert_eq!(*picked.borrow(), [Pick::TabsHide(TabsHide::Never)]);
 }
 
+/// MENDED to the new fact (his A1039f, rule 8): the line said `(the tabs are along the top: no list to hide)` for a strip; the strip hides now, by the same key, so the line is the word of the key alone.
 #[gpui_kit::test]
-fn the_line_for_a_script_says_that_there_is_no_list_to_hide_with_the_tabs_along_the_top(cx: &mut TestAppContext) {
+fn the_line_for_a_script_is_the_word_of_the_key_with_the_tabs_along_the_top_too_because_the_strip_hides(cx: &mut TestAppContext) {
     let top = Config::parse("tabs = \"horizontal\"\ntabs_hide = \"auto\"\n").unwrap();
     let (_guard, _handle, view) = settings_window(cx, Page::Appearance, &top);
     let line = said(cx, &view);
-    assert!(line.contains("tabs hide: auto (the tabs are along the top: no list to hide)"), "{line}");
+    assert!(line.contains("tabs hide: auto\n"), "{line}");
+    assert!(!line.contains("no list to hide"), "the strip is something to hide: {line}");
 }
 
-/// The row stands in the group of the tabs, after `Tab list side`, and not straight under the `Tabs` pictures: a row there pushed Density 36
+/// The row stands in the group of the tabs, after `Tab position`, and not straight under the `Tabs` pictures: a row there pushed Density 36
 /// points down, past the 543 that the scripts of the suite click without scrolling (`pages.rs` pins that), and this is the place that moves none of them.
 #[gpui_kit::test]
 fn the_row_stands_after_the_side_in_the_group_of_the_tabs_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
@@ -55,23 +58,24 @@ fn the_row_stands_after_the_side_in_the_group_of_the_tabs_and_moves_no_row_that_
     let first = drawn(cx, handle);
     let (body, density) = (first.at("settings-body"), first.at("density-compact"));
     assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
-    let boxes = into_view(cx, handle, &view, "tabs-hide-hidden-at-the-edge");
-    // MENDED (his A980b): `Sidebar swipe` is not a row of this page any more, so the row that stood after it, `Auto-hide the tab list`, is the one row `Tab list` and follows `Tab list side` with nothing between.
+    let boxes = into_view(cx, handle, &view, "tabs-hide-on-hover");
+    // MENDED (his A980b): `Sidebar swipe` is not a row of this page any more, so the row that stood after it, `Auto-hide the tab list`, is the one row `Tab list` and follows `Tab position` (A1039f: it was `Tab list side`)
+    // with nothing between.
     assert!(!boxes.has("settings-row-sidebar-swipe"), "the swipe is not a row of this page");
     let (details, side, list, import) =
-        (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-list-side"), boxes.at("settings-row-tab-list"), boxes.at("import-terminal"));
-    assert!(side.y > details.bottom() - 1.0, "the side is under Tab details: {details:?} {side:?}");
-    assert!(list.y > side.bottom() - 1.0, "the row is under Tab list side: {side:?} {list:?}");
+        (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-position"), boxes.at("settings-row-tab-list"), boxes.at("import-terminal"));
+    assert!(side.y > details.bottom() - 1.0, "the place is under Tab details: {details:?} {side:?}");
+    assert!(list.y > side.bottom() - 1.0, "the row is under Tab position: {side:?} {list:?}");
     assert!(list.y - side.y < 80.0, "and the next row of the group, with nothing between: {side:?} {list:?}");
     assert!(list.bottom() < import.y, "and before the import, which is last on the page: {list:?} {import:?}");
 }
 
 #[gpui_kit::test]
-fn the_sentence_says_what_the_choice_does_and_changes_with_the_layout(cx: &mut TestAppContext) {
+fn the_sentence_says_what_the_choice_does_and_changes_with_the_place(cx: &mut TestAppContext) {
     use super::super::terminal_page::tab_list_words;
-    use crate::config::TabsSide::{Left, Right};
+    use crate::config::TabsPlace::{Bottom, Left, Right, Top};
     let _ = cx;
-    let (left, right, without) = (tab_list_words(true, Left), tab_list_words(true, Right), tab_list_words(false, Left));
+    let (left, right, top, bottom) = (tab_list_words(Left), tab_list_words(Right), tab_list_words(Top), tab_list_words(Bottom));
     // MENDED (his A980b): the row said `Hidden until the pointer touches the left edge, like the Dock. The bar then names only the tab in front` under a switch; it is one sentence now, under the two choices, that says
     // what `Hidden at the edge` does by the pointer and by the fingers (the swipe is on by itself there), at the edge the list stands at. A Mac and a PC read the same: there is no Dock in it.
     // MENDED again to the new fact (his A1013d, `pack_cards_text_walls_1119`): the sentence began with the words of the choice that stands beside it ("Hidden at the edge: the list stays out of the way") and was four lines;
@@ -82,14 +86,20 @@ fn the_sentence_says_what_the_choice_does_and_changes_with_the_layout(cx: &mut T
         "Slides out when the pointer touches the right edge or two fingers swipe left",
         "a list at the right is touched at the right edge, and the fingers go the other way"
     );
-    assert_eq!(tab_list_words(false, Right), without, "with the tabs along the top there is no edge, so the side changes nothing");
-    for sentence in [left, right, without] {
+    // MENDED to the new fact (his A1039f, rule 8): with the tabs along the top the sentence was `Does nothing while Tabs is Horizontal: there is no list`, the same at either side. The strip hides by this row too,
+    // so each of its two places says what the pointer does there, and the strip has no swipe to say.
+    assert_eq!(top, "Comes back when the pointer touches the top edge", "the strip along the top returns into the bar's row");
+    assert_eq!(bottom, "Comes up when the pointer touches the bottom edge", "the strip along the bottom comes up over the panes");
+    for sentence in [left, right, top, bottom] {
         assert!(!sentence.ends_with('.'), "the page's sentences have no full stop: {sentence:?}");
     }
-    assert!(without.chars().count() <= 72, "a sentence that does not wrap in the page: {without:?}");
-    assert!(without.contains("Horizontal") && without.contains("no list"), "the row says why it does nothing: {without:?}");
-    assert_ne!(left, without);
+    for sentence in [top, bottom] {
+        assert!(sentence.chars().count() <= 72, "a sentence that does not wrap in the page: {sentence:?}");
+        assert!(!sentence.contains("Horizontal") && !sentence.contains("no list"), "the row has something to do for the strip: {sentence:?}");
+    }
+    assert_ne!(left, top);
     assert_ne!(left, right);
+    assert_ne!(top, bottom);
 }
 
 /// His A1013d (`pack_cards_text_walls_1119`, reopening his A949e): the sentence under `Tab list` was four lines in the narrow column that its two choices leave it (the picture `91_tab_list_one_row`), and
