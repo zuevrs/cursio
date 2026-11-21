@@ -68,6 +68,8 @@ fn the_other_agents_keep_the_words_of_their_screens() {
         (Product::Grok, format!("grok --resume {ID}"), "grok"),
         // Mended to the new fact (the door of Antigravity): the same for Antigravity, whose screen is `agy` and whose flag is `--conversation`.
         (Product::Antigravity, format!("agy --conversation {ID}"), "agy"),
+        // Mended to the new fact (the door of Hermes Agent): the same for Hermes Agent, whose screen is `hermes` and whose flag is `--resume`.
+        (Product::Hermes, format!("hermes --resume {ID}"), "hermes"),
     ];
     assert_eq!(table.len(), Product::all().len() - 1, "every agent but dsh is in the table");
     for (product, resume, new) in table {

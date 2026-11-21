@@ -2,10 +2,11 @@
 //!
 //! Two kinds of fact stand in this card, and each cell says which one it stands on. SEEN: Hermes Agent 0.23.2 was run for real on a Mac with no account of
 //! anyone's: its own screen, `hermes acp`, `--version` and `--help`, the files that a fresh home made, a turn that answered, a turn that read a file, a
-//! `session/list` and hooks that fired over ACP. PAGE: its page on programmatic integration (`hermes acp` serves the Agent Client Protocol
-//! on stdio, `--setup` is its terminal sign-in, `--check` verifies its ACP parts) and the template of its `config.yaml`, which were read and not run. A value that
-//! neither shows is never written, because a wrong word here is a wrong word in every place that reads the card: its cell stays `None`, empty, `Unknown` or
-//! `UNKNOWN`, with the line that says what would settle it.
+//! `session/list` and hooks that fired over ACP, and the files that came with it: the `config.yaml` that a fresh home made and the source of its shell hooks (`shell_hooks.py`).
+//! PAGE: its page on programmatic integration (`hermes acp` serves the Agent Client Protocol on stdio, `--setup` is its terminal sign-in, `--check` verifies its ACP parts), which
+//! was read and not run. A value that neither shows is never written, because a wrong word here is a wrong word in every place that reads the card: its cell stays `None`, empty,
+//! `Unknown` or `UNKNOWN`, with the line that says what would settle it. The first version of this card was written from the page and one handshake, before the real files were in hand; what
+//! the real files changed in it is told where it happened (`terminal_model_flag`, `session`, `asked_sessions`, `mode_look`, `hooks`).
 //!
 //! SEEN on 0.23.2:
 //! - `hermes --version` prints `Hermes Agent v0.23.2 (2026.9.24) · upstream 27ea115f` and the install folder on the next line (`version_args`).
@@ -13,14 +14,16 @@
 //!   `messages` among 14 others), `kanban.db`, `projects.db`, `hooks/` (Python hooks of its gateway), `plugins/`, `memories/`, `logs/` and `SOUL.md`.
 //! - Its screen has a title with the version, a box of Available Tools and Skills, a model line (`glm-5.3-flash · Nous Research`), the folder, `Session: 7612a726` (eight
 //!   hex characters) and the prompt; the FIRST run of a new home asks first whether to share data.
-//! - Its start line takes `-m/--model MODEL` (`HERMES_INFERENCE_MODEL`), `--provider`, `--reasoning LEVEL`, `-t/--toolsets`, `--resume/-r SESSION` (an id such as
-//!   `20260225_143052_a1b2c3`, or a title), `--continue [NAME]`, `--worktree`, `--accept-hooks`, `--yolo`, `--tui`, `--cli`, `--native`, `-z PROMPT` (a one-shot: it prints
+//! - Its start line takes `-m/--model MODEL` (`HERMES_INFERENCE_MODEL`; its help says it "applies to -z/--oneshot and --tui"), `--provider`, `--reasoning LEVEL`, `-t/--toolsets`,
+//!   `--resume/-r SESSION` ("ID or title, or 'latest'"), `--continue [NAME]`, `--worktree`, `--accept-hooks`, `--yolo`, `--tui`, `--cli`, `--native`, `-z PROMPT` (a one-shot: it prints
 //!   and ends, so it is no first message for a pane) and `--in DIR`.
 //! - Over ACP, `initialize` took 0.8 s and `session/new` 2.5 s on a warm home (5 to 12 s and 5 to 13 s on the first runs, and over 120 s for the first `session/new` of a
 //!   NEW home); `sessionCapabilities` are `fork`, `list` and `resume`; `session/new` says the modes `default`, `accept_edits` and `dont_ask`, the options
 //!   `edit_approval_policy` (category `mode`, `ask`), `model` and `reasoning_effort` (category `thought_level`, `medium`) and the one model `custom:glm-5.3-flash`;
 //!   `session/list` answered `{sessions: []}` for a fresh folder; a read is a `tool_call` of kind `read` titled `read_file: NAME` with no permission ask and 19
-//!   `agent_thought_chunk`s; the id of a session there is `local-<64 hex>`, which is not the kind of id that `--resume` takes.
+//!   `agent_thought_chunk`s; the id of a session there is `local-<64 hex>`, and `_meta.hermes.sessionProvenance` holds that same word as `acpSessionId`, `currentHermesSessionId` and
+//!   `rootHermesSessionId` (NOT seen: that id given to `--resume` on a screen).
+//! - The `config.yaml` of a fresh home is 2,457 lines, nearly all comments: `# mcp_servers:`, `# hooks:` and `# hooks_auto_accept: false` are commented, so a fresh file has no active key of those names.
 //!
 //! The hooks that fired and the servers that `config.yaml` names are told at `hooks` and at `mcp_config_rel`, each with what stops the card from using them yet.
 
@@ -43,8 +46,33 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// What KIND of mode each of its modes is, by the agent's own words for it (`session/new`, SEEN): the three modes, and the three values of its option `edit_approval_policy` that they are.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook {
+        modes: &[("default", AsksFirst), ("accept_edits", EditsOnly), ("dont_ask", EditsOnly)],
+        others: &[("edit_approval_policy", "ask", AsksFirst), ("edit_approval_policy", "workspace_session", EditsOnly), ("edit_approval_policy", "session", EditsOnly)],
+    }
+};
+
 /// What the card, the catalogue and every list call it: said once here, so that the catalogue's row (`catalogue::META`) takes the same word and not a second spelling of it.
 pub const NAME: &str = "Hermes Agent";
+
+/// How Hermes Agent lists its sessions: Cursio reads no file of Hermes' (its sessions are rows of `state.db`, and no reader of that database is built), and Hermes says what it has when it is asked
+/// (ACP `session/list`: its `initialize` has it in `sessionCapabilities`, and a real call answered `{sessions: []}` for a fresh folder), whose answer `asked` keeps.
+pub struct HermesAsked;
+
+pub static ASKED: HermesAsked = HermesAsked;
+
+impl super::VendorAskedStore for HermesAsked {
+    fn sessions(&self, roots: &[std::path::PathBuf], dir: &std::path::Path, reach: crate::sessions::Reach<'_>) -> Vec<crate::sessions::Past> {
+        crate::asked::sessions_in(crate::sessions::Product::Hermes, dir, roots, reach)
+    }
+
+    fn has_content(&self, dir: &std::path::Path, who: &str, cwd: &std::path::Path, id: &str) -> bool {
+        crate::asked::has_content(dir, who, cwd, id)
+    }
+}
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Hermes,
@@ -58,7 +86,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `hermes acp` is the program itself with a word, not an adapter in front of it, and it is not in the ACP registry: its page names it.
     default_acp_command: Some("hermes acp"),
     // It has a screen of its own (SEEN: the title, the box of tools, the model line and the prompt; `--tui`, `--cli` and `--native` are the flags that choose it) that is
-    // worth a pane, so a new tab of it opens the screen and the Thread is the other way in.
+    // worth a pane, so a palette entry of it starts the screen and the Thread is the other way in. NOTE: no window code reads this cell (the doctor's card dump only prints it); what the
+    // new tab's page opened for it in a real window was a Thread, as it does for the other new agents, and that is not changed by this card or by its door to the screen.
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     // `--help` of the program (SEEN) names no flag that takes a first message and leaves the screen open: `-z PROMPT` is a one-shot that prints and ends, and `--resume` and
@@ -75,9 +104,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     link_keeps_address: true,
     elicit_other_suffix: None,
     logo: "cursio/logo-hermes.svg",
-    // PAGE (the template of its `config.yaml`, read and not run): its servers are the `mcp_servers:` mapping of `<home>/.hermes/config.yaml`, `NAME: {command, args, env}` for a
-    // program on stdio and `NAME: {url}` for a remote one, with `sampling`, `keepalive` and `lazy` as options, and `hermes mcp list|remove|test|configure|login|reauth|catalog|install`
-    // are commands of it; its `initialize` says no `mcpCapabilities`. The file is still not named here because `mcp_shape` can say JSON (`StandardMcpServers`, `OpenCodeMcp`) and
+    // SEEN (the `config.yaml` that a fresh home made, 2,457 lines of comments with `# mcp_servers:` as a commented example, so a fresh file has no active key of that name): its servers
+    // are the `mcp_servers:` mapping of `<home>/.hermes/config.yaml`, `NAME: {command, args, env}` for a program on stdio and `NAME: {url}` for a remote one, with `sampling`, `keepalive` and
+    // `lazy` as options; PAGE: `hermes mcp list|remove|test|configure|login|reauth|catalog|install` are commands of it; SEEN: its `initialize` says no `mcpCapabilities`. The file is still not named here because `mcp_shape` can say JSON (`StandardMcpServers`, `OpenCodeMcp`) and
     // TOML (`CodexToml`) and no YAML, and a card with a file and no shape is read as JSON under `mcpServers` (`library_mcp`, `library_import`): the file of a person would be
     // called unreadable. A YAML shape in those readers, and in `mcp_setup` and `acp::tools`, is a feature of its own. `mcp_install` stays false for a second reason: the installer
     // edits TEXT (`install::change`: backup, lock, whole or nothing, through a link), so a block between two markers could be put in and taken out again without touching a comment
@@ -98,20 +127,27 @@ pub const SPEC: VendorSpec = VendorSpec {
     parent_dir_marks_presence: false,
     can_take_session_start_hint: false,
     prompt_folders: &[],
-    // No hooks yet: what a Thread of it says comes over its protocol, and nothing of its own screen is told to Cursio. What was SEEN of its hooks, so that the day they are built
-    // starts from facts: a real run fired `on_session_open`, `on_session_start`, `pre_llm_call`, `pre_tool_call`, `post_tool_call`, `post_llm_call` and `on_session_end` over ACP (not
-    // seen: `on_session_finalize`, `subagent_stop`, `post_compaction`), each with the JSON `{hook_event_name, tool_name, tool_input, session_id, cwd, profile, extra}` on stdin (snake_case;
-    // `tool_name` and `tool_input` are null off a tool event; `extra` holds `task_id`, `turn_id`, `tool_call_id`, `duration_ms`, `result`, `status` or `user_message`, `model`, `completed`,
-    // `failed`, `interrupted` and `turn_exit_reason`). Two traps: the `cwd` of that JSON is Hermes' OWN install folder, so a hook cannot tell its pane by it (a hook of a SCREEN run is
-    // told by the `CURSIO_PANE` and `CURSIO_SOCK` that it has if it inherits what the pane's process had, as it was seen to inherit `HERMES_HOME`; a Thread has no pane and neither variable,
-    // `acp/warm.rs`), and a hook that is not in `shell-hooks-allowlist.json` is SKIPPED where Hermes has no terminal to ask (ACP, `-z`, its gateway), so a Thread never runs one that was only
-    // written into the YAML (the question that it asks at a terminal was not seen). Hooks are the `hooks:` mapping of `config.yaml`, a list of `{matcher, command, timeout, fail_closed}` for
-    // each event; `hooks_auto_accept: true` and `--accept-hooks` approve EVERY hook of a person (the real run that fired them set `HERMES_ACCEPT_HOOKS=1`) and are not Cursio's to switch
-    // on, so the narrowest way is to approve Cursio's own (event, command) pairs in the allowlist's own format. What stops the card until then: (1) the format of that allowlist and the
-    // rules by which Hermes approves a command (`shell_hooks.py` of Hermes) were not read when this was written; (2) what each event's JSON holds beyond its keys was not read either, so no
-    // state (`working`, `done`, `waiting`) can be told from an event yet; (3) the installer edits TEXT and has no YAML reader, so it could put a block between two markers into a
-    // `config.yaml` and take it out again without touching a comment, but it cannot merge into a `hooks:` key that the person has already (most YAML readers let the second of two equal keys
-    // hide the first), and a file that has one is to be refused in words and never rewritten.
+    // No hooks yet: what a Thread of it says comes over its protocol, and nothing of its own screen is told to Cursio. What was SEEN of its hooks, in a real run and in `hermes_cli/shell_hooks.py`
+    // of 0.23.2, so that the day they are built starts from facts. It fired `on_session_open`, `on_session_start`, `pre_llm_call`, `pre_tool_call`, `post_tool_call`, `post_llm_call` and
+    // `on_session_end` over ACP (not seen: `on_session_finalize`, `subagent_stop`, `post_compaction`), each with the JSON `{hook_event_name, tool_name, tool_input, session_id, cwd, profile,
+    // extra}` on stdin (snake_case; `tool_name` and `tool_input` are null off a tool event; `extra` holds `task_id`, `turn_id`, `tool_call_id`, `duration_ms`, `result`, `status` or `user_message`,
+    // `model`, `completed`, `failed`, `interrupted` and `turn_exit_reason`). The `session_id` of an ACP session is its `local-<64 hex>`, the id of the Thread, so a hook of a THREAD is told by
+    // it; but the `cwd` of that JSON is Hermes' OWN install folder, not the project's, so it tells no pane. The hook's process inherits the environment of Hermes (80 names in the run; the
+    // run set no `CURSIO_*`), so a hook of a SCREEN run is told its pane by `CURSIO_PANE` and `CURSIO_SOCK` if the pane's process had them (expected, not seen), and a Thread has neither
+    // (`acp/warm.rs`). The hooks are the `hooks:` mapping of `config.yaml`: for each event a list of `{matcher, command, timeout (default 60 s, at most 300), fail_closed}`; the command is
+    // split into words after `~` is expanded and run with NO shell (`split_command_line`, then `Popen(argv, shell=False)`), so `"$CURSIO_BIN" hook hermes`, the form that the other cards write, would
+    // be a program called `$CURSIO_BIN`: the command must be the absolute path of a program that stays where it is, and `install::ours` knows a command as Cursio's by the text `CURSIO_BIN` in it, so
+    // the form of the command and that test need a decision first; only `pre_tool_call` can block (exit code 2 or a JSON answer), and `fail_closed` only applies there. CONSENT: a hook runs only if the pair (event, command) is in `<home>/shell-hooks-allowlist.json` (`{"approvals": [{"event", "command", "approved_at",
+    // "script_mtime_at_approval"}]}`, matched on `event` and `command` EXACTLY, written with sorted keys and mode 0600 under a lock file beside it), or if an opt-in approves every hook:
+    // `hooks_auto_accept: true`, `--accept-hooks` or `HERMES_ACCEPT_HOOKS=1` (the real run that fired them set the last). Those three are a person's to give and are not Cursio's to switch
+    // on, so the narrowest way is to add Cursio's own pairs to the allowlist, one entry for each event, and to take out only the entries whose command is Cursio's; where Hermes has no
+    // terminal to ask (ACP, `-z`, its gateway) a hook that is not there is skipped with a warning, so a Thread never runs one that was only written into the YAML. What stops the card now:
+    // (1) the installer edits TEXT and has no YAML reader (`McpConfigShape` has no YAML either): a block between two markers can be put into `config.yaml` and taken out again without touching
+    // a comment, but it cannot merge into a `hooks:` key that the person has already (most YAML readers let the second of two equal keys hide the first), so a file that has one is to be
+    // refused in words and never rewritten, and that needs its own proof on a temporary home, byte for byte; (2) the allowlist is a second file to be changed and taken back with the same
+    // care, with the entry's own `approved_at` and `script_mtime_at_approval` written as Hermes writes them (the second is the modification time of the script in the command, or null: not
+    // read further); (3) which state (`working`, `done`, `waiting`) each event stands for was not settled: `pre_llm_call` and `post_llm_call` bracket a turn, `pre_tool_call` and
+    // `post_tool_call` bracket a tool, and what asks the person is not an event that was seen.
     hooks: None,
     // SEEN: its sessions are rows of `<home>/.hermes/state.db` (SQLite: the tables `sessions` and `messages` among 14 others). A reader of that file is a feature of its own and is not
     // built, so no list of its past sessions is read from disk; what it says when asked is `asked_sessions` below.
@@ -120,11 +156,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // newlines, all as the protocol words them. The numbered fence of a file it read (`1|one`) is not a quirk that a card can say today, and the replay of that turn (`traces/hermes`) shows
     // what a Thread draws of it; that replay is a typed copy of these shapes and not the real file, so a replay of the real wire is owed.
     acp_quirks: &super::NO_QUIRKS,
-    // `session/list` is a method of it (SEEN: `sessionCapabilities` has `list`, and a real call answered `{sessions: []}` for a fresh folder), so the card has a door here. It is not opened:
-    // a row that is listed is gone back to by `session.resume_words`, and the id that its screen takes (`hermes --resume 20260225_143052_a1b2c3`, or a title) is not the id of an ACP session
-    // (`local-<64 hex>`), so a row would type an id that its screen does not know (`vendors/screen_door_tests.rs` holds that reason). It waits for a list that has sessions in it, to see which
-    // id they carry, and for the `currentHermesSessionId` of `_meta.hermes.sessionProvenance` to be carried by the Thread.
-    asked_sessions: None,
+    // Its sessions are the ones it says it has when it is asked (`ASKED` above; SEEN: `sessionCapabilities` has `list`, and a real call answered `{sessions: []}` for a fresh folder): the
+    // Sessions panel lists them and a row goes back to one by `session.resume_words`, in its own screen or as a Thread. NOT seen: a list with a session in it.
+    asked_sessions: Some(&ASKED),
     // The mark of Hermes Agent (`assets/logos/hermes.svg`): `hermesagent.svg` of Lobe Icons (MIT) at commit 9752d967494e48d8f83f2808feb2b0207bf70997, which is the portrait that the
     // project uses as its own icon, with its three paths joined into one (`assets/logos/NOTICE`). The file is in one ink and has no hue of its own, so the card writes no colour for it.
     mark: super::VendorMark {
@@ -145,10 +179,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0xBE123C, glow: 0xE04468 },
         ramp: Ramp::Strokes,
     },
-    // `unknown`: its permission choice is an option of the session (SEEN: `edit_approval_policy`, category `mode`, current `ask`, beside the modes `default`, `accept_edits` and
-    // `dont_ask`), and its start line has `--yolo` and `--accept-hooks` (SEEN in its `--help`). What that help says of the two, and what the descriptions of the three modes say, is not
-    // in hand, and a flag is not guessed, so no word is named and the card is never refused. `--yolo` is the word that a table is owed for first: a helper that is started with it holds
-    // more than its Manager may give it.
+    // `unknown`: its permission choice is an option of the session (SEEN: `edit_approval_policy`, category `mode`, current `ask`, beside the modes `default`, `accept_edits` and `dont_ask`), and the
+    // descriptions of those modes speak of EDITS only ("Ask before edits."): what it does about a command in each is not said, so no level of what a mode may do is written. Its start line has `--yolo`
+    // and `--accept-hooks`, and the help text of both was cut off before it was kept, so no word is named and the card is never refused. `--yolo` is the word that a table is owed for first: a helper
+    // that is started with it holds more than its Manager may give it.
     power: super::power::NO_POWER,
     // No feed: nobody has looked at where Hermes tells its newest version.
     update_feed: super::update_feed::Feed::None,
@@ -177,18 +211,24 @@ pub const SPEC: VendorSpec = VendorSpec {
         tells_by_itself: true,
         ..super::first_hour::FirstScreen::STANDARD
     },
-    // SEEN in its `--help`: `-m/--model MODEL` (and the variable `HERMES_INFERENCE_MODEL`). Two readers take it from the card. A helper that is started in a terminal with a model puts it
-    // on the line (`agent start --model`, `control::with_agent_model`). And the first menu's tabs take "has a flag" for "starts with a model": a model that Hermes ITSELF listed in this run
-    // rides along into its new Thread, as the `--model` of the Thread's own line and with the id as it listed it, and a model that no list gave never does (`workspace/agent_switch.rs`,
-    // `model_goes_along`; until this flag, a pick on its tab always started it at its own default and opened the model menu of the new Thread instead). The model of a Thread does not ride
-    // along on the line of its SCREEN (`terminal_picks` below): the id that a Thread shows is `custom:glm-5.3-flash` and the model line of the screen reads `glm-5.3-flash · Nous Research`,
-    // so what `-m` takes of an id with a provider in front of it is not seen.
-    terminal_model_flag: Some("-m"),
-    // `hermes --resume SESSION` (or `-r`: an id such as `20260225_143052_a1b2c3`, or a title) goes back to a session in its own screen, and `--continue [NAME]` to the last one (SEEN in its
-    // `--help`). The words are NOT written: the id of a Thread's session is `local-<64 hex>` (SEEN), which is not that kind of id, and the `currentHermesSessionId` that `session/new` says
-    // beside it (`_meta.hermes.sessionProvenance`) was not compared with the id that the screen shows (`Session: 7612a726`, eight hex characters). With no words the card is no `Product` and
-    // has no door to its screen (`vendors/screen_door_tests.rs` says so, with the reason). No fork flag is among the flags that were seen, so its screen has no words that fork.
-    session: super::session_facts::SessionFacts::NONE,
+    // `unknown`: its `--help` has `-m/--model MODEL` (and the variable `HERMES_INFERENCE_MODEL`) and says that it "applies to -z/--oneshot and --tui". The screen that a pane of it runs is plain
+    // `hermes` (SEEN: a title, a box of tools and a prompt), and the help names `--tui`, `--cli` and `--native` as the flags that choose a screen, so that `-m` is read by the screen that plain
+    // `hermes` shows is not known: a line with it might be a no-op, and a helper that is started in a terminal with a model is refused in words, as it was. A Thread takes a model by the `--model`
+    // of its own line. What plain `hermes` does with `-m` is owed to one run.
+    terminal_model_flag: None,
+    // `hermes --resume SESSION` (or `-r`) goes back to a session in its own screen "by ID or title", and `--continue [NAME]` to the last one (SEEN in its `--help`). The id that goes after `--resume`
+    // is the one that a Thread's `session/new` says: for a session that a Thread began, `acpSessionId`, `currentHermesSessionId` and `rootHermesSessionId` of `_meta.hermes.sessionProvenance`
+    // are the same `local-<64 hex>` (SEEN). NOT seen: `hermes --resume` of such an id on a real screen opening that conversation, and the id of a session that its own screen began
+    // (`Session: 7612a726`, eight hex characters) coming back from `session/list`; both are owed to one run of the real program. No flag forks a session in its screen (none is in the part of
+    // `--help` that was kept), so nothing forks there; `session/fork` is a method of its protocol, which this card does not use yet.
+    session: super::session_facts::SessionFacts {
+        resume_words: &["hermes", "--resume"],
+        format: None,
+        fork: super::session_facts::ForkOnScreen::No,
+        native_source: None,
+        wire: "hermes",
+        in_a_thread: super::session_facts::InAThread::Never,
+    },
     mcp_install: false,
     extension: None,
     hook_words: super::hook_words::HookWords::NONE,
@@ -223,10 +263,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No reader: nothing of Hermes' own list of what runs has been looked at.
     #[cfg(feature = "gui")]
     running: None,
-    // `unknown`: the modes `default`, `accept_edits` and `dont_ask` and the option `edit_approval_policy` (`ask`) are SEEN, but a kind is written only where the agent's own words for a mode
-    // say it, and those words (the descriptions in `session/new`, the other values of the option) are not in hand. A kind is not read from a name: Claude Code's `dontAsk` is "deny if not
-    // pre-approved", the opposite of what the name seems to say.
-    mode_look: super::mode_look::NO_MODE_LOOK,
+    // The kinds are the agent's own words for its modes (SEEN in `session/new`): `default` is "Ask before edits.", `accept_edits` is "Auto-allow workspace and temp-dir edits; still asks for
+    // sensitive paths." and `dont_ask` is "Auto-allow file edits for this session except sensitive paths." The last is no open lock, whatever its name says: it speaks of edits only, as the option
+    // `edit_approval_policy` does (`ask`, `workspace_session`, `session`).
+    mode_look: MODE_LOOK,
     // Nothing says that its screen can join a session that runs: another Hermes on it is the only way that is known.
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Hermes Agent on it" },

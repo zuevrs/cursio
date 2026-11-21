@@ -2442,6 +2442,7 @@ mod tests {
             // Mended to the new fact (the door of Devin): Devin says what it has when it is asked, and its card has `asked_sessions` too.
             // Mended to the new fact (the door of Grok): so does Grok.
             // Mended to the new fact (the door of Antigravity): and so does Antigravity.
+            // Mended to the new fact (the door of Hermes Agent): and so does Hermes Agent, whose `initialize` has `list` in `sessionCapabilities`.
             assert_eq!(
                 spec.asked_sessions.is_some(),
                 matches!(
@@ -2454,6 +2455,7 @@ mod tests {
                         | VendorId::Devin
                         | VendorId::Grok
                         | VendorId::Antigravity
+                        | VendorId::Hermes
                 ),
                 "{vendor:?} asked_sessions presence"
             );
