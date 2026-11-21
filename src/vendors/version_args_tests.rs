@@ -21,7 +21,7 @@ fn every_card_says_how_its_program_is_asked_for_its_version_or_says_none() {
             ("cursor", FLAG),
             ("opencode", FLAG),
             ("gemini", FLAG),
-            // Mended to a deliberate change (2026-11-19): Grok's CLI reference lists the command `grok version`, and no page shows that its program takes the flag.
+            // Mended to a deliberate change (2026-11-19): Grok's CLI reference lists the command `grok version`, and no page shows that its program takes the flag. SEEN on 1.0.89 (2026-11-21): `grok version` and `grok --version` print the same line; the word stays the command.
             ("grok", COMMAND),
             ("dsh", FLAG),
             // Mended to the new fact (the real Droid 1.17.0, 2026-11-21): `droid --version` printed `1.17.0` and nothing else, so the card names the flag. It was none while no saved page and no look named one.
@@ -52,7 +52,7 @@ fn an_agent_that_has_a_feed_or_a_line_has_a_way_to_read_its_version() {
 
 /// The words are flags of the program itself: nothing that a shell or the program would take for more than a flag, and never a subcommand that does
 /// something (a read of a version changes nothing and installs nothing). The one bare word is `version` of Grok: its CLI reference lists it as a command of
-/// its own that tells the version, and no page shows that the program takes `--version` (mended to that fact, 2026-11-19).
+/// its own that tells the version, and no page shows that the program takes `--version` (mended to that fact, 2026-11-19; the program was SEEN to take both on 1.0.89, 2026-11-21).
 #[test]
 fn the_words_are_a_flag_of_the_program_and_nothing_else() {
     for vendor in VendorId::ALL {

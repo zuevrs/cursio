@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn an_agent_with_no_flag_is_started_as_it_always_was() {
-        // dsh's help has no model or effort flag; Gemini and Grok have no help on this Mac to read a flag from.
+        // dsh's help has no model or effort flag; Gemini has no help on this Mac to read a flag from (Grok's help was read: it takes the model, `grok_real_card_tests.rs`).
         let mut checked = Vec::new();
         for id in VendorId::ALL {
             let card = id.spec();
@@ -218,7 +218,8 @@ mod tests {
     fn six_cards_take_the_model_and_four_take_the_level() {
         let with_model: Vec<&str> = VendorId::ALL.iter().map(|id| id.spec()).filter(|card| card.terminal_picks.model).map(|card| card.key).collect();
         // Mended to the new fact (the card of Devin CLI): its page of commands and flags names `--model`, so its card takes the model as the six do, and no level.
-        assert_eq!(with_model, ["claude", "codex", "omp", "pi", "cursor", "opencode", "devin"], "the agents whose help or page was read for `--model`");
+        // Mended to the NEW fact (pack_grok_real_look_card_m): the real help of Grok 1.0.89 names `-m, --model` at the top level (and `grok agent stdio -m X` is an error), so its card takes the model and no level.
+        assert_eq!(with_model, ["claude", "codex", "omp", "pi", "cursor", "opencode", "grok", "devin"], "the agents whose help or page was read for `--model`");
         let with_level: Vec<&str> = VendorId::ALL.iter().map(|id| id.spec()).filter(|card| card.terminal_picks.effort.is_some()).map(|card| card.key).collect();
         // Mended to the new fact (`fix255`, rule 8): Codex joined the three, through the `-c` of its `key=value` flag.
         assert_eq!(with_level, ["claude", "codex", "omp", "pi"], "the agents whose help names a flag for it");

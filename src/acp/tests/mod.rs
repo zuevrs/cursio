@@ -963,6 +963,8 @@ mod adapter_job;
 mod dialect_helpers;
 mod gemini_dialect;
 mod grok_dialect;
+// What a real Grok Build 1.0.89 answered to `initialize`, `session/new` and `session/list`, and the turn of a read, typed from the scrubbed records (no tap wire of it is kept).
+mod grok_real_wire;
 // A real process in the place of Gemini CLI and of Grok, run through a real engine.
 #[cfg(unix)]
 mod gemini_grok_standins;

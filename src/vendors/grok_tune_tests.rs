@@ -37,7 +37,8 @@ fn grok_says_where_it_is_updated_and_with_which_line() {
 
 #[test]
 fn grok_is_asked_for_its_version_with_the_word_its_reference_lists() {
-    // The CLI reference lists `grok version`; no page says that `grok --version` is understood, so the flag is not tried.
+    // The CLI reference lists `grok version`; no page says that `grok --version` is understood, so the flag is not tried. Mended to the NEW fact (pack_grok_real_look_card_m) (a comment): SEEN on 1.0.89 (2026-11-21) that `grok version` and
+    // `grok --version` print the same line; the word stays the command that the reference lists, which `version_args_tests.rs` pins.
     assert_eq!(grok().version_args, Some(&["version"][..]));
 }
 
@@ -75,25 +76,34 @@ fn grok_is_taken_as_signed_in_by_the_variable_that_a_page_names_and_the_agents_p
 }
 
 #[test]
-fn the_power_table_reads_a_start_of_grok_with_always_approve_as_nothing_known_and_so_it_changes_no_cap() {
+fn the_power_table_reads_a_start_of_grok_with_always_approve_as_full_and_a_plain_one_as_safe_so_a_helper_is_held_to_its_manager() {
     use super::power::{Level, asked_by, level_by, level_of, verdict};
-    // b2827: `--always-approve` is in Grok's CLI reference as the flag of a start in which nothing asks. The card has no table (`NO_POWER`: no help of Grok was read on a real machine that says which of
-    // its words raise a level), and `power.rs` reads a flag only through the table of the card of the program that the line starts, so the flag changes nothing: a start with it is as little known as a
-    // plain start. This pins what the reading is (the hole that it leaves is in the report: a helper that is started with the flag is not held to its Manager's level), and the day that a real help
-    // names the flag a row of the table makes this test say so.
-    assert!(!grok().power.is_known(), "the card says nothing of the power of any word of Grok");
+    // b2827: `--always-approve` is in Grok's CLI reference as the flag of a start in which nothing asks. The card had no table (`NO_POWER`), so `power.rs` read the flag as nothing and a start with it was as
+    // little known as a plain start: a helper that was started with the flag was not held to its Manager's level. Mended to the NEW fact (pack_grok_real_look_card_m, rule 8): the real help of 1.0.89
+    // (run once on 2026-11-21) names the flag (`--always-approve  Auto-approve all tool executions`), and its page of permissions says what a start without it does (it asks), so the table has the word
+    // and the hole is shut: the start with the flag asks for Full, a plain start asks for nothing, and a helper is refused what its Manager does not have.
+    assert!(grok().power.is_known(), "the card says what the words of Grok do");
     let words = |line: &str| line.split_whitespace().map(str::to_string).collect::<Vec<String>>();
-    for line in ["grok --always-approve", "grok --always-approve agent stdio", "grok --no-auto-update --always-approve agent stdio", "grok agent stdio"] {
-        assert_eq!(asked_by(line), Level::Unknown, "what the start asks for: {line}");
-        assert_eq!(level_by(line), Level::Unknown, "what the start lets it do: {line}");
-        assert_eq!(level_of(&words(line)), Some(Level::Unknown), "a Manager that is read as Grok, at no known level: {line}");
+    for line in ["grok --always-approve", "grok --always-approve agent stdio", "grok --no-auto-update --always-approve agent stdio"] {
+        assert_eq!(asked_by(line), Level::Full, "what the start asks for: {line}");
+        assert_eq!(level_by(line), Level::Full, "what the start lets it do: {line}");
+        assert_eq!(level_of(&words(line)), Some(Level::Full), "a Manager that is read as Grok, with the flag: {line}");
     }
-    // Nothing is refused for what is not known: not a helper that asked for the most under a Manager that holds this flag, and not a helper of this start under a Manager of another card.
+    assert_eq!(asked_by("grok agent stdio"), Level::Safe, "a start with no word asks for nothing");
+    assert_eq!(level_of(&words("grok agent stdio")), Some(Level::Safe), "and a Manager that holds no word is at the floor of the card");
+    // Nothing above Full is refused: not a helper that asked for the most under a Manager that holds this flag.
     let manager = words("grok --always-approve");
     for asked in [Level::Unknown, Level::Safe, Level::Edits, Level::Full] {
         assert_eq!(verdict(asked, "helper", Some(manager.as_slice())), Ok(()), "{asked:?} under a Grok with the flag");
     }
-    assert_eq!(verdict(asked_by("grok --always-approve"), "helper", Some(words("claude --permission-mode plan").as_slice())), Ok(()), "a helper of this start under a Manager in plan mode");
+    // A Manager of Grok that holds no flag is Safe, and a helper that asks for more is refused.
+    let plain = words("grok");
+    assert_eq!(verdict(Level::Safe, "helper", Some(plain.as_slice())), Ok(()));
+    for asked in [Level::Edits, Level::Full] {
+        assert!(verdict(asked, "helper", Some(plain.as_slice())).is_err(), "{asked:?} under a plain Grok");
+    }
+    // And a helper that is started with the flag is held to a Manager of another card that has less.
+    assert!(verdict(asked_by("grok --always-approve"), "helper", Some(words("claude --permission-mode plan").as_slice())).is_err(), "a helper of this start under a Manager in plan mode");
 }
 
 #[test]
@@ -171,20 +181,26 @@ fn grok_is_a_product_to_go_back_to_by_what_it_says_when_it_is_asked_and_the_word
     assert_eq!(Product::Grok.terminal(Some(ID)).as_deref(), Some(screen.as_str()));
     assert_eq!(Product::Grok.terminal(None).as_deref(), Some("grok"), "no session: the program alone");
     assert_eq!(Product::Grok.resume_pane(ID, false, true), Some((screen.clone(), ID.to_string())));
-    // `-s/--session-id` names a NEW session, `-c` goes to the last one and `--fork-session` is not shown with `--resume` on its page: none of them is on the line, and the model of a Thread is not either (no page says it is the id that `--model` takes).
+    // `-s/--session-id` names a NEW session, `-c/--continue` goes to the last one and `--fork-session` is the words of the fork route below, not of this line: none of them is on it, and the model of a Thread is not either (`terminal_with` puts it there, when a pick says so).
     for word in screen.split_whitespace() {
         assert!(!["-s", "--session-id", "-c", "--continue", "--fork-session", "--model", "--always-approve"].contains(&word), "{screen}");
     }
     // And as a Thread, the line that the card gives it, with `--no-auto-update` where its page says it goes, and `--resume` before the `--`.
     assert_eq!(Product::Grok.chat(Some(ID)), Some(format!("\"$CURSIO_BIN\" acp --name \"Grok\" --resume {ID} -- grok --no-auto-update agent stdio")));
-    // No words fork a session in its screen, and nothing but the id is typed after `--resume`: an id that begins with a dash would be read as a flag of Grok, and one with a space in it is no id.
-    assert!(matches!(card.session.fork, super::session_facts::ForkOnScreen::No));
-    assert_eq!(crate::handoff::fork_route(Product::Grok, None, ID), None);
+    // Mended to the NEW fact (pack_grok_real_look_card_m, rule 8): the page did not show `--fork-session` WITH `--resume`, so no words forked a session in its screen. The real help of 1.0.89 does
+    // (`--fork-session  When resuming, create a new session ID instead of reusing the original`), so the screen forks as Claude Code's does. Nothing but the id is typed after `--resume`: an id that
+    // begins with a dash would be read as a flag of Grok, and one with a space in it is no id.
+    assert!(matches!(card.session.fork, super::session_facts::ForkOnScreen::ResumeFlag(["--resume", "{id}", "--fork-session"])));
+    assert_eq!(
+        crate::handoff::fork_route(Product::Grok, None, ID),
+        Some(crate::handoff::Route::ResumeFlag(vec!["--resume".to_string(), ID.to_string(), "--fork-session".to_string()]))
+    );
     for bad in ["", "-s", "-c", "--resume", "--session-id", "--fork-session", "a b", "a;b", "$(x)", "a/b", "'"] {
         assert_eq!(Product::Grok.resume(bad), None, "{bad:?}");
         assert_eq!(Product::Grok.terminal(Some(bad)), None, "{bad:?}");
         assert_eq!(Product::Grok.chat(Some(bad)), None, "{bad:?}");
         assert_eq!(Product::Grok.resume_pane(bad, false, true), None, "{bad:?}");
+        assert_eq!(crate::handoff::fork_route(Product::Grok, None, bad), None, "{bad:?}");
     }
 }
 

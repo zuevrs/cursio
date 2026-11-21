@@ -110,8 +110,9 @@ static SIGN_IN: [SignIn; 13] = [
     },
     SignIn {
         id: VendorId::Grok,
-        ways: &[Way::AgentDrives],
-        source: "the probe of `grok agent stdio` 1.0.89 on 2026-11-18 (`initialize` only): one way, `grok.com`, named `Grok`, with no type (`acp/tests/grok_dialect.rs`)",
+        ways: &[Way::AgentDrives, Way::OwnKey],
+        // Mended to the NEW fact (pack_grok_real_look_card_m): the real `initialize` of 1.0.89 offers two ways, not the one that the first probe of 2026-11-18 was taken to say.
+        source: "the real `initialize` of `grok agent stdio` 1.0.89 (the run of 2026-11-21, typed in `acp/tests/grok_real_wire.rs`): `xai.api_key` is a key of the person's own and `grok.com`, named `Grok`, has no type; a sign-in that was carried through was not run (`acp/tests/grok_dialect.rs` still holds the older shape with the one way)",
     },
     SignIn {
         id: VendorId::Dsh,
@@ -156,7 +157,6 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Droid, "effort", Kind::Owed, "no saved page lists the names of its effort levels (`-r`, valid levels depend on the model), so it has no word of its own for a top stop and no art"),
     (VendorId::Antigravity, "effort", Kind::Owed, "no page lists the efforts of its models (`--effort` is `low` to `max`, and which model takes which is not said)"),
     (VendorId::Hermes, "power", Kind::Owed, "its permission choice is an option of the session, the descriptions of its modes speak of edits only, and the help text of `--yolo` was cut off before it was kept, so no word is named"),
-    (VendorId::Grok, "power", Kind::Owed, "no help of Grok was seen on a real machine, so no start word is known to change what it may do and a flag is not guessed"),
     (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so its card has no floor and no start word (it keeps two rows for the modes a newer dsh may send, and only `plan` is known to be read-only)"),
     (VendorId::Omp, "hooks", Kind::ByDesign, "it speaks Warp's protocol by itself: there is nothing to install and its Thread is told by the agent"),
     (VendorId::Hermes, "hooks", Kind::Owed, "what its Thread says comes over its protocol, and nothing of its own screen is told to Cursio"),
@@ -182,7 +182,7 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 // Mended to the new fact (the real Droid 1.17.0, 2026-11-21: its hooks are seen and the card writes them, `droid_hooks_tests`; a real `agy` 1.5.11: `antigravity_hooks_tests`; and the real look
 // of Devin's card: its hooks are set up now, six events of a run were seen): the `hooks` lines of Droid, Antigravity and Devin are all out of `OWED`, so eighteen cells are owed and not twenty-one; and the door of Hermes Agent
 // (its sessions are asked of it) takes its `sessions` line out too: seventeen.
-  const MOST_OWED: usize = 17;
+  const MOST_OWED: usize = 16;
 
 /// What the card says in one cell, and, where it says nothing, why.
 struct Cell {

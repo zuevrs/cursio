@@ -40,7 +40,7 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
         ],
     ),
     ("omp", &[("default", Level::Unknown), ("plan", Level::Safe)]),
-    // pi says no mode that is not a thinking level, and is Full whatever it is in; Grok has no frame that anybody has looked at.
+    // pi says no mode that is not a thinking level, and is Full whatever it is in; Grok's real `session/new` (1.0.89, SEEN on 2026-11-21) lists none, and its card names none.
     ("pi", &[]),
     ("cursor", &[("agent", Level::Unknown), ("plan", Level::Safe), ("ask", Level::Safe)]),
     ("opencode", &[("build", Level::Unknown), ("plan", Level::Safe)]),
@@ -187,7 +187,7 @@ fn a_mode_that_no_row_names_is_unknown_and_never_guessed() {
 
 #[test]
 fn a_card_with_no_rows_names_no_mode_whatever_it_is_given() {
-    // pi has no mode to read (and is `Full` whatever it is in), and Grok has no frame that anybody has looked at: nothing is guessed for them from
+    // pi has no mode to read (and is `Full` whatever it is in), and Grok's `session/new` lists no mode (SEEN on 1.0.89): nothing is guessed for them from
     // the ids that other agents use.
     for vendor in [VendorId::Pi, VendorId::Grok] {
         for id in ["plan", "default", "yolo", "bypassPermissions", "read-only", "agent", "build", "ask"] {

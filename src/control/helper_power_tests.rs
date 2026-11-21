@@ -75,15 +75,17 @@ fn unknown_is_not_refused_and_a_manager_that_cannot_be_read_is_safe() {
     // Mended to the NEW fact (b191): omp, Cursor Agent and OpenCode were in this list, for cards that said nothing. Their cards have words now,
     // so a plain start of them is Safe and a Full helper is refused them; one started with a word that raises is Full. (Claude's plain start was Safe like
     // theirs when this was written; it is `Edits` since build224, and these three are unchanged.)
-    for manager in [&["grok"][..], &["dsh"]] {
+    // Mended to the NEW fact again (pack_grok_real_look_card_m): Grok was in the first list, for a card that said nothing of its start words. Its card has them now (the real
+    // help of 1.0.89: `--always-approve` raises to Full, a plain start is Safe), so Grok moved to the two lists below and dsh alone is still unknown.
+    for manager in [&["dsh"][..]] {
         let info = pane(MANAGER, manager[0]);
         assert_eq!(verdict(FULL_LINE, &info, Some(manager), MANAGER), Ok(()), "{manager:?}");
     }
-    for manager in [&["omp"][..], &["cursor-agent"], &["opencode"]] {
+    for manager in [&["omp"][..], &["cursor-agent"], &["opencode"], &["grok"]] {
         let info = pane(MANAGER, manager[0]);
         assert_eq!(verdict(FULL_LINE, &info, Some(manager), MANAGER), Err(refusal("for full access", "pane 7")), "{manager:?}");
     }
-    for manager in [&["omp", "--auto-approve"][..], &["cursor-agent", "--force"], &["opencode", "--auto"]] {
+    for manager in [&["omp", "--auto-approve"][..], &["cursor-agent", "--force"], &["opencode", "--auto"], &["grok", "--always-approve"]] {
         let info = pane(MANAGER, manager[0]);
         assert_eq!(verdict(FULL_LINE, &info, Some(manager), MANAGER), Ok(()), "{manager:?}");
     }
