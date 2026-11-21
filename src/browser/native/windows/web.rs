@@ -28,7 +28,7 @@ use std::sync::Arc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN, COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS,
     COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PHYSICAL_KEY_STATUS, ICoreWebView2, ICoreWebView2_13, ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2CompositionController, ICoreWebView2CompositionController3,
-    ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2,
+    ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2, ICoreWebView2Settings,
 };
 use webview2_com::{AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler};
 use windows::Win32::Foundation::{HWND, POINT};
@@ -40,6 +40,32 @@ pub(super) const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=co
 /// What a page says to a call that it does not take yet.
 fn not_yet(what: &str) -> String {
     format!("{what} is not done by the page of this system yet")
+}
+
+/// The zoom that the runtime is asked for when the window asks for `asked`. The runtime refuses 0 (`E_INVALIDARG`) and takes a factor out of 0.25 to 5 into that range a moment after it said yes (measured, 157.0.4341.60), so
+/// the page is asked for what it will be: the Mac's `setPageZoom:` is given the same bounds. A number that is not one is the page as it is.
+fn zoom_factor(asked: f64) -> f64 {
+    if asked.is_finite() { asked.clamp(0.25, 5.0) } else { 1.0 }
+}
+
+/// The settings of a page that the tuning of it touches, so that what it does is a test with a stand-in.
+pub(super) trait Tuning {
+    /// The runtime's own ways of zooming a page (the wheel with the control key, the control key with the plus and minus keys, a pinch) are on, or off.
+    fn zoom_control(&self, on: bool) -> Result<(), String>;
+}
+
+impl Tuning for ICoreWebView2Settings {
+    fn zoom_control(&self, on: bool) -> Result<(), String> {
+        // SAFETY: a call on an interface that is alive, from the thread that made it.
+        unsafe { self.SetIsZoomControlEnabled(on) }.map_err(its("SetIsZoomControlEnabled"))
+    }
+}
+
+/// What a page is told about the way that it is used, once, before anything is loaded in it. The window zooms it, in the steps that it has (`Ask::Zoom`), and says in the menu and the foot what the zoom is, so the runtime's
+/// own ways of zooming are off: a page that one of them had zoomed would be at a zoom that the window does not say (measured: the zoom that the window asks for is the page's with them off, at each step of the window's
+/// and at both ends). The user agent and the colour scheme are not touched: the runtime's own words say what a site of Windows is written for, and its scheme follows the system's.
+fn tune(settings: &dyn Tuning) -> Result<(), String> {
+    settings.zoom_control(false)
 }
 
 /// The words of a refused call, with the name of the call.
@@ -199,6 +225,11 @@ impl Web {
             scaled.SetShouldDetectMonitorScaleChanges(false).map_err(its("SetShouldDetectMonitorScaleChanges"))?;
             controller.CoreWebView2().map_err(its("CoreWebView2"))?
         };
+        // A setting that the runtime refuses leaves the page as the runtime has it, which is no reason to go without the page.
+        // SAFETY: as above.
+        if let Err(why) = unsafe { view.Settings() }.map_err(its("Settings")).and_then(|settings| tune(&settings)) {
+            log::warn!("the page of tab {tab} was not tuned: {why}");
+        }
         let watching = Watching::add(&view, tab, events, going, lost)?;
         Ok((scaled, view, watching))
     }
@@ -257,13 +288,19 @@ impl Made for Web {
     }
 
     fn ask(&self, ask: &Ask) -> Result<(), String> {
-        // Where a tab goes is `nav`'s. What it zooms to, what it looks for and what runs in it are the parts of the plan that come after (the zoom, the search, the pick).
+        // Where a tab goes is `nav`'s. What it looks for and what runs in it are the parts of the plan that come after (the search, the pick). The zoom stays through a navigation (measured), so it is asked once.
         match ask {
             Ask::Go(to) => nav::go(&self.view, to),
-            Ask::Zoom(_) => Err(not_yet("zooming")),
+            // SAFETY: a call on an interface that is alive, from the thread that made it.
+            Ask::Zoom(zoom) => unsafe { self.controller.SetZoomFactor(zoom_factor(*zoom)) }.map_err(its("SetZoomFactor")),
             Ask::Find { .. } => Err(not_yet("searching")),
             Ask::Script(_) => Err(not_yet("running a script")),
         }
+    }
+
+    fn inspect(&self) -> Result<(), String> {
+        // SAFETY: as above. The runtime makes a window of its own for the inspector, which is the person's to close.
+        unsafe { self.view.OpenDevToolsWindow() }.map_err(its("OpenDevToolsWindow"))
     }
 
     fn clear_data(&self, done: Done) -> Result<(), String> {
@@ -421,6 +458,7 @@ fn send(composition: &ICoreWebView2CompositionController, message: Message) -> R
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::model::ZOOM_STEPS;
     use super::super::stand_in;
     use super::*;
     use crate::browser::native::model::{Act, Stroke};
@@ -834,5 +872,60 @@ mod tests {
         let line = mac.lines().find(|line| line.starts_with("const BLANK: &str = ")).expect("the Mac's file says what its blank page is");
         assert!(line.contains(&format!("{BLANK:?}")), "{line}");
         assert!(!BLANK.contains("<script"), "{BLANK}");
+    }
+
+    #[test]
+    fn a_zoom_is_asked_of_the_runtime_as_it_takes_it() {
+        // Measured with the runtime (157.0.4341.60): it refuses 0 (`E_INVALIDARG`), and a 0.1 that it said yes to was 0.25 a moment after, as a 10 was 5. The Mac's `setPageZoom:` is given the same bounds.
+        for step in ZOOM_STEPS {
+            assert_eq!(zoom_factor(step), step, "a step of the window's is asked as it is");
+        }
+        assert_eq!([zoom_factor(0.0), zoom_factor(-2.0), zoom_factor(0.1), zoom_factor(10.0), zoom_factor(5.0), zoom_factor(0.25)], [0.25, 0.25, 0.25, 5.0, 5.0, 0.25]);
+        assert_eq!([zoom_factor(f64::NAN), zoom_factor(f64::INFINITY), zoom_factor(f64::NEG_INFINITY)], [1.0, 1.0, 1.0], "a number that is not one leaves the page as it is");
+    }
+
+    /// The settings of a page, which write what they are asked and refuse where they are told to.
+    #[derive(Default)]
+    struct Knobs {
+        said: RefCell<Vec<String>>,
+        refuses: Cell<bool>,
+    }
+
+    impl Tuning for Knobs {
+        fn zoom_control(&self, on: bool) -> Result<(), String> {
+            self.said.borrow_mut().push(format!("zoom_control {on}"));
+            if self.refuses.get() { Err("the settings are gone".to_string()) } else { Ok(()) }
+        }
+    }
+
+    #[test]
+    fn the_runtimes_own_ways_of_zooming_are_off_so_that_a_page_is_zoomed_by_the_window_alone() {
+        let knobs = Knobs::default();
+        assert_eq!(tune(&knobs), Ok(()));
+        assert_eq!(knobs.said.borrow().as_slice(), ["zoom_control false"], "the wheel with the control key and the keys of the runtime would zoom a page that the window then says is at another zoom");
+        knobs.refuses.set(true);
+        let why = tune(&knobs).expect_err("a refused setting is told in words");
+        assert!(why.contains("the settings are gone"), "{why}");
+    }
+
+    #[test]
+    fn the_page_keeps_the_runtimes_own_user_agent_and_colour_scheme() {
+        // The Mac's web view says that it is Safari's (`SAFARI`), which has no twin on Windows: a site of Windows is written for the runtime's own words (Edge's, on Chrome's: measured), and the runtime's colour scheme
+        // follows the system's, as the blank page's `Canvas` follows it in turn (measured: white in a light system, near black in a dark one). Nothing of this folder sets either.
+        let (set_agent, set_scheme) = (["Set", "UserAgent"].concat(), ["Set", "PreferredColorScheme"].concat());
+        for (name, text) in [
+            ("web.rs", include_str!("web.rs")),
+            ("watch.rs", include_str!("watch.rs")),
+            ("nav.rs", include_str!("nav.rs")),
+            ("read.rs", include_str!("read.rs")),
+            ("tabs.rs", include_str!("tabs.rs")),
+            ("runtime.rs", include_str!("runtime.rs")),
+            ("state.rs", include_str!("state.rs")),
+            ("mod.rs", include_str!("mod.rs")),
+        ] {
+            let code = text.split("\n#[cfg(test)]\nmod tests").next().unwrap_or_default();
+            assert!(!code.contains(&set_agent) && !code.contains("ApplicationNameForUserAgent") && !code.contains("--user-agent"), "{name} sets a user agent");
+            assert!(!code.contains(&set_scheme), "{name} sets a colour scheme");
+        }
     }
 }
