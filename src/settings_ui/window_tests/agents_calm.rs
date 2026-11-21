@@ -132,6 +132,36 @@ fn the_words_under_the_carry_row_are_two_lines_at_most(cx: &mut TestAppContext) 
     assert!(words.h <= 3.0 * DETAIL_LINE + 1.0, "the words are {} lines of {DETAIL_LINE} points, three at most here (two in the app): {words:?}", (words.h / DETAIL_LINE).round());
 }
 
+/// b3088 (1), `08_A1013d_carry_900.png` of the looks' screens: the mend of A1013d held in a wide window and not in the one of 900 points (nor in the 480), where the page keeps its rows in a column and a row gives its
+/// words the least of `ROW_WORDS_LEAST`, 120 points, so long as the three words of the choice fit beside them: the same words were FIVE lines of the app in the picture. This platform's type is about
+/// 1.4 times wider than the app's, so its choice is a few points wider and goes under the words of itself at the 900 where the app's just fits beside them; the same thing is seen here at the 520 and, a little less,
+/// at the 600. A row whose words are a sentence says how much room it needs (`SWITCH_CARRIES_ROOM`): at every width of the window the words have that room or the choice stands under them, they are three lines at most
+/// here (two in the app), and the choice is whole in the page.
+#[gpui_kit::test]
+fn the_words_under_the_carry_row_have_their_room_or_the_choice_goes_under_them_at_every_width(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    open_more(cx, handle, &view);
+    for width in [900.0, 700.0, 640.0, 600.0, 520.0] {
+        super::welcome_settings::narrow(cx, handle, width, 900.0);
+        let boxes = scrolled_to(cx, handle, &view, "settings-words-switch-carries");
+        let (words, body) = (boxes.at("settings-words-switch-carries"), boxes.at("settings-body"));
+        let choice = boxes.at("settings-switch-carries-plan");
+        assert!(
+            words.h <= 3.0 * DETAIL_LINE + 1.0,
+            "at {width} the words are {} lines of {DETAIL_LINE} points, three at most here (two in the app): {words:?} in {body:?}",
+            (words.h / DETAIL_LINE).round()
+        );
+        let under = choice.y >= words.y + words.h - 0.5;
+        assert!(
+            words.w + 0.5 >= crate::settings_ui::catalogue_page::more::SWITCH_CARRIES_ROOM || under,
+            "at {width} the words have {} points beside the choice, and the row asks {}: words {words:?}, choice {choice:?}",
+            words.w,
+            crate::settings_ui::catalogue_page::more::SWITCH_CARRIES_ROOM
+        );
+        assert!(choice.x >= body.x - 0.5 && choice.right() <= body.right() + 0.5, "at {width} the choice is whole in the page: {choice:?} in {body:?}");
+    }
+}
+
 /// Each row that moved behind `More`, by what a person types and the title it is listed under.
 const SEARCHED: [(&str, &str, &str); 11] = [
     ("note at the start", "Note at the start of a session", "tell-agents"),
