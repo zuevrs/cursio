@@ -200,6 +200,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::tsp;
 
 mod run_files;
+pub(crate) mod run_names;
 pub mod backgrounds;
 pub mod needs;
 pub mod remove;
@@ -793,9 +794,10 @@ pub fn resolve_run_argv(manifest: &PluginManifest, plugin_dir: &Path) -> Result<
         return Err(format!("`run` program `{first}` is not a safe path"));
     }
     let args = manifest.run[1..].to_vec();
-    let candidate = plugin_dir.join(first);
-    if candidate.is_file() {
-        return Ok((candidate, args));
+    // The file that the word stands for: as it is written, or with the ending that a program has on this system (`demo.exe`), which is the file
+    // that an approval pins too (`run_files`).
+    if let Some(file) = run_names::file_in(plugin_dir, first) {
+        return Ok((file, args));
     }
     if first.contains('/') && !Path::new(first).is_absolute() {
         return Err(format!("program `{first}` was not found in {}", plugin_dir.display()));
@@ -4878,6 +4880,9 @@ mod source_record_tests;
 mod approval_files_tests;
 #[cfg(test)]
 mod windows_path_tests;
+// Which file a word of `run` stands for on this system (`demo.exe` where cargo builds that): the program that is started and the files that an approval pins.
+#[cfg(test)]
+mod run_names_tests;
 #[cfg(test)]
 mod remove_tests;
 #[cfg(test)]
