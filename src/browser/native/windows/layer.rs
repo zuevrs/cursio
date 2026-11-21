@@ -2,6 +2,23 @@
 //! visual with a rectangle clip, and a web view hangs its content on that visual. This file is the container and nothing more: it takes the window into composition, makes the surface, hands
 //! out its visual, and puts the surface in a rectangle of the window or takes it away. What stands in the surface is the business of the other files of this folder.
 //!
+//! WHOSE DIRECTCOMPOSITION DEVICE MAKES THE PAGE'S ROOT VISUAL: the window's. The page hangs on the visual of the native surface that GPUI Fast's composition makes on its own device
+//! (`create_native_surface`), and not on a visual of a device that Cursio would make itself and give the window as an external surface (`create_external_gpu_surface`). Why, with what was measured by
+//! pictures taken from outside the window (PrintWindow, a screen of 125 percent):
+//!  - The window's device draws what hangs on its surface as soon as it commits, and the window commits it whenever it moves a surface and whenever it sets the order of its surfaces. With the page
+//!    hung and no commit none of its 350000 pixels is there; after `commit` it is whole, 700 by 500 at 50, 50, and a change of the page after that (a script turned it red) is drawn with no other commit.
+//!  - A visual of a device of Cursio's own is taken in (`AddVisual` says Ok) but is not drawn until Cursio's own device commits after each time the window sets the order of its surfaces (it removes every
+//!    visual and adds them again, and commits only its own device), and the window says nothing after that. With the commit done in the surface's `set_bounds`, as the window's own surface does it, none of the
+//!    page was there in the three pictures where it was to be (shown, shown again, moved and made bigger); with a commit by a timer every 100 ms it was whole. So a page on a device of Cursio's own is missing
+//!    from every move of its card until the next commit by the timer (how long that is to the eye was not measured), and a timer must run for as long as the page does.
+//!
+//! The costs of this answer are the two failures of GPUI Fast below: a surface cannot be hidden by its own opacity or removed from the window's composition (the surface of a tab that is closed is left
+//! empty, and is the next tab's to use), and a lost graphics device that is made again with a native surface alive ends the program, by the code (a real reset was not tried).
+//! The way back is the other route: a device of Cursio's own (`DCompositionCreateDevice3` asked for `IDCompositionDesktopDevice`, on a graphics device of its own) and an external surface for each page.
+//! Measured: its `set_visible(false)` and `set_visible(true)` (opacity by `IDCompositionVisual3`) took the page away and gave it back (none of the pixels, then all of them), and `remove_surface` took the
+//! surface out of the composition (Ok). With no native surface alive the rebuild's `rebind` has nothing to fail on. It costs the timer and the gap that are said above. It is the one to take if GPUI Fast is
+//! not mended and a lost device must not end the program.
+//!
 //! HOW A SURFACE IS HIDDEN. Not by its own `set_visible(false)`, which fails: GPUI Fast turns the opacity of a visual by a cast to `IDCompositionVisual3`, and the visuals of the window's device answer
 //! `IDCompositionVisual` and nothing newer (measured on Windows 11, build 26200: the surface's visual says E_NOINTERFACE, 0x80004002, to `IDCompositionVisual2` and to `IDCompositionVisual3`, and
 //! `set_visible(false)` says it too). A page is hidden by what the layer can do, and both ways are done; each was measured alone, with pictures taken from outside the window (PrintWindow, a screen of
@@ -58,7 +75,7 @@ pub(super) fn take_away(surface: &dyn PlatformSurfaceAttachment) {
 /// Has the window's composition commit what is hung on the surface: the surface's rectangle is changed (one pixel wider) and put back at once. A web view that is hung on the surface's visual
 /// (`put_RootVisualTarget`) shows nothing until the device that made the visual commits, and the program cannot commit it. The window's composition does it each time a surface is given a rectangle
 /// that is not the one it has, and does not touch the visual when the rectangle is the same; so the rectangle is the one thing that a program can change to make it commit. A page that changes
-/// after that (a new frame, a scroll, another site) needs no more commits, because the web view's own process hands those to the window.
+/// after that needs no more commits: measured with a script that turned the page's colour, which was drawn with no other commit (a scroll and another site were not tried).
 ///
 /// WHY A WIGGLE AND NOT A HOOK. A commit of its own would be a call in GPUI Fast: a method of the surface's attachment, or a hook after the order of the surfaces is set. The attachment has none, and the
 /// crate is one that Cursio takes as it is and cannot change. The wiggle asks only what the attachment offers, costs two commits of a device that commits at every frame that moves a card anyway, and
