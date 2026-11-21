@@ -1123,7 +1123,8 @@ impl Render for WelcomeView {
                         crate::workspace::drag_window(event, window, cx);
                     }),
             )
-            .child(
+            // The card arrives as every sheet does: it fades in and rises a few points in a moment, and is there at once where motion is not wanted.
+            .child(controls::arrive(
                 widgets::card_of(theme, crate::design::CARD)
                     .w(px(WIDTH))
                     .max_w(gpui_kit::relative(0.94))
@@ -1178,7 +1179,8 @@ impl Render for WelcomeView {
                                 || "welcome-next".to_string(),
                             ))
                     }),
-            )
+                "welcome-arrive",
+            ))
     }
 }
 

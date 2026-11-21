@@ -82,8 +82,30 @@ fn finish(home: &Path) {
     let _ = std::fs::remove_dir_all(home);
 }
 
-/// The welcome over these agents, whose files are in `places` when there are any, in a window of this size.
+/// The welcome over these agents, whose files are in `places` when there are any, in a window of this size, with its card at rest.
+///
+/// MENDED to the new fact that the card comes in as every sheet does (`controls::arrive`, `first_moments`): a card that is drawn the moment it opens is
+/// clear and four points high, and a test that reads where a control stands, or presses it, reads the place of a card that is still on its way. The
+/// window is drawn once, the motion clock is moved past the arrival and it is drawn again, so that every test that is not about the arrival finds the
+/// card where it ends, as it did before.
 fn open_welcome_window(cx: &mut TestAppContext, rows: Vec<Row>, places: Option<Places>, size: (f32, f32)) -> (AnyWindowHandle, Entity<WelcomeView>) {
+    let (handle, view) = open_welcome_window_coming_in(cx, rows, places, size);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        crate::widgets::advance_clock(Duration::from_millis(300));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    (handle, view)
+}
+
+/// The same window, not yet drawn: the card is where it begins to arrive. Only the tests of the arrival ask for it.
+fn open_welcome_window_coming_in(
+    cx: &mut TestAppContext,
+    rows: Vec<Row>,
+    places: Option<Places>,
+    size: (f32, f32),
+) -> (AnyWindowHandle, Entity<WelcomeView>) {
     let theme = Theme::new(Appearance::Dark);
     // Node.js is found, so the first screen of these tests has no line about it (`welcome::plan` tests the words of that line).
     let facts = Facts { rows, places, node_found: true };
@@ -130,6 +152,7 @@ mod folders;
 mod moved_keys;
 mod language;
 mod left_alone;
+mod first_moments;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
