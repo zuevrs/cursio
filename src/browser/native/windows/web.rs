@@ -13,6 +13,7 @@
 use super::super::model::TabId;
 use super::super::{Event, Events};
 use super::chords::{self, Chords, Held, Press, Verdict};
+use super::door;
 use super::drops;
 use super::find::{self, Looking, Search, Seeking};
 use super::mouse::{Drag, Message, Pointed};
@@ -31,7 +32,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PHYSICAL_KEY_STATUS, ICoreWebView2, ICoreWebView2_2, ICoreWebView2_13, ICoreWebView2_28, ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2CompositionController, ICoreWebView2CompositionController3,
     ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Environment15, ICoreWebView2Find, ICoreWebView2FindOptions, ICoreWebView2Profile2, ICoreWebView2Settings,
 };
-use webview2_com::{AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler, FindMatchCountChangedEventHandler, FindStartCompletedHandler};
+use webview2_com::{AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler, FindMatchCountChangedEventHandler, FindStartCompletedHandler, FocusChangedEventHandler};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
@@ -175,6 +176,59 @@ impl Search for Finder {
     }
 }
 
+/// The controller's own word on the keyboard, kept for the door (`door`): the runtime has no call that says whether a controller has the keyboard, and tells when it takes it (`GotFocus`) and when it gives it up
+/// (`LostFocus`). The handlers only write the flag (`door::held`), which a handler of the system may do as it can fail at nothing.
+pub(super) struct Holding {
+    controller: ICoreWebView2Controller,
+    /// The window that the controller was made for, which is what the door's facts are asked by.
+    window: isize,
+    tab: TabId,
+    /// The registrations of the two handlers, taken away when the page is let go of (`forget`).
+    got: i64,
+    lost: i64,
+}
+
+impl Holding {
+    pub(super) fn make(controller: &ICoreWebView2Controller, tab: TabId) -> Result<Holding, String> {
+        let mut parent = HWND::default();
+        // SAFETY: calls on a controller that is alive, from the thread that made it.
+        unsafe { controller.ParentWindow(&mut parent) }.map_err(its("ParentWindow"))?;
+        let window = parent.0 as isize;
+        let says = |has: bool| {
+            FocusChangedEventHandler::create(Box::new(move |_, _| {
+                door::held(window, tab, has);
+                Ok(())
+            }))
+        };
+        let (mut got, mut lost) = (0, 0);
+        // SAFETY: each handler is a live object that the call takes its own reference to; the registrations are taken away in `forget`.
+        unsafe { controller.add_GotFocus(&says(true), &mut got) }.map_err(its("add_GotFocus"))?;
+        // SAFETY: as above.
+        if let Err(why) = unsafe { controller.add_LostFocus(&says(false), &mut lost) } {
+            // SAFETY: as above.
+            let _ = unsafe { controller.remove_GotFocus(got) };
+            return Err(its("add_LostFocus")(why));
+        }
+        Ok(Holding { controller: controller.clone(), window, tab, got, lost })
+    }
+
+    /// The handlers are taken away and the flag is down: what the page says while it is let go of is not heard, and a page that is gone has no keyboard.
+    pub(super) fn forget(&self) {
+        // SAFETY: calls on a controller that is alive, from the thread that made it.
+        if let Err(why) = unsafe { self.controller.remove_GotFocus(self.got) }.and_then(|()| unsafe { self.controller.remove_LostFocus(self.lost) }) {
+            log::warn!("the keyboard of tab {} was not let go of: {}", self.tab, runtime::words(&why));
+        }
+        door::held(self.window, self.tab, false);
+    }
+}
+
+impl Drop for Holding {
+    /// A page that is dropped with no `forget` (the browser process ended and took it) does not leave a flag that says it has the keyboard.
+    fn drop(&mut self) {
+        door::held(self.window, self.tab, false);
+    }
+}
+
 /// The words of a refused call, with the name of the call.
 pub(super) fn its(what: &'static str) -> impl Fn(windows::core::Error) -> String {
     move |why| format!("{what}: {}", runtime::words(&why))
@@ -286,6 +340,8 @@ pub(super) struct Web {
     seeking: Rc<Seeking>,
     /// The runtime's find of the page: none until the first word that the window looks for.
     finder: RefCell<Option<Rc<Finder>>>,
+    /// What the controller says of the keyboard, for the door: none where the runtime would not take the handlers (the facts then say the page does not have it).
+    holding: Option<Holding>,
 }
 
 impl Web {
@@ -343,7 +399,9 @@ impl Web {
                         None
                     }
                 };
-                Ok(Web { composition, controller, drags, scaled, view, events, going, watching, tab, seeking: Rc::new(Seeking::default()), finder: RefCell::new(None), cursor, following: Cell::new(following), keying: Cell::new(keying) })
+                // The door's flag of the keyboard is no reason to go without the page.
+                let holding = Holding::make(&controller, tab).map_err(|why| log::warn!("the keyboard of the page of tab {tab} is not followed: {why}")).ok();
+                Ok(Web { composition, controller, drags, scaled, view, events, going, watching, tab, seeking: Rc::new(Seeking::default()), finder: RefCell::new(None), holding, cursor, following: Cell::new(following), keying: Cell::new(keying) })
             }
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
@@ -467,6 +525,9 @@ impl Made for Web {
         }
         if let Some(finder) = self.finder.borrow_mut().take() {
             finder.forget();
+        }
+        if let Some(holding) = &self.holding {
+            holding.forget();
         }
         // SAFETY: as above. After this the controller answers every call with an error, and the objects are let go of with the page.
         if let Err(why) = unsafe { self.controller.Close() } {
