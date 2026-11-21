@@ -966,7 +966,7 @@ mod tests {
         assert_eq!(on_start(&args, or_nowhere(&None), Place::Main, 4, &going), vec![Event::Refused { tab: 4, what: Refusal::Address }]);
         assert!(args.cancelled.get());
         assert_eq!(on_completed(&Finish::of(false, 13, 0), or_nowhere(&None), 4, &going), page(4, vec![Change::Failed("The server's name could not be found".to_string())]));
-        assert_eq!(on_changed(or_nowhere(&None), 4, &going), page(4, vec![Change::Loading(false)]), "a page that says nothing has no address, title or history to tell, and it is at rest");
+        assert_eq!(on_changed(or_nowhere(&None), 4, &going), Vec::new(), "a page that says nothing has no address, title or history to tell");
     }
 
     /// A process that ended, with the kind that the system gave (or the reason that it could not be read).
