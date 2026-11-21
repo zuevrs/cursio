@@ -252,9 +252,12 @@ fn earlier(vendor: VendorId, source: &Source) -> Earlier {
     let none = Earlier { count: 0, newest: None, lives_in: None };
     let (Ok(product), Some(homes)) = (Product::try_from(vendor), source.homes()) else { return none };
     let now: SystemTime = sessions::wall_now();
-    let told: Vec<_> = sessions::earlier_listed(&source.project, &homes, MOST_SESSIONS, now)
+    // Every session of the project is asked for, and this agent's own are taken from them: the list of the whole project, cut to its newest `MOST_SESSIONS` with a share for each agent
+    // (`sessions::fair_cut`), leaves of this agent what its share and the room gave it, which is not how many it has.
+    let told: Vec<_> = sessions::earlier_listed(&source.project, &homes, usize::MAX, now)
         .into_iter()
         .filter(|past| past.product == product)
+        .take(MOST_SESSIONS)
         .map(|past| past.told(now))
         .collect();
     // The folder that the card says its files are kept in, below the folder it is read from, as a person writes it.
@@ -266,6 +269,8 @@ fn earlier(vendor: VendorId, source: &Source) -> Earlier {
 pub mod cursio;
 #[cfg(test)]
 mod cursio_tests;
+#[cfg(test)]
+mod earlier_tests;
 pub mod starts;
 #[cfg(test)]
 mod starts_tests;
