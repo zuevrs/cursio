@@ -3,7 +3,6 @@
 //! that command), so nothing is built there but the door: a pick asks the shell to open Settings, and the page is shown with the command's row
 //! recording (`SettingsView::show_key_recording`).
 use super::*;
-use crate::keymap::table::row_of;
 use crate::palette::{Command, Entry, Palette};
 use std::collections::HashSet;
 
@@ -15,7 +14,7 @@ impl Workspace {
         Command::ALL
             .iter()
             .copied()
-            .filter(|command| command.key_id().and_then(row_of).is_some_and(|row| row.rebindable) && rows.insert(command.key_id()))
+            .filter(|command| command.has_rebindable_key() && rows.insert(command.key_id()))
             .collect()
     }
 
@@ -34,7 +33,7 @@ impl Workspace {
     /// A command was picked in that list: the shell is asked to show its row of the Keyboard page, recording. A command that has no row that
     /// can be changed asks for nothing (the list never holds one).
     pub(super) fn rebind_picked(&mut self, command: Command, cx: &mut Context<Self>) {
-        if let Some(id) = command.key_id().filter(|id| row_of(id).is_some_and(|row| row.rebindable)) {
+        if let Some(id) = command.key_id().filter(|_| command.has_rebindable_key()) {
             cx.emit(WorkspaceEvent::ChangeKeybinding(id));
         }
     }
