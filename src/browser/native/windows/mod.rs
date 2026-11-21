@@ -1,11 +1,12 @@
 //! The person's pages on Windows: the system's own web view (WebView2) in the pane, standing in the layer that the window's own composition gives (GPUI Fast, DirectComposition). It does what `Host`
 //! says, as `macos.rs` does, against the same rules (`model`), and this file only delegates: each part of the work is in the file that is named for it. `layer` is the container that the pages
-//! stand in and `place` is where they stand in it; the others (`runtime`, `tabs`, `nav`, `state`, `keys`, `mouse`, `text`, `pick`) are declared here at once, and each says which part it is for
-//! until that part is written.
+//! stand in and `place` is where they stand in it; `runtime` is the web view's runtime that the pages need; the others (`tabs`, `nav`, `state`, `keys`, `mouse`, `text`, `pick`) are declared here
+//! at once, and each says which part it is for until that part is written.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. It is chosen by nothing
-//! yet: `caps()` says that the system cannot keep a person's logins between runs, so `resolve` gives the pictures, as it does where no web view is made at all.
+//! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
+//! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
 
 mod keys;
 mod layer;
@@ -23,9 +24,19 @@ use super::{Go, Host};
 use gpui_kit::{Bounds, Pixels, Window};
 use std::rc::Rc;
 
-/// What this system can do for a native page.
+/// Whether the pages are let in at all. They are made behind this line, and nobody is shown one until a person has looked at the page in a real window; the flip is its own small change, made after that look, and
+/// this line is all it changes.
+const SHOWN: bool = false;
+
+/// What this system can do for a native page: it has the layer of the window's composition to stand in (`layer`), and the web view's runtime to keep the person's logins in its folder (`runtime`, which
+/// is read once), and the pages are let in (`SHOWN`).
 pub fn caps() -> Caps {
-    Caps { composition: layer::composition(), persistent_store: false }
+    caps_of(layer::composition(), runtime::found().is_some(), SHOWN)
+}
+
+/// `caps` from what it is made of. A system with no runtime keeps no logins, so it is given the pictures, and the pages are never made there.
+fn caps_of(composition: bool, runtime: bool, shown: bool) -> Caps {
+    Caps { composition, persistent_store: runtime && shown }
 }
 
 /// The pages of a window on Windows: the leaves that they stand on, one for each tab, and the surface that the next tab's page will stand on.
@@ -109,5 +120,19 @@ mod tests {
         assert!(!caps().persistent_store, "nothing keeps a person's logins on this system yet");
         assert_eq!(resolve(None, caps()), BrowserView::Mirror, "the default view is the system's own, and it is not given where the store is not there");
         assert_eq!(resolve(Some(BrowserView::Native), caps()), BrowserView::Mirror);
+    }
+
+    #[test]
+    fn a_system_with_no_runtime_gets_the_pictures_and_one_with_it_gets_the_page_only_when_the_pages_are_let_in() {
+        let none = caps_of(true, false, true);
+        assert!(!none.persistent_store, "no runtime, no store");
+        assert_eq!(resolve(None, none), BrowserView::Mirror);
+        assert_eq!(resolve(Some(BrowserView::Native), none), BrowserView::Mirror, "also where the person asked for the page");
+        let there = caps_of(true, true, true);
+        assert!(there.persistent_store);
+        assert_eq!(resolve(None, there), BrowserView::Native);
+        assert_eq!(resolve(Some(BrowserView::Mirror), there), BrowserView::Mirror, "what a person chose stays");
+        assert!(!caps_of(true, true, false).persistent_store, "a system that has everything is not given the pages before they are let in");
+        assert_eq!(resolve(None, caps_of(false, true, true)), BrowserView::Mirror, "and a window with no layer has no page either");
     }
 }
