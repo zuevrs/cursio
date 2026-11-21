@@ -1,0 +1,83 @@
+//! A Devin CLI that is signed out refuses `session/new`. The real program was asked on 2026-11-21 (3000.14.30821, no account of anybody's) and answered with the error code `-32000` and a message
+//! that begins `Authentication failed:`; what follows the colon was not kept, so the tail below is invented and says so. The engine reads such a refusal by its CODE (`Failure::wants_signing_in`),
+//! so the words may change and the Thread does not: it says that Devin is not signed in, offers the one way that `initialize` listed, and shows the program's own words under it. The same
+//! refusal, with nobody there to ask, ends the Thread in a line of its own that tells what to do and no bare error. The tests before these that use `Authentication required` (the words of the
+//! protocol's own error, `devin_terminals`) are the same path with the words the engine knows best.
+
+use super::*;
+
+/// What `devin acp` answered to `initialize` on 2026-11-21, as far as it was kept: protocol 1, the agent `affogato` titled `Devin Agent`, `loadSession`, the session capabilities
+/// `additionalDirectories`, `close`, `delete` and `list`, prompts with images and embedded context, MCP over http and sse, ONE way to sign in (`devin-browser`), and a key of its own,
+/// `cognition.ai/untrustedPageContent`, among the capabilities of a prompt. SEEN: that the key is there. ASSUMED: that it sits under `_meta` and that its value is `true`.
+fn devin_initialize() -> Value {
+    json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "affogato", "title": "Devin Agent"},
+        "agentCapabilities": {
+            "loadSession": true,
+            "promptCapabilities": {"image": true, "embeddedContext": true, "_meta": {"cognition.ai/untrustedPageContent": true}},
+            "mcpCapabilities": {"http": true, "sse": true},
+            "sessionCapabilities": {"additionalDirectories": {}, "close": {}, "delete": {}, "list": {}},
+        },
+        "authMethods": [{"id": "devin-browser", "name": "Log in with browser"}],
+    }})
+}
+
+/// The refusal of a signed-out Devin: SEEN the code and the head of the message, ASSUMED the tail.
+fn refused(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication failed: no credentials were found (stand-in words)"}})
+}
+
+fn devin_command() -> Vec<String> {
+    crate::vendors::VendorId::Devin.spec().default_acp_command.expect("a card with a command to start it").split_whitespace().map(str::to_string).collect()
+}
+
+#[test]
+fn the_refusal_that_the_real_devin_made_is_read_by_its_code_and_the_thread_asks_to_sign_in_with_the_programs_words_under_it() {
+    let mut talk = Talk::new(Options { command: devin_command(), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(devin_initialize());
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Takes { image: true })), "a key of its own among the capabilities of a prompt does not take the images away: {told:?}");
+    talk.hears(refused(2));
+    assert_eq!(talk.exit, None, "a person is there and Devin offers a way: the Thread asks and does not end");
+    let told = talk.heard();
+    let (_, what, title, offers) = ask_of(&told);
+    assert_eq!((what, title.as_str()), (chat::AskKind::Question, "Devin is not signed in"));
+    assert_eq!(offers, ["Log in with browser"]);
+    let details = told
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            chat::Event::Ask { details, .. } => Some(details.clone()),
+            _ => None,
+        })
+        .expect("the card has what the program said under its title");
+    assert!(
+        details.iter().any(|detail| matches!(detail, chat::Detail::Output(words) if words.starts_with("Authentication failed:"))),
+        "the program's own words are shown: {details:?}"
+    );
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })), "and no bare error stands beside the card: {told:?}");
+}
+
+#[test]
+fn the_same_refusal_with_nobody_to_ask_ends_the_thread_in_one_line_that_names_the_way_to_sign_in() {
+    let mut talk = Talk::new(Options { command: devin_command(), interactive: false, ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(devin_initialize());
+    talk.hears(refused(2));
+    assert!(talk.exit.is_some(), "nobody can answer: it ends");
+    let told = talk.heard();
+    let said = told
+        .iter()
+        .find_map(|event| match event {
+            chat::Event::Note { text, bad: true } => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the Thread says why it ended: {told:?}"));
+    assert!(said.starts_with("no session: Authentication failed:"), "{said}");
+    assert!(said.contains("sign in with --auth: devin-browser (Log in with browser)"), "it says the one way that `initialize` listed, in its own name: {said}");
+    // What the window makes of those words: no prefix of the engine's, and nothing of the code's name.
+    let shown = crate::chat_states::failure_words(&said, None);
+    assert!(shown.starts_with("Authentication failed:") && !shown.contains("no session"), "{shown}");
+}
