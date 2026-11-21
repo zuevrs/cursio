@@ -2,12 +2,14 @@
 //! says, as `macos.rs` does, against the same rules (`model`), and this file only delegates: each part of the work is in the file that is named for it. `layer` is the container that the pages
 //! stand in and `place` is where they stand in it; `runtime` is the web view's runtime that the pages need; `wire` is the one door of every handler that the system calls back (what a handler may do:
 //! put an event in the window's queue); `state` is what the pages keep (so far the person's store: one folder and one set of options); `tabs` is the tabs and what a tab is while its page is made, and `web` is the
-//! system's own web view of a tab and the calls that make it; the others (`nav`, `keys`, `mouse`, `text`, `pick`) are declared here at once, and each says which part it is for until that part is written.
+//! system's own web view of a tab and the calls that make it; `keys` is who has the keyboard and how it goes between the window and the page in front (which keys are the page's is not written yet); the others
+//! (`nav`, `mouse`, `text`, `pick`) are declared here at once, and each says which part it is for until that part is written.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. A tab's page is made, hidden, some
 //! time after the tab is opened, and loads the address or a blank page; the tab waits for it and what is asked of the tab meanwhile waits too (`tabs`). Each page stands on a surface of its own, given to it when
-//! the window next places the pages (the surface of a tab that is let go of is used again), and a page that is shown gives the keyboard back to the window before it is hidden (`keys`). It is chosen by nothing
+//! the window next places the pages (the surface of a tab that is let go of is used again). The keyboard is the page in front's where the pane wants it there and the window's everywhere else, and it is never
+//! left with nobody: a page gives it back before it is hidden, and the pane asks who has it in every frame (`keys`). It is chosen by nothing
 //! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
 //! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
 
@@ -27,8 +29,9 @@ mod web;
 mod wire;
 
 use super::model::{Caps, TabId};
-use super::{Event, Events, Go, Host};
+use super::{Event, Events, Go, Holder, Host};
 use gpui_kit::{Bounds, Pixels, Window};
+use keys::Keys;
 use tabs::{Ask, Hold, Tabs};
 use std::path::Path;
 use std::rc::Rc;
@@ -86,6 +89,24 @@ fn hwnd_of(window: &Window) -> Result<isize, String> {
     }
 }
 
+/// Who has the keyboard of `window`, asked of the system, for a window that has no pages to ask (`browser::native::holder_of`). `Window` while the pages are not let in (`SHOWN`): no page was made, so nothing is
+/// asked and nothing is given back.
+pub fn holder_of(window: &Window) -> Holder {
+    match hwnd_of(window) {
+        Ok(handle) if SHOWN => keys::holder_in(&keys::Win32, handle),
+        _ => Holder::Window,
+    }
+}
+
+/// The keyboard of `window` goes to the window itself, if a page's window or nobody has it, and the window is the one that the person types into (`browser::native::give_back`). Nothing while the pages are not let in.
+pub fn give_back(window: &Window) {
+    if let Ok(handle) = hwnd_of(window)
+        && SHOWN
+    {
+        keys::Owner(handle).give_back();
+    }
+}
+
 impl Drop for Page {
     /// A page that is let go of leaves nothing of the person's in the window: every page is hidden and closed, and every surface is emptied. The tabs go before the runtime that made their pages does.
     fn drop(&mut self) {
@@ -139,10 +160,18 @@ impl Host for Page {
         false
     }
 
-    fn focus(&self, _on: bool) {}
+    /// The keyboard goes into the page in front, or comes back to the window (`Tabs::focus`).
+    fn focus(&self, on: bool) {
+        self.tabs.focus(on);
+    }
 
     fn has_focus(&self) -> bool {
-        false
+        self.tabs.holder() == Holder::Page
+    }
+
+    /// Who has the keyboard, asked of the system: nobody is told apart from the window (a window of a page that is hidden, or no window at all, while the window is the active one).
+    fn holder(&self) -> Holder {
+        self.tabs.holder()
     }
 
     /// What the pages kept is cleared (`Tabs::clear_data`): the window hears how it ended, from the system's handler, or at once where the call is not made (no page yet, or the system refused it), or from `close`

@@ -201,9 +201,9 @@ pub fn give_back(window: &Window) {
     system_give_back(window);
 }
 
-/// Whether the keyboard is asked of the system: on a Mac, in the app itself. A test and a scripted run have no such window to ask. A condition of the value and not of the build, so that the
-/// calls to the system are written in every build on a Mac and nothing in `macos` is dead where it is not asked (the dead-code guard allows no attribute for it).
-#[cfg(target_os = "macos")]
+/// Whether the keyboard is asked of the system: on a Mac, in the app itself, and on Windows in the build that has the pages. A test and a scripted run have no such window to ask. A condition of the value and not
+/// of the build, so that the calls to the system are written in every build of those systems and nothing in `macos` or `windows` is dead where it is not asked (the dead-code guard allows no attribute for it).
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
 const ASKS_THE_SYSTEM: bool = cfg!(not(any(test, feature = "offscreen")));
 
 fn system_holder_of(window: &Window) -> Holder {
@@ -211,6 +211,12 @@ fn system_holder_of(window: &Window) -> Holder {
     {
         if ASKS_THE_SYSTEM {
             return macos::holder_of(window);
+        }
+    }
+    #[cfg(all(windows, feature = "native-browser"))]
+    {
+        if ASKS_THE_SYSTEM {
+            return windows::holder_of(window);
         }
     }
     let _ = window;
@@ -222,6 +228,12 @@ fn system_give_back(window: &Window) {
     {
         if ASKS_THE_SYSTEM {
             macos::give_back(window);
+        }
+    }
+    #[cfg(all(windows, feature = "native-browser"))]
+    {
+        if ASKS_THE_SYSTEM {
+            windows::give_back(window);
         }
     }
     let _ = window;

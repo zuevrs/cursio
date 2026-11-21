@@ -14,8 +14,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2, ICoreWebView2_13, ICoreWebView2CompositionController, ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment,
-    ICoreWebView2Environment3, ICoreWebView2Profile2,
+    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, ICoreWebView2, ICoreWebView2_13, ICoreWebView2CompositionController, ICoreWebView2Controller, ICoreWebView2Controller3,
+    ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2,
 };
 use webview2_com::{ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler};
 use windows::Win32::Foundation::{HWND, RECT};
@@ -141,6 +141,11 @@ impl Made for Web {
     fn root(&self, visual: &IUnknown) -> Result<(), String> {
         // SAFETY: as above; the visual is the surface's own, which stands for as long as the window's composition does.
         unsafe { self.composition.SetRootVisualTarget(visual) }.map_err(its("SetRootVisualTarget"))
+    }
+
+    fn focus(&self) -> Result<(), String> {
+        // SAFETY: as above. The reason is PROGRAMMATIC, which is the window's own wish: `NEXT` and `PREVIOUS` are the Tab key's, and move the keyboard to the first or the last control of the page.
+        unsafe { self.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) }.map_err(its("MoveFocus"))
     }
 
     fn load(&self, load: &Load) -> Result<(), String> {

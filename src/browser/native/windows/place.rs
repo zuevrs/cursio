@@ -39,6 +39,8 @@ pub trait Leaf {
     fn show(&self, shown: bool) -> Result<(), String>;
     /// The web view is hung on `visual`, which is the surface's own: what it draws is drawn there.
     fn root(&self, visual: &IUnknown) -> Result<(), String>;
+    /// The keyboard goes into the page: its own window has it from now on, and the keys of the person are the page's.
+    fn focus(&self) -> Result<(), String>;
 }
 
 /// Where a page is to stand in this frame: the card in the window's device pixels, and the window's scale.
@@ -212,6 +214,13 @@ impl Placing {
         self.front.set(Some(tab));
     }
 
+    /// The leaf of the tab in front, if it is shown now: the only page that can have the keyboard (a page that is hidden or not in front has no window that hears). None while no frame has placed it, after a frame with
+    /// no card, and where the tab in front has no leaf yet.
+    pub fn in_front(&self) -> Option<Rc<dyn Leaf>> {
+        let front = self.front.get()?;
+        self.slots.borrow().iter().find(|slot| slot.tab == front && slot.shown == Some(true)).map(|slot| slot.leaf.clone())
+    }
+
     /// The tab's leaf is let go of: its page is hidden and its surface is taken away (a surface cannot be removed from the window's composition here, it is left empty), and the leaf is not placed again.
     pub fn release(&self, tab: TabId) {
         let gone = {
@@ -372,6 +381,11 @@ mod tests {
             self.log.borrow_mut().push(format!("{} root", self.name));
             self.hung_on.borrow_mut().push(visual.as_raw() as usize);
             if self.refuses_root.get() { Err("the web view is closing".to_string()) } else { Ok(()) }
+        }
+
+        fn focus(&self) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("{} focus", self.name));
+            self.answer()
         }
     }
 
@@ -560,6 +574,34 @@ mod tests {
         placing.select(9);
         placing.place(1.0, standard());
         assert_eq!(lines(&log), Vec::<String>::new(), "a tab that has no leaf is in front, and nothing of the others is shown");
+    }
+
+    #[test]
+    fn only_the_page_of_the_tab_in_front_that_is_shown_can_be_given_the_keyboard() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let placing = placing(&[&a, &b]);
+        assert!(placing.in_front().is_none(), "no tab is in front yet");
+        placing.select(1);
+        assert!(placing.in_front().is_none(), "tab 1 is in front, but no frame has shown its page");
+        placing.place(1.0, standard());
+        lines(&log);
+        placing.in_front().expect("tab 1 is in front and its page is shown").focus().expect("taken");
+        assert_eq!(lines(&log), ["a focus"], "the leaf of the tab in front, and no other");
+        placing.select(2);
+        assert!(placing.in_front().is_none(), "tab 2 is in front from the next frame on: its page is not shown yet, and the first page is no longer the one in front");
+        placing.place(1.0, standard());
+        lines(&log);
+        placing.in_front().expect("tab 2 is shown now").focus().expect("taken");
+        assert_eq!(lines(&log), ["b focus"]);
+        placing.place(1.0, None);
+        assert!(placing.in_front().is_none(), "a frame with no card shows no page: none has a window that hears");
+        placing.place(1.0, standard());
+        placing.release(2);
+        assert!(placing.in_front().is_none(), "the page of a tab that is let go of is gone");
+        placing.select(9);
+        placing.place(1.0, standard());
+        assert!(placing.in_front().is_none(), "a tab that has no leaf is in front");
     }
 
     #[test]
