@@ -38,6 +38,9 @@ mod markup;
 mod colors;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "highlight_span_cache_tests.rs"]
+mod span_cache_tests;
 
 #[cfg(feature = "gui")]
 pub use colors::{Palette, palette_on};
@@ -383,7 +386,11 @@ impl SpanCache {
         }
         let mut h = Highlighter::new(lang);
         let computed: Arc<[Span]> = Arc::from(h.lex_line_uncached(line));
-        self.insert(key, line, Arc::clone(&computed));
+        // `Highlighter::line` reads this cache as well, and takes a hit for a line that leaves the lexer in code: a line that ends inside a comment or a string is not kept,
+        // or the lines after it would be read as code.
+        if matches!(h.state, State::Code) {
+            self.insert(key, line, Arc::clone(&computed));
+        }
         computed
     }
 }
