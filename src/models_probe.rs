@@ -574,3 +574,5 @@ mod tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod once_tests;
+#[cfg(all(test, windows))]
+mod windows_tests;
