@@ -12,8 +12,8 @@
 //!     the two places at which the panes begin, which is not the list's width: the panes begin the gutter of 8 from the window's edge where no list is, and after the panel of the Sessions);
 //!   - the card slides and the room of the corner that its head keeps eases on ONE curve: the same share of each is done in every frame (`curve_gap`).
 //!
-//! Why the second is not a flat 24: the list's own curve (`widgets::settle_in_out`) covers 24.4% of its way in its steepest frame of 20 ms, so a name that goes the 100 points that it has
-//! to go, as smoothly as a name can, moves 25 points in that frame. The jump that was measured on `main` (+139 points in the first frame, -139 in the way back, the room of the buttons being
+//! Why the second is not a flat 24: the list's own curve (`widgets::list_way`, 300 ms) covers 28.2% of its way in its steepest frame of 20 ms (it was 24.4% on the 200 ms curve that goes slowly
+//! at both ends, before his A1044a-b), so a name that goes the 100 points that it has to go, as smoothly as a name can, moves 28 points in that frame. The jump that was measured on `main` (+139 points in the first frame, -139 in the way back, the room of the buttons being
 //! the end's from the first frame while the card was still drawn where it had been) is more than a whole way in one frame, and the name stood under the window's buttons for four frames.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -29,9 +29,10 @@ use std::time::Duration;
 /// The pane of the first tab: its head is the one at the top left of the window, wherever the list is.
 const FIRST: PaneId = 100;
 
-/// How far apart two frames are, in milliseconds, and how many of them are read after a door: `widgets::MOTION` is 200 ms, and the timer that lets the list go ends 40 ms after it.
+/// How far apart two frames are, in milliseconds, and how many of them are read after a door: `widgets::MOTION` is 300 ms (it was 200 before his A1044a-b, and 14 frames were read), and the
+/// timer that lets the list go ends 40 ms after it.
 const FRAME: u64 = 20;
-const FRAMES: u64 = 14;
+const FRAMES: u64 = 17;
 
 /// A place in the strip at the top left corner, where the pointer brings the pill.
 const IN_THE_STRIP: (f32, f32) = (40.0, 20.0);
@@ -285,7 +286,7 @@ fn door_step(run: &[Look]) -> f32 {
 }
 
 /// How far, in shares of its whole way, the room that the head keeps for the corner is from the card in each frame: the card slides and the room eases on ONE curve
-/// (`widgets::settle_in_out`, one clock), so at any frame the same part of each is done. The largest difference, and the frame it is in; none for a move in which the card or the
+/// (`widgets::list_way`, one clock), so at any frame the same part of each is done. The largest difference, and the frame it is in; none for a move in which the card or the
 /// room goes less than `JUMP` points (a share of a short way is a share of the rounding of a probe).
 fn curve_gap(run: &[Look]) -> Option<(f32, i64)> {
     let [_, start, middle @ .., end] = run else { return None };

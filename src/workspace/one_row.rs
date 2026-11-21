@@ -155,7 +155,7 @@ pub(super) struct Wearer {
 /// The cards are laid out where the move ENDS from its first frame and drawn where they were, sliding to it for `widgets::MOTION` (`sidebar::sway_offset`). The room of the corner was the
 /// end's too from that first frame, with the buttons that come after it, so the name was drawn 140 points from where its card was drawn and jumped there; and in the way back the head
 /// had no corner at all, so the name stood where a bare head puts it, under the window's buttons, for four frames. The room is now carried over the same time and the same curve
-/// (`widgets::settle_in_out`) from the room the head had to the one it has, begun in the frame in which the list came or went (the frame that begins the slide, `follow_sidebar`), and in the way back
+/// (`widgets::list_way`) from the room the head had to the one it has, begun in the frame in which the list came or went (the frame that begins the slide, `follow_sidebar`), and in the way back
 /// the head keeps the room of the corner while it eases out (`Workspace::corner_of_pane`) and nothing else of it. While it is on its way no button is drawn: the room they take is in it, and
 /// they come when it is whole. Where motion is off none of this runs and the room is what it always was.
 #[derive(Default)]
@@ -191,7 +191,7 @@ impl RoomEase {
                     self.run.set(None);
                     (end, false)
                 } else {
-                    (from.toward(end, crate::widgets::settle_in_out(done)), true)
+                    (from.toward(end, crate::widgets::list_way(done)), true)
                 }
             }
             None => (end, false),

@@ -865,7 +865,7 @@ pub mod motion {
         /// CSS `ease`, the default.
         #[cfg(test)]
         pub const EASE: Self = Self(0.25, 0.1, 0.25, 1.0);
-        #[cfg(test)]
+        /// What goes away: slow at first and quickening to the end.
         pub const EASE_IN: Self = Self(0.42, 0.0, 1.0, 1.0);
         pub const EASE_OUT: Self = Self(0.0, 0.0, 0.58, 1.0);
         /// What the shimmer and the to-do drawer run on: slow at both ends.
@@ -937,7 +937,15 @@ pub mod motion {
     pub const TIP_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
     #[cfg(test)]
     pub const DIALOG_IN: Move = Move { time: ms(28), curve: Curve(0.22, 0.9, 0.35, 1.0) };
-    pub const SIDEBAR: Move = Move { time: SLOW, curve: Curve::OUT_STRONG };
+    /// The tab list and everything that moves with its edge (the panes that give way to it, the drawer, the corner room of the first head, a panel that crosses or opens at the
+    /// edge): ONE move, 300 ms, quick at first and settling for the rest of it. It is read from the way the list of Rex's own window settles: a spring with a mass of 1 and a
+    /// stiffness of 1000 whose damping just keeps it from swinging, which is within a thousandth of its way after 0.29 s. Of the curves of the table this is the nearest one to that
+    /// spring over those 300 ms (0.055 off it on average, 0.15 at the most and 0.085 after the first 50 ms; `outCubic` is 0.058 and 0.10), and it comes to rest exactly at 300 ms.
+    pub const SIDEBAR: Move = Move { time: SLOWER, curve: Curve::OUT_STRONG };
+    /// The window's top buttons coming under the pointer (`sidebar::reveal`): 120 ms, an ease-out, fading in and coming down eight points to their place.
+    pub const CHROME_IN: Move = Move { time: ms(120), curve: Curve::EASE_OUT };
+    /// The same going away: 120 ms, an ease-in, fading out and going up eight points.
+    pub const CHROME_OUT: Move = Move { time: ms(120), curve: Curve::EASE_IN };
     pub const TOAST: Move = Move { time: SLOWER, curve: Curve::EASE_OUT };
     pub const SCROLLBAR_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
     pub const SCROLLBAR_OUT: Move = Move { time: ms(800), curve: Curve::LINEAR };

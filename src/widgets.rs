@@ -518,15 +518,15 @@ pub fn settle(time: f32) -> f32 {
     Curve::OUT_STRONG.at(time)
 }
 
-/// How far into its way something is that goes there and back (a layer that slides aside and returns): slow
-/// at both ends, quick between. It is 0 at the start and 1 at the end, and `1 - f(1 - t)` is `f(t)`.
-pub fn settle_in_out(time: f32) -> f32 {
-    let time = time.clamp(0.0, 1.0);
-    if time < 0.5 { 4.0 * time * time * time } else { 1.0 - (2.0 - 2.0 * time).powi(3) / 2.0 }
+/// How far into its way the tab list's move is, from how far into its time (`design::motion::SIDEBAR`: quick at first, settling for the rest of 300 ms). ONE curve for everything that
+/// moves with the list's edge, so that however the list is brought, the list in the layout, the panes that give way to it, the head's corner room, the drawer and the panel that crosses to
+/// the other edge are at the same share of their way at every moment. It is 0 at the start and 1 at the end.
+pub fn list_way(done: f32) -> f32 {
+    crate::design::motion::SIDEBAR.curve.at(done)
 }
 
-/// The speed of what grows or moves by itself: a panel arriving, the sidebar, the overview (`SIDEBAR`, 200 ms).
-pub const MOTION: Duration = Motion::BASE;
+/// The time of what moves with the tab list's edge: the list in the layout, the panes that give way to it, the drawer, the panel that crosses (`design::motion::SIDEBAR`, 300 ms).
+pub const MOTION: Duration = crate::design::motion::SIDEBAR.time;
 
 /// The speed of what only fades: a row or a tab that comes into a list, a button lit by the pointer (`FAST`, 100 ms).
 pub const FADE: Duration = Motion::FAST;
@@ -2267,7 +2267,8 @@ fn tip_placed(card: impl IntoElement, spot: Spot, corner: (f32, f32)) -> Div {
 
 /// The motion of the chrome, named once. Three durations carry all of it, so that what moves feels moved by one hand:
 /// `FAST` answers a pointer (a fill that fades in, a menu that comes up), `BASE` is what grows or slides by itself (the
-/// sidebar, the overview, a panel's width), `SLOW` is what the eye follows (a toast that leaves, the flash of a bell). What
+/// rail's plate, a card that arrives), `SLOW` is what the eye follows (a toast that leaves, the flash of a bell). The tab list
+/// and what moves with its edge have a move of their own (`MOTION`, `list_way`). What
 /// comes in eases out (quick, then settling) and what goes away eases in (slow, then quickening), so that it is seen to go.
 /// Everything that starts an animation asks `moves()` first: for someone who asked for less motion, and in a scripted
 /// run, nothing animates and the element is the plain one.
@@ -2276,8 +2277,9 @@ pub struct Motion;
 impl Motion {
     /// What answers the pointer or a key: a fill, a menu, a row that is lit (`design::motion::FAST`, 100 ms).
     pub const FAST: Duration = crate::design::motion::FAST;
-    /// What grows, slides or comes into a list by itself (`design::motion::SIDEBAR`, 200 ms).
-    pub const BASE: Duration = crate::design::motion::SIDEBAR.time;
+    /// What grows or slides by itself, short of the tab list's own move (`design::motion::SLOW`, 200 ms): the rail's plate between two agents' cards. The list and what goes with its
+    /// edge take `MOTION` (300 ms), which `BASE` was until the list took the time of a spring (`design::motion::SIDEBAR`).
+    pub const BASE: Duration = crate::design::motion::SLOW;
     /// What goes away, or flashes, and is looked at while it does (`design::motion::TOAST`, 300 ms).
     pub const SLOW: Duration = crate::design::motion::TOAST.time;
     /// One turn of what goes round and one breath of what pulses: a loop, not a transition, and the only duration that repeats.
@@ -2423,7 +2425,10 @@ mod tests {
         assert_eq!((ms(dm::MENU_IN.time), dm::MENU_IN.curve), (100, Curve::OUT_QUINT));
         assert_eq!((ms(dm::TIP_IN.time), dm::TIP_IN.curve), (100, Curve::LINEAR));
         assert_eq!((ms(dm::DIALOG_IN.time), dm::DIALOG_IN.curve), (28, Curve(0.22, 0.9, 0.35, 1.0)));
-        assert_eq!((ms(dm::SIDEBAR.time), dm::SIDEBAR.curve), (200, Curve::OUT_STRONG));
+        // Mended to the new fact (his A1044a-b, rule 8): the list's time was 200 ms; it is the 300 ms of Rex's spring.
+        assert_eq!((ms(dm::SIDEBAR.time), dm::SIDEBAR.curve), (300, Curve::OUT_STRONG));
+        assert_eq!((ms(dm::CHROME_IN.time), dm::CHROME_IN.curve), (120, Curve::EASE_OUT), "the window's top buttons come in 120 ms on an ease-out");
+        assert_eq!((ms(dm::CHROME_OUT.time), dm::CHROME_OUT.curve), (120, Curve::EASE_IN), "and go in 120 ms on an ease-in");
         assert_eq!((ms(dm::TOAST.time), dm::TOAST.curve), (300, Curve::EASE_OUT));
         assert_eq!((ms(dm::SCROLLBAR_IN.time), dm::SCROLLBAR_IN.curve), (100, Curve::LINEAR));
         assert_eq!((ms(dm::SCROLLBAR_OUT.time), dm::SCROLLBAR_OUT.curve), (800, Curve::LINEAR));
@@ -2811,32 +2816,34 @@ mod tests {
         }
     }
 
+    /// Mended to the new fact (his A1044a-b, rule 8): the list's move was slow at both ends and the same from either (`settle_in_out`, 200 ms); it is ONE move for the list and everything at
+    /// its edge now, quick at first and settling, 300 ms, the table's own curve (`design::motion::SIDEBAR`).
     #[test]
-    fn what_goes_there_and_back_is_slow_at_both_ends_and_the_same_from_either() {
-        assert_eq!(settle_in_out(0.0), 0.0);
-        assert_eq!(settle_in_out(1.0), 1.0);
-        assert!((settle_in_out(0.5) - 0.5).abs() < 1e-6);
+    fn the_list_moves_on_the_one_curve_of_the_table_quick_at_first_and_settling_for_300_ms() {
+        assert_eq!(list_way(0.0), 0.0);
+        assert_eq!(list_way(1.0), 1.0);
         // Outside its time it is at an end.
-        assert_eq!(settle_in_out(-3.0), 0.0);
-        assert_eq!(settle_in_out(7.0), 1.0);
+        assert_eq!(list_way(-3.0), 0.0);
+        assert_eq!(list_way(7.0), 1.0);
         let mut last = 0.0;
         for step in 0..=100 {
             let time = step as f32 / 100.0;
-            let way = settle_in_out(time);
+            let way = list_way(time);
             assert!(way >= last, "{time}: {way} after {last}");
-            // Seen from the other end it is the same way, turned round.
-            assert!((way + settle_in_out(1.0 - time) - 1.0).abs() < 1e-5, "{time}");
+            assert_eq!(way, crate::design::motion::SIDEBAR.curve.at(time), "the table's curve at {time}");
             last = way;
         }
-        // Slow at the start (less than the ease-out has done) and quick in the middle.
-        assert!(settle_in_out(0.2) < settle(0.2));
-        assert!(settle_in_out(0.55) - settle_in_out(0.45) > settle_in_out(0.1) - settle_in_out(0.0));
+        // Quick at first: more than a third of the way in the first tenth of the time, and most of it by the half.
+        assert!(list_way(0.1) > 0.33, "{}", list_way(0.1));
+        assert!(list_way(0.5) > 0.85, "{}", list_way(0.5));
+        assert_eq!(MOTION, Duration::from_millis(300), "and the time is the table's");
     }
 
     #[test]
     fn what_grows_takes_longer_than_what_only_fades_and_neither_is_slow() {
         assert!(MOTION > FADE);
-        assert!(MOTION <= Duration::from_millis(250), "Rex takes a quarter of a second at most");
+        // Mended to the new fact (his A1044a-b, rule 8): the list's spring in Rex settles in 0.3 s, so the list takes 300 ms and no more.
+        assert!(MOTION <= Duration::from_millis(300), "Rex's list takes three tenths of a second at most");
         assert!(FADE >= Duration::from_millis(100));
         assert_eq!(ARRIVAL, crate::design::motion::NORMAL);
     }
@@ -3325,7 +3332,8 @@ mod tests {
         assert_eq!((Motion::FAST, Motion::BASE, Motion::SLOW), (Duration::from_millis(100), Duration::from_millis(200), Duration::from_millis(300)));
         assert!(Motion::FAST < Motion::BASE && Motion::BASE < Motion::SLOW);
         // What the old names meant is now one of the three (or twice the slow one), within the eye's notice.
-        assert_eq!((MOTION, FADE), (Motion::BASE, Motion::FAST));
+        // Mended to the new fact (his A1044a-b, rule 8): `MOTION` is the list's own 300 ms, which is the slow one of the three; `BASE` is no longer the list's.
+        assert_eq!((MOTION, FADE), (Motion::SLOW, Motion::FAST));
         assert!(Motion::SLOW <= Duration::from_millis(300), "nothing that is a transition takes more than three tenths of a second");
     }
 

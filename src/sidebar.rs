@@ -600,6 +600,9 @@ pub mod hide;
 pub mod reveal;
 #[cfg(test)]
 mod reveal_tests;
+// The numbers of Rex's window for the list's zone: one curve and time for the list, the swipe, the top buttons' glide (his A1044a-b, rule 18).
+#[cfg(test)]
+mod zone_rex_tests;
 // The fill of the tab in front as one plate that glides to the row picked, and goes with its row when only the layout moved it (`build289_vertical_list_glide`).
 pub mod plate;
 #[cfg(test)]

@@ -46,10 +46,10 @@ struct Glide {
 }
 
 impl Glide {
-    /// How far out the drawer is at `now`.
+    /// How far out the drawer is at `now`, on the list's own curve for the list's own time (`widgets::list_way`, `widgets::MOTION`): the drawer moves as the list in the layout does.
     fn at(self, now: Instant) -> f32 {
         let done = now.saturating_duration_since(self.since).as_secs_f32() / widgets::MOTION.as_secs_f32();
-        self.from + (self.to - self.from) * widgets::settle_in_out(done.clamp(0.0, 1.0))
+        self.from + (self.to - self.from) * widgets::list_way(done)
     }
 
     /// Whether its time is over.

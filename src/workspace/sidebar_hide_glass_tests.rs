@@ -143,10 +143,11 @@ fn while_it_glides_the_strip_that_is_out_reads_what_the_list_reads_and_the_pane_
     draw(cx, handle);
     edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
     draw(cx, handle);
-    pass(cx, handle, 100);
+    // Mended to the new fact (his A1044a-b, rule 8): the drawer takes the list's own 300 ms on a curve that is quick at first, so the middle of its way is at 50 ms and not at 100.
+    pass(cx, handle, 50);
     let drawer = spots(cx, handle, "")["tabs-drawer"];
     let edge = drawer[0] + drawer[2];
-    assert!(edge > 40.0 && edge < model::WIDTH - 40.0, "half way in: its edge is at {edge}");
+    assert!(edge > 40.0 && edge < model::WIDTH - 40.0, "on its way in: its edge is at {edge}");
     let seen = picture(cx, handle);
     assert!(within_a_level(seen.colour_at(edge - 40.0, 400.0), ground), "the strip that is out is the list's ground: {:?} for {ground:?}", seen.colour_at(edge - 40.0, 400.0));
     assert!(within_a_level(seen.colour_at(edge - 3.0, 400.0), ground), "to the hairline at its edge: {:?} for {ground:?}", seen.colour_at(edge - 3.0, 400.0));
@@ -154,7 +155,7 @@ fn while_it_glides_the_strip_that_is_out_reads_what_the_list_reads_and_the_pane_
     for beside in [edge + 1.0, edge + 40.0] {
         assert!(within_a_level(seen.colour_at(beside, 400.0), whole.colour_at(beside, 400.0)), "the pane is whole at {beside}, where the strip has ended: {:?} for {:?}", seen.colour_at(beside, 400.0), whole.colour_at(beside, 400.0));
     }
-    pass(cx, handle, 150);
+    pass(cx, handle, 250);
     let rest = spots(cx, handle, "")["tabs-drawer"];
     assert_eq!(rest[0] + rest[2], model::WIDTH, "all the way in");
     let seen = picture(cx, handle);
