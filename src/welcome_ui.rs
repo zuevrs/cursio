@@ -821,7 +821,10 @@ impl WelcomeView {
                 .when(ring, move |hit| hit.shadow(controls::focus_ring(&theme)))
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                     if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        this.turn(!on, cx);
+                        // A held key repeats, and a repeat is nobody's second press: the first turns the switch over, the rest are heard and left.
+                        if !event.is_held {
+                            this.turn(!on, cx);
+                        }
                         cx.stop_propagation();
                     }
                 }))
