@@ -41,7 +41,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-/// What a web view tells the window. Only the Mac's web view makes one (`create`), and no test does: it, `Refusal` and the window's way of hearing it are there and nowhere else,
+/// What a web view tells the window: these are the Mac's (Windows' are below). Only a system's web view makes one (`create`), and no test of the window does: it, `Refusal` and the window's way of hearing it are there and nowhere else,
 /// so that the GUI check of a system with no web view yet, its tests included, finds no `dead_code` in them (b2374). What the tests do read (`Change`, the pick's messages) is behind
 /// `any(target_os = "macos", test)`.
 #[cfg(target_os = "macos")]
@@ -65,33 +65,42 @@ pub enum Event {
     Cleared,
 }
 
+/// What the web view of Windows tells the window, in the build that has it: so far only that it cannot go on. What the Mac's tells besides comes with the pages that Windows does not make yet. A callback of
+/// the system makes one and nothing else (`windows::wire`), which is why the queue below takes them from any thread.
+#[cfg(all(windows, feature = "native-browser"))]
+#[derive(Debug, PartialEq)]
+pub enum Event {
+    /// The web view cannot go on, for the reason that `why` says (it is for the log): the window keeps the pictures from now on.
+    Down { why: String },
+}
+
 /// The same on a system that has no web view (`create`): no event is made there, and an enum with no variant has no value, so `Events::take` is always empty and what the window does
 /// with an event is not written (`native_hear` matches nothing).
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", all(windows, feature = "native-browser"))))]
 #[derive(Debug, PartialEq)]
 pub enum Event {}
 
 /// The queue of events, and the wake that tells the window to read it.
 pub struct Events {
     queue: Mutex<VecDeque<Event>>,
-    /// Only a system's web view puts events in the queue and wakes the window (`push`), and none is made but on the Mac (`create`).
-    #[cfg(target_os = "macos")]
+    /// Only a system's web view puts events in the queue and wakes the window (`push`), and none is made but on the Mac and on Windows with the layers (`create`).
+    #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
     wake: UnboundedSender<()>,
 }
 
 impl Events {
     pub fn new(wake: UnboundedSender<()>) -> Arc<Events> {
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", all(windows, feature = "native-browser"))))]
         let _ = wake;
         Arc::new(Events {
             queue: Mutex::new(VecDeque::new()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
             wake,
         })
     }
 
     /// Puts an event in the queue and wakes the window.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
     pub fn push(&self, event: Event) {
         if let Ok(mut queue) = self.queue.lock() {
             queue.push_back(event);
@@ -266,9 +275,7 @@ pub fn create(window: &Window, events: Arc<Events>, root: &Path) -> Result<Box<d
     }
     #[cfg(all(windows, feature = "native-browser"))]
     {
-        // Nothing is told to the window yet that the events would be for.
-        let _ = events;
-        windows::Page::new(window, root).map(|page| Box::new(page) as Box<dyn Host>)
+        windows::Page::new(window, &events, root).map(|page| Box::new(page) as Box<dyn Host>)
     }
     #[cfg(not(any(target_os = "macos", all(windows, feature = "native-browser"))))]
     {

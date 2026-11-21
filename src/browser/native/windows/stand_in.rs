@@ -2,12 +2,28 @@
 //! made here with `#[implement]` (the macro names the crate `windows_core`, which Cursio does not depend on: the only objects that are made are the handlers of the binding crate), so an object is made by
 //! hand: a block of memory whose first word points at the table of the interface's functions, which is all that a COM object is.
 
+use super::super::{Event, Events};
+use futures::channel::mpsc::UnboundedReceiver;
 use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Environment, ICoreWebView2Environment_Vtbl};
 use windows::Win32::Foundation::{E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, S_OK};
 use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PWSTR};
+
+/// The queue that the handlers fill and the wakes that the window is given, as the window makes them for a host: the events, and the receiver of the wakes (a wake that is read there is one that the window would
+/// have had).
+pub(super) fn listening() -> (Arc<Events>, UnboundedReceiver<()>) {
+    let (wake, woken) = futures::channel::mpsc::unbounded::<()>();
+    (Events::new(wake), woken)
+}
+
+/// The reason that an event gives for the web view being down, which is all that an event says so far: the one place that a test reads it, and that a kind of event that is added to `Event` is to be given a word in.
+pub(super) fn why_down(event: &Event) -> &str {
+    match event {
+        Event::Down { why } => why,
+    }
+}
 
 /// What the environment's table points at: the count of the references to it and what it says of itself.
 #[repr(C)]

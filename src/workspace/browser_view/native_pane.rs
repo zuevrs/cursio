@@ -588,7 +588,7 @@ impl Workspace {
         cx.notify();
     }
 
-    // What the web view tells is heard where a web view is made (the Mac's); where none is (`web::create`) there is no event to hear, and no test makes one (b2374).
+    // What the web view tells is heard where a web view is made (the Mac's, and Windows' in the build that has it); where none is (`web::create`) there is no event to hear, and no test makes one (b2374).
     #[cfg(target_os = "macos")]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
@@ -620,7 +620,19 @@ impl Workspace {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    /// The web view of Windows tells only that it cannot go on: the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
+    #[cfg(all(windows, feature = "native-browser"))]
+    fn native_hear(&mut self, event: web::Event, _window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            web::Event::Down { why } => {
+                warn!("the native page stopped: {why}");
+                self.native_stop(cx);
+                self.browser.native_failed = true;
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", all(windows, feature = "native-browser"))))]
     fn native_hear(&mut self, event: web::Event, _window: &mut Window, _cx: &mut Context<Self>) {
         match event {}
     }
