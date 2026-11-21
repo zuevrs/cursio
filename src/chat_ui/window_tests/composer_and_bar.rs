@@ -348,7 +348,8 @@ pub(super) fn in_the_card(name: &str) -> bool {
 /// `field::FOOT_ROW`, right under the card, whose chips are 24 high). Every control of the card is as high as the send, and the round ones as wide (the stop is the send's own round
 /// button, with a square in it and no word; the model's chip is as wide as its words, and 28 for its mark alone); each stands in the middle of its row, 8 in from the card's sides
 /// (the `+` of the one row `field::SIDE` in, where the words of every row begin, and the last control of the one row `field::SEND_INSET` further in at the right, as far from its edge as the `+`
-/// is from the left one: his A1037g), 4 from the next at the left and at the right, none over another and none out of the card; the card's
+/// is from the left one: his A1037g; the foot line's box ends 8 in whatever the shape, and only its ring is kept `SEND_INSET` further in where the line has the room), 4 from the next at the left
+/// and at the right, none over another and none out of the card; the card's
 /// row ends with the model, the voice and the send, in that order, and the foot line has the access and the rest of its row at the left, and the ring, which ends it, at the right.
 /// Where the card is the ONE ROW (no higher than 44) the `+` stands at its left, the text begins after it, a gap from it, and the model, the voice and the send stand at the right of the
 /// text, which has the room between (at least `field::TEXT_FLOOR`) and is on the middle of the row (its line raised by its x-height: `chat-words-line` is the box that is centred).
@@ -388,9 +389,11 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
             }
             assert!((raw_middle(name, *b) - middle).abs() <= 0.25, "{name} is not on the axis of its row {when}: {b:?} {field:?} (its middle {}, the axis {middle})", raw_middle(name, *b));
             // The foot line begins `field::FOOT_LEFT` in from the card's edge, so that the first chip's own padding brings its first visible thing to the axis of the `+` (the owner's A933e);
-            // the card's row begins `SIDE_CONTROLS` in, and the right end of both is `end_in` in (his A1037g: 8 in the stacked card, `SEND_INSET` more in the one row).
-            let left_in = if std::ptr::eq(row, &foot) { field::FOOT_LEFT } else { field::SIDE_CONTROLS };
-            assert!(b.0 >= field.0 + left_in - 0.5 && b.0 + b.2 <= field.0 + field.2 - end_in + 0.5, "{name} is not {left_in} in from the left and {end_in} from the right of the card {when}: {b:?} {field:?}");
+            // the card's row begins `SIDE_CONTROLS` in and ends `end_in` in (his A1037g: 8 in the stacked card, `SEND_INSET` more in the one row). Mended to the new fact (the soft inset of the foot
+            // line, `foot_soft_inset`): the foot line's box ends `SIDE_CONTROLS` in in both shapes, as it did before the 4 points were taken from it, and only its ring is kept `SEND_INSET` further in,
+            // where the line has the room (the check of the ring's end, below).
+            let (left_in, right_in) = if std::ptr::eq(row, &foot) { (field::FOOT_LEFT, field::SIDE_CONTROLS) } else { (field::SIDE_CONTROLS, end_in) };
+            assert!(b.0 >= field.0 + left_in - 0.5 && b.0 + b.2 <= field.0 + field.2 - right_in + 0.5, "{name} is not {left_in} in from the left and {right_in} from the right of the card {when}: {b:?} {field:?}");
             if let Some((next, n)) = row.get(at + 1) {
                 // The space is read from the bounds as they were laid out: the boxes of `probe::all` are whole points and print a half point to the even number, and the line has
                 // halves in it (a chip is as wide as its words), so two boxes that stand exactly `GAP` apart read 5 apart where the first stands at 142.5 and the second at 235.5.
@@ -408,8 +411,20 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     if let Some((name, first)) = foot.first().filter(|(name, _)| !right_of_the_foot(name)) {
         assert!((first.0 - (field.0 + field::FOOT_LEFT)).abs() <= 0.5, "{name} begins the foot line {} from the card's edge {when}: {first:?} {field:?}", field::FOOT_LEFT);
     }
+    // Mended to the new fact (the soft inset of the foot line): the ring that ends the line ends where the send ends, `end_in` in, where the line has room to spare, and is nearer the box's end by what
+    // the chips needed where the line is full (the gap between it and the chips before it is then the line's own `GAP`): never nearer than the box's `SIDE_CONTROLS`.
     if let Some((name, last)) = foot.last().filter(|(name, _)| right_of_the_foot(name)) {
-        assert!((field.0 + field.2 - end_in - (last.0 + last.2)).abs() <= 0.5, "{name} ends the foot line {end_in} from the card's edge {when}: {last:?} {field:?}");
+        let ends = field.0 + field.2 - (last.0 + last.2);
+        assert!(ends >= field::SIDE_CONTROLS - 0.5 && ends <= end_in + 0.5, "{name} ends the foot line between {} and {end_in} from the card's edge {when}: {last:?} {field:?}", field::SIDE_CONTROLS);
+        let laid = |name: &str, at: (f32, f32, f32, f32)| crate::probe::drawn_of(name).map_or((at.0, at.2), |(x, _, w, ..)| (x, w));
+        let first_right = foot.iter().position(|(name, _)| right_of_the_foot(name)).unwrap_or(0);
+        let spare = first_right.checked_sub(1).map(|before| {
+            let (chips, ring) = (laid(foot[before].0, foot[before].1), laid(foot[first_right].0, foot[first_right].1));
+            ring.0 - (chips.0 + chips.1) - slots::GAP
+        });
+        if spare.is_none_or(|spare| spare > 0.5) {
+            assert!((ends - end_in).abs() <= 0.5, "{name} ends the foot line {end_in} from the card's edge where the line has room to spare {when}: {last:?} {field:?}");
+        }
     }
     let (first, last) = (card.first().unwrap().1, card.last().unwrap().1);
     if !one_row {

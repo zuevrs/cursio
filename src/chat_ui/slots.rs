@@ -639,6 +639,10 @@ pub(super) struct Bar {
     /// Whether the bar is the FOOT row under the card (`Bar::new` says it): the access, the chain of where the Thread works and the other settings at the left, the model, the plan
     /// that is left and the ring at the right.
     foot: bool,
+    /// How far in from its right edge the row ends its right controls (the ring) where it has the room, in design points: `field::SEND_INSET` under the one row, whose Send ends there (his A1037g),
+    /// and 0 under the stacked card. It is SOFT: the plan is made for the whole width of the bar, so no chip goes behind the overflow for these points, and a row whose controls fill the bar gives them
+    /// back to the chips, as many as it has not to spare (`Bar::prepaint`).
+    soft: f32,
 }
 
 impl Bar {
@@ -649,7 +653,13 @@ impl Bar {
         entries.push(Entry::new(Slot::More, more_button(theme, more_menu(behind.clone(), lists), foot, cx)));
         entries.sort_by_key(|entry| entry.slot);
         let one_row = entries.iter().any(|entry| entry.slot == Slot::Text);
-        Bar { entries, behind, seen, one_row, foot }
+        Bar { entries, behind, seen, one_row, foot, soft: 0.0 }
+    }
+
+    /// The bar with its right controls kept `inset` points in from its right edge where the row has the room for them, and as far in as the row has to spare where it has less (`soft`).
+    pub(super) fn soft_end(mut self, inset: f32) -> Self {
+        self.soft = inset;
+        self
     }
 }
 
@@ -792,7 +802,7 @@ impl Element for Bar {
             return self.place_one_row(&plan, bounds, &mut sizes, &slots, window, cx);
         }
         let gap = gpui_kit::px(GAP * factor);
-        let foot = self.foot;
+        let (foot, soft) = (self.foot, self.soft * factor);
         // The foot line is one line of 24 under the card, its chips as high as it; the card's bar is a row of 28.
         let row_height = gpui_kit::px(crate::scale::lens(if foot { field::FOOT_ROW } else { HEIGHT }));
         let row_gap = gpui_kit::px(crate::scale::lens(GAP));
@@ -819,7 +829,10 @@ impl Element for Bar {
                 put(slot, x, window, cx);
                 x += width + gap;
             }
-            let mut end = bounds.origin.x + bounds.size.width;
+            // The right controls end `soft` in from the bar's edge where the row has that much to spare after its controls and the gaps between them, and as far in as it has where it has less: the plan
+            // above was made for the whole width, so these points never put a chip behind the overflow, and a row that is full is full to its edge.
+            let used = row.iter().map(|&slot| at(slot).map_or(0.0, |ix| f32::from(sizes[ix].width))).sum::<f32>() + f32::from(gap) * row.len().saturating_sub(1) as f32;
+            let mut end = bounds.origin.x + bounds.size.width - gpui_kit::px(soft.min(f32::from(bounds.size.width) - used).max(0.0));
             let mut right = Vec::new();
             for &slot in row.iter().rev().filter(|slot| right_of(**slot)) {
                 let width = at(slot).map_or(gpui_kit::px(0.0), |ix| sizes[ix].width);
@@ -993,8 +1006,9 @@ impl ChatView {
     /// The foot line under the card, the same in an empty Thread and in one with messages (the owner's A868 to A874; Zeron's and Synara's): at the left how freely the agent acts
     /// (what `calm::plan` says is worth a chip) and where the Thread works (`folder > branch` and where it runs), at the right the ring of the context; ONE line of
     /// `field::FOOT_ROW`, with no model in it (A910). Each is drawn as it always was (a chip is a chip and opens its own menu) and is listed behind the overflow as its menu where it
-    /// did not fit. None where nothing stands in it.
-    pub(super) fn foot_row(&mut self, can_compact: bool, frame: &Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// did not fit. None where nothing stands in it. `inset` is how far in from the line's right edge its last control stands where the line has the room (`Bar::soft_end`): `field::SEND_INSET` under
+    /// the one row and 0 under the stacked card.
+    pub(super) fn foot_row(&mut self, can_compact: bool, inset: f32, frame: &Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         for name in ["chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch", "chat-isolation", "chat-place"] {
             forget_named(name);
@@ -1010,7 +1024,7 @@ impl ChatView {
         if entries.is_empty() {
             return None;
         }
-        Some(Bar::new(entries, self.row.foot_behind.clone(), self.row.foot_seen.clone(), theme, true, cx).into_any_element())
+        Some(Bar::new(entries, self.row.foot_behind.clone(), self.row.foot_seen.clone(), theme, true, cx).soft_end(inset).into_any_element())
     }
 
     /// The buttons that plugins put in the footer, for a bar that has no menu of the model to hold them (`calm::plan`; otherwise they are
