@@ -1,7 +1,7 @@
 //! The window's top buttons that show only under the pointer while the tab list is away (`chrome_when_list_away = "hover"`, design40), in a window of GPUI's test platform:
-//! what is drawn at rest and what a press on the place of the buttons does then, what the strip at the top left brings and for how long, what holds it and what puts it away at
+//! what is drawn at rest and what a press on the place of the buttons does then, what the band along the top brings and what keeps it, what holds it and what puts it away at
 //! once, that nothing is laid out again when it comes, what a window that keeps its buttons (narrow, full screen, the list shown, the key at `always`) does, how the window's own
-//! buttons are asked to be as clear as the pill, motion off and on, and the palette's command. The rule alone is `sidebar::reveal_tests`.
+//! buttons are asked to be as clear as the pill, motion off and on, and the palette's command. The rule alone is `sidebar::reveal_tests`; Rex's numbers are in `rex_numbers`.
 //!
 //! Mended to the new fact by `build311_horizontal_project_chip` (his A914c, rule 8): the second button of the pill's capsule is the plus (`new-tab`), no longer the Sessions
 //! button (the clock is drawn nowhere), and a press on its hidden place opens no tab as it opened no panel.
@@ -403,28 +403,35 @@ fn the_plates_of_the_top_row_are_one_height_and_the_mark_of_the_head_stands_on_t
     }
 }
 
+// Mended to the new fact (his A1044a-b, rule 8): the strip was 160 points wide at the top left, and the top right and the middle of the top row brought nothing; Rex's band is as wide as
+// the window, so they bring it now, and what is under the band (the margin that only keeps a pill) still brings nothing.
 #[gpui_kit::test]
-fn only_the_strip_at_the_top_left_brings_it(cx: &mut TestAppContext) {
+fn only_the_band_along_the_top_brings_it(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     names(cx, handle);
     let zone = read(cx, &workspace, |ws| ws.chrome_zone());
     for (what, at) in [
         ("over the panes", OVER_THE_PANES),
-        ("at the top, beyond the strip's right edge", (zone.width + 2.0, 5.0)),
-        ("under the strip, in the head's lower edge or below it", (40.0, zone.height + 2.0)),
-        ("at the top right", (880.0, 10.0)),
-        ("in the middle of the top row", (450.0, 20.0)),
+        ("under the band, in the head's lower edge or below it", (40.0, zone.height + 2.0)),
+        ("in the margin under the band, which only keeps a pill", (40.0, zone.height + reveal::ZONE_MARGIN - 1.0)),
+        ("in the margin at the right end", (880.0, zone.height + 2.0)),
+        ("at the top, beyond the window's right edge", (zone.width + 2.0, 5.0)),
     ] {
         point_at(cx, handle, at);
         assert!(!up(cx, &workspace), "{what} brings nothing");
     }
     // Its last point at each side brings it, and the one beyond does not.
-    for (what, at) in [("the corner of the window", (0.0, 0.0)), ("the right edge", (zone.width - 1.0, 20.0)), ("the foot", (40.0, zone.height - 1.0))] {
+    for (what, at) in [
+        ("the corner of the window", (0.0, 0.0)),
+        ("the right edge", (zone.width - 1.0, 20.0)),
+        ("the foot", (40.0, zone.height - 1.0)),
+        ("the top right", (880.0, 10.0)),
+        ("the middle of the top row", (450.0, 20.0)),
+    ] {
         leave(cx, handle, OVER_THE_PANES);
-        pass(cx, handle, 1300);
-        assert!(!up(cx, &workspace));
+        assert!(!up(cx, &workspace), "the pointer left the window: nothing is up");
         point_at(cx, handle, at);
-        assert!(up(cx, &workspace), "{what} is in the strip");
+        assert!(up(cx, &workspace), "{what} is in the band");
     }
 }
 
@@ -436,61 +443,56 @@ fn the_strip_reaches_the_foot_of_the_capsules_so_that_a_pointer_on_them_keeps_th
     let zone = read(cx, &workspace, |ws| ws.chrome_zone());
     assert!(zone.height + 1.0 >= top + height, "the strip ({}) reaches the foot of the capsule ({})", zone.height, top + height);
     assert_eq!(zone.height, 44.0, "the strip is 44 points high in the comfortable look (the bar's row): REFERENCE.md and the changelog say so");
-    assert!(zone.width >= reveal::ZONE_WIDTH, "and 160 points wide at least");
+    assert_eq!(zone.width, 900.0, "and as wide as the window (it was 160 points at the top left until his A1044a-b)");
     // A pointer on the capsule's last row is as much in the strip as one on its middle: the pill stays as long as it is there.
     point_at(cx, handle, (seen["new-tab"][0] + 4.0, top + height - 1.0));
     pass(cx, handle, 5000);
     assert!(up(cx, &workspace), "a pointer on the lowest edge of a capsule keeps it");
 }
 
+// Mended to the new fact (his A1044a-b, rule 8): it went 1.2 seconds after the pointer left, with a timer set for the end; Rex's top buttons wait for nothing, so it goes in the frame of
+// the pointer that is past the margin, and no timer is set.
 #[gpui_kit::test]
-fn it_goes_one_point_two_seconds_after_the_pointer_has_left_and_not_before(cx: &mut TestAppContext) {
+fn it_goes_the_moment_the_pointer_has_left_the_band_and_its_margin(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     names(cx, handle);
     bring(cx, handle);
     point_at(cx, handle, OVER_THE_PANES);
-    assert!(up(cx, &workspace), "a pointer that has just left is not enough");
-    pass(cx, handle, 1100);
-    assert!(up(cx, &workspace), "1.1 seconds after it left it is still there");
-    assert!(read(cx, &workspace, |ws| ws.sidebar.chrome.waits()), "and a timer is set for the end of the wait");
-    pass(cx, handle, 150);
-    assert!(!up(cx, &workspace), "1.25 seconds after it left it is gone");
+    assert!(!up(cx, &workspace), "a pointer that has left is enough: there is no wait");
     assert_eq!(shown(cx, &workspace), 0.0, "with motion off at once and whole");
     let seen = names(cx, handle);
     for name in ["chrome-pill", "side-show", "new-tab"] {
         assert!(!seen.contains_key(name), "{name} is not drawn once it is gone");
     }
-    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.waits()), "no timer runs for a pill that is gone");
     assert_eq!(lights(cx, &workspace), 0.0, "and the window's own buttons are away with it");
 }
 
+// Mended to the new fact (his A1044a-b, rule 8): a pointer that came back within the wait found the pill still up; with no wait it comes back through the band, and the margin under it,
+// which only keeps a pill, does not bring it.
 #[gpui_kit::test]
-fn a_pointer_that_comes_back_in_time_starts_the_wait_again(cx: &mut TestAppContext) {
+fn a_pointer_that_comes_back_brings_the_pill_again_through_the_band_and_not_through_the_margin(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     names(cx, handle);
     bring(cx, handle);
     point_at(cx, handle, OVER_THE_PANES);
-    pass(cx, handle, 1000);
+    assert!(!up(cx, &workspace), "it went with the pointer");
+    let height = read(cx, &workspace, |ws| ws.chrome_zone().height);
+    point_at(cx, handle, (40.0, height + 6.0));
+    assert!(!up(cx, &workspace), "the pointer back in the margin under the band does not bring it");
     point_at(cx, handle, IN_THE_STRIP);
+    assert!(up(cx, &workspace), "the band does");
     pass(cx, handle, 1000);
-    assert!(up(cx, &workspace), "it was there when the pointer came back, and is there");
-    point_at(cx, handle, OVER_THE_PANES);
-    pass(cx, handle, 1100);
-    assert!(up(cx, &workspace), "the wait began again when the pointer left the second time");
-    pass(cx, handle, 150);
-    assert!(!up(cx, &workspace));
+    assert!(up(cx, &workspace), "and it is there for as long as the pointer is");
 }
 
+// Mended to the new fact (his A1044a-b, rule 8): the pointer that left through the top edge began the wait as one that left the strip; there is no wait, so it is gone with the pointer.
 #[gpui_kit::test]
-fn the_pointer_leaving_the_window_begins_the_wait_too(cx: &mut TestAppContext) {
+fn the_pointer_leaving_the_window_puts_it_away_too(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     names(cx, handle);
     bring(cx, handle);
     leave(cx, handle, (30.0, 0.0));
-    pass(cx, handle, 1100);
-    assert!(up(cx, &workspace), "the pointer that left through the top edge is as one that left the strip: the wait is on");
-    pass(cx, handle, 150);
-    assert!(!up(cx, &workspace));
+    assert!(!up(cx, &workspace), "the pointer that left through the top edge is as one that left the band: it is gone");
 }
 
 #[gpui_kit::test]
@@ -518,8 +520,9 @@ fn nothing_brings_it_while_a_button_is_down(cx: &mut TestAppContext) {
     assert!(up(cx, &workspace), "and the same pointer with no button down does");
 }
 
+// Mended to the new fact (his A1044a-b, rule 8): the wait began when the menu closed; it goes when the menu closes now, if the pointer is not in the band or its margin.
 #[gpui_kit::test]
-fn a_menu_of_one_of_its_buttons_holds_it_and_the_wait_begins_when_the_menu_closes(cx: &mut TestAppContext) {
+fn a_menu_of_one_of_its_buttons_holds_it_and_it_goes_when_the_menu_closes(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     names(cx, handle);
     let seen = bring(cx, handle);
@@ -528,28 +531,25 @@ fn a_menu_of_one_of_its_buttons_holds_it_and_the_wait_begins_when_the_menu_close
     cx.run_until_parked();
     draw(cx, handle);
     assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_some()), "a right press on a button of the pill opens its menu");
-    // The pointer goes to the menu, and then over the panes: the menu holds the pill for as long as it is open, far beyond the wait.
+    // The pointer goes to the menu, and then over the panes: the menu holds the pill for as long as it is open.
     point_at(cx, handle, OVER_THE_PANES);
     pass(cx, handle, 6000);
     assert!(up(cx, &workspace), "the menu holds the pill");
-    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.waits()), "and no clock runs while it does");
-    // It closes: the wait begins now, and ends 1.2 seconds after.
+    // It closes: the pointer is far from the band, so the pill goes in the frame that sees the menu gone.
     edit(cx, &workspace, |ws, cx| {
         ws.sidebar.menu = None;
         cx.notify();
     });
     draw(cx, handle);
-    assert!(up(cx, &workspace) && read(cx, &workspace, |ws| ws.sidebar.chrome.waits()), "the wait is on");
-    pass(cx, handle, 1100);
-    assert!(up(cx, &workspace), "1.1 seconds after the menu went it is still there");
-    pass(cx, handle, 150);
-    assert!(!up(cx, &workspace), "and goes after the wait");
+    assert!(!up(cx, &workspace), "the menu is shut and the pointer is away: it goes, with no wait");
 }
 
 // ---- motion -------------------------------------------------------------------------------------------------------------------------------
 
+// Mended to the new fact (his A1044a-b, rule 8): 150 ms in, 300 ms out and a wait of 1.2 s between the pointer's going and the pill's; it is 120 ms each way now, and the way out begins in
+// the frame of the pointer that left (the slide of eight points and the window's own buttons are read in `rex_numbers`).
 #[gpui_kit::test]
-fn with_motion_it_comes_in_a_hundred_and_fifty_milliseconds_and_goes_in_three_hundred(cx: &mut TestAppContext) {
+fn with_motion_it_comes_in_a_hundred_and_twenty_milliseconds_and_goes_in_a_hundred_and_twenty(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     assert!(motion(cx, true), "motion is on");
     names(cx, handle);
@@ -557,29 +557,28 @@ fn with_motion_it_comes_in_a_hundred_and_fifty_milliseconds_and_goes_in_three_hu
     point_at(cx, handle, IN_THE_STRIP);
     assert!(up(cx, &workspace), "the rule has it up at once");
     assert_eq!(shown(cx, &workspace), 0.0, "and the pill has not begun to come in the frame that started it");
-    pass(cx, handle, 75);
+    pass(cx, handle, 60);
     let half = shown(cx, &workspace);
-    assert!(half > 0.0 && half < 1.0, "half way in 75 ms: {half}");
+    assert!(half > 0.0 && half < 1.0, "half way in 60 ms: {half}");
     assert_eq!(lights(cx, &workspace), half, "the window's own buttons are as clear as the pill, at every frame");
-    pass(cx, handle, 100);
-    assert_eq!(shown(cx, &workspace), 1.0, "all the way in by 150 ms, exactly");
+    pass(cx, handle, 60);
+    assert_eq!(shown(cx, &workspace), 1.0, "all the way in by 120 ms, exactly");
     point_at(cx, handle, OVER_THE_PANES);
-    pass(cx, handle, 1190);
-    assert_eq!(shown(cx, &workspace), 1.0, "it waits whole");
-    pass(cx, handle, 40);
-    assert!(!up(cx, &workspace), "the rule puts it away after the wait");
-    pass(cx, handle, 150);
+    assert!(!up(cx, &workspace), "the rule puts it away in the frame of the pointer: nothing waits");
+    assert_eq!(shown(cx, &workspace), 1.0, "and it has not begun to go in that frame");
+    pass(cx, handle, 60);
     let going = shown(cx, &workspace);
-    assert!(going > 0.0 && going < 1.0, "on its way out 150 ms after: {going}");
+    assert!(going > 0.0 && going < 1.0, "on its way out 60 ms after: {going}");
     assert!(read(cx, &workspace, |ws| ws.describe_chrome()).is_some_and(|said| said.contains("pill down")));
-    pass(cx, handle, 200);
-    assert_eq!(shown(cx, &workspace), 0.0, "all the way out by 300 ms, exactly");
+    pass(cx, handle, 60);
+    assert_eq!(shown(cx, &workspace), 0.0, "all the way out by 120 ms, exactly");
     assert_eq!(lights(cx, &workspace), 0.0);
     assert!(!names(cx, handle).contains_key("chrome-pill"), "nothing is drawn of it");
 }
 
+// Mended to the new fact (his A1044a-b, rule 8): it still waited its time with motion off, because the wait was the rule's and not the glide's; there is no wait, so it hides at once.
 #[gpui_kit::test]
-fn with_motion_off_it_shows_and_hides_at_once_and_still_waits_its_time(cx: &mut TestAppContext) {
+fn with_motion_off_it_shows_and_hides_at_once(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     assert!(motion(cx, false), "motion is off");
     names(cx, handle);
@@ -587,10 +586,8 @@ fn with_motion_off_it_shows_and_hides_at_once_and_still_waits_its_time(cx: &mut 
     assert_eq!(shown(cx, &workspace), 1.0, "it is whole in the first frame: nothing glides");
     assert_eq!(lights(cx, &workspace), 1.0);
     point_at(cx, handle, OVER_THE_PANES);
-    pass(cx, handle, 1190);
-    assert_eq!(shown(cx, &workspace), 1.0, "the wait is kept: what is off is the glide");
-    pass(cx, handle, 40);
-    assert_eq!(shown(cx, &workspace), 0.0, "and it is gone in one frame, with nothing in between");
+    assert_eq!(shown(cx, &workspace), 0.0, "and it is gone in the frame of the pointer, with nothing in between");
+    assert_eq!(lights(cx, &workspace), 0.0);
 }
 
 #[gpui_kit::test]
@@ -610,8 +607,9 @@ fn a_list_put_away_under_the_pointer_in_the_strip_leaves_the_buttons_where_they_
     assert!(up(cx, &workspace) && shown(cx, &workspace) == 1.0, "up and whole in the first frame");
     // The pointer then goes: the pill goes as it should, with a glide.
     point_at(cx, handle, OVER_THE_PANES);
-    pass(cx, handle, 1260);
+    pass(cx, handle, 130);
     assert!(!up(cx, &workspace));
+    assert_eq!(shown(cx, &workspace), 0.0, "and the glide is over in 120 ms");
 }
 
 // ---- the places where it does not hide ---------------------------------------------------------------------------------------------------
@@ -787,7 +785,8 @@ fn lights_are_centred_in_their_capsule_both_ways_by_the_size_the_system_draws_th
 }
 
 /// fix422: the pill's first capsule is as wide as the buttons need, whatever size the window has read the system's to be (the test platform has none to ask, so it keeps the usual one),
-/// and the second capsule and the strip that brings the pill follow it. On a window of another system there is no capsule of the window's own buttons at all.
+/// and the second capsule follows it (the band that brings the pill is the window's whole width, and so reaches past both). On a window of another system there is no capsule of the window's
+/// own buttons at all.
 #[gpui_kit::test]
 fn the_pill_is_made_for_the_size_the_system_draws_the_windows_buttons(cx: &mut TestAppContext) {
     use crate::sidebar::reveal::LightsSize;
@@ -801,7 +800,10 @@ fn the_pill_is_made_for_the_size_the_system_draws_the_windows_buttons(cx: &mut T
         assert!((usual_lights.1 * scale - 68.0).abs() < 0.01 && (drawn_lights.1 * scale - 76.0).abs() < 0.01, "68 wide for the usual size, 76 for 14 on 23: {usual_lights:?} {drawn_lights:?}");
         assert_eq!(usual_lights.0, drawn_lights.0, "the capsule begins where it did");
         assert!((drawn.right - usual.right - 8.0 / scale).abs() < 0.01, "the second capsule moves by what the first one grew: {} then {}", usual.right, drawn.right);
-        assert_eq!(read(cx, &workspace, |ws| ws.chrome_zone()).width, reveal::ZONE_WIDTH.max(drawn.right + reveal::ZONE_MARGIN), "the strip reaches what the pill reaches and a margin");
+        // Mended to the new fact (his A1044a-b, rule 8): the strip was as wide as the pill and a margin; the band is the window's width now, which reaches the pill and a margin and more.
+        let band = read(cx, &workspace, |ws| ws.chrome_zone()).width;
+        assert_eq!(band, 900.0, "the band is as wide as the window");
+        assert!(band >= drawn.right + reveal::ZONE_MARGIN, "and so reaches what the pill reaches and a margin");
     } else {
         assert!(usual.lights.is_none() && drawn.lights.is_none(), "a window that is not a Mac's has no buttons of its own to make a capsule for");
     }
@@ -809,3 +811,6 @@ fn the_pill_is_made_for_the_size_the_system_draws_the_windows_buttons(cx: &mut T
 
 // The same pill in a window of Windows, at the top RIGHT corner, for the three buttons of its caption (`caption/pill.rs`): read in its own file.
 mod right_pill;
+
+// Rex's numbers for the pill (his A1044a-b, rule 18): it goes the moment the pointer is past the margin, the band is the window's width, 120 ms and eight points: read in its own file.
+mod rex_numbers;

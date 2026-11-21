@@ -3,9 +3,10 @@
 //! numbers were read from Rex's code and are set here as Cursio's own. No window: the numbers themselves; the window's side of each is read where the window is
 //! (`workspace::list_curve_tests`, `workspace::sidebar_hide_tests`, `workspace::chrome_pill_tests::rex_numbers`).
 
+use super::reveal::{COME, GO, Glide};
 use super::swipe::{Ask, Hand, MOSTLY, Phase, Rules, Swipe, TRAVEL};
 use crate::design::motion::{Curve, SIDEBAR};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
@@ -54,3 +55,19 @@ fn the_slope_of_a_swipe_is_one_and_six_tenths_to_one() {
     assert_eq!(swipe(80.0, -60.0), None);
 }
 
+// ---- the window's top buttons -------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_top_buttons_come_in_120_ms_and_go_in_120_ms() {
+    let t0 = Instant::now();
+    assert_eq!((COME.time, GO.time), (ms(120), ms(120)));
+    let coming = Glide::new(0.0, 1.0, t0);
+    assert!(!coming.over(t0 + ms(119)) && coming.over(t0 + ms(120)), "the way in is over at 120 ms and not before");
+    assert_eq!(coming.at(t0 + ms(120)), 1.0, "all in, to the last bit");
+    let going = Glide::new(1.0, 0.0, t0);
+    assert!(!going.over(t0 + ms(119)) && going.over(t0 + ms(120)), "the way out is over at 120 ms and not before");
+    assert_eq!(going.at(t0 + ms(120)), 0.0, "all out, to the last bit");
+    // An ease-out coming in (quick at first) and an ease-in going out (slow at first): at the middle of the time the way in is more than half done and the way out less than half.
+    assert!(coming.at(t0 + ms(60)) > 0.6, "{}", coming.at(t0 + ms(60)));
+    assert!(going.at(t0 + ms(60)) > 0.6, "still mostly in half way through its going: {}", going.at(t0 + ms(60)));
+}
