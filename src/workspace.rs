@@ -1091,14 +1091,22 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Height of the bar with the tabs: everything pressed in it, a tab chip too, is 28 high (`design::rhythm::CONTROL`, `tabs::HEIGHT`) and has 8 points of bar
-/// above and below it. The traffic lights sit in its left end (`traffic_light_position` in `app.rs` is worked out from it).
-pub(crate) const BAR_HEIGHT: f32 = 44.0;
-/// The bar's height in the look now (`design::top_row`, one table for both looks): `BAR_HEIGHT` in the comfortable look, six points less in the compact one, where the heads of
-/// the panes are lower too. What stands in the bar's row, or is laid out from its foot, asks this and not the constant, which is the comfortable row and where the window's
-/// buttons are first put.
+/// Height of the title row in the comfortable look (`design::TOP_ROW_COMFORTABLE`): the bar of a window that holds no strip, and the list's first row. Everything pressed in it that is not a
+/// tab's chip is 28 high (`design::rhythm::CONTROL`) and has 7 points of bar above and below it. The traffic lights sit in its left end (`traffic_light_position` in `app.rs` is worked out from it).
+pub(crate) const BAR_HEIGHT: f32 = 42.0;
+/// The title row in the look now (`design::top_row`, one table for both looks): the bar of a window with the list of the vertical tabs or with the strip at the foot, and the first row of the
+/// list. A bar that holds the strip is `strip_row()` and the strip's own row at the foot is `foot_row()`; what stands in the window's bar asks `Workspace::bar_height`, which knows which of the
+/// three it is. What stands in the title row, or is laid out from its foot, asks this and not the constant, which is the comfortable row and where the window's buttons are first put.
 pub(crate) fn bar_row() -> f32 {
-    crate::design::top_row().bar
+    crate::design::top_row().title
+}
+/// The bar's row when the strip of tabs stands in it (the tabs along the top) in the look now: taller than the title row, for chips that are taller than a button.
+pub(crate) fn strip_row() -> f32 {
+    crate::design::top_row().strip.row
+}
+/// The strip's own row at the window's foot in the look now (`strip_bottom.rs`).
+pub(crate) fn foot_row() -> f32 {
+    crate::design::top_row().foot.row
 }
 /// Where the window's three buttons go and how wide the capsule behind them is (the pill of `chrome_pill.rs`), as `(first button's left edge, top of the buttons, capsule's width)`, all in real
 /// points, for a row whose middle is `middle` real points down from the window's top edge and buttons of the system's own `size`. The system draws them, does not scale them, puts a

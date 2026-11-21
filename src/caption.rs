@@ -148,7 +148,7 @@ fn buttons(theme: Theme, maximized: bool, active: bool) -> impl IntoElement {
         .absolute()
         .top_0()
         .right_0()
-        .h(px(crate::design::top_row().bar))
+        .h(px(crate::design::top_row().title))
         .flex()
         .occlude()
         .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized, active, Seat::Bar)))

@@ -427,7 +427,7 @@ impl Workspace {
             }
             // A window of a Mac with the list at the left has no bar row, in either style: the window's buttons stand in the list's first row, on the middle of the heads of the
             // cards (`one_surface::head_middle`), where the bar's own middle was.
-            let middle = if self.bar_goes_over_the_heads(window_width) { one_surface::head_middle() } else { bar_row() / 2.0 };
+            let middle = if self.bar_goes_over_the_heads(window_width) { one_surface::head_middle() } else { self.row_of_the_bar() / 2.0 };
             self.put_the_lights(middle, window);
             return;
         }

@@ -100,11 +100,11 @@ impl Workspace {
             || cx.has_active_drag()
     }
 
-    /// The question of the rule, with what the window knows now. The strip is `bar_row()` high where it comes, and its edge runs the whole width of the window.
+    /// The question of the rule, with what the window knows now. The strip is as high as its own row where it comes (`strip_own_row`), and its edge runs the whole width of the window.
     fn strip_moment(&self, cx: &gpui_kit::App) -> Moment {
         let hiding = &self.sidebar.hiding.strip;
         Moment {
-            width: bar_row(),
+            width: self.strip_own_row(),
             top: 0.0,
             free: hiding.free && hiding.view.active,
             pressed: hiding.pressed,
@@ -299,7 +299,7 @@ impl Workspace {
     /// and nothing that lies under it shows there. It is a clip and not a shift, as the drawer's (`layer_beside_drawer`): the layer is laid out where it always was, only what is drawn of it and what the pointer reaches
     /// is the part above the strip, and the clip follows the strip's edge frame by frame while it comes and goes.
     pub(super) fn layer_above_strip(&self, root: gpui_kit::Div, layer: Vec<AnyElement>, out: f32, viewport: (f32, f32), window_size: gpui_kit::Size<Pixels>) -> gpui_kit::Div {
-        let edge = drawer_edge(bar_row(), out);
+        let edge = drawer_edge(self.strip_own_row(), out);
         let holder = div().absolute().top_0().left_0().w(window_size.width).h(window_size.height);
         let holder = self.slide_layer(holder, layer, viewport);
         root.child(div().absolute().top_0().left_0().right_0().bottom(crate::scale::raw(edge)).overflow_hidden().child(holder))

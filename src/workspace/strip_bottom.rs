@@ -4,7 +4,7 @@
 //! tabs, the list of all tabs that stands for the folded ones, the plus and the free end) are the SAME pieces that `render_bar` makes for the row at the top: it builds them once and says
 //! which row they stand in, so the new tab, the fold of many tabs and the drag of a tab work at the foot as they do at the top (`strip_parts` there).
 //!
-//! The row is `bar_row()` tall and takes that much of the cards' height (`strip_foot`: the three places that lay the cards out, `render`, `card_room` and `focus_areas`, are given the window less
+//! The row is `foot_row()` tall (its own place in `design::top_row`, with its own chips and its own room before the first piece) and takes that much of the cards' height (`strip_foot`: the three places that lay the cards out, `render`, `card_room` and `focus_areas`, are given the window less
 //! this much, so there is ONE sum of the room and the notices, the pill and the panels that stand over the foot of the panes follow it by themselves). With `tabs_hide = "auto"` the row is not in the
 //! layout: it comes over the panes (`strip_hide.rs`). With `tabs = "vertical"` the key does nothing, as `tabs_side` does nothing with the strip.
 
@@ -34,7 +34,12 @@ impl Workspace {
     /// How much of the window's height the strip's row takes in the LAYOUT: the whole row where the strip stands at the foot and does not hide, nothing everywhere else (a strip in the bar's row
     /// is part of the bar, and one that hides comes over the panes).
     pub(super) fn strip_foot(&self) -> f32 {
-        if self.strip_below() && !self.strip_hides() { bar_row() } else { 0.0 }
+        if self.strip_below() && !self.strip_hides() { foot_row() } else { 0.0 }
+    }
+
+    /// How tall the row is that the strip stands in, wherever that row is: the foot's own, or the bar's where the tabs are along the top.
+    pub(super) fn strip_own_row(&self) -> f32 {
+        if self.strip_below() { foot_row() } else { strip_row() }
     }
 
     /// The window's height as the cards have it: less the row at the foot.
@@ -42,12 +47,13 @@ impl Workspace {
         (height - self.strip_foot()).max(0.0)
     }
 
-    /// The row of the strip at the window's foot, around the pieces that `render_bar` made: as wide as the window, `bar_row()` tall, the window's own rim at both sides. `out` is how far it has come
+    /// The row of the strip at the window's foot, around the pieces that `render_bar` made: as wide as the window, `foot_row()` tall, the room before the first piece that the look keeps (`foot_lead`) and the window's own rim at its end. `out` is how far it has come
     /// (1 at rest and while the strip is in the layout; it glides between 0 and 1 while a hidden strip comes or goes, `strip_hide.rs`). A strip that hides lies OVER the panes, so it occludes (what is under it
     /// does not hover or take a press) and has the list drawer's fill where the ground is solid (`drawer_fill`); on the Glass it has none and the layer under it is cut away (`layer_above_strip`).
     pub(super) fn strip_foot_row(&self, pieces: gpui_kit::Div, out: f32, fill: Option<Hsla>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let height = bar_row();
+        let rows = design::top_row();
+        let height = rows.foot.row;
         let over = self.strip_hides();
         probe::named(
             pieces
@@ -56,7 +62,8 @@ impl Workspace {
                 .right_0()
                 .bottom(px(-height * (1.0 - out)))
                 .h(px(height))
-                .px(px(INSET))
+                .pl(px(rows.foot_lead))
+                .pr(px(INSET))
                 .flex()
                 .items_center()
                 .gap(px(design::rhythm::BETWEEN_THINGS))
