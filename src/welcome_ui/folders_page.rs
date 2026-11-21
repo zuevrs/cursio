@@ -199,7 +199,12 @@ impl WelcomeView {
             "up" => self.move_tick(false, window, cx),
             "down" => self.move_tick(true, window, cx),
             // Return starts in the ticked folder while the card or a folder has the keyboard: a button that has it is pressed by it.
-            "enter" if self.folders.card_or_folder_has_keyboard(&self.focus, window) => self.start(1, cx),
+            // A held Return repeats: the repeats are nobody's second press, so only the first one starts.
+            "enter" if self.folders.card_or_folder_has_keyboard(&self.focus, window) => {
+                if !event.is_held {
+                    self.start(1, cx);
+                }
+            }
             _ => return false,
         }
         true

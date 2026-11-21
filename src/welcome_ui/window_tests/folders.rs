@@ -81,6 +81,18 @@ fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     .expect("the window is open");
 }
 
+/// The repeat of a key that is down (`is_held`), as the system sends it while a hand stays on the key: not a second press of it.
+#[cfg(unix)]
+fn held(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        let keystroke = crate::testkit::keys::parse(keys).expect("a keystroke");
+        window.dispatch_event(gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent { keystroke, is_held: true, prefer_character_input: false }), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
 /// The page has been in front of the person for a while: what takes no press just after it came takes one now.
 #[cfg(unix)]
 fn the_page_has_been_read(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
@@ -246,6 +258,27 @@ fn up_and_down_move_the_tick_and_stop_at_the_ends_and_return_starts_in_the_ticke
     key(cx, scene.handle, "enter");
     let heard = asked(&heard);
     assert!(matches!(heard.as_slice(), [Heard::Started { folder, .. }] if folder == Path::new("/work/beta")), "{heard:?}");
+    finish(&scene.home);
+}
+
+/// A hand that stays on Return is the hand that pressed it: the repeats go neither from Continue to the page nor from the page into a folder, however long
+/// the page has been there (`Settling` only covers the first 600 ms after it came, and a repeat that is read later started the ticked folder).
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_return_that_is_held_presses_neither_continue_nor_start_whatever_time_has_passed(cx: &mut TestAppContext) {
+    let scene = first_run(cx, three(), "folders-held-return", WIDE);
+    let (heard, _listening) = listen(cx, &scene.view);
+    held(cx, scene.handle, "enter");
+    assert!(!is_drawn(cx, scene.handle, "welcome-folders-start") && asked(&heard).is_empty(), "a Return that repeats is not a press of Continue");
+    key(cx, scene.handle, "enter");
+    assert!(is_drawn(cx, scene.handle, "welcome-folders-start"), "a Return that is pressed is Continue's: the page of folders is there");
+    the_page_has_been_read(cx, &scene.view);
+    held(cx, scene.handle, "enter");
+    assert!(asked(&heard).is_empty(), "a Return that repeats is not a Start, though the pause after the page came is over");
+    assert!(is_drawn(cx, scene.handle, "welcome-folders-start"), "and the page is still there");
+    key(cx, scene.handle, "enter");
+    let heard = asked(&heard);
+    assert!(matches!(heard.as_slice(), [Heard::Started { folder, .. }] if folder == Path::new("/work/alpha")), "a press of it is a Start, in the ticked folder: {heard:?}");
     finish(&scene.home);
 }
 
