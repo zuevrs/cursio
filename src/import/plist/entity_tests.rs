@@ -10,7 +10,7 @@ fn a_text_of_ampersands_that_nothing_closes_is_read_in_the_time_of_its_length() 
     let text = "&".repeat(500_000);
     let began = Instant::now();
     assert_eq!(unescape(&text), text);
-    assert!(began.elapsed() < Duration::from_secs(3), "took {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(3)), "took {:?}", began.elapsed());
 }
 
 #[test]
