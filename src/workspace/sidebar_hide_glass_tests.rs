@@ -43,12 +43,13 @@ fn brighten_the_panes(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
     });
 }
 
-/// Whether the scene has something solid laid over this place that was then cut away: a quad whose box holds the place and whose cut does not. The panes lie under the strip of a drawer, and a test that
-/// reads the strip's colour proves nothing where no pane was laid under it; with this it says what it proves.
+/// Whether the scene has something laid over this place that was then cut away: a quad of some weight (a tenth solid or more: a card of the Glass is only part solid, a colour that a program painted is wholly
+/// solid) whose box holds the place and whose cut does not. The panes lie under the strip of a drawer, and a test that reads the strip's colour proves nothing where no pane was laid under it; with this it says
+/// what it proves.
 fn cut_under(seen: &Picture, x: f32, y: f32) -> bool {
     seen.quads.iter().any(|quad| {
         let holds = |(left, top, width, height): (f32, f32, f32, f32)| x >= left && x < left + width && y >= top && y < top + height;
-        quad.background.as_solid().is_some_and(|fill| fill.a >= 0.5) && holds(seen.within(quad.bounds)) && !holds(seen.within(quad.content_mask.bounds))
+        quad.background.as_solid().is_some_and(|fill| fill.a >= 0.1) && holds(seen.within(quad.bounds)) && !holds(seen.within(quad.content_mask.bounds))
     })
 }
 
@@ -212,7 +213,8 @@ fn the_shadow_is_cast_beside_the_strip_and_the_cut_meets_the_drawers_box_at_ever
         ws.sidebar.width = Some(271.0);
         cx.notify();
     });
-    for percent in [100, 125, 150] {
+    // The interface goes to 140 per cent at most (`UiScale::snapped` takes a number above `UiScale::MOST` down to it), so that is the widest this reads.
+    for percent in [100, 125, UiScale::MOST] {
         crate::scale::set(UiScale(percent), Density::Comfortable);
         edit(cx, &workspace, |ws, cx| {
             ws.put_the_drawer_away(cx);
@@ -249,7 +251,7 @@ fn the_cut_is_where_the_drawers_edge_is_all_the_way_out_and_part_way() {
     assert_eq!(drawer_edge(260.0, 0.0), 0.0, "all the way in: nothing of it");
     crate::scale::set(UiScale(125), Density::Comfortable);
     assert_eq!(drawer_edge(301.0, 0.5), 188.5, "the box is laid at -188 (the part that is out, to the half point) and is 376.5 wide: it ends at 188.5, where one length of the part that is in would say 188");
-    for percent in [125, 150, 175] {
+    for percent in [125, 135, UiScale::MOST] {
         crate::scale::set(UiScale(percent), Density::Comfortable);
         for (width, out) in [(260.0, 1.0), (271.0, 0.37), (301.0, 0.5), (333.3, 0.81)] {
             let wanted = crate::scale::lens(width) + crate::scale::lens(-width * (1.0 - out));
