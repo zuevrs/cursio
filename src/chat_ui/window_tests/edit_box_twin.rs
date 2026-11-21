@@ -214,6 +214,11 @@ fn a_press_away_that_shuts_the_menu_of_the_boxs_chip_shuts_the_menu_and_leaves_t
         assert!(!names_with(&listed, "chat-setting-model-").is_empty(), "the chip of the box opened its list: {:?}", listed.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
         assert!(the_edit_of(&view, cx).is_some(), "the box is open under its menu");
         press_at(window, cx, AWAY.0, AWAY.1);
+    })
+    .unwrap();
+    // What the press sets going (the menu's `DismissEvent`, which the Thread hears when the update that sent it has ended) runs before the next look, as in every test of a press that shuts a menu.
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
         let shut = drawn_again(window, cx);
         assert!(names_with(&shut, "chat-setting-model-").is_empty(), "the press shut the menu: {:?}", shut.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
         assert!(the_edit_of(&view, cx).is_some(), "and it was the menu's press, not the box's: the box is where it was");
