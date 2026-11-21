@@ -44,9 +44,10 @@ fn a_cell_that_is_not_read_is_never_a_count_of_none() {
             assert!(cell.place().is_none_or(|place| !place.spots.is_empty()), "{} {}: a cell that reads has a place to read", card(id).key, kind.slug());
         }
     }
-    // Until somebody has looked, a kind is Unknown: Grok reads only its hooks, and says so rather than say none. dsh reads its hooks and, since r206, its skills (`~/.dsh/skills`:
+    // Until somebody has looked, a kind is Unknown. Mended to the NEW fact (pack_grok_real_look_card_m): Grok read only its hooks and now reads its rules, commands, hooks and subagents (the folders its own guide names, `grok_customize_tests.rs`),
+    // and says Unknown, rather than none, of its skills, servers and plugins. dsh reads its hooks and, since r206, its skills (`~/.dsh/skills`:
     // `p3_11_dsh_skills` put the folder on the card and `build172`'s `Unknown` met it in the merge); the rest of dsh is Unknown too.
-    for (id, reads) in [(VendorId::Grok, &[Kind::Hooks][..]), (VendorId::Dsh, &[Kind::Hooks, Kind::Skills][..])] {
+    for (id, reads) in [(VendorId::Grok, &[Kind::Rules, Kind::Commands, Kind::Hooks, Kind::Subagents][..]), (VendorId::Dsh, &[Kind::Hooks, Kind::Skills][..])] {
         for kind in Kind::ALL {
             let cell = card(id).customize.cell(kind);
             let want = if reads.contains(&kind) { Standing::Reads } else { Standing::DoesNotRead };
@@ -229,7 +230,8 @@ fn omp_reads_the_folders_of_claude_codex_and_gemini_after_its_own_so_a_thing_the
     assert_eq!(readers_of(Kind::Skills, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode]);
     // Claude Code does not read AGENTS.md as a rule of its own (only where there is no CLAUDE.md, which the agent sheet says).
     assert!(!readers_of(Kind::Rules, None).contains(&VendorId::Claude));
-    assert_eq!(readers_of(Kind::Rules, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode]);
+    // Mended to the NEW fact (pack_grok_real_look_card_m): Grok reads the project's `AGENTS.md` too (the guide's page of rules), so it is one of the readers of the shared place.
+    assert_eq!(readers_of(Kind::Rules, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode, VendorId::Grok]);
 }
 
 #[test]
