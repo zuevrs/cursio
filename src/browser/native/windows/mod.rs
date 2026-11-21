@@ -1,9 +1,11 @@
 //! The person's pages on Windows: the system's own web view (WebView2) in the pane, standing in the layer that the window's own composition gives (GPUI Fast, DirectComposition). It does what `Host`
 //! says, as `macos.rs` does, against the same rules (`model`), and this file only delegates: each part of the work is in the file that is named for it. `layer` is the container that the pages
-//! stand in; the others (`place`, `runtime`, `tabs`, `nav`, `state`, `keys`, `mouse`, `text`, `pick`) are declared here at once, and each says which part it is for until that part is written.
+//! stand in and `place` is where they stand in it; the others (`runtime`, `tabs`, `nav`, `state`, `keys`, `mouse`, `text`, `pick`) are declared here at once, and each says which part it is for
+//! until that part is written.
 //!
-//! What is made so far is the layer. It is chosen by nothing yet: `caps()` says that the system cannot keep a person's logins between runs, so `resolve` gives the pictures, as it does where no web
-//! view is made at all.
+//! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is put in the pane's card and fitted to it at the window's scale, and every other page is
+//! hidden and its surface left empty. It is chosen by nothing yet: `caps()` says that the system cannot keep a person's logins between runs, so `resolve` gives the pictures, as it does where no
+//! web view is made at all.
 
 mod keys;
 mod layer;
@@ -19,15 +21,18 @@ mod text;
 use super::model::{Caps, TabId};
 use super::{Go, Host};
 use gpui_kit::{Bounds, Pixels, Window};
+use std::rc::Rc;
 
 /// What this system can do for a native page.
 pub fn caps() -> Caps {
     Caps { composition: layer::composition(), persistent_store: false }
 }
 
-/// The pages of a window on Windows: the layer that they stand in.
+/// The pages of a window on Windows: the leaves that they stand on, one for each tab, and the surface that the next tab's page will stand on.
 pub struct Page {
-    layer: layer::Surface,
+    placing: Rc<place::Placing>,
+    /// A tab is opened (`open`) where there is no window, and a surface can only be made with one (the window's composition is borrowed from it), so the first tab's surface is made ahead, with the page.
+    spare: layer::Surface,
 }
 
 impl Page {
@@ -37,28 +42,37 @@ impl Page {
             return Err("this system cannot keep the person's logins between runs here yet".to_string());
         }
         // The layer comes first among the things that are made: a window that cannot make one leaves nothing of the person's behind.
-        let (layer, _visual) = layer::Surface::new(window)?;
-        Ok(Page { layer })
+        let (spare, _visual) = layer::Surface::new(window)?;
+        Ok(Page { placing: place::Placing::new(Vec::new()), spare })
+    }
+}
+
+impl Drop for Page {
+    /// A page that is let go of leaves nothing of the person's in the window: every page is hidden and every surface is emptied.
+    fn drop(&mut self) {
+        self.placing.place(1.0, None);
+        if let Some(surface) = self.spare.attachment() {
+            layer::take_away(surface);
+        }
     }
 }
 
 impl Host for Page {
     fn place(&self, window: &mut Window, bounds: Option<Bounds<Pixels>>) {
-        match bounds {
-            Some(bounds) => {
-                self.layer.show(window, bounds);
-            }
-            None => self.layer.hide(),
-        }
+        self.placing.place(window.scale_factor(), bounds);
     }
 
     fn open(&self, _tab: TabId, _url: &str) -> Result<(), String> {
         Err("a page is not made on this system yet".to_string())
     }
 
-    fn select(&self, _tab: TabId) {}
+    fn select(&self, tab: TabId) {
+        self.placing.select(tab);
+    }
 
-    fn close(&self, _tab: TabId) {}
+    fn close(&self, tab: TabId) {
+        self.placing.release(tab);
+    }
 
     fn go(&self, _tab: TabId, _to: Go) {}
 

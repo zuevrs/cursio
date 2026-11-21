@@ -1,1 +1,444 @@
-//! Where the pages stand in the window: the page card's rectangle, and what is done when it moves, hides or changes scale (rows 2 and 4 of the plan for the Windows page). Not written yet.
+//! Where the pages stand in the window: the page card's rectangle, and what is done when it moves, hides, changes its scale or goes to another tab.
+//!
+//! A tab's page stands on a surface of its own in the window's composition (a `Leaf`: the surface and the web view that hangs on it). The window asks once for each frame that draws the card,
+//! from the card's prepaint, and `Placing::place` answers it: the leaf of the tab in front is put in the card's rectangle, fitted to it and shown, and every other leaf is taken away and hidden.
+//! A frame with no card takes them all away.
+//!
+//! HOW A PAGE IS HIDDEN. Two things hide it, and both are done. The surface's rectangle is emptied: that takes the whole page out of the window in the very frame in which the card is gone,
+//! whatever the web view is doing, and it is the one way that the layer has (its own `set_visible(false)` fails on the visuals of the window's composition, see `layer`). The web view's own
+//! `SetIsVisible(false)` is asked as well, because a web view that is only clipped away goes on drawing what no one sees (a page that animates, a video) and does not know that it is hidden,
+//! while a hidden one stops and tells the page so. The rectangle is what the eye sees at once; the web view's own hiding is what spares the machine.
+//!
+//! HOW A PAGE IS SCALED. The window gives the card in points and says its scale (1.0, 1.25, 1.5 ...). The surface is put in the card's rectangle in device pixels (`layer::device_bounds`), and the
+//! page is made exactly as big in pixels, at the same scale, so that its own pixels are the screen's and it is not stretched (a web view is scaled by the visuals above it unless it is told its
+//! scale, and is blurred by it). The scale is the window's: the web view is told it and not left to find it from the screen, so that the surface and the page can never disagree, and a window
+//! that is told a new scale (it is dragged to another screen) fits the page again in the next frame.
+
+use super::layer;
+use crate::browser::native::model::TabId;
+use gpui_kit::{Bounds, DevicePixels, Pixels, PlatformSurfaceAttachment, px};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+/// A card this small or smaller, in points, in either direction is no card: the page is taken away, as the Mac's is (a pane that is being dragged shut shows nothing of a page).
+const LEAST: f32 = 2.0;
+
+/// A tab's page as the placing sees it: the surface that it stands on and the web view that hangs on the surface. Each call that asks something of the web view is the one call of the
+/// system's web view that does it, and a call that the web view refuses comes back as its words, which the placing writes to the log before it goes on.
+pub trait Leaf {
+    /// The surface of the window's composition that the page stands on. None when the window no longer has it.
+    fn surface(&self) -> Option<&dyn PlatformSurfaceAttachment>;
+    /// The page is `width` by `height` device pixels, drawn at `scale` (1.25 on a screen of 125 percent).
+    fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String>;
+    /// The page is shown, or hidden: a hidden page draws nothing and is told that it is not seen.
+    fn show(&self, shown: bool) -> Result<(), String>;
+}
+
+/// Where a page is to stand in this frame: the card in the window's device pixels, and the window's scale.
+type Stand = (Bounds<DevicePixels>, f64);
+
+/// What is to be done with one leaf in this frame.
+#[derive(Default)]
+struct Job {
+    /// The surface is put in this rectangle.
+    put: Option<Bounds<DevicePixels>>,
+    /// The surface is taken away.
+    away: bool,
+    /// The page is fitted to this size and scale.
+    fit: Option<(i32, i32, f64)>,
+    /// The page is shown (true) or hidden (false).
+    show: Option<bool>,
+}
+
+/// A leaf, and what it was last told, so that a frame that changes nothing asks the web view nothing.
+struct Slot {
+    tab: TabId,
+    leaf: Rc<dyn Leaf>,
+    /// The size in device pixels and the bits of the scale that the page was last fitted to. None before the first fit.
+    fitted: Option<(i32, i32, u64)>,
+    /// Whether the page was last shown or hidden. None before either.
+    shown: Option<bool>,
+}
+
+impl Slot {
+    fn new(tab: TabId, leaf: Rc<dyn Leaf>) -> Slot {
+        Slot { tab, leaf, fitted: None, shown: None }
+    }
+
+    /// What is to be done so that this leaf stands as `stand` says, or nowhere. The surface of a page that stands is put in its rectangle in every frame (the window learns from the call where the
+    /// card is in relation to what is drawn over it); what the web view is asked is only what changed since it was last told, and a leaf that is not shown is taken away once.
+    fn plan(&mut self, stand: Option<Stand>) -> Job {
+        let mut job = Job::default();
+        match stand {
+            Some((device, scale)) => {
+                job.put = Some(device);
+                let now = (device.size.width.0, device.size.height.0, scale.to_bits());
+                if self.fitted != Some(now) {
+                    self.fitted = Some(now);
+                    job.fit = Some((now.0, now.1, scale));
+                }
+                if self.shown != Some(true) {
+                    self.shown = Some(true);
+                    job.show = Some(true);
+                }
+            }
+            None => {
+                if self.shown != Some(false) {
+                    self.shown = Some(false);
+                    job.away = true;
+                    job.show = Some(false);
+                }
+            }
+        }
+        job
+    }
+}
+
+/// Writes down a call of the web view that was refused. Nothing else is done: a page that cannot be sized is not a reason to leave the surface or the other pages alone.
+fn note(what: &str, result: Result<(), String>) {
+    if let Err(why) = result {
+        log::warn!("the page could not be {what}: {why}");
+    }
+}
+
+/// Does `job` to `leaf`: the surface first, so that the page is where it is to be before it is told anything.
+fn run(leaf: &dyn Leaf, job: Job) {
+    if let Some(surface) = leaf.surface() {
+        if let Some(device) = job.put {
+            layer::put(surface, device);
+        }
+        if job.away {
+            layer::take_away(surface);
+        }
+    }
+    if let Some((width, height, scale)) = job.fit {
+        note("fitted to the card", leaf.fit(width, height, scale));
+    }
+    if let Some(shown) = job.show {
+        note(if shown { "shown" } else { "hidden" }, leaf.show(shown));
+    }
+}
+
+/// The window's scale as the web view is told it: 1.1 is 1.1 and not what a 32-bit number makes of it (1.100000023841858), because the scale of a screen is a number of whole percents.
+fn exact(scale: f32) -> f64 {
+    (f64::from(scale) * 1000.0).round() / 1000.0
+}
+
+/// The leaves of a window, one for each tab, and which tab is in front.
+pub struct Placing {
+    slots: RefCell<Vec<Slot>>,
+    front: Cell<Option<TabId>>,
+}
+
+impl Placing {
+    /// A placing for these tabs' leaves. None is in front until `select` says which.
+    pub fn new(leaves: Vec<(TabId, Rc<dyn Leaf>)>) -> Rc<Placing> {
+        let slots = leaves.into_iter().map(|(tab, leaf)| Slot::new(tab, leaf)).collect();
+        Rc::new(Placing { slots: RefCell::new(slots), front: Cell::new(None) })
+    }
+
+    /// This tab's page is the one in front from the next frame on.
+    pub fn select(&self, tab: TabId) {
+        self.front.set(Some(tab));
+    }
+
+    /// The tab's leaf is let go of: its page is hidden and its surface is taken away (a surface cannot be removed from the window's composition here, it is left empty), and the leaf is not placed again.
+    pub fn release(&self, tab: TabId) {
+        let gone = {
+            let mut slots = self.slots.borrow_mut();
+            slots.iter().position(|slot| slot.tab == tab).map(|at| slots.remove(at))
+        };
+        if let Some(mut slot) = gone {
+            let job = slot.plan(None);
+            run(slot.leaf.as_ref(), job);
+        }
+    }
+
+    /// The leaf of the tab in front is put in `bounds` (the window's points) at the window's `scale`, fitted to it and shown, and the others are taken away and hidden. With no card (`None`, or one of no
+    /// size) they are all taken away. Asked in every frame that draws the card, even when nothing moved.
+    pub fn place(&self, scale: f32, bounds: Option<Bounds<Pixels>>) {
+        let card = bounds
+            .filter(|card| card.size.width > px(LEAST) && card.size.height > px(LEAST))
+            .map(|card| (layer::device_bounds(card, scale), exact(scale)));
+        let front = self.front.get();
+        // The leaves are asked outside the borrow: a web view that answers by calling into the window must not find the list locked.
+        let jobs: Vec<(Rc<dyn Leaf>, Job)> = self
+            .slots
+            .borrow_mut()
+            .iter_mut()
+            .map(|slot| {
+                let stand = card.filter(|_| Some(slot.tab) == front);
+                (slot.leaf.clone(), slot.plan(stand))
+            })
+            .collect();
+        for (leaf, job) in jobs {
+            run(leaf.as_ref(), job);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{Point, point, size};
+    use std::any::Any;
+
+    /// What the placing did, in order, by the surfaces and the pages together: one log, so that the order of a surface and a page is seen as well.
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    fn lines(log: &Log) -> Vec<String> {
+        log.borrow_mut().drain(..).collect()
+    }
+
+    fn rect(bounds: Bounds<DevicePixels>) -> String {
+        format!("{},{} {}x{}", bounds.origin.x.0, bounds.origin.y.0, bounds.size.width.0, bounds.size.height.0)
+    }
+
+    /// What the window's composition keeps of a native surface: its rectangle. It writes every rectangle it is given in the log.
+    struct Plane {
+        name: &'static str,
+        bounds: Cell<Bounds<DevicePixels>>,
+        log: Log,
+    }
+
+    impl PlatformSurfaceAttachment for Plane {
+        fn set_bounds(&self, bounds: Bounds<DevicePixels>) -> gpui_kit::Result<()> {
+            self.log.borrow_mut().push(format!("{} put {}", self.name, rect(bounds)));
+            self.bounds.set(bounds);
+            Ok(())
+        }
+
+        fn bounds(&self) -> Bounds<DevicePixels> {
+            self.bounds.get()
+        }
+
+        fn set_parent_origin(&self, _origin: Point<DevicePixels>) -> gpui_kit::Result<()> {
+            Ok(())
+        }
+
+        fn set_visible(&self, _visible: bool) -> gpui_kit::Result<()> {
+            Ok(())
+        }
+
+        fn platform_handle(&self) -> gpui_kit::Result<Box<dyn Any>> {
+            Ok(Box::new(0_usize))
+        }
+    }
+
+    /// A tab's leaf: a surface and a page that write what they are asked in the log. The page refuses where it is told to, as a web view that is closing does.
+    struct Sheet {
+        name: &'static str,
+        plane: Plane,
+        log: Log,
+        refuses: Cell<bool>,
+    }
+
+    impl Sheet {
+        fn answer(&self) -> Result<(), String> {
+            if self.refuses.get() { Err("the web view is closing".to_string()) } else { Ok(()) }
+        }
+    }
+
+    impl Leaf for Sheet {
+        fn surface(&self) -> Option<&dyn PlatformSurfaceAttachment> {
+            Some(&self.plane)
+        }
+
+        fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("{} fit {width}x{height} at {scale}", self.name));
+            self.answer()
+        }
+
+        fn show(&self, shown: bool) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("{} show {shown}", self.name));
+            self.answer()
+        }
+    }
+
+    fn sheet(name: &'static str, log: &Log) -> Rc<Sheet> {
+        let plane = Plane { name, bounds: Cell::new(Bounds::default()), log: log.clone() };
+        Rc::new(Sheet { name, plane, log: log.clone(), refuses: Cell::new(false) })
+    }
+
+    /// A placing of these sheets as tabs 1, 2, 3 ...
+    fn placing(sheets: &[&Rc<Sheet>]) -> Rc<Placing> {
+        let leaves = sheets
+            .iter()
+            .zip(1..)
+            .map(|(sheet, tab)| {
+                let sheet: Rc<Sheet> = Rc::clone(sheet);
+                (tab, sheet as Rc<dyn Leaf>)
+            })
+            .collect();
+        Placing::new(leaves)
+    }
+
+    fn card(x: f32, y: f32, width: f32, height: f32) -> Option<Bounds<Pixels>> {
+        Some(Bounds { origin: point(px(x), px(y)), size: size(px(width), px(height)) })
+    }
+
+    /// The card of the pictures: 560 by 400 points, 40 from the corner.
+    fn standard() -> Option<Bounds<Pixels>> {
+        card(40.0, 40.0, 560.0, 400.0)
+    }
+
+    fn new_log() -> Log {
+        Rc::new(RefCell::new(Vec::new()))
+    }
+
+    #[test]
+    fn the_page_is_put_in_the_card_and_fitted_to_it_at_100_125_and_150_percent() {
+        for (scale, put, fit) in [(1.0_f32, "40,40 560x400", "560x400 at 1"), (1.25, "50,50 700x500", "700x500 at 1.25"), (1.5, "60,60 840x600", "840x600 at 1.5")] {
+            let log = new_log();
+            let a = sheet("a", &log);
+            let placing = placing(&[&a]);
+            placing.select(1);
+            placing.place(scale, standard());
+            assert_eq!(lines(&log), [format!("a put {put}"), format!("a fit {fit}"), "a show true".to_string()], "at {scale}");
+        }
+    }
+
+    #[test]
+    fn a_frame_that_changes_nothing_asks_the_page_nothing_and_the_surface_is_asked_all_the_same() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.25, standard());
+        lines(&log);
+        for _ in 0..3 {
+            placing.place(1.25, standard());
+            assert_eq!(lines(&log), ["a put 50,50 700x500"]);
+        }
+    }
+
+    #[test]
+    fn a_card_that_moves_or_grows_is_followed_and_the_page_is_fitted_only_when_its_size_changed() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        lines(&log);
+        placing.place(1.0, card(100.0, 60.0, 560.0, 400.0));
+        assert_eq!(lines(&log), ["a put 100,60 560x400"], "moved, the same size: the page is not fitted again");
+        placing.place(1.0, card(100.0, 60.0, 600.0, 420.0));
+        assert_eq!(lines(&log), ["a put 100,60 600x420", "a fit 600x420 at 1"]);
+    }
+
+    #[test]
+    fn a_new_scale_fits_the_page_again_in_the_next_frame() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        lines(&log);
+        placing.place(1.5, standard());
+        assert_eq!(lines(&log), ["a put 60,60 840x600", "a fit 840x600 at 1.5"], "the page is told its new size and its new scale, and is not shown a second time");
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1"]);
+    }
+
+    #[test]
+    fn the_scale_of_a_screen_is_told_as_it_is_and_not_as_a_32_bit_number_makes_it() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.1, card(0.0, 0.0, 100.0, 100.0));
+        assert_eq!(lines(&log)[1], "a fit 110x110 at 1.1");
+    }
+
+    #[test]
+    fn a_frame_with_no_card_takes_the_surface_away_and_hides_the_page_once() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        lines(&log);
+        placing.place(1.0, None);
+        assert_eq!(lines(&log), ["a put 40,40 0x0", "a show false"], "emptied where it stood, and the page is told that it is hidden");
+        placing.place(1.0, None);
+        assert_eq!(lines(&log), Vec::<String>::new(), "nothing is asked of what is hidden already");
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a show true"], "the page comes back where it was, and at the size it had, which it is not told again");
+    }
+
+    #[test]
+    fn a_card_of_no_size_is_no_card() {
+        for (width, height) in [(2.0, 300.0), (300.0, 2.0), (0.0, 0.0), (1.0, 1.0)] {
+            let log = new_log();
+            let a = sheet("a", &log);
+            let placing = placing(&[&a]);
+            placing.select(1);
+            placing.place(1.0, card(10.0, 10.0, width, height));
+            assert_eq!(lines(&log), ["a put 0,0 0x0", "a show false"], "{width} by {height}");
+        }
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, card(10.0, 10.0, 2.5, 2.5));
+        assert_eq!(lines(&log), ["a put 10,10 3x3", "a fit 3x3 at 1", "a show true"], "a card a little bigger than that is a card");
+    }
+
+    #[test]
+    fn each_tab_has_a_surface_of_its_own_and_only_the_tab_in_front_is_in_the_card() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let placing = placing(&[&a, &b]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1", "a show true", "b put 0,0 0x0", "b show false"]);
+        placing.select(2);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 0x0", "a show false", "b put 40,40 560x400", "b fit 560x400 at 1", "b show true"]);
+        assert_eq!(a.plane.bounds(), Bounds { origin: point(DevicePixels(40), DevicePixels(40)), size: size(DevicePixels(0), DevicePixels(0)) });
+        placing.select(1);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a show true", "b put 40,40 0x0", "b show false"], "back to the first, which is not fitted again");
+    }
+
+    #[test]
+    fn with_no_tab_in_front_every_page_is_hidden() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let placing = placing(&[&a, &b]);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 0,0 0x0", "a show false", "b put 0,0 0x0", "b show false"]);
+        placing.select(9);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), Vec::<String>::new(), "a tab that has no leaf is in front, and nothing of the others is shown");
+    }
+
+    #[test]
+    fn a_tab_that_is_let_go_of_is_hidden_and_left_empty_and_is_not_placed_again() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let placing = placing(&[&a, &b]);
+        placing.select(2);
+        placing.place(1.0, standard());
+        lines(&log);
+        placing.release(2);
+        assert_eq!(lines(&log), ["b put 40,40 0x0", "b show false"]);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), Vec::<String>::new(), "tab 2 is gone and tab 1 is not in front");
+        placing.release(2);
+        assert_eq!(lines(&log), Vec::<String>::new(), "a tab that is gone is not let go of twice");
+    }
+
+    #[test]
+    fn a_page_that_refuses_a_call_does_not_stop_the_next_call() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        a.refuses.set(true);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1", "a show true"], "the fit was refused and the page is shown all the same");
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400"], "what was refused is not asked again until something changes");
+    }
+}

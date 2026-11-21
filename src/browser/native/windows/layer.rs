@@ -20,7 +20,7 @@ fn composition_allowed(setting: Option<&str>) -> bool {
 
 /// `bounds` (the window's points) in the window's device pixels at `scale`. The edges are rounded and the size is what lies between them, so two cards that touch in points touch in pixels;
 /// rounding the size by itself (what `Bounds::to_device_pixels` does) can leave a card's far edge a pixel beyond where the next card starts.
-fn device_bounds(bounds: Bounds<Pixels>, scale: f32) -> Bounds<DevicePixels> {
+pub(super) fn device_bounds(bounds: Bounds<Pixels>, scale: f32) -> Bounds<DevicePixels> {
     let edge = |points: Pixels| (points.as_f32() * scale).round() as i32;
     let (left, top) = (edge(bounds.origin.x), edge(bounds.origin.y));
     let (right, bottom) = (edge(bounds.origin.x + bounds.size.width), edge(bounds.origin.y + bounds.size.height));
@@ -28,14 +28,14 @@ fn device_bounds(bounds: Bounds<Pixels>, scale: f32) -> Bounds<DevicePixels> {
 }
 
 /// The surface is put in `bounds`. False where it does not take the rectangle.
-fn put(surface: &dyn PlatformSurfaceAttachment, bounds: Bounds<DevicePixels>) -> bool {
+pub(super) fn put(surface: &dyn PlatformSurfaceAttachment, bounds: Bounds<DevicePixels>) -> bool {
     surface.set_bounds(bounds).is_ok()
 }
 
 /// The surface is taken away: its rectangle is emptied where it stands, and nothing of what hangs on it is seen. Its opacity is not asked for, because GPUI Fast turns a surface's opacity by a cast of
 /// the visual to `IDCompositionVisual3`, which the visuals of the composition device that it makes do not answer (`set_visible(false)` fails with E_NOINTERFACE). A surface that does not take the
 /// rectangle stays as it was; there is nothing else to do.
-fn take_away(surface: &dyn PlatformSurfaceAttachment) {
+pub(super) fn take_away(surface: &dyn PlatformSurfaceAttachment) {
     let _ = surface.set_bounds(Bounds { origin: surface.bounds().origin, size: size(DevicePixels(0), DevicePixels(0)) });
 }
 
@@ -57,17 +57,9 @@ impl Surface {
         Ok((Surface(surface), visual_of(handle)?))
     }
 
-    /// The surface is put in `bounds` (the window's points) and shown. False when the window has no surface to put it in, or the surface does not take the rectangle.
-    pub fn show(&self, window: &Window, bounds: Bounds<Pixels>) -> bool {
-        let Ok(surface) = self.0.platform_surface() else { return false };
-        put(surface, device_bounds(bounds, window.scale_factor()))
-    }
-
-    /// The surface is taken away.
-    pub fn hide(&self) {
-        if let Ok(surface) = self.0.platform_surface() {
-            take_away(surface);
-        }
+    /// What the surface is put in a rectangle by and taken away by (`put`, `take_away`), as the window's composition gives it. None when the window has nothing of the kind for it.
+    pub fn attachment(&self) -> Option<&dyn PlatformSurfaceAttachment> {
+        self.0.platform_surface().ok()
     }
 }
 
