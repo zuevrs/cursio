@@ -351,6 +351,7 @@ mod tell_lines_shut;
 mod remote_control;
 mod font_cells;
 mod pane_room;
+mod line_height_row;
 mod lens_rows;
 mod scrollbar;
 mod ground_rows;
