@@ -6,8 +6,8 @@
 //! has it (the browser's own keys and the window's chords: the web view shows each key to the host first, `web` follows them); `mouse` is
 //! what the person's hand does (the buttons, the wheel and the pointer) and how it is sent to the page in front, since a page gets none of it by itself, and `cursor` is the table that turns the cursor that a page
 //! asks for into one that the window can draw; `text` is what typing needs of the host (the keys that are an input method's, and where the page stands in its window, which the input method's windows are put by),
-//! and `drops` is what is dragged into a page (the window's own drop target takes every drag that comes over the window, so a drop target of ours stands in front of it and gives the page the drags that are over it); the others
-//! (`nav`, `pick`) are declared here at once, and each says which part it is for until that part is written.
+//! and `drops` is what is dragged into a page (the window's own drop target takes every drag that comes over the window, so a drop target of ours stands in front of it and gives the page the drags that are over it); `nav` is where a page is taken (the calls that take it, and the rule of where it may go) and `watch` is what a page tells while it is used (the handlers of its
+//! events); the other (`pick`) is declared here at once, and says which part it is for until that part is written.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. A tab's page is made, hidden, some
@@ -36,6 +36,7 @@ mod state;
 mod stand_in;
 mod tabs;
 mod text;
+mod watch;
 mod web;
 mod wire;
 

@@ -94,7 +94,7 @@ impl PageState {
 }
 
 /// Where a navigation of a page is asked for.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     /// The page itself.
@@ -102,11 +102,12 @@ pub enum Place {
     /// A frame inside it.
     Frame,
     /// A new window: a link with `target=_blank`, `window.open`.
+    #[cfg_attr(all(windows, feature = "native-browser"), allow(dead_code))]
     NewWindow,
 }
 
 /// What the page is told to do with a navigation.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Navigation {
     Allow,
@@ -134,7 +135,7 @@ fn after_web_scheme(address: &str) -> Option<&str> {
 }
 
 /// The documents a frame has of its own, besides the web: they are made by the page and leave nothing.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 fn frame_document(address: &str) -> bool {
     let address = address.trim();
     ["about:blank", "about:srcdoc"].contains(&address) || address.starts_with("data:") || address.starts_with("blob:")
@@ -142,7 +143,7 @@ fn frame_document(address: &str) -> bool {
 
 /// What a navigation to `address` is. The page itself goes to the web and to `about:blank` and nowhere else (never to a file of the computer, a script, a program of the system);
 /// a frame also to the documents a page makes; a new window is a new tab at an address of the web, and nothing when it is not one.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 pub fn navigation(address: &str, place: Place) -> Navigation {
     match place {
         Place::Main if allowed_page(address) || address.trim() == "about:blank" => Navigation::Allow,
@@ -152,15 +153,17 @@ pub fn navigation(address: &str, place: Place) -> Navigation {
     }
 }
 
-/// Why a thing was not done for a page, which the window says in a line. Only the Mac's web view makes one (`Event::Refused`).
-#[cfg(target_os = "macos")]
+/// Why a thing was not done for a page, which the window says in a line. Only a system's web view makes one (`Event::Refused`): the Mac's, and the one of Windows in the build that has it.
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// A download, of the file with this name (empty when the page did not say).
+    #[cfg_attr(all(windows, feature = "native-browser"), allow(dead_code))]
     Download(String),
     /// A link to a kind of address that the page is not taken to.
     Address,
     /// A file that the web view cannot show and would hand over as a download.
+    #[cfg_attr(all(windows, feature = "native-browser"), allow(dead_code))]
     Unshowable,
 }
 

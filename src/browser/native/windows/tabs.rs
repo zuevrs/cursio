@@ -188,9 +188,10 @@ impl Pointed for Stood {
     }
 }
 
-/// What the tabs ask of the system: a page for a tab. The request is taken (the answer is `then`'s, and a request that is refused is answered to it as a failure, so that a tab has one way of knowing).
+/// What the tabs ask of the system: a page for the tab `tab` (which the page labels what it tells with). The request is taken (the answer is `then`'s, and a request that is refused is answered to it as a failure,
+/// so that a tab has one way of knowing).
 pub(super) trait System {
-    fn make(&self, then: Then);
+    fn make(&self, tab: TabId, then: Then);
 }
 
 /// Where a tab is in its life.
@@ -376,7 +377,7 @@ impl Tabs {
         let tab = Tab::new(id, Load::of(url));
         self.list.borrow_mut().push(Entry { id, tab: tab.clone(), surface: None });
         // The entry is there before the system is asked: the answer may come inside the call.
-        self.system.make(Box::new(move |outcome| tab.made(outcome)));
+        self.system.make(id, Box::new(move |outcome| tab.made(outcome)));
         Ok(())
     }
 
@@ -641,7 +642,7 @@ mod tests {
     }
 
     impl System for Ground {
-        fn make(&self, then: Then) {
+        fn make(&self, _tab: TabId, then: Then) {
             self.asked.borrow_mut().push(Some(then));
         }
     }
@@ -662,7 +663,7 @@ mod tests {
     struct Quick(Rc<Page>);
 
     impl System for Quick {
-        fn make(&self, then: Then) {
+        fn make(&self, _tab: TabId, then: Then) {
             let _ = then(came(&self.0));
         }
     }
