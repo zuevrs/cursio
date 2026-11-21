@@ -71,7 +71,6 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("src/plugin_host.rs", "protocol", 2, "the number of a plugin's protocol, for the person who writes the plugin (`protocol` is the key of its first line)"),
     ("src/plugin_install.rs", "protocol", 1, "the same sentence, when a plugin is installed"),
     ("src/switch_timeline.rs", "initialize", 1, "the name of a stage in the timing table of `cursio doctor` (`adapter answered initialize`): a person who measures a slow start reads it"),
-    ("src/vendors/gemini.rs", "handshake", 1, "a note of the card for the next developer (`Wake::why_not` has no reader but its tests): it is never shown"),
 ];
 
 /// A string of the code that holds an insider word.
