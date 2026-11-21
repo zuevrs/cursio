@@ -20,28 +20,32 @@ const FIRST: PaneId = 910;
 /// The Board, a card that asks (tab 0) and a card at work (tab 1): name, then x, y, width and height. MENDED to the new fact (`design23`,
 /// o2): a card is 104 high (one line of words, a foot as high as a button), the decision of the card that asks is under its foot (190 with
 /// it, the model line and the steps are gone from it), and the lane with no card is folded into its head, with no well of its own.
+///
+/// MENDED to the new fact (`pack_strip_rex_numbers_1121`, his A1044a, rule 8): the Board begins under the bar, and where the strip stands in the bar its row is the strip's own, 46 points in the
+/// comfortable look (`design::top_row().strip`), where every place had 44. So every y of this table and of the two below is what it was plus 2; the widths and heights, and what stands where
+/// inside a card, are the numbers they were.
 const BOARD: &[(&str, [f32; 4])] = &[
     // The three decisions of the card that asks stand along the bottom of the card, as the library's buttons did: only the card's height moved.
-    ("board-choose-0-0", [62.0, 294.0, 85.0, 28.0]),
-    ("board-choose-0-1", [183.0, 294.0, 101.0, 28.0]),
-    ("board-choose-0-2", [320.0, 294.0, 51.0, 28.0]),
+    ("board-choose-0-0", [62.0, 296.0, 85.0, 28.0]),
+    ("board-choose-0-1", [183.0, 296.0, 101.0, 28.0]),
+    ("board-choose-0-2", [320.0, 296.0, 51.0, 28.0]),
     // The card that asks has its decision under its foot; the one at work is a card, 104 high.
-    ("overview-card-0", [36.0, 144.0, 432.0, 190.0]),
-    ("overview-card-1", [504.0, 144.0, 432.0, 104.0]),
+    ("overview-card-0", [36.0, 146.0, 432.0, 190.0]),
+    ("overview-card-1", [504.0, 146.0, 432.0, 104.0]),
     // The lanes are wells that end where their last card does, under heads of 36; a lane with no card is the head alone.
-    ("overview-col-needs-input", [24.0, 136.0, 456.0, 210.0]),
-    ("overview-col-working", [492.0, 136.0, 456.0, 124.0]),
-    ("overview-col-idle-done", [960.0, 136.0, 456.0, 0.0]),
-    ("overview-head-needs-input", [24.0, 100.0, 456.0, 36.0]),
-    ("overview-head-working", [492.0, 100.0, 456.0, 36.0]),
-    ("overview-head-idle-done", [960.0, 100.0, 456.0, 36.0]),
+    ("overview-col-needs-input", [24.0, 138.0, 456.0, 210.0]),
+    ("overview-col-working", [492.0, 138.0, 456.0, 124.0]),
+    ("overview-col-idle-done", [960.0, 138.0, 456.0, 0.0]),
+    ("overview-head-needs-input", [24.0, 102.0, 456.0, 36.0]),
+    ("overview-head-working", [492.0, 102.0, 456.0, 36.0]),
+    ("overview-head-idle-done", [960.0, 102.0, 456.0, 36.0]),
 ];
 
 /// The card at work with the pointer on it: the same box, and the lane that holds it the same. It grew by 83 before (`design23`, o2).
-const POINTED: &[(&str, [f32; 4])] = &[("overview-card-1", [504.0, 144.0, 432.0, 104.0]), ("overview-col-working", [492.0, 136.0, 456.0, 124.0])];
+const POINTED: &[(&str, [f32; 4])] = &[("overview-card-1", [504.0, 146.0, 432.0, 104.0]), ("overview-col-working", [492.0, 138.0, 456.0, 124.0])];
 
 /// The foot of that card: Open and Stop stand on one row of 28 at the card's padding over its bottom, in the row the foot has at rest.
-const FOOT: &[(&str, f32, f32)] = &[("board-open-1", 208.0, 28.0), ("board-stop-1", 208.0, 28.0)];
+const FOOT: &[(&str, f32, f32)] = &[("board-open-1", 210.0, 28.0), ("board-stop-1", 210.0, 28.0)];
 
 /// The pointer comes onto the card of the tab at `ix`: its foot has the buttons of its state, and the card is as high as it was.
 fn point_at(cx: &mut TestAppContext, opened: &Opened, ix: usize) {

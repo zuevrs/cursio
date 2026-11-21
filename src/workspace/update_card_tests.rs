@@ -167,8 +167,9 @@ fn the_card_is_under_the_bar_at_the_right_and_is_kept_as_shown_the_first_time_it
     let (_guard, handle, workspace, path) = open(cx, 1440.0, "card", false);
     let all = boxes(cx, handle);
     let (card, later, update) = (all["update-card"], all["update-card-later"], all["update-card-update"]);
-    // Under the bar, one step of room from it, and at the right, one margin from the window's edge, 320 wide.
-    assert!(near(card[1], BAR_HEIGHT + design::SM), "under the bar: {card:?}");
+    // Under the bar, one step of room from it, and at the right, one margin from the window's edge, 320 wide. MENDED to the new fact (`pack_strip_rex_numbers_1121`, rule 8): the bar that holds
+    // the strip is the strip's own row (`strip_row()`, 46 in the comfortable look), not the 44 of every place, so the card is two points lower.
+    assert!(near(card[1], strip_row() + design::SM), "under the bar: {card:?}");
     assert!(near(card[0] + card[2], 1440.0 - INSET), "at the right: {card:?}");
     assert!(near(card[2], 320.0), "the width of the sheet: {card:?}");
     // Its two buttons stand in one row at its bottom right, the main one last, and inside it.
@@ -226,7 +227,8 @@ fn the_mark_opens_a_list_with_a_row_for_cursio_and_the_card_is_not_over_it(cx: &
     let all = boxes(cx, handle);
     assert!(!drawn(&all, "update-card"), "one card at a time: the list is the answer to the card");
     let (list, row_box, press) = (all["update-list"], all["update-list-row-app"], all["update-list-update-app"]);
-    assert!(near(list[1], BAR_HEIGHT + design::SM) && near(list[0] + list[2], 1440.0 - INSET), "under the bar at the right: {list:?}");
+    // MENDED to the new fact (`pack_strip_rex_numbers_1121`, rule 8): under the strip's row of the bar (46), as the card is.
+    assert!(near(list[1], strip_row() + design::SM) && near(list[0] + list[2], 1440.0 - INSET), "under the bar at the right: {list:?}");
     assert!(near(list[2], 344.0), "{list:?}");
     assert!(row_box[1] >= list[1] && press[0] + press[2] <= list[0] + list[2], "the row and its button are in the list: {row_box:?} {press:?} {list:?}");
     assert!(press[0] > row_box[0] && near(press[1] + press[3] / 2.0, row_box[1] + row_box[3] / 2.0), "the button is at the right end of its row: {press:?} {row_box:?}");
