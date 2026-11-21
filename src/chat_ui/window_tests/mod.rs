@@ -686,3 +686,5 @@ mod keyed_edge;
 mod edit_box_twin;
 // The chip of the model in the box that edits a message WORKS: a press opens the field's own menu, a choice sets the Thread's model, and the answer is asked of it (his A1037f).
 mod edit_box_chip;
+// The card of a command as Cursor's is: the row says the agent's words (`Ran <purpose>`), the card holds the command whole after a `$` and the output under it in one box (his A1038a).
+mod command_card;

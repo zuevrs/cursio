@@ -199,6 +199,13 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
         let floor = if format!("{kind:?}") == "Comment" { MARK } else { WORDS };
         add("code", format!("{kind:?} in a block of code"), palette.color(kind), block, floor);
     }
+    // The command of a card that opens from a row that says the agent's words (`chat_ui/rich.rs` `shell_card`, his A1038a): the same palette fitted to the ground that the card is
+    // filled with, which is the well's (`chat_ui::code_blocks::well_ground`), and not the block's.
+    let in_card = palette_on(&theme, well);
+    for kind in Palette::KINDS {
+        let floor = if format!("{kind:?}") == "Comment" { MARK } else { WORDS };
+        add("code", format!("{kind:?} in the command of a card"), in_card.color(kind), well, floor);
+    }
 
     // The terminal (`element.rs`): its hues, the quiet bright black, the block of the cursor with the letter under it, the selection, a found match.
     for at in [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14] {

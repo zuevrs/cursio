@@ -19,7 +19,8 @@ fn been_at_work(view: &Entity<ChatView>, cx: &mut App, ix: usize, id: &str, secs
 
 #[gpui_kit::test]
 fn a_command_that_has_run_for_six_seconds_has_no_seconds_no_stop_command_and_no_line_of_what_it_is_for(cx: &mut TestAppContext) {
-    // The words that the dim line used to say came to the window as an `Assigned` of the command's call: they are told here, and the row says none of them.
+    // The words that the dim line used to say came to the window as an `Assigned` of the command's call: they are told here. MENDED to his A1038a: the row says them in the place of its command
+    // line now (`Running Builds the binary the end to end run needs`, pinned in `command_card`), and what is pinned here is what he cut: no second line under it, no seconds and no Stop.
     let said = vec![
         Event::User { text: "build it".into(), queued: false, files: Vec::new() },
         Event::ToolBegan { id: "b1".into(), title: "cargo build --release".into(), kind: "execute".into(), parent: None, agent: None, args: None },
