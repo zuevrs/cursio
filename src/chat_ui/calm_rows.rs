@@ -63,8 +63,15 @@ impl ChatView {
         let term = self.terminal.read(cx);
         let log = term.chat();
         let ready = log.is_some_and(|log| log.ready && !log.over);
+        // A Thread that came back from the agent's own screen is a new connection, and an agent that is asked to load a session does not always say again what can be changed in it:
+        // until it does, the bar holds the options that the Thread had before, as they were (`Terminal::picks`), and what the agent says from then on is what the bar shows. They are not
+        // put in the log, so what the window asks of the agent for the person's picks (`fork_carry::to_repeat`) still goes by what the agent has told; an agent that had told none has
+        // none held, and none is made up.
+        let carried = log.filter(|log| ready && log.settings.is_empty()).and_then(|log| {
+            term.picks().filter(|(agent, _)| crate::sessions::Product::named(&log.who).is_some_and(|product| product.key() == *agent))
+        });
         let (who, settings, folder) = match log {
-            Some(log) if ready => (log.who.clone(), log.settings.clone(), log.folder_text_here(self.agent_is_here())),
+            Some(log) if ready => (log.who.clone(), carried.map_or_else(|| log.settings.clone(), |(_, held)| held.to_vec()), log.folder_text_here(self.agent_is_here())),
             _ => (String::new(), Vec::new(), None),
         };
         // The folder says which settings files of the agent are read for the level that they force (`chat_options::footer_in`), where the agent is on this computer. What the agent says its
