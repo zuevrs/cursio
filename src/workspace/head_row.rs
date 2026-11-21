@@ -114,11 +114,11 @@ impl Workspace {
     }
 
     /// The line round the card of a pane: the faint one every card has (none in a Light look of the Glass: `card_has_outline`), or the pane's focus line where it has the
-    /// keyboard among several and the focus line is the pane's own border.
+    /// keyboard among several and the focus line is the pane's own border. The focus line is quieter in a window that is not in front (`pane_fade::AWAY_LINE`).
     pub(super) fn card_edge(&self, focused: bool) -> Hsla {
         let multiple = self.layout.panes.len() > 1;
         if focused && multiple && focus_border::Look::of(&self.config).is_today() {
-            self.theme.pane_focus
+            self.theme.pane_focus.opacity(self.fades.line_strength())
         } else if self.card_has_outline() {
             self.theme.card_border
         } else {
