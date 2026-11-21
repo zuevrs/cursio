@@ -406,14 +406,14 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "only while the drawer's glide is on its way and motion is wanted, never with a stepped clock; a drawer that stands up or down asks nothing, and with `tabs_hide = never` none of it runs",
     },
-    // A NEW row (his A1039f): the strip of the horizontal tabs that hides comes up from the foot of the window as the list's drawer comes out of its edge, over the same shared time.
+    // A NEW row (his A1039f), MENDED to the strip's own motion: the strip of the horizontal tabs that hides fades in and out over 120 ms (`design::motion::STRIP`) with a slide of eight points toward its own edge, at either edge.
     Row {
         file: "src/workspace/strip_hide.rs",
         calls: 1,
-        what: "the hidden strip of the horizontal tabs slides up from the foot of the window and back (the shared motion time) when the pointer reaches the bottom edge or leaves it, or a key asks (`tabs_hide = auto` with the strip at the bottom)",
+        what: "the hidden strip of the horizontal tabs fades and slides eight points (120 ms, ease-out coming and ease-in going) when the pointer reaches its row or goes past the margin, or a key asks (`tabs_hide = auto`, the strip along the top or at the foot)",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "only while the strip's glide is on its way and motion is wanted, never with a stepped clock; a strip that stands up or down asks nothing, and with `tabs_hide = never` or the strip along the top none of it runs",
+        reason: "only while the strip's fade is on its way and motion is wanted, never with a stepped clock; a strip that stands up or down asks nothing, and with `tabs_hide = never` none of it runs",
     },
     // A NEW row (`build289_vertical_list_glide`): the fill of the tab in front of the vertical list is one plate that glides to the row picked, on the rail's spring.
     Row {

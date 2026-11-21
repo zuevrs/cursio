@@ -1,21 +1,51 @@
 //! The window's side of the strip of tabs that hides itself (`tabs_hide = "auto"` with `tabs = "horizontal"`, the owner's A1039f: «и даже скрывать их и показывать только при наведении»).
-//! It is the list's drawer (`sidebar_hide.rs`) read for the strip, with the same rule (`crate::sidebar::hide::Drawer`: the same reveal margin `EDGE`, the same 400 ms, the same things that hold
-//! it and the same things that cover it), fed the pointer as a MIRROR shows it: the rule is written for an edge at the left, so a point is given to it as `(how far from the strip's edge, how far along it)`.
+//! It is the list's drawer (`sidebar_hide.rs`) read for the strip, with the same rule (`crate::sidebar::hide::Drawer`: the same things that hold it and the same things that cover it) and the strip's OWN reach
+//! (`strip_reach`, the numbers of Rex Beta's build 2077): the pointer brings it from anywhere in the row it has (`strip_own_row`, along the whole edge), twelve points past that row (`design::STRIP_MARGIN`) keep it
+//! and bring nothing, and it goes with the very event that takes the pointer beyond the margin: it waits for nothing and no timer runs for it. The rule is written for an edge at the left, so a point is given
+//! to it as a MIRROR shows it: `(how far from the strip's edge, how far along it)`.
 //!
 //! With the setting on and the strip along the top, the strip is not drawn: the bar keeps the traffic lights, the clock of the Sessions, the chip of the project and its buttons, and names the tab in front
-//! where the strip was. It comes back while the pointer is within `EDGE` of the window's top edge or in the bar's row, in that same row, and goes 400 ms after the pointer has left it: the panes never move for it.
-//! With the strip at the foot (`strip_at = "bottom"`, `strip_bottom.rs`) it is not in the layout and comes OVER the panes, the last row of the window, gliding in from the bottom edge. It comes with the pointer at the
-//! edge, with the key of the list's button (the View menu's `Show or Hide Tab List`, which is the key the list's drawer has; F6 walks the areas and brings the list's drawer only) and goes with the pointer leaving, Escape or a press in a pane, never while a menu of a
+//! where the strip was. It comes back in that same row while the pointer is in the bar's row, and goes when the pointer is past the margin: the panes never move for it.
+//! With the strip at the foot (`strip_at = "bottom"`, `strip_bottom.rs`) it is not in the layout and comes OVER the panes, the last row of the window. Either one comes and goes as a fade of 120 ms
+//! with a slide of eight points toward its own edge (`Fade`: ease-out coming, ease-in going), and one that is turned round half way goes on from what was drawn. It comes with the pointer in its row, with the key of
+//! the list's button (the View menu's `Show or Hide Tab List`, which is the key the list's drawer has; F6 walks the areas and brings the list's drawer only) and goes with the pointer leaving, Escape or a press in a pane, never while a menu of a
 //! tab, a rename, a tab that is carried or the card of a tab is open. The list's own state is not touched: a window has either the list or the strip, and the state of this one is its own (`Hiding::strip`).
 //!
 //! On the Glass the row lays no fill of its own, as the drawer does not (his A1037c): what lies under it is cut away (`layer_above_strip`), so the glass shows through it as it does through the bar. Where the ground
 //! is solid (Classic) it has the drawer's fill and a shadow.
 
-use super::sidebar_hide::{Glide, drawer_edge};
+use super::sidebar_hide::drawer_edge;
 use super::*;
 use crate::config::StripAt;
-use crate::sidebar::hide::{self, Drawer, Moment};
+use crate::design::{self, motion::Curve};
+use crate::sidebar::hide::{self, Drawer, Moment, Reach};
 use gpui_kit::{AnyElement, MouseExitEvent, Pixels, Point};
+
+/// How the strip last came or went: how much of it was drawn then (0 is away, 1 is all there), where it goes, and since when. It is the strip's own (the list's drawer has its `Glide`): `design::motion::STRIP`
+/// long, on the curve of the way it goes (`Curve::EASE_OUT` coming, `Curve::EASE_IN` going), and a fade that is turned round starts from what was DRAWN, never from the end it was heading for.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Fade {
+    pub(super) from: f32,
+    pub(super) to: f32,
+    pub(super) since: Instant,
+}
+
+impl Fade {
+    /// How much of the strip is drawn at `now`: its opacity, and `design::STRIP_SLIDE` times what is missing is how far it still has to slide. Exactly `to` once the time is over.
+    pub(super) fn at(self, now: Instant) -> f32 {
+        let done = now.saturating_duration_since(self.since).as_secs_f32() / design::motion::STRIP.as_secs_f32();
+        if done >= 1.0 {
+            return self.to;
+        }
+        let curve = if self.to > self.from { Curve::EASE_OUT } else { Curve::EASE_IN };
+        self.from + (self.to - self.from) * curve.at(done.max(0.0))
+    }
+
+    /// Whether its time is over.
+    pub(super) fn over(self, now: Instant) -> bool {
+        now.saturating_duration_since(self.since) >= design::motion::STRIP
+    }
+}
 
 /// What the last pointer event or frame knew of the window that the timer and the next frame need again.
 #[derive(Clone, Copy, Debug, Default)]
@@ -35,26 +65,24 @@ pub(super) struct StripHiding {
     pressed: bool,
     /// The place of the last event was one where no program had the mouse.
     free: bool,
-    /// The timer that ends the 400 ms; none while no clock runs.
-    timer: Option<Task<()>>,
     /// Whether the last frame drew the strip as up.
     was_up: bool,
-    glide: Option<Glide>,
-    /// How far out the strip is in this frame, 0 to 1: `strip_frame` says it before the bar is made and the bar reads it.
+    /// The fade that is on its way, if one is: the strip has no timer, because it waits for nothing.
+    fade: Option<Fade>,
+    /// How much of the strip is there in this frame, 0 to 1 (its opacity): `strip_frame` says it before the bar is made and the bar reads it.
     out: f32,
 }
 
 impl StripHiding {
     pub(super) fn new() -> Self {
-        StripHiding { drawer: Drawer::default(), view: StripView::default(), pressed: false, free: true, timer: None, was_up: false, glide: None, out: 0.0 }
+        StripHiding { drawer: Drawer::default(), view: StripView::default(), pressed: false, free: true, was_up: false, fade: None, out: 0.0 }
     }
 
     /// Everything the setting being off, or the strip going to the other edge, leaves behind.
     pub(super) fn forget(&mut self) {
         self.drawer = Drawer::default();
-        self.timer = None;
         self.was_up = false;
-        self.glide = None;
+        self.fade = None;
         self.out = 0.0;
     }
 }
@@ -100,12 +128,19 @@ impl Workspace {
             || cx.has_active_drag()
     }
 
+    /// How the pointer reaches the strip, in one place: it brings the strip from anywhere in its own row (as deep as the row), twelve points past the row keep it (`design::STRIP_MARGIN`) and it goes at once,
+    /// with the move of the pointer that goes beyond: no wait, so no timer. The list's drawer has its own (`Reach::LIST`).
+    fn strip_reach(&self) -> Reach {
+        Reach { edge: self.strip_own_row(), margin: design::STRIP_MARGIN, leave: Duration::ZERO }
+    }
+
     /// The question of the rule, with what the window knows now. The strip is as high as its own row where it comes (`strip_own_row`), and its edge runs the whole width of the window.
     fn strip_moment(&self, cx: &gpui_kit::App) -> Moment {
         let hiding = &self.sidebar.hiding.strip;
         Moment {
             width: self.strip_own_row(),
             top: 0.0,
+            reach: self.strip_reach(),
             free: hiding.free && hiding.view.active,
             pressed: hiding.pressed,
             held: self.strip_is_held(cx),
@@ -164,9 +199,10 @@ impl Workspace {
             return;
         }
         let place = at.map(|at| self.strip_place(at, view));
-        // The edge is the window's own margin or the bar's row, which no pane covers; a program that has the mouse is asked all the same, for a layout in which a pane would reach it.
+        // The band that brings the strip is its own row: at the top the bar's, which no pane covers, and at the foot the last row over the panes, where a program that has the mouse (a pane that asked for it) keeps the strip
+        // from coming over it.
         let free = match at {
-            Some(at) if hide::at_edge(place, 0.0) => !self.program_has_the_mouse(at, cx),
+            Some(at) if hide::within(place, self.strip_own_row(), 0.0) => !self.program_has_the_mouse(at, cx),
             _ => true,
         };
         let hiding = &mut self.sidebar.hiding.strip;
@@ -177,7 +213,7 @@ impl Workspace {
         self.settle_the_strip(cx);
     }
 
-    /// A button went down: a press anywhere but in the strip puts it away at once. The press goes on to what is under it.
+    /// A button went down: a press anywhere but in the strip's row puts it away at once (the margin past the row is the panes' ground: a press there is theirs). The press goes on to what is under it.
     fn hear_strip_press(&mut self, at: Point<Pixels>, view: StripView, cx: &mut Context<Self>) {
         if !self.strip_hides() {
             return;
@@ -192,10 +228,10 @@ impl Workspace {
         if was != self.strip_is_up() {
             cx.notify();
         }
-        self.arm_the_strip_timer(cx);
     }
 
-    /// The rule asked again, after a pointer event or when the timer ends: the window is drawn again when what is on show changes.
+    /// The rule asked again, after a pointer event: the window is drawn again when what is on show changes. Nothing here waits, so nothing sets a clock: a strip that the pointer has left past the
+    /// margin is gone with the very answer that finds it so, and one that a menu or a rename held goes with the first frame after it is let go (`strip_frame` asks the rule at every frame).
     fn settle_the_strip(&mut self, cx: &mut Context<Self>) {
         let moment = self.strip_moment(cx);
         let was = self.strip_is_up();
@@ -203,26 +239,6 @@ impl Workspace {
         if up != was {
             cx.notify();
         }
-        self.arm_the_strip_timer(cx);
-    }
-
-    /// The timer of the 400 ms, set while a clock runs and put down when none does, as the drawer's is.
-    fn arm_the_strip_timer(&mut self, cx: &mut Context<Self>) {
-        let hiding = &mut self.sidebar.hiding.strip;
-        let Some(left) = hiding.drawer.leaves_in(widgets::now()) else {
-            hiding.timer = None;
-            return;
-        };
-        if hiding.timer.is_some() {
-            return;
-        }
-        hiding.timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(left + Duration::from_millis(20)).await;
-            let _ = this.update(cx, |this, cx| {
-                this.sidebar.hiding.strip.timer = None;
-                this.settle_the_strip(cx);
-            });
-        }));
     }
 
     /// Escape, before it goes to whoever has the keyboard: it puts the strip away, unless a menu or a rename of the strip's is open, which Escape is for. It is the strip's then and goes no further, so a program
@@ -250,8 +266,9 @@ impl Workspace {
 
     // ---- the frame ---------------------------------------------------------------------------------------------------------------------------
 
-    /// Looked at in each frame before it is drawn: what the rule says for this frame, and the glide of the strip at the foot (the strip along the top has none: it is in the bar's row, where a glide would
-    /// be the row's own). It gives how far out the strip is (0 to 1) when it hides, and is read as `strip_out` by the bar that makes the strip's pieces.
+    /// Looked at in each frame before it is drawn: what the rule says for this frame, and the fade of the strip, which comes and goes the same way at either edge (`Fade`; where motion is not wanted it is
+    /// there at once and gone at once). It gives how much of the strip is there (0 to 1: its opacity, and the slide of `design::STRIP_SLIDE` still missing) when it hides, and is read as `strip_out` by the bar that makes the
+    /// strip's pieces.
     pub(super) fn strip_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<f32> {
         let view = view_of(window);
         self.sidebar.hiding.strip.view = view;
@@ -266,27 +283,27 @@ impl Workspace {
         let moment = self.strip_moment(cx);
         let now = widgets::now();
         let up = self.sidebar.hiding.strip.drawer.settle(&moment, now);
-        let moves = widgets::moves() && self.strip_below();
+        let moves = widgets::moves();
         let hiding = &mut self.sidebar.hiding.strip;
         if up != hiding.was_up {
-            let from = hiding.glide.map_or(if hiding.was_up { 1.0 } else { 0.0 }, |glide| glide.at(now));
+            // A fade turned round half way goes on from what was drawn, and takes its own 120 ms from there.
+            let from = hiding.fade.map_or(if hiding.was_up { 1.0 } else { 0.0 }, |fade| fade.at(now));
             hiding.was_up = up;
-            hiding.glide = moves.then_some(Glide { from, to: if up { 1.0 } else { 0.0 }, since: now });
+            hiding.fade = moves.then_some(Fade { from, to: if up { 1.0 } else { 0.0 }, since: now });
         }
-        let out = match hiding.glide {
-            Some(glide) if moves => {
-                if glide.over(now) {
-                    hiding.glide = None;
+        let out = match hiding.fade {
+            Some(fade) if moves => {
+                if fade.over(now) {
+                    hiding.fade = None;
                 } else if !widgets::step_mode() {
                     window.request_animation_frame();
                 }
-                glide.at(now)
+                fade.at(now)
             }
             _ if up => 1.0,
             _ => 0.0,
         };
         hiding.out = out;
-        self.arm_the_strip_timer(cx);
         Some(out)
     }
 

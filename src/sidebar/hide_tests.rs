@@ -13,7 +13,7 @@ fn ms(n: u64) -> Duration {
 
 /// A moment in which nothing special holds: the window is in front, no button is down, nothing of the drawer's is open, nothing covers it.
 fn plain() -> Moment {
-    Moment { width: WIDTH, top: TOP, free: true, pressed: false, held: false, covered: false }
+    Moment { width: WIDTH, top: TOP, reach: Reach::LIST, free: true, pressed: false, held: false, covered: false }
 }
 
 /// A drawer that the pointer at the left edge brought, at `t0`.

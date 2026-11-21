@@ -47,9 +47,9 @@ impl Workspace {
         (height - self.strip_foot()).max(0.0)
     }
 
-    /// The row of the strip at the window's foot, around the pieces that `render_bar` made: as wide as the window, `foot_row()` tall, the room before the first piece that the look keeps (`foot_lead`) and the window's own rim at its end. `out` is how far it has come
-    /// (1 at rest and while the strip is in the layout; it glides between 0 and 1 while a hidden strip comes or goes, `strip_hide.rs`). A strip that hides lies OVER the panes, so it occludes (what is under it
-    /// does not hover or take a press) and has the list drawer's fill where the ground is solid (`drawer_fill`); on the Glass it has none and the layer under it is cut away (`layer_above_strip`).
+    /// The row of the strip at the window's foot, around the pieces that `render_bar` made: as wide as the window, `foot_row()` tall, the room before the first piece that the look keeps (`foot_lead`) and the window's own rim at its end. `out` is how much of it is there
+    /// (1 at rest and while the strip is in the layout; it fades between 0 and 1 while a hidden strip comes or goes, `strip_hide.rs`, and sits `design::STRIP_SLIDE` points lower for what is missing, toward the window's foot). A strip that hides lies OVER
+    /// the panes, so it occludes (what is under it does not hover or take a press) and has the list drawer's fill where the ground is solid (`drawer_fill`); on the Glass it has none and the layer under it is cut away (`layer_above_strip`).
     pub(super) fn strip_foot_row(&self, pieces: gpui_kit::Div, out: f32, fill: Option<Hsla>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let rows = design::top_row();
@@ -60,7 +60,8 @@ impl Workspace {
                 .absolute()
                 .left_0()
                 .right_0()
-                .bottom(px(-height * (1.0 - out)))
+                .bottom(px(-design::STRIP_SLIDE * (1.0 - out)))
+                .when(out < 1.0, |this| this.opacity(out))
                 .h(px(height))
                 .pl(px(rows.foot_lead))
                 .pr(px(INSET))
@@ -78,7 +79,7 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The key `strip_at` was changed (or the layout of the tabs): what the old edge had (a strip that was up, the timer of its 400 ms) is let go, and the strip is drawn at the other edge from the next frame.
+    /// The key `strip_at` was changed (or the layout of the tabs): what the old edge had (a strip that was up, the fade that was on its way) is let go, and the strip is drawn at the other edge from the next frame.
     pub(super) fn strip_at_changed(&mut self, cx: &mut Context<Self>) {
         self.sidebar.hiding.strip.forget();
         cx.notify();

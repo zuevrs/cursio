@@ -267,6 +267,7 @@ impl Workspace {
         Moment {
             width: self.list_room(hiding.view.width),
             top: self.edge_top(),
+            reach: hide::Reach::LIST,
             free: hiding.free && hiding.view.active,
             pressed: hiding.pressed,
             held: self.drawer_is_held(cx),
