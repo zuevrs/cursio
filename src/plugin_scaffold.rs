@@ -517,6 +517,11 @@ pub fn scaffold_plugin(
     if id.chars().next().is_some_and(|first| first.is_ascii_digit()) {
         return Err(format!("plugin id `{id}` begins with a digit, and it is the name of the Rust crate, which Cargo does not take so: begin it with a letter"));
     }
+    // The crate makes a program of the same name (`target/release/ID`), and Cargo refuses the manifest of a crate whose program is called by the name of a folder that it keeps in
+    // `target/release` (`the binary target name `deps` is forbidden, it conflicts with cargo's build directory names`): a plugin made so is one that nothing can build either.
+    if matches!(id, "build" | "deps" | "examples" | "incremental") {
+        return Err(format!("plugin id `{id}` is the name of a folder that Cargo keeps in `target`, and it is the name of the program that the crate makes, which Cargo does not take so: choose another id"));
+    }
     let dir = plugins_dir.join(id);
     if dir.exists() {
         return Err(format!(
