@@ -4,10 +4,10 @@
 use super::first_hour::KnownBad;
 use super::*;
 
-/// Gemini CLI never runs its `SessionStart` and `Notification` hooks over ACP (`google-gemini/gemini-cli` issue 30129, main `203fbc528` of 2026-11-03, seen in
-/// 0.66.0). The card says it as a row of `known_bad` for the ONE version in which it was seen: the issue gives no version that mends it and nobody has run a
-/// later one past `initialize`, so a window that reached beyond 0.66.0 would be a guess. A wider one goes into `known_bad.json` (the file that `known_bad_file`
-/// reads) when a real run of a newer Gemini CLI says so.
+/// Gemini CLI never runs its `SessionStart` and `Notification` hooks over ACP (`google-gemini/gemini-cli` issue 30129, main `203fbc528` of 2026-11-03, first seen in
+/// 0.66.0). The card says it as a row of `known_bad` for the ONE version in which it was first seen: the issue gives no version that mends it, 0.66.1 to 0.67.x were never run
+/// and nothing newer than 0.68.0 was, so a window that reached beyond 0.66.0 would be a guess for them. A real 0.68.0 (2026-11-21) HAS the fault too and is outside the window all
+/// the same: a row for it is a choice of what a person who runs it is told, and none is made. A wider window goes into `known_bad.json` (the file that `known_bad_file` reads) when it is decided.
 #[test]
 fn gemini_says_that_its_hooks_do_not_run_over_acp_for_the_one_version_where_that_was_seen_and_for_no_other() {
     let rows = VendorId::Gemini.spec().known_bad;
@@ -24,7 +24,11 @@ fn gemini_says_that_its_hooks_do_not_run_over_acp_for_the_one_version_where_that
     assert_eq!(row.fix_line, npm.line, "the Update of the row types the line that gets Gemini CLI from the registry");
     assert!(matches!(VendorId::Gemini.spec().update_feed, super::update_feed::Feed::Npm(package) if row.fix_line.ends_with(package)), "the line is for the package that the feed reads");
     assert!(row.covers("0.66.0"));
-    for outside in ["0.65.9", "0.66.1", "0.67.0", "0.68.0", "1.0.0"] {
+    // Mended to the new fact (a real Gemini CLI 0.68.0, 2026-11-21): the fault IS there in 0.68.0 (over ACP no `SessionStart`, `BeforeTool`, `AfterTool` or `Notification` fired; the payloads are in
+    // `gemini_real_hooks_tests`), and the window does not reach it all the same. A row for 0.68.0 is what a person who runs it would be told ("known not to work", with an Update that types the card's npm
+    // line, which installs the newest), so it is a choice that this pin does not make; the other versions here were never run.
+    for outside in ["0.65.9", "0.66.1", "0.67.0", "1.0.0"] {
         assert!(!row.covers(outside), "{outside} is out of the window: nothing says that the fault is there");
     }
+    assert!(!row.covers("0.68.0"), "0.68.0 has the fault (seen on 2026-11-21) and is outside the window until a row for it is chosen");
 }
