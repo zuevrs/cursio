@@ -673,17 +673,23 @@ pub fn field_height(lines: usize) -> f64 {
     LINE * lines.clamp(1, MOST_LINES) as f64
 }
 
-/// The window: the card, the list under it at its longest, and the room round them. It never changes size: what is not card is clear.
+/// A length of the bar, in design points, as the real points that it is drawn at (`scale::lens`): the bar follows the scale of the interface (`quick_entry_ui` takes its `px` from
+/// `scale`), and the window that holds it, which is made in real points, has to be as big as what it holds at that scale and not at a hundred per cent.
+fn real(points: f64) -> f64 {
+    f64::from(crate::scale::lens(points as f32))
+}
+
+/// The window: the card, the list under it at its longest, and the room round them, in real points at the scale of the interface. It never changes size: what is not card is clear.
 pub fn window_height() -> f64 {
-    MARGIN + CARD_MOST + GAP + LIST_MOST + MARGIN
+    real(MARGIN) + real(CARD_MOST) + real(GAP) + real(LIST_MOST) + real(MARGIN)
 }
 
 /// The window on this screen (the whole frame of the one the pointer is on, in the system's coordinates): as wide as the card and its
 /// room, the card centred and its top `DOWN` of the way down, and moved up where the window would end below the screen.
 pub fn bar_frame(screen: Frame, height: f64) -> Frame {
-    let w = WIDTH + 2.0 * MARGIN;
+    let w = real(WIDTH) + 2.0 * real(MARGIN);
     let card_top = screen.y + screen.h * (1.0 - DOWN);
-    let y = (card_top + MARGIN - height).max(screen.y);
+    let y = (card_top + real(MARGIN) - height).max(screen.y);
     let y = if y + height > screen.y + screen.h { screen.y + screen.h - height } else { y };
     Frame { x: screen.x + (screen.w - w) / 2.0, y, w, h: height }
 }
