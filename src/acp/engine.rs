@@ -1017,6 +1017,12 @@ pub struct Engine {
 struct Signing {
     name: String,
     before: Phase,
+    /// The line that is run is the agent's own first screen (`VendorSpec::sign_in_is_first_screen`): it goes on after the person is signed in and they quit it, so its end says
+    /// nothing of whether they were (`login_over`). Only a line that a card's route or the escape of the Thread runs is one.
+    first_screen: bool,
+    /// The line was run in place of the agent's own attempt (`authenticate`) that the Thread gave up (`sign_in_escape`): that attempt still waits in the agent, so when the line fails the
+    /// agent is begun again (`login_over`) and is not asked a second time while it is busy with the first.
+    gave_up_agent: bool,
 }
 
 /// A change of a setting that was asked of the agent and is not answered yet (see `Engine::changes`).
@@ -1458,6 +1464,8 @@ impl Engine {
             // The preview is told once, to the window that is there, by `cursio acp` before the engine has begun: a window that comes later is told the session.
             // The first message that a helper was started with is told once, to the window that is there, as a waiting row: a window that comes later is told the turn that says it.
             chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } | chat::Event::Preview { .. } | chat::Event::PreviewKept | chat::Event::Early { .. } => {}
+            // Where the agent is signing itself in is told to the window that is there, as a sign-in at the terminal is: a window that comes later is not told of one that is over.
+            chat::Event::SignInByAgent { .. } => {}
             // The seconds of a launcher that fetches the agent are a live count and no part of the conversation (`fetching_tick`): a window that
             // comes later is told the next second, and has no use for the one that was.
             chat::Event::Preparing { .. } => {}
@@ -1842,6 +1850,7 @@ impl Engine {
             chat::Input::Sleep => self.sleep(out),
             chat::Input::Wake => self.wake(out),
             chat::Input::StopRun { pid } => self.stop_run(pid, out),
+            chat::Input::SignInAtTerminal => self.sign_in_escape(out),
         }
     }
 

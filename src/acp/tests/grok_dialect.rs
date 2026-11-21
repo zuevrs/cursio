@@ -134,8 +134,11 @@ fn a_stop_in_a_thread_of_grok_is_session_cancel_before_the_answer_to_the_open_as
     assert!(ends[0].starts_with("footer stopped: cancelled"), "{ends:?}");
 }
 
+// MENDED to the new fact (the route of Grok's card, `SignInRoute::AtTerminal`): this pinned `authenticate` with `{"methodId": "grok.com"}` and nothing else, and it still is what the
+// agent is sent when the card's route is the agent's own (`sign_in_route.rs`). The page that Grok's `authenticate` opens ends in a code to paste (the owner's own sign-in, 2026-11-21) and a
+// Thread has no place for a code, so the one way that Grok lists is run as the card's own line at the terminal of the pane, where the code goes in, and Grok is never asked to `authenticate`.
 #[test]
-fn a_signed_out_grok_is_offered_the_one_way_it_lists_and_signs_in_by_it_with_the_method_id_and_nothing_else() {
+fn a_signed_out_grok_is_offered_the_one_way_it_lists_and_signs_in_by_its_own_line_at_the_terminal_of_the_pane_and_never_by_authenticate() {
     let mut talk = Talk::new(grok());
     talk.ev(Ev::Start);
     talk.hears(hello(1));
@@ -147,10 +150,11 @@ fn a_signed_out_grok_is_offered_the_one_way_it_lists_and_signs_in_by_it_with_the
     assert_eq!(title, "Grok is not signed in");
     assert_eq!(offers, ["Grok"]);
     talk.says(chat::Input::Answer { ask, choice: Some(0) });
-    let sent = talk.sent.last().unwrap().clone();
-    // Its headless page gives `authenticate` a `_meta: {headless: true}` for scripts; a Thread is a person's, so it says only the method. What a real Grok does
-    // with that (a browser opening on the Mac, and what it does on a Computer over ssh) is owed to a real sign-in.
-    assert_eq!((sent["method"].as_str(), &sent["params"]), (Some("authenticate"), &json!({"methodId": "grok.com"})));
-    talk.hears(json!({"jsonrpc": "2.0", "id": sent["id"].clone(), "result": {}}));
-    assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
+    assert!(!talk.sent_methods().iter().any(|method| method == "authenticate"), "no page is driven by the agent: {:?}", talk.sent_methods());
+    // Its own line, `grok login`, named by the program that the Thread was started with. What a real `grok login` shows there, and whether its page ends in the same code, is owed to a real sign-in.
+    assert_eq!((talk.logins.clone(), talk.login_programs.clone()), (vec![(vec!["login".to_string()], Vec::new())], vec![Some("grok".to_string())]));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Login { on: true })), "the pane shows its screen for it");
+    // It ends by itself, so the person is back where they were at its end, signed in: the agent is begun again.
+    talk.ev(Ev::LoginDone(Ok(())));
+    assert_eq!(talk.sent_methods().last().map(String::as_str), Some("initialize"));
 }

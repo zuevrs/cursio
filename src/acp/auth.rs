@@ -216,6 +216,36 @@ pub(super) fn how_it_ended(code: Option<i32>, signal: Option<i32>) -> String {
     }
 }
 
+/// Whether a sign-in that was run at the terminal ended (what `how_it_ended` says), as opposed to one that could not be run (`cannot_run`) or was given up on for want of any sign
+/// of the person (`no_sign_of_it`). A first screen that a person quits ends this way whatever its exit status is, and that is how they leave it.
+pub(super) fn program_ended(why: &str) -> bool {
+    why.starts_with("it ended") || why.starts_with("it was ended by")
+}
+
+// ---- signing in at the terminal of the pane, by the card's own line ----------------------------
+
+/// The line that `Sign in` runs at the terminal of this pane for the agent of `card`, started with `start`: the card's own `sign_in` line, the one that the first screen and Settings
+/// run (`firstrun::sign_in_line`), as the program and the words after it. The program is the card's first word, or, where the start line begins with a program of that same file
+/// name (`/Users/me/.local/bin/grok agent stdio`), the start line's own word: what is run is the program that the person set up and never a name that an agent said
+/// (`own_program`). None where the card has no line.
+pub(super) fn terminal_line(card: &crate::vendors::VendorSpec, start: &[String]) -> Option<(String, Vec<String>)> {
+    let mut words = card.sign_in.split_whitespace();
+    let named = words.next()?;
+    let program = match start.first() {
+        Some(first) if crate::os_paths::last_part(first) == crate::os_paths::last_part(named) => first.clone(),
+        _ => named.to_string(),
+    };
+    Some((program, words.map(str::to_string).collect()))
+}
+
+/// What the screen of the pane says above a sign-in that runs there for a card whose page ends in a code (`terminal_line`), where the line ends by itself when the person is signed in.
+pub(super) const SIGNING_IN_HERE: &str =
+    "Signing in at the terminal of this pane: paste the code from the browser if it asks (Ctrl-C there gives it up)";
+
+/// The same where the line is the agent's own first screen (`VendorSpec::sign_in_is_first_screen`): it goes on after the sign-in, so the person quits it to come back.
+pub(super) const SIGNING_IN_ON_ITS_SCREEN: &str =
+    "Signing in at the terminal of this pane: paste the code from the browser if it asks, then quit it to come back";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,5 +520,52 @@ mod tests {
             assert!(!said.contains('?') && !said.ends_with('.') && !said.contains("Sign in to"), "{said}");
         }
         assert_eq!(sign_in_question("  "), "The agent is not signed in", "an agent with no name is not named by nothing");
+    }
+
+    fn words(line: &str) -> Vec<String> {
+        line.split_whitespace().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn the_line_that_a_card_signs_in_by_is_its_program_and_the_words_after_it() {
+        use crate::vendors::VendorId;
+        let grok = VendorId::Grok.spec();
+        assert_eq!(terminal_line(grok, &words("grok agent stdio")), Some(("grok".to_string(), words("login"))));
+        assert_eq!(terminal_line(VendorId::Devin.spec(), &words("devin acp")), Some(("devin".to_string(), words("auth login"))));
+        // A first screen is only its program, with nothing after it.
+        assert_eq!(terminal_line(VendorId::Gemini.spec(), &words("gemini --acp")), Some(("gemini".to_string(), Vec::new())));
+    }
+
+    #[test]
+    fn the_program_that_the_person_started_the_agent_with_is_the_one_that_signs_in_and_a_program_of_another_name_is_not_taken() {
+        use crate::vendors::VendorId;
+        let grok = VendorId::Grok.spec();
+        // The start line's own word, for it is the file that the person set up (a full path, or another install of the same name).
+        assert_eq!(
+            terminal_line(grok, &words("/Users/me/.local/bin/grok agent stdio")),
+            Some(("/Users/me/.local/bin/grok".to_string(), words("login")))
+        );
+        // A launcher that runs the agent (`npx ...`) is no program of the card: the card's own word is run, as the first screen and Settings run it.
+        assert_eq!(terminal_line(grok, &words("npx -y @vendor/grok-acp")), Some(("grok".to_string(), words("login"))));
+        assert_eq!(terminal_line(grok, &[]), Some(("grok".to_string(), words("login"))), "no start line is no reason to run no line");
+    }
+
+    #[test]
+    fn a_card_that_has_no_line_has_no_terminal_to_sign_in_at() {
+        let none = crate::vendors::VendorSpec { sign_in: "", ..*crate::vendors::VendorId::Grok.spec() };
+        assert_eq!(terminal_line(&none, &words("grok agent stdio")), None);
+    }
+
+    #[test]
+    fn a_sign_in_that_ended_is_told_from_one_that_could_not_be_run_or_was_given_up_on() {
+        // What `how_it_ended` says in each of its three ways, whatever the status was: the person quit it, or it quit by itself.
+        for ended in [how_it_ended(Some(0), None), how_it_ended(Some(1), None), how_it_ended(Some(130), None), how_it_ended(None, Some(2)), how_it_ended(None, Some(15)), how_it_ended(None, None)] {
+            assert!(program_ended(&ended), "{ended}");
+        }
+        // And what is not an end of the program: it was not run, it was not waited for, or the person gave no sign of being there.
+        let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+        for other in [no_sign_of_it(Duration::from_secs(900)), cli::cannot_run("grok", &missing), "cannot wait for grok: it went away".to_string(), "there is no program to run".to_string()] {
+            assert!(!program_ended(&other), "{other}");
+        }
     }
 }

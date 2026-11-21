@@ -176,3 +176,46 @@ fn a_signed_out_gemini_is_offered_the_four_ways_it_lists_and_signs_in_by_the_one
     talk.hears(json!({"jsonrpc": "2.0", "id": sent["id"].clone(), "result": {}}));
     assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
 }
+
+// The Google way is the other one. Its page was never run (the real run of 2026-11-21 had a key), and Antigravity's own Google page ended in a code to paste (the owner, 2026-11-21) that a Thread has
+// no place for, so the card sends THIS way to the terminal of the pane (`sign_in_route.rs`); the key way above has no page and stays what the real program did. The pin above is main's and stands as it was.
+#[test]
+fn the_google_way_of_gemini_signs_in_at_the_terminal_and_the_agent_is_not_asked_to_authenticate_for_it() {
+    let mut talk = Talk::new(gemini());
+    talk.ev(Ev::Start);
+    talk.hears(hello(1));
+    // ASSUMED, as in the test above: a signed-out Gemini answers `session/new` with the protocol's `Authentication required` (-32000).
+    talk.hears(wants_signing_in(2));
+    let told = talk.heard();
+    let (ask, _, _, offers) = ask_of(&told);
+    assert_eq!(offers[0], "Log in with Google");
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    // The card's line is run at the terminal: `gemini`, which asks on its first screen how to sign in, with nothing added; the agent is never sent `authenticate`.
+    assert!(!talk.sent_methods().iter().any(|method| method == "authenticate"), "{:?}", talk.sent_methods());
+    assert_eq!(talk.logins.len(), 1, "the card's line is run at the terminal");
+    assert_eq!(talk.login_programs[0].as_deref(), Some("gemini"));
+    assert!(talk.logins[0].0.is_empty(), "its first screen, with nothing added: {:?}", talk.logins[0].0);
+    // Quit after the sign-in, the agent is begun again and greeted, and it goes on to the session.
+    talk.ev(Ev::LoginDone(Ok(())));
+    assert_eq!(talk.sent.last().unwrap()["method"], "initialize", "the agent is begun again: it reads what the sign-in left");
+    talk.hears(hello(last_id(&talk)));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
+}
+
+// The other three ways of the list have no page that was seen to end in a code: the key (`gemini-api-key`, the test above), Vertex AI (an API key too, by its own words) and the gateway (a
+// protocol's `_meta` the client fills). Each is sent `authenticate` by the agent and nothing is run at the terminal.
+#[test]
+fn the_ways_of_gemini_that_have_no_page_are_sent_authenticate_and_nothing_is_run_at_the_terminal() {
+    for (choice, id) in [(1usize, "gemini-api-key"), (2, "vertex-ai"), (3, "gateway")] {
+        let mut talk = Talk::new(gemini());
+        talk.ev(Ev::Start);
+        talk.hears(hello(1));
+        talk.hears(wants_signing_in(2));
+        let told = talk.heard();
+        let (ask, _, _, _) = ask_of(&told);
+        talk.says(chat::Input::Answer { ask, choice: Some(choice) });
+        let sent = talk.sent.last().unwrap().clone();
+        assert_eq!((sent["method"].as_str(), &sent["params"]), (Some("authenticate"), &json!({"methodId": id})), "way {id}");
+        assert!(talk.logins.is_empty(), "way {id}: no page, so nothing is run at the terminal: {:?}", talk.logins);
+    }
+}

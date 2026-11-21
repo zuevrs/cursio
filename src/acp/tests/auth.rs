@@ -28,9 +28,11 @@ fn an_agent_that_wants_signing_in_is_signed_in_or_told_how() {
 
 #[test]
 fn an_agent_that_wants_signing_in_offers_the_ways_to_a_person_who_is_there() {
+    // MENDED to the new fact: Gemini CLI signs in at the terminal of the pane now (`sign_in_route.rs`), so it no longer stands for an agent that is asked to `authenticate`: this is one with no card,
+    // which does, with the two ways that Gemini listed.
     let hello = json!({"jsonrpc": "2.0", "id": 1, "result": {
         "protocolVersion": 1,
-        "agentInfo": {"name": "gemini", "title": "Gemini CLI"},
+        "agentInfo": {"name": "fake", "title": "Fake agent"},
         "authMethods": [{"id": "oauth", "name": "Log in with Google"}, {"id": "key", "name": "API key"}],
     }});
     let wants = |id: u64| json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "API key is missing"}});
@@ -46,7 +48,7 @@ fn an_agent_that_wants_signing_in_offers_the_ways_to_a_person_who_is_there() {
     let (ask, what, title, offers) = ask_of(&told);
     assert_eq!(what, chat::AskKind::Question);
     // Said as the fact it is, in the words of a person, and not as a question that the agent asks (build240, his A712).
-    assert_eq!(title, "Gemini CLI is not signed in");
+    assert_eq!(title, "Fake agent is not signed in");
     assert_eq!(offers, ["Log in with Google", "API key"]);
     assert!(
         told.iter().any(|event| matches!(event, chat::Event::Ask { details, .. } if details == &vec![Detail::Output("API key is missing".into())])),
@@ -377,8 +379,9 @@ fn a_way_to_sign_in_at_the_terminal_is_said_to_be_one_only_where_somebody_is_at_
 
 // ---- a sign-in that is not waited for for ever
 
-fn gemini_hello() -> Value {
-    json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "gemini", "title": "Gemini CLI"},
+/// The greeting of an agent with no card that lists two ways and signs itself in (MENDED to the new fact: this was Gemini CLI's, which signs in at the terminal of the pane now).
+fn signing_hello() -> Value {
+    json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "fake", "title": "Fake agent"},
         "authMethods": [{"id": "oauth", "name": "Log in with Google"}, {"id": "key", "name": "API key"}]}})
 }
 
@@ -388,7 +391,7 @@ const NO_SIGN: &str = "no sign of the sign-in for 15 minutes; run it again";
 fn signing_in_by_the_agent() -> (Talk, Value) {
     let mut talk = Talk::new(chatty());
     talk.ev(Ev::Start);
-    talk.hears(gemini_hello());
+    talk.hears(signing_hello());
     talk.hears(wants_signing_in(2));
     let (ask, ..) = ask_of(&talk.heard());
     talk.says(chat::Input::Answer { ask, choice: Some(0) });
@@ -474,7 +477,7 @@ fn what_the_agent_says_and_a_key_that_is_pressed_are_signs_of_life_of_a_sign_in_
 fn a_sign_in_that_was_asked_for_by_name_is_the_end_of_the_chat_when_it_is_given_up_on() {
     let mut talk = Talk::new(Options { auth: Some("oauth".into()), ..options(false) });
     talk.ev(Ev::Start);
-    talk.hears(gemini_hello());
+    talk.hears(signing_hello());
     assert_eq!(talk.sent.last().unwrap()["method"], "authenticate");
     talk.later(SIGN_IN_WITHIN - Duration::from_secs(5));
     talk.ev(Ev::Tick);

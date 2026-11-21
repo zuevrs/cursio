@@ -131,8 +131,11 @@ fn the_handshake_of_devin_is_read_as_its_card_says_and_the_session_is_asked_for_
     assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { who, ready: true, .. } if who == "Devin")), "the Thread says the card's name, not `Devin Agent`: {told:?}");
 }
 
+// MENDED to the new fact (the route of Devin's card, `SignInRoute::AtTerminal`): this pinned `authenticate` with `devin-browser`, which is still what the agent is sent when the card's
+// route is the agent's own (`sign_in_route.rs`). Devin's page gives a one-time code to paste (the owner, 2026-11-21) and a Thread has no place for it, so the one way that Devin lists is
+// run as the card's own line, `devin auth login`, at the terminal of the pane, and Devin is never asked to `authenticate`.
 #[test]
-fn a_devin_that_wants_signing_in_offers_its_one_way_and_signs_in_by_it() {
+fn a_devin_that_wants_signing_in_offers_its_one_way_and_signs_in_by_its_own_line_at_the_terminal_of_the_pane() {
     // That `session/new` of a Devin that is signed out is answered with `Authentication required` is ASSUMED (the real words and code are unseen, and `real_checks_owed`
     // lists it): what is pinned is what the engine does with the one way that the real `initialize` lists.
     let mut talk = Talk::new(Options { command: devin_command(), ..chatty() });
@@ -146,11 +149,16 @@ fn a_devin_that_wants_signing_in_offers_its_one_way_and_signs_in_by_it() {
     assert_eq!(title, "Devin is not signed in");
     assert_eq!(offers, ["Log in with browser"]);
     talk.says(chat::Input::Answer { ask, choice: Some(0) });
-    let sent = talk.sent.last().unwrap();
-    assert_eq!((&sent["method"], &sent["params"]["methodId"]), (&json!("authenticate"), &json!("devin-browser")));
-    let id = sent["id"].as_u64().unwrap();
-    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
-    assert_eq!(talk.sent.last().unwrap()["method"], "session/new", "the session is asked for again once it is signed in");
+    assert!(!talk.sent_methods().iter().any(|method| method == "authenticate"), "no page is driven by the agent: {:?}", talk.sent_methods());
+    // `devin auth login` ends by itself, so a program that ended well is a person who is signed in. That it ends at exit 0 once the code is pasted is NOT SEEN: it was not run.
+    assert_eq!((talk.logins.clone(), talk.login_programs.clone()), (vec![(vec!["auth".to_string(), "login".to_string()], Vec::new())], vec![Some("devin".to_string())]));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Login { on: true })), "the pane shows its screen for it");
+    talk.ev(Ev::LoginDone(Ok(())));
+    assert_eq!(talk.sent.last().unwrap()["method"], "initialize", "the agent is begun again once it is signed in");
+    let mut again = devin_initialize();
+    again["id"] = json!(last_id(&talk));
+    talk.hears(again);
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new", "and the session is asked for after it");
     let id = talk.sent.last().unwrap()["id"].as_u64().unwrap();
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "s1"}}));
     assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
