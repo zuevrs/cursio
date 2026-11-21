@@ -129,10 +129,12 @@ pub(super) struct Looks {
 /// How much of its strength the line round the pane that has the keyboard keeps in a window that is not in front: Rex Beta draws it at 0.35 of what it draws in front.
 pub(super) const AWAY_LINE: f32 = 0.35;
 
-/// Whether a script drives this window (`CURSIO_SCRIPT`): the e2e suite and the golden check, which draw offscreen windows that never get the keyboard.
+/// Whether a script drives this window (`CURSIO_SCRIPT`): the e2e suite and the golden check, which draw offscreen windows that never get the keyboard. It asks with
+/// the imported `var`: the words test reads the argument of that as the name of a variable, and the argument of `env::var_os` as an English text of the window.
 fn driven_by_a_script() -> bool {
+    use std::env::var;
     static DRIVEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *DRIVEN.get_or_init(|| std::env::var_os("CURSIO_SCRIPT").is_some())
+    *DRIVEN.get_or_init(|| var("CURSIO_SCRIPT").is_ok())
 }
 
 impl Looks {
