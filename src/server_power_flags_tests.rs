@@ -36,8 +36,8 @@ const FULL: &str = "for full access";
 const EDITS: &str = "to change files without asking";
 
 /// The widest start word of each card that names one: the program and the word that the card says is Full. pi has no word (it is Full by what it
-/// is), and dsh says nothing, so it is the other test. Grok's `--always-approve` is not a row of this table (its own pins: `vendors::grok_real_card_tests`, and the lines in
-/// `a_persons_own_start_with_any_of_these_words_is_never_capped_and_a_card_that_says_nothing_is_never_refused` below).
+/// is), and dsh says nothing, so it is the other test. Grok has its row since its card has the words of its real help (`--always-approve` is Full: the pins of the card are
+/// `vendors::grok_real_card_tests`, and the lines in `a_persons_own_start_with_any_of_these_words_is_never_capped_and_a_card_that_says_nothing_is_never_refused` below read it too).
 const WIDEST: &[(&str, &[&str])] = &[
     ("claude", &["claude", "--dangerously-skip-permissions"]),
     ("codex", &["codex", "--dangerously-bypass-approvals-and-sandbox"]),
@@ -52,6 +52,9 @@ const WIDEST: &[(&str, &[&str])] = &[
     ("devin", &["devin", "--permission-mode", "dangerous"]),
     // Droid (its card): `--skip-permissions-unsafe` is the word of `droid exec` that asks for no prompt at all, which Factory's page words as unsafe; `--auto high` is as wide, a row of the card's own table.
     ("droid", &["droid", "--skip-permissions-unsafe"]),
+    // Grok (its card, 1.0.89): `--always-approve` is the word of its help that auto-approves every tool execution. Mended to the NEW fact (the stack of the six agents: the card of Grok
+    // had no word at Full when the table was written, and has three now), so the table has a row for every card that has a word at Full, as the test below says.
+    ("grok", &["grok", "--always-approve"]),
 ];
 
 /// A start of each card that has a step between a plain start and the widest: it asks to change files without asking.
