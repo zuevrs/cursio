@@ -49,6 +49,7 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/chat_ui/rows.rs", "shimmer 2", "-", "inside the rows of a Thread: the words of a thought that goes on and the action of the line of a batch that is open, named for the next look"),
     ("src/chat_ui/side/card.rs", "breathing 2", "-", "the side Thread is a Thread of its own, asked on the side of another: its own mark pulses while it works"),
     ("src/chat_ui/side/live.rs", "shimmer 1", "-", "the live line of the side Thread: a second Thread, so a second line that moves is right"),
+    ("src/chat_ui/sign_in_way.rs", "spinner 1", "-", "the arc of an agent that signs itself in over the pill, as the arc of one that starts: the person is at the agent's page in a browser, so no live line stands and no agent is at work in a Thread"),
     ("src/chat_ui/view_strips.rs", "spinner 2, shimmer 2", "pill 2", "the pill asks the rule (still while the live line stands); the arcs are a computer that reconnects and an agent that starts, which have no live line"),
     ("src/controls.rs", "spinner 1", "-", "the waiting state of a block of settings that is not ready: not an agent's work"),
     ("src/design/gallery.rs", "spinner 1", "-", "the page of the design shows the loader beside the other marks of a state"),

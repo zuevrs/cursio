@@ -322,6 +322,9 @@ mod thread_card;
 mod suggest;
 // The capsule of a question that the agent asks and does not wait for (`Event::Later`): `? 2 questions` at the end of the working line, which opens the card.
 mod later_ask;
+// Where a sign-in goes when the page that the agent opens ends in a code: the line under `Sign in` of an agent that signs in at the terminal of the pane, and the pill on the
+// field's edge that offers that terminal while an agent signs itself in.
+mod sign_in_way;
 // The card of the helpers that one agent started, from three of them on: one head that counts them, a row for each, `Stop all`, and the ones that are over folded.
 mod helper_group;
 // What a helper's own Thread says: whose helper it is and the brief that it was sent, and where each answer went.

@@ -690,3 +690,5 @@ mod edit_box_chip;
 mod command_card;
 // The composer's numbers: the one row of 40, the model's chip, the four round buttons as one disc of 24, the 8 over the first line, a field that grows to three quarters of its pane (420 at most) and the line under it at 20 (his A933e, A964e, A1028, A1037g, A959).
 mod zone_s13_numbers;
+// Where a sign-in goes when the page that the agent opens ends in a code: the line under `Sign in` of an agent that signs in at the terminal, the pill that offers the terminal while another agent signs itself in, and the pane that is the sign-in's while the line runs (the owner's words of 2026-11-21).
+mod sign_in_way;

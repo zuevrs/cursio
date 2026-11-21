@@ -250,6 +250,10 @@ pub(crate) struct Spec {
     /// The card is the approval of a plan that is answered in the field (`plan_ready`): the row of the Thread that holds the plan, which the list beside `Implement` reads for
     /// `Implement in a new Thread` and `Copy plan`. `spec_of` leaves it empty; the Thread's dock fills it (`ChatView::ask_spec`).
     pub plan_at: Option<usize>,
+    /// What a sign-in card says under `Sign in` where its agent's card sends the way to the terminal of the pane (`SignInRoute::AtTerminal`, `ChatView::sign_in_card_line`): that the
+    /// agent's own screen opens, what to do there and that the Thread is where the person is back. The Thread's dock fills it where the window knows the agent
+    /// (`ChatView::sign_in_card_line`); `spec_of` leaves it unsaid.
+    pub sign_opens: Option<String>,
 }
 
 /// What a card that asks to sign in says of going on with another agent (his A916a: «А почему продолжить в Клауд коде. А если нет его. А если вообще больше ничего нет»).
@@ -869,6 +873,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         way_on: WayOn::Unsaid,
         later: shape.later,
         plan_at: None,
+        sign_opens: None,
     };
     let rows_of = |spec: &mut Spec, leave: Option<usize>| {
         spec.rows = ask
@@ -1939,7 +1944,14 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     };
     // The rows of a sign-in answer by a press and the card has no button to give it up: its foot would be an empty strip, unless the way on is there.
     let bare = spec.sign_in && matches!(spec.foot, Foot::Pick) && spec.answers_by_pick() && !draft.other && !matches!(spec.way_on, WayOn::Agents { .. });
-    named(card.when(!bare, |card| card.child(foot)), move || format!("chat-ask-{id}")).into_any_element()
+    // Under `Sign in` of a card whose agent signs in at the terminal of the pane (`ChatView::sign_in_card_line`): one quiet line of what happens when it is pressed, where the code that
+    // the browser shows is pasted, and where the person is back.
+    let opens = spec
+        .sign_opens
+        .as_ref()
+        .filter(|_| spec.sign_in)
+        .map(|line| named(anatomy::sub(dim(theme)).child(SharedString::from(line.clone())), move || format!("chat-ask-{id}-opens")));
+    named(card.when(!bare, |card| card.child(foot)).children(opens), move || format!("chat-ask-{id}")).into_any_element()
 }
 
 /// How many lines of what the agent said of why it wants signing in are shown when `Details` is open: what is longer is the agent's own screen's.
@@ -2186,6 +2198,7 @@ mod tests {
             way_on: WayOn::Unsaid,
             later: false,
             plan_at: None,
+            sign_opens: None,
         }
     }
 
