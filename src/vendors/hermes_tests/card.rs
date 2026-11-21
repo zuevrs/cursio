@@ -31,8 +31,11 @@ fn it_is_started_as_its_own_screen_and_as_a_thread_by_the_command_its_page_gives
     assert_eq!(spec.default_acp_command, Some("hermes acp"), "its page: `hermes acp` serves the protocol on stdio");
     assert!(!spec.requires_base_binary_on_path, "`hermes acp` is the program itself and no adapter in front of it");
     assert!(!spec.starts_as_thread, "it has a screen of its own that is worth a pane, so a new tab of it opens the screen");
-    assert_eq!(spec.initial_prompt_flag, None, "its page names no flag that takes a first prompt");
-    assert_eq!(spec.version_args, None, "no saved page says how its program prints a version, and `acp --check` is not a version word");
+    assert_eq!(spec.initial_prompt_flag, None, "no flag in its `--help` takes a first message and leaves the screen open: `-z PROMPT` is a one-shot that prints and ends");
+    // Mended to the new fact (the real look at 0.23.2): `hermes --version` prints `Hermes Agent v0.23.2 (2026.9.24) · upstream 27ea115f`, so the card asks with the flag (`seen.rs` reads the line).
+    // The pin said that no saved page tells how its program prints a version.
+    assert_eq!(spec.version_args, Some(&["--version"][..]), "its program answers `--version`");
+    // A bound with room, not a mean: 5 to 12 s and 5 to 13 s on the first runs (25 s together, which the default of 20 s would tell as silent), 0.8 s and 2.5 s on a warm home.
     assert_eq!(spec.typical_start_secs, 45, "`initialize` took 5 to 12 s and a session 5 to 13 s, so the default wait of 20 s would tell a normal start as silent");
     assert_eq!(spec.first_session_within_secs, Some(300), "the first `session/new` of a new home took over 120 s, which is what every other session is given (b2793)");
 }
