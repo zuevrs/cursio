@@ -120,3 +120,5 @@ Comes back when the pointer touches the top edge	Возвращается, ко�
 Comes up when the pointer touches the bottom edge	Поднимается, когда указатель касается нижнего края
 Put the tabs at the bottom	Поставить вкладки внизу
 Put the tabs at the top	Поставить вкладки вверху
+Slides out at the left edge or on a swipe right	Выезжает у левого края или по свайпу вправо
+Slides out at the right edge or on a swipe left	Выезжает у правого края или по свайпу влево
