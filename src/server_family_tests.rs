@@ -95,10 +95,13 @@ impl Fixture {
     }
 
     /// A pane whose program is a program of its own under the shell, as an agent's is, named `name`: the command file of the test says `AGENT READY`
-    /// and then waits in `ping`, which writes nothing, so the pane is quiet and has a program in front that is none of the shell's. Ready when `ps` says so.
+    /// and then waits in `ping`, which writes nothing, so the pane is quiet and has a program in front that is none of the shell's. Ready when `ps` says so. The wait is
+    /// fifteen minutes: every verb is a program of its own, and a PC that scans each program that it starts needs seconds for one, so the two tests that run one dozens of
+    /// times took over two minutes and then five, which a wait of two did not outlast (the pane had its shell in front again and no state). It ends with the server that a
+    /// test started (`Started`), whatever is left of the wait.
     pub(super) fn agent(&self, name: &str) -> u32 {
         let file = self.home().join("agent.cmd");
-        std::fs::write(&file, "@echo off\r\necho AGENT READY\r\nping -n 120 127.0.0.1 > nul\r\n").unwrap();
+        std::fs::write(&file, "@echo off\r\necho AGENT READY\r\nping -n 900 127.0.0.1 > nul\r\n").unwrap();
         let said = self.cursio(&["spawn", "--name", name, "--cwd", &self.home().to_string_lossy(), "--run", &file.to_string_lossy()]);
         assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
         let pane: u32 = said.out.trim().parse().unwrap_or_else(|_| panic!("the number of the pane: {said:?}"));
