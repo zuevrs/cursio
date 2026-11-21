@@ -646,7 +646,7 @@ fn hooked_cards() -> Vec<&'static crate::vendors::VendorSpec> {
     crate::vendors::views::ordered(crate::vendors::all(), ORDER, |spec| spec.hooks.is_some(), |vendor| vendor.spec())
 }
 
-/// `cursio hooks install|uninstall|status [claude|codex|gemini|cursor|grok|pi|opencode|dsh]`.
+/// `cursio hooks install|uninstall|status [claude|codex|gemini|cursor|grok|droid|pi|opencode|dsh]`.
 /// Without an agent named, the ones that are installed on this computer.
 pub fn command(verb: &str, args: &[String]) -> i32 {
     let which = args.iter().find(|arg| !arg.starts_with('-')).map(String::as_str);

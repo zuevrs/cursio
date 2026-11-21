@@ -32,7 +32,8 @@ fn droid_is_got_with_the_one_line_of_its_page_and_signs_in_by_its_own_program() 
     let lines: Vec<(&str, &str)> = spec.install.iter().map(|way| (way.label, way.line)).collect();
     assert_eq!(lines, [("curl", "curl -fsSL https://app.factory.ai/cli | sh")]);
     assert_eq!(spec.sign_in, "droid", "no saved page names a command for a login: the program's own first screen asks");
-    assert!(spec.version_args.is_none(), "no saved page names a flag that prints its version");
+    // Mended to the new fact (the real Droid 1.17.0, 2026-11-21): `droid --version` printed `1.17.0`, so the card names the flag; it was none while no page and no look had one.
+    assert_eq!(spec.version_args, Some(&["--version"][..]), "`droid --version` printed `1.17.0` on the real program");
     assert!(spec.known_bad.is_empty(), "no version of it was seen not to work");
 }
 
@@ -55,12 +56,14 @@ fn the_first_screen_and_the_agents_page_show_that_line_and_type_that_sign_in_and
 }
 
 #[test]
-fn droid_has_a_ready_dot_where_its_program_is_and_nothing_for_continue_to_write() {
+fn droid_has_a_ready_dot_where_its_program_is_and_continue_writes_its_hooks() {
     assert_eq!(Dot::of_row(&row(true)), Dot::Ready, "its program is here and it cannot say it is signed out");
     assert_eq!(Dot::of_row(&row(false)), Dot::NotInstalled);
-    // Its card names no hooks and it says nothing of itself, so there is nothing that Continue could write: it has no row in the plan, ready or not.
-    assert!(droid().hooks.is_none() && !droid().first_screen.tells_by_itself);
-    assert!(plan(&[row(true)], true).agents().is_empty(), "a ready agent with nothing to be given is not in the plan");
+    // Mended to the new fact (the real Droid 1.17.0, `droid_hooks_tests`): its card has hooks now, so Continue has something to write for it and a ready Droid is in the plan. The pin said that its
+    // card named no hooks and that it says nothing of itself, so that it had no row in the plan; a Droid that is not installed is still never written to.
+    assert!(droid().hooks.is_some() && !droid().first_screen.tells_by_itself);
+    assert_eq!(plan(&[row(true)], true).agents(), [agent()], "a ready Droid is given its hooks");
+    assert!(plan(&[row(false)], true).agents().is_empty(), "one that is not installed is never written to");
     let with_pi = plan(&[row(true), Row { agent: Agent::of_program("pi").unwrap(), ..row(true) }], true);
-    assert_eq!(with_pi.agents(), [Agent::of_program("pi").unwrap()], "the agents that can be given something stay in it");
+    assert_eq!(with_pi.agents(), [agent(), Agent::of_program("pi").unwrap()], "the agents that can be given something are in it, in the order of the rows");
 }

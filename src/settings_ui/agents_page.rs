@@ -212,14 +212,14 @@ fn left_alone(agent: welcome::Agent) -> Vec<String> {
     vec![format!("{}: {}", agent.title(), tr!(TRIAL_WORDS))]
 }
 
-/// Where the files of the agents are read and written. A test gives it a folder of its own: Grok and dsh keep theirs where `Folders`
+/// Where the files of the agents are read and written. A test gives it a folder of its own: Grok, dsh and Droid keep theirs where `Folders`
 /// has no place for them, and every other agent's files, the extension of pi and OpenCode too, are in the folder that `Folders` gives it.
 #[derive(Clone)]
 pub(crate) struct Places {
     pub library: Library,
     pub folders: Folders,
-    /// A throwaway home: where Grok keeps its files, and dsh. None is this person's computer.
-    throwaway: Option<(PathBuf, PathBuf)>,
+    /// A throwaway home: where Grok keeps its files, and dsh, and Droid (its hooks are in its folder since the real Droid 1.17.0 was seen). None is this person's computer.
+    throwaway: Option<(PathBuf, PathBuf, PathBuf)>,
     /// Whether the data folder of this window is not the person's own (a trial: `CURSIO_HOME` is a folder of its own) while the folders of the agents are still the person's. Such a window
     /// shows how an agent stands there and never writes in its folders (b2362).
     trial: bool,
@@ -238,7 +238,7 @@ impl Places {
         Places {
             library: Library::at(home.join("library")),
             folders: Folders::under(home),
-            throwaway: Some((kept(welcome::Agent::Grok), kept(welcome::Agent::Dsh))),
+            throwaway: Some((kept(welcome::Agent::Grok), kept(welcome::Agent::Dsh), kept(welcome::Agent::from(crate::vendors::VendorId::Droid)))),
             trial: false,
         }
     }
@@ -249,12 +249,13 @@ impl Places {
         Places { library: Library::at(data.join("library")), trial: true, ..Places::under(home) }
     }
 
-    /// The folder of an agent that is not asked of `Folders`: Grok's and dsh's, in a throwaway home.
+    /// The folder of an agent that is not asked of `Folders`: Grok's, dsh's and Droid's, in a throwaway home.
     fn kept(&self, agent: welcome::Agent) -> Option<&std::path::Path> {
-        let (grok, dsh) = self.throwaway.as_ref()?;
+        let (grok, dsh, droid) = self.throwaway.as_ref()?;
         match agent {
             welcome::Agent::Grok => Some(grok),
             welcome::Agent::Dsh => Some(dsh),
+            _ if agent.id() == crate::vendors::VendorId::Droid => Some(droid),
             _ => None,
         }
     }

@@ -69,7 +69,8 @@ fn the_first_screens_word_of_how_an_agent_is_watched_is_the_cards_and_the_models
         // The first screen used to say it from `hooks.is_some()`; the model says it from the card's own word. They are one fact for every card, so
         // that moving to the model changed nothing that was drawn.
         // Mended to the new fact (the card of Droid): they were one fact while the only card with no hooks was omp's. A card that tells Cursio by itself has no hooks (nothing is written to
-        // watch it), and a card with no hooks that does not tell itself (Droid's: its pages show no file that holds a person's own hooks) is one that Continue has nothing to write for.
+        // watch it), and a card with no hooks that does not tell itself is one that Continue has nothing to write for. Droid was such a card (its pages showed no file for its hooks) until the real
+        // Droid 1.17.0 of 2026-11-21 gave it its hooks (`droid_hooks_tests`); no card is of that kind now, and the rule stands for the card that is added.
         assert!(!agents_health::tells_itself(card) || card.hooks.is_none(), "{agent:?}: a card that tells Cursio by itself has no hooks");
         assert_eq!(card.hooks.is_none() && !agents_health::tells_itself(card), !plan::continue_can_write_for(card), "{agent:?}: no hooks and no word of itself is nothing for Continue to write");
         assert_eq!(Gets::of(agent).watching == Watching::Itself, agents_health::tells_itself(card), "{agent:?}: the word of the plan");

@@ -216,6 +216,12 @@ mod droid_slices_tests;
 mod droid_look_tests;
 #[cfg(test)]
 mod droid_windows_tests;
+// What a real Droid 1.17.0 showed the orchestrator (2026-11-21) and the card now says: its hooks, merged into the two files of its folder that hold them (`droid_hooks_tests`), and the
+// variable that names its home, its version flag, its list of servers, its screen's model and what it keeps for Windows (`droid_seen_tests`).
+#[cfg(test)]
+mod droid_hooks_tests;
+#[cfg(test)]
+mod droid_seen_tests;
 // What the card of Hermes Agent says and what each of its slices stands on (`hermes.rs`), one file of tests for each item of it.
 #[cfg(test)]
 mod hermes_tests;
@@ -333,6 +339,17 @@ pub struct McpCliSetup {
     pub remove_args: &'static [&'static str],
     /// Whether `add_prefix` takes a dynamic description string followed by `"--"` (`pi mcp add`).
     pub deferred_description: bool,
+}
+
+/// What the value of the variable that moves an agent's folder (`config_env_vars`) names. Most agents are told the folder itself
+/// (`CLAUDE_CONFIG_DIR=/x` makes `/x` the folder). Droid is told the folder that HOLDS its folder: with `FACTORY_HOME_OVERRIDE=/x` it reads
+/// `/x/.factory/settings.json` and makes `.factory` under `/x` (seen on Droid 1.17.0), as if `/x` were the person's home.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HomeVariable {
+    /// The value is the agent's folder.
+    Folder,
+    /// The value is the agent's HOME: the folder is `default_home_rel` below it.
+    Parent,
 }
 
 /// What the provider's own mark is drawn in: the colours of its original icon, sampled from an icon that is on the developer's Mac and
@@ -1480,6 +1497,26 @@ impl VendorSpec {
                 VendorId::Omp => omp::omp_folder(),
                 _ => crate::os_paths::below(&crate::procinfo::home().unwrap_or_default(), self.default_home_rel),
             },
+        }
+    }
+
+    /// What the value of this card's variable names (`HomeVariable`). A method and not a field of the card, as `terminal_stop` and `refusal` are, so that the cards that say nothing are not
+    /// touched by it: they name the folder itself, and a card whose variable names the home that holds its folder says so in its own file (`droid::HOME_VARIABLE`).
+    pub const fn home_variable(&self) -> HomeVariable {
+        match self.id {
+            VendorId::Droid => droid::HOME_VARIABLE,
+            _ => HomeVariable::Folder,
+        }
+    }
+
+    /// The agent's folder for an environment that `var` answers for (what a variable of `config_env_vars` says; none, or an empty word, is no word) and for the person's home `home`: the value
+    /// of the first of those variables that is set, taken as the folder itself or as the home that holds it (`home_variable`); else `default_home_rel` below `home`.
+    pub fn home_given(&self, var: impl Fn(&str) -> Option<std::ffi::OsString>, home: Option<PathBuf>) -> PathBuf {
+        let said = self.config_env_vars.iter().find_map(|name| var(name).filter(|value| !value.is_empty()));
+        match (said, self.home_variable()) {
+            (Some(value), HomeVariable::Folder) => PathBuf::from(value),
+            (Some(value), HomeVariable::Parent) => self.default_home_in(Path::new(&value)),
+            (None, _) => self.default_home_in(&home.unwrap_or_default()),
         }
     }
 

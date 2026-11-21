@@ -1,30 +1,53 @@
 //! Vendor specification for Droid (Factory's coding agent, the program `droid`).
 //!
-//! Every fact here is from a page that Factory publishes for `droid exec`, from the entry for Droid in the Agent Client Protocol registry, or from the one
-//! real `initialize` of Droid 1.14.0 that was recorded (no sign-in, no session). What none of them says is `None`, empty or `Unknown` on its own line
-//! and is never guessed: how its hooks are written and the words of its tool results are the two that matter most. Where it keeps its sessions is known now
+//! Two kinds of fact stand here, and each line says which. SEEN is what the orchestrator saw of a real Droid 1.17.0 on 2026-11-21 (`R12` of
+//! `.par/ref/real_checks_matrix.md`; the files are `.par/runs/agents_here/droid/`, `FACTS.md` first: a private home, no sign-in and no real model of Factory's, nothing of the person's own;
+//! the author of this card did not run Droid and read those files): `droid --version` prints `1.17.0`; `initialize` over ACP is answered the same on 1.14.0 and on 1.17.0, which his Droid reached by updating
+//! itself (so a Thread starts it with the two variables of `START_ENV`); the program's own screen begins with a login wall and `session/new` is refused with `-32000`
+//! `Authentication required` until someone is signed in; `droid exec -m custom:...` runs a custom model with no sign-in at all; `droid mcp add` writes
+//! `<home>/.factory/mcp.json`; hooks run from `<home>/.factory/hooks.json` (six events fired, and their reports are the fixtures of `droid_hooks_tests`: `SessionStart`, `UserPromptSubmit`,
+//! `PreToolUse`, `PostToolUse`, `Stop`, `SessionEnd`); and `FACTORY_HOME_OVERRIDE=<dir>` moves the HOME of Droid, so that its folder is `<dir>/.factory` (`HOME_VARIABLE`). PAGES is what only Factory's pages
+//! and the registry's entry for Droid say: the fields of a hook's report, how its two files of hooks combine (`Spot`), the settings of a custom model, the flags of `droid exec`.
+//! What neither a look nor a page says is `None`, empty or `Unknown` on its own line and is never guessed. Where it keeps its sessions is known now
 //! (`~/.factory/sessions/<folder>/<id>.jsonl`, one UUID for each) and Cursio still reads none of those files: it goes back to a session by its id and asks Droid for
 //! its list (`asked_sessions`), as it asks Gemini CLI.
+//!
+//! One switch of Droid's own is named here for the checks that need no account: with `FACTORY_AIRGAP_ENABLED=true` (the banner then reads `v1.17.0 - Airgap` and the
+//! identity is `airgapped-user`) the screen starts with no login wall and a custom model of the private home answers in it and over ACP (`droid exec --output-format
+//! acp-daemon`: `initialize` in 0.5 s, `session/new` accepted, the modes `normal`, `spec`, `auto-low`, `auto-medium` and `auto-high`). It is for those checks and for a
+//! person who has his own router; it hides the sign-in, so Cursio never sets it for anyone (`START_ENV` has no such word, and a pin says so). With that switch the signed-in screen was
+//! seen (a box shut by a rounded frame, with the mode over it and `? for help` under it: `draft_frame`) and so was `droid --resume <id>` opening the conversation that a Thread made (`session`). Not seen
+//! yet, and so written as nothing here: what the box holds while words are typed in it and a turn runs, a `Notification` hook, `SubagentStop` and `PreCompact`.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
 
 use super::effort_look::DEFAULT_EFFORT_LOOK;
-use super::{VendorId, VendorSpec};
+use super::{VendorHooks, VendorId, VendorSpec};
+use crate::hooks::{Told, Verdict, run_for, step, text};
+use crate::install::{Done, Hooked, change_keeping_first, hooks_add, hooks_remove, parse_json, pretty, read_for_status, shown, words_of};
+use crate::wire::AgentState;
 
 /// What `droid` is started with besides what it inherits, when Cursio runs it for a Thread: the registry's entry for Droid names both variables with
-/// the line, and the real `initialize` was answered with both set. They stop the program from updating itself in the middle of a session
-/// (`acp::cli::agent_env` gives them to the program, and leaves alone a name that the person has set).
+/// the line, and the real `initialize` was answered with both set (1.14.0 and 1.17.0 alike). They stop the program from updating itself in the middle of a session
+/// (`acp::cli::agent_env` gives them to the program, and leaves alone a name that the person has set); his Droid did update itself, from 1.14.0 to 1.17.0 on 2026-11-21.
+/// `FACTORY_AIRGAP_ENABLED` is not here and is never set by Cursio: it removes the sign-in (see the head of this file).
 pub const START_ENV: &[(&str, &str)] = &[("DROID_DISABLE_AUTO_UPDATE", "true"), ("FACTORY_DROID_AUTO_UPDATE_ENABLED", "false")];
 
-/// What Droid keeps of the seven kinds of the Customize view (`customize.rs`). Its pages say that skills, MCP servers, plugins, subagents and hooks
-/// exist, and name no folder or file for any of them, so every kind stays `Unknown`, which is drawn as a line that says Cursio does not read it,
-/// never as none.
+/// What Droid keeps of the seven kinds of the Customize view (`customize.rs`). Its MCP servers are seen now: `droid mcp add` writes `<home>/.factory/mcp.json`, and the
+/// view reads that file by the card (`mcp_config_rel`). Its hooks are Cursio's own, which the card's hooks slice says the standing of (`HOOKS`); the person's own events are
+/// not listed, because `hooks.json` is keyed by the event names themselves and no shape of the view reads that (`HookShape` has the shapes under a `hooks` key only).
+/// Its pages say that skills, plugins and subagents exist and name no folder or file for any of them, so those stay `Unknown`, which is drawn as a line that says Cursio
+/// does not read it, never as none.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Cell, Customize};
+    use super::customize::{Cell, Customize, Place};
     Customize {
         skills: Cell::Unknown,
-        servers: Cell::Unknown,
+        servers: Cell::Has(Place::FROM_CARD),
         rules: Cell::Unknown,
         commands: Cell::Unknown,
-        hooks: Cell::Unknown,
+        hooks: Cell::Has(Place::FROM_CARD),
         subagents: Cell::Unknown,
         plugins: Cell::Unknown,
     }
@@ -46,6 +69,281 @@ impl super::VendorAskedStore for DroidAsked {
     }
 }
 
+// ---- the folder -----------------------------------------------------------------------------
+
+/// What `FACTORY_HOME_OVERRIDE` names: the HOME that holds the folder, not the folder (SEEN on 1.17.0: with `FACTORY_HOME_OVERRIDE=<dir>` Droid read `<dir>/.factory/settings.json`).
+pub const HOME_VARIABLE: super::HomeVariable = super::HomeVariable::Parent;
+
+/// Where Droid keeps its settings, its hooks and its list of servers: `.factory` below the home that `FACTORY_HOME_OVERRIDE` names, else below the person's home.
+pub fn droid_folder() -> PathBuf {
+    SPEC.home_given(|name| std::env::var_os(name), crate::procinfo::home())
+}
+
+// ---- the hooks ------------------------------------------------------------------------------
+
+/// What `cursio hook droid` is told by Droid, and what Cursio puts in Droid's folder so that it is told.
+pub struct DroidHooks;
+
+pub static HOOKS: DroidHooks = DroidHooks;
+
+/// The events of Droid that Cursio asks to hear, in the order of a turn. Five were SEEN to run on 1.17.0 (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SessionEnd`) and
+/// `Notification` is from Factory's page: its `notification_type` is `permission_prompt` or `elicitation_dialog` where the person is asked, and `idle_prompt` where the person STOPPED a turn;
+/// it was not seen to fire. `PostToolUse` is the one beyond the five that the task of this card named: no other event comes between an answered ask and the end of the turn, so a pane that
+/// waited for the person would be told `Waiting` until `Stop`. `PreToolUse` is not asked for (it fires before the ask, and would end the wait too early), though the parser takes it
+/// if a person's own settings send it. `PermissionRequest` (Claude Code's) is no event of Droid's and is never written.
+pub const DROID_EVENTS: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SessionEnd"];
+
+/// What Droid's hooks are told, on standard input, when something happens: which event, and its particulars. The reports are shaped as Claude Code's are, and the words of the state are
+/// the same as the words of Claude's (`droid_hooks_tests` says each event). SEEN on 1.17.0 (the six real reports are the fixtures of that file): every one carries `session_id`,
+/// `transcript_path`, `cwd`, `permission_mode` (`auto-low` for a run with no `--auto`) and `hook_event_name`; `UserPromptSubmit` has `message_id`, `prompt` and `has_images`, a tool's reports have
+/// `tool_name` and `tool_input` (and `tool_response` as a STRING of JSON after it ran), `Stop` has `stop_hook_active`, `tool_execution_count` and `elapsed_time`. Not seen: `Notification`,
+/// `SubagentStop` and `PreCompact`; the first is read as Factory's page words it (`notification_type`, `message`), the other two say nothing here.
+pub fn droid(report: &Value) -> Verdict {
+    let Some(event) = text(report, "hook_event_name") else {
+        return Verdict::Nothing;
+    };
+    match event {
+        // Work begins, with what it was asked.
+        "UserPromptSubmit" => Verdict::Say(Told { state: Some(AgentState::Working), task: text(report, "prompt").map(str::to_string), ..Told::default() }),
+        // A tool that is done is a step of the work, and the work goes on after the person said yes to it. One that is about to run says no step of its own.
+        // SEEN (1.17.0): the report names Droid's own tool (`Create`, with `file_path` and `content`), where Claude Code's name for the same work is `Write`.
+        "PreToolUse" | "PostToolUse" => {
+            let done = text(report, "tool_name").filter(|_| event == "PostToolUse").and_then(|tool| step(claude_name(tool), report.get("tool_input").unwrap_or(&Value::Null)));
+            Verdict::Say(Told { state: Some(AgentState::Working), activity: done, ..Told::default() })
+        }
+        // `permission_prompt` and `elicitation_dialog` are the person being asked (the page's words: not seen to fire). `idle_prompt` is sent where the person STOPPED a turn, which is
+        // the turn's end and no wait. A notice of another kind, or of none, holds no pane at Waiting: no page says that it means a wait.
+        "Notification" => match text(report, "notification_type") {
+            Some("permission_prompt" | "elicitation_dialog") => Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string)),
+            Some("idle_prompt") => Verdict::state(AgentState::Done, None),
+            _ => Verdict::Nothing,
+        },
+        "Stop" => Verdict::state(AgentState::Done, None),
+        "SessionStart" => match text(report, "source") {
+            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
+            // Compacting happens in the middle of the work.
+            Some(_) => Verdict::Nothing,
+        },
+        "SessionEnd" => Verdict::Clear,
+        _ => Verdict::Nothing,
+    }
+}
+
+/// The name that `hooks::step` knows a tool of Droid's by. A report of Droid always names ITS tool (the page: "Hook input always reports the Droid tool name"), and the page lists the three
+/// that Claude Code names differently: `Bash` is `Execute` (its `tool_input` has a `command`: the page's own example reads `.tool_input.command`), `Write` is `Create` (SEEN on 1.17.0, with
+/// `file_path` and `content`) and `WebFetch` is `FetchUrl` (the fields of its input are not on the page, and `step` says `Fetched a page` where there is no `url`). `Task` is `Task` in both, and
+/// `Read`, `Edit`, `Grep`, `Glob` and `WebSearch` share their names. `ApplyPatch` (no `file_path` in it, the page says) and `LS` have no word of Claude Code's to be given: `step` says `Used ApplyPatch`.
+fn claude_name(tool: &str) -> &str {
+    match tool {
+        "Execute" => "Bash",
+        "Create" => "Write",
+        "FetchUrl" => "WebFetch",
+        other => other,
+    }
+}
+
+/// The hook that Droid runs for each event: the line that `cursio hook droid` is, as Claude Code's is.
+pub fn droid_hook() -> Value {
+    json!({ "type": "command", "command": run_for("droid") })
+}
+
+/// Which of the two files of Droid's folder that hold hooks the hooks of an event are read from. Factory's page says that `hooks.json` (the file of the hooks, keyed by the event names
+/// themselves) and the `hooks` key of `settings.json` (the same map) are both read, and that an event that `hooks.json` has REPLACES the same event of the `settings.json` beside it:
+/// it is not added to it. So a hook that Cursio put in `hooks.json` for an event that the person keeps in `settings.json` would take the person's away, and a hook put in `settings.json`
+/// for an event that `hooks.json` has would be taken away by it (that is the page's sentence; this card did not try it on a real Droid).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spot {
+    HooksJson,
+    Settings,
+}
+
+impl Spot {
+    fn file(self) -> &'static str {
+        match self {
+            Spot::HooksJson => "hooks.json",
+            Spot::Settings => "settings.json",
+        }
+    }
+}
+
+/// Droid's two files of hooks, read: `hooks.json` as the map of events that it is, and `settings.json` as the object that it is.
+struct Files {
+    direct: Map<String, Value>,
+    nested: Map<String, Value>,
+}
+
+impl Files {
+    /// The files as their texts say (none at all is an empty object); what is wrong with one, named by its place.
+    fn read(folder: &Path, direct: Option<&str>, nested: Option<&str>) -> Result<Files, String> {
+        let one = |spot: Spot, text: Option<&str>| parse_json(text).map_err(|problem| format!("{} {problem}", shown(&folder.join(spot.file()))));
+        Ok(Files { direct: one(Spot::HooksJson, direct)?, nested: one(Spot::Settings, nested)? })
+    }
+
+    /// The file that Droid reads the hooks of `event` from, and so the file where Cursio's go: `hooks.json`, unless the event is not in it and the person's `settings.json` already has a
+    /// `hooks` object (their own hooks live there, so ours go beside theirs and the file stays the one place they look in). A `hooks` key that is no object is left alone.
+    fn spot(&self, event: &str) -> Spot {
+        let in_settings = self.nested.get("hooks").is_some_and(Value::is_object);
+        if in_settings && !self.direct.contains_key(event) { Spot::Settings } else { Spot::HooksJson }
+    }
+
+    /// Whether the list of `event` that Droid reads has a hook of Cursio's in it.
+    fn has_ours(&self, event: &str) -> bool {
+        let list = match self.spot(event) {
+            Spot::HooksJson => self.direct.get(event),
+            Spot::Settings => self.nested.get("hooks").and_then(|hooks| hooks.get(event)),
+        };
+        list.and_then(Value::as_array).is_some_and(|groups| {
+            groups.iter().any(|group| group.get("hooks").and_then(Value::as_array).is_some_and(|hooks| hooks.iter().any(|hook| crate::install::is_ours(hook, "droid"))))
+        })
+    }
+
+    /// The events of `DROID_EVENTS` that have a hook of Cursio's where Droid reads them.
+    fn have(&self) -> Vec<&'static str> {
+        DROID_EVENTS.iter().copied().filter(|event| self.has_ours(event)).collect()
+    }
+
+    /// The file to name when one is named: where Cursio's hooks are, `hooks.json` first, else where an install would put the first of them.
+    fn place(&self) -> Spot {
+        [Spot::HooksJson, Spot::Settings]
+            .into_iter()
+            .find(|spot| DROID_EVENTS.iter().any(|event| self.spot(event) == *spot && self.has_ours(event)))
+            .unwrap_or_else(|| self.spot(DROID_EVENTS[0]))
+    }
+}
+
+/// A file that is keyed by the event names themselves (`hooks.json`) as the settings that the readers of `install.rs` take: the same map under a `hooks` key.
+fn as_settings(text: Option<&str>) -> Result<String, String> {
+    let mut root = Map::new();
+    root.insert("hooks".to_string(), Value::Object(parse_json(text)?));
+    Ok(pretty(root))
+}
+
+/// What those made of it, as the file again: the map of the events alone, with whatever else the file held beside the events kept as it was.
+fn as_events(settings: &str) -> String {
+    let mut root = parse_json(Some(settings)).unwrap_or_default();
+    pretty(match root.shift_remove("hooks") {
+        Some(Value::Object(events)) => events,
+        _ => Map::new(),
+    })
+}
+
+/// `hooks.json` with Cursio's hook in the lists of `events`; None where it was in all of them.
+fn add_to_events(text: Option<&str>, events: &[&'static str]) -> Result<Option<String>, String> {
+    Ok(hooks_add(Some(&as_settings(text)?), "droid", events, &droid_hook())?.map(|(settings, _)| as_events(&settings)))
+}
+
+/// `hooks.json` without Cursio's hooks; None where there were none.
+fn remove_from_events(text: Option<&str>) -> Result<Option<String>, String> {
+    Ok(hooks_remove(Some(&as_settings(text)?), "droid")?.map(|(settings, _)| as_events(&settings)))
+}
+
+/// How the files in `folder` stand with Cursio's hooks, and the file that says it: whole when every event of `DROID_EVENTS` has a hook of Cursio's where Droid reads it, partly when fewer
+/// have. It changes nothing.
+pub(crate) fn droid_standing(folder: &Path) -> (Hooked, String) {
+    let direct = folder.join(Spot::HooksJson.file());
+    let place = shown(&direct);
+    if !folder.exists() {
+        return (Hooked::NotHere, place);
+    }
+    let texts = read_for_status(&direct).and_then(|direct| Ok((direct, read_for_status(&folder.join(Spot::Settings.file()))?)));
+    let files = match texts {
+        Ok((direct, nested)) => Files::read(folder, direct.as_deref(), nested.as_deref()),
+        Err(problem) => return (Hooked::Unreadable(problem), place),
+    };
+    match files {
+        Err(problem) => (Hooked::Unreadable(problem), place),
+        Ok(files) => {
+            let state = match files.have().len() {
+                0 => Hooked::No,
+                all if all == DROID_EVENTS.len() => Hooked::Yes,
+                some => Hooked::Partly(some, DROID_EVENTS.len()),
+            };
+            (state, shown(&folder.join(files.place().file())))
+        }
+    }
+}
+
+/// The verb in the files of `folder`. Both files are read first, because where Cursio's hooks go depends on both (`Spot`); each is then written whole or not at all, with the copy
+/// that stays beside it, and a person's own events and keys are never dropped: Cursio's hooks are found by their line and no other entry is touched.
+pub(crate) fn droid_command_at(folder: &Path, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+    let direct = folder.join(Spot::HooksJson.file());
+    let nested = folder.join(Spot::Settings.file());
+    let files = match read_for_status(&direct).and_then(|direct| Ok((direct, read_for_status(&nested)?))) {
+        Ok((direct, nested)) => Files::read(folder, direct.as_deref(), nested.as_deref()),
+        Err(problem) => return (Vec::new(), Some(problem)),
+    };
+    let files = match files {
+        Ok(files) => files,
+        Err(problem) => return (Vec::new(), Some(problem)),
+    };
+    let (did, nothing) = words_of(verb);
+    let mut lines = Vec::new();
+    match verb {
+        "status" => {
+            let have = files.have();
+            let place = shown(&folder.join(files.place().file()));
+            lines.push(match have.len() {
+                0 => format!("no hooks in {place}"),
+                all if all == DROID_EVENTS.len() => format!("installed in {place}"),
+                _ => format!("only some hooks in {place} ({}); `cursio hooks install droid` adds the rest", have.join(", ")),
+            });
+        }
+        "install" => {
+            for spot in [Spot::HooksJson, Spot::Settings] {
+                let events: Vec<&'static str> = DROID_EVENTS.iter().copied().filter(|event| files.spot(event) == spot).collect();
+                if events.is_empty() {
+                    continue;
+                }
+                let path = folder.join(spot.file());
+                let done = match spot {
+                    Spot::HooksJson => change_keeping_first(&path, dry, |text| add_to_events(text, &events)),
+                    Spot::Settings => change_keeping_first(&path, dry, |text| hooks_add(text, "droid", &events, &droid_hook()).map(|done| done.map(|(text, _)| text))),
+                };
+                match done {
+                    Ok(done) => lines.push(done.says(&path, did, nothing)),
+                    Err(problem) => return (lines, Some(problem)),
+                }
+            }
+        }
+        _ => {
+            let mut told: Vec<(PathBuf, Done)> = Vec::new();
+            for spot in [Spot::HooksJson, Spot::Settings] {
+                let path = folder.join(spot.file());
+                let done = match spot {
+                    Spot::HooksJson => change_keeping_first(&path, dry, remove_from_events),
+                    Spot::Settings => change_keeping_first(&path, dry, |text| hooks_remove(text, "droid").map(|done| done.map(|(text, _)| text))),
+                };
+                match done {
+                    Ok(done) => told.push((path, done)),
+                    Err(problem) => return (told.iter().filter(|(_, done)| !done.nothing()).map(|(path, done)| done.says(path, did, nothing)).collect(), Some(problem)),
+                }
+            }
+            // The files that changed say so; where none did, the file that an install would write says that it has none.
+            let changed: Vec<String> = told.iter().filter(|(_, done)| !done.nothing()).map(|(path, done)| done.says(path, did, nothing)).collect();
+            lines = if changed.is_empty() { told.iter().take(1).map(|(path, done)| done.says(path, did, nothing)).collect() } else { changed };
+        }
+    }
+    (lines, None)
+}
+
+impl VendorHooks for DroidHooks {
+    fn parse_hook_stdin(&self, report: &Value) -> Verdict {
+        droid(report)
+    }
+
+    fn folder(&self) -> PathBuf {
+        droid_folder()
+    }
+
+    fn is_installed_in(&self, folder: &Path) -> (Hooked, String) {
+        droid_standing(folder)
+    }
+
+    fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        droid_command_at(folder, verb, dry)
+    }
+}
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Droid,
     key: "droid",
@@ -57,17 +355,20 @@ pub const SPEC: VendorSpec = VendorSpec {
     aliases: &["factory-droid"],
     // The registry's arguments run by the installed program, which is what the real `initialize` was asked of. The registry's own first words
     // (`npx droid@1.14.0`) are not the line: a line that begins with `npx` is the line of an npm adapter that Cursio installs and starts as a
-    // script (`adapters`), and Droid is a program that is installed on its own and run as itself. The two variables that go with it are `START_ENV`.
+    // script (`adapters`), and Droid is a program that is installed on its own and run as itself. The two variables that go with it are `START_ENV`. SEEN on 1.17.0: `initialize` is answered as
+    // on 1.14.0 and `session/new` is refused (`-32000`, `Authentication required`) until the person is signed in, so a Thread of Droid needs his own sign-in or key; `droid exec -m custom:...` runs
+    // a custom model with no sign-in at all, which is a one-shot run and not this line. The line stays.
     default_acp_command: Some("droid exec --output-format acp-daemon"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     // Factory's page of the command line shows `droid "query"`: the screen started with a first prompt, which is a plain word after the program and no flag (`agents::first_words_flag`
     // says the same). `droid exec [prompt]` is the one-shot run and is not the screen.
     initial_prompt_flag: Some(""),
-    // No page names a variable that moves its folder.
+    // SEEN on 1.17.0: `FACTORY_HOME_OVERRIDE=<dir>` makes Droid read `<dir>/.factory/settings.json`, so the variable names the HOME that holds its folder and not the folder
+    // (`HOME_VARIABLE` says so, and `VendorSpec::home_given` reads it so). Cursio does not set it for an isolated account profile, which is what `config_env_var` is for, so that stays None.
     config_env_var: None,
-    config_env_vars: &[],
-    // Its settings are `~/.factory/settings.json` (the page of custom models).
+    config_env_vars: &["FACTORY_HOME_OVERRIDE"],
+    // Its settings are `~/.factory/settings.json` (the page of custom models), its hooks `~/.factory/hooks.json` and its list of servers `~/.factory/mcp.json` (seen).
     default_home_rel: ".factory",
     // Its session files are `~/.factory/sessions/<the folder with each / turned into ->/<id>.jsonl` (the name is the id of the session; its first line is `{"type":"session_start","id":...,"cwd":...}`,
     // and a line for each message follows; seen in the run of a real Droid), and nothing of Cursio reads one: no reader of that file is written. So this stays false, as it must while `sessions` is None.
@@ -75,16 +376,19 @@ pub const SPEC: VendorSpec = VendorSpec {
     link_keeps_address: true,
     elicit_other_suffix: None,
     logo: "cursio/logo-droid.svg",
-    // Droid has MCP servers (`--add-tools MCP:NAME` takes one that is configured, and its own JSON-RPC lists, adds and removes them), and no saved
-    // page names the file that holds them, nor a command that registers one: the whole group is empty. Cursio's own tools reach it through the
-    // `mcpServers` of `session/new`.
-    mcp_config_rel: None,
+    // SEEN on 1.17.0: `droid mcp add NAME URL_OR_COMMAND... [--type http|sse|stdio] [--env K=V]... [--header 'K: V']... [--no-oauth]` writes `<home>/.factory/mcp.json`:
+    // `{"mcpServers":{"NAME":{"type":"stdio","command":"/bin/echo","args":["hi"],"disabled":false}}}` for a program, and `{"url":...,"oauth":false,"disabled":false,"type":"http"}` for a remote
+    // one (`url` is the key of its address, and every entry has a `type`). That is what these facts say, and the Customize view reads the file through them (`servers`). The two commands of
+    // `mcp_cli_setup` are from the real `--help` of 1.17.0 (`mcp_help.txt`: `add [options] <name> <urlOrCommand...>` and `remove [name]`) and from the run of `add`; the `--` that ends the options before
+    // Cursio's program (as the lines of Claude Code, Codex and Devin have it) is commander's own way and was not tried, and `mcp_install` stays false for it (below). Cursio's own tools reach a
+    // Thread of Droid through the `mcpServers` of `session/new`, whatever this file says.
+    mcp_config_rel: Some("mcp.json"),
     mcp_config_alt_rels: &[],
     mcp_config_in_home_root: false,
-    mcp_shape: None,
-    mcp_entry_has_type: false,
+    mcp_shape: Some(super::McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
+    mcp_entry_has_type: true,
     mcp_remote_url_key: "url",
-    mcp_cli_setup: None,
+    mcp_cli_setup: Some(super::McpCliSetup { add_prefix: &["mcp", "add", "cursio", "--"], remove_args: &["mcp", "remove", "cursio"], deferred_description: false }),
     mcp_project_discovery_rels: &[],
     mcp_home_discovery_rels: &[],
     mcp_has_embedded_projects_table: false,
@@ -95,10 +399,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     parent_dir_marks_presence: false,
     can_take_session_start_hint: false,
     prompt_folders: &[],
-    // Its pages name the events of its hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, a notification `idle_prompt`) and
-    // that settings carry them, and show no entry and no file that holds a person's own. Nothing is written for it until one real look shows
-    // them: its Thread is told what it does over ACP alone.
-    hooks: None,
+    // Its hooks are seen: they run from `<home>/.factory/hooks.json`, keyed by the event names themselves (the same map is the `hooks` key of `settings.json`, and an event that
+    // `hooks.json` has replaces the same event of the `settings.json` beside it: `HOOKS`, `Spot`). Cursio installs the six events of `DROID_EVENTS` (five were seen to run;
+    // `Notification` is from the pages), never `PermissionRequest`, which is no event of Droid's. Its Thread is told what it does over ACP as well; the hooks are for its own screen.
+    hooks: Some(&HOOKS),
     // None: Cursio reads no session file of Droid, though where they are is known (`keeps_local_session_files`). What it lists is what Droid says when it is asked
     // (`asked_sessions`): `session/list` is advertised by its `initialize` (`sessionCapabilities` has `close`, `fork`, `list` and `resume`).
     sessions: None,
@@ -124,31 +428,35 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_line: None,
     // No read-only mode of a session of Droid was recorded.
     side: super::side::NO_SIDE,
-    // Not with certainty: its `initialize` says `loadSession` and `resume`, and nobody has seen a session of Droid come back with what was said in it.
-    wake: super::wake::Wake::Never("it says when it starts that it can load a session and resume one, but no session of Droid was seen to come back with what was said in it"),
+    // Not with certainty: its `initialize` says `loadSession` and `resume`, and its own screen was SEEN to open a Thread's session again with what was said in it (`droid --resume <id>`, see `session`),
+    // but no `session/load` or `session/resume` of ACP was recorded coming back with it, and that is the evidence that `Wake` asks for.
+    wake: super::wake::Wake::Never("it says when it starts that it can load a session and resume one, and its screen opened a Thread's session again with what was said in it, but no `session/load` or `session/resume` of ACP was recorded coming back with it"),
     tools_door: super::ToolsDoor::Stdio,
     // It has a question tool of its own (`droid.ask_user`); how that arrives over ACP is not seen.
     lacks_question_tool: false,
     install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://app.factory.ai/cli | sh" }],
-    // The real `initialize` lists a browser login named `Login`; no page names a command for it, so what is typed is the program, whose first screen asks.
+    // What is typed is the program, whose first screen asks. SEEN on 1.17.0 with no sign-in: a login wall of logo, `v1.17.0`, a hint line, a welcome box and `Please login with your Factory
+    // account to continue.` over three rows, `Login`, `Sign in to a Factory Custom Deployment` and `Exit`; and a `FACTORY_API_KEY` that is no key ends it with `Authentication failed.
+    // FACTORY_API_KEY is set but appears to be invalid`. The sign-in is the person's own (an account, or a key that Cursio neither reads nor writes): setting up the hooks does not give it.
     sign_in: "droid",
-    // No version is known not to work. One thing is known: Droid's page says that `--disable-builtin-skills` is not supported in ACP mode, so no
+    // No version is known not to work, and none was seen to fail on 1.17.0. One thing is known: Droid's page says that `--disable-builtin-skills` is not supported in ACP mode, so no
     // line that starts it for a Thread carries it (`droid_slices_tests`).
     known_bad: &[],
-    first_screen: super::first_hour::FirstScreen {
-        gives: "Nothing is written for it yet: Cursio tells when it works or asks from its screen and, in a Thread, from what the agent says",
-        // Nothing of its own says it: what its screen shows of a question is what Cursio goes by.
-        tells_when_it_asks: false,
-        // What says that it is signed in is left out: no saved page names a file that its login leaves, and the key that its page names
-        // (`FACTORY_API_KEY`) is the person's own, which Cursio neither reads nor writes.
-        ..super::first_hour::FirstScreen::STANDARD
-    },
-    // `-m` is the flag of `droid exec`; no saved page shows it on `droid`.
+    // The standard first screen: its hooks are set up (`HOOKS`) and tell when it works, when it waits for the person (`Notification` of `permission_prompt` and `elicitation_dialog`, from
+    // the pages: no `Notification` was seen to fire) and when a turn is done. Its folder says it is here, and what says that it is signed in is left out: no saved page and no look
+    // names a file that its login leaves, and the key that its page names (`FACTORY_API_KEY`) is the person's own, which Cursio neither reads nor writes (`signed_in` stays NOTHING).
+    first_screen: super::first_hour::FirstScreen::STANDARD,
+    // None, and SEEN to be right: the line of Droid's own screen has no flag that names a model. `-m` belongs to `droid exec` alone; in the screen the model is changed with `ctrl+N`, which cycles the
+    // models (its hint line says so), and its settings (the `customModels` of `settings.json`) say which there are. `--settings FILE` merges one more file of settings for that run, and the card does
+    // not use it: a line that carried a model through it would write a file of Cursio's into a person's run.
     terminal_model_flag: None,
-    // `droid --resume <id>` (alias `-r`) goes back to a session in its own screen and `droid --fork <id>` forks one (Factory's page of the command line, 2026-11-20); in its screen `/sessions`
-    // lists and resumes and `/fork` prints a `droid --resume <id>` line. The id is one: the id that `session/new` gives, the id of the pane, the name of the session's file and the `id` on its first line
-    // are the same UUID (seen), so the id that a Thread keeps is the one the screen takes. NOT seen: `droid --resume` of such an id on a real Droid opening the same conversation; that is owed to one
-    // run of the real program. `-r` is `--reasoning-effort` in `droid exec`, so it is not typed anywhere here, and `--skip-permissions-unsafe` is never put in a line.
+    // `droid --resume <id>` (alias `-r`) goes back to a session in its own screen and `droid --fork <id>` forks one: both words, and `--last`, are in the `--help` of 1.17.0 (`help.txt`, SEEN) and on Factory's
+    // page of the command line (2026-11-20). The card has no field for `--last` (`SessionFacts` goes back by an id), so no line of Cursio's carries it
+    // and what it takes is not written here. In its screen `/sessions` lists and resumes and `/fork` prints a `droid --resume <id>` line. The id is one: the id that `session/new` gives, the id of the pane,
+    // the name of the session's file and the `id` on its first line are the same UUID (seen), so the id that a Thread keeps is the one the screen takes. SEEN (the orchestrator's trial window with
+    // the airgap switch, 2026-11-21, `.par/runs/agents_here/pictures/window_d98b6f93_droid_3_tui_resumed_same_session.webp`): `droid --resume <id>` of the id of a Thread, typed into the pane, opened the
+    // screen on the same conversation (the question and its answer stand above the box). `-r` is `--reasoning-effort` in `droid exec`, so it is not typed anywhere here, and `--skip-permissions-unsafe` is
+    // never put in a line.
     session: super::session_facts::SessionFacts {
         resume_words: &["droid", "--resume"],
         format: None,
@@ -157,9 +465,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "droid",
         in_a_thread: super::session_facts::InAThread::Never,
     },
+    // False, as Devin's is, and for the same reason: the two commands of `mcp_cli_setup` are written down and not used. With them a true here would make `cursio mcp install` RUN `droid mcp add cursio -- ...` on a
+    // person's own Droid, and nobody has run that line or `droid mcp remove cursio` against a real Droid (`add` was run with a name and a program, and `remove` is in the real `--help`). Were the entry
+    // written by Cursio's own writer instead (no `mcp_cli_setup`), it would be `{"type":"stdio","command":...,"args":[...]}`, and the entry that `droid mcp add` was SEEN to write has a `disabled` of
+    // `false` too, which no writer of that list gives; whether Droid takes an entry without it was not tried either.
     mcp_install: false,
     extension: None,
-    hook_words: super::hook_words::HookWords::NONE,
+    // `cursio hook droid` is the line that its hooks run (`HOOKS`), and its `SessionStart` is no event that gives the program a word of Cursio's back (`HookWords` has no object to wait for).
+    hook_words: super::hook_words::HookWords { runs_hook_command: true, ..super::hook_words::HookWords::NONE },
     // It works in the folder it is started in (`--cwd` sets the folder of a one-shot run).
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[],
@@ -167,10 +480,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
+    // None, and what is known of the box is SEEN under the airgap switch (`airgap_ready.txt`, `airgap_answered.txt`): a rounded frame (`╭─╮`, `│ > ... │`, `╰─╯`) whose row begins with `>` and a space, a line over
+    // it with the mode (`Auto (Med) · allow reversible commands`) and at the right the model (`Local Flash (High)`), and under it `? for help` (with the seconds of the turn in brackets before it after one) and at
+    // the right the state of the MCP servers and of the IDE.
+    // A reader of what a person half typed there (`draft_frame`) is written against the captures of every state (`real_screens_tests`: words typed and not sent, two rows, a long line, a turn that runs, the
+    // cursor), and only the empty box and the answered screen were kept: the rest is owed to one capture of the screen with the switch.
     draft_frame: None,
-    // No flag that prints its version is on a saved page.
-    version_args: None,
-    // The real `initialize` was answered in 3.6 s; a signed-in `session/new` was not timed.
+    // SEEN: `droid --version` prints `1.17.0` and nothing else. Its program is asked for its version now, which is how a person's update of it (his Droid went from 1.14.0 to 1.17.0 by itself)
+    // is seen by the window; there is still no feed to compare it with (`update_feed`).
+    version_args: Some(&["--version"]),
+    // `initialize` was answered in 14 s on a cold start and 3.6 s on a warm one (1.14.0) and in 0.5 s with the airgap switch (1.17.0): under the 20 s that the others have, so the default stands.
+    // `session/new` with a sign-in was not timed (with none it is refused).
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     first_session_within_secs: None,
     customize: CUSTOMIZE,

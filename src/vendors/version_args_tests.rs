@@ -24,8 +24,8 @@ fn every_card_says_how_its_program_is_asked_for_its_version_or_says_none() {
             // Mended to a deliberate change (2026-11-19): Grok's CLI reference lists the command `grok version`, and no page shows that its program takes the flag.
             ("grok", COMMAND),
             ("dsh", FLAG),
-            // Mended to the new fact (the card of Droid): no saved page names a flag that prints its version, so nothing reads it.
-            ("droid", None),
+            // Mended to the new fact (the real Droid 1.17.0, 2026-11-21): `droid --version` printed `1.17.0` and nothing else, so the card names the flag. It was none while no saved page and no look named one.
+            ("droid", FLAG),
             // No page that was read says how Hermes Agent's program prints its version (`hermes acp --check` is not a flag of the program and no version word), so nothing reads it.
             ("hermes", None),
             // No page that is kept says its program answers `--version`, so none is known and nothing reads its version (the pages' own flags are `--help`-less).
