@@ -4,15 +4,17 @@
 //! from the card's prepaint, and `Placing::place` answers it: the leaf of the tab in front is put in the card's rectangle, fitted to it and shown, and every other leaf is taken away and hidden.
 //! A frame with no card takes them all away.
 //!
-//! HOW A PAGE IS HIDDEN. Two things hide it, and both are done. The surface's rectangle is emptied: that takes the whole page out of the window in the very frame in which the card is gone,
-//! whatever the web view is doing, and it is the one way that the layer has (its own `set_visible(false)` fails on the visuals of the window's composition, see `layer`). The web view's own
-//! `SetIsVisible(false)` is asked as well, because a web view that is only clipped away goes on drawing what no one sees (a page that animates, a video) and does not know that it is hidden,
-//! while a hidden one stops and tells the page so. The rectangle is what the eye sees at once; the web view's own hiding is what spares the machine.
+//! HOW A PAGE IS HIDDEN. Two things hide it, and both are done; either alone hides it from the eye (measured with pictures taken from outside, see `layer`: with only the rectangle emptied, or only the
+//! web view told, none of the page's pixels is left). The surface's rectangle is emptied: that takes the whole page out of the window in the very frame in which the card is gone, whatever the web
+//! view is doing, and it is the one way that the layer has (its own `set_visible(false)` fails on the visuals of the window's composition, see `layer`). The web view's own `SetIsVisible(false)` is
+//! asked as well, because a web view that is only clipped away goes on drawing what no one sees (a page that animates, a video) and does not know that it is hidden, while a hidden one stops and tells
+//! the page so (it sees its visibility turn to hidden). The rectangle is what the eye sees at once, and does not wait for another process; the web view's own hiding is what spares the machine.
 //!
 //! HOW A PAGE IS SCALED. The window gives the card in points and says its scale (1.0, 1.25, 1.5 ...). The surface is put in the card's rectangle in device pixels (`layer::device_bounds`), and the
 //! page is made exactly as big in pixels, at the same scale, so that its own pixels are the screen's and it is not stretched (a web view is scaled by the visuals above it unless it is told its
 //! scale, and is blurred by it). The scale is the window's: the web view is told it and not left to find it from the screen, so that the surface and the page can never disagree, and a window
-//! that is told a new scale (it is dragged to another screen) fits the page again in the next frame.
+//! that is told a new scale (it is dragged to another screen) fits the page again in the next frame. Measured by telling a window that it is on 150, 125 and 100 percent (the display is not touched): the
+//! page is 840 by 600 pixels at 60, 60, then 700 by 500 at 50, 50, then 560 by 400 at 40, 40 for a card of 560 by 400 points at 40, 40, and the page itself reports 560 by 400 at 1.5, 1.25 and 1.0 times.
 
 use super::layer;
 use crate::browser::native::model::TabId;
