@@ -25,6 +25,9 @@ pub use found::{Where, read_all};
 mod tests;
 #[cfg(test)]
 mod windows_tests;
+// The version of an agent that npm put on Windows, read from the package that its shim names.
+#[cfg(test)]
+mod npm_shim_tests;
 
 /// The six things that are told of an agent, in the order they are told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
