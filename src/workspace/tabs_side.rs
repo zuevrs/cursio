@@ -94,10 +94,10 @@ pub(super) fn files_width_at(files_at: FilesAt, pointer: f32, window_width: f32,
     }
 }
 
-/// Where the panel's box is drawn while it crosses to the other edge of the panes, `done` of the way: the whole way back at the start and its own place at the end, slow at both ends as
-/// the panes' own slide is (`sidebar::sway_offset`). `from` is where its left side stood before, `to` where it stands now.
+/// Where the panel's box is drawn while it crosses to the other edge of the panes, `done` of the way: the whole way back at the start and its own place at the end, on the list's one curve
+/// (`widgets::list_way`) as the panes' own slide is (`sidebar::sway_offset`). `from` is where its left side stood before, `to` where it stands now.
 pub(super) fn crossing_x(from: f32, to: f32, done: f32) -> f32 {
-    to + (from - to) * (1.0 - widgets::settle_in_out(done))
+    to + (from - to) * (1.0 - widgets::list_way(done))
 }
 
 /// Where the strip that is taken to resize a panel stands: across the gap between the panel and the panes, its middle on the side of the panel that faces them (the right side of a panel at the

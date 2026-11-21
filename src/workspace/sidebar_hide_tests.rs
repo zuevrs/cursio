@@ -774,14 +774,16 @@ fn the_bar_draws_none_of_the_doors_that_the_drawer_has_while_it_is_drawn_and_has
     };
     look(cx, "at rest");
     edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
-    for step in 1..=16u64 {
+    // Mended to the new fact (his A1044a-b, rule 8): the glide takes 300 ms, not 200, so a walk of 256 ms no longer outlasts it and read no frame without the drawer on the way out. It
+    // goes on to 352 ms, which is past the end of the glide as the old walk was past 200 ms.
+    for step in 1..=22u64 {
         pass(cx, handle, 16);
         look(cx, &format!("{} ms into the glide in", step * 16));
     }
     pass(cx, handle, 400);
     look(cx, "up");
     type_key(cx, handle, "escape");
-    for step in 1..=16u64 {
+    for step in 1..=22u64 {
         pass(cx, handle, 16);
         look(cx, &format!("{} ms into the glide out", step * 16));
     }
@@ -1079,8 +1081,10 @@ fn a_scene_of_this_file_puts_motion_back_before_it_lets_the_window_lock_go(cx: &
     assert!(crate::widgets::moves(), "what the end of the test does: a window test that never asks finds motion where a process starts it");
 }
 
+// Mended to the new fact (his A1044a-b, rule 8): the drawer glided in over 200 ms, slow at both ends; it takes the list's own move now, 300 ms (`design::motion::SIDEBAR`), so it is
+// most of the way in at 100 ms, all the way in at 300 and gone at 300 on the way out.
 #[gpui_kit::test]
-fn the_drawer_glides_in_over_200_ms_and_out_again_and_the_panes_do_not_move(cx: &mut TestAppContext) {
+fn the_drawer_glides_in_over_300_ms_and_out_again_and_the_panes_do_not_move(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
     assert!(motion(cx, true), "motion is wanted in this test");
     draw(cx, handle);
@@ -1092,16 +1096,46 @@ fn the_drawer_glides_in_over_200_ms_and_out_again_and_the_panes_do_not_move(cx: 
     assert!(first.is_none_or(|x| x <= -model::WIDTH * 0.9), "the glide has hardly begun to show anything: {first:?}");
     pass(cx, handle, 100);
     let x = spots(cx, handle, "")["tabs-drawer"][0];
-    assert!(x < 0.0 && x > -model::WIDTH, "half way in: {x}");
-    pass(cx, handle, 150);
+    assert!(x < 0.0 && x > -model::WIDTH, "on its way in: {x}");
+    pass(cx, handle, 200);
     assert_eq!(spots(cx, handle, "")["tabs-drawer"][0], 0.0, "all the way in");
     assert_eq!(panes_begin(cx, &workspace), begin, "the panes did not move for it");
     type_key(cx, handle, "escape");
     pass(cx, handle, 100);
     let x = spots(cx, handle, "")["tabs-drawer"][0];
-    assert!(x < 0.0 && x > -model::WIDTH, "half way out: {x}");
-    pass(cx, handle, 150);
+    assert!(x < 0.0 && x > -model::WIDTH, "on its way out: {x}");
+    pass(cx, handle, 200);
     assert!(!spots(cx, handle, "").contains_key("tabs-drawer"), "gone");
+    assert!(motion(cx, false));
+}
+
+/// The drawer and the list in the layout are ONE move (his A1044a-b of 2026-11-21, from Rex's one spring for the list): at every step the drawer stands where the list's curve has it for
+/// the list's time, which is where the panes of a window stand a moment after a list of the drawer's width came (`sidebar::sway_offset`, the share of their way that is done), and the
+/// move is still on its way at 200 ms, where the drawer's own glide used to end, and over at 300. Red while the drawer glided on a curve of its own for 200 ms.
+#[gpui_kit::test]
+fn the_drawer_is_where_the_lists_own_curve_has_it_at_every_step_and_is_over_at_300_ms(cx: &mut TestAppContext) {
+    use super::sidebar::sway_offset;
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    assert!(motion(cx, true), "motion is wanted in this test");
+    draw(cx, handle);
+    edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
+    draw(cx, handle);
+    let time = crate::widgets::MOTION.as_millis() as u64;
+    assert_eq!(time, 300, "the list's time is the table's 300 ms");
+    let mut now = 0;
+    for step in [50, 50, 50, 50] {
+        pass(cx, handle, step);
+        now += step;
+        let [x, _, width, _] = spots(cx, handle, "")["tabs-drawer"];
+        let drawer = 1.0 + x / width;
+        // The panes of a window stand at `sway_offset` from where they are laid out while a list of this width has come: the share of the way that is done is what is left of the offset.
+        let list = 1.0 + sway_offset(0.0, width, now as f32 / time as f32) / width;
+        assert!((drawer - list).abs() < 0.01, "{now} ms: the drawer is {drawer:.3} of the way in and the list in the layout {list:.3}");
+    }
+    let x = spots(cx, handle, "")["tabs-drawer"][0];
+    assert!(x < 0.0, "at 200 ms the drawer is still on its way (it is not all the way in before 300): {x}");
+    pass(cx, handle, 100);
+    assert_eq!(spots(cx, handle, "")["tabs-drawer"][0], 0.0, "all the way in at 300 ms");
     assert!(motion(cx, false));
 }
 
@@ -1118,7 +1152,7 @@ fn a_slow_machine_changes_nothing_for_the_glide_or_the_400_ms_because_the_clock_
     std::thread::sleep(crate::widgets::MOTION + Duration::from_millis(50));
     pass(cx, handle, 100);
     let x = spots(cx, handle, "")["tabs-drawer"][0];
-    assert!(x < 0.0 && x > -model::WIDTH, "half way in after 100 ms of the test's clock, whatever the wall's: {x}");
+    assert!(x < 0.0 && x > -model::WIDTH, "on its way in after 100 ms of the test's clock, whatever the wall's: {x}");
     type_key(cx, handle, "escape");
     pass(cx, handle, 300);
     assert!(!up(cx, &workspace), "put away");

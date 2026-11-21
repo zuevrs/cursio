@@ -281,17 +281,18 @@ pub(super) struct Sway {
 const SLIDE: f32 = 12.0;
 
 /// How far to the right the panes are drawn from where they are laid out, when a sidebar has come or gone and `done` of
-/// its time is done: the whole of its width at the start, none at the end. They are laid out at the end from the first
-/// frame, so that no terminal is made another size more than once; what eases is where they are drawn.
+/// its time is done: the whole of its width at the start, none at the end, on the list's one curve (`widgets::list_way`: the drawer and the corner room
+/// of the first head move on it too). They are laid out at the end from the first frame, so that no terminal is made another size more
+/// than once; what eases is where they are drawn.
 pub(super) fn sway_offset(from: f32, to: f32, done: f32) -> f32 {
-    (from - to) * (1.0 - widgets::settle_in_out(done))
+    (from - to) * (1.0 - widgets::list_way(done))
 }
 
 /// How clear the contents of the sidebar are, and how far to the left of their place, when `done` of its time is done:
-/// they fade and slide a little, in as it comes and out as it goes.
+/// they fade and slide a little, in as it comes and out as it goes, the fade and the slide on the list's one curve.
 pub(super) fn sidebar_look(coming: bool, done: f32) -> (f32, f32) {
-    let way = if coming { done } else { 1.0 - done };
-    (widgets::settle(way), -SLIDE * (1.0 - widgets::settle_in_out(way)))
+    let way = widgets::list_way(if coming { done } else { 1.0 - done });
+    (way, -SLIDE * (1.0 - way))
 }
 
 impl SidebarState {
@@ -2936,7 +2937,10 @@ mod tests {
         // One that goes: the panes were 240 to the right of where they end.
         assert_eq!(sway_offset(240.0, 0.0, 0.0), 240.0);
         assert_eq!(sway_offset(240.0, 0.0, 1.0), 0.0);
-        // It never goes back, either way, and is at the middle of it at the middle of the time.
+        // It never goes back, either way. Mended to the new fact (his A1044a-b, rule 8): it was at the middle of its way at the middle of the time (slow at both ends); it is on the list's one
+        // curve now (`design::motion::SIDEBAR`), quick at first, so most of its way is done by the middle of the time.
+        let half = crate::design::motion::SIDEBAR.curve.at(0.5);
+        assert!(half > 0.85, "{half}");
         for (from, to) in [(0.0, 240.0), (240.0, 0.0)] {
             let mut last = f32::MAX;
             for step in 0..=40 {
@@ -2944,7 +2948,7 @@ mod tests {
                 assert!(off <= last, "{from} to {to} at {step}");
                 last = off;
             }
-            assert!((sway_offset(from, to, 0.5).abs() - 120.0).abs() < 1e-3);
+            assert!((sway_offset(from, to, 0.5).abs() - 240.0 * (1.0 - half)).abs() < 1e-3);
         }
     }
 

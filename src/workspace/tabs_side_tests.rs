@@ -160,8 +160,8 @@ fn the_strip_to_resize_a_panel_stands_on_the_side_that_faces_the_panes() {
     assert_eq!(dock_edge_x(panel, false) + 5.0, panel.x);
 }
 
-/// The panel that crosses to the other edge glides: the whole way back at the start, its own place at the end, slow at both ends as the panes' own slide is, and always between where
-/// it was and where it is.
+/// The panel that crosses to the other edge glides: the whole way back at the start, its own place at the end, on the list's one curve as the panes' own slide is (quick at first and
+/// settling), and always between where it was and where it is.
 #[test]
 fn a_panel_that_crosses_to_the_other_edge_starts_where_it_was_and_ends_where_it_is() {
     let (from, to) = (1100.0, 8.0);
@@ -173,8 +173,9 @@ fn a_panel_that_crosses_to_the_other_edge_starts_where_it_was_and_ends_where_it_
         assert!(at <= last + 0.001 && at >= to - 0.001, "it only comes closer, and never past its place: {at} after {last}");
         last = at;
     }
+    // Mended to the new fact (his A1044a-b, rule 8): it was slow at both ends (under a tenth of the way at a tenth of the time); it is quick at first and settling now.
     let (early, late) = (crossing_x(from, to, 0.1), crossing_x(from, to, 0.9));
-    assert!(from - early < (from - to) * 0.1 && late - to < (from - to) * 0.1, "slow at both ends: {early} {late}");
+    assert!(from - early > (from - to) * 0.3 && late - to < (from - to) * 0.01, "quick at first and settled by the end: {early} {late}");
     assert_eq!(crossing_x(8.0, 1100.0, 0.0), 8.0, "the other way round: from the left edge to the right");
     assert_eq!(crossing_x(8.0, 1100.0, 1.0), 1100.0);
 }
