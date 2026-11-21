@@ -503,6 +503,39 @@ mod tests {
         assert_eq!(HANDLER, "cursioPick");
     }
 
+    /// His A1039e: the outline of a button was read as `body` once, in the desk's check of a page of a heading, a button and a card. What the window is given of a pick is what the script
+    /// says of the element that `document.elementFromPoint` answered at the click's own point: the name is that element's own tag, and its container is only what it stands in (the chain
+    /// of its ancestors, the beginning of its selector), never its name. So a button that reads `body` is a point of the page where the page's own hit test said `body` (beside the
+    /// button, in the margin), not a container taken for the element: the picker has nothing to mend, and the point is what a person points at.
+    #[test]
+    fn a_button_is_named_a_button_and_its_container_is_only_what_it_stands_in() {
+        let button = element("button", &[], vec![text("Press me")]);
+        let reading = json!({"chain": [["body", "", ""], ["html", "", ""]], "editable": false, "selector": "body > button", "radius": 6, "styles": []});
+        let said = picked(&pick_message(NONCE, button, "Press me", reading));
+        let (annotation, outline) = read(&said, "http://127.0.0.1:8941/index.html", "Select element test page").expect("read");
+        assert_eq!(annotation.element, "button", "the tag is the element's own");
+        assert_eq!(outline.label, "button", "and so is the name on the flag of its outline");
+        assert_eq!(annotation.selector, "body > button", "the selector ends in the element and begins in its container");
+        assert_eq!(annotation.ancestors, ["body"], "the container is what it stands in");
+        assert_eq!((annotation.role.as_str(), annotation.name.as_str()), ("button", "Press me"));
+        // The container, when it is what the point is over, is the body and says so, with the heading and the card that stand in it left out of its name.
+        let body = element("body", &[], vec![element("h1", &[("id", "title")], vec![text("Select element test page")]), element("button", &[], vec![text("Press me")])]);
+        let reading = json!({"chain": [["html", "", ""]], "editable": false, "selector": "body", "radius": 0, "styles": []});
+        let (container, outline) = read(&picked(&pick_message(NONCE, body, "", reading)), "http://127.0.0.1:8941/index.html", "T").expect("read");
+        assert_eq!((container.element.as_str(), outline.label.as_str(), container.selector.as_str()), ("body", "body", "body"));
+    }
+
+    /// The script takes the element under the pointer at the pointer's own place, for the outline that follows it and for the click, and nothing that turns it into a container: no
+    /// `closest`, no event target, no parent of what was hit.
+    #[test]
+    fn the_script_takes_the_element_under_the_pointer_at_the_pointers_own_place_and_no_container() {
+        assert!(PICK_JS.contains("var at = function (x, y) { var el = document.elementFromPoint(x, y); return el && el !== P.host ? el : null; };"));
+        assert_eq!(PICK_JS.matches("at(e.clientX, e.clientY)").count(), 2, "the outline under the pointer and the click");
+        for container in ["closest(", "e.target", "composedPath", "parentElement", "offsetParent"] {
+            assert!(!PICK_JS.contains(container), "the script's own picking never reaches for a container: {container}");
+        }
+    }
+
     #[test]
     fn the_small_scripts_say_what_they_do() {
         assert!(mark_script(3).contains("s.mark(3)"));
