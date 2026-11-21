@@ -124,12 +124,24 @@ fn looking_verb(looks: Looks, state: ToolState) -> &'static str {
 /// The verb of a command that goes on and has no verb of its own in its title.
 const RUNNING: &str = "Running";
 
+/// The words that a title of a command may begin with, which are its verb and not part of the command (`Run`, `bash`, `$`).
+const COMMAND_VERBS: &[&str] = &["run", "running", "ran", "bash", "shell", "execute", "terminal", "$"];
+
+/// The verb of a command whose title has none of its own: `Running` while it goes, `Run` where it was stopped and `Ran` where it ended.
+fn command_verb(state: ToolState) -> &'static str {
+    match state {
+        ToolState::Running => RUNNING,
+        ToolState::Stopped => "Run",
+        ToolState::Done | ToolState::Failed => "Ran",
+    }
+}
+
 /// `words`, and what else the row of the call is told (`Said`).
 pub fn said(tool: &Tool, state: ToolState) -> Said {
     let going = state == ToolState::Running;
     let title = tool.title.trim();
     let (verbs, now, then): (&[&str], &str, &str) = match tool.kind.as_str() {
-        "execute" => (&["run", "running", "ran", "bash", "shell", "execute", "terminal", "$"], RUNNING, if state == ToolState::Stopped { "Run" } else { "Ran" }),
+        "execute" => (COMMAND_VERBS, RUNNING, command_verb(state)),
         "read" => (&["read", "reading", "view", "open", "cat"], "Reading", "Read"),
         "edit" | "write" => {
             let wrote = tool.kind == "write"
@@ -285,11 +297,11 @@ fn runs_a_script(program: &str) -> bool {
     RUN_A_SCRIPT.iter().any(|runner| if cfg!(windows) { runner.eq_ignore_ascii_case(name) } else { *runner == name })
 }
 
-/// What the live line says of a command that goes on, where the agent said what it is for (`ChatLog::purpose_of`, b2311) and the command line says too little or too much
+/// What the live line says of a command that goes on, where the agent said what it is for (`Tool::purpose`, b2311) and the command line says too little or too much
 /// (`says_little_or_much`): `Running` and the agent's words (`Running Count the lines of the Rust files`), the way that Cursor's line says it. None for a call that is no
 /// command, one that is not at work, one that a helper runs, a command that is said as what it looks at (`Listing src`: its object says what it does) or as the verb of its own
-/// title (`Checking git status`), a command that says what it does in a line, and where the agent said nothing; the line then says what the row says (`said`). The row of the
-/// command is not told these words and says its command as it did: only the live line asks.
+/// title (`Checking git status`), a command that says what it does in a line, and where the agent said nothing; the line then says what `said` says. The row of the command
+/// says the agent's words whenever it has them (`purposed`), and the line is quiet while that row is in sight, so these words are the line's where the row is not.
 pub fn described_words(tool: &Tool, purpose: Option<&str>) -> Option<String> {
     if tool.kind != "execute" || tool.state != ToolState::Running || tool.parent.is_some() {
         return None;
@@ -303,6 +315,35 @@ pub fn described_words(tool: &Tool, purpose: Option<&str>) -> Option<String> {
         return None;
     }
     Some(format!("{} {purpose}", row.verb))
+}
+
+/// The command of a call of the `execute` kind as the agent worded it: its title without the verb that may stand before it (`Run`, `bash`, `$`) and without the backticks that
+/// an adapter puts round it. Empty where the title says no command, only the name of the tool (`Terminal`) or words of the agent's own (`Checking git status`).
+pub fn written(tool: &Tool) -> &str {
+    let title = tool.title.trim();
+    // The order of `said`: a verb of a command (`Run`, `Bash:`) is taken off first, and only a title that does not begin with one can be words with a verb of their own.
+    let command = match first_word(title) {
+        Some(word) if COMMAND_VERBS.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
+        _ if own_leading_verb(title).is_some() => return "",
+        _ => title,
+    };
+    command.trim().trim_matches('`').trim()
+}
+
+/// What the row of a command says where the agent said what it is for (`Tool::purpose`): the verb of a command (`Running`, `Ran`, `Run`) and the agent's words in the place of
+/// the command line, which the card that the row opens holds, whole, as its first line (`Said::raw`). The agent's own words win over what a command that only looks would say
+/// (`Listing src`), for they are about this very call; the Thread groups such a call by what `said` says of it, as it always did. None for a call that is no command and where the
+/// agent said nothing or only space: the row then says what `said` says.
+pub fn purposed(tool: &Tool, state: ToolState) -> Option<Said> {
+    if tool.kind != "execute" {
+        return None;
+    }
+    let purpose = tool.purpose.as_deref()?.trim();
+    if purpose.is_empty() {
+        return None;
+    }
+    let command = written(tool);
+    Some(Said { verb: command_verb(state).to_string(), object: purpose.to_string(), looks: None, raw: Some(command.to_string()).filter(|command| !command.is_empty()) })
 }
 
 /// When an `execute` tool's title is a natural-language description that already begins with a capitalised verb or
@@ -1305,6 +1346,8 @@ mod windows_places_tests;
 #[cfg(test)]
 mod command_follow_tests;
 #[cfg(test)]
+mod purposed_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::acp::Step;
@@ -1321,6 +1364,7 @@ mod tests {
             parent: parent.map(Into::into),
             agent: None,
             args: None,
+            purpose: None,
         })
     }
 

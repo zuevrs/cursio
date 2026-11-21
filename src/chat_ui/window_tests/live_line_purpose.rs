@@ -1,6 +1,7 @@
-//! The live line says what a command is FOR, in the agent's words, while a long command runs (b2311), the words that Cursor's line has for the same moment (his A965b). The row
-//! of a command is NOT told: it is drawn as it is without the words (the guard of `command_row_plain` stands, and the test below says it for the same command with and without
-//! them). The data of the words is in `tests/live_line_described.rs`.
+//! The live line says what a command is FOR, in the agent's words, while a long command runs (b2311), the words that Cursor's line has for the same moment (his A965b). Where the row
+//! of the command is in sight it says those words itself (`Ran <purpose>`, his A1038a, pinned in `command_card`) and the line is quiet there (`Facts::carried`), so it is only where no
+//! row of the command is in sight that the line speaks them; the last test below says that the row takes the place of the command line and adds nothing else. The data of the words is
+//! in `tests/live_line_described.rs`.
 
 use super::follow_and_line::began;
 use super::thought_line::{Drawn, at_rest, ended, message, tell};
@@ -59,7 +60,7 @@ fn a_long_command_that_has_no_row_in_sight_is_said_by_the_agents_words_and_not_b
         assert!(shut.contains_key("chat-fold-1"), "the two calls are one shut line: {:?}", named(&shut, "chat-"));
         assert_eq!(says(&shut), Some("running-count-the-lines-of-the-rust-files"), "{:?}", named(&shut, "chat-live"));
         assert!(!shut.contains_key("chat-edge"), "the line says it and the pill does not (A933a)");
-        // The command ends: the words of what it was for go with it, and the line says what the turn knows between its calls.
+        // The command ends: no call is at work for the line to say the words of (the call keeps them for its row), and the line says what the turn knows between its calls.
         tell(window, cx, &terminal, &view, vec![ended("b", LONG)]);
         let gap = settled(window, cx);
         assert_eq!(says(&gap), Some("planning-next-moves"), "{:?}", named(&gap, "chat-live"));
@@ -93,9 +94,10 @@ fn a_short_command_that_says_what_it_does_is_said_by_its_command_line_whatever_t
 }
 
 #[gpui_kit::test]
-fn the_row_of_a_command_is_drawn_as_it_is_without_the_words_of_what_it_is_for(cx: &mut TestAppContext) {
-    // His word of 2026-11-17 (A948c): the row of a command has no dim line of what it is for, no seconds with a Stop and no end line of a program left running. The words that the live
-    // line says come to the window beside the call, and nothing that the row draws is made of them.
+fn the_row_of_a_command_that_is_told_what_it_is_for_says_those_words_in_the_place_of_its_command_line_and_adds_nothing_else(cx: &mut TestAppContext) {
+    // MENDED to his A1038a: the row said the command line and nothing of the words, and was drawn as it was with them; it says the agent's words in the place of the command line now,
+    // so its words differ in width, and it opens to the card that holds the command, so it has the chevron that a row with a card has: those are the two things that differ. His word of
+    // 2026-11-17 (A948c) stands: the row of a command has no dim line of what it is for, no seconds with a Stop and no end line of a program left running, and it is one line high as it was.
     let told = vec![message("count the lines"), Event::Started, began("b1", LONG, "execute")];
     let (_guard, handle, terminal, _view) = chat_window(cx, true, told);
     cx.update_window(handle, |_, window, cx| {
@@ -104,16 +106,19 @@ fn the_row_of_a_command_is_drawn_as_it_is_without_the_words_of_what_it_is_for(cx
             terminal.hears(&[purpose("b1", "Count the lines of the Rust files")], cx);
             cx.notify();
         });
-        assert_eq!(terminal.read(cx).chat().and_then(|log| log.purpose_of("b1")), Some("Count the lines of the Rust files"), "the window was told");
+        let kept = terminal.read(cx).chat().and_then(|log| log.items.iter().find_map(|item| match item {
+            crate::chat::Item::Tool(tool) if tool.id == "b1" => tool.purpose.clone(),
+            _ => None,
+        }));
+        assert_eq!(kept.as_deref(), Some("Count the lines of the Rust files"), "the window was told");
         for (width, without) in before {
             let with: Drawn = drawn_at(window, cx, width).into_iter().collect();
-            assert_eq!(with.keys().collect::<Vec<_>>(), without.keys().collect::<Vec<_>>(), "at {width}: the same things are drawn with the words");
+            assert!(with.contains_key("chat-line-chevron-1") && !without.contains_key("chat-line-chevron-1"), "at {width}: the row opens to its card once it has the words: {:?}", named(&with, "chat-line"));
+            let others: Vec<_> = with.keys().filter(|name| name.as_str() != "chat-line-chevron-1").collect();
+            assert_eq!(others, without.keys().collect::<Vec<_>>(), "at {width}: nothing else is drawn with the words");
             for (name, put) in &with {
-                let was = without[name];
-                assert!(
-                    (put.0 - was.0).abs() < 0.5 && (put.1 - was.1).abs() < 0.5 && (put.2 - was.2).abs() < 0.5 && (put.3 - was.3).abs() < 0.5,
-                    "at {width}: {name} stands where it stood: {put:?} and {was:?}"
-                );
+                let Some(was) = without.get(name) else { continue };
+                assert!((put.1 - was.1).abs() < 0.5 && (put.3 - was.3).abs() < 0.5, "at {width}: {name} stands at the height where it stood, for the row is as many lines as it was: {put:?} and {was:?}");
             }
             for extra in ["chat-command-", "chat-stop-command", "chat-run-ended", "chat-live"] {
                 assert!(named(&with, extra).is_empty(), "at {width}: nothing named {extra}* is drawn: {:?}", named(&with, "chat-"));
