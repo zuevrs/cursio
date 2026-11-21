@@ -79,16 +79,16 @@ thread_local! {
 }
 
 /// The words of `run` that are files inside `dir`, each with where it is: a word that is a relative path (no root, no `..`) and is a
-/// regular file there once links are followed (`run.sh`, `./bin/tool`). An interpreter (`sh`, `python3`), a flag and a program that is not
-/// built yet are not.
+/// regular file there once links are followed (`run.sh`, `./bin/tool`), or is one with the ending that a program has on this system
+/// (`target/release/demo` is `demo.exe` where cargo builds that: `run_names::file_in`). An interpreter (`sh`, `python3`), a flag and a program
+/// that is not built yet are not.
 pub fn named_files(run: &[String], dir: &Path) -> Vec<(String, PathBuf)> {
     run.iter()
         .filter(|word| {
             let path = Path::new(word.as_str());
             !word.is_empty() && path.components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
         })
-        .map(|word| (word.clone(), dir.join(word)))
-        .filter(|(_, path)| std::fs::metadata(path).is_ok_and(|meta| meta.is_file()))
+        .filter_map(|word| super::run_names::file_in(dir, word).map(|path| (word.clone(), path)))
         .collect()
 }
 
