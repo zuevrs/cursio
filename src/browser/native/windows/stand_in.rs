@@ -36,6 +36,7 @@ pub(super) fn why_down(event: &Event) -> &str {
         Event::Made { .. } => "(a page was made, which is no end of the web view)",
         Event::Pressed => "(the mouse went down on a page, which is no end of the web view)",
         Event::Cursor => "(the cursor that is shown may be another, which is no end of the web view)",
+        Event::Page { .. } => "(a page changed, which is no end of the web view)",
         Event::Refused { .. } => "(a page refused something, which is no end of the web view)",
         Event::NewTab { .. } => "(a page asked for a window, which is no end of the web view)",
         Event::Cleared | Event::NotCleared { .. } => "(what the pages kept was cleared, or not, which is no end of the web view)",

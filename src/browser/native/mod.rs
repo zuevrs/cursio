@@ -35,10 +35,8 @@ mod text_folding_tests;
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::{Bounds, Pixels, Window};
 use model::{Caps, TabId};
-#[cfg(target_os = "macos")]
-use model::Change;
 #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
-use model::Refusal;
+use model::{Change, Refusal};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -67,7 +65,7 @@ pub enum Event {
     Cleared,
 }
 
-/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, that the cursor of the page may be another, what a page refused to do, and how the clearing of what the pages kept ended. What the Mac's tells besides comes with the pages that Windows does not make yet.
+/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, that the cursor of the page may be another, that a page asked for a window, that a page did not load, what a page refused to do, and how the clearing of what the pages kept ended. What the Mac's tells besides comes with the pages that Windows does not make yet.
 /// A callback of the system makes one and nothing else (`windows::wire`), which is why the queue below takes them from any thread.
 #[cfg(all(windows, feature = "native-browser"))]
 #[derive(Debug, PartialEq)]
@@ -80,6 +78,8 @@ pub enum Event {
     Pressed,
     /// The cursor that the page asks for may be another: the page said so, or the pointer came to the page or left it. The window is drawn again, and asks `Host::cursor` there.
     Cursor,
+    /// A tab's page changed in the way `Change` says (so far, only that it did not load).
+    Page { tab: TabId, change: Change },
     /// A page asked for a window of its own (a link with a target, `window.open`) and a person asked for it: a new tab at this address.
     NewTab { from: TabId, url: String },
     /// Something was not done, and the person is told why (the Mac's words).

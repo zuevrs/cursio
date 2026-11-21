@@ -7,7 +7,7 @@
 //!
 //! The files that make handlers do not name the window at all, and a test reads them for it (`wire`).
 
-use super::super::model::{Place, TabId};
+use super::super::model::{Change, Place, TabId};
 use super::super::{Event, Events};
 use super::nav::{self, Going, Told};
 use super::web::its;
@@ -16,10 +16,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2DownloadStartingEventHandler, ICoreWebView2NavigationStartingEventArgs, ICoreWebView2NavigationStartingEventHandler,
+    COREWEBVIEW2_WEB_ERROR_STATUS, ICoreWebView2, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2DownloadStartingEventHandler, ICoreWebView2NavigationCompletedEventArgs,
+    ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2NavigationStartingEventArgs, ICoreWebView2NavigationStartingEventHandler,
     ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2_4,
 };
-use webview2_com::{DownloadStartingEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, take_pwstr};
+use webview2_com::{DownloadStartingEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, take_pwstr};
 use windows::core::{BOOL, Interface, PWSTR};
 
 /// The start of a navigation, as a handler is given it: the address that it is to, and the one thing that the handler can do about it.
@@ -181,12 +182,65 @@ fn download_handler(tab: TabId, events: &Arc<Events>) -> ICoreWebView2DownloadSt
     DownloadStartingEventHandler::create(Box::new(move |_page, args| wire::tell(&handler_events, || on_download(&args?, tab))))
 }
 
+/// How a navigation of the page itself ended, as a handler is given it. A value that cannot be read is the one that says nothing went wrong: a page is not told as a failure for what the system did not say.
+pub(super) trait Ended {
+    /// Whether the page loaded.
+    fn success(&self) -> bool;
+    /// The system's number for what went wrong (`COREWEBVIEW2_WEB_ERROR_STATUS`).
+    fn status(&self) -> i32;
+    /// The status of the server's answer; 0 where there was none, or where the system cannot say.
+    fn http(&self) -> u16;
+}
+
+/// What a handler does with the end of a navigation of the page of `tab`: a page that did not load is told to the window as a failure, in the words that `nav::failure` has for it.
+fn on_completed(args: &dyn Ended, tab: TabId) -> Option<Event> {
+    nav::failure(args.success(), args.status(), args.http()).map(|why| Event::Page { tab, change: Change::Failed(why) })
+}
+
+impl Ended for ICoreWebView2NavigationCompletedEventArgs {
+    fn success(&self) -> bool {
+        let mut yes = BOOL(0);
+        // SAFETY: the arguments are a live object of the event that is being handled, on this thread.
+        match unsafe { self.IsSuccess(&mut yes) } {
+            Ok(()) => yes.as_bool(),
+            Err(_) => true,
+        }
+    }
+
+    fn status(&self) -> i32 {
+        let mut status = COREWEBVIEW2_WEB_ERROR_STATUS(0);
+        // SAFETY: as above.
+        match unsafe { self.WebErrorStatus(&mut status) } {
+            Ok(()) => status.0,
+            Err(_) => 0,
+        }
+    }
+
+    fn http(&self) -> u16 {
+        // The answer of the server is told by a later interface of the arguments, which a runtime that is old may not have: it then says none.
+        let Ok(more) = self.cast::<ICoreWebView2NavigationCompletedEventArgs2>() else { return 0 };
+        let mut code = 0i32;
+        // SAFETY: as above.
+        match unsafe { more.HttpStatusCode(&mut code) } {
+            Ok(()) => u16::try_from(code).unwrap_or(0),
+            Err(_) => 0,
+        }
+    }
+}
+
+/// The handler of the ends of the navigations of the page itself.
+fn completed_handler(tab: TabId, events: &Arc<Events>) -> ICoreWebView2NavigationCompletedEventHandler {
+    let handler_events = events.clone();
+    NavigationCompletedEventHandler::create(Box::new(move |_page, args| wire::tell(&handler_events, || on_completed(&args?, tab))))
+}
+
 /// The handlers that a page has, with what it takes to take them away. Only what the plan has written so far is here.
 pub(super) struct Watching {
     view: ICoreWebView2,
     /// The numbers that the system gave each handler when it was added (`remove_X` takes them away); none for one that was not added.
     starting: Cell<Option<i64>>,
     frame_starting: Cell<Option<i64>>,
+    completed: Cell<Option<i64>>,
     new_window: Cell<Option<i64>>,
     download: Cell<Option<i64>>,
 }
@@ -194,7 +248,7 @@ pub(super) struct Watching {
 impl Watching {
     /// Adds the handlers of the page of `tab`, which is `view`. A page that cannot be given all of them is a page that cannot be held to what it may do: none stays, and the page is not used.
     pub(super) fn add(view: &ICoreWebView2, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> Result<Watching, String> {
-        let watching = Watching { view: view.clone(), starting: Cell::new(None), frame_starting: Cell::new(None), new_window: Cell::new(None), download: Cell::new(None) };
+        let watching = Watching { view: view.clone(), starting: Cell::new(None), frame_starting: Cell::new(None), completed: Cell::new(None), new_window: Cell::new(None), download: Cell::new(None) };
         match watching.add_all(tab, events, going) {
             Ok(()) => Ok(watching),
             Err(why) => {
@@ -212,6 +266,9 @@ impl Watching {
         // SAFETY: as above.
         unsafe { self.view.add_FrameNavigationStarting(&start_handler(Place::Frame, tab, events, going), &mut token) }.map_err(its("add_FrameNavigationStarting"))?;
         self.frame_starting.set(Some(token));
+        // SAFETY: as above.
+        unsafe { self.view.add_NavigationCompleted(&completed_handler(tab, events), &mut token) }.map_err(its("add_NavigationCompleted"))?;
+        self.completed.set(Some(token));
         // SAFETY: as above.
         unsafe { self.view.add_NewWindowRequested(&window_handler(tab, events), &mut token) }.map_err(its("add_NewWindowRequested"))?;
         self.new_window.set(Some(token));
@@ -231,6 +288,9 @@ impl Watching {
         if let Some(token) = self.frame_starting.take() {
             note("FrameNavigationStarting", unsafe { self.view.remove_FrameNavigationStarting(token) });
         }
+        if let Some(token) = self.completed.take() {
+            note("NavigationCompleted", unsafe { self.view.remove_NavigationCompleted(token) });
+        }
         if let Some(token) = self.new_window.take() {
             note("NewWindowRequested", unsafe { self.view.remove_NewWindowRequested(token) });
         }
@@ -249,7 +309,7 @@ fn note(what: &str, result: windows::core::Result<()>) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::model::Refusal;
+    use super::super::super::model::{Change, Refusal};
     use super::*;
 
     /// The start of a navigation that writes whether it was cancelled, and refuses to read or to cancel where it is told to.
@@ -458,6 +518,42 @@ mod tests {
         match on_download(&offer, 4) {
             Some(Event::Down { why }) => assert!(why.contains("tab 4") && why.contains("could not be refused") && why.contains("past refusing"), "{why}"),
             other => panic!("a file would be kept in the person's folder, which the window is told as the end of the web view: {other:?}"),
+        }
+    }
+
+    /// The end of a navigation, with the three things that a handler reads of it.
+    struct Finish {
+        success: bool,
+        status: i32,
+        http: u16,
+    }
+
+    impl Ended for Finish {
+        fn success(&self) -> bool {
+            self.success
+        }
+
+        fn status(&self) -> i32 {
+            self.status
+        }
+
+        fn http(&self) -> u16 {
+            self.http
+        }
+    }
+
+    #[test]
+    fn a_page_that_did_not_load_is_told_to_the_window_as_a_failure_in_the_words_of_its_status() {
+        let finish = Finish { success: false, status: 13, http: 0 };
+        assert_eq!(on_completed(&finish, 4), Some(Event::Page { tab: 4, change: Change::Failed("The server's name could not be found".to_string()) }));
+        let refused = Finish { success: false, status: 0, http: 0 };
+        assert_eq!(on_completed(&refused, 9), Some(Event::Page { tab: 9, change: Change::Failed("The page could not be loaded".to_string()) }));
+    }
+
+    #[test]
+    fn a_page_that_loaded_or_was_stopped_or_was_answered_by_a_server_with_an_error_is_not_told_as_a_failure() {
+        for (success, status, http) in [(true, 0, 200), (true, 0, 0), (false, 9, 0), (false, 14, 0), (false, 0, 404), (false, 0, 500)] {
+            assert_eq!(on_completed(&Finish { success, status, http }, 4), None, "success {success}, status {status}, http {http}");
         }
     }
 

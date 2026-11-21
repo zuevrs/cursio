@@ -202,7 +202,7 @@ fn refusal_words(what: Refusal) -> String {
 }
 
 /// Seconds since the epoch, as the history writes a visit.
-#[cfg(any(target_os = "macos", all(test, feature = "offscreen")))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), all(test, feature = "offscreen")))]
 fn now_seconds() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0)
 }
@@ -663,7 +663,7 @@ impl Workspace {
         }
     }
 
-    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), that a page asked for a window, what a page refused to do, how the
+    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), that a page did not load, that a page asked for a window, what a page refused to do, how the
     /// clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
@@ -690,6 +690,7 @@ impl Workspace {
             }
             // The cursor is asked in the frame that `native_hears` draws once it has heard everything: the card's paint says it to the window (`native_cursor`).
             web::Event::Cursor => {}
+            web::Event::Page { tab, change } => self.native_page_said(tab, change, cx),
             web::Event::NewTab { url, .. } => self.native_open_tab(Some(url), window, cx),
             web::Event::Refused { what, .. } => self.native_say(refusal_words(what), false, cx),
             web::Event::Down { why } => {
@@ -716,8 +717,8 @@ impl Workspace {
         gpui_kit::Keystroke { modifiers: gpui_kit::Modifiers { control: stroke.ctrl, alt: stroke.alt, shift: stroke.shift, ..Default::default() }, key: stroke.key.clone(), key_char: None }
     }
 
-    /// A tab's page said something of itself. Only the Mac's web view says anything (`native_hear`); a window test that stands in for a view says what its one page's address is.
-    #[cfg(any(target_os = "macos", all(test, feature = "offscreen")))]
+    /// A tab's page said something of itself. The Mac's web view says all of it, and the one of Windows that a page did not load (`native_hear`); a window test that stands in for a view says what its one page's address is.
+    #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), all(test, feature = "offscreen")))]
     pub(super) fn native_page_said(&mut self, tab: TabId, change: model::Change, cx: &mut Context<Self>) {
         let Some(native) = self.browser.native.as_mut() else { return };
         let Some(entry) = native.tabs.iter_mut().find(|entry| entry.id == tab) else { return };
