@@ -304,7 +304,7 @@ const NONE_STAGED: &str = "Nothing of it is staged any more.";
 const NOT_TEXT: &str = "It is not text: git says only that it differs.";
 /// What is said over a change whose every changed line differs from its other side in whitespace only: the lines are drawn as git has them, and
 /// a person who looks for what changed is told at once that no letter of it did.
-const ONLY_WHITESPACE: &str = "Only whitespace changed: the letters are the same.";
+const ONLY_WHITESPACE: &str = tr_const!("Only whitespace changed: the letters are the same.");
 
 /// Whether a change is nothing but whitespace: something was put in or taken out, and what is left of the lines of each side once every space, tab
 /// and line end is dropped is the same (an indent that moved, a blank line that went, two lines joined or one split). A change with a letter on one
@@ -1108,7 +1108,7 @@ impl Workspace {
                 let mut column = block();
                 // A change that is no more than whitespace says so before its first piece, inside the first block, so that the blocks stay the pieces one for one.
                 if only_whitespace(shown) {
-                    column = column.child(probe::named(said(ONLY_WHITESPACE, theme), || "peek-only-whitespace".to_string()));
+                    column = column.child(probe::named(said(tr!(ONLY_WHITESPACE), theme), || "peek-only-whitespace".to_string()));
                 }
                 let mut cut = false;
                 for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
@@ -1383,7 +1383,7 @@ impl Workspace {
         let theme = self.theme;
         let button = probe::named(
             round_button("peek-menu", assets::MORE, theme, 22.0)
-                .tooltip(widgets::tip("More", None, None, theme))
+                .tooltip(widgets::tip(tr!("More"), None, None, theme))
                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.peek_menu(event.position(), window, cx))),
             || "peek-menu".to_string(),
         );
