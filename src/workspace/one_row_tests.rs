@@ -261,7 +261,8 @@ fn the_bar_stays_over_the_heads_of_a_shown_list_and_keeps_its_row_for_tabs_along
     // Tabs along the top have no list to put away, whatever the window's memory says.
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, None, &[100], |ws| ws.sidebar.away = true);
     let seen = boxes(cx, handle);
-    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "{:?}", names(&seen));
+    // MENDED to the new fact: the bar that holds the strip is the strip's row (`strip_row()`, 46 in the comfortable look), not the 44 of every place.
+    assert_eq!(laid(cx, &workspace)[0].1.y, strip_row(), "{:?}", names(&seen));
     assert!(seen.contains_key("tab-strip") && !seen.contains_key("one-row-drag"));
     drop(_guard);
     // A window under 480 points has the strip and the bar, put away or not.
