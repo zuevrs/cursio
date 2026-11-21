@@ -1235,7 +1235,7 @@ pub struct TerminalConfig {
     /// echo takes its place, and nothing is ever shown for a key the program does not echo, for a password, for a control key or for
     /// a paste (`echo_ahead`). Never on this Mac.
     pub remote_echo: bool,
-    /// The room round the text of a pane, in points, 0 to 24 (`PADDING_RANGE`). 12 is what the panes have always had at the sides, and the
+    /// The room round the text of a pane, in points, 0 to 48 (`PADDING_RANGE`). 12 is what the panes have always had at the sides, and the
     /// bottom has 2 less (`padding_of` and `bottom_room` say how a number is read). A Thread has the room it always had.
     pub padding: f32,
     /// Whether a command block that printed JSON has the line that formats it in its More list (`lens_json`, on unless the file says not). Off hides only
@@ -1326,8 +1326,9 @@ pub fn scroll_speed_step(speed: f32) -> f32 {
     SCROLL_SPEED_STEPS.iter().map(|(_, step)| *step).min_by(|a, b| ratio(*a).total_cmp(&ratio(*b))).unwrap_or(1.0)
 }
 
-/// The least and the most `terminal.padding` may be, in points, and what it is when the file says nothing.
-pub const PADDING_RANGE: (f32, f32) = (0.0, 24.0);
+/// The least and the most `terminal.padding` may be, in points, and what it is when the file says nothing. The most is 48, where Rex Beta's
+/// field stops; it was 24.
+pub const PADDING_RANGE: (f32, f32) = (0.0, 48.0);
 pub const PADDING_USUAL: f32 = 12.0;
 
 /// `terminal.padding` as a pane can use it: held to `PADDING_RANGE`, and the usual 12 for what is not a number (`inf` and `nan` are numbers in TOML).
@@ -5539,7 +5540,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # host's own echo takes its place; nothing is shown for a key the program does not
 # echo, for a password, for a control key or for a paste. Never on this Mac.
 # remote_echo = true
-# The room round the text of a pane, in points, from 0 to 24. 12 is as it always was
+# The room round the text of a pane, in points, from 0 to 48. 12 is as it always was
 # (the bottom has 2 less). Under 6 points the strip of a command block, which is
 # drawn in that room, is not drawn; a program is told the new size once.
 # padding = 12

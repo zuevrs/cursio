@@ -18,7 +18,8 @@ fn a_press_writes_the_padding_into_the_terminal_table_as_a_whole_number_where_it
 #[test]
 fn every_step_of_the_arrows_is_read_back_as_itself_from_a_file_that_began_as_either() {
     for start in [OWN, config::TEMPLATE, ""] {
-        for room in (0..=24).step_by(2) {
+        // Up to 48, where the arrows now stop (S4-IF18; they stopped at 24).
+        for room in (0..=48).step_by(2) {
             let text = crate::config_edit::apply(start, &Pick::TerminalPadding(room as f32).changes()).unwrap();
             let config = Config::parse(&text).unwrap();
             assert_eq!(config.terminal.padding, room as f32, "{room}: {text}");

@@ -22,10 +22,12 @@ fn a_file_that_says_nothing_has_the_room_the_panes_always_had() {
 
 #[test]
 fn a_number_is_read_as_points_and_held_to_its_range() {
-    for (text, read) in [("0", 0.0), ("8", 8.0), ("12", 12.0), ("24", 24.0), ("7.5", 7.5), ("0.0", 0.0)] {
+    // Mended to the NEW fact (pack_zone_s04, S4-IF18): Rex Beta's padding field runs from 0 to 48 points, so 25 is read as 25 and the range ends at 48;
+    // it ended at 24 and held 25 to it.
+    for (text, read) in [("0", 0.0), ("8", 8.0), ("12", 12.0), ("24", 24.0), ("25", 25.0), ("48", 48.0), ("7.5", 7.5), ("0.0", 0.0)] {
         assert_eq!(padding_of(padding_in(text)), read, "padding = {text}");
     }
-    for (text, held) in [("-5", 0.0), ("-0.1", 0.0), ("25", 24.0), ("1000", 24.0), ("1e30", 24.0), ("-1e30", 0.0)] {
+    for (text, held) in [("-5", 0.0), ("-0.1", 0.0), ("49", 48.0), ("1000", 48.0), ("1e30", 48.0), ("-1e30", 0.0)] {
         assert_eq!(padding_of(padding_in(text)), held, "padding = {text}");
     }
 }
@@ -40,7 +42,7 @@ fn a_number_that_is_none_is_the_usual_room() {
 
 #[test]
 fn the_bottom_has_two_points_less_than_the_sides_and_never_less_than_nothing() {
-    for (side, bottom) in [(24.0, 22.0), (12.0, 10.0), (3.0, 1.0), (2.0, 0.0), (1.0, 0.0), (0.0, 0.0)] {
+    for (side, bottom) in [(48.0, 46.0), (24.0, 22.0), (12.0, 10.0), (3.0, 1.0), (2.0, 0.0), (1.0, 0.0), (0.0, 0.0)] {
         assert_eq!(bottom_room(side), bottom, "{side}");
     }
 }
