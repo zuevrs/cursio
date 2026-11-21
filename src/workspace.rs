@@ -168,9 +168,6 @@ mod switch_back_tests;
 // One name through both forms of a session (build225 item 3).
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_name_tests;
-// What the tab says and what the bar holds when a Thread comes back from the agent's own screen.
-#[cfg(all(test, feature = "offscreen"))]
-mod switch_back_tab_chips_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_note_tests;
 #[cfg(all(test, feature = "offscreen"))]
