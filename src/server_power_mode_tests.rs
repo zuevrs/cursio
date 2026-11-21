@@ -250,11 +250,12 @@ fn unknown_is_never_refused_whatever_mode_it_says_except_the_one_mode_that_its_c
     assert!(!refused(&server, FULL_LINE), "a mode that says nothing leaves it unknown");
     say(&server, MANAGER, &settings(Some("plan")));
     assert!(refused(&server, FULL_LINE));
-    // Grok has no row, and says nothing: no mode makes it a Manager that is refused.
+    // Mended to the NEW fact (pack_grok_real_look_card_m): Grok said nothing here, and nothing was refused under it. Its card has the words of its real help now but still no row for a mode (the `session/new`
+    // of 1.0.89 lists none), so no mode changes what it is: a plain start of it is Safe whatever mode is said, and a Full helper is refused under it.
     let (server, _kept) = seat(Some(GROK));
     for mode in ["plan", "default", "yolo"] {
         say(&server, MANAGER, &settings(Some(mode)));
-        assert!(!refused(&server, FULL_LINE), "{mode}");
+        assert!(refused(&server, FULL_LINE), "{mode}");
     }
 }
 
