@@ -963,7 +963,7 @@ impl ChatView {
         self.reveal_inset(at, S4 - margin, cx);
         self.rest.page.begin(at, text, margin);
         // The list stands on the message in this very frame, and the rows that were in view are out of sight: the message comes whole and not with the fade of a row that arrives (`arrival`), under which
-        // the list showed nothing whole for the frames of the fade (b3088 (2), `07_A979k_4_second_sent_16ms.png`). A list with no row in view has none to lose, and the first message of a Thread fades in as it did.
+        // the list showed nothing whole for the frames of the fade (b3088 (2), `07_A979k_4_second_sent_16ms.png`). A list with no row in view has none to lose by the fade, so it keeps the note.
         if !self.spans.borrow().rows().is_empty()
             && let Some(row) = at.checked_sub(self.from)
         {
