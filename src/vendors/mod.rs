@@ -269,6 +269,9 @@ mod devin_mcp_tests;
 // The words of the screens the real program drew, and what the card and the screen reader make of them.
 #[cfg(test)]
 mod devin_screens_tests;
+// The flags of the real `devin --help` that the card uses: the version, the model and the words that go back to a session.
+#[cfg(test)]
+mod devin_flags_tests;
 // What a start line that a bound of the power reader cuts asks for when it names an agent, one case for each bound and at each bound, and what the scan for the agent costs.
 #[cfg(test)]
 mod power_cut_tests;
