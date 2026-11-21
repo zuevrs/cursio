@@ -12,6 +12,8 @@
 //!   screen) holds was not seen, so the parser reads the words that the ACP run gave and a report of a screen run may differ.
 //! - Two roots under `~/.gemini/`: `config/` (what a person customizes) and `antigravity-cli/` (its state); `HOME` moves both and no variable of its own does.
 //! - `agy --version` prints `1.5.11`, and `1.5.14` once the program had replaced itself; `agy version` is an error.
+//! - Its newest version is told by one JSON file for each kind of computer (`update_feed`: `manifests/darwin_arm64.json`, `darwin_amd64.json` and `linux_amd64.json` each answered `"version": "1.5.14"`
+//!   on 2026-11-21, while 1.5.11 ran), and its `--help` lists `update` ("Update CLI"): `agy update` is the card's line.
 //! - Its servers (`agy mcp ...`) are in `config/mcp_config.json`, and its flags (`--help`) are the ones that the card's launch and power words use.
 //! - Over ACP its modes are `default`, `accept-edits` and `plan`, and a listed session carries the id that its hook payloads call `conversationId`.
 //! - In a window (1.5.14): a Thread of it answered a real turn and was ready 1.2 s after it was opened; the first switch to its own screen asks `Do you trust the contents of this project?`
@@ -20,8 +22,8 @@
 //! OWED to one more real run, each left `Unknown` or off until it is seen: the stdin of a hook of a screen run; a turn that calls one of Cursio's own tools through `--tools` (its
 //! `initialize` has no `mcpCapabilities`); whether an entry of only `command` and `args` is taken by `agy mcp list` (its guide says `args` and `env` are optional; `mcp_install` waits for it);
 //! `agy plugin install` and where a plugin is kept; the commands and the subagents of the Customize view; which route its sign-in takes and
-//! whether that sign-in writes `modelProvider` into its settings (it keeps the route in the system keyring, which is never read here); an update feed (it replaces itself, and where it
-//! learns the newest version was not seen); and a Thread that comes back after it was let go of while quiet (`wake`).
+//! whether that sign-in writes `modelProvider` into its settings (it keeps the route in the system keyring, which is never read here); and a Thread that comes back after it was let go of
+//! while quiet (`wake`).
 
 use super::{VendorHooks, VendorId, VendorSpec};
 
@@ -582,10 +584,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // a model's id (`gemini-4-carbon-high|medium|low`, `gemini-4-hydrogen-high|xhigh`) and as a `thought_level` option that stood at `low`; which model takes which is not a table here.
     effort_look: DEFAULT_EFFORT_LOOK,
     power: POWER,
-    // No feed: the program replaces itself in the home it lives in (a private home went from 1.5.11 to 1.5.14 between two checks) and its help lists an `update` command, but where it learns
-    // the newest version was not seen (owed).
-    update_feed: super::update_feed::Feed::None,
-    update_line: None,
+    // One JSON file for each kind of computer (SEEN, 2026-11-21, while 1.5.11 ran): `manifests/darwin_arm64.json`, `darwin_amd64.json` and `linux_amd64.json` of the address below each answered 200 with
+    // `"version": "1.5.14"`. The word that stands for the computer is the one that its own installer builds (`${os}_${arch}`, and `linux_${arch}_musl` on musl): `update_feed::platform_word` is the one place that
+    // tells it, and a computer that it has no word for is not asked and never guessed at.
+    update_feed: super::update_feed::Feed::Manifest("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{platform}.json"),
+    // Its own `--help` names `update` ("Update CLI", SEEN, 2026-11-21: the help text only, nothing was run): the notices' `Update` types it into a new tab, and Return is the person's. The program also replaces
+    // itself in the home it lives in (a private home went from 1.5.11 to 1.5.14 between two checks), which is why a person may find it newer than the row said.
+    update_line: Some("agy update"),
     // Nothing is known of its modes over ACP: no session start of Antigravity is among the fixtures of `chat_options.rs`.
     side: super::side::NO_SIDE,
     // Its `initialize` of 1.5.11 says that it can load and resume a session. In a window (1.5.14) a Thread of it came back from its own screen with the same turn, which is the way back from a

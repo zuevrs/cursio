@@ -165,8 +165,6 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Grok, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason (its settings file is `~/.grok/config.toml`, named on its enterprise page)"),
     (VendorId::Droid, "settings_sheet", Kind::Owed, "no sheet is written for it yet: its settings are `~/.factory/settings.json` (the page of custom models) and nothing reads that file for a sheet"),
     (VendorId::Devin, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason"),
-    (VendorId::Devin, "update_feed", Kind::Owed, "no page says where Devin tells its newest version (the registry lists 3000.14.30821, which is not a feed)"),
-    (VendorId::Antigravity, "update_feed", Kind::Owed, "no saved page says where it tells its newest version"),
     (VendorId::Codex, "question_tool", Kind::ByDesign, "it has `request_user_input` in its Plan mode only, so Cursio gives it its own `ask_user_question` for every other mode"),
     (VendorId::Cursor, "question_tool", Kind::ByDesign, "its own `AskQuestion` is not in its ACP toolset (a real turn of 2026-11-20 said so in both modes), so Cursio gives it its own `ask_user_question` at the address of `--tools all`"),
     (VendorId::Dsh, "question_tool", Kind::ByDesign, "its ACP profile has no tool that asks the person: a call of `ask_user_question` ended in `unknown tool`, so Cursio gives it its own"),
@@ -179,8 +177,9 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 // Mended to the new fact (the real Droid 1.17.0, 2026-11-21: its hooks are seen and the card writes them, `droid_hooks_tests`; a real `agy` 1.5.11: `antigravity_hooks_tests`; and the real look
 // of Devin's card: its hooks are set up now, six events of a run were seen): the `hooks` lines of Droid, Antigravity and Devin are all out of `OWED`, so eighteen cells are owed and not twenty-one; and the door of Hermes Agent
 // (its sessions are asked of it) takes its `sessions` line out too: seventeen; and the table of power that the card of Grok Build carries takes its `power` line out: sixteen; and the feeds that were read on 2026-11-21
-// (Hermes Agent's repository, dsh's npm package and Droid's page) take their three `update_feed` lines out: thirteen.
-  const MOST_OWED: usize = 13;
+// (Hermes Agent's repository, dsh's npm package and Droid's page) take their three `update_feed` lines out: thirteen; and the two manifests of the same day (Devin's file and Antigravity's file for each kind
+// of computer) take the last two out: eleven.
+  const MOST_OWED: usize = 11;
 
 /// What the card says in one cell, and, where it says nothing, why.
 struct Cell {

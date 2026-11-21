@@ -75,9 +75,10 @@ fn the_row_of_devin_on_the_agents_page_has_its_lines_its_key_its_sign_in_and_the
     assert_eq!(entry.notes.matches("--force-manual-token-flow").count(), 1, "said once: {:?}", entry.notes);
 }
 
+// Mended to the new fact (the real look of 2026-11-21): a feed was read for Devin, one JSON file whose top-level `version` is the newest, so the card has it and the test says it.
 #[test]
-fn devin_has_a_line_that_updates_it_and_no_version_that_is_known_to_fail_and_no_feed_that_was_read() {
+fn devin_has_a_line_that_updates_it_a_file_that_tells_its_newest_version_and_no_version_that_is_known_to_fail() {
     assert_eq!(devin().update_line, Some("devin update"), "the command of its page that checks for updates and installs them");
-    assert!(matches!(devin().update_feed, super::update_feed::Feed::None), "no page says where its newest version is told, so none is asked");
+    assert_eq!(devin().update_feed, super::update_feed::Feed::Manifest("https://static.devin.ai/cli/current/manifest.json"), "the file that tells its newest version");
     assert!(devin().known_bad.is_empty(), "no version of it is known to fail with Cursio: the one that was run (3000.14.30821) did what the cells say");
 }

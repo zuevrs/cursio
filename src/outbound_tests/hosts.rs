@@ -111,16 +111,22 @@ const HOSTS: &[(&str, &str)] = &[
         the download of a newer Cursio (`update_check/download.rs`, build135: the release's `Cursio-VERSION-arm64.dmg` and its `.sha256`, one HEAD and one GET for each by `curl`, https only, \
         no `-L`: GitHub's answer names the file host `release-assets.githubusercontent.com` or `objects.githubusercontent.com`, and Cursio follows that ONE step itself, to those two hosts and no other, \
         checks the SHA-256 before the file takes its name, never installs, opens or replaces anything; `download_updates = false` turns it off), \
-        the Codex feed (the same request for `openai/codex`) and Hermes Agent's (the same request for `NousResearch/hermes-agent`, `vendors/hermes.rs`), the links of the Help page and of the release notes, `plugin install owner/repo` (`plugin_install.rs`, \
+        the feeds of Codex, OpenCode and Hermes Agent (the same request for `openai/codex`, `anomalyco/opencode` and `NousResearch/hermes-agent`), the links of the Help page and of the release notes, `plugin install owner/repo` (`plugin_install.rs`, \
         when a person says it), `Open repository` and `cursio git clone` (`gitops/clone.rs`, b873: the address that a person types, pastes or gives, which `git` or `gh repo clone` is told; \
         `owner/repo` is a repository here; a clone only when a person says it, https or ssh, no login prompt), and words in a sentence or a catalogue entry that name a page a person may open"),
     // Mended to a deliberate change (2026-11-19): Grok's card names the package of the registry's entry, `@xai-official/grok`, so it is read like the others.
-    // Mended to the new fact (2026-11-21): dsh's package, `@deepseek-ai/dsh`, is read the same way.
-    ("registry.npmjs.org", "the newest version of an installed agent that is an npm package (`vendors/update_feed.rs`: Pi, Gemini CLI, Grok, OpenCode, omp, dsh; the same switch)"),
+    // Mended to the new fact (2026-11-21): dsh's package, `@deepseek-ai/dsh`, is read the same way; OpenCode's feed is its repository's latest release (`github.com`, above), not a package.
+    ("registry.npmjs.org", "the newest version of an installed agent that is an npm package (`vendors/update_feed.rs`: Pi, Gemini CLI, Grok, omp, dsh; the same switch)"),
     ("downloads.claude.ai", "the newest version of Claude Code (`vendors/claude.rs`: a page whose body is the version; the same switch)"),
     // The page of Droid's newest build, read on 2026-11-21: its body is only the version.
     ("downloads.factory.ai", "the newest version of an installed Droid (`vendors/droid.rs`: ONE request for the page `factory-cli/LATEST`, whose body is the version; made by `curl` as the other feeds are, \
         https only, nothing followed; the same switch)"),
+    // The files that Devin CLI and Antigravity's `agy` publish for their own updates, read on 2026-11-21: each answers with JSON, and only its `version` is read.
+    ("static.devin.ai", "the newest version of an installed Devin CLI (`vendors/devin.rs`: ONE request for its `cli/current/manifest.json`, made by `curl` as the other feeds are, https only, \
+        nothing followed; only the `version` of the file is read; the same switch)"),
+    ("antigravity-cli-auto-updater-974169037036.us-central1.run.app", "the newest version of an installed Antigravity `agy` (`vendors/antigravity.rs`: ONE request for the file `manifests/PLATFORM.json` of \
+        the kind of computer this is, which `vendors/update_feed.rs` names for Apple silicon, an Intel Mac and Linux on x86-64 and for no other kind, where nothing is asked; made by `curl` as above; \
+        only the `version` of the file is read; the same switch)"),
     ("raw.githubusercontent.com", "the small file of agent versions that are known not to work (`known_bad_file.rs`: ONE file, `known_bad.json`, at the head of the repository that the \
         check for the newest Cursio asks about; `curl` as that check does it, at most once an hour, in a release build only and where `check_updates` is not off; 64 KiB and 10 s at the \
         most, https only; a list of words, nothing in it is run, installed or opened; a copy is kept in `known_bad.json` and a 404 lets it go)"),

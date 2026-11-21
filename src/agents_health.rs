@@ -478,7 +478,7 @@ fn update(card: &VendorSpec, found: &Found) -> Fact {
             Fact::attention(Kind::Update, format!("{newest} is out"), format!("{newest} is out, you have {installed}")).with(card.update_line.map(|_| Fix::ShowUpdateLine))
         }
         Some(Newest { installed, .. }) => Fact::new(Kind::Update, Grade::Ok, format!("{installed} is the newest")),
-        None if card.update_feed.is_told() => Fact::new(Kind::Update, Grade::Unknown, "Not looked at yet, or the check is off"),
+        None if card.update_feed.is_asked_here() => Fact::new(Kind::Update, Grade::Unknown, "Not looked at yet, or the check is off"),
         None => Fact::new(Kind::Update, Grade::Unknown, "Its card names no place to ask"),
     }
 }

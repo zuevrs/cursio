@@ -220,6 +220,19 @@ fn the_start_time_stays_the_default_because_one_run_on_one_route_is_no_table_and
     assert!(spec.first_session_within_secs.is_none());
 }
 
+/// Mended to the new fact (the real look of 2026-11-21): the update feed was owed, and it was seen. The newest version is told by one JSON file for each kind of computer, and the program's own `--help`
+/// lists `update`, so the card has both the file and the line, and the header says so.
+#[test]
+fn the_newest_version_of_agy_is_told_by_the_file_of_its_kind_of_computer_and_its_line_is_the_one_of_its_help() {
+    let spec = card();
+    assert_eq!(
+        spec.update_feed,
+        super::update_feed::Feed::Manifest("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{platform}.json")
+    );
+    assert_eq!(spec.update_line, Some("agy update"));
+    assert!(prose().contains("told by one JSON file for each kind of computer"), "the header does not say where its newest version is told");
+}
+
 #[test]
 fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the_card() {
     let said = prose();
@@ -230,18 +243,17 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
         "`agy plugin install` and where a plugin is kept",
         "the commands and the subagents of the Customize view",
         "which route its sign-in takes and whether that sign-in writes `modelProvider` into its settings",
-        "an update feed (it replaces itself, and where it learns the newest version was not seen)",
         "a Thread that comes back after it was let go of while quiet (`wake`)",
     ] {
         assert!(said.contains(owed), "the header does not say that this is owed: {owed}");
     }
     // Mended to the new fact (the window run): an `agy --conversation` run on a screen was owed, and was seen, so it is not on the list of what is owed.
     assert!(!said.contains("an `agy --conversation` run on a screen with the id of a Thread"));
+    // Mended to the new fact (the real look of 2026-11-21): an update feed was owed, and its place and its line were seen, so it is not on the list of what is owed either.
+    assert!(!said.contains("an update feed (it replaces itself"));
     // Each of them is a cell that stays empty or off, and not a guess.
     let spec = card();
     assert!(!spec.mcp_install && spec.mcp_cli_setup.is_none(), "Cursio's tools are not put on its list until an entry of its own shape is seen to be taken");
-    assert!(matches!(spec.update_feed, super::update_feed::Feed::None));
-    assert!(spec.update_line.is_none());
     // A Thread that came back from its own screen (a window) is not one that was let go of while quiet, and no handshake of it is kept in `traces/`: so it is still not let go of, and the card says why.
     let why = spec.wake.why_not().expect("not let go of until a handshake of it is recorded");
     assert!(why.contains("came back from its own screen") && why.contains("let go of while quiet") && why.contains("`traces/`"), "{why}");

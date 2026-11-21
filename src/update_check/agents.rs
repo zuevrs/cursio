@@ -2,9 +2,9 @@
 //! a feed (`vendors::update_feed`), which version runs and which one its own place says is the newest.
 //!
 //! One agent at a time, in the order of the Agents page: first the program's own `--version` (what is installed), and only when that says a
-//! version, ONE request for its feed (a page, the head of a GitHub release, an npm package's `latest`, or an install script that has the newest
-//! build in one line of it). A program that does not say a version is not asked about, an agent that is not installed is not looked at, and an
-//! agent with no feed has no row. Every request is
+//! version, ONE request for its feed (a page, the head of a GitHub release, an npm package's `latest`, a JSON manifest that names the version, or an
+//! install script that has the newest build in one line of it). A program that does not say a version is not asked about, an agent that is not
+//! installed is not looked at, and an agent with no feed, or with no file for this kind of computer, has no row. Every request is
 //! made by `curl`, https only, with nothing followed, no version of Cursio, no login and no cookie in it, and what comes back is bounded
 //! before a byte of it is read. Nothing here is a window: the window's side (when to look, who waits for whom) is
 //! `workspace/update_notice.rs`, and every rule here has a literal test, the programs being stand-ins that a test stages itself.
@@ -27,11 +27,11 @@ const VERSION_WITHIN: Duration = Duration::from_secs(5);
 pub const PAUSE: Duration = Duration::from_secs(2);
 
 /// The most bytes read of a page whose body is a version (a few characters, in truth), of an install script (a few kilobytes of shell: a longer
-/// page is not one) and of a package's `latest` of npm (its manifest, which lists the package's dependencies and can run to a hundred kilobytes).
-/// More is not what was asked for.
+/// page is not one) and of a manifest (a package's `latest` of npm, which lists the package's dependencies and can run to a hundred kilobytes;
+/// the files that Devin and Antigravity publish are about two kilobytes). More is not what was asked for.
 const MOST_TEXT_BYTES: u64 = 4 * 1024;
 const MOST_SCRIPT_BYTES: u64 = 64 * 1024;
-const MOST_MANIFEST_BYTES: u64 = 1024 * 1024;
+pub(super) const MOST_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 /// The most words of the line that `--version` printed that are looked at for a version. A real line has two or three.
 const MOST_WORDS: usize = 16;
@@ -90,8 +90,10 @@ pub fn read_text(body: &[u8]) -> Option<String> {
     update_version::from_tag(std::str::from_utf8(body).ok()?.trim())
 }
 
-/// The version that the manifest of an npm package names (its `version`), when the body is one.
-pub fn read_npm(body: &[u8]) -> Option<String> {
+/// The version that a JSON manifest names (its top-level `version`), when the body is one: the registry's `latest` of an npm package and the files
+/// that Devin and Antigravity publish for their own updates have this shape, and what else is in them is not read. A body of any other shape (no
+/// object, no `version`, a `version` that is not a string or that no version can be read from) names none.
+pub fn read_manifest(body: &[u8]) -> Option<String> {
     #[derive(Deserialize)]
     struct Manifest {
         version: String,
@@ -132,8 +134,14 @@ fn fetch(program: &OsStr, url: &str, most: u64) -> Option<Vec<u8>> {
     Some(body)
 }
 
-/// The newest version that `feed` names, when it names one that can be read. One request at the most; none for an agent with no feed.
+/// The newest version that `feed` names, when it names one that can be read. One request at the most; none for an agent with no feed, and none
+/// for a manifest that has a file for each kind of computer when this computer is of a kind that has none.
 pub fn ask_feed(program: &OsStr, feed: Feed) -> Option<String> {
+    ask_feed_on(program, feed, crate::vendors::update_feed::platform_here())
+}
+
+/// `ask_feed` for a computer whose platform word (`update_feed::platform_word`) is given, which a test makes each of.
+pub(super) fn ask_feed_on(program: &OsStr, feed: Feed, platform: Option<&str>) -> Option<String> {
     match feed {
         Feed::None => None,
         Feed::GithubTag(repo) => match ask(program, repo) {
@@ -141,7 +149,7 @@ pub fn ask_feed(program: &OsStr, feed: Feed) -> Option<String> {
             Answer::NoRelease | Answer::Nothing => None,
         },
         Feed::Text(url) => read_text(&fetch(program, url, MOST_TEXT_BYTES)?),
-        Feed::Npm(_) => read_npm(&fetch(program, &feed.body_url()?, MOST_MANIFEST_BYTES)?),
+        Feed::Npm(_) | Feed::Manifest(_) => read_manifest(&fetch(program, &feed.body_url_on(platform)?, MOST_MANIFEST_BYTES)?),
         Feed::Script { url, marker } => read_script(&fetch(program, url, MOST_SCRIPT_BYTES)?, marker),
     }
 }
@@ -153,11 +161,12 @@ fn in_page_order() -> impl Iterator<Item = VendorId> {
     crate::welcome::Agent::all().iter().copied().map(VendorId::from)
 }
 
-/// The agents that the pass looks at, in the order of the Agents page: each one that has a feed, whose card says how its program is asked for its
+/// The agents that the pass looks at, in the order of the Agents page: each one that has a feed that can be asked on this computer (a manifest with
+/// a file for each kind of computer has none for a kind that its installer names no file for), whose card says how its program is asked for its
 /// version (`version_args`), and whose program is in `dirs`.
 pub fn candidates(dirs: &[PathBuf]) -> Vec<Candidate> {
     in_page_order()
-        .filter(|vendor| vendor.spec().update_feed.is_told() && vendor.spec().version_args.is_some())
+        .filter(|vendor| vendor.spec().update_feed.is_asked_here() && vendor.spec().version_args.is_some())
         .filter_map(|vendor| crate::agents::find(vendor.spec().tui_binary, dirs).map(|program| Candidate { vendor, program }))
         .collect()
 }

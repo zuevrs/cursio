@@ -2,7 +2,7 @@
 //! the one rule that an agent cannot be added to the list without saying where its newest version is told, even if the word is `None`.
 //! Pure: nothing here asks a network or starts a program (the check's side is `update_check/agents_tests.rs`).
 
-use super::update_feed::Feed;
+use super::update_feed::{platform_here, platform_word, Feed, PLATFORM_HOLE};
 use super::*;
 
 /// The whole table, in the order of the cards: where each agent's newest version is told, and the line that updates it. A fact about one
@@ -33,11 +33,16 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             ("droid", Feed::Text("https://downloads.factory.ai/factory-cli/LATEST"), Some("droid update")),
             // Mended to the new fact (the real look of 2026-11-21): the latest release of its repository (a redirect to `.../tag/v0.23.3`), and `hermes update` from its own `--help`; nothing was run.
             ("hermes", Feed::GithubTag("NousResearch/hermes-agent"), Some("hermes update")),
-            // Antigravity, the twelfth card: the pages that are kept name no place where its newest version is told and no line that updates it (one of them points to a page
-            // on updating that is not kept), so no feed and no line, as for Grok and dsh.
-            ("antigravity", Feed::None, None),
-            // A line and no feed: its page says `devin update` checks for updates and installs them, and no page says where its newest version is told, so none is ever told and the line has no row to stand under yet.
-            ("devin", Feed::None, Some("devin update")),
+            // Mended to the new fact (the real look of 2026-11-21): one JSON file for each kind of computer, `manifests/{platform}.json` (`darwin_arm64`, `darwin_amd64` and `linux_amd64` each answered with
+            // `"version": "1.5.14"`), and `agy update` ("Update CLI") from its own `--help`; nothing was run.
+            (
+                "antigravity",
+                Feed::Manifest("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{platform}.json"),
+                Some("agy update"),
+            ),
+            // Mended to the new fact (the real look of 2026-11-21): one JSON file, `cli/current/manifest.json`, whose top-level `version` was `3000.14.30821`, and `devin update` ("Check for updates and
+            // optionally install them") from its own `--help`; nothing was run. The row had a line and no feed, so it had no row to stand under.
+            ("devin", Feed::Manifest("https://static.devin.ai/cli/current/manifest.json"), Some("devin update")),
         ]
     );
 }
@@ -73,6 +78,20 @@ fn a_feed_of_each_kind_is_an_address_or_a_name_that_the_check_can_ask_for() {
                 assert!(crate::update_check::valid_repo(repo), "{key}: {repo} is OWNER/NAME");
                 assert_eq!(feed.body_url(), None, "{key}: the repository is read by its redirect and not by a body");
             }
+            Feed::Manifest(url) => {
+                assert!(url.starts_with("https://") && !url.contains(char::is_whitespace) && !url.contains(['\'', '"', '?', '#']), "{key}: {url}");
+                if url.contains(PLATFORM_HOLE) {
+                    // One file for each kind of computer: every word that a computer can have makes an address as plain as any other, and a computer with no word has none.
+                    assert_eq!(url.matches(PLATFORM_HOLE).count(), 1, "{key}: one word of the platform");
+                    for word in ["darwin_arm64", "darwin_amd64", "linux_amd64", "linux_amd64_musl"] {
+                        let made = feed.body_url_on(Some(word)).unwrap_or_else(|| panic!("{key}: no address for {word}"));
+                        assert!(made.starts_with("https://") && !made.contains(['{', '}', ' ']) && made.contains(word), "{key}: {made}");
+                    }
+                    assert_eq!(feed.body_url_on(None), None, "{key}: no word, no address");
+                } else {
+                    assert_eq!(feed.body_url_on(None).as_deref(), Some(url), "{key}: the file is asked as it is, whatever the computer");
+                }
+            }
             Feed::Script { url, marker } => {
                 assert!(url.starts_with("https://") && !url.contains(char::is_whitespace) && !url.contains(['\'', '"', '?', '#']), "{key}: {url}");
                 assert_eq!(feed.body_url().as_deref(), Some(url), "{key}: the script is asked as it is");
@@ -98,6 +117,7 @@ fn the_places_that_tell_are_named_in_words_the_notices_can_use() {
     assert_eq!(Feed::Npm("x").place(), "npm");
     assert_eq!(Feed::GithubTag("a/b").place(), "GitHub");
     assert_eq!(Feed::Text("https://example.org/latest").place(), "the agent's download page");
+    assert_eq!(Feed::Manifest("https://example.org/manifest.json").place(), "the agent's update manifest");
     assert_eq!(Feed::Script { url: "https://example.org/install", marker: "https://example.org/lab/" }.place(), "the agent's install page");
     assert_eq!(Feed::None.place(), "nowhere");
     // No agent that is not told has a place to ask, and every one that is told has one.
@@ -105,4 +125,75 @@ fn the_places_that_tell_are_named_in_words_the_notices_can_use() {
         let feed = vendor.spec().update_feed;
         assert_eq!(feed.is_told(), feed != Feed::None, "{}", vendor.spec().key);
     }
+}
+
+/// The word that stands for a computer in the address of a manifest that has one file for each kind: the three that were seen to answer with a version (SEEN, 2026-11-21) and the form that the
+/// agent's installer builds for musl, and no word for any other computer, which is then never asked and never guessed at.
+#[test]
+fn the_word_that_stands_for_a_computer_is_the_installers_and_a_computer_that_it_has_none_for_has_none() {
+    assert_eq!(platform_word("macos", "aarch64", false), Some("darwin_arm64"));
+    assert_eq!(platform_word("macos", "x86_64", false), Some("darwin_amd64"));
+    assert_eq!(platform_word("linux", "x86_64", false), Some("linux_amd64"));
+    assert_eq!(platform_word("linux", "x86_64", true), Some("linux_amd64_musl"));
+    // The C library names a kind of Linux only: a Mac is the same with or without it.
+    assert_eq!(platform_word("macos", "aarch64", true), Some("darwin_arm64"));
+    // Any other computer has no word, and none is made from the pattern of the four.
+    for (os, arch, musl) in [
+        ("windows", "x86_64", false),
+        ("windows", "aarch64", false),
+        ("linux", "aarch64", false),
+        ("linux", "aarch64", true),
+        ("linux", "x86", false),
+        ("freebsd", "x86_64", false),
+        ("android", "aarch64", false),
+        ("ios", "aarch64", false),
+        ("macos", "arm64", false),
+        ("macos", "", false),
+        ("MacOS", "aarch64", false),
+        ("", "", false),
+    ] {
+        assert_eq!(platform_word(os, arch, musl), None, "{os} {arch} {musl}");
+    }
+    // The computers that Cursio is built for and tested on say the word of their own.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    assert_eq!(platform_here(), Some("darwin_arm64"));
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    assert_eq!(platform_here(), Some("darwin_amd64"));
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", not(target_env = "musl")))]
+    assert_eq!(platform_here(), Some("linux_amd64"));
+    #[cfg(target_os = "windows")]
+    assert_eq!(platform_here(), None);
+}
+
+#[test]
+fn a_manifest_with_the_platform_in_its_address_is_asked_where_the_platform_has_a_word_and_nowhere_else() {
+    let feed = Feed::Manifest("https://example.org/manifests/{platform}.json");
+    assert_eq!(feed.body_url_on(Some("darwin_arm64")).as_deref(), Some("https://example.org/manifests/darwin_arm64.json"));
+    assert_eq!(feed.body_url_on(None), None, "no word, no address, and no guess");
+    assert!(feed.is_told() && feed.is_asked_on(Some("linux_amd64")) && !feed.is_asked_on(None), "told on every computer, asked on the ones that have a word");
+    // A word that is not a plain one is never put into an address.
+    for hostile in ["", "../x", "darwin arm64", "a/b", "DARWIN", "x?y", "x#y", "\u{e9}", "a{platform}"] {
+        assert_eq!(feed.body_url_on(Some(hostile)), None, "{hostile:?}");
+        assert!(!feed.is_asked_on(Some(hostile)), "{hostile:?}");
+    }
+    // A manifest with no word in its address is one address for every computer.
+    let plain = Feed::Manifest("https://example.org/manifest.json");
+    assert_eq!(plain.body_url_on(None).as_deref(), Some("https://example.org/manifest.json"));
+    assert_eq!(plain.body_url_on(Some("darwin_arm64")), plain.body_url_on(None));
+    assert!(plain.is_asked_on(None) && plain.is_asked_on(Some("linux_amd64")));
+    // The other kinds are asked on every computer, and a card with no feed on none.
+    for other in [Feed::Text("https://example.org/latest"), Feed::GithubTag("a/b"), Feed::Npm("x"), Feed::Script { url: "https://example.org/install", marker: "https://example.org/lab/" }] {
+        assert!(other.is_asked_on(None) && other.is_asked_on(Some("linux_amd64")), "{other:?}");
+    }
+    assert!(!Feed::None.is_asked_on(None) && !Feed::None.is_asked_on(Some("darwin_arm64")));
+    // Antigravity's card is the one that has a word in its address, and Devin's has none.
+    let agy = VendorId::Antigravity.spec().update_feed;
+    for word in ["darwin_arm64", "darwin_amd64", "linux_amd64", "linux_amd64_musl"] {
+        let made = agy.body_url_on(Some(word)).unwrap();
+        assert_eq!(made, format!("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{word}.json"));
+    }
+    assert_eq!(agy.body_url_on(None), None);
+    assert_eq!(VendorId::Devin.spec().update_feed.body_url_on(None).as_deref(), Some("https://static.devin.ai/cli/current/manifest.json"));
+    // This computer is asked about Antigravity exactly when it has a word.
+    assert_eq!(agy.is_asked_here(), platform_here().is_some());
 }

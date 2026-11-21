@@ -432,9 +432,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         ],
         bare: None,
     },
-    // No feed: no page says where Devin tells its newest version (the registry lists 3000.14.30821, which is not a feed), so none is asked.
-    update_feed: super::update_feed::Feed::None,
-    // Its page: `devin update` checks for updates and installs them.
+    // A JSON file whose top-level `version` is the newest (SEEN, 2026-11-21): `https://static.devin.ai/cli/current/manifest.json` answered 200 with `{"version":"3000.14.30821","platforms":{...}}`, about 2 KB, the
+    // number that was installed. It is read as every manifest is (`Feed::Manifest`); the registry's listing of the same number is not a feed.
+    update_feed: super::update_feed::Feed::Manifest("https://static.devin.ai/cli/current/manifest.json"),
+    // Its own `--help` names `update` ("Check for updates and optionally install them", SEEN, 2026-11-21: the help text only, nothing was run): the notices' `Update` types it into a new tab, and Return is the person's.
     update_line: Some("devin update"),
     // The ids of its modes are known now (`power.mode_power`), but none of them is a mode for a question asked on the side, and no turn of one was run, so no mode is named.
     side: super::side::NO_SIDE,

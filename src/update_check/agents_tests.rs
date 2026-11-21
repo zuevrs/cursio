@@ -110,6 +110,7 @@ fn feed_url(vendor: VendorId) -> String {
         Feed::Text(url) => url.to_string(),
         Feed::GithubTag(repo) => latest_url(repo),
         npm @ Feed::Npm(_) => npm.body_url().unwrap(),
+        manifest @ Feed::Manifest(_) => manifest.body_url().expect("a manifest that this computer has a file for"),
         script @ Feed::Script { .. } => script.body_url().unwrap(),
         Feed::None => unreachable!("no address"),
     }
@@ -167,16 +168,18 @@ fn a_page_whose_body_is_the_version_is_read_and_a_page_that_is_anything_else_is_
     assert_eq!(read_text("1".repeat(5000).as_bytes()), None, "a body of thousands of characters is not a version");
 }
 
+// Mended to the new fact (the real look of 2026-11-21): the reader is `read_manifest` now, for the files that Devin and Antigravity publish as well as the registry's `latest` of a package (`real_feeds_tests`
+// has theirs).
 #[test]
-fn the_manifest_of_an_npm_package_names_its_version_and_anything_else_names_none() {
-    assert_eq!(read_npm(manifest("0.63.1").as_bytes()).as_deref(), Some("0.63.1"));
-    assert_eq!(read_npm(br#"{"version":"1.0.0-beta.2"}"#).as_deref(), Some("1.0.0-beta.2"));
+fn a_manifest_names_its_top_level_version_and_anything_else_names_none() {
+    assert_eq!(read_manifest(manifest("0.63.1").as_bytes()).as_deref(), Some("0.63.1"));
+    assert_eq!(read_manifest(br#"{"version":"1.0.0-beta.2"}"#).as_deref(), Some("1.0.0-beta.2"));
     for body in ["", "{}", "[]", "not json", r#"{"version":5}"#, r#"{"version":null}"#, r#"{"version":"latest"}"#, r#"{"version":""}"#, r#"{"name":"x"}"#, "<html>"] {
-        assert_eq!(read_npm(body.as_bytes()), None, "{body}");
+        assert_eq!(read_manifest(body.as_bytes()), None, "{body}");
     }
     // A manifest that is a megabyte of other fields still names its version.
     let big = format!("{{\"readme\":\"{}\",\"version\":\"2.0.0\"}}", "x".repeat(900_000));
-    assert_eq!(read_npm(big.as_bytes()).as_deref(), Some("2.0.0"));
+    assert_eq!(read_manifest(big.as_bytes()).as_deref(), Some("2.0.0"));
 }
 
 #[cfg(unix)]
