@@ -100,6 +100,8 @@ actions!(
         HideOthers,
         ShowAll,
         OpenConfigFile,
+        // The Help menu's Cursio Guide: the guide that the palette's `Open the guide` opens, as a line of the menu (`guide.rs`).
+        OpenGuide,
         // The three panels and the right-click menu of what has the keyboard.
         FocusSessions,
         FocusFiles,

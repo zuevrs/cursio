@@ -177,6 +177,7 @@ pub fn run() {
                 eprintln!("cursio: cannot open the settings: {}", crate::io_words::why(&error));
             }
         });
+        cx.on_action(|_: &OpenGuide, cx| crate::guide::open(cx));
         cx.on_action(|_: &About, _| {
             #[cfg(target_os = "macos")]
             crate::macos::show_about();
@@ -743,6 +744,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
         ]),
         Menu::new("Help").items([
             MenuItem::action("Welcome and Setup…", OpenWelcome),
+            MenuItem::action(tr!("Cursio Guide"), OpenGuide),
             MenuItem::action("Open Config File", OpenConfigFile),
             MenuItem::action("Release Notes", ReleaseNotes),
             MenuItem::action("Copy Version Info", CopyVersionInfo),
@@ -808,6 +810,10 @@ mod bind_keys_tests;
 // Every line of the Mac's menu has a row in the palette, or is named with why it has none (`build177_win_keys_fonts_and_look`, t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_rows_tests;
+
+// The Help menu has a line for the guide, as Rex Beta's has one for its help.
+#[cfg(all(test, feature = "offscreen"))]
+mod help_guide_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod sequence_tests;
@@ -1292,6 +1298,7 @@ mod tests {
         assert!(menu_action(cx, "Cursio", "Check for Updates…").partial_eq(&CheckForUpdates), "the look for a newer Cursio, under About, as a Mac app has it");
         assert!(menu_action(cx, "Cursio", "Customize Agents…").partial_eq(&OpenCustomize), "the one place for what the agents can use");
         assert!(menu_action(cx, "Help", "Welcome and Setup…").partial_eq(&OpenWelcome));
+        assert!(menu_action(cx, "Help", "Cursio Guide").partial_eq(&OpenGuide), "the guide that the palette opens with `Open the guide`");
         assert!(menu_action(cx, "Help", "Open Config File").partial_eq(&OpenConfigFile));
         assert!(menu_action(cx, "Help", "Release Notes").partial_eq(&ReleaseNotes), "the Help menu has the page of the version that runs");
         assert!(menu_action(cx, "Help", "Copy Version Info").partial_eq(&CopyVersionInfo), "and the line that says which build this is, to paste into an issue");

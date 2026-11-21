@@ -338,7 +338,7 @@ fn close_its_last_tab(cx: &mut TestAppContext, o: &Opened) {
 
 /// The actions that the app registers for the whole application with `cx.on_action` (`app::run`): a window of the test platform has not
 /// run that, so they are not on its path, and they are not the window's to hear.
-const APP_WIDE: &[&str] = &["Hide", "HideOthers", "ShowAll", "About", "OpenConfigFile"];
+const APP_WIDE: &[&str] = &["Hide", "HideOthers", "ShowAll", "About", "OpenConfigFile", "OpenGuide"];
 
 #[gpui_kit::test]
 fn the_shell_already_hears_settings_welcome_minimize_and_zoom_in_the_window_with_no_tab(cx: &mut TestAppContext) {
