@@ -104,3 +104,20 @@ fn the_palette_row_archived_sessions_opens_the_group_with_the_fold_of_the_archiv
     assert!(cx.update(|cx| view.read(cx).files.sessions.open && view.read(cx).files.card.show_archived), "the palette's row opens the group with the archived ones listed");
     assert!(spots(cx, handle, "").contains_key("side-earlier-body"), "in the list, where the sessions are");
 }
+
+// b3077: the line that follows an Archive said where the session is, and what it said was the panel's foot (`Archived (N)`) in the group of the list too, which has no foot since his A904.
+#[gpui_kit::test]
+fn the_line_that_follows_an_archive_in_the_list_names_the_funnels_switch_and_not_a_foot_that_the_group_has_not_got(cx: &mut TestAppContext) {
+    let list = sessions_of("arc-words", 3);
+    let (_guard, handle, view) = column(cx, true, list.clone());
+    settle(cx, handle);
+    archive(cx, handle, &view, &list, &[1]);
+    settle(cx, handle);
+    let said = cx.update(|cx| view.read(cx).notice_report());
+    assert_eq!(said, "window notice: \"Archived, not deleted: Show archived in the funnel lists it again.\", button \"Undo\"\n", "{said}");
+    assert!(!said.contains("foot"), "the group has no foot, and the line does not send a reader to one: {said}");
+    // The words are true: the funnel has the switch they name, and it lists the session again.
+    press_the_switch(cx, handle);
+    settle(cx, handle);
+    assert_eq!(rows(cx, handle), ["side-earlier-head", "session-earlier-0", "session-earlier-1", "session-earlier-2"], "the switch of the funnel lists the archived one again");
+}
