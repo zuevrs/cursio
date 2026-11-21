@@ -121,11 +121,14 @@ unsafe extern "system" fn stop_listening(_this: *mut c_void, _token: i64) -> HRE
     E_NOTIMPL
 }
 
+/// One `SendMouseInput` as the stand-in keeps it: the kind, the keys, the data, and the point's x and y.
+pub(super) type Sent = (i32, i32, u32, i32, i32);
+
 /// What a page's composition controller (the stand-in made by `composition`) was sent and how it is told to answer: shared by the object and the test that made it.
 #[derive(Default)]
 pub(super) struct Controlled {
-    /// Each `SendMouseInput` that it took, in order: the kind, the keys, the data, and the point's x and y.
-    pub mouse: Mutex<Vec<(i32, i32, u32, i32, i32)>>,
+    /// Each `SendMouseInput` that it took, in order.
+    pub mouse: Mutex<Vec<Sent>>,
     /// Set to have `SendMouseInput` refused, as a controller that is closing does.
     pub refuses: AtomicBool,
     /// The number that `SystemCursorId` answers with: the cursor that the page asks for now.
