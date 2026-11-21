@@ -620,7 +620,8 @@ impl Workspace {
         }
     }
 
-    /// The web view of Windows tells that a tab's page is made, and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
+    /// The web view of Windows tells that a tab's page is made, how the clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of
+    /// its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, _window: &mut Window, cx: &mut Context<Self>) {
         match event {
@@ -630,6 +631,11 @@ impl Workspace {
                 warn!("the native page stopped: {why}");
                 self.native_stop(cx);
                 self.browser.native_failed = true;
+            }
+            web::Event::Cleared => self.native_say(tr!("Browsing data cleared").to_string(), true, cx),
+            web::Event::NotCleared { why } => {
+                warn!("what the pages kept was not cleared: {why}");
+                self.native_say(tr!("Browsing data could not be cleared").to_string(), false, cx);
             }
         }
     }

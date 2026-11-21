@@ -24,6 +24,7 @@ pub(super) fn why_down(event: &Event) -> &str {
     match event {
         Event::Down { why } => why,
         Event::Made { .. } => "(a page was made, which is no end of the web view)",
+        Event::Cleared | Event::NotCleared { .. } => "(what the pages kept was cleared, or not, which is no end of the web view)",
     }
 }
 

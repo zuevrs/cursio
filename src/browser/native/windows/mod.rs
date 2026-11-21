@@ -26,7 +26,7 @@ mod web;
 mod wire;
 
 use super::model::{Caps, TabId};
-use super::{Events, Go, Host};
+use super::{Event, Events, Go, Host};
 use gpui_kit::{Bounds, Pixels, Window};
 use tabs::{Ask, Tabs};
 use std::path::Path;
@@ -51,6 +51,8 @@ fn caps_of(composition: bool, runtime: bool, shown: bool) -> Caps {
 /// The pages of a window on Windows: the leaves that they stand on, one for each tab, the surface that the next tab's page will stand on, and the tabs, whose pages are made in the runtime.
 pub struct Page {
     placing: Rc<place::Placing>,
+    /// Where the window is told what the pages say that has no tab of its own (what happened to the clearing of what they kept).
+    events: Arc<Events>,
     /// A tab is opened (`open`) where there is no window, and a surface can only be made with one (the window's composition is borrowed from it), so the first tab's surface is made ahead, with the page.
     spare: layer::Surface,
     /// The tabs, and what they ask the system for: the runtime is asked for with the page, so that it is there by the time that a tab is opened (the system gives it inside that call or some time after, and a tab
@@ -72,7 +74,7 @@ impl Page {
         let store = state::store(root);
         let runtime = runtime::start(&state::environment(&store), events)?;
         let tabs = Tabs::new(Rc::new(web::Live::new(runtime, handle, events.clone())));
-        Ok(Page { placing: place::Placing::new(Vec::new()), spare, tabs })
+        Ok(Page { placing: place::Placing::new(Vec::new()), events: events.clone(), spare, tabs })
     }
 }
 
@@ -140,7 +142,12 @@ impl Host for Page {
         false
     }
 
-    fn clear_data(&self) {}
+    /// What the pages kept is cleared (`Tabs::clear_data`): the window hears how it ended, from the system's handler, or at once where the call is not made (no page yet, or the system refused it).
+    fn clear_data(&self) {
+        if let Err(why) = self.tabs.clear_data() {
+            self.events.push(Event::NotCleared { why });
+        }
+    }
 }
 
 #[cfg(test)]

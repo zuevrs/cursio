@@ -13,6 +13,7 @@
 
 use super::super::model::{TabId, allowed_page};
 use super::super::{Event, Go};
+use super::state::{Clearing, Done};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -89,6 +90,8 @@ pub(super) trait Made {
     fn load(&self, load: &Load) -> Result<(), String>;
     /// The page does what it is asked (`Ask`).
     fn ask(&self, ask: &Ask) -> Result<(), String>;
+    /// What the pages kept (the store is the profile that all of them share) is cleared; `done` is called when that has ended, and never when this call is refused.
+    fn clear_data(&self, done: Done) -> Result<(), String>;
     /// The page is let go of: its web view ends and the system's objects of it are let go of.
     fn close(&self);
 }
@@ -215,12 +218,14 @@ struct Entry {
 pub(super) struct Tabs {
     system: Rc<dyn System>,
     list: RefCell<Vec<Entry>>,
+    /// Where the clearing of what the pages kept is.
+    clearing: Clearing,
 }
 
 impl Tabs {
     /// No tab is open.
     pub(super) fn new(system: Rc<dyn System>) -> Tabs {
-        Tabs { system, list: RefCell::new(Vec::new()) }
+        Tabs { system, list: RefCell::new(Vec::new()), clearing: Clearing::new() }
     }
 
     fn tab(&self, id: TabId) -> Option<Rc<Tab>> {
@@ -257,6 +262,23 @@ impl Tabs {
         }
     }
 
+    /// What the pages kept is cleared. The store is one for all the tabs and is reached through the profile of a page, so the first tab whose page is made is asked, whichever it is; where there is none the error
+    /// says so (a page is made some time after its tab is opened). A clearing that runs already is the one that tells the window, and a second is no more than that one. The window hears how it ended, from the
+    /// system (`Event::Cleared`, `Event::NotCleared`); an error here is the end, and nothing is left running.
+    pub(super) fn clear_data(&self) -> Result<(), String> {
+        let Some(done) = self.clearing.begin() else { return Ok(()) };
+        let page = self.list.borrow().iter().find_map(|entry| entry.tab.page());
+        let Some(page) = page else {
+            self.clearing.refused();
+            return Err("no page is made yet, and what the pages kept is cleared through a page".to_string());
+        };
+        let asked = page.clear_data(done);
+        if asked.is_err() {
+            self.clearing.refused();
+        }
+        asked
+    }
+
     /// Every tab is let go of: the window is leaving nothing of the person's behind.
     pub(super) fn close_all(&self) {
         let ids: Vec<TabId> = self.list.borrow().iter().map(|entry| entry.id).collect();
@@ -287,6 +309,8 @@ mod tests {
         name: &'static str,
         log: Log,
         refuses: Cell<bool>,
+        /// What the page was given to call when the clearing of what the pages kept has ended.
+        done: RefCell<Option<Done>>,
     }
 
     impl Page {
@@ -309,13 +333,19 @@ mod tests {
             self.said(format!("ask {ask:?}"))
         }
 
+        fn clear_data(&self, done: Done) -> Result<(), String> {
+            self.said("clear_data".to_string())?;
+            *self.done.borrow_mut() = Some(done);
+            Ok(())
+        }
+
         fn close(&self) {
             let _ = self.said("close".to_string());
         }
     }
 
     fn page(name: &'static str, log: &Log) -> Rc<Page> {
-        Rc::new(Page { name, log: log.clone(), refuses: Cell::new(false) })
+        Rc::new(Page { name, log: log.clone(), refuses: Cell::new(false), done: RefCell::new(None) })
     }
 
     fn came(page: &Rc<Page>) -> Result<Rc<dyn Made>, String> {
@@ -538,5 +568,44 @@ mod tests {
         assert_eq!(ground.answer(2, came(&page("p3", &log))), None);
         assert_eq!(lines(&log), ["p3 close"]);
         assert!(tabs.list.borrow().is_empty());
+    }
+
+    #[test]
+    fn what_the_pages_kept_is_cleared_through_the_first_page_that_is_made_and_the_window_hears_how_it_ended() {
+        let (log, ground) = (new_log(), Rc::new(Ground::default()));
+        let tabs = tabs_over(&ground);
+        let why = tabs.clear_data().expect_err("no tab is open, so there is no page to ask");
+        assert!(why.contains("no page is made yet"), "{why}");
+        tabs.open(1, "").expect("opened");
+        tabs.open(2, "").expect("opened");
+        assert!(tabs.clear_data().is_err(), "a page that is being made cannot be asked: the clearing is not left waiting for it");
+        let second = page("p2", &log);
+        ground.answer(1, came(&second));
+        lines(&log);
+        assert_eq!(tabs.clear_data(), Ok(()), "the store is one for every tab, so the page of the second tab does as well as the first's");
+        assert_eq!(lines(&log), ["p2 clear_data"]);
+        assert_eq!(tabs.clear_data(), Ok(()), "a clearing that runs tells the window by itself: asking again is no second call");
+        assert!(lines(&log).is_empty());
+        let done = second.done.take().expect("the page was given the call to make when it has ended");
+        assert_eq!(done(Ok(())), Some(Event::Cleared), "what the window hears when the system says that it is done");
+        assert_eq!(tabs.clear_data(), Ok(()), "another may be asked for once the first has ended");
+        assert_eq!(lines(&log), ["p2 clear_data"]);
+        let done = second.done.take().expect("given again");
+        assert_eq!(done(Err("the system said 0x80004005".to_string())), Some(Event::NotCleared { why: "the system said 0x80004005".to_string() }));
+    }
+
+    #[test]
+    fn a_clearing_that_the_page_refuses_is_an_error_at_once_and_the_next_is_not_kept_waiting() {
+        let log = new_log();
+        let first = page("p1", &log);
+        let tabs = Tabs::new(Rc::new(Quick(first.clone())));
+        tabs.open(1, "").expect("opened");
+        lines(&log);
+        first.refuses.set(true);
+        let why = tabs.clear_data().expect_err("the web view is closing");
+        assert!(why.contains("closing"), "{why}");
+        assert!(first.done.borrow().is_none(), "no end is waited for");
+        first.refuses.set(false);
+        assert_eq!(tabs.clear_data(), Ok(()), "a call that was refused leaves no clearing running");
     }
 }

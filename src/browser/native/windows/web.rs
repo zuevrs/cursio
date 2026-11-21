@@ -7,16 +7,17 @@
 
 use super::super::Events;
 use super::runtime::{self, Runtime};
+use super::state::Done;
 use super::tabs::{Ask, Load, Made, System, Then};
 use super::wire;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use webview2_com::CreateCoreWebView2CompositionControllerCompletedHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2, ICoreWebView2CompositionController, ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment,
-    ICoreWebView2Environment3,
+    ICoreWebView2, ICoreWebView2_13, ICoreWebView2CompositionController, ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment,
+    ICoreWebView2Environment3, ICoreWebView2Profile2,
 };
+use webview2_com::{ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler};
 use windows::Win32::Foundation::HWND;
 use windows::core::{HSTRING, Interface, PCWSTR};
 
@@ -71,7 +72,7 @@ fn ask_with(events: &Arc<Events>, then: Then, call: impl FnOnce(&ICoreWebView2Cr
         wire::tell(&handler_events, || {
             let then = handler_waiting.borrow_mut().take()?;
             then(match (made, controller) {
-                (Ok(()), Some(composition)) => Web::dress(composition).map(|web| Rc::new(web) as Rc<dyn Made>),
+                (Ok(()), Some(composition)) => Web::dress(composition, handler_events.clone()).map(|web| Rc::new(web) as Rc<dyn Made>),
                 (Ok(()), None) => Err("the system made a page and gave none".to_string()),
                 (Err(why), _) => Err(format!("the system did not make the page: {}", runtime::words(&why))),
             })
@@ -90,14 +91,16 @@ fn ask_with(events: &Arc<Events>, then: Then, call: impl FnOnce(&ICoreWebView2Cr
 pub(super) struct Web {
     controller: ICoreWebView2Controller,
     view: ICoreWebView2,
+    /// Where what a callback of this page has to say is put (`wire::tell`).
+    events: Arc<Events>,
 }
 
 impl Web {
     /// The page that the system gave. It is told that the scale is the window's (it is not left to find it from the screen: the surface and the page can never disagree). A page that cannot be made ready is closed.
-    fn dress(composition: ICoreWebView2CompositionController) -> Result<Web, String> {
+    fn dress(composition: ICoreWebView2CompositionController, events: Arc<Events>) -> Result<Web, String> {
         let controller: ICoreWebView2Controller = composition.cast().map_err(its("the page's controller"))?;
         match Self::ready(&controller) {
-            Ok(view) => Ok(Web { controller, view }),
+            Ok(view) => Ok(Web { controller, view, events }),
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
                 let _ = unsafe { controller.Close() };
@@ -145,6 +148,24 @@ impl Made for Web {
                 Ask::Script(_) => "running a script",
             }
         ))
+    }
+
+    fn clear_data(&self, done: Done) -> Result<(), String> {
+        // The profile is the person's one, which every page of the environment shares; it is reached through a page (`ICoreWebView2_13`).
+        let view: ICoreWebView2_13 = self.view.cast().map_err(its("the page's profile"))?;
+        // SAFETY: calls on interfaces that are alive, from the thread that made them.
+        let profile = unsafe { view.Profile() }.map_err(its("Profile"))?;
+        let profile: ICoreWebView2Profile2 = profile.cast().map_err(its("the profile's clearing of what it kept"))?;
+        let waiting = Rc::new(RefCell::new(Some(done)));
+        let (handler_waiting, events) = (waiting.clone(), self.events.clone());
+        let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |ended| {
+            wire::tell(&events, || {
+                let done = handler_waiting.borrow_mut().take()?;
+                done(ended.map_err(|why| format!("the system did not clear what the pages kept: {}", runtime::words(&why))))
+            })
+        }));
+        // SAFETY: as above; the handler is a live object that the call takes its own reference to.
+        unsafe { profile.ClearBrowsingDataAll(&handler) }.map_err(its("ClearBrowsingDataAll"))
     }
 
     fn close(&self) {
