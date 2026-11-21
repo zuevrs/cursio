@@ -1300,6 +1300,11 @@ impl Transcript {
             return draws;
         }
         let words = matches!(content.and_then(|content| text(content, "type")), Some("text") | None);
+        // The context that Gemini CLI writes at the head of its own sessions is no message of the person (`is_gemini_context_preamble`), and with no id on
+        // its chunks it would be glued to the words of the first message that is.
+        if words && is_gemini_context_preamble(&piece) {
+            return draws;
+        }
         let (_, said, _) = self.asked.get_or_insert((id, String::new(), Vec::new()));
         // What is not words (a picture, a file) is on a line of its own.
         if !said.is_empty() && !words {
@@ -2055,6 +2060,14 @@ fn strip_dropped_suffix(text: &str) -> &str {
         return head;
     }
     text
+}
+
+/// Whether `text` is the context that Gemini CLI writes as the first record of every session of its own (`<session_context>` ... `</session_context>`: its date, its
+/// system, a tree of the folder). It tells the record again with the rest when a session is loaded, as a message of the user with no id, so nobody typed it and the
+/// words of the first real message were glued to it. Both ends and the whole text: words that only mention the tag, and a cut one, are the person's.
+fn is_gemini_context_preamble(text: &str) -> bool {
+    let text = text.trim();
+    text.starts_with("<session_context>") && text.ends_with("</session_context>")
 }
 
 #[cfg(test)]
