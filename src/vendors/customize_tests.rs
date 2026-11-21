@@ -230,7 +230,7 @@ fn omp_reads_the_folders_of_claude_codex_and_gemini_after_its_own_so_a_thing_the
     assert_eq!(readers_of(Kind::Skills, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode]);
     // Claude Code does not read AGENTS.md as a rule of its own (only where there is no CLAUDE.md, which the agent sheet says).
     assert!(!readers_of(Kind::Rules, None).contains(&VendorId::Claude));
-    // Mended to the NEW fact (pack_grok_real_look_card_m): Grok reads the project's `AGENTS.md` too (the guide's page of rules), so it is one of the readers of the shared place.
+    // Mended to the NEW fact (pack_grok_real_look_card_m): Grok reads the project's shared rules file too (the guide's page of rules), so it is one of the readers of the shared place.
     assert_eq!(readers_of(Kind::Rules, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode, VendorId::Grok]);
 }
 

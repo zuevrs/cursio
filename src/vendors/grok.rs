@@ -1,7 +1,7 @@
 //! Vendor specification for Grok Build (`grok`; a Thread runs `grok --no-auto-update agent stdio`).
 //!
-//! SEEN AND PAGE. Grok Build 1.0.89 was run for real once (the orchestrator, 2026-11-21: a private home, a placeholder key and a local bridge in place of xAI's API, so the models are the router's; the records are outside the repository, in
-//! `.par/runs/agents_here/grok/`: `FACTS.md`, `help.txt`, `hooks_seen/`, `hooks_seen_acp/`, `acp_*_full.json`, `acp_hooks.json`, the screens, and the program's own 28-page guide in `docs/user-guide/`).
+//! SEEN AND PAGE. Grok Build 1.0.89 was run for real once (a check of 2026-11-21: a private home, a placeholder key and a local bridge in place of xAI's API, so the models are the router's; the records are outside the repository, in
+//! `agents_here/grok/` of the run folders: `FACTS.md`, `help.txt`, `hooks_seen/`, `hooks_seen_acp/`, `acp_*_full.json`, `acp_hooks.json`, the screens, and the program's own 28-page guide in `docs/user-guide/`).
 //! A comment below that says SEEN holds a fact that was read off one of those records and is pinned by a test that carries it (`grok_real_hooks_tests.rs`, `grok_real_card_tests.rs`,
 //! `grok_trust_screen_tests.rs`, `grok_customize_tests.rs`, `acp/tests/grok_real_wire.rs`); a comment that says "the guide" holds what the guide says and was not tried; what is neither stays
 //! `Unknown`, `None` or `false`, and its comment says what is owed.
@@ -51,7 +51,7 @@ const CUSTOMIZE: super::customize::Customize = {
         // sheet takes a servers file as JSON only (`customize::servers_of`), so a `config.toml` would be drawn as a file that is not JSON.
         servers: Cell::Unknown,
         // `12-project-rules.md`: each `*.md` directly in `rules/` of `$GROK_HOME` (`~/.grok/rules/`) and in `.grok/rules/` of every folder from the repository root to the working folder (a subfolder is
-        // not scanned), and the instruction files `AGENTS.md`, `CLAUDE.md` ... of each folder, of which the shared place of a project, `AGENTS.md`, is the one that no agent owns.
+        // not scanned), and the instruction files `CLAUDE.md` ... of each folder, of which the shared rules file of a project is the one that no agent owns.
         rules: Cell::Has(Place::of(&[Spot::new(Base::Agent, "rules", MD), Spot::new(Base::Project, ".grok/rules", MD)]).shared()),
         // `08-skills.md` ("Skill Locations"): each `*.md` directly in `commands/` of `~/.grok/` and of `.grok/` is a slash command named by the file (or by its `name:`), Claude's older layout.
         commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "commands", MD), Spot::new(Base::Project, ".grok/commands", MD)])),
@@ -233,10 +233,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // among its session capabilities. That is still a claim at the start, and the rule of `wake.rs` asks for a go-back that was SEEN: no `session/load` or `session/resume` of Grok was run, and the window check's
     // round trip to its screen and back kept the rows of the Thread itself, which does not show that Grok told the history again. Owed: one real wake of a quiet Thread (does `session/load` replay the history, and
     // does the next turn know it).
-    wake: super::wake::Wake::Never("its real handshake says it loads and resumes a session, but no go-back by session/load or session/resume was run and nobody has seen it come back with its history"),
+    wake: super::wake::Wake::Never("its answer at the start says it loads and resumes a session, but no go-back by session/load or session/resume was run and nobody has seen it come back with its history"),
     // `Stdio` is the baseline of the protocol and what every card but one has. The real `initialize` of 1.0.89 lists `mcpCapabilities {http: true, sse: true}` (SEEN, `acp/tests/grok_real_wire.rs`), and no turn
     // that calls a tool of Cursio's own `--tools` server over `grok agent stdio` was run: whether Grok starts the program that a `session/new` names and talks to it is NOT seen, and owed to the
-    // orchestrator with the real program.
+    // one who runs the real program.
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     // The ACP registry's entry for Grok runs the npm package `@xai-official/grok` through `npx`, and `npm install` of that package gave the `grok` program that every other
@@ -263,7 +263,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `grok --resume <id>` goes back to a session in its own screen: the help says `-r, --resume [<SESSION_ID_OR_TITLE>]  Resume a session by ID or title` and the sessions page that a conversation is saved under
     // `~/.grok/sessions/` the same for its screen, headless and ACP. SEEN in ONE run (one run is not a proof for every case): the id that a Thread's `session/new` gave (`01a1fd93-c43e-7283-a773-2a5935740b40`,
     // `acp_hooks.json`) is the id that the hooks of that session carried and the id that `session/list` listed afterwards (`acp_list_full.json`), so a Thread's id was a session id of Grok's own. SEEN in a real window
-    // too (the orchestrator's check of 2026-11-21, `FACTS.md`, "IN A REAL WINDOW"): a Thread that had answered a turn went to the agent's own screen and the screen showed the same conversation, and back. The
+    // too (the check of 2026-11-21, `FACTS.md`, "IN A REAL WINDOW"): a Thread that had answered a turn went to the agent's own screen and the screen showed the same conversation, and back. The
     // line that window typed is not among the records, so that is not a pin of the words of `resume_words`; they are the help's. `-s/--session-id` makes a NEW session with a UUID and is never typed, and `-c/--continue`
     // takes the last one of the folder, which may not be the one of this Thread. `--fork-session` is named by the help WITH resuming (`When resuming, create a new session ID instead of reusing the original`) and by
     // the headless page (`With -r/-c, fork into a new session ID`; alone it is ignored with a warning), so the screen forks with the words below, as Claude Code's does. No fork was run: the id the fork gets, and

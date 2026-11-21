@@ -1,4 +1,4 @@
-//! Grok Build 1.0.89 against the engine, with the answers that it REALLY gave (the orchestrator, 2026-11-21, a private home, a placeholder key and a stand-in model; the run folder
+//! Grok Build 1.0.89 against the engine, with the answers that it REALLY gave (a check of 2026-11-21: a private home, a placeholder key and a stand-in model; the run folder
 //! `agents_here/grok`: `acp_list_full.json` holds the whole `initialize`, `session/new` and `session/list` answers, `acp_hooks.json` the kinds, titles and statuses of a turn that read a file).
 //! They are typed here as they were printed, with the host name, the two ids of the agent and the instance, and the folder of the work replaced; every other word and number is the
 //! agent's. The older file of this topic, `grok_dialect.rs`, holds the shapes that were ASSUMED before (a single way to sign in, a `session/new` of the 1.0.41 capture with a level
