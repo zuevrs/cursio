@@ -31,6 +31,10 @@ pub(in crate::settings_ui) const SWITCH_CARRIES: &str = "When I switch agent, ca
 pub(in crate::settings_ui) const SWITCH_CARRIES_ABOUT: &str =
     "Summary includes the changes. The palette's hand-off chooses for one Thread.";
 pub(in crate::settings_ui) const SWITCH_CARRIES_WORDS: &str = "switch carry carries along agent change another hand off handoff everything summary plan thread chat context brief continue";
+/// What the words under `When I switch agent, carry` need to be two lines of the app and no more: they are 76 characters of 12-point type, about 470 points of the app's face, and half of
+/// that with the room that a word left at the end of a line wastes is 250. The row keeps its words that room (`words_room`) and the choice goes under them where it would leave them less:
+/// with the 120 points that every row keeps, the words were five lines beside the choice at the 900 points of a window and the 480 (b3088, `08_A1013d_carry_900.png`).
+pub(in crate::settings_ui) const SWITCH_CARRIES_ROOM: f32 = 250.0;
 pub(in crate::settings_ui) const NEW_PAGE: &str = "New message at the top";
 pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = "A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.";
 pub(in crate::settings_ui) const NEW_PAGE_WORDS: &str = "page new message top rises send sent list end bottom follow scroll room thread chat answer";
@@ -216,7 +220,8 @@ impl SettingsView {
             Pick::SwitchCarries,
             cx,
         );
-        inside.push(words_named(self.row(SWITCH_CARRIES, SWITCH_CARRIES_ABOUT, SWITCH_CARRIES_WORDS, switch_carries), "settings-words-switch-carries"));
+        let carries_row = self.row(SWITCH_CARRIES, SWITCH_CARRIES_ABOUT, SWITCH_CARRIES_WORDS, switch_carries);
+        inside.push(words_room(words_named(carries_row, "settings-words-switch-carries"), SWITCH_CARRIES_ROOM));
         // The keys of the field of a Thread: which key sends, and what it does while the agent works. They follow the Thread's own choices above, whose places are pinned one after the other.
         let send_with = self.segments(
             "settings-send-with",
