@@ -596,6 +596,8 @@ impl Facts {
                 }
             };
             let format = if shape == McpConfigShape::CodexToml { FileFormat::Toml } else { FileFormat::Jsonc };
+            // A servers file of no bytes is a list of none, as `{}` is: Antigravity's own `agy` leaves its file so (SEEN on 1.5.11) until a server is added, and that is no fault of the person's.
+            let text = if format == FileFormat::Jsonc && text.trim().is_empty() { "{}".to_string() } else { text };
             match parse(&text, format) {
                 Ok(value) => {
                     let before = self.servers.len();
