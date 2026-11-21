@@ -122,3 +122,18 @@ Put the tabs at the bottom	Поставить вкладки внизу
 Put the tabs at the top	Поставить вкладки вверху
 Slides out at the left edge or on a swipe right	Выезжает у левого края или по свайпу вправо
 Slides out at the right edge or on a swipe left	Выезжает у правого края или по свайпу влево
+
+# The shape choices (his A1046): the third word of the row `Tab list` and the sentence that says how the tabs come back (src/settings_ui/terminal_page.rs), the switch that makes the window follow the list
+# (the same file), the command that brings hidden tabs back (src/palette.rs, src/workspace/tabs_hidden.rs), and the switch `Only online` of the Computers page with its quiet line in the list
+# (src/settings_ui/computers.rs, src/workspace/sidebar_computers.rs).
+Hidden	Скрыто
+Comes back with {key} or {command} in the palette	Возвращается по {key} или командой «{command}» в палитре
+Comes back with {command} in the palette	Возвращается командой «{command}» в палитре
+Reveal the tabs	Показать вкладки
+Resize the window with the tab list	Менять размер окна вместе со списком вкладок
+The window is narrower by the width of the list while the list is away	Пока список убран, окно уже на его ширину
+Only online	Только онлайн
+The tab list leaves out the computers that are not connected	В списке вкладок нет компьютеров, которые не подключены
+Show only online computers	Показывать только компьютеры онлайн
+Show every computer	Показывать все компьютеры
+{n} computer hidden	Скрыт {n} компьютер	Скрыто {n} компьютера	Скрыто {n} компьютеров

@@ -385,6 +385,7 @@ impl Workspace {
             Command::ToggleEachProcess if self.config.activity_each_process => while_on(command, entry).showing(Show::On),
             Command::ToggleListModel if self.config.list_rows.shows_model() => while_on(command, entry).showing(Show::On),
             Command::ToggleFileIcons if self.config.file_icons == crate::config::FileIcons::Colour => while_on(command, entry).showing(Show::On),
+            Command::ToggleOnlyOnline if self.config.computers_only_online => while_on(command, entry).showing(Show::On),
             Command::ToggleActivity if self.sidebar.activity => while_on(command, entry).showing(Show::On),
             // The row that puts the floats away brings them back while none is drawn and a press of it put some away: the title says which a press does (b2272).
             Command::MinimizeAllFloatingPanes if self.tabs.get(self.active).is_some_and(|tab| self.float.all_can_come_back(tab.id)) => while_on(command, entry),
@@ -533,8 +534,11 @@ impl Workspace {
                     Command::HorizontalTabs => self.vertical() && !self.sidebar.away,
                     // The tabs that hide are said wherever they stand and do not hide yet: the list (vertical tabs) and the strip along the top or the foot hide by the same key (his A1039f).
                     // To let them stay is said wherever the file says they hide.
-                    Command::HideTabListUntilNeeded => self.config.tabs_hide == crate::config::TabsHide::Never,
-                    Command::AlwaysShowTabList => self.config.tabs_hide == crate::config::TabsHide::Auto,
+                    // `Hidden` is a way of hiding as well: from it the tabs can go to `On hover` (the first) or to staying (the second).
+                    Command::HideTabListUntilNeeded => self.config.tabs_hide != crate::config::TabsHide::Auto,
+                    Command::AlwaysShowTabList => self.config.tabs_hide.hides(),
+                    // The tabs that are `Hidden` are brought by hand while they are not on show (`tabs_hidden.rs`): the list's drawer, or the strip.
+                    Command::RevealTabs => self.reveal_is_offered(),
                     // The whole list put away and brought back (`sidebar_swipe.rs`): said where the list stands in the layout, and the way back where it is
                     // away. A list that hides itself has its drawer, and tabs along the top have no list.
                     Command::HideTabList => self.vertical() && !self.sidebar.away && !self.tabs_hide_on(),

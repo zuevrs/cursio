@@ -1827,7 +1827,8 @@ impl Workspace {
             let picked_tab = self.areas.pick();
             let far_picked = self.areas.far_pick();
             for (machine, far) in fars.iter().enumerate() {
-                if count > 1 {
+                // A computer that the switch `Only online` leaves out has no heading and no rows (`computers::is_left_out`).
+                if count > 1 && !computers::left_out(far) {
                     want += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
                 }
                 if machine != front {
@@ -1885,6 +1886,11 @@ impl Workspace {
                 }
             }
 
+            // The one quiet line that says how many computers were left out, after the last of them.
+            let left_out = computers::left_out_count(&fars);
+            if left_out > 0 {
+                want += computers::QUIET;
+            }
             // The group `Earlier` is the last of the list: the row of its word and, open, the body of the Sessions panel under it (`list_earlier.rs`). Counted along the list
             // is the word only: the body's rows are built for what the scroll area shows, and its height is what the layout makes of it.
             let mut earlier_at: Option<(f32, f32)> = None;
@@ -1930,8 +1936,8 @@ impl Workspace {
                 }
             };
             for (machine, far) in fars.iter().enumerate() {
-                // The computers are told apart only when there is more than one: with this Mac alone its name would say nothing.
-                if count > 1 {
+                // The computers are told apart only when there is more than one: with this Mac alone its name would say nothing. One that is left out is not drawn at all.
+                if count > 1 && !computers::left_out(far) {
                     flush_spacer(&mut list, &mut spacer);
                     let away = if machine == front { front_away } else { far.as_ref().map_or(0, computers::Far::away) };
                     list.push(self.side_machine(machine, machine == 0, away, window, cx));
@@ -2034,6 +2040,15 @@ impl Workspace {
                         }
                     }
                 }
+            }
+            if left_out > 0 {
+                if row_in_view(y, computers::QUIET, view_top, view_height) {
+                    flush_spacer(&mut list, &mut spacer);
+                    list.push(self.side_left_out_note(left_out));
+                } else {
+                    spacer += computers::QUIET;
+                }
+                y += computers::QUIET;
             }
             flush_spacer(&mut list, &mut spacer);
             if let Some(earlier) = &earlier {

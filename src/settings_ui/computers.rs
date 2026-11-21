@@ -23,6 +23,14 @@ pub(super) const ANSWER_ROOM: f32 = 34.0;
 /// What the button that puts Cursio on a computer says when it is rested on: what it does, since the strip has room for one sentence.
 const INSTALL_TOOLTIP: &str = "Copies this Cursio to ~/.local/bin/cursio there, if it is the same kind of computer";
 
+/// What the row `Only online` says under its title (his A1046c), and what the search matches it against: the page's row and the search's table share them. The line says what the switch does in the page's one
+/// sentence: no full stop, no more than 72 letters.
+pub(super) fn only_online_about() -> &'static str {
+    tr!("The tab list leaves out the computers that are not connected")
+}
+pub(super) const ONLY_ONLINE_WORDS: &str =
+    "only online computers computer connected not connected offline unreachable hide hidden leave out list tabs sidebar ssh machines hosts reachable show every all";
+
 /// Where the words under the line of a computer start: under its name, past the dot and the gap after it.
 const UNDER_NAME: f32 = controls::MD + 8.0 + controls::MD;
 
@@ -1899,6 +1907,10 @@ impl SettingsView {
         // (`build134_rex_small_words`). It speaks of a list, so it stands once there is one; a page with none is as short as it was, and
         // `page_fits` says that it needs no scrolling at 640 points.
         if !self.config.machines.is_empty() {
+            // The switch `Only online` (`computers_only_online`, his A1046c) is about that list as well, so it stands once there is a computer in it, and stands last, after the block that names this Mac as that block does
+            // among the first three: what stands above it does not move, which is what the scripts that press the controls of this page without scrolling look for. The search has it under the same condition (`searchable_plan`).
+            let only_online = self.switch("computers-only-online", self.config.computers_only_online, Pick::ComputersOnlyOnline, cx);
+            items.push(self.row(tr!("Only online"), only_online_about(), ONLY_ONLINE_WORDS, only_online));
             items.push(Item::About(page_words::COMPUTERS_FOOTER));
         }
         items

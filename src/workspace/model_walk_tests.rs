@@ -157,6 +157,7 @@ const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is li
 const THE_WINDOW_ITSELF: &str = "asks the system to take the whole window to full screen and back: a window of the test platform only notes it, and nothing of the model moves";
 const NEEDS_TWO_STOPPED: &str = "needs two Threads that a limit stopped and whose limit has reset; the walk has none, so the command only says that nothing waits at a limit";
 const NEEDS_TWO_CUT: &str = "needs two Threads that a restart cut and that are offered to go on; the walk has none, so the command only says that none waits";
+const ONLY_WHILE_HIDDEN: &str = "is offered only while `tabs_hide` is `hidden`, which the walk's window never has, and brings a drawer or a strip over the panes: that is no part of the model";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
 const A_NEW_MANAGER: &str = "opens a Thread of an agent, marks it a Manager and puts the brief on its line: the agent is a real program, and what the walk counts of New Thread is already drawn";
@@ -246,7 +247,7 @@ fn part_of(command: Command) -> Part {
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
         | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ToggleExtendedPalette | ShowScheduleRuns | AddChatAgent
         | TeachAgents | OpenPlugins | OpenSubscriptions | OpenCustomize | CustomizeSkills | CustomizeServers | CustomizeRules | CustomizeHooks | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
-        | CopyVersionInfo | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ChromeOnHover => Part::Out(SHELL_ONLY),
+        | CopyVersionInfo | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ChromeOnHover | ToggleOnlyOnline => Part::Out(SHELL_ONLY),
         // The list put away is the window's own memory (`SidebarState::away`), and the bar draws the way back for it: the walk takes it in.
         HideTabList | ShowTabList => Part::In(2),
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
@@ -272,6 +273,8 @@ fn part_of(command: Command) -> Part {
         // The window's own state, in the palette and in the View menu (`full_screen_tests`): the walk does not change what the window is.
         ToggleFullScreen => Part::Out(THE_WINDOW_ITSELF),
         Notices => Part::Out(A_LIST),
+        // The tabs that the setting `hidden` takes out of every layout (his A1046b): the walk's window never has that setting, and what the command brings is a drawer over the panes, no part of the model.
+        RevealTabs => Part::Out(ONLY_WHILE_HIDDEN),
         // The door to the archived sessions (`build201_tabs_calm` t4): left out so that the walk's draws, which are counted over the commands that are in, stay what they were.
         ArchivedSessions => Part::Out(THE_SAME_PANEL),
         OpenFolder => Part::Out(A_DIALOG),

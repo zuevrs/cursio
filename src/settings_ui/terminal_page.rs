@@ -158,7 +158,7 @@ pub(super) const LENS_LONG: (&str, &str) = (
 pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic translucent window blur transparent frosted vibrancy desktop see through contrast text solid look panels sidebar controls";
 /// What the search is matched against for the row `Tab list` (`tabs_hide`), beside its title. The row took the place of two, `Sidebar swipe` (build118 t4) and `Auto-hide the tab list` (build124 t2, fix434), so the
 /// words of BOTH stay (`window_tests/sidebar_swipe_row.rs` holds the two old lists and asks for each word): a person who looks for the swipe, the trackpad, `hide` or the Dock finds the row where they went.
-pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot";
+pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette view menu f6 never locked out key brings";
 /// What the row says under its title (his A980b): what `On hover` does at the place the tabs stand at (`TabsPlace`, his A1039f): the list slides out when the pointer touches its edge or when the
 /// fingers swipe in from it (the swipe is on whenever the list hides, `workspace::sidebar_swipe`), and the strip along the top comes back into the bar's row, the one along the bottom comes up over the panes, when the
 /// pointer touches their edge (`workspace::strip_hide`). The strip has no swipe. It is two lines at most in the column the two choices leave it, and does not begin with the words of the choice that stands
@@ -172,6 +172,31 @@ pub(super) fn tab_list_words(place: config::TabsPlace) -> &'static str {
         config::TabsPlace::Bottom => tr!("Comes up when the pointer touches the bottom edge"),
     }
 }
+/// What the row says while the choice is `Hidden` (his A1046b): the pointer brings nothing then, so the line says how the tabs come back, which is `Reveal the tabs` in the palette and, where the tabs stand in the list, the key
+/// that walks the areas of the window (F6, `workspace/focus_areas.rs`: the list is an area of its own while it hides, and the key brings its drawer), as the person's own keymap has it. A person who chose it is never locked
+/// out, and the line is one of the page's sentences: no full stop, two lines at most in the column the three choices leave it.
+pub(super) fn hidden_words(place: config::TabsPlace) -> String {
+    let command = tr!("Reveal the tabs");
+    let in_the_list = matches!(place, config::TabsPlace::Left | config::TabsPlace::Right);
+    match crate::keymap::live::hint("focus-next-area").filter(|_| in_the_list) {
+        Some(key) => tr_f!("Comes back with {key} or {command} in the palette", key = key, command = command),
+        None => tr_f!("Comes back with {command} in the palette", command = command),
+    }
+}
+/// The sentence of the row `Tab list` for the choice that stands: what `On hover` does while the choice is `Always` or `On hover`, how the tabs come back while it is `Hidden`. The page and the index of its search both read it.
+pub(super) fn tab_list_sentence(place: config::TabsPlace, hide: config::TabsHide) -> String {
+    match hide {
+        config::TabsHide::Hidden => hidden_words(place),
+        config::TabsHide::Never | config::TabsHide::Auto => tab_list_words(place).to_string(),
+    }
+}
+/// What the row `Resize the window with the tab list` says under its title (his A1046a), and what the search matches it against: the page's row and the search's table share them. The line says what the switch
+/// does in the page's one sentence: no full stop, no more than 72 letters.
+pub(super) fn window_follows_list_about() -> &'static str {
+    tr!("The window is narrower by the width of the list while the list is away")
+}
+pub(super) const WINDOW_FOLLOWS_LIST_WORDS: &str =
+    "resize the window with the tab list window width follows list narrower wider put away bring back hide show sidebar side column panes keep width size screen full screen maximised grow shrink";
 /// How often the window looks at the readout of the row `Tab list` while it is on the screen.
 const SWIPE_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
 /// The words of the readout under the sentence: how long since the last gesture that went sideways (the seconds while they are few, then the window's one way of saying how long since, `elapsed`).
@@ -387,10 +412,11 @@ impl SettingsView {
         );
         // How the list of the vertical tabs is shown (`tabs_hide`, his A980b): in the layout beside the panes, or hidden at the edge, where the pointer and a swipe of two fingers bring it out. It is the one choice for what
         // were two rows, the swipe and the auto-hide, that overlapped and that he could not tell apart (A914d, A914f, A979g); the swipe has no setting of its own on this page.
-        // The same two words for the list and for the strip (his A1039f): the tabs are always drawn, or only while the pointer is at the edge they stand at.
+        // The same words for the list and for the strip (his A1039f): the tabs are always drawn, or only while the pointer is at the edge they stand at; and since his A1046b a third, `Hidden`, which takes the
+        // pointer out of it: the tabs come only when a hand asks (`workspace/tabs_hidden.rs`), and the row's sentence says how while it is chosen (`hidden_words`).
         let tab_list = self.segments(
             "tabs-hide",
-            &[(tr!("Always"), config::TabsHide::Never), (tr!("On hover"), config::TabsHide::Auto)],
+            &[(tr!("Always"), config::TabsHide::Never), (tr!("On hover"), config::TabsHide::Auto), (tr!("Hidden"), config::TabsHide::Hidden)],
             config.tabs_hide,
             Pick::TabsHide,
             cx,
@@ -404,6 +430,7 @@ impl SettingsView {
             Pick::TabsPlace,
             cx,
         );
+        let window_follows_list = self.switch("window-follows-list", config.window_follows_list, Pick::WindowFollowsList, cx);
         // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer.
         let chrome_away = self.segments(
             "chrome-when-list-away",
@@ -492,6 +519,8 @@ impl SettingsView {
             // hidden at the edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide. While it is hidden at the edge, a second line under its sentence says what the last gesture the window heard came
             // to, once there was one (fix434, `swipe_readout`). Its words keep the names of both old rows, so a search for `swipe` or for `hide` finds it.
             self.tab_list_row(tab_list),
+            // Whether the window's width follows the list's (`window_follows_list`, his A1046a): right after the row of the list, whose words it is about. Off unless the person turns it on.
+            self.row(tr!("Resize the window with the tab list"), window_follows_list_about(), WINDOW_FOLLOWS_LIST_WORDS, window_follows_list),
             // What the window's top buttons do while the list is put away: after the rows about the list, as they all are (design40).
             self.row("Bar when the list is away", chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
@@ -541,10 +570,10 @@ impl SettingsView {
     /// gesture the window heard came to, so that a person who swipes can see whether it worked (fix434). The sentence is the one the search reads too (`tab_list_words`).
     fn tab_list_row(&self, control: impl IntoElement + 'static) -> Item {
         let config = &self.config;
-        let says = tab_list_words(config::TabsPlace::of(config));
+        let says = tab_list_sentence(config::TabsPlace::of(config), config.tabs_hide);
         let says = match self.swipe_readout() {
             Some(heard) => format!("{says}\n{heard}"),
-            None => says.to_string(),
+            None => says,
         };
         words_named(self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), TAB_LIST_WORDS, control), "settings-words-tab-list")
     }
@@ -552,7 +581,7 @@ impl SettingsView {
     /// Whether this page waits for a swipe: the list is hidden at the edge, where the swipe is on whatever the file's `sidebar_swipe` says (`Workspace::swipe_mode`), and the tabs are in the list, so there is one
     /// for it to bring (`swipe_ears`). With the list always shown, or the tabs along the top, the row says only what it does.
     fn swipe_listens(&self) -> bool {
-        self.config.tabs_hide == config::TabsHide::Auto && self.config.tabs == config::TabsLayout::Vertical
+        self.config.tabs_hide.hides() && self.config.tabs == config::TabsLayout::Vertical
     }
 
     /// What the last gesture the window heard came to, in words (`swipe_heard_words`): only while the row listens (`swipe_listens`) and only once a gesture was heard; with none heard there is no line. A gesture that was

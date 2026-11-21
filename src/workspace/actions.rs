@@ -102,6 +102,10 @@ impl Workspace {
             Command::ToggleEachProcess => self.toggle_each_process(cx),
             Command::ToggleListModel => self.toggle_list_model(cx),
             Command::ToggleFileIcons => self.toggle_file_icons(cx),
+            // The other of the two, saved like the switch `Only online` of Settings, Computers (`computers_only_online`, his A1046c).
+            Command::ToggleOnlyOnline => cx.emit(WorkspaceEvent::Setting(Pick::ComputersOnlyOnline(!self.config.computers_only_online))),
+            // The tabs that are `hidden` come by hand (`tabs_hidden.rs`, his A1046b).
+            Command::RevealTabs => self.reveal_the_tabs(cx),
             Command::ToggleActivity => self.toggle_activity(cx),
             Command::ChangeInterfaceStyle => self.open_styles(window, cx),
             Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),

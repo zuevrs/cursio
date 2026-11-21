@@ -2182,13 +2182,15 @@ fn style_in(text: &str) -> (InterfaceStyle, Option<String>) {
 /// window has always done (the tabs are drawn where they stand), `auto` takes them out of the layout and brings them back while the pointer is at
 /// the edge where they stand or a key asks for them. With the list of the vertical tabs the list is laid over the panes as a drawer at the left
 /// or the right edge (`workspace/sidebar_hide.rs`); with the strip of the horizontal tabs the strip comes back at the top, in the bar's row, or
-/// at the bottom, over the panes (`workspace/strip_hide.rs`). It never changes `tabs`: a person who turns it off finds the tabs where they were.
+/// at the bottom, over the panes (`workspace/strip_hide.rs`). It never changes `tabs`: a person who turns it off finds the tabs where they were. `hidden` is the third
+/// word: the tabs are hidden as with `auto`, but the pointer at their edge brings nothing; only a hand does: a command, F6 for the list or a swipe (`workspace/tabs_hidden.rs`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TabsHide {
     #[default]
     Never,
     Auto,
+    Hidden,
 }
 
 impl TabsHide {
@@ -2197,7 +2199,13 @@ impl TabsHide {
         match self {
             TabsHide::Never => "never",
             TabsHide::Auto => "auto",
+            TabsHide::Hidden => "hidden",
         }
+    }
+
+    /// Whether the tabs leave the layout and come back only when asked for: with `auto` and with `hidden`.
+    pub fn hides(self) -> bool {
+        self != TabsHide::Never
     }
 }
 
@@ -4316,6 +4324,13 @@ pub struct Config {
     /// given in place of the general one). A word that is left out is the agent's own choice. The page of one agent writes it (`settings_ui/agent_page.rs`); the template does not show it
     /// (`config/agent_start.rs`).
     pub agent_start: std::collections::BTreeMap<String, AgentStart>,
+    /// Whether the window's width follows the tab list's: with the switch on, a list that is put away takes its width off the window (the panes keep theirs) and a list
+    /// that comes back gives it again, and the window is never asked for less than 480 points, nor for less than 720 points less the list's width (`workspace/sidebar_width.rs`).
+    /// Off unless the file says on: the window is never resized for the list, and the panes take the room the list leaves. A full-screen or maximised window is never resized.
+    pub window_follows_list: bool,
+    /// Whether the list of the tabs names only the computers that are connected now (`workspace/sidebar_computers.rs`). The computer in front and any computer that has a
+    /// tab in this window are listed whether or not they are connected, and one quiet line at the foot of the list says how many are left out. Off unless the file says on.
+    pub computers_only_online: bool,
 }
 
 impl Config {
@@ -4536,6 +4551,8 @@ impl Default for Config {
             chrome_when_list_away: None,
             browser_view: None,
             agent_start: std::collections::BTreeMap::new(),
+            window_follows_list: false,
+            computers_only_online: false,
         }
     }
 }
@@ -5226,13 +5243,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Settings, Appearance and the palette write it.
 # tabs = "vertical"
 
-# "never" or "auto": with "auto" the tabs hide until they are needed. The list of the vertical tabs is not drawn beside the
+# "never", "auto" or "hidden": with "auto" the tabs hide until they are needed. The list of the vertical tabs is not drawn beside the
 # panes: it comes over the panes, as a drawer, when the pointer is at the left edge of the window (the right edge when the
 # list stands at the right), and goes when the pointer has left it. A key, the tab button and a swipe still bring it and put it
 # away; with "auto" the swipe is on by itself. The strip of the horizontal tabs is not drawn: it comes when the pointer is at
 # the top edge of the window (in the bar's row, where it stands) or at the bottom edge (over the panes, when the strip stands
 # at the bottom), and goes when the pointer has left it; the key of the tab button brings it by hand. It does not change `tabs`.
-# Settings, Appearance, `Tab list` writes it ("Always" is "never", "On hover" is "auto").
+# "hidden" hides them the same way but the pointer at the edge brings nothing: the palette's "Reveal the tabs", the View menu's "Show or
+# Hide Tab List", F6 for the list and a swipe bring them, and Escape, a press in a pane or the same line of the View menu put them away.
+# Settings, Appearance, `Tab list` writes it ("Always" is "never", "On hover" is "auto", "Hidden" is "hidden").
 # tabs_hide = "never"
 
 # "left" or "right": which side of the window the list of the vertical tabs stands on. "right" puts the list, its drawer, its swipe and its
@@ -5348,6 +5367,17 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # auto_secure_input = true
 # A small lock in the corner of the pane in front while it is on. false hides the lock and changes nothing else.
 # secure_input_indication = true
+
+# Whether the window's width follows the tab list's. On: a list that is put away takes its width off the window, so that the panes keep
+# theirs, and a list that comes back gives it again; the window is never asked for less than 480 points, nor for less than 720 points
+# less the list's width, and a window that is full screen or maximised is never resized. Off: the window is not resized for the list,
+# and the panes take the room it leaves. Settings, Appearance, "Resize the window with the tab list" writes this.
+# window_follows_list = false
+
+# Whether the list of the tabs names only the computers that are connected now. The computer in front and any computer that has a tab in
+# the window are listed whether or not they are connected, and one quiet line at the foot of the list says how many are left out. Settings,
+# Computers, "Only online" and the palette's "Show only online computers" and "Show every computer" write this.
+# computers_only_online = false
 
 # [font]
 # The family of the panes. Left out, it is SF Mono where this Mac has it and Menlo where it has not; a family named here stays.
@@ -9875,3 +9905,8 @@ mod thread_background_scene_tests;
 // `strip_at`: which edge of the window the strip of the horizontal tabs stands at, the one choice of the place of the tabs, and what the hide key reads with the strip (the owner's A1039f).
 #[cfg(test)]
 mod strip_at_tests;
+
+// The window that follows the list's width (his A1046a) and the Computers that are listed only while they are online (his A1046c); the word `hidden` of `tabs_hide` (his A1046b) is
+// read in `tabs_hide_tests`.
+#[cfg(test)]
+mod rex_shape_choices_tests;

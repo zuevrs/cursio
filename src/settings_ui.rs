@@ -4167,8 +4167,15 @@ impl SettingsView {
                 // `Sidebar swipe` and `Auto-hide the tab list` (his A980b), and its words are those of both.
                 (
                     tr!("Tab list"),
-                    terminal_page::tab_list_words(crate::config::TabsPlace::of(&self.config)).to_string(),
+                    terminal_page::tab_list_sentence(crate::config::TabsPlace::of(&self.config), self.config.tabs_hide),
                     terminal_page::TAB_LIST_WORDS,
+                    None,
+                ),
+                // The row `Resize the window with the tab list` stands right after `Tab list` (his A1046a; the page's order, `terminal_page.rs`).
+                (
+                    tr!("Resize the window with the tab list"),
+                    terminal_page::window_follows_list_about().to_string(),
+                    terminal_page::WINDOW_FOLLOWS_LIST_WORDS,
                     None,
                 ),
                 // The row `Bar when the list is away` stands right after `Tab list` (design40; the page's order, `terminal_page.rs`).
@@ -4633,11 +4640,16 @@ impl SettingsView {
             Page::Tools => self.tools_searchable(),
             Page::Computers => {
                 let words = page_words::COMPUTERS_WORDS;
-                vec![
+                let mut rows = vec![
                     ("Your computers", String::new(), words, None),
                     ("Add a computer", String::new(), words, None),
                     (page_words::name_this_computer(), String::new(), this_mac_name_row::THIS_MAC_NAME_WORDS, None),
-                ]
+                ];
+                // The row `Only online` stands once the list has a computer (`computers_items`): the table has it under the same condition.
+                if !self.config.machines.is_empty() {
+                    rows.push((tr!("Only online"), computers::only_online_about().to_string(), computers::ONLY_ONLINE_WORDS, None));
+                }
+                rows
             }
             Page::Schedules => self.schedules_searchable(),
             Page::Plugins => {

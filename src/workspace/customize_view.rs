@@ -151,7 +151,8 @@ fn tab_style_words(layout: TabsLayout, hide: TabsHide) -> &'static str {
     match (layout, hide) {
         (TabsLayout::Horizontal, _) => "Horizontal",
         (TabsLayout::Vertical, TabsHide::Never) => "Vertical",
-        (TabsLayout::Vertical, TabsHide::Auto) => "Vertical, hides when not in use",
+        // `Hidden` is a way of hiding too (his A1046b): the line says it with the words it has, so no new text is added to the window's English.
+        (TabsLayout::Vertical, TabsHide::Auto | TabsHide::Hidden) => "Vertical, hides when not in use",
     }
 }
 
@@ -216,7 +217,8 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
                 Line::new("customize-tabs-vertical", "Vertical", Do::TabStyle(vertical, TabsHide::Never))
                     .ticked(facts.tabs == vertical && facts.tabs_hide == TabsHide::Never),
                 Line::new("customize-tabs-vertical-hides", "Vertical, hides when not in use", Do::TabStyle(vertical, hides))
-                    .ticked(facts.tabs == vertical && facts.tabs_hide == hides),
+                    // `Hidden` is one of the ways the list hides (his A1046b), so this line stays ticked for it; a press on it says `On hover`.
+                    .ticked(facts.tabs == vertical && facts.tabs_hide.hides()),
             ]
         }
         Level::PaneStyle => vec![

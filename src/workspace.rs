@@ -46,6 +46,10 @@ mod ship;
 mod sidebar;
 // `pub(crate)`: the page of Settings that holds the row `Sidebar swipe` reads what the last gesture came to (`sidebar_swipe::last_heard`).
 pub(crate) mod sidebar_swipe;
+// The window's width follows the tab list's while the switch `window_follows_list` is on (his A1046a).
+mod sidebar_width;
+// The word `hidden` of `tabs_hide`: the tabs that no pointer brings (his A1046b).
+mod tabs_hidden;
 mod tab_ops;
 mod tasks;
 mod move_pane;
@@ -205,6 +209,10 @@ mod close_leaks_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_swipe_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod sidebar_width_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tabs_hidden_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod hostile_size_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2854,6 +2862,8 @@ impl Render for Workspace {
             .children(self.chrome_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(edges.list(), area.x, cx);
+        // The window's width follows the list's, when the switch says so (`sidebar_width.rs`).
+        self.keep_work_width(edges.list(), window, cx);
         // The bar's buttons that stand OVER the heads of the cards (a window of a Mac) are laid after the cards, over them: see below.
         let mut layer: Vec<gpui_kit::AnyElement> = Vec::new();
         // The strip's own row at the window's foot (`strip_at = "bottom"`): in the layer, under the menus and sheets, while it does not hide; the one that hides comes over the panes below.

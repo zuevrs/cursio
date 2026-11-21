@@ -619,6 +619,10 @@ pub enum Pick {
     /// Where the tabs stand, the one choice of Settings (`config::TabsPlace`): `Top` and `Bottom` write `tabs = "horizontal"` and `strip_at`, `Left` and `Right` write
     /// `tabs = "vertical"` and `tabs_side`. The edge key of the other layout and `tabs_hide` are left as the file has them.
     TabsPlace(config::TabsPlace),
+    /// Whether the window's width follows the tab list's (`window_follows_list`, `workspace/sidebar_width.rs`).
+    WindowFollowsList(bool),
+    /// Whether the list names only the computers that are connected now (`computers_only_online`, `workspace/sidebar_computers.rs`).
+    ComputersOnlyOnline(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1052,6 +1056,8 @@ impl Pick {
                 };
                 vec![layout, Change::Set { table: "", key, value: Setting::Text(word.to_string()) }]
             }
+            Pick::WindowFollowsList(on) => one("", "window_follows_list", Setting::Bool(*on)),
+            Pick::ComputersOnlyOnline(on) => one("", "computers_only_online", Setting::Bool(*on)),
         }
     }
 
