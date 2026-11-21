@@ -1,6 +1,6 @@
 //! What fades and when, as data (`pane_fade.rs`, item t2 of `build107_rex_p1a_panes_focus_and_fade`): no window, the clock is a number.
 
-use super::pane_fade::{FADE_TIME, Facts, Fade, Looks, Rule, wanted};
+use super::pane_fade::{AWAY_LINE, FADE_TIME, Facts, Fade, Looks, Rule, wanted};
 use crate::config::FadeInactive;
 use std::time::{Duration, Instant};
 
@@ -148,4 +148,17 @@ fn a_pane_that_goes_from_the_list_is_forgotten_and_comes_back_at_what_it_is_to_b
     assert_eq!(looks.of(1, after(start, 10)), Fade::NONE, "a pane of a tab that is not drawn has no fade of its own");
     looks.look(&[(1, Fade::NONE), (2, faded)], after(start, 20), true);
     assert!(!looks.moving(), "a pane that comes back is not on a way");
+}
+
+#[test]
+fn the_line_round_the_pane_in_front_is_quiet_only_in_a_window_that_a_person_has_put_behind() {
+    let mut looks = Looks::default();
+    assert_eq!(looks.line_strength(), 1.0, "a window that nothing was told of keeps the whole line");
+    looks.window_is_in_front(false, false);
+    assert_eq!(looks.line_strength(), AWAY_LINE, "a window that is not in front draws it at the share that Rex Beta keeps");
+    looks.window_is_in_front(true, false);
+    assert_eq!(looks.line_strength(), 1.0, "and it is whole again the frame the window is in front");
+    // A script's offscreen window never gets the keyboard: it is in front for the line, or every picture of a split tab would show the quiet one.
+    looks.window_is_in_front(false, true);
+    assert_eq!(looks.line_strength(), 1.0, "a window that a script drives keeps the whole line");
 }

@@ -121,12 +121,19 @@ impl Way {
 pub(super) struct Looks {
     panes: std::collections::HashMap<PaneId, Way>,
     moving: bool,
-    /// The window was not in front at the last frame. It is its own word and not the fade's: the line round the pane that has the keyboard asks it whatever the fade is set to.
+    /// The window was not in front at the last frame, and no script drives it. It is its own word and not the fade's: the line round the pane that has the keyboard asks it
+    /// whatever the fade is set to.
     away: bool,
 }
 
 /// How much of its strength the line round the pane that has the keyboard keeps in a window that is not in front: Rex Beta draws it at 0.35 of what it draws in front.
 pub(super) const AWAY_LINE: f32 = 0.35;
+
+/// Whether a script drives this window (`CURSIO_SCRIPT`): the e2e suite and the golden check, which draw offscreen windows that never get the keyboard.
+fn driven_by_a_script() -> bool {
+    static DRIVEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DRIVEN.get_or_init(|| std::env::var_os("CURSIO_SCRIPT").is_some())
+}
 
 impl Looks {
     /// Looks at the panes of the tab in front once a frame: `wanted` is what each is to be now, `now` is the motion clock and `moves` whether the window
@@ -154,9 +161,10 @@ impl Looks {
         self.moving
     }
 
-    /// Tells it whether the window is in front now: once a frame, before any pane or line is drawn.
-    pub(super) fn window_is_in_front(&mut self, in_front: bool) {
-        self.away = !in_front;
+    /// Tells it whether the window is in front now: once a frame, before any pane or line is drawn. `driven` is whether a script drives the window (`driven_by_a_script`): its
+    /// offscreen window never has the keyboard, so for the line it is in front, as it was before the line had a quiet state, and the pictures of every split tab keep it whole.
+    pub(super) fn window_is_in_front(&mut self, in_front: bool, driven: bool) {
+        self.away = !in_front && !driven;
     }
 
     /// How much of its strength the line round the pane that has the keyboard has now: all of it in front, `AWAY_LINE` of it in a window that is not.
@@ -203,7 +211,7 @@ impl Workspace {
             window: self.config.fade_window_inactive,
         };
         let in_front = crate::notify::window_active(window);
-        self.fades.window_is_in_front(in_front);
+        self.fades.window_is_in_front(in_front, driven_by_a_script());
         if rule.is_off() {
             self.fades.clear();
             return;
