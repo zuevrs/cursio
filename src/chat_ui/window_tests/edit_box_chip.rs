@@ -55,9 +55,9 @@ fn the_chip_in_the_box_is_the_fields_own_and_a_choice_in_it_sets_the_threads_mod
     .unwrap();
 }
 
-#[gpui_kit::test]
-fn an_agent_with_no_other_model_shows_its_chip_in_the_box_as_it_does_under_the_field_with_no_menu(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view, _calm) = window_with(cx, one_model());
+/// The names of the rows of the model's list that a press on the chip of the box opens, in a window of an agent that says `settings`, with what the press told the agent and whether the box is still open.
+fn pressed_chip_of_the_box(cx: &mut TestAppContext, settings: Event) -> (Vec<String>, Vec<chat::Input>, bool) {
+    let (_guard, handle, _terminal, view, _calm) = window_with(cx, settings);
     cx.update_window(handle, |_, window, cx| {
         click_named(window, cx, "msg-box-3");
         let open = settled(window, cx);
@@ -65,9 +65,25 @@ fn an_agent_with_no_other_model_shows_its_chip_in_the_box_as_it_does_under_the_f
         forget_told();
         click_named(window, cx, "msg-edit-model-3");
         let pressed = drawn_again(window, cx);
-        assert!(names_with(&pressed, "chat-setting-model-").is_empty() && !pressed.contains_key("chat-model-menu"), "it opens nothing: {:?}", pressed.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
-        assert!(said_so().is_empty(), "and asks nothing of the agent: {:?}", said_so());
-        assert!(the_edit_of(&view, cx).is_some(), "and the box is where it was");
+        (names_with(&pressed, "chat-setting-model-"), said_so(), the_edit_of(&view, cx).is_some())
     })
-    .unwrap();
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn an_agent_with_one_model_has_in_the_box_the_one_row_list_that_its_chip_opens_under_the_field_and_one_with_none_has_a_label(cx: &mut TestAppContext) {
+    // One model: the chip of the field opens the list of what the agent has, which is one row (`model_menu::opens`); the chip of the box is that chip and does the same, and asks nothing of the agent by it.
+    let (rows, told, open) = pressed_chip_of_the_box(cx, one_model());
+    assert_eq!(rows, ["chat-setting-model-sonnet"], "the list of the one model that the agent has");
+    assert!(told.is_empty(), "opening it asks nothing of the agent: {told:?}");
+    assert!(open, "and the box is where it was, with its words");
+}
+
+#[gpui_kit::test]
+fn an_agent_that_lists_no_model_has_the_label_of_the_field_in_the_box_with_no_menu(cx: &mut TestAppContext) {
+    // No list at all: the chip of the field is the agent's name with no caret and no menu (`Opens::Nothing`), and so is the chip of the box.
+    let (rows, told, open) = pressed_chip_of_the_box(cx, Event::Settings { items: Vec::new() });
+    assert!(rows.is_empty(), "a label opens no list: {rows:?}");
+    assert!(told.is_empty(), "and asks nothing of the agent: {told:?}");
+    assert!(open, "and the box is where it was");
 }
