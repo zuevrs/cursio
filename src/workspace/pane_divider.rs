@@ -1,4 +1,4 @@
-//! What a divider does under the hand (`pack_zone_s06_panes_terminal_rex_1121`; the numbers are Rex Beta's, rule 18): it takes the middle of its room when it is
+//! What a divider does under the hand (the numbers are Rex Beta's): it takes the middle of its room when it is
 //! dragged near it, and it keeps the cursor of a divider for as long as it is held, wherever the pointer goes.
 //!
 //! The middle: a divider that is dragged to within ten points of the middle of the room its split divides is put there, and once this drag has put it there it stays

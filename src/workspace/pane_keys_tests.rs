@@ -71,7 +71,7 @@ fn step_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> f32 {
     })
 }
 
-// Mended to the new fact (zone S6): the step of the key is a share of the room of the split, not 24 points; the two lines that read `RESIZE_STEP` read `step_of`.
+// Mended to the new fact: the step of the key is a share of the room of the split, not 24 points; the two lines that read `RESIZE_STEP` read `step_of`.
 #[gpui_kit::test]
 fn control_command_and_an_arrow_moves_the_divider_one_step_the_way_of_the_arrow(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, &[1, 2], 1);

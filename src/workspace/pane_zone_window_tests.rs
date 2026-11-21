@@ -1,6 +1,6 @@
-//! What the hand and the keys do to the sizes of the panes and to the line round the one that has the keyboard, in a window (`pane_divider.rs`, `pane_fade.rs`, the
-//! Equalize command; zone S6 of the Rex polish pass, rule 18: the numbers are Rex Beta's). GPUI's test window; the panes are stand-ins that the server does not know,
-//! and a divider is held and moved by the pointer's own events.
+//! What the hand does to the sizes of the panes and to the cursor, in a window (`pane_divider.rs`, the Equalize command; the numbers are Rex Beta's). GPUI's test
+//! window; the panes are stand-ins that the server does not know, and a divider is held and moved by the pointer's own events. The line round the pane that has the
+//! keyboard is told by `pane_fade_tests`: when it is quiet is a matter of state, and how quiet is the look, which no test here pins.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
@@ -135,41 +135,6 @@ fn a_divider_that_is_held_has_a_layer_over_the_window_that_carries_its_cursor(cx
     assert!(spots(cx, handle, "divider-shield").contains_key("divider-shield"), "the layer stays while the divider is held");
     release(cx, handle, (middle.0 + 200.0, middle.1 + 150.0));
     assert!(spots(cx, handle, "divider-shield").is_empty(), "and goes when the divider is let go");
-}
-
-/// What the test tells the window about being in front (`notify::pretend_active`), taken back when the test ends, however it ends.
-struct Pretend;
-
-impl Pretend {
-    fn in_front(&self, front: bool) {
-        crate::notify::pretend_active(Some(front));
-    }
-}
-
-impl Drop for Pretend {
-    fn drop(&mut self) {
-        crate::notify::pretend_active(None);
-    }
-}
-
-#[gpui_kit::test]
-fn the_line_round_the_pane_in_front_is_a_third_as_strong_in_a_window_that_is_not_in_front(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = open(cx, &[A, B]);
-    let window_is = Pretend;
-    window_is.in_front(true);
-    frame(cx, handle);
-    let in_front = cx.update(|cx| view.read(cx).card_edge(true));
-    // The theme's own line is a faint white (0.16 in the test theme): what is asked here is that it is drawn at all, and the next lines say how much of it is.
-    assert!(in_front.a > 0.1, "the line of a split tab is drawn: {in_front:?}");
-    window_is.in_front(false);
-    frame(cx, handle);
-    let behind = cx.update(|cx| view.read(cx).card_edge(true));
-    assert!((behind.a - in_front.a * 0.35).abs() < 0.01, "a window that is not in front draws it at 0.35 of its strength: {in_front:?} -> {behind:?}");
-    assert!(behind.h == in_front.h && behind.s == in_front.s && behind.l == in_front.l, "it is the same colour, only less of it");
-    window_is.in_front(true);
-    frame(cx, handle);
-    let back = cx.update(|cx| view.read(cx).card_edge(true));
-    assert!((back.a - in_front.a).abs() < 0.001, "the window that comes back to the front has the whole line again: {back:?}");
 }
 
 #[gpui_kit::test]
