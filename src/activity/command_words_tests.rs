@@ -21,6 +21,7 @@ fn execute(title: &str) -> Tool {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     }
 }
 

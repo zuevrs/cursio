@@ -193,12 +193,12 @@ pub(super) fn assignment_of(input: Option<&Value>) -> Option<String> {
     (!whole.trim().is_empty()).then(|| cut(&whole, MOST_ASSIGNED))
 }
 
-/// The most characters of what a command is FOR that are told to a window: the live line says it in one line, whatever the agent wrote.
+/// The most characters of what a command is FOR that are told to a window: the row of the command and the live line say it in one line, whatever the agent wrote.
 const MOST_PURPOSE: usize = 200;
 
 /// What a command was run FOR, in the agent's own words, where the call carries them (b2311): the `description` that Claude Code's `Bash` and OpenCode's `bash` send beside the
 /// `command`. The first line, without the marks that move a terminal, cut to what one line can say. Nothing for a call that has none, or only space: the command line itself is
-/// never taken for it, and nothing is made up. The live line is the one place that says these words; the row of the command says its command and nothing beside it.
+/// never taken for it, and nothing is made up. The row of the command says these words (`Tool::purpose`), and the live line says them where the command line says too little.
 pub(super) fn purpose_of(input: Option<&Value>) -> Option<String> {
     let words = text(input?, "description")?;
     let line = words.lines().map(str::trim).find(|line| !line.is_empty())?;

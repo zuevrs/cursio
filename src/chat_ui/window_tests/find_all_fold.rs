@@ -89,6 +89,7 @@ fn a_match_is_deep_when_only_the_lines_past_the_cut_say_it() {
         parent: None,
         agent: None,
         args: Some("path: src/main.rs".into()),
+        purpose: None,
     });
     let items = [call(vec!["one", "two", "three", "four needle"], vec!["one", "two", "three", "four needle", "five", "six needle too"])];
     let Item::Tool(tool) = &items[0] else { unreachable!() };

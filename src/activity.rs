@@ -1931,6 +1931,7 @@ mod tests {
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         })
     }
 
@@ -2111,7 +2112,7 @@ mod fold_failures {
     use super::*;
 
     fn call(id: &str, kind: &str, title: &str, state: ToolState, details: Vec<Detail>) -> Tool {
-        Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None }
+        Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None }
     }
 
     /// A turn that explored a file, ran four commands and changed one file by a line each way, of whose commands `failed` failed.

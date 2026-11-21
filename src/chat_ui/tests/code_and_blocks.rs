@@ -442,7 +442,7 @@ use super::*;
 
     #[test]
     fn what_a_read_tool_printed_is_read_in_the_language_of_the_file_in_its_title() {
-        let tool = |title: &str, kind: &str| Tool { id: "t".into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details: vec![], whole: vec![], parent: None, agent: None, args: None };
+        let tool = |title: &str, kind: &str| Tool { id: "t".into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details: vec![], whole: vec![], parent: None, agent: None, args: None, purpose: None };
         assert_eq!(read_lang(&tool("Read src/main.rs", "read")), Some(highlight::Lang::Rust));
         assert_eq!(read_lang(&tool("Read `Cargo.toml`", "read")), Some(highlight::Lang::Toml));
         assert_eq!(read_lang(&tool("Reading \"web/app.tsx\":", "read")), Some(highlight::Lang::TypeScript));

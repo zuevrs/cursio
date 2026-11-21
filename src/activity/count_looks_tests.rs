@@ -7,7 +7,7 @@ use crate::acp::Detail;
 use crate::chat::{Tool, ToolState};
 
 fn command(title: &str, state: ToolState, details: Vec<Detail>) -> Tool {
-    Tool { id: "c".into(), title: title.into(), kind: "execute".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None }
+    Tool { id: "c".into(), title: title.into(), kind: "execute".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None }
 }
 
 fn counted(commands: &[&str]) -> Tally {

@@ -9,7 +9,7 @@ fn user(text: &str) -> Item {
 }
 
 fn tool(title: &str, kind: &str, state: ToolState) -> Item {
-    Item::Tool(Tool { id: "t".into(), title: title.into(), kind: kind.into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: "t".into(), title: title.into(), kind: kind.into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 fn footer(how: How, words: &str) -> Item {

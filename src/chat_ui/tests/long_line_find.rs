@@ -20,6 +20,7 @@ fn tool_printing(text: String) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

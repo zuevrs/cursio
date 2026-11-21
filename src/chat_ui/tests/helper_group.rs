@@ -17,6 +17,7 @@ fn call(id: &str, title: &str, kind: &str, parent: Option<&str>, agent: Option<&
         parent: parent.map(str::to_string),
         agent: agent.map(str::to_string),
         args: None,
+        purpose: None,
     })
 }
 

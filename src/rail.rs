@@ -5299,6 +5299,7 @@ The folder is /tmp \u{b7} not a banner
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         };
         let edit = |id: &str, path: &str, added: usize, removed: usize| {
             let mut edit = tool(id, &format!("Edit {path}"), "edit");

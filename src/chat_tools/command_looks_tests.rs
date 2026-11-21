@@ -5,7 +5,7 @@
 use super::*;
 
 fn call(title: &str, state: ToolState, details: Vec<Detail>) -> Tool {
-    Tool { id: "1".into(), title: title.into(), kind: "execute".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None }
+    Tool { id: "1".into(), title: title.into(), kind: "execute".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None }
 }
 
 fn said_of(title: &str, state: ToolState) -> Said {

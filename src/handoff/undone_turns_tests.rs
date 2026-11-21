@@ -29,6 +29,7 @@ fn edit(path: &str) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

@@ -6,7 +6,7 @@ use crate::testkit::mutate::thread_cpu_time;
         let said = Item::Said("one".to_string());
         assert_eq!(signature(&said), signature(&Item::Said("one".to_string())));
         assert_ne!(signature(&said), signature(&Item::Said("one two".to_string())));
-        let tool = |state, details: Vec<Detail>| Item::Tool(Tool { id: "t".into(), title: "Read".into(), kind: "read".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None });
+        let tool = |state, details: Vec<Detail>| Item::Tool(Tool { id: "t".into(), title: "Read".into(), kind: "read".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None });
         assert_ne!(signature(&tool(ToolState::Running, vec![])), signature(&tool(ToolState::Done, vec![])));
         assert_ne!(
             signature(&tool(ToolState::Done, vec![])),
@@ -19,7 +19,7 @@ use crate::testkit::mutate::thread_cpu_time;
     #[test]
     fn a_row_that_has_more_to_open_to_is_not_the_same_row_and_the_way_to_it_says_how_much_there_is() {
         let tool = |whole: Vec<Detail>| {
-            Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole, parent: None, agent: None, args: None })
+            Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole, parent: None, agent: None, args: None, purpose: None })
         };
         assert_ne!(signature(&tool(vec![])), signature(&tool(vec![Detail::Output("x".into())])));
         assert_eq!(all_words(60, 0), "Show all 60 lines");
@@ -87,7 +87,7 @@ use crate::testkit::mutate::thread_cpu_time;
         // A code alone is a card with nothing to open.
         assert_eq!(lines_of(&[Detail::Exit(1)]).len(), 0);
         // A row that has a code is not the row that has none.
-        let tool = |details| Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None });
+        let tool = |details| Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None });
         assert_ne!(signature(&tool(printed)), signature(&tool(ended)));
     }
 
@@ -373,7 +373,7 @@ use crate::testkit::mutate::thread_cpu_time;
     }
 
     pub(super) fn tool(id: &str, title: &str, kind: &str, state: ToolState) -> Item {
-        Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+        Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
     }
 
     pub(super) fn user(text: &str) -> Item {
@@ -676,7 +676,7 @@ use crate::testkit::mutate::thread_cpu_time;
     }
 
     pub(super) fn edit(id: &str, lines: Vec<Detail>) -> Item {
-        Item::Tool(Tool { id: id.into(), title: "Edit".into(), kind: "edit".into(), state: ToolState::Done, details: lines, whole: Vec::new(), parent: None, agent: None, args: None })
+        Item::Tool(Tool { id: id.into(), title: "Edit".into(), kind: "edit".into(), state: ToolState::Done, details: lines, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
     }
 
     #[test]

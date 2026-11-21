@@ -344,7 +344,7 @@ mod tests {
     use super::*;
 
     fn tool(kind: &str) -> Item {
-        Item::Tool(Tool { id: "t".into(), title: "Read a".into(), kind: kind.into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+        Item::Tool(Tool { id: "t".into(), title: "Read a".into(), kind: kind.into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
     }
 
     fn said(text: &str) -> Item {
@@ -534,6 +534,7 @@ mod tests {
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         });
         let checkpoint = || Item::Checkpoint { turn: 1, scope: "s".into(), root: "/r".into(), files: 1 };
         // The turn changed a file and has its line: the checkpoint after it has no line of its own.

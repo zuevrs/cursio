@@ -652,7 +652,7 @@ mod tests {
     #[test]
     fn what_is_no_message_has_no_actions() {
         use crate::chat::{How, Tool, ToolState};
-        let tool = Item::Tool(Tool { id: "1".into(), title: "Run it".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole: vec![], parent: None, agent: None, args: None });
+        let tool = Item::Tool(Tool { id: "1".into(), title: "Run it".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole: vec![], parent: None, agent: None, args: None, purpose: None });
         for item in [
             Item::Thought("hm".into()),
             tool,

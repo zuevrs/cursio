@@ -369,8 +369,9 @@ pub(super) fn call_words(items: &[Item]) -> Option<String> {
     call_words_in(items, None)
 }
 
-/// `call_words`, and what only the log knows of a command that goes on: what the agent said it is for (`ChatLog::purpose_of`), which the line says in the place of a command
-/// line that says too little or too much (`chat_tools::described_words`, b2311). The row of the command says its command, as it always did.
+/// `call_words`, and what the line adds for a command that goes on where it is given the log (the pill over the field is not): what the agent said it is for (`Tool::purpose`),
+/// which the line says in the place of a command line that says too little or too much (`chat_tools::described_words`, b2311). The row of the command says those words whenever
+/// it has them (`chat_tools::purposed`), and then the line is quiet while that row is in sight (`Facts::carried`); where the row is not in sight these are the words of the line.
 fn call_words_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<String> {
     let doing = crate::activity::of_items(items, true);
     let Some(crate::activity::Now::At { same, .. }) = doing.now else { return None };
@@ -382,7 +383,7 @@ fn call_words_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<S
         if let Some(words) = helper_call_words(tool).or_else(|| crate::chat_tools::step_words(tool)) {
             return Some(words);
         }
-        if let Some(words) = crate::chat_tools::described_words(tool, log.and_then(|log| log.purpose_of(&tool.id))) {
+        if let Some(words) = crate::chat_tools::described_words(tool, log.and(tool.purpose.as_deref())) {
             return Some(words);
         }
         let (verb, said) = crate::chat_tools::words(tool, tool.state);

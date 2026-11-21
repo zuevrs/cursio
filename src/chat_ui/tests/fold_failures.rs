@@ -15,6 +15,7 @@ fn call(id: &str, state: ToolState, details: Vec<Detail>) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

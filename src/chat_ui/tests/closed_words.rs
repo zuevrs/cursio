@@ -4,7 +4,7 @@
 use super::*;
 
 fn command(id: &str, title: &str, kind: &str) -> Item {
-    Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 /// A turn of a read and two commands, and what the agent said at its end: the run is the items 1 to 3.

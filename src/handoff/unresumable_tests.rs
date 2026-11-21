@@ -30,6 +30,7 @@ fn tool(kind: &str, path: &str, state: ToolState) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

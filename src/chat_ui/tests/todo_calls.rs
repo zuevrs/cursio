@@ -59,7 +59,7 @@ fn the_words_of_what_a_turn_did_leave_the_calls_that_update_the_list_out() {
     let tally = rows::run_tally(&log.items, 0, |_| false);
     assert_eq!((tally.read, tally.other), (1, 0), "{tally:?}");
     // A call that is a row all the same (its words said what it was only after it was told of) is one that is not counted either.
-    let todo = Tool { id: "t".into(), title: "Update todos".into(), kind: "other".into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None };
+    let todo = Tool { id: "t".into(), title: "Update todos".into(), kind: "other".into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None };
     let mut tally = activity::Tally::default();
     activity::count_tool(&mut tally, &todo);
     assert!(tally.is_empty(), "{tally:?}");

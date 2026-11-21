@@ -18,7 +18,7 @@ fn footer() -> Item {
 fn edit(path: &str, lines: Vec<Detail>) -> Item {
     let mut details = vec![Detail::File(path.into())];
     details.extend(lines);
-    Item::Tool(Tool { id: path.into(), title: format!("Edit {path}"), kind: "edit".into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: path.into(), title: format!("Edit {path}"), kind: "edit".into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 /// A throwaway project: a git folder with files that were there before the turn, and a `.env` that the turn will never touch.

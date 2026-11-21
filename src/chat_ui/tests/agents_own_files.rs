@@ -46,7 +46,7 @@ fn a_checkpoint() -> Item {
 fn wrote(id: &str, path: &str, lines: usize) -> Item {
     let mut details = vec![Detail::File(path.into())];
     details.extend((0..lines).map(|n| Detail::Added(format!("line {n}"))));
-    Item::Tool(Tool { id: id.into(), title: "Write".into(), kind: "edit".into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: id.into(), title: "Write".into(), kind: "edit".into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 #[test]

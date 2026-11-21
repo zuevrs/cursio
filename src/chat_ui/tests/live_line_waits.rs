@@ -21,6 +21,7 @@ fn call(kind: &str, title: &str, state: ToolState, parent: Option<&str>) -> Item
         parent: parent.map(str::to_string),
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

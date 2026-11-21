@@ -1950,6 +1950,7 @@ mod tests {
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         })
     }
 
@@ -2016,6 +2017,7 @@ mod tests {
                 parent: None,
                 agent: Some("explore".into()),
                 args: None,
+                purpose: None,
             })
         };
         let items = vec![

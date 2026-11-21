@@ -28,7 +28,7 @@ fn the_new_line_is_the_accent_in_its_word_and_a_little_over_a_third_of_it_in_its
 // ---- Failures (A): a call that failed is not drawn red and is not counted in the line of its run ----
 
 fn call(id: &str, title: &str, kind: &str, state: ToolState, details: Vec<Detail>) -> Item {
-    Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 #[test]
