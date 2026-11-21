@@ -592,7 +592,7 @@ mod pane_style_tests;
 mod autobalance;
 #[cfg(all(test, feature = "offscreen"))]
 mod autobalance_window_tests;
-// A divider that takes the middle near it and keeps its cursor while it is held (`pane_divider.rs`, zone S6 of the Rex polish pass).
+// A divider that takes the middle near it and keeps its cursor while it is held (`pane_divider.rs`; the numbers are Rex Beta's).
 mod pane_divider;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_zone_window_tests;
