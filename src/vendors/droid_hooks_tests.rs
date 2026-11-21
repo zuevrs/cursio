@@ -169,7 +169,7 @@ fn nothing_is_printed_back_to_droid_and_the_line_that_its_hooks_run_is_cursio_ho
 fn the_events_that_cursio_asks_for_are_five_that_were_seen_and_the_notice_and_never_the_event_of_claude_code() {
     assert_eq!(DROID_EVENTS, ["SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SessionEnd"]);
     // `PostToolUse` is the one beyond the five of the task: it was SEEN to fire, and without it a pane that waited for the person is told `Waiting` until the turn ends.
-    // It is one word to take out of the list if the owner does not want it. `PreToolUse` fires before the ask and would end the wait too early, so it is not asked for.
+    // It is one word to take out of the list if a program run after every tool is not wanted. `PreToolUse` fires before the ask and would end the wait too early, so it is not asked for.
     assert!(!DROID_EVENTS.contains(&"PreToolUse") && !DROID_EVENTS.contains(&"PermissionRequest"));
 }
 
