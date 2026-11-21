@@ -68,13 +68,17 @@ fn the_banner_says_what_now_happens_and_no_longer_sends_the_person_to_the_palett
     );
     assert_eq!(crate::firstrun::sign_in_note(Agent::Codex), crate::firstrun::sign_in_note(Agent::Claude));
     // Grok has a command for it since its card says `grok login` (2026-11-19: mended to that deliberate change, it asked on its first screen before), and its enterprise page says that the command
-    // opens the browser (mended again on 2026-11-20 to say so: it was told what Claude Code is told).
-    assert_eq!(crate::firstrun::sign_in_note(Agent::Grok), "It opens a page in your browser to sign in. This card comes back when it is done.");
-    // The two that sign in inside the agent and the two that ask on its first screen keep their own first sentence.
+    // opens the browser (mended again on 2026-11-20 to say so: it was told what Claude Code is told). Mended once more to the new fact: its card sends the sign-in of a Thread to a terminal
+    // (`SignInRoute::AtTerminal`), because the page may end in a code to paste, so the note says what to do on its own screen, in the words of Settings and of the Thread's card.
+    assert_eq!(
+        crate::firstrun::sign_in_note(Agent::Grok),
+        "Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks. This card comes back when it is done."
+    );
+    // The two that sign in inside the agent and the one that asks on its first screen keep their own first sentence; Gemini CLI, which asked on its first screen too, is one of the four that say what to do
+    // on the agent's own screen now (mended to the same fact as Grok's).
     for agent in [Agent::Pi, Agent::Omp] {
         assert!(crate::firstrun::sign_in_note(agent).starts_with("Type /login in it."), "{agent:?}");
     }
-    for agent in [Agent::Gemini, Agent::Dsh] {
-        assert!(crate::firstrun::sign_in_note(agent).starts_with("It asks how to sign in on its first screen."), "{agent:?}");
-    }
+    assert!(crate::firstrun::sign_in_note(Agent::Dsh).starts_with("It asks how to sign in on its first screen."), "{:?}", Agent::Dsh);
+    assert!(crate::firstrun::sign_in_note(Agent::Gemini).starts_with("Opens Gemini CLI\u{2019}s own screen: sign in there"), "{:?}", Agent::Gemini);
 }

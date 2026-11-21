@@ -56,7 +56,9 @@ fn grok_is_signed_in_to_with_the_command_that_its_enterprise_page_names_and_the_
     let (grok, codex) = (crate::firstrun::sign_in_note(Agent::Grok), crate::firstrun::sign_in_note(Agent::Codex));
     assert!(grok.ends_with("when it is done.") && codex.ends_with("when it is done."), "{grok} / {codex}");
     assert!(!grok.contains("first screen") && !codex.contains("first screen"), "{grok} / {codex}");
-    assert!(grok.contains("opens a page in your browser"), "{grok}");
+    // Mended to the new fact (Grok's card sends the sign-in of a Thread to a terminal, `SignInRoute::AtTerminal`): the note no longer says that a page opens in the browser, it says that Grok's own
+    // screen opens and that the code of the browser's page is pasted there.
+    assert!(grok.contains("own screen") && grok.contains("paste the code from the browser if it asks"), "{grok}");
 }
 
 #[test]
