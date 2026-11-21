@@ -309,10 +309,10 @@ impl ChatView {
         let ink = dim(theme);
         // In the foot line the chip is of its one kind (`field::foot_ink`): no fill at rest or under the pointer, and a picture and words that take the ink of the button and light up with it.
         let picture = if in_bar { field::foot_picture(assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme) } else { glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, ink) };
-        let parts = vec![
-            picture.into_any_element(),
-            named(div().min_w_0().truncate().pb(px(2.0 * field::x_lift(if in_bar { META } else { ROW }))).child(SharedString::from(isolation.chip_words())), || "chat-isolation-words".to_string()).into_any_element(),
-        ];
+        // The words of the line under the field are the line's own size (`field::foot_words`); the chip in the row over the field keeps the size of a row.
+        let words = SharedString::from(isolation.chip_words());
+        let words = if in_bar { field::foot_words(words).min_w_0().truncate() } else { div().min_w_0().truncate().pb(px(2.0 * field::x_lift(ROW))).child(words) };
+        let parts = vec![picture.into_any_element(), named(words, || "chat-isolation-words".to_string()).into_any_element()];
         let look = if in_bar {
             field::foot_variant(theme, cx)
         } else {
@@ -329,7 +329,9 @@ impl ChatView {
             .with_size(Size::XSmall)
             .h(px(if in_bar { field::FOOT_CHIP } else { crate::controls::HIT }))
             .px(px(if in_bar { S2 } else { newroom::PART_SIDE }))
-            .rounded(px(design::R_CONTROL))
+            // In the bar the chip is 20 high, where the control's corner would be a capsule: it takes the ladder's small one (6); the row of the menu is 24 and keeps the control's.
+            .rounded(px(design::R_SMALL))
+            .when(!in_bar, |button| button.rounded(px(design::R_CONTROL)))
             .text_size(px(if in_bar { META } else { ROW }))
             .disabled(isolation.making.is_some())
             .dropdown_caret(true)

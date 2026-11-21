@@ -421,7 +421,7 @@ impl ChatView {
             }
         };
         let mut parts = mark(true);
-        let words = chip_words(plan.words.clone());
+        let words = field::foot_words(SharedString::from(plan.words.clone())).min_w_0().truncate();
         parts.push(named(if own_ink { words.text_color(ink) } else { words }, || "chat-access-words".to_string()).into_any_element());
         let tall = tall(&plan, room);
         let chip = self.setting_chip(cx, at, &plan.option, parts, fill, hover, tall, menu(&plan, live.clone(), view));

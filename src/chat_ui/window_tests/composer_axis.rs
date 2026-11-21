@@ -1,7 +1,7 @@
 //! The model's chip is IN the card's row, and everything of the row stands on ONE axis (build305; the owner's A909 and, of the three ways drawn for it, his choice of C in A910).
 //!
-//! At every width from 300 to 1200 points the card at rest is the one row of 44: the `+`, the words, the model's chip (its mark, its name and how much it thinks), the mic and the
-//! send. The foot line under the card is one quiet line of 24 with the access and where the Thread works at its left and the ring of the context at its right, and no model. The words
+//! At every width from 300 to 1200 points the card at rest is the one row of 40: the `+`, the words, the model's chip (its mark, its name and how much it thinks), the mic and the
+//! send. The foot line under the card is one quiet line of 20 with the access and where the Thread works at its left and the ring of the context at its right, and no model. The words
 //! keep 160 points, and where they would not the chip says less (its mark and its level, then its mark alone): never the stacked card for one line of words and never the chip under the card. A
 //! second line, a newline, a file, a quote or an offer makes the stacked card: the words over, and in its bottom row the `+` at the left and the model, the mic and the send at the right.
 //!

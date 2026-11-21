@@ -255,7 +255,7 @@ impl ChatView {
         let said = seen.clone();
         let view = cx.entity().downgrade();
         let part = |words: String, name: &'static str, shrink: f32| {
-            let mut part = named(div().min_w_0().truncate().pb(px(2.0 * field::x_lift(META))).child(SharedString::from(words)), move || name.to_string());
+            let mut part = named(field::foot_words(SharedString::from(words)).min_w_0().truncate(), move || name.to_string());
             part.style().flex_shrink = Some(shrink);
             part
         };
@@ -304,9 +304,10 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(S1))
-            .rounded(px(design::R_CONTROL))
-            // The words of every other chip of the bar are drawn by the kit's Button, which sets `text_xs` over any size given to it; a plain box says the same, so that the
-            // line reads as one size (the owner's A948d: the block with `Supervised` did not fit the row with the folder and the branch, a point larger than they were).
+            // A chip of the line under the field is 20 high: the control's corner (10) on that is half the height, a capsule, and the ladder gives what is up to 26 points tall the small one (6).
+            .rounded(px(design::R_SMALL))
+            // The words of every chip of the line are `field::foot_words`, set on the words themselves (the kit's Button sets its own size over any given to it, and a plain box says
+            // the same number), so that the line reads as one size (the owner's A948d: the block with `Supervised` did not fit the row with the folder and the branch, a point larger than they were).
             .text_xs()
             .text_color(foot.rest)
             .when(opens, |this| this.cursor_pointer().hover(|style| style.text_color(foot.pointed)))
@@ -350,7 +351,7 @@ impl ChatView {
         let seen = said.clone();
         let view = cx.entity().downgrade();
         let handle = self.stop_handle("chat-place", cx);
-        let name = named(div().min_w_0().truncate().pb(px(2.0 * field::x_lift(META))).child(SharedString::from(words)), || "chat-place-words".to_string());
+        let name = named(field::foot_words(SharedString::from(words)).min_w_0().truncate(), || "chat-place-words".to_string());
         let chip = div()
             .id("chat-place-chip")
             .group(field::FOOT_GROUP)
@@ -361,8 +362,9 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(S1))
-            .rounded(px(design::R_CONTROL))
-            // The one size of the words of the line, as the chain has them (`text_xs`: the library's chips are drawn at it whatever they are given).
+            // The small corner of the ladder, as the chain's chips have it (the chip is 20 high).
+            .rounded(px(design::R_SMALL))
+            // The one size of the words of the line is set on the words (`field::foot_words`), as the chain has them.
             .text_xs()
             .text_color(foot.rest)
             .cursor_pointer()

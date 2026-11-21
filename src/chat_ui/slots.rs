@@ -12,7 +12,7 @@
 //! The controls, then (the owner's A910, way C, build305): the CARD's row, each control 24 high and 4 from the next, the whole row 8 in from the sides and the bottom of the card: the
 //! `+` at the left, the model's chip, the voice and the Send (or Stop) at the right, where the eye ends. The model is in the card, in the row of the words, and it says less before the
 //! words of the field have less than `field::TEXT_LEAST`: its mark, name and level, then its mark and level, then its mark alone (`Form`, `one_row`, `stacked_forms`); never the stacked
-//! card for one line of words. The FOOT LINE under the card is ONE line of 24 with its chips 24 high: the access chip, the chain of where the Thread works, the settings that are not
+//! card for one line of words. The FOOT LINE under the card is ONE line of 20 with its chips 20 high: the access chip, the chain of where the Thread works, the settings that are not
 //! the usual and the overflow at the left; how much of the plan is left and the ring of the context at the right (`Bar::new` with `foot`). Nothing in either wraps and nothing is made
 //! smaller to fit: what does not fit the foot line goes behind the overflow, which opens the same menus as a list, and the order in which its controls are kept is the order in
 //! which they are missed least last (`Slot::keeping`).
@@ -697,7 +697,7 @@ impl Element for Bar {
                 AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
             });
             let count = width.map_or(1, |width| card_rows(crate::scale::design(f32::from(width)), model));
-            // The one row is as high as the card; its controls are 28 in it, centred, and the text is as high as the row. The foot line is one line of 24 under the card.
+            // The one row is as high as the card; its controls are 24 in it, centred, and the text is as high as the row. The foot line is one line of 20 under the card.
             let high = if foot { field::FOOT_ROW } else if one_row { field::ONE_ROW } else { height(count) };
             size(width.unwrap_or_default(), px(high))
         });
@@ -803,7 +803,7 @@ impl Element for Bar {
         }
         let gap = gpui_kit::px(GAP * factor);
         let (foot, soft) = (self.foot, self.soft * factor);
-        // The foot line is one line of 24 under the card, its chips as high as it; the card's bar is a row of 28.
+        // The foot line is one line of 20 under the card, its chips as high as it; the card's bar is a row of 24.
         let row_height = gpui_kit::px(crate::scale::lens(if foot { field::FOOT_ROW } else { HEIGHT }));
         let row_gap = gpui_kit::px(crate::scale::lens(GAP));
         let right_of = move |slot: Slot| if foot { slot.foot_right() } else { slot.right() };

@@ -83,8 +83,10 @@ fn where_the_work_runs_stays_a_chip_of_the_foot_line_where_the_line_holds_it_by_
         // The line holds the chip by less than the 4 points that the ring keeps: those are the chips' where the ring is not there to keep them.
         let spare = field.0 + field.2 - field::SIDE_CONTROLS - right(chip);
         assert!((-0.05..field::SEND_INSET).contains(&spare), "the line holds the chip by less than the {} that the ring keeps, by {spare:.2} {when}", field::SEND_INSET);
-        // And at 320 itself the chip stands and the overflow is not drawn, as the script reads it.
-        assert_eq!(at_320, (true, false), "at 320 points the chip of where the work runs is drawn and the overflow is not");
+        // And at 320 itself, mended to the new fact: the words of the line are 13 now (they were 11), and the chain and the chip of where the work runs no longer both fit in a pane of 320, so the chip
+        // is behind the overflow, which is drawn (it was `(true, false)`, as the script reads it, and the chips stand in a pane of the `width` above and wider: it is printed for the report).
+        assert_eq!(at_320, (false, true), "at 320 points the chip of where the work runs is behind the overflow, which is drawn");
+        println!("the foot line's chips ask {need:.1}; they stand in a pane of {width:.1} and wider, and at 320 the chip of where the work runs is behind the overflow");
     })
     .unwrap();
 }

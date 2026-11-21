@@ -10,7 +10,7 @@
 //! 24-point line), and it grows by a line for each row that is written, to ten. It has no frame at rest: its fill is its edge, and a ring of one point is put over
 //! that edge only while the keyboard has the field.
 //!
-//! Under the card stands ONE quiet line of `FOOT_ROW` (24) points: the access and where the Thread works at the left, the ring of the context at the right, and no
+//! Under the card stands ONE quiet line of `FOOT_ROW` (20) points: the access and where the Thread works at the left, the ring of the context at the right, and no
 //! model in it.
 //!
 //! `shape` is the ONE place that says which of the two the card is, and `card_height`, `rest_height`, `chip_under` and `model_under` say what that
@@ -27,8 +27,9 @@ pub(in crate::chat_ui) mod working;
 /// How many rows of text the field has when nothing is written, and the most that it grows to; past that the text scrolls inside.
 pub(super) const REST_ROWS: usize = 1;
 pub(super) const MAX_ROWS: usize = 10;
-/// How high a chip of the foot line is: the line is as high as its chips, so it is ONE line of 24 points, as Cursor's is (about 22), and no row of 28 with a gap.
-pub(super) const FOOT_CHIP: f32 = 24.0;
+/// How high a chip of the foot line is: the line is as high as its chips, so it is ONE line of 20 points (it was 24), and not a row of the controls' height with a gap. Its words are `FOOT_WORDS` on a line of
+/// `FOOT_WORDS_LINE`.
+pub(super) const FOOT_CHIP: f32 = 20.0;
 /// How much room the foot line keeps under the card, whether anything stands in it or not. The room is held from the first frame, so that the card does not rise by it
 /// when the agent says its settings, and the band of an ended program leaves it as it was.
 pub(super) const FOOT_ROW: f32 = FOOT_CHIP;
@@ -200,6 +201,17 @@ pub(super) const FIT_SAFETY: f32 = 6.0;
 const LONGEST_LINE: usize = 300;
 /// What a width is let go over by, so that a sum of fractions that comes to the width does not tip the card out of its shape.
 const EPS: f32 = 0.01;
+/// The size of the words in the line under the field, and the line they are set on: 13 on 18, so the line of 20 has a point over and under its words (`foot_words`). Everything else that is
+/// small keeps `META`.
+pub(super) const FOOT_WORDS: f32 = 13.0;
+pub(super) const FOOT_WORDS_LINE: f32 = 18.0;
+const _: () = assert!(FOOT_WORDS_LINE <= FOOT_CHIP, "the words of the line under the field stand inside its chips");
+
+/// The words of a chip of the foot line: `FOOT_WORDS` on a line of `FOOT_WORDS_LINE`, raised to the axis of the line (`x_lift`). The library's button sets its own words at 12, so the size is
+/// said on the words themselves; a chip that must be cut says so (`min_w_0`, `truncate`).
+pub(super) fn foot_words(words: impl IntoElement) -> Div {
+    div().text_size(px(FOOT_WORDS)).line_height(px(FOOT_WORDS_LINE)).pb(px(2.0 * x_lift(FOOT_WORDS))).child(words)
+}
 
 /// What the card is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -253,7 +265,7 @@ pub(super) fn rest_height(shape: Shape) -> f32 {
 }
 
 /// How far under the top of the card the chips of the foot line begin, so where a menu that stands under one of them is to stand when the card is this shape: the
-/// card at rest (the row of 44, or the stacked card), and the line stands right under it with chips as high as itself (`FOOT_CHIP`).
+/// card at rest (the row of 40, or the stacked card), and the line stands right under it with chips as high as itself (`FOOT_CHIP`).
 pub(super) fn chip_under(shape: Shape) -> f32 {
     rest_height(shape)
 }
@@ -313,6 +325,12 @@ mod tests {
     }
 
     #[test]
+    fn the_words_of_the_foot_line_are_thirteen_on_a_line_of_eighteen_inside_a_chip_of_twenty() {
+        assert_eq!((FOOT_WORDS, FOOT_WORDS_LINE, FOOT_CHIP), (13.0, 18.0, 20.0));
+        assert!(x_lift(FOOT_WORDS) < 2.0, "the lift of the words is a point or so, and the box they stand in is not taller than the chip: {}", FOOT_WORDS_LINE + 2.0 * x_lift(FOOT_WORDS));
+    }
+
+    #[test]
     fn the_line_is_a_whole_number_of_points_and_keeps_the_card_inside_the_numbers_of_cursor() {
         assert_eq!(LINE.fract(), 0.0, "GPUI rounds a line to whole points, so a fraction would be drawn as another number");
         // Mended to the new type (build14_thread_type, then build15_thread_type_b): the card was held to 76.5 and 154.5, the numbers of Cursor's
@@ -366,14 +384,15 @@ mod tests {
     }
 
     #[test]
-    fn the_foot_line_is_one_line_of_24_under_the_card_and_the_models_chip_is_in_the_card() {
-        // Mended to the new fact (the owner's A910, way C): the foot line is ONE line of 24 (it was a gap of 4 and a row of 28), its chips are as high as it, and the model's chip
-        // is no longer in it but in the card, so a menu of the model stands over a chip that is in the row, or in the bottom row of the stacked card.
-        assert_eq!((FOOT_ROW, FOOT_CHIP), (24.0, 24.0), "the foot line is 24 points and its chips fill it");
-        assert_eq!(chip_under(Shape::OneRow), ONE_ROW, "the foot's chips begin where the row of 44 ends");
-        assert_eq!(chip_under(Shape::Stacked), 80.0, "and where a stacked card at rest ends");
-        assert_eq!(model_under(Shape::OneRow), 8.0, "the model's chip is centred in the row of 44: 8 over it");
-        assert_eq!(model_under(Shape::Stacked), 80.0 - BOTTOM - CONTROLS, "and in the bottom row of the stacked card, the foot of it");
+    fn the_foot_line_is_one_line_of_20_under_the_card_and_the_models_chip_is_in_the_card() {
+        // Mended to the new fact (the owner's A910, way C, and the composer's new numbers): the foot line is ONE line of 20 (it was 24, and before A910 a gap of 4 and a
+        // row of 28), its chips are as high as it, and the model's chip is not in it but in the card, so a menu of the model stands over a chip that is in the row, or in the bottom row of the
+        // stacked card.
+        assert_eq!((FOOT_ROW, FOOT_CHIP), (20.0, 20.0), "the foot line is 20 points and its chips fill it");
+        assert_eq!(chip_under(Shape::OneRow), ONE_ROW, "the foot's chips begin where the row of 40 ends");
+        assert_eq!(chip_under(Shape::Stacked), 72.0, "and where a stacked card at rest ends");
+        assert_eq!(model_under(Shape::OneRow), 8.0, "the model's chip is centred in the row of 40: 8 over it");
+        assert_eq!(model_under(Shape::Stacked), 72.0 - BOTTOM - CONTROLS, "and in the bottom row of the stacked card, the foot of it");
         for shape in [Shape::OneRow, Shape::Stacked] {
             assert_eq!(chip_under(shape), rest_height(shape));
             assert!(model_under(shape) + CONTROLS <= rest_height(shape), "the model's chip is inside the card");

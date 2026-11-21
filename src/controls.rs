@@ -1989,9 +1989,20 @@ mod dropdown_tests;
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
 /// the pointer, or is hit by a box round it (a name that ends in `*` stands for all that begin so). A window is to be drawn twice first.
+///
+/// The one place that is drawn lower than `HIT` on purpose is the line under a Thread's field (`chat-foot-line`): it is 20 high and its chips are as high as it is, which is the reference
+/// window's own number (the composer's, pinned by `chat_ui::window_tests::zone_s13_numbers`), and a chip of it takes the press in its own 20. A control that stands inside that line
+/// and is exactly as high as it is, is excused, and nothing else is: a control of the line that is lower than the line, a control outside it, and every other control of the window are
+/// still held to `HIT`.
 #[cfg(all(test, feature = "offscreen"))]
 pub fn under_hit(excused: &[(&str, &str)]) -> Vec<String> {
     let names: Vec<String> = crate::probe::all().lines().filter_map(|line| line.split_once(": ").map(|(name, _)| name.to_string())).collect();
+    let line = crate::probe::drawn_of("chat-foot-line");
+    let as_high_as_the_line = |name: &str| {
+        let (Some(line), Some(own)) = (line, crate::probe::drawn_of(name)) else { return false };
+        let inside = own.0 >= line.0 - 0.5 && own.0 + own.2 <= line.0 + line.2 + 0.5 && own.1 >= line.1 - 0.5 && own.1 + own.3 <= line.1 + line.3 + 0.5;
+        inside && (own.3 - line.3).abs() < 0.05
+    };
     names
         .into_iter()
         .filter(|name| {
@@ -2000,6 +2011,7 @@ pub fn under_hit(excused: &[(&str, &str)]) -> Vec<String> {
                 None => *pattern == name.as_str(),
             })
         })
+        .filter(|name| !as_high_as_the_line(name))
         .filter_map(|name| {
             let (_, _, width, height, ..) = crate::probe::drawn_of(&name)?;
             (width < HIT - 0.05 || height < HIT - 0.05).then(|| format!("{name}: {width:.1} x {height:.1}"))

@@ -177,3 +177,64 @@ fn the_first_line_of_the_stacked_card_stands_8_under_its_top_and_two_lines_make_
     .unwrap();
 }
 
+// ==== item 6: the line under the field ====
+
+/// The line under the field is 20 high, its chips are as high as it is, and its words are 13 on a line of 18 (the access's word is as wide as `Supervised` is set at 13).
+#[gpui_kit::test]
+fn the_line_under_the_field_is_20_high_with_its_chips_as_high_and_its_words_13_on_a_line_of_18(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
+    with_chain(cx, &view);
+    cx.update_window(handle, |_, window, cx| {
+        for width in [1100.0f32, 900.0] {
+            drawn_in(window, cx, width);
+            let boxes = drawn_with(&view, "", window, cx);
+            let when = format!("at {width} points");
+            let foot = boxes["chat-foot-line"];
+            assert!((foot.3 - 20.0).abs() <= 0.5, "the line under the field is 20 high {when}: {foot:?}");
+            for name in ["chat-setting-mode", "chat-where", "chat-place"] {
+                let chip = *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn {when}: {:?}", names_with(&boxes, "chat-")));
+                assert!((chip.3 - 20.0).abs() <= 0.5, "{name} is {} high {when}, as high as the line: {chip:?}", chip.3);
+            }
+            let words = at("chat-access-words");
+            let lifted = 18.0 + 2.0 * field::x_lift(13.0);
+            assert!((words.3 - lifted).abs() <= 0.2, "the access's words are set on a line of 18 with the lift of 13 under it ({lifted}) {when}: {words:?}");
+            let set_at = |size: f32| {
+                let run = window.text_style().to_run("Supervised".len());
+                f32::from(window.text_system().shape_line(SharedString::from("Supervised"), px(size), &[run], None).width)
+            };
+            assert!((words.2 - set_at(13.0)).abs() <= 1.0, "`Supervised` is {} wide {when}, set at 13 it is {} and at 12 {}", words.2, set_at(13.0), set_at(12.0));
+        }
+    })
+    .unwrap();
+}
+
+/// The words of the line are 13 now, so the chips are wider than they were at 11 and a narrow pane holds less of them. Whatever the pane, the line keeps its 20: no chip is taller than the line
+/// (its words do not wrap onto a second line), none stands out of the line's box at either side, and no two stand over each other; what a chip does for room is to be cut or to be left out
+/// (`slots`), never to overlap. The names and widths that stand at each width are printed (run with `--nocapture`).
+#[gpui_kit::test]
+fn the_chips_of_the_line_under_the_field_never_stand_over_each_other_nor_out_of_the_line_in_a_narrow_pane(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
+    with_chain(cx, &view);
+    let mut report = Vec::new();
+    cx.update_window(handle, |_, window, cx| {
+        for width in [1100.0f32, 900.0, 640.0, 480.0, 420.0, 360.0, 300.0] {
+            drawn_in(window, cx, width);
+            let boxes = drawn_with(&view, "", window, cx);
+            let when = format!("at {width} points");
+            let line = boxes["chat-foot-line"];
+            let mut chips: Vec<(&str, Box4)> = ["chat-setting-mode", "chat-where", "chat-place"].into_iter().filter_map(|name| boxes.get(name).map(|chip| (name, *chip))).collect();
+            chips.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
+            assert!(!chips.is_empty(), "the line has a chip at least {when}: {:?}", names_with(&boxes, "chat-"));
+            for (name, chip) in &chips {
+                assert!(chip.3 <= field::FOOT_CHIP + 0.5, "{name} is {} high {when}: its words do not wrap onto a second line: {chip:?} in {line:?}", chip.3);
+                assert!(chip.0 >= line.0 - 0.5 && chip.0 + chip.2 <= line.0 + line.2 + 0.5, "{name} stands out of the line {when}: {chip:?} in {line:?}");
+            }
+            for pair in chips.windows(2) {
+                assert!(pair[1].1.0 >= pair[0].1.0 + pair[0].1.2 - 0.5, "{} and {} stand over each other {when}: {:?} and {:?}", pair[0].0, pair[1].0, pair[0].1, pair[1].1);
+            }
+            report.push((width, line.2, chips.iter().map(|(name, chip)| (name.trim_start_matches("chat-"), chip.2.round())).collect::<Vec<_>>()));
+        }
+    })
+    .unwrap();
+    println!("width, the line's width, the chips (name, width): {report:?}");
+}

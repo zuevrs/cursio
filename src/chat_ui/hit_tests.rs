@@ -1,7 +1,7 @@
 //! The hit areas of a Thread (T12 of the audit of 2026-10-18): every control that the window names for the scripts is at least
 //! `controls::HIT` points wide and high, in the box that the pointer finds it in, or stands on the list of what is not pressed with the
-//! pointer, with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be smaller than that. No agent
-//! runs: the program of the pane is told by hand.
+//! pointer, with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be smaller than that. The one place that stands
+//! at 20 is the line under the field, whose chips are as high as it is (`controls::under_hit` excuses exactly that). No agent runs: the program of the pane is told by hand.
 
 use super::window_tests::{chat_window, frames_with_card};
 use super::*;
@@ -13,22 +13,22 @@ use gpui_kit::TestAppContext;
 /// with the reason. A name that ends in `*` stands for all that begin so.
 pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
-    ("chat-where-*", "the computer, the folder and the branch inside the chain (chat-where, 28 high), which takes the press, and the line over the field that says the folder is on another branch: words to read"),
-    ("chat-input", "the line of text inside the field, a box as wide as the room the controls leave it and one line high: the card round it (chat-field, 44 high as one row, 80 and more stacked) takes the press and gives the keyboard to it"),
-    ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 28 high), which takes the press"),
+    ("chat-where-*", "the computer, the folder and the branch inside the chain (chat-where, 20 high), which takes the press, and the line over the field that says the folder is on another branch: words to read"),
+    ("chat-input", "the line of text inside the field, a box as wide as the room the controls leave it and one line high: the card round it (chat-field, 40 high as one row, 72 and more stacked) takes the press and gives the keyboard to it"),
+    ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 24 high), which takes the press"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
     ("chat-note-*", "a line of the window's own words: text to read"),
     ("chat-ended-line", "the line that says the session ended: text to read"),
     ("msg-time-*", "the time of a message, as words"),
     ("history-tick-*", "a tick of 6 to 19 x 2 inside the strip's frame (history-rail, 28 wide): the frame takes the press and goes to the nearest of them"),
     ("history-rail-active", "the tick that is read, the same box as one of the ticks above"),
-    // Mended with the Stop that lost its word: it is the round button of Send (28 across) with a square in it, and the pill's two words are gone.
-    ("chat-stop-mark", "the square inside the Stop button (chat-stop, 28 across), which takes the press"),
+    // Mended with the Stop that lost its word: it is the round button of Send (24 across) with a square in it, and the pill's two words are gone.
+    ("chat-stop-mark", "the square inside the Stop button (chat-stop, 24 across), which takes the press"),
     ("chat-stopping-mark", "the square inside the Stop button while it is Stopping: the button takes a press and ignores it"),
-    // Mended with the circles of the field's row (his A964e; since his A1028 the discs of Send, Stop and the microphone are the `+`'s 0.61 of the row, 26.8 across): the disc that is seen is in the click box that stays 28, which takes the press.
-    ("chat-send-circle", "the disc of the Send button that is seen, inside its click box (chat-send, 28 across), which takes the press"),
-    ("chat-stop-circle", "the disc of the Stop button that is seen, inside its click box (chat-stop, 28 across), which takes the press"),
-    ("chat-voice-circle", "the disc of the microphone that stands in Send's place while nothing is written, inside its click box (chat-voice, 28 across), which takes the press"),
+    // Mended with the circles of the field's row (his A964e; since his A1028 the discs of Send, Stop and the microphone are the `+`'s, and since the composer's new numbers they are the 24 of their click box, which they fill): the disc that is seen is the box that is clicked, and it takes the press.
+    ("chat-send-circle", "the disc of the Send button that is seen, in its click box (chat-send, 24 across), which takes the press"),
+    ("chat-stop-circle", "the disc of the Stop button that is seen, in its click box (chat-stop, 24 across), which takes the press"),
+    ("chat-voice-circle", "the disc of the microphone that stands in Send's place while nothing is written, in its click box (chat-voice, 24 across), which takes the press"),
     ("chat-edge-time", "the time inside the working pill (chat-edge): text to read"),
     ("chat-retry-line", "the sentence inside the working pill (chat-edge) while omp waits to ask the provider again: text to read, with a tooltip"),
     ("chat-live-*", "the quiet line under the last row of a Thread at work, its verb and its words: text to read, nothing in it is pressed"),
