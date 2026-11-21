@@ -279,9 +279,10 @@ fn the_agents_that_are_looked_at_are_the_installed_ones_that_have_a_feed_in_the_
     }
     let keys: Vec<&str> = candidates(&bin(&dir)).iter().map(|candidate| candidate.vendor.spec().key).collect();
     // The cards have Pi before Gemini CLI; the Agents page (the first screen's order) has Gemini CLI first.
-    // build285: Cursor Agent has a feed (its install script), so it stands where the Agents page has it, after Gemini CLI; dsh has none. Mended to a deliberate
-    // change (2026-11-19): Grok has one too (its npm package) and a way to read its version (`grok version`), so it stands after Cursor Agent.
-    assert_eq!(keys, ["claude", "codex", "gemini", "cursor", "grok", "pi"], "installed and told, in the order of the Agents page; dsh has no feed");
+    // build285: Cursor Agent has a feed (its install script), so it stands where the Agents page has it, after Gemini CLI. Mended to a deliberate
+    // change (2026-11-19): Grok has one too (its npm package) and a way to read its version (`grok version`), so it stands after Cursor Agent. Mended to the new fact
+    // (the real look of 2026-11-21): dsh has a feed too (its npm package), so it stands where the Agents page has it, after Pi.
+    assert_eq!(keys, ["claude", "codex", "gemini", "cursor", "grok", "pi", "dsh"], "installed and told, in the order of the Agents page");
     assert!(candidates(&[]).is_empty(), "no place, no agent");
     assert!(candidates(&[dir.join("nowhere")]).is_empty());
     for candidate in candidates(&bin(&dir)) {
@@ -381,29 +382,30 @@ fn a_whole_look_runs_each_installed_agent_once_a_day_and_never_starts_a_real_one
     let path = dir.join("update.json");
     agent(&dir, "claude", "2.1.2 (Claude Code)");
     agent(&dir, "codex", "codex-cli 0.164.0");
-    // Mended to a deliberate change (2026-11-19): the agent that stands here with no feed was Grok, whose card now names its package (`@xai-official/grok`) and is looked at like
-    // the others; dsh is the one card that still has none.
-    agent(&dir, "dsh", "dsh 0.1.0");
+    // Mended to a deliberate change (2026-11-19): the agent that stood here with no feed was Grok, whose card names its package (`@xai-official/grok`) and is looked at like the others;
+    // dsh was the one card that still had none. Mended to the new fact (the real look of 2026-11-21): dsh has a feed too, its npm package, so it is looked at like the others, with
+    // the two versions that were seen (`0.1.5-rc.2` installed, `0.2.2-rc.5` out).
+    agent(&dir, "dsh", "dsh 0.1.5-rc.2");
     says(&dir, &feed_url(VendorId::Claude), "2.1.9\n");
     says(&dir, &feed_url(VendorId::Codex), &tag_head("openai/codex", "rust-v0.164.0"));
+    says(&dir, &feed_url(VendorId::Dsh), &manifest("0.2.2-rc.5"));
     let first = run(program.as_os_str(), &bin(&dir), &path, NOW);
-    assert_eq!(first.agents, [found("claude", "2.1.2", "2.1.9"), found("codex", "0.164.0", "0.164.0")], "dsh has no feed and no row");
-    assert_eq!((first.agents_answered, runs(&dir)), (NOW, 2), "one request for each installed agent that has a feed, and none for dsh");
+    assert_eq!(first.agents, [found("claude", "2.1.2", "2.1.9"), found("codex", "0.164.0", "0.164.0"), found("dsh", "0.1.5-rc.2", "0.2.2-rc.5")], "dsh has a row now, after the others");
+    assert_eq!((first.agents_answered, runs(&dir)), (NOW, 3), "one request for each installed agent that has a feed");
     assert_eq!(Record::load(&path), first, "it is kept in the file");
     // The same day: nothing is started, neither the agents nor `curl`.
     let started = std::fs::read_to_string(dir.join("agent-runs")).unwrap().lines().count();
     assert_eq!(run(program.as_os_str(), &bin(&dir), &path, NOW + 3600), first);
-    assert_eq!(runs(&dir), 2);
+    assert_eq!(runs(&dir), 3);
     assert_eq!(std::fs::read_to_string(dir.join("agent-runs")).unwrap().lines().count(), started, "no agent was run again");
     // A day later, with Claude updated and the place saying a still newer one: the look is made again.
     agent(&dir, "claude", "2.1.9 (Claude Code)");
     says(&dir, &feed_url(VendorId::Claude), "2.2.0\n");
     let next = run(program.as_os_str(), &bin(&dir), &path, NOW + DAY);
-    assert_eq!(next.agents, [found("claude", "2.1.9", "2.2.0"), found("codex", "0.164.0", "0.164.0")]);
+    assert_eq!(next.agents, [found("claude", "2.1.9", "2.2.0"), found("codex", "0.164.0", "0.164.0"), found("dsh", "0.1.5-rc.2", "0.2.2-rc.5")]);
     // Every program that was started is one of the stand-ins, and was asked for its version and nothing else.
     let all = std::fs::read_to_string(dir.join("agent-runs")).unwrap();
     assert!(all.lines().all(|line| line.ends_with(" --version")), "{all}");
-    assert!(!all.contains("dsh"), "an agent with no feed is not even asked for its version");
 }
 
 #[cfg(unix)]
@@ -482,10 +484,12 @@ fn the_agents_that_have_a_newer_version_are_the_ones_whose_two_versions_say_so_i
         ..Record::default()
     };
     let older = |vendor: VendorId, installed: &str, newest: &str| Newer { vendor, installed: installed.into(), newest: newest.into() };
+    // Mended to the new fact (the real look of 2026-11-21): dsh has a feed, so its newer version is a row, after Gemini CLI where the Agents page has it; the card with no feed that this
+    // line named was dsh.
     assert_eq!(
         newer(&record),
-        [older(VendorId::Claude, "2.1.2", "2.1.9"), older(VendorId::Codex, "0.9.0", "0.10.0"), older(VendorId::Gemini, "0.5.0", "0.6.0")],
-        "the same version, an older newest, a version that is no version, a card with no feed and a key of no card are no row"
+        [older(VendorId::Claude, "2.1.2", "2.1.9"), older(VendorId::Codex, "0.9.0", "0.10.0"), older(VendorId::Gemini, "0.5.0", "0.6.0"), older(VendorId::Dsh, "0.1.0", "0.2.0")],
+        "the same version, an older newest, a version that is no version and a key of no card are no row"
     );
     assert!(newer(&Record::default()).is_empty());
     // The Agents page puts Gemini CLI before Pi, OpenCode and omp; the cards have omp, Pi and OpenCode before Gemini CLI. The notice follows the page.

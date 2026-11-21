@@ -125,9 +125,12 @@ pub const SPEC: VendorSpec = VendorSpec {
         ],
         bare: None,
     },
-    // No feed: nobody has looked at where dsh tells its newest version.
-    update_feed: super::update_feed::Feed::None,
-    // None: no line was verified.
+    // The package `@deepseek-ai/dsh` of the npm registry (its program is `dsh`, MIT): its `latest` was `0.2.2-rc.5` on 2026-11-21, while 0.1.5-rc.2 was installed (SEEN). Both are release candidates,
+    // which `update_version::is_newer` tells apart (`0.1.5-rc.2` is older than `0.2.2-rc.5`, which is not older than itself).
+    update_feed: super::update_feed::Feed::Npm("@deepseek-ai/dsh"),
+    // None: its own `--help` (read 2026-10-28) names no command that updates it, only `web` and `plugin`, so no line is the agent's own word (a card's line runs the agent's own program:
+    // `update_feed_tests`). A newer one is told and has no button, as Gemini CLI's is. Owed: whether its install line, `npm install -g @deepseek-ai/dsh`, which fetches the newest as well, may
+    // stand as the button.
     update_line: None,
     // Its mode `plan`: "Read-only planning mode" (its power is still `unknown`: only its mode is named here).
     side: Some(super::side::plan(
@@ -174,7 +177,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
-    // Named by dsh's own `--help` (`-V, --version`). It has no feed, so no row asks for it yet.
+    // Named by dsh's own `--help` (`-V, --version`). The look at the agents asks for it, and compares it with the newest that the feed names (`update_feed`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     first_session_within_secs: None,

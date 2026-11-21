@@ -26,11 +26,13 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             ("gemini", Feed::Npm("@google/gemini-cli"), None),
             // Mended to a deliberate change (2026-11-19): Grok's package is the one the ACP registry runs, and its CLI reference lists `grok update`; nothing was run.
             ("grok", Feed::Npm("@xai-official/grok"), Some("grok update")),
-            ("dsh", Feed::None, None),
-            // Mended to the new fact (the card of Droid): no saved page says where its newest version is told or what line updates it.
-            ("droid", Feed::None, None),
-            // Hermes Agent: no page that was read says where its newest version is told or what line updates it, so it has neither.
-            ("hermes", Feed::None, None),
+            // Mended to the new fact (the real look of 2026-11-21): dsh is the npm package `@deepseek-ai/dsh`, whose `latest` was `0.2.2-rc.5`; its `--help` names no command that updates it,
+            // so it has a feed and no line, as Gemini CLI has: its row is told and has no button.
+            ("dsh", Feed::Npm("@deepseek-ai/dsh"), None),
+            // Mended to the new fact (the real look of 2026-11-21): a page whose body is the version (`1.17.1`), and `droid update` from its own `--help`; nothing was run.
+            ("droid", Feed::Text("https://downloads.factory.ai/factory-cli/LATEST"), Some("droid update")),
+            // Mended to the new fact (the real look of 2026-11-21): the latest release of its repository (a redirect to `.../tag/v0.23.3`), and `hermes update` from its own `--help`; nothing was run.
+            ("hermes", Feed::GithubTag("NousResearch/hermes-agent"), Some("hermes update")),
             // Antigravity, the twelfth card: the pages that are kept name no place where its newest version is told and no line that updates it (one of them points to a page
             // on updating that is not kept), so no feed and no line, as for Grok and dsh.
             ("antigravity", Feed::None, None),

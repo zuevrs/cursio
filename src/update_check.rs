@@ -422,3 +422,5 @@ mod follow_not_run_tests;
 mod asset_tests;
 #[cfg(test)]
 mod loopback_tests;
+#[cfg(test)]
+mod real_feeds_tests;
