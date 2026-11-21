@@ -69,3 +69,32 @@ fn the_switch_of_the_welcome_is_one_stop_of_tab_and_not_two(cx: &mut TestAppCont
     assert_eq!(after(cx, "shift-tab"), (true, true), "Shift-Tab comes back to the one stop");
     finish(&home);
 }
+
+/// One key-down of `keys` as a held key sends it: `is_held` is true for every one after the first.
+#[cfg(unix)]
+fn key_down(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str, is_held: bool) {
+    cx.update_window(handle, |_, window, cx| {
+        let keystroke = crate::testkit::keys::parse(keys).expect("a keystroke");
+        window.dispatch_event(gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent { keystroke, is_held, prefer_character_input: false }), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// A held key repeats, and a repeat is nobody's second press: Space held on the switch turned it over at every repeat and left it wherever
+/// the count ended (six turns from On is On), the same fault as a Return held over Start (`folders.rs`).
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_space_that_is_held_on_the_switch_flips_it_once_and_not_at_every_repeat(cx: &mut TestAppContext) {
+    let (home, places) = home_of("space-held");
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places), WIDE);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.switch_focus, cx))).expect("the window is open");
+    assert!(describe(cx, &view).contains("  switch: on"), "{}", describe(cx, &view));
+    key_down(cx, handle, "space", false);
+    for _ in 0..5 {
+        key_down(cx, handle, "space", true);
+    }
+    assert!(describe(cx, &view).contains("  switch: off"), "one press turned it off and five repeats left it so: {}", describe(cx, &view));
+    finish(&home);
+}
