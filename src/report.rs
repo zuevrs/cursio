@@ -213,6 +213,14 @@ fn mask_pairs(text: &str) -> String {
     out
 }
 
+/// Where the user, the password and the host of an address end, in the text that follows its `://`. A space, a slash and the like end them. So does a `)` or a `'`, unless an `@`
+/// is still to come before the word ends: an address allows both in a password (`https://me:(x)@host`), and it is the password that is taken out.
+fn authority_end(after: &str) -> usize {
+    let word = after.find(|ch: char| ch.is_whitespace() || matches!(ch, '/' | '?' | '#' | '"' | '>' | ']' | '`')).unwrap_or(after.len());
+    let short = after[..word].find(['\'', ')']).unwrap_or(word);
+    if !after[..short].contains('@') && after[short..word].contains('@') { word } else { short }
+}
+
 /// The password (or the token) in the address of a place: `ssh://user:pass@host`, `https://ghp_...@github.com`.
 fn mask_urls(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -220,9 +228,7 @@ fn mask_urls(text: &str) -> String {
     while let Some(found) = rest.find("://") {
         let (before, after) = rest.split_at(found + 3);
         out.push_str(before);
-        let end = after
-            .find(|ch: char| ch.is_whitespace() || matches!(ch, '/' | '?' | '#' | '"' | '\'' | ')' | '>' | ']' | '`'))
-            .unwrap_or(after.len());
+        let end = authority_end(after);
         let authority = &after[..end];
         let scheme_ok = before[..before.len() - 3].chars().next_back().is_some_and(|ch| ch.is_ascii_alphabetic());
         match authority.rfind('@').filter(|_| scheme_ok) {
@@ -862,6 +868,8 @@ mod hostile_tests;
 mod home_tests;
 #[cfg(test)]
 mod system_tests;
+#[cfg(test)]
+mod address_tests;
 #[cfg(test)]
 mod camel_tests;
 #[cfg(test)]
