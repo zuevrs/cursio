@@ -409,8 +409,15 @@ pub fn keep(record: &Record) -> std::io::Result<()> {
     keep_in(&path(), record)
 }
 
+/// What a file of lines holds, as text, and none for a file that cannot be read. A byte that is no UTF-8 costs the line it is in (as a line that is no record does),
+/// and not the whole file: it is read as the replacement character.
+fn text_of(file: &Path) -> Option<String> {
+    let bytes = std::fs::read(file).ok()?;
+    Some(String::from_utf8(bytes).unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+}
+
 pub(crate) fn keep_in(file: &Path, record: &Record) -> std::io::Result<()> {
-    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let text = text_of(file).unwrap_or_default();
     let mut lines: Vec<&str> = text.lines().filter(|line| serde_json::from_str::<Record>(line).is_ok()).collect();
     let new = serde_json::to_string(record).map_err(std::io::Error::other)?;
     lines.push(&new);
@@ -422,7 +429,7 @@ pub(crate) fn keep_in(file: &Path, record: &Record) -> std::io::Result<()> {
 
 /// Every record of the file, the oldest first. A line that cannot be read is skipped.
 pub fn read_in(file: &Path) -> Vec<Record> {
-    std::fs::read_to_string(file)
+    text_of(file)
         .unwrap_or_default()
         .lines()
         .filter_map(|line| serde_json::from_str::<Record>(line).ok())
@@ -525,7 +532,7 @@ pub fn note_how(pane: u32, how: &str) {
 
 pub(crate) fn note_in(dir: &Path, pane: u32, stages: &[(Stage, u64)], how: Option<&str>) -> std::io::Result<()> {
     let file = notes_file(dir, pane);
-    let old = std::fs::read_to_string(&file).unwrap_or_default();
+    let old = text_of(&file).unwrap_or_default();
     let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
     for &(stage, at) in stages {
         lines.push(serde_json::to_string(&Line::Stage { stage, at }).map_err(std::io::Error::other)?);
@@ -550,7 +557,7 @@ pub fn take(pane: u32) -> Taken {
 /// says of a Thread that is on its way up, and of a helper that no window took the notes of (fix209). The last is the one with the latest time,
 /// and of two at the same millisecond the one that a start goes through later.
 pub(crate) fn last_note_in(dir: &Path, pane: u32) -> Option<(Stage, u64)> {
-    let text = std::fs::read_to_string(notes_file(dir, pane)).ok()?;
+    let text = text_of(&notes_file(dir, pane))?;
     text.lines()
         .filter_map(|line| serde_json::from_str::<Line>(line).ok())
         .filter_map(|line| match line {
@@ -569,7 +576,7 @@ pub fn shell_was_slow(pane: u32) -> Option<bool> {
 }
 
 pub(crate) fn shell_was_slow_in(dir: &Path, pane: u32) -> Option<bool> {
-    let text = std::fs::read_to_string(notes_file(dir, pane)).ok()?;
+    let text = text_of(&notes_file(dir, pane))?;
     text.lines().filter_map(|line| serde_json::from_str::<Line>(line).ok()).find_map(|line| match line {
         Line::Stage { stage: Stage::ShellSlow, .. } => Some(true),
         Line::Stage { stage: Stage::ShellUp, .. } => Some(false),
@@ -579,7 +586,7 @@ pub(crate) fn shell_was_slow_in(dir: &Path, pane: u32) -> Option<bool> {
 
 pub(crate) fn take_in(dir: &Path, pane: u32) -> Taken {
     let file = notes_file(dir, pane);
-    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let text = text_of(&file).unwrap_or_default();
     let _ = std::fs::remove_file(&file);
     let mut taken = Taken::default();
     for line in text.lines().filter_map(|line| serde_json::from_str::<Line>(line).ok()) {
@@ -611,3 +618,7 @@ mod tests;
 #[cfg(test)]
 #[path = "switch_timeline_shell_tests.rs"]
 mod shell_tests;
+
+#[cfg(test)]
+#[path = "switch_timeline_damage_tests.rs"]
+mod damage_tests;
