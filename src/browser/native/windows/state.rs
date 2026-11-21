@@ -1,14 +1,21 @@
 //! What the pages keep and what they say of the state of the web view: the person's store, what is cleared, and what the page reports (rows 18 to 20, 29 and 32 of the plan for the Windows page). So far the
-//! person's store is here (`store`, `environment`); the rest is not written yet.
+//! person's store (`store`, `environment`) and the clearing of what the pages kept (`Clearing`) are here; the rest is not written yet.
 //!
 //! THE PERSON'S STORE is the folder that the web view's runtime keeps what the pages hold in (it calls it the user data folder): the logins, cookies and caches of the person's own pages. It is a folder
 //! of its own in the person's own folder of the browser (`browser::profile::root`, `person-web`), never the agent's Chromium profile, and never a folder that another copy of Cursio shares (a copy with a
 //! data folder of its own has a store of its own). Every environment that is made on it is made with the same options: the runtime's own documentation says that a second environment (a second window of the
 //! same person) that asks for other options on the same folder is refused when it makes its first page (the header lists the folder and the options, `CreateCoreWebView2EnvironmentWithOptions` and
 //! `ICoreWebView2EnvironmentOptions`, and says nothing of the refusal). So the folder and the options are made here and nowhere else.
+//!
+//! WHAT THE PAGES KEPT is cleared through the profile that the person's pages share (`ICoreWebView2Profile2::ClearBrowsingDataAll`, which the header gives next to `ClearBrowsingData` and
+//! `ClearBrowsingDataInTimeRange`): the logins, cookies, caches and the rest of the store, and the folder stays where it is, so that no view has to be closed and no file deleted while the runtime holds it. The
+//! call is asynchronous: the system calls a handler back when it has done, and the window is told then (`Event::Cleared`), or told why it is not (`Event::NotCleared`). One clearing runs at a time (`Clearing`).
 
+use super::super::Event;
 use super::runtime::{self, Settings};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// The person's store, in `root` (the person's own folder of the browser).
 pub(super) fn store(root: &Path) -> PathBuf {
@@ -19,6 +26,41 @@ pub(super) fn store(root: &Path) -> PathBuf {
 /// started with.
 pub(super) fn environment(store: &Path) -> Settings<'_> {
     Settings { user_data: store, runtime: None, arguments: "" }
+}
+
+/// What the clearing of what the pages kept does when it ends: it is the call that the system's handler makes (`web`), and it says what the window is to hear.
+pub(super) type Done = Box<dyn FnOnce(Result<(), String>) -> Option<Event>>;
+
+/// Where the clearing of what the pages kept is: one at a time. A person who asks twice before the first has ended is told once, by the first.
+pub(super) struct Clearing {
+    running: Rc<Cell<bool>>,
+}
+
+impl Clearing {
+    pub(super) fn new() -> Clearing {
+        Clearing { running: Rc::new(Cell::new(false)) }
+    }
+
+    /// A clearing is asked for. What is to be called when it ends, or None where one runs already (it tells the window when it ends, and a second would tell it twice). The window hears that what the pages
+    /// kept is gone, or why it is not.
+    pub(super) fn begin(&self) -> Option<Done> {
+        if self.running.replace(true) {
+            return None;
+        }
+        let running = self.running.clone();
+        Some(Box::new(move |outcome| {
+            running.set(false);
+            Some(match outcome {
+                Ok(()) => Event::Cleared,
+                Err(why) => Event::NotCleared { why },
+            })
+        }))
+    }
+
+    /// The call to the system was refused, so no end will come: another clearing may be asked for.
+    pub(super) fn refused(&self) {
+        self.running.set(false);
+    }
 }
 
 #[cfg(test)]
@@ -65,5 +107,24 @@ mod tests {
         let page = include_str!("mod.rs");
         assert!(page.contains("state::environment("), "the page asks for its environment through the one set of options");
         assert!(page.contains("state::store("), "and for the person's store through the one folder");
+    }
+
+    #[test]
+    fn a_clearing_runs_one_at_a_time_and_tells_the_window_once_how_it_ended() {
+        let clearing = Clearing::new();
+        let done = clearing.begin().expect("the first is begun");
+        assert!(clearing.begin().is_none(), "a second is not begun while the first runs: the first tells the window");
+        assert_eq!(done(Ok(())), Some(Event::Cleared), "what the pages kept is gone");
+        let again = clearing.begin().expect("another may be asked for when the first has ended");
+        assert_eq!(again(Err("the system said 0x80004005".to_string())), Some(Event::NotCleared { why: "the system said 0x80004005".to_string() }), "and why it is not, where it is not");
+        assert!(clearing.begin().is_some(), "a failure is an end too");
+    }
+
+    #[test]
+    fn a_call_that_the_system_refused_gives_the_place_back() {
+        let clearing = Clearing::new();
+        let _done = clearing.begin().expect("begun");
+        clearing.refused();
+        assert!(clearing.begin().is_some(), "no end comes for a call that was refused, so the next clearing is not kept waiting for it");
     }
 }
