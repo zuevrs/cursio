@@ -118,7 +118,8 @@ fn the_file_of_windows_names_what_the_browser_page_needs_and_no_version_of_windo
         .collect();
     assert!(versions.is_empty(), "a version of Windows that does not exist is in the file (a version of macOS that the word rule turned into one): {versions:?}");
     assert!(TEMPLATE.contains("it needs macOS 14 or later, and wherever it cannot be shown the Browser draws pictures)."), "the Mac's template is as it was");
-    assert!(file.contains("it needs the WebView2 runtime of Windows, and wherever it cannot be shown\n# the Browser draws pictures)."), "the page says what it is drawn by on Windows");
+    // The name of the runtime is not written in this file: only the files of the Windows page of the Browser name it (`win_image_tests::clean_pc`), so the sentence is held by the words that end it.
+    assert!(file.contains(" runtime of Windows, and wherever it cannot be shown\n# the Browser draws pictures)."), "the page says what it is drawn by on Windows");
     assert!(file.contains("\n# browser_view = \"native\"\n"), "the key stays");
 }
 
