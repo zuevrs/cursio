@@ -915,7 +915,7 @@ fn tip_arrives(tip: &mut Tip) {
 /// same, so that a control that is a picture is not a riddle, and the key is learnt from it. It is the one tooltip of the
 /// window: solid, floating, with no line round it, 8 points from the element it is for (12 from the pointer when it was not given
 /// where its element is), after 500 ms (or 350 ms when its words were cut short) and at once when it follows another within
-/// `TIP_WARM`. A control with more than one thing to do has a row for each (`tip_rows`). A control that has words of its
+/// `TIP_WARM`. A control with more than one thing to do has a row for each (`tip_rows_of`). A control that has words of its
 /// own says nothing more than they do: it tells its tooltip what it shows (`Anchor::shows`) and what repeats that is left out, so
 /// that a tooltip of nothing else is no card at all; a title that was cut short (`tip_of`) has what was cut. A control that knows
 /// where it is (`Anchor`) has it stand beside it, on the side where nothing of its own is; any other has it 12 points from the
@@ -924,7 +924,7 @@ pub struct Tip {
     label: SharedString,
     hint: Option<SharedString>,
     key: Option<SharedString>,
-    /// The rows after the first, when the control has more than one thing to do (`tip_rows`): the words, and the keys that do it as
+    /// The rows after the first, when the control has more than one thing to do (`tip_rows_of`): the words, and the keys that do it as
     /// caps at the right edge of the card. A tooltip with none is the one line it always was.
     more: Vec<TipRow>,
     theme: Theme,
@@ -1171,19 +1171,11 @@ pub fn tip(
     tip_card(vec![(label, key)], hint, theme)
 }
 
-/// What a control with more than one thing to do says when it is rested on (given to its `tooltip`): a row for each, in the order they
-/// are given, the words that say it and the keys that do it as caps at the right edge of the card. A control with one thing to do has
-/// the one line of `tip`, which is this with one row. Only what the control does today, with the keys it has today, is a row: a
+/// What a control with more than one thing to do says when it is rested on (given to its `tooltip`), its words made as it is drawn
+/// (the count in "From this folder, 12 times"): a row for each of `rows` (the first of them is the label), in the order they are given,
+/// the words that say it and the keys that do it as caps at the right edge of the card, and a line under them when `hint` is some. A
+/// control with one thing to do has the one line of `tip`. Only what the control does today, with the keys it has today, is a row: a
 /// gesture that has no key is not one (it is the line `tip` puts under the first).
-pub fn tip_rows(
-    rows: Vec<(&'static str, Option<String>)>,
-    theme: Theme,
-) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    tip_card(rows, None, theme)
-}
-
-/// What a control says when its words are made as it is drawn (the count in "From this folder, 12 times"), which `tip_rows` cannot say:
-/// the same card, with a row for each of `rows` (the first of them is the label) and a line under them when `hint` is some.
 pub fn tip_rows_of(
     rows: Vec<TipRow>,
     hint: Option<SharedString>,

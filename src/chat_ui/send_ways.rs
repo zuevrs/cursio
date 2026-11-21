@@ -196,7 +196,8 @@ pub(super) struct Tip {
 const NEW_LINE: &str = tr_const!("New line");
 
 /// The rows of the tip of a send button that has nothing at work to say: `Send` on the key that sends and `New line` on the one that writes a line (Shift and Return, and
-/// Return where Command and Return is the key that sends).
+/// Return where Command and Return is the key that sends). Only the tests read it: the tip builds its own rows in `tip`.
+#[cfg(test)]
 pub(super) fn idle_rows(with: SendWith) -> Vec<(&'static str, Option<String>)> {
     let send = SendAs::Send.word();
     match with {
