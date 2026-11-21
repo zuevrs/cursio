@@ -933,3 +933,6 @@ mod card_most_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod long_name_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod scale_tests;
