@@ -17,7 +17,7 @@ fn thought(text: &str) -> Item {
 }
 
 fn call(id: &str, kind: &str, state: ToolState, details: Vec<Detail>) -> Item {
-    Item::Tool(Tool { id: id.into(), title: format!("Read {id}"), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: id.into(), title: format!("Read {id}"), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 /// A call that ended well.
@@ -262,7 +262,7 @@ fn a_call_that_has_no_row_leaves_no_room_above_the_rows_round_it() {
 // ---- the find -------------------------------------------------------------------------------------------------------------------------
 
 fn titled(id: &str, title: &str, state: ToolState) -> Item {
-    Item::Tool(Tool { id: id.into(), title: title.into(), kind: "read".into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: id.into(), title: title.into(), kind: "read".into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 #[test]

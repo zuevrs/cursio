@@ -27,6 +27,7 @@ fn read(n: usize) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

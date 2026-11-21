@@ -29,6 +29,7 @@ fn tool(id: &str, kind: &str) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

@@ -17,7 +17,7 @@ fn footer() -> Item {
 
 /// A call that was over and went well, with what it printed.
 fn call(title: &str, kind: &str, details: Vec<Detail>) -> Item {
-    Item::Tool(Tool { id: title.into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: title.into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 #[test]

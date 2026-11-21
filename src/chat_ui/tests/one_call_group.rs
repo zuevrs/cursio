@@ -28,6 +28,7 @@ fn call(n: usize, state: ToolState) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

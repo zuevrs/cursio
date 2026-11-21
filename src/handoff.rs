@@ -1356,6 +1356,7 @@ mod tests {
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         })
     }
 

@@ -8,7 +8,7 @@ use crate::chat_ui::rows::{batch_open, fold_phrase_of_run, line_inks};
 use crate::theme::{Appearance, Theme};
 
 fn call(id: &str, title: &str, kind: &str) -> Item {
-    Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 fn person(text: &str, queued: bool) -> Item {

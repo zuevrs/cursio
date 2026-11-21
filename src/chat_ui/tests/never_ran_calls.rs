@@ -27,6 +27,7 @@ fn read(id: &str) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 
@@ -42,6 +43,7 @@ fn never(id: &str) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

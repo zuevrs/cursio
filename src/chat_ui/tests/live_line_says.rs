@@ -22,6 +22,7 @@ fn call(kind: &str, title: &str, agent: Option<&str>) -> Item {
         parent: None,
         agent: agent.map(str::to_string),
         args: None,
+        purpose: None,
     })
 }
 

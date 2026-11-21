@@ -409,7 +409,7 @@ mod tests {
     }
 
     fn tool() -> Item {
-        Item::Tool(Tool { id: "1".into(), title: "Run it".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole: vec![], parent: None, agent: None, args: None })
+        Item::Tool(Tool { id: "1".into(), title: "Run it".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole: vec![], parent: None, agent: None, args: None, purpose: None })
     }
 
     #[test]

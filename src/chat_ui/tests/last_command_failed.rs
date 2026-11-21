@@ -7,11 +7,11 @@ use super::*;
 use turn::last_command_failed;
 
 fn command(id: &str, state: ToolState, details: Vec<Detail>) -> Item {
-    Item::Tool(Tool { id: id.into(), title: "cargo test".into(), kind: "execute".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: id.into(), title: "cargo test".into(), kind: "execute".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 fn call(id: &str, kind: &str, state: ToolState) -> Item {
-    Item::Tool(Tool { id: id.into(), title: format!("a {kind}"), kind: kind.into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: id.into(), title: format!("a {kind}"), kind: kind.into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 fn user() -> Item {

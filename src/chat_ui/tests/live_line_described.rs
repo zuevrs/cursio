@@ -9,7 +9,7 @@ use crate::chat_ui::live_line::{facts as facts_of_log, pill_words, words};
 const LONG: &str = "find . -name '*.rs' -not -path './target/*' | xargs wc -l | tail -1";
 
 fn command(title: &str) -> Tool {
-    Tool { id: "b1".into(), title: title.into(), kind: "execute".into(), state: ToolState::Running, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None }
+    Tool { id: "b1".into(), title: title.into(), kind: "execute".into(), state: ToolState::Running, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None }
 }
 
 // ---- which command lines say too little or too much -----------------------------------------------------------------------------------

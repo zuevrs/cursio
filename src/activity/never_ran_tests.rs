@@ -11,7 +11,7 @@ const NEVER_RAN: &str = "Tool was not executed because the run was aborted: Inte
 
 /// A call of `kind` that read a file, with what it says in its result and in the whole that it was made from.
 fn call(kind: &str, details: Vec<Detail>, whole: Vec<Detail>) -> Tool {
-    Tool { id: "a".into(), title: "Read src/a.rs".into(), kind: kind.into(), state: ToolState::Done, details, whole, parent: None, agent: None, args: None }
+    Tool { id: "a".into(), title: "Read src/a.rs".into(), kind: kind.into(), state: ToolState::Done, details, whole, parent: None, agent: None, args: None, purpose: None }
 }
 
 #[test]

@@ -20,6 +20,7 @@ fn build_10k_log() -> chat::ChatLog {
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         }));
         log.items.push(Item::Tool(chat::Tool {
             id: format!("t-{turn}-edit"),
@@ -31,6 +32,7 @@ fn build_10k_log() -> chat::ChatLog {
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         }));
         let body = if turn % 2 == 1 {
             "### Analysis of `src/chat_ui.rs`\n\nHere is what the layout pass does on each frame:\n\n- Checks `log.told != self.told`\n- Slices the visible tail\n\n```rust\nfn ensure_said() {}\n```\n"

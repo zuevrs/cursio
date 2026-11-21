@@ -940,6 +940,7 @@ mod tests {
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         })
     }
 
@@ -1091,7 +1092,7 @@ mod tests {
     #[test]
     fn the_tool_that_an_ask_is_about_is_the_nearest_call_of_that_title() {
         let call = |id: &str, title: &str, kind: &str| {
-            Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state: ToolState::Running, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+            Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state: ToolState::Running, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
         };
         let items = vec![call("a", "cargo test", "execute"), call("b", "Read x", "read"), call("c", "cargo test", "other"), user()];
         assert_eq!(call_of(&items, 3, "cargo test").map(|tool| tool.id.as_str()), Some("c"));

@@ -4,7 +4,7 @@
 use super::*;
 
 fn call(title: &str, state: ToolState) -> Tool {
-    Tool { id: "1".into(), title: title.into(), kind: "execute".into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None }
+    Tool { id: "1".into(), title: title.into(), kind: "execute".into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None }
 }
 
 const SCRIPT: &str = "set -e\nfor f in *.rs; do\n  echo \"$f\"\ndone";

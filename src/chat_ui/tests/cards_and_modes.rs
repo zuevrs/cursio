@@ -52,7 +52,7 @@ use super::*;
 
     /// A tool as the conversation holds it once it is over (or not): what it was called, its kind, how it stands and what it printed.
     pub(super) fn tool_item(title: &str, kind: &str, state: chat::ToolState, details: Vec<Detail>) -> Item {
-        Item::Tool(chat::Tool { id: title.into(), title: title.into(), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None })
+        Item::Tool(chat::Tool { id: title.into(), title: title.into(), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
     }
 
     /// A command that ran and failed with a code, having printed a line.
@@ -447,6 +447,7 @@ use super::*;
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         }));
         log.items.push(Item::Said("Streaming chunk 1".into()));
 
@@ -615,6 +616,7 @@ Final paragraph";
                 parent: None,
                 agent: None,
                 args: None,
+                purpose: None,
             })
         };
         let mut log = chat::ChatLog::default();

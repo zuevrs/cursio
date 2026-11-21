@@ -21,7 +21,7 @@ fn note() -> Item {
 }
 
 fn tool(state: ToolState, details: Vec<Detail>) -> Item {
-    Item::Tool(Tool { id: "t".into(), title: "Edit a.rs".into(), kind: "edit".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: "t".into(), title: "Edit a.rs".into(), kind: "edit".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 /// A turn of one answer that went well and changed nothing: the message, the answer, the end.

@@ -6,7 +6,7 @@ use crate::chat::{Tool, ToolState};
 use crate::{activity, chat_tools as tools};
 
 fn web(title: &str) -> Tool {
-    Tool { id: "w".into(), title: title.into(), kind: "web_search".into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None }
+    Tool { id: "w".into(), title: title.into(), kind: "web_search".into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None }
 }
 
 fn said(title: &str, state: ToolState) -> (String, String) {

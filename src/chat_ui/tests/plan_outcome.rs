@@ -23,6 +23,7 @@ fn call(id: &str, title: &str, kind: &str, lines: usize) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 

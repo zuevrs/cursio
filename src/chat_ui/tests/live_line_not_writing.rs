@@ -16,7 +16,7 @@ fn user() -> Item {
 }
 
 fn tool(kind: &str, title: &str, state: ToolState) -> Item {
-    Item::Tool(Tool { id: title.into(), title: title.into(), kind: kind.into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+    Item::Tool(Tool { id: title.into(), title: title.into(), kind: kind.into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
 }
 
 /// A Thread of an agent that is up and at work on a message, and what the engine told with `Working` last (none, or its own words).

@@ -36,6 +36,7 @@ fn edit(path: &str) -> Item {
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     })
 }
 
@@ -211,6 +212,7 @@ fn a_tool_output_of_a_megabyte_a_picture_and_a_path_outside_the_folder_are_not_i
         parent: None,
         agent: None,
         args: None,
+        purpose: None,
     });
     let with_picture = Item::User { text: "look at this".into(), queued: false, files: vec![format!("{FOLDER}/shots/error-screen.png"), "/Users/me/Desktop/private.png".into()] };
     let items = vec![

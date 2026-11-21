@@ -19,6 +19,7 @@ fn running(title: &str) -> Vec<Item> {
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         }),
     ]
 }

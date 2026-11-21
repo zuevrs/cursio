@@ -7,7 +7,7 @@ use crate::chat::{Tool, ToolState};
 use crate::{activity, chat_tools as tools};
 
 fn search(title: &str) -> Tool {
-    Tool { id: "s".into(), title: title.into(), kind: "search".into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None }
+    Tool { id: "s".into(), title: title.into(), kind: "search".into(), state: ToolState::Done, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None }
 }
 
 /// What the row says, as its verb and its object, for a call of the kind `search` with this title that has ended.

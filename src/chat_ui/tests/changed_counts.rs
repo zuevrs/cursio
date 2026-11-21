@@ -12,7 +12,7 @@ fn said(counts: (usize, usize), theme: Theme) -> String {
 /// What the way to all of the lines of the card of a call says, for a call that has `details` (and `whole`, where it told the whole of what it
 /// printed after its end): the words that the card of a command, a read and a change set in front of the lines it keeps.
 fn way_to_all(details: Vec<Detail>, whole: Vec<Detail>) -> String {
-    let tool = Tool { id: "t".into(), title: "Edit".into(), kind: "edit".into(), state: ToolState::Done, details, whole, parent: None, agent: None, args: None };
+    let tool = Tool { id: "t".into(), title: "Edit".into(), kind: "edit".into(), state: ToolState::Done, details, whole, parent: None, agent: None, args: None, purpose: None };
     let (kept, left) = rich::counted(&tool, rows::lines_of(&tool.details));
     rows::all_words(kept, left)
 }
