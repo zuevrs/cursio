@@ -207,8 +207,9 @@ impl Host for Page {
         self.tabs.ask(tab, Ask::Script(source.to_string()));
     }
 
-    fn inspect(&self, _tab: TabId) -> bool {
-        false
+    /// The inspector of the tab's page is opened, in a window that the runtime makes; false where the tab has no page yet or the runtime refuses (the window says so).
+    fn inspect(&self, tab: TabId) -> bool {
+        self.tabs.inspect(tab)
     }
 
     /// The keyboard goes into the page in front, or comes back to the window (`Tabs::focus`).

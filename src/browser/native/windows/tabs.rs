@@ -121,6 +121,8 @@ pub(super) trait Made: Pointed {
     fn load(&self, load: &Load) -> Result<(), String>;
     /// The page does what it is asked (`Ask`).
     fn ask(&self, ask: &Ask) -> Result<(), String>;
+    /// The page's inspector is opened, in a window of its own that the system makes.
+    fn inspect(&self) -> Result<(), String>;
     /// What the pages kept (the store is the profile that all of them share) is cleared; `done` is called when that has ended, and never when this call is refused.
     fn clear_data(&self, done: Done) -> Result<(), String>;
     /// Where the page is, as far as the system has said (the address of its document): what a page that is made again in its place is taken to. None where the page has been nowhere that a page may be taken to.
@@ -225,12 +227,14 @@ enum State {
 pub(super) struct Tab {
     id: TabId,
     state: RefCell<State>,
+    /// The zoom that the tab was asked for last. The window says what a tab is zoomed to, so a page that is made again in place of one that ended is zoomed as the tab is (`lose`): a new page is at 1.0.
+    zoom: Cell<Option<f64>>,
 }
 
 impl Tab {
     /// A tab that is `Creating`, and loads `load` when its page comes.
     pub(super) fn new(id: TabId, load: Load) -> Rc<Tab> {
-        Rc::new(Tab { id, state: RefCell::new(State::Creating(Queue { load, asks: Vec::new() })) })
+        Rc::new(Tab { id, state: RefCell::new(State::Creating(Queue { load, asks: Vec::new() })), zoom: Cell::new(None) })
     }
 
     /// Whether the page is made, and the tab is not let go of.
@@ -256,12 +260,27 @@ impl Tab {
 
     /// Something is asked of the tab: done at once where the page is made, kept where it is being made, and nothing where the tab is gone.
     pub(super) fn ask(&self, ask: Ask) {
+        if let Ask::Zoom(zoom) = &ask {
+            self.zoom.set(Some(*zoom));
+        }
         if let State::Creating(queue) = &mut *self.state.borrow_mut() {
             queue.push(ask);
             return;
         }
         if let Some(page) = self.page() {
             self.note("asked", page.ask(&ask));
+        }
+    }
+
+    /// The inspector of the tab's page is opened, where the page is made. False where it is not (a page that is being made has no inspector yet), or where the page refuses.
+    pub(super) fn inspect(&self) -> bool {
+        let Some(page) = self.page() else { return false };
+        match page.inspect() {
+            Ok(()) => true,
+            Err(why) => {
+                log::warn!("the inspector of the page of tab {} was not opened: {why}", self.id);
+                false
+            }
         }
     }
 
@@ -317,14 +336,16 @@ impl Tab {
     }
 
     /// The page of this tab is gone with the browser process: it is let go of, and the tab waits for a page that is made again in its place, which loads the address that the page was at (the blank page where it had been
-    /// nowhere that a page may be taken to) and is asked what the tab is asked meanwhile. A tab that is waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
+    /// nowhere that a page may be taken to), is zoomed as the tab was asked to (the window says what a tab is zoomed to, and the new page is at 1.0), and is asked what the tab is asked meanwhile. What else was asked of the
+    /// old page is not asked of the new. A tab that is waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
     pub(super) fn lose(&self) {
         let before = std::mem::replace(&mut *self.state.borrow_mut(), State::Closed);
         match before {
             State::Ready(page) => {
                 let load = page.address().map_or(Load::Blank, |at| Load::of(&at));
                 page.close();
-                *self.state.borrow_mut() = State::Creating(Queue { load, asks: Vec::new() });
+                let asks = self.zoom.get().map(Ask::Zoom).into_iter().collect();
+                *self.state.borrow_mut() = State::Creating(Queue { load, asks });
             }
             other => *self.state.borrow_mut() = other,
         }
@@ -508,6 +529,11 @@ impl Tabs {
         if let Some(tab) = self.tab(id) {
             tab.ask(ask);
         }
+    }
+
+    /// The inspector of a tab's page is opened: whether it was.
+    pub(super) fn inspect(&self, id: TabId) -> bool {
+        self.tab(id).is_some_and(|tab| tab.inspect())
     }
 
     /// This tab's page is the one in front from the next frame on.
@@ -729,6 +755,10 @@ mod tests {
 
         fn ask(&self, ask: &Ask) -> Result<(), String> {
             self.said(format!("ask {ask:?}"))
+        }
+
+        fn inspect(&self) -> Result<(), String> {
+            self.said("inspect".to_string())
         }
 
         fn clear_data(&self, done: Done) -> Result<(), String> {
@@ -1876,5 +1906,49 @@ mod tests {
         assert!(waiting.is_creating());
         assert_eq!(waiting.made(came(&page("n3", &log))), Some(Event::Made { tab: 3 }));
         assert_eq!(lines(&log), ["n3 show false", "n3 load Url(\"https://three.example/\")", "n3 ask Zoom(2.0)"]);
+    }
+
+    #[test]
+    fn a_page_that_is_made_again_is_zoomed_as_the_one_that_ended_was_and_one_that_was_never_zoomed_is_asked_nothing() {
+        let log = new_log();
+        let tab = Tab::new(1, Load::Blank);
+        tab.made(came(&page("old", &log)));
+        tab.ask(Ask::Zoom(1.25));
+        tab.ask(Ask::Zoom(1.5));
+        tab.ask(Ask::Go(Go::Reload));
+        lines(&log);
+        tab.lose();
+        assert_eq!(tab.made(came(&page("new", &log))), Some(Event::Made { tab: 1 }));
+        assert_eq!(
+            lines(&log),
+            ["old close", "new show false", "new load Blank", "new ask Zoom(1.5)"],
+            "the window's zoom of the tab is what the new page is at, and it is the last that was asked; a reload is not asked again"
+        );
+        // And a second time, with no zoom asked of the page in between: it is still the zoom of the tab.
+        tab.lose();
+        tab.made(came(&page("newer", &log)));
+        assert_eq!(lines(&log), ["new close", "newer show false", "newer load Blank", "newer ask Zoom(1.5)"]);
+        let plain = Tab::new(2, Load::Blank);
+        plain.made(came(&page("a", &log)));
+        lines(&log);
+        plain.lose();
+        plain.made(came(&page("b", &log)));
+        assert_eq!(lines(&log), ["a close", "b show false", "b load Blank"], "a tab that was never zoomed asks nothing of its new page");
+    }
+
+    #[test]
+    fn a_tab_opens_the_inspector_of_its_page_and_one_with_no_page_or_a_page_that_refuses_cannot() {
+        let (log, ground) = (new_log(), Rc::new(Ground::default()));
+        let tabs = tabs_over(&ground);
+        tabs.open(1, "https://example.com/").expect("opened");
+        assert!(!tabs.inspect(1), "no page is made yet, so there is nothing to inspect");
+        let first = page("p1", &log);
+        ground.answer(0, came(&first));
+        lines(&log);
+        assert!(tabs.inspect(1));
+        assert_eq!(lines(&log), ["p1 inspect"]);
+        first.refuses.set(true);
+        assert!(!tabs.inspect(1), "a page that refuses is no inspector, and the window says so");
+        assert!(!tabs.inspect(9), "and a tab that is not open has none");
     }
 }
