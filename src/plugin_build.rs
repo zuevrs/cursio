@@ -465,7 +465,9 @@ pub fn build_plugin_dir(
         let whole = crate::graphemes::head_bytes(&combined, MAX_BUILD_LOG_BYTES).len();
         combined.truncate(whole);
     }
-    let _ = fs::write(&log_path, &combined);
+    // Whole or not at all, on the disk when the write returns, and through a link at the path (`atomic_file`), as the status beside it is: a person opens
+    // this file to see why a build failed, and a power cut must not leave them half of it.
+    let _ = crate::atomic_file::write(&log_path, combined.as_bytes(), crate::atomic_file::Mode::Usual);
 
     let bin_path = run_argv
         .and_then(|r| r.first())
@@ -863,6 +865,9 @@ pub fn run_dev_loop(
 }
 
 
+// The log of a build is written as the status beside it is.
+#[cfg(test)]
+mod build_log_tests;
 // A bare name in a build line is the file that Windows means by it.
 #[cfg(test)]
 mod program_tests;
