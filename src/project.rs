@@ -807,6 +807,15 @@ fn children_in(rows: &[(u32, u32, String)], pid: u32) -> Vec<u32> {
     rows.iter().filter(|(child, parent, _)| *parent == pid && *child != pid && *child != 0).map(|(child, _, _)| *child).collect()
 }
 
+/// `children_in`, less a program that began before the one it says started it: a number is given to another program when one ends, and a program whose parent has ended goes on naming that
+/// number, so the program that has the number now did not start it (`procinfo::parent_of` says the same of a program on the way up). `began` is when a program began, in whole seconds, and none
+/// where the system will not say: the list is believed then.
+#[cfg(any(windows, test))]
+fn children_in_time(rows: &[(u32, u32, String)], pid: u32, began: impl Fn(u32) -> Option<u64>) -> Vec<u32> {
+    let parent_began = began(pid);
+    children_in(rows, pid).into_iter().filter(|child| !matches!((began(*child), parent_began), (Some(child), Some(parent)) if child < parent)).collect()
+}
+
 /// What the list `rows` and the system say of the program `pid` that `ppid` started: its name as a person calls it, the memory it holds and the processor time it has used. The arguments that
 /// started a program are read where the system lets them be (`procinfo::process_args`), and where they are not (Windows says none yet) what is typed to start it is its name from the list, and a
 /// program that is called `cursio` is taken for one of Cursio's own helpers, which a person is not shown.
@@ -997,7 +1006,8 @@ pub fn pane_process_stats(shell_pid: u32) -> Vec<ProcStat> {
             return Vec::new();
         }
         let rows = crate::procinfo::program_list();
-        collect_process_stats(shell_pid, |pid| children_in(&rows, pid), |pid, ppid| stat_in(&rows, pid, ppid))
+        let began = |pid: u32| crate::procinfo::started_secs(pid as crate::os_process::Pid);
+        collect_process_stats(shell_pid, |pid| children_in_time(&rows, pid, began), |pid, ppid| stat_in(&rows, pid, ppid))
     }
     #[cfg(not(windows))]
     {
@@ -1224,6 +1234,8 @@ mod hostile_fourth_tests;
 mod junction_tests;
 #[cfg(test)]
 mod page_cut_tests;
+#[cfg(test)]
+mod pid_reuse_tests;
 #[cfg(test)]
 mod process_number_tests;
 #[cfg(all(test, windows))]
