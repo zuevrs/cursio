@@ -37,7 +37,8 @@ fn placed(boxes: &Drawn, name: &str) -> (f32, f32, f32, f32) {
 fn the_pitch_is_the_air_and_the_box_of_the_line_and_the_line_is_in_the_size_of_the_rows_over_it() {
     assert_eq!((AIR, ROOM), (12.0, 36.0), "his A987a: 36 points under the batch line");
     assert_eq!(ROOM - AIR, 24.0, "a box of the height of a row of work");
-    assert_eq!(crate::chat_ui::THREAD_ROW, 14.0, "the line is in the size of the rows over it: Cursor's lg");
+    // MENDED to the new fact (the zone of the rows, S13-02): the rows over the line are 15, the size of the prose, and the line follows them.
+    assert_eq!(crate::chat_ui::THREAD_ROW, 15.0, "the line is in the size of the rows over it: Cursor's own, the size of its conversation");
 }
 
 #[gpui_kit::test]

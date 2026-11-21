@@ -8,13 +8,15 @@ use crate::controls;
 use crate::design::{self, frame_check::{assert_corner, assert_room, themes, told}};
 use crate::theme::contrast;
 
-/// A row, the head and the foot stand on the box of a row of a tool, and the words stand on its line, two points above and two below: the lines of a card keep the pitch
+/// A row, the head and the foot stand on the box of a row of a tool, and the words stand on its line, a point above and a point below: the lines of a card keep the pitch
 /// of the Thread's own (Cursor's card keeps 26 as well), and a card is as tall as its lines say.
 #[test]
 fn a_line_of_a_card_is_the_box_of_a_row_of_a_tool() {
     assert_eq!((card::ROW, card::LINE), (rich::TOOL_BOX, rich::TOOL_LINE));
-    assert_eq!((card::ROW, card::LINE), (26.0, 22.0), "the numbers of the Thread's own rows");
-    assert_eq!(card::ROW - card::LINE, 4.0, "two points of room above the line and two below");
+    // MENDED to the new fact (the zone of the rows, S13-01 and S13-02): the line of a row of work is the 24 of the prose and Cursor's, in the same box of 26 (it was 22, with two points
+    // of room above and two below).
+    assert_eq!((card::ROW, card::LINE), (26.0, 24.0), "the numbers of the Thread's own rows");
+    assert_eq!(card::ROW - card::LINE, 2.0, "a point of room above the line and a point below");
     const { assert!(card::LINE <= PROSE_LINE_DRAWN, "the line of a card's words is no taller than a line of the prose") };
 }
 

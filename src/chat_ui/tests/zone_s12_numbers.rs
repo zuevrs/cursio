@@ -28,3 +28,13 @@ fn the_room_under_a_list_is_eighteen_and_every_other_room_of_an_answer_is_what_i
     assert_eq!(gap_between(&SharedBlock::Heading(2, "A heading".into()), &list), 4.0, "and the first block under a heading is where it was");
     assert_eq!(gap_between(&list, &SharedBlock::Heading(2, "A heading".into())), HEADING_BEFORE, "a heading keeps its own room over what it follows, a list or not");
 }
+
+#[test]
+fn a_row_of_a_tool_is_fifteen_on_a_line_of_twenty_four_in_a_box_of_twenty_six_and_the_pitch_stays_twenty_eight() {
+    assert_eq!((THREAD_ROW, rich::TOOL_LINE, rich::TOOL_BOX), (15.0, 24.0, 26.0), "the size of the words, the line they are set on, and the box that is pressed");
+    assert_eq!(THREAD_ROW, PROSE, "a row of work is the size of the prose, as one size of the conversation sets both");
+    assert_eq!(rich::TOOL_LINE, PROSE_LINE_DRAWN, "and its line is the line of the prose");
+    assert_eq!(rich::TOOL_BOX - rich::TOOL_LINE, 2.0, "a point of room above the line and a point under it");
+    assert_eq!(rich::TOOL_BOX - 2.0 + S1, 28.0, "the list takes the box less its two margins of -1, and `S1` stands between two rows: the pitch did not move");
+    assert_eq!(THREAD_ROW * PROSE_LINE, rich::TOOL_LINE, "at 15 the line that the words would take by themselves is the line they are given, a whole 24");
+}
