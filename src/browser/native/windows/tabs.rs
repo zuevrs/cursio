@@ -15,9 +15,12 @@
 //! placed (`Tabs::place`: the window is there then, and a surface can only be made with it), and joins the placing (`place`), which shows the page of the tab in front and hides the others. A surface cannot be taken
 //! out of the window's composition, so the surface that a closed tab leaves is used again by the next page before another is made. A tab that is let go of is released in this order: its page is hidden (the keyboard
 //! is given back to the window first, if the page is shown: `Stood::show`), its surface is emptied, its page is closed, and its surface is kept for the next tab.
+//!
+//! THE KEYBOARD (row 21 of the plan; the rule and what the system keeps are in `keys`). The pane asks `Tabs::holder` every frame and `Tabs::focus` when who has the keyboard is not who it wants to have it: the page
+//! in front takes it when it is shown, and the window has it back in every other case, so that it is never left with nobody.
 
 use super::super::model::{TabId, allowed_page};
-use super::super::{Event, Go};
+use super::super::{Event, Go, Holder};
 use super::keys::Keys;
 use super::layer;
 use super::place::{Leaf, Placing};
@@ -100,6 +103,8 @@ pub(super) trait Made {
     fn show(&self, shown: bool) -> Result<(), String>;
     /// The page is hung on `visual`, which is its surface's own: what it draws is drawn there.
     fn root(&self, visual: &IUnknown) -> Result<(), String>;
+    /// The keyboard goes into the page: a window of its own has it, and the keys of the person are the page's.
+    fn focus(&self) -> Result<(), String>;
     /// The page loads this.
     fn load(&self, load: &Load) -> Result<(), String>;
     /// The page does what it is asked (`Ask`).
@@ -155,6 +160,10 @@ impl Leaf for Stood {
 
     fn root(&self, visual: &IUnknown) -> Result<(), String> {
         self.page.root(visual)
+    }
+
+    fn focus(&self) -> Result<(), String> {
+        self.page.focus()
     }
 }
 
@@ -288,13 +297,50 @@ pub(super) struct Tabs {
     clearing: Clearing,
     /// The tab whose page the clearing that runs was asked through: when that tab is let go of, no end comes from its page.
     clearing_via: Cell<Option<TabId>>,
+    /// What the page in front last refused when it was asked for the keyboard: written to the log once, and again only when the words are others, because the pane asks every frame.
+    refused: RefCell<Option<String>>,
 }
 
 impl Tabs {
-    /// No tab is open. `spare` are the surfaces that were made ahead (a tab is opened where there is no window, and a surface can only be made with one), and `keys` is how a page that is shown gives the keyboard
-    /// back to the window.
+    /// No tab is open. `spare` are the surfaces that were made ahead (a tab is opened where there is no window, and a surface can only be made with one), and `keys` is where the keyboard of the window is told of:
+    /// who has it, and how it is given back to the window.
     pub(super) fn new(system: Rc<dyn System>, keys: Rc<dyn Keys>, spare: Vec<Rc<dyn Hold>>) -> Tabs {
-        Tabs { system, keys, placing: Placing::new(Vec::new()), list: RefCell::new(Vec::new()), spare: RefCell::new(spare), given_up: Cell::new(false), clearing: Clearing::new(), clearing_via: Cell::new(None) }
+        Tabs { system, keys, placing: Placing::new(Vec::new()), list: RefCell::new(Vec::new()), spare: RefCell::new(spare), given_up: Cell::new(false), clearing: Clearing::new(), clearing_via: Cell::new(None), refused: RefCell::new(None) }
+    }
+
+    /// Who has the keyboard of the window now.
+    pub(super) fn holder(&self) -> Holder {
+        self.keys.holder()
+    }
+
+    /// The keyboard goes into the page in front (`on`), or comes back to the window. The pane asks it when who has the keyboard is not who it wants to have it, and the answer is the same asked again.
+    /// Into the page: where the page in front is shown (a page that is not has no window that hears), the window is the one that the person types into and the page has not got the keyboard already. Where the page
+    /// cannot take it (none is shown, or the web view refuses) the window has it, never nobody. Back to the window: `Keys::give_back`, which leaves it where it is if the window has it, or is not the active one.
+    pub(super) fn focus(&self, on: bool) {
+        if !on {
+            self.keys.give_back();
+            return;
+        }
+        if !self.keys.active() || self.keys.holder() == Holder::Page {
+            return;
+        }
+        match self.placing.in_front().map(|leaf| leaf.focus()) {
+            Some(Ok(())) => *self.refused.borrow_mut() = None,
+            Some(Err(why)) => {
+                self.refusal(why);
+                self.keys.give_back();
+            }
+            None => self.keys.give_back(),
+        }
+    }
+
+    /// The page in front refused the keyboard: its words are written down, unless they were the last that were.
+    fn refusal(&self, why: String) {
+        let mut last = self.refused.borrow_mut();
+        if last.as_ref() != Some(&why) {
+            log::warn!("the page in front did not take the keyboard: {why}");
+            *last = Some(why);
+        }
     }
 
     fn tab(&self, id: TabId) -> Option<Rc<Tab>> {
@@ -436,6 +482,7 @@ impl Tabs {
 
 #[cfg(test)]
 mod tests {
+    use super::super::keys::{self, Facts};
     use super::*;
 
     /// What the pages did, in order, in one log.
@@ -456,12 +503,21 @@ mod tests {
         refuses: Cell<bool>,
         /// What the page was given to call when the clearing of what the pages kept has ended.
         done: RefCell<Option<Done>>,
+        /// The keyboard that the page takes and loses, for a test that looks at where it is (`two_seated`).
+        seat: RefCell<Option<Rc<Seat>>>,
     }
 
     impl Page {
         fn said(&self, line: String) -> Result<(), String> {
             self.log.borrow_mut().push(format!("{} {line}", self.name));
             if self.refuses.get() { Err("the web view is closing".to_string()) } else { Ok(()) }
+        }
+
+        /// The page is hidden or closed: where it had the keyboard, nobody has it.
+        fn lose_the_keyboard(&self) {
+            if let Some(seat) = &*self.seat.borrow() {
+                seat.lose(self.name);
+            }
         }
     }
 
@@ -471,11 +527,25 @@ mod tests {
         }
 
         fn show(&self, shown: bool) -> Result<(), String> {
+            if !shown {
+                self.lose_the_keyboard();
+            }
             self.said(format!("show {shown}"))
         }
 
         fn root(&self, _visual: &IUnknown) -> Result<(), String> {
             self.said("root".to_string())
+        }
+
+        fn focus(&self) -> Result<(), String> {
+            self.said("focus".to_string())?;
+            if let Some(seat) = &*self.seat.borrow() {
+                if seat.minimized.get() {
+                    return Err("MoveFocus: the parameter is incorrect".to_string());
+                }
+                seat.spot.set(Spot::Page(self.name));
+            }
+            Ok(())
         }
 
         fn load(&self, load: &Load) -> Result<(), String> {
@@ -493,12 +563,13 @@ mod tests {
         }
 
         fn close(&self) {
+            self.lose_the_keyboard();
             let _ = self.said("close".to_string());
         }
     }
 
     fn page(name: &'static str, log: &Log) -> Rc<Page> {
-        Rc::new(Page { name, log: log.clone(), refuses: Cell::new(false), done: RefCell::new(None) })
+        Rc::new(Page { name, log: log.clone(), refuses: Cell::new(false), done: RefCell::new(None), seat: RefCell::new(None) })
     }
 
     fn came(page: &Rc<Page>) -> Result<Rc<dyn Made>, String> {
@@ -538,13 +609,92 @@ mod tests {
         }
     }
 
-    /// The keyboard as a test has it: it writes in the log that the window was given it back, among what the pages are asked, so that the order is seen.
-    struct Typing(Log);
+    /// The window and a page's window, as the numbers that `keys::Facts` is made of.
+    const WINDOW: isize = 1;
+    const PAGE: isize = 2;
 
-    impl Keys for Typing {
-        fn give_back(&self) {
-            self.0.borrow_mut().push("keys give_back".to_string());
+    /// Where the keyboard is, as the system keeps it: in one place.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Spot {
+        /// The window has it.
+        Window,
+        /// The window of this page has it, and the page is shown: a letter reaches the page.
+        Page(&'static str),
+        /// No window has it: a letter reaches nothing.
+        Nobody,
+    }
+
+    /// The system's keyboard as a test has it. It answers as the system does (`keys::System`), and it does the worst that a system may: a page that is hidden or closed while it has the keyboard leaves it with
+    /// NOBODY (the Mac's fault of 2026-11-18). What keeps the keyboard from being lost is then the window's own doing, and not the system's kindness.
+    struct Seat {
+        spot: Cell<Spot>,
+        /// Whether the window is the active one of its thread.
+        active: Cell<bool>,
+        /// Whether the window is minimized: the system keeps no focus window for it then, and the calls that give the keyboard to a window fail (measured: E_INVALIDARG).
+        minimized: Cell<bool>,
+    }
+
+    impl Seat {
+        fn new() -> Rc<Seat> {
+            Rc::new(Seat { spot: Cell::new(Spot::Window), active: Cell::new(true), minimized: Cell::new(false) })
         }
+
+        fn spot(&self) -> Spot {
+            self.spot.get()
+        }
+
+        /// The page `name` is hidden or closed: if it had the keyboard, nobody has it.
+        fn lose(&self, name: &'static str) {
+            if self.spot.get() == Spot::Page(name) {
+                self.spot.set(Spot::Nobody);
+            }
+        }
+    }
+
+    impl keys::System for Seat {
+        fn facts(&self, _window: isize) -> Facts {
+            let (focus, inside) = match self.spot.get() {
+                Spot::Window => (Some(WINDOW), false),
+                Spot::Page(_) => (Some(PAGE), true),
+                Spot::Nobody => (None, false),
+            };
+            Facts { focus, inside, visible: true, active: self.active.get().then_some(WINDOW), minimized: self.minimized.get() }
+        }
+
+        fn set_focus(&self, _window: isize) -> Result<(), String> {
+            if self.minimized.get() {
+                return Err("SetFocus: the parameter is incorrect".to_string());
+            }
+            self.spot.set(Spot::Window);
+            Ok(())
+        }
+    }
+
+    /// The window's keyboard as the tabs have it in a test: the rule of `keys` over a `Seat`, and a line in the log each time that the window is asked to give the keyboard back, among what the pages are asked, so that the
+    /// order is seen.
+    struct Seated {
+        seat: Rc<Seat>,
+        log: Log,
+    }
+
+    impl Keys for Seated {
+        fn holder(&self) -> Holder {
+            keys::holder_in(&*self.seat, WINDOW)
+        }
+
+        fn active(&self) -> bool {
+            keys::types_into(WINDOW, keys::System::facts(&*self.seat, WINDOW))
+        }
+
+        fn give_back(&self) {
+            self.log.borrow_mut().push("keys give_back".to_string());
+            let _ = keys::give_back_in(&*self.seat, WINDOW);
+        }
+    }
+
+    /// The keyboard of a window that is active and has it, with a seat of its own that the test does not look at.
+    fn seated(log: &Log) -> Rc<dyn Keys> {
+        Rc::new(Seated { seat: Seat::new(), log: log.clone() })
     }
 
     /// A surface that has no part of the window's composition behind it: the placing then asks the page and nothing else.
@@ -562,7 +712,7 @@ mod tests {
 
     fn tabs_with(ground: &Rc<Ground>, log: &Log, spare: Vec<Rc<dyn Hold>>) -> Tabs {
         let system: Rc<dyn System> = ground.clone();
-        Tabs::new(system, Rc::new(Typing(log.clone())), spare)
+        Tabs::new(system, seated(log), spare)
     }
 
     fn tabs_over(ground: &Rc<Ground>) -> Tabs {
@@ -635,7 +785,7 @@ mod tests {
     fn a_system_that_answers_inside_the_call_has_the_tab_ready_when_open_returns() {
         let log = new_log();
         let first = page("p1", &log);
-        let tabs = Tabs::new(Rc::new(Quick(first)), Rc::new(Typing(log.clone())), Vec::new());
+        let tabs = Tabs::new(Rc::new(Quick(first)), seated(&log), Vec::new());
         tabs.open(1, "https://example.com/").expect("opened");
         assert!(tabs.tab(1).is_some_and(|tab| tab.is_ready()), "the entry is there before the system is asked, so an answer inside the call finds the tab");
         assert_eq!(lines(&log), ["p1 show false", "p1 load Url(\"https://example.com/\")"]);
@@ -802,7 +952,7 @@ mod tests {
     fn a_clearing_that_the_page_refuses_is_an_error_at_once_and_the_next_is_not_kept_waiting() {
         let log = new_log();
         let first = page("p1", &log);
-        let tabs = Tabs::new(Rc::new(Quick(first.clone())), Rc::new(Typing(log.clone())), Vec::new());
+        let tabs = Tabs::new(Rc::new(Quick(first.clone())), seated(&log), Vec::new());
         tabs.open(1, "").expect("opened");
         lines(&log);
         first.refuses.set(true);
@@ -1021,6 +1171,189 @@ mod tests {
         maker.refuses.set(false);
         assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
         assert_eq!(maker.made.get(), 0);
+    }
+
+    /// Two tabs open, both pages made, tab 1 in front, and the keyboard the window's own, on a seat that the test can see; what the pages were asked so far is gone from the log.
+    fn two_seated(log: &Log) -> (Tabs, Rc<Seat>, Rc<Page>, Rc<Page>) {
+        let (ground, seat) = (Rc::new(Ground::default()), Seat::new());
+        let system: Rc<dyn System> = ground.clone();
+        let tabs = Tabs::new(system, Rc::new(Seated { seat: seat.clone(), log: log.clone() }), pads(2));
+        tabs.open(1, "").expect("opened");
+        tabs.open(2, "").expect("opened");
+        tabs.select(1);
+        let (first, second) = (page("p1", log), page("p2", log));
+        for page in [&first, &second] {
+            *page.seat.borrow_mut() = Some(seat.clone());
+        }
+        ground.answer(0, came(&first));
+        ground.answer(1, came(&second));
+        lines(log);
+        (tabs, seat, first, second)
+    }
+
+    /// One frame of the pane: who has the keyboard is asked, and the tabs are told when it is not who is wanted to have it (`native_reconcile`).
+    fn frame(tabs: &Tabs, want: bool) {
+        match (want, tabs.holder()) {
+            (true, Holder::Page) | (false, Holder::Window) => {}
+            (on, _) => tabs.focus(on),
+        }
+    }
+
+    #[test]
+    fn the_page_in_front_takes_the_keyboard_when_it_is_wanted_and_the_window_has_it_back_when_it_is_not() {
+        let log = new_log();
+        let (tabs, seat, _first, _second) = two_seated(&log);
+        let maker = Maker::new();
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        lines(&log);
+        assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window), "the window has the keyboard until a page is asked to take it");
+        frame(&tabs, true);
+        assert_eq!(lines(&log), ["p1 focus"], "the page in front is asked, and no other");
+        assert_eq!((tabs.holder(), seat.spot()), (Holder::Page, Spot::Page("p1")));
+        frame(&tabs, true);
+        assert!(lines(&log).is_empty(), "a page that has the keyboard is not asked again");
+        frame(&tabs, false);
+        assert_eq!(lines(&log), ["keys give_back"]);
+        assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window));
+        frame(&tabs, false);
+        assert!(lines(&log).is_empty(), "a window that has it is not given it");
+    }
+
+    #[test]
+    fn a_keyboard_that_no_page_can_take_stays_with_the_window_and_is_never_left_with_nobody() {
+        let log = new_log();
+        let (tabs, seat, first, _second) = two_seated(&log);
+        let maker = Maker::new();
+        seat.spot.set(Spot::Nobody);
+        frame(&tabs, true);
+        assert_eq!(lines(&log), ["keys give_back"], "no page is shown yet: none is asked for the keyboard, and the window has it");
+        assert_eq!(seat.spot(), Spot::Window);
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        lines(&log);
+        tabs.select(2);
+        seat.spot.set(Spot::Nobody);
+        frame(&tabs, true);
+        assert_eq!(lines(&log), ["keys give_back"], "tab 2 is in front and its page is not shown yet: it is not asked, and p1 is not asked either");
+        assert_eq!(seat.spot(), Spot::Window);
+        tabs.select(1);
+        first.refuses.set(true);
+        seat.spot.set(Spot::Nobody);
+        frame(&tabs, true);
+        assert_eq!(lines(&log), ["p1 focus", "keys give_back"], "the web view refuses: the window has the keyboard instead");
+        assert_eq!(seat.spot(), Spot::Window);
+        assert_eq!(tabs.refused.borrow().as_deref(), Some("the web view is closing"), "what it said is kept, so that it is written once");
+        first.refuses.set(false);
+        frame(&tabs, true);
+        assert_eq!(lines(&log), ["p1 focus"], "asked again in the next frame, as it is still wanted");
+        assert_eq!(seat.spot(), Spot::Page("p1"));
+        assert!(tabs.refused.borrow().is_none(), "and what was refused is forgotten once the page has taken it");
+    }
+
+    #[test]
+    fn a_window_that_is_not_the_active_one_is_not_given_the_keyboard_and_nothing_is_taken_for_it() {
+        let log = new_log();
+        let (tabs, seat, _first, _second) = two_seated(&log);
+        let maker = Maker::new();
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        frame(&tabs, true);
+        assert_eq!(seat.spot(), Spot::Page("p1"));
+        lines(&log);
+        // The person goes to another program: the system takes the focus window away, and the window is not the active one.
+        seat.active.set(false);
+        seat.spot.set(Spot::Nobody);
+        assert_eq!(tabs.holder(), Holder::Window, "there is no keyboard here to lose");
+        frame(&tabs, true);
+        frame(&tabs, false);
+        assert!(lines(&log).is_empty(), "nothing is asked of a page and nothing is given back while the person types elsewhere");
+        tabs.focus(true);
+        assert!(lines(&log).is_empty(), "the pane may ask all the same, and the answer is no");
+        tabs.focus(false);
+        assert_eq!((lines(&log), seat.spot()), (vec!["keys give_back".to_string()], Spot::Nobody), "giving back is asked and does nothing for a window that is not the active one");
+        // The person comes back: the system gives the window its own keyboard, and the page, which is still wanted, takes it again.
+        seat.active.set(true);
+        seat.spot.set(Spot::Window);
+        frame(&tabs, true);
+        assert_eq!((lines(&log), seat.spot()), (vec!["p1 focus".to_string()], Spot::Page("p1")));
+    }
+
+    #[test]
+    fn a_window_that_is_minimized_is_asked_for_nothing_and_asks_nothing_until_it_is_restored() {
+        let log = new_log();
+        let (tabs, seat, _first, _second) = two_seated(&log);
+        let maker = Maker::new();
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        frame(&tabs, true);
+        lines(&log);
+        // Measured: a minimized window stays the "active" one and has no focus window, which looks like nobody; a call that gives the keyboard is refused (E_INVALIDARG), in the page and in the window.
+        seat.minimized.set(true);
+        seat.spot.set(Spot::Nobody);
+        assert_eq!(tabs.holder(), Holder::Window, "nothing can be typed into a minimized window, so there is no keyboard to repair");
+        frame(&tabs, true);
+        frame(&tabs, false);
+        tabs.focus(true);
+        assert!(lines(&log).is_empty(), "the system refuses what would be asked, in every frame, and none is asked");
+        assert!(tabs.refused.borrow().is_none(), "so nothing was refused, and nothing is written");
+        // It is restored: the system gives the window its own keyboard, and the page, which is still wanted, takes it again.
+        seat.minimized.set(false);
+        seat.spot.set(Spot::Window);
+        frame(&tabs, true);
+        assert_eq!((lines(&log), seat.spot()), (vec!["p1 focus".to_string()], Spot::Page("p1")));
+    }
+
+    #[test]
+    fn a_page_that_is_hidden_or_let_go_of_while_it_has_the_keyboard_leaves_it_with_the_window_and_not_with_nobody() {
+        for how in ["another tab is in front", "no card", "its tab is closed", "the window ends"] {
+            let log = new_log();
+            let (tabs, seat, _first, _second) = two_seated(&log);
+            let maker = Maker::new();
+            let mut make = || maker.make();
+            tabs.place(1.0, standard(), &mut make).expect("placed");
+            frame(&tabs, true);
+            assert_eq!(seat.spot(), Spot::Page("p1"), "{how}");
+            match how {
+                "another tab is in front" => {
+                    tabs.select(2);
+                    tabs.place(1.0, standard(), &mut make).expect("placed");
+                }
+                "no card" => tabs.place(1.0, None, &mut make).expect("placed"),
+                "its tab is closed" => {
+                    tabs.close(1);
+                }
+                _ => tabs.close_all(),
+            }
+            assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window), "{how}: the system leaves the keyboard with nobody, so the window took it before the page went");
+        }
+    }
+
+    #[test]
+    fn a_keyboard_that_fell_to_nobody_is_put_right_by_the_next_frame_whether_the_page_is_wanted_or_not() {
+        for want in [false, true] {
+            let log = new_log();
+            let (tabs, seat, _first, _second) = two_seated(&log);
+            let maker = Maker::new();
+            tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+            lines(&log);
+            seat.spot.set(Spot::Nobody);
+            assert_eq!(tabs.holder(), Holder::Nobody, "a letter reaches nothing");
+            frame(&tabs, want);
+            let (ends, asked) = if want { (Spot::Page("p1"), "p1 focus") } else { (Spot::Window, "keys give_back") };
+            assert_eq!((seat.spot(), lines(&log)), (ends, vec![asked.to_string()]), "want {want}");
+            frame(&tabs, want);
+            assert!(lines(&log).is_empty(), "want {want}: the next frame finds nothing to put right");
+        }
+    }
+
+    #[test]
+    fn a_keyboard_in_a_page_that_is_not_wanted_to_have_it_is_taken_back() {
+        let log = new_log();
+        let (tabs, seat, _first, _second) = two_seated(&log);
+        let maker = Maker::new();
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        frame(&tabs, true);
+        lines(&log);
+        // The person clicked a field of the window (the pane's own focus left the page), or the page took the keyboard by itself.
+        frame(&tabs, false);
+        assert_eq!((seat.spot(), lines(&log)), (Spot::Window, vec!["keys give_back".to_string()]));
     }
 
     #[test]
