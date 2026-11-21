@@ -59,7 +59,7 @@ pub(in crate::workspace) fn over_slot(area: Rect, x: f32, y: f32) -> bool {
 pub(in crate::workspace) enum Below {
     /// Nothing: the row has the foot.
     Nothing,
-    /// The strip of the floats that are put away (26 points tall).
+    /// The strip of the floats that are put away (30 points tall).
     Strip,
     /// The slot, while a pane is carried to it.
     Slot,
@@ -238,7 +238,7 @@ mod tests {
         // Over the slot it never stands on it: the least air between them is the air between two chips.
         let (chips, slot) = (plan(area(), 1, Below::Slot).and_then(|plan| plan.chip_at(0)).expect("a chip"), slot_in(area()));
         assert_eq!(slot.y - chips.bottom(), GAP);
-        // The strip of the floats is at the same inset and 26 tall: the chips stand clear of it.
+        // The strip of the floats is at the same inset and 30 tall: the chips stand clear of it.
         let strip_top = area().bottom() - INSET - STRIP_H;
         let over_strip = plan(area(), 1, Below::Strip).and_then(|plan| plan.chip_at(0)).expect("a chip");
         assert_eq!(strip_top - over_strip.bottom(), GAP);
@@ -270,6 +270,8 @@ mod tests {
         assert_eq!(H, crate::design::rhythm::CONTROL);
         // The shape that a chip of this height has is the control's corner: the ladder goes from 6 to 10 at 28.
         const { assert!(H >= 28.0) };
-        assert_eq!(GAP, super::super::super::float::strip::CHIP_GAP, "the air of the strip of the floats, so that the two rows are one family");
+        // Mended to the new fact (his A1046d, Rex Beta's numbers for the strip of the floats: chips 30 high and 8 apart): the two rows were one family at 6, and the strip's air is 8 now
+        // while this row keeps its 6, as the item moved the strip and not this row. Whether this row follows it (H 28 to 30, GAP 6 to 8) is not decided.
+        assert_eq!((GAP, super::super::super::float::strip::CHIP_GAP), (6.0, 8.0), "the air of the row of parked panes and the air of the strip of the floats");
     }
 }

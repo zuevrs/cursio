@@ -14,17 +14,21 @@ use super::model::{self, INSET, NARROW, SEE_THROUGH_MS, float_rect};
 use super::*;
 use crate::design::{self, Tone};
 
-/// How tall a chip is. It holds words, so it is a rectangle of the ladder of corners (`design::R_SMALL`, which goes up to 26 points).
-pub(in crate::workspace) const CHIP_H: f32 = 26.0;
+/// How tall a chip is: 30 points, as high as the capsules of the floating taskbar of Rex Beta (his A1046d; it was 26). It holds words, so it is a rectangle of the ladder of corners.
+/// The ladder steps from `design::R_SMALL` to `R_CONTROL` at 28 points and the chip keeps the small corner it had, because that item moved the numbers and nothing else.
+pub(in crate::workspace) const CHIP_H: f32 = 30.0;
 /// How wide a chip is, and the least it is made when the room is short.
 pub(in crate::workspace) const CHIP_W: f32 = 148.0;
 pub(in crate::workspace) const CHIP_MIN_W: f32 = 96.0;
-/// The air between two chips, and between a chip and a float that stands beside it.
-pub(in crate::workspace) const CHIP_GAP: f32 = 6.0;
+/// The air between two chips, and between a chip and a float that stands beside it: 8 points, the gap of the same taskbar (his A1046d; it was 6).
+pub(in crate::workspace) const CHIP_GAP: f32 = 8.0;
 /// How wide the `+N` chip is: a sign and a digit or two.
 pub(in crate::workspace) const MORE_W: f32 = 40.0;
-/// The tile in a chip: the head's, a little smaller, so that the dot at its corner is the head's dot.
+/// The tile in a chip: the head's, a little smaller, so that the dot at its corner is the head's dot. In a chip of 30 points, 28 inside its hairline, it has 5 above it and 5 under it,
+/// which is what the chip keeps at its left (`CHIP_PAD_L`); in the chip of 26 it had 3 above and under it and 5 at its left.
 const CHIP_TILE: f32 = 18.0;
+/// The room that a chip keeps between its hairline and its tile.
+const CHIP_PAD_L: f32 = 5.0;
 /// How long a chip takes to come into the strip, and how far under its place it sets out.
 const ARRIVE: Duration = Duration::from_millis(150);
 const ARRIVE_RISE: f32 = 8.0;
@@ -233,7 +237,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(6.0))
-            .pl(px(5.0))
+            .pl(px(CHIP_PAD_L))
             .pr(px(8.0))
             .rounded(px(design::R_SMALL))
             .bg(fill)
@@ -346,6 +350,23 @@ mod tests {
     }
 
     #[test]
+    fn a_chip_is_30_high_and_two_chips_stand_8_apart_the_numbers_of_the_taskbar_of_rex_beta() {
+        // His A1046d. The numbers are written out here on purpose: the other tests of this file read `CHIP_H` and `CHIP_GAP` and would pass at any value.
+        assert_eq!((CHIP_H, CHIP_GAP), (30.0, 8.0));
+        let plan = plan(area(), 2, &[]).expect("a strip");
+        assert_eq!((plan.row.h, plan.chips[0].h), (30.0, 30.0));
+        assert_eq!(plan.chips[1].x - plan.chips[0].right(), 8.0, "two chips are 8 apart");
+        assert_eq!(row_in(area()).bottom(), area().bottom() - INSET, "the foot of the row is where it was: only its top moved up by the 4 points");
+        assert_eq!(row_in(area()).y, area().bottom() - INSET - 30.0);
+    }
+
+    #[test]
+    fn the_tile_stands_in_the_chip_with_as_much_room_above_and_under_it_as_at_its_left() {
+        // The hairline takes one point on each side: (30 - 2 - 18) / 2 = 5, and the chip keeps 5 at its left. The tile and its dot sit square in the chip.
+        assert_eq!((CHIP_H - 2.0 - CHIP_TILE) / 2.0, CHIP_PAD_L);
+    }
+
+    #[test]
     fn nothing_put_away_is_no_strip() {
         assert_eq!(plan(area(), 0, &[]), None);
     }
@@ -372,7 +393,7 @@ mod tests {
 
     #[test]
     fn a_narrow_row_shares_its_room_and_no_chip_is_less_than_the_least() {
-        // 3 chips at the least width and their gaps are 300 points: a row of 330 shares what is left, and each chip is still wider than the least.
+        // 3 chips at the least width and their gaps are 304 points: a row of 330 shares what is left, and each chip is still wider than the least.
         let area = Rect::new(0.0, 0.0, 330.0 + 2.0 * INSET, 400.0);
         let plan = plan(area, 3, &[]).expect("a strip");
         assert_eq!(plan.more, None, "all three fit");
@@ -406,7 +427,8 @@ mod tests {
         let between = plan_of(2, &[bottom_left(), bottom_right()]);
         assert_eq!((between.chips.len(), between.more), (2, None), "two chips fit in the middle");
         assert!(placed(&between).iter().all(|rect| !crosses(*rect, bottom_left()) && !crosses(*rect, bottom_right())));
-        // The stretch is 1000 - 24 - 2 * 380 - 2 * 6 = 204 wide: three chips at the least width need 300, and one chip with the `+2` chip is what it holds.
+        // The stretch is 1000 - 24 - 2 * 380 - 2 * 8 = 200 wide: two chips at the least width and their gap are 200 (they just fit), three need 304, and one chip with the `+2` chip is what
+        // it holds (the room was 204 at a gap of 6, where two chips fitted with 6 to spare).
         let three = plan_of(3, &[bottom_left(), bottom_right()]);
         assert_eq!(three.chips.len(), 1, "{three:?}");
         assert_eq!(three.more.map(|(count, _)| count), Some(2));
