@@ -432,13 +432,16 @@ const LIST_AFTER: f32 = 18.0;
 const CODE: f32 = 14.0;
 /// How big the title of a row of what the agent did is, and the small print under and beside the rows, in the Thread. A row of a tool is the size of the prose, 15: Cursor sets both by the
 /// one size of its conversation, and the row stands on the same line of 24 there (its box here is 26, `rich::TOOL_BOX`, a point of room over the line and a point under it). The small print
-/// is a half point over the 12 of the classic window, as Cursor's glass sets it. `ROW` and `META` below are NOT the Thread's alone (the new Thread's room, the lists of offers, the menus, the chips under the field, the
+/// has the two sizes of Cursor's own scale that the Thread uses: `THREAD_META`, its `base`, 13, for what a card's rows count and what a turn says of its time, and `THREAD_SMALL`, its
+/// `sm`, 12, for the name over a message. `ROW` and `META` below are NOT the Thread's alone (the new Thread's room, the lists of offers, the menus, the chips under the field, the
 /// strips docked on the field (the plan, the goal, the queued lines, the agents, the working line), the strip of the history, the cards and the tips read them) and are not changed: a
 /// size that only the Thread needs has a name of its own. What is docked on the field keeps the field's small print, so that a stack of strips has one size.
 pub(crate) const THREAD_ROW: f32 = 15.0;
-pub(crate) const THREAD_META: f32 = 12.5;
+pub(crate) const THREAD_META: f32 = 13.0;
 const ROW: f32 = 12.0;
 const META: f32 = 11.0;
+/// The smaller size of the Thread's small print, a point under `THREAD_META`: Cursor's `sm`, 12 on a line of 16, which it gives to the name that stands over a message.
+const THREAD_SMALL: f32 = 12.0;
 /// The radius of every card (a tool's lines, a plan, a question, a bubble, the field), and the height of the pill, which is the one
 /// shape of what is small (a chip, a status, a count).
 const CARD: f32 = 10.0;

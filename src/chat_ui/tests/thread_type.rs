@@ -41,16 +41,16 @@ fn a_block_of_what_is_said_is_a_block_gap_from_the_next_except_at_a_heading_whoe
 #[test]
 fn the_title_of_a_row_is_the_size_of_the_prose_and_code_a_point_under_it_and_the_small_print_is_under_both() {
     // MENDED to the new fact (the zone of the rows, S13-02): the title of a row was 14 and one size with code, so that a line that has a verb and a path in the mono font had
-    // one baseline. Cursor sets a tool's row by the conversation's own size, which is the prose's 15. `CODE` stays 14: no
+    // one baseline. Cursor sets a tool's row by the conversation's own size, which is the prose's 15, and its small print by the two sizes under it, 13 and 12. `CODE` stays 14: no
     // number of Cursor's is read for it here, and the blocks of code of an answer are set in it; the mono words of a row keep it, a point under their verb, and the line gives
     // every piece the one height (`window_tests/row_look.rs`).
-    assert_eq!((CODE, THREAD_ROW, THREAD_META), (14.0, 15.0, 12.5));
+    assert_eq!((CODE, THREAD_ROW, THREAD_META, THREAD_SMALL), (14.0, 15.0, 13.0, 12.0));
     assert_eq!(THREAD_ROW, PROSE, "a row of work is the size of the prose");
     assert_eq!(THREAD_ROW - CODE, 1.0, "code is a point under the title of a row");
     assert_eq!(PROSE - CODE, 1.0, "and a point under the prose");
-    const { assert!(THREAD_META < THREAD_ROW, "the small print is under the row") };
+    const { assert!(THREAD_SMALL < THREAD_META && THREAD_META < THREAD_ROW, "the small size, the small print, the row: each a step over the one before") };
     // What is not the Thread's alone was not moved: the new Thread's room, the menus, the chips and the strips docked on the field read these.
-    const { assert!(META <= THREAD_META && ROW <= THREAD_ROW, "the Thread's own sizes are never under the shared ones") };
+    const { assert!(META <= THREAD_META && ROW <= THREAD_ROW && ROW <= THREAD_SMALL, "the Thread's own sizes are never under the shared ones") };
     assert_eq!((ROW, META), (12.0, 11.0), "the shared sizes are what they were");
 }
 
