@@ -5,7 +5,7 @@
 //!
 //! Everything that is not about one system's web view is in files with no `cfg(target_os)`: `model` (what a page is, which addresses it may go to, the keys), `history`, `suggest` (the rows under the address field), `pick`, and `dialogs` (the words of a page's own
 //! dialogs, for the systems that have them).
-//! `macos.rs` is the one file that names WebKit; a port to Windows is another file that does what `Host` says.
+//! `macos.rs` is the one file that names WebKit, and the folder `windows/` the one that names the web view of Windows: each does what `Host` says, and neither is read by the other.
 
 #[cfg(any(target_os = "macos", test))]
 mod dialogs;
@@ -16,6 +16,10 @@ pub mod suggest;
 
 #[cfg(target_os = "macos")]
 mod macos;
+/// The page on Windows, in a build that has the layers in the window (the feature `native-browser`: GPUI Fast, which is the Windows build that can stand a native view in the window's
+/// composition). Any other Windows build carries none of it, and its window keeps the pictures.
+#[cfg(all(windows, feature = "native-browser"))]
+mod windows;
 /// A container of the window's composition to put a native view in (the way the Browser's own pages get theirs), for the web views of the visuals in a Thread.
 #[cfg(target_os = "macos")]
 pub(crate) use macos::surface::Surface;
@@ -244,7 +248,11 @@ pub fn caps() -> Caps {
     {
         macos::caps()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(windows, feature = "native-browser"))]
+    {
+        windows::caps()
+    }
+    #[cfg(not(any(target_os = "macos", all(windows, feature = "native-browser"))))]
     {
         Caps::default()
     }
@@ -256,7 +264,13 @@ pub fn create(window: &Window, events: Arc<Events>, root: &Path) -> Result<Box<d
     {
         macos::Page::new(window, events, root).map(|page| Box::new(page) as Box<dyn Host>)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(windows, feature = "native-browser"))]
+    {
+        // Nothing of the person's is made yet that the events or the folder would be for.
+        let _ = (events, root);
+        windows::Page::new(window).map(|page| Box::new(page) as Box<dyn Host>)
+    }
+    #[cfg(not(any(target_os = "macos", all(windows, feature = "native-browser"))))]
     {
         let _ = (window, events, root);
         Err("a native page is not made on this system yet".to_string())

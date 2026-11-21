@@ -1,0 +1,218 @@
+//! The layer of the window that the pages stand in, on Windows: the window's own composition (GPUI Fast draws a Windows window with DirectComposition) makes a native surface, which is one
+//! visual with a rectangle clip, and a web view hangs its content on that visual. This file is the container and nothing more: it takes the window into composition, makes the surface, hands
+//! out its visual, and puts the surface in a rectangle of the window or takes it away. What stands in the surface is the business of the other files of this folder.
+
+use gpui_kit::{Bounds, DevicePixels, Pixels, PlatformSurfaceAttachment, Window, WindowCompositionSurface, point, size};
+use std::any::Any;
+use windows::core::IUnknown;
+
+/// The setting that makes GPUI Fast draw a window without DirectComposition. It reads exactly `true` or `1`, and any other value leaves composition on.
+const DISABLE_COMPOSITION: &str = "GPUI_DISABLE_DIRECT_COMPOSITION";
+
+/// Whether a window of this process can be drawn in layers, as far as that is known before a window is asked: the setting above is not on.
+pub fn composition() -> bool {
+    composition_allowed(std::env::var(DISABLE_COMPOSITION).ok().as_deref())
+}
+
+fn composition_allowed(setting: Option<&str>) -> bool {
+    !matches!(setting, Some("true" | "1"))
+}
+
+/// `bounds` (the window's points) in the window's device pixels at `scale`. The edges are rounded and the size is what lies between them, so two cards that touch in points touch in pixels;
+/// rounding the size by itself (what `Bounds::to_device_pixels` does) can leave a card's far edge a pixel beyond where the next card starts.
+fn device_bounds(bounds: Bounds<Pixels>, scale: f32) -> Bounds<DevicePixels> {
+    let edge = |points: Pixels| (points.as_f32() * scale).round() as i32;
+    let (left, top) = (edge(bounds.origin.x), edge(bounds.origin.y));
+    let (right, bottom) = (edge(bounds.origin.x + bounds.size.width), edge(bounds.origin.y + bounds.size.height));
+    Bounds { origin: point(DevicePixels(left), DevicePixels(top)), size: size(DevicePixels(right - left), DevicePixels(bottom - top)) }
+}
+
+/// The surface is put in `bounds`. False where it does not take the rectangle.
+fn put(surface: &dyn PlatformSurfaceAttachment, bounds: Bounds<DevicePixels>) -> bool {
+    surface.set_bounds(bounds).is_ok()
+}
+
+/// The surface is taken away: its rectangle is emptied where it stands, and nothing of what hangs on it is seen. Its opacity is not asked for, because GPUI Fast turns a surface's opacity by a cast of
+/// the visual to `IDCompositionVisual3`, which the visuals of the composition device that it makes do not answer (`set_visible(false)` fails with E_NOINTERFACE). A surface that does not take the
+/// rectangle stays as it was; there is nothing else to do.
+fn take_away(surface: &dyn PlatformSurfaceAttachment) {
+    let _ = surface.set_bounds(Bounds { origin: surface.bounds().origin, size: size(DevicePixels(0), DevicePixels(0)) });
+}
+
+/// The visual that a surface's handle is: an `IUnknown`, as GPUI Fast hands it out (the Mac's layer hands out a number, an `NSView`).
+fn visual_of(handle: Box<dyn Any>) -> Result<IUnknown, String> {
+    handle.downcast::<IUnknown>().map(|visual| *visual).map_err(|_| "the native view's handle is not a DirectComposition visual".to_string())
+}
+
+/// The container of the pages in the window's composition: the native surface that the window gives.
+pub struct Surface(WindowCompositionSurface);
+
+impl Surface {
+    /// Takes the window into composition and makes the surface; the visual is what a web view is rooted on. A step can fail (the setting above is on, or the window has no DirectComposition),
+    /// and the window then keeps its pictures.
+    pub fn new(window: &Window) -> Result<(Surface, IUnknown), String> {
+        let composition = window.enable_window_composition().map_err(|error| format!("the window cannot hold a native view: {error}"))?;
+        let surface = composition.create_native_surface().map_err(|error| format!("the native view could not be made: {error}"))?;
+        let handle = surface.platform_surface().and_then(|surface| surface.platform_handle()).map_err(|error| format!("the native view has no handle: {error}"))?;
+        Ok((Surface(surface), visual_of(handle)?))
+    }
+
+    /// The surface is put in `bounds` (the window's points) and shown. False when the window has no surface to put it in, or the surface does not take the rectangle.
+    pub fn show(&self, window: &Window, bounds: Bounds<Pixels>) -> bool {
+        let Ok(surface) = self.0.platform_surface() else { return false };
+        put(surface, device_bounds(bounds, window.scale_factor()))
+    }
+
+    /// The surface is taken away.
+    pub fn hide(&self) {
+        if let Ok(surface) = self.0.platform_surface() {
+            take_away(surface);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{Point, px};
+    use std::cell::{Cell, RefCell};
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+
+    /// A COM object to stand for the layer's visual: all that the layer asks of it is that it is an `IUnknown`.
+    fn some_object() -> IUnknown {
+        // SAFETY: a stream on memory that it allocates itself (a null handle) and frees with its last reference; nothing else is touched.
+        let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }.expect("a stream on memory");
+        stream.into()
+    }
+
+    /// What the window's composition keeps of a native surface: its rectangle, and every call it was given, in order. It refuses the rectangle where it is told to, as a visual that the
+    /// system cannot place does.
+    struct Stand {
+        bounds: Cell<Bounds<DevicePixels>>,
+        calls: RefCell<Vec<String>>,
+        refuses: Cell<bool>,
+    }
+
+    impl Stand {
+        fn new() -> Stand {
+            Stand { bounds: Cell::new(Bounds::default()), calls: RefCell::new(Vec::new()), refuses: Cell::new(false) }
+        }
+
+        fn calls(&self) -> Vec<String> {
+            self.calls.borrow().clone()
+        }
+    }
+
+    impl PlatformSurfaceAttachment for Stand {
+        fn set_bounds(&self, bounds: Bounds<DevicePixels>) -> gpui_kit::Result<()> {
+            self.calls.borrow_mut().push("bounds".to_string());
+            if self.refuses.get() {
+                return Err(std::io::Error::other("the system does not take the rectangle").into());
+            }
+            self.bounds.set(bounds);
+            Ok(())
+        }
+
+        fn bounds(&self) -> Bounds<DevicePixels> {
+            self.bounds.get()
+        }
+
+        fn set_parent_origin(&self, _origin: Point<DevicePixels>) -> gpui_kit::Result<()> {
+            Ok(())
+        }
+
+        fn set_visible(&self, visible: bool) -> gpui_kit::Result<()> {
+            self.calls.borrow_mut().push(format!("visible {visible}"));
+            Ok(())
+        }
+
+        fn platform_handle(&self) -> gpui_kit::Result<Box<dyn Any>> {
+            Ok(Box::new(some_object()))
+        }
+    }
+
+    fn device(x: i32, y: i32, width: i32, height: i32) -> Bounds<DevicePixels> {
+        Bounds { origin: point(DevicePixels(x), DevicePixels(y)), size: size(DevicePixels(width), DevicePixels(height)) }
+    }
+
+    fn points(x: f32, y: f32, width: f32, height: f32) -> Bounds<Pixels> {
+        Bounds { origin: point(px(x), px(y)), size: size(px(width), px(height)) }
+    }
+
+    #[test]
+    fn composition_is_off_only_where_gpui_fast_turns_it_off() {
+        assert!(composition_allowed(None));
+        for on in ["true", "1"] {
+            assert!(!composition_allowed(Some(on)), "{on:?} turns composition off");
+        }
+        for not_on in ["", "0", "false", "TRUE", "yes", " 1", "1 "] {
+            assert!(composition_allowed(Some(not_on)), "{not_on:?} leaves composition on, as it does in GPUI Fast");
+        }
+    }
+
+    #[test]
+    fn a_card_is_the_same_rectangle_at_100_125_and_150_percent() {
+        let card = points(40.0, 40.0, 560.0, 400.0);
+        assert_eq!(device_bounds(card, 1.0), device(40, 40, 560, 400));
+        assert_eq!(device_bounds(card, 1.25), device(50, 50, 700, 500));
+        assert_eq!(device_bounds(card, 1.5), device(60, 60, 840, 600));
+    }
+
+    #[test]
+    fn the_edges_are_rounded_and_not_the_size() {
+        // At 125 percent a card 2 points wide that starts at 10 points is 2.5 pixels wide from 12.5: its edges are at 13 and 15. Rounding the width by itself gives 3, an edge at 16.
+        assert_eq!(device_bounds(points(10.0, 10.0, 2.0, 2.0), 1.25), device(13, 13, 2, 2));
+    }
+
+    #[test]
+    fn two_cards_that_touch_in_points_touch_in_pixels() {
+        for scale in [1.0_f32, 1.25, 1.5] {
+            for width in [100.1_f32, 100.3, 100.5, 100.7, 333.3, 359.9] {
+                let left = device_bounds(points(7.3, 0.0, width, 10.0), scale);
+                let right = device_bounds(points(7.3 + width, 0.0, 91.7, 10.0), scale);
+                assert!(right.origin.x > left.origin.x, "the second card is to the right of the first at scale {scale}, width {width}");
+                assert_eq!(left.origin.x + left.size.width, right.origin.x, "scale {scale}, width {width}");
+            }
+        }
+    }
+
+    #[test]
+    fn showing_puts_the_rectangle_in_device_pixels_and_leaves_the_opacity_alone() {
+        let stand = Stand::new();
+        assert!(put(&stand, device(50, 50, 700, 500)));
+        assert_eq!(stand.bounds(), device(50, 50, 700, 500));
+        // The layer cannot hide a visual by its opacity on a device of the first version (the cast to `IDCompositionVisual3` fails), so nothing is asked of the opacity at all.
+        assert_eq!(stand.calls(), ["bounds"]);
+    }
+
+    #[test]
+    fn hiding_empties_the_rectangle_where_it_stood_and_it_comes_back_as_asked() {
+        let stand = Stand::new();
+        assert!(put(&stand, device(50, 50, 700, 500)));
+        take_away(&stand);
+        assert_eq!(stand.bounds(), device(50, 50, 0, 0));
+        assert!(put(&stand, device(50, 50, 700, 500)));
+        assert_eq!(stand.bounds(), device(50, 50, 700, 500));
+        assert_eq!(stand.calls(), ["bounds", "bounds", "bounds"]);
+    }
+
+    #[test]
+    fn a_surface_that_does_not_take_the_rectangle_is_not_shown() {
+        let stand = Stand::new();
+        stand.refuses.set(true);
+        assert!(!put(&stand, device(1, 2, 3, 4)), "the surface was not put anywhere, and the layer does not say that it was");
+        take_away(&stand);
+        assert_eq!(stand.bounds(), Bounds::default());
+        assert_eq!(stand.calls(), ["bounds", "bounds"], "the surface was asked both times, and nothing else of it");
+    }
+
+    #[test]
+    fn the_handle_is_taken_as_an_iunknown_and_as_nothing_else() {
+        let handle = Stand::new().platform_handle().expect("the stand-in has a handle");
+        assert!(visual_of(handle).is_ok(), "the layer's own handle is an IUnknown");
+        // The Mac's layer hands out a number (an NSView): not a visual.
+        assert!(visual_of(Box::new(0x1000_usize)).is_err());
+        assert!(visual_of(Box::new("a visual".to_string())).is_err());
+    }
+}
