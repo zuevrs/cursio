@@ -127,7 +127,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     parent_dir_marks_presence: false,
     can_take_session_start_hint: false,
     prompt_folders: &[],
-    // No hooks yet: what a Thread of it says comes over its protocol, and nothing of its own screen is told to Cursio. What was SEEN of its hooks, in a real run and in `hermes_cli/shell_hooks.py`
+    // No hooks yet: what a Thread of it says comes over its protocol, and nothing of its own screen is told to Cursio. What was SEEN of its hooks, in a real run and in `agent/shell_hooks.py`
     // of 0.23.2, so that the day they are built starts from facts. It fired `on_session_open`, `on_session_start`, `pre_llm_call`, `pre_tool_call`, `post_tool_call`, `post_llm_call` and
     // `on_session_end` over ACP (not seen: `on_session_finalize`, `subagent_stop`, `post_compaction`), each with the JSON `{hook_event_name, tool_name, tool_input, session_id, cwd, profile,
     // extra}` on stdin (snake_case; `tool_name` and `tool_input` are null off a tool event; `extra` holds `task_id`, `turn_id`, `tool_call_id`, `duration_ms`, `result`, `status` or `user_message`,
