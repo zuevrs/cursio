@@ -44,6 +44,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "gemini",
     binaries: &["gemini"],
     aliases: &["gemini-cli"],
+    // A Thread starts it as `gemini --acp` (`--experimental-acp` is the old spelling, which the help of 0.68.0 calls deprecated). The handshake of a real 0.68.0 (2026-11-21), answered in 0.5 to 1.7 s: `protocolVersion` 1,
+    // `agentInfo` `{name: "gemini-cli", title: "Gemini CLI", version: "0.68.0"}`, four `authMethods` (`oauth-personal` "Log in with Google", `gemini-api-key` "Gemini API key", `vertex-ai` "Vertex AI", `gateway` "AI API
+    // Gateway"; `authenticate` of `gemini-api-key` answers `{}`), and `agentCapabilities` with `loadSession: true`, prompts that take an image, audio and embedded context, MCP over http and sse, and NO `sessionCapabilities`.
+    // `session/new` answers in 0.0 s with `modes` (`default` "Prompts for approval", `autoEdit` "Auto-approves edit tools", `yolo` "Auto-approves all tools", `plan` "Read-only mode"; current `default`) and `models` (six ids:
+    // `auto`, `gemini-3.1-pro-preview-customtools`, `gemini-3-flash-preview`, `gemini-2.5-pro`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`; current `auto`) and NO `configOptions`; the words that the engine writes to change
+    // either are pinned in `acp::tests::gemini_dialect`, and the real program was not asked to change one. A whole turn (a one-word answer, a read of a file, a shell command) took 9.1 to 11.5 s, which is the model's time.
     default_acp_command: Some("gemini --acp"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
@@ -86,6 +92,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[("commands", true)],
     hooks: Some(&HOOKS),
     sessions: None,
+    // None needed: a real read turn and a real shell turn of 0.68.0 (2026-11-21) are told as they stand, with the default words (`acp::tests::gemini_real_wires`): a `tool_call` of kind `read` titled with the path and a
+    // `tool_call_update` completed; one of kind `execute` titled with the command, `pending` first, then ONE `session/request_permission` (its offers come `proceed_always` "Allow for this session" first and `proceed_once`
+    // "Allow" second; the third was cut from the record and is assumed to be `cancel` "Reject") and then `completed`; the answer in `agent_message_chunk`s and a `stopReason` of `end_turn`.
     acp_quirks: &super::NO_QUIRKS,
     // Kept, and the list that it gives stays EMPTY: a real 0.68.0 (2026-11-21) lists no `sessionCapabilities` in `initialize`, and a `session/list` sent all the same answered
     // `{"code": -32601, "message": "\"Method not found\": session/list", "data": {"method": "session/list"}}`, so the lister stops at `NO_LIST` before it sends one and the Sessions panel has nothing asked of it (`acp::tests::gemini_real_list` pins both).
@@ -96,8 +105,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "the blue of the Gemini sparkle, #3186FF: the fill of the first path of gemini.svg in the set of agent marks of a third-party desktop app (Apache-2.0); the green, red and yellow washes that lie over its left side there are not drawn, this logo is one colour",
     },
     settings_sheet: Some(&SHEET),
-    // Gemini: cyan, a choice of this table and not the blue of its mark (see `mark`); stars, for the sparkle of its mark. Gemini has no effort levels today (its `session/new` lists
-    // modes and models only, `acp::tests::gemini_dialect`): the row waits for the day it has.
+    // Gemini: cyan, a choice of this table and not the blue of its mark (see `mark`); stars, for the sparkle of its mark. Gemini has no effort levels today: a real `session/new` of 0.68.0
+    // (2026-11-21) lists `modes` and `models` and no `configOptions`, and its help has no flag for a level: the row waits for the day it has.
     effort_look: EffortLook {
         word: None,
         rainbow: false,
@@ -116,7 +125,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // has no such mode in its list is given no side (`chat_ui/side`: the mode is looked for in what the agent said).
     side: Some(super::side::plan(
         "Read-only mode",
-        "chat_options.rs, fixtures::gemini (the mode `plan`, listed by `buildAvailableModes` where plan mode is on)",
+        "chat_options.rs, fixtures::gemini (the mode `plan`, listed by `buildAvailableModes` where plan mode is on; the same mode and words in a real `session/new` of 0.68.0, 2026-11-21)",
         Some("the mode is listed only where Gemini CLI has plan mode on; where it is not, the side says that it has no read-only mode"),
     )),
     // Not with certainty. A real `gemini --acp` 0.68.0 (2026-11-21) says `loadSession: true` and lists no `sessionCapabilities`; its `session/load` of a session that it had saved answered in 2.0 s with `models` and `modes`
@@ -172,14 +181,16 @@ pub const SPEC: VendorSpec = VendorSpec {
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
-    // False, and it stays false: the field is a spike (see its doc). The ACP page of Gemini CLI names no method of the client for a terminal, and no page says whether it would run
-    // its commands through the client's if one were offered (it has a shell tool and a sandbox of its own): unknown: whether it uses the client's terminal. One real turn with a
-    // stand-in that offers it would say, and only then may this change.
+    // False, and it stays false: the field is a spike (see its doc). The ACP page of Gemini CLI names no method of the client for a terminal. A real 0.68.0 (2026-11-21), in a turn where the client offered no terminal and
+    // no file access, ran its shell tool by itself (`wc -c notes.txt`, after one `session/request_permission`, and the answer said 17). Whether it would run its commands through the client's terminal if one were offered was
+    // not asked (its `initialize` was seen with `terminal: true` offered, and no turn after it): one real turn with a stand-in that offers it would say, and only then may this change.
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
     // The word of its preset in `catalogue::PRESETS` (Gemini CLI, `version_args`), which the check has always asked.
     version_args: Some(&["--version"]),
+    // The default stays: nothing in the start of Gemini CLI is slow. A real 0.68.0 (2026-11-21) answered `initialize` in 0.5 to 1.7 s and `session/new` in 0.0 s; the 9.1 to 11.5 s of a whole first turn
+    // are the model's (the pin of the default for every card is `chat_ui::window_tests::silent_start`).
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     first_session_within_secs: None,
     customize: CUSTOMIZE,
@@ -204,9 +215,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     screen_only: &[],
 };
 
-/// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`): Default "prompts for approval", Auto Edit `autoEdit` (the edits
+/// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`), which a real `session/new` of 0.68.0 (2026-11-21) gives again id for id: Default "prompts for approval", Auto Edit `autoEdit` (the edits
 /// are approved), YOLO `yolo` "auto-approves all tools" and Plan. Its ACP page words the call `setSessionMode` as "the approval level for tool calls, for example
-/// `auto-approve`", but that example is none of the four ids that its source builds, so no row is written for it: an id that nobody has seen is a quiet dot. The model of a
+/// `auto-approve`", but that example is none of the four ids that it lists, so no row is written for it: an id that nobody has seen is a quiet dot. The model of a
 /// Thread is written with `session/set_model` (the page calls it `unstable_setSessionModel`), which the engine does for any agent whose `session/new` lists `models` and no
 /// `configOptions`: Gemini's does, so the card needs no word of its own for it (`acp::tests::gemini_dialect` pins both).
 const MODE_LOOK: super::mode_look::ModeLook = {

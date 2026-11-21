@@ -121,8 +121,9 @@ fn an_agent_that_is_not_recorded_has_its_reason_and_the_two_that_the_owner_has_n
         assert_eq!(wires, "none", "{key} is not recorded");
         assert!(why.contains("store that only it can edit"), "{key}: the reason is the store of its sessions: {why:?}");
     }
+    // Mended to the NEW fact (pack_gemini_real_look_card_m): Gemini CLI was run for real once (0.68.0, 2026-11-21), but not under the tap: the row says so and where its answers are typed, and no longer says that it was not installed.
     assert_eq!(&row("gemini")[2], "none", "gemini is not recorded");
-    assert!(row("gemini")[3].contains("not installed"), "gemini: {:?}", row("gemini")[3]);
+    assert!(row("gemini")[3].contains("not under the tap") && row("gemini")[3].contains("gemini_real_wires.rs"), "gemini: {:?}", row("gemini")[3]);
     // Mended to the NEW fact (pack_grok_real_look_card_m): Grok was run for real once (2026-11-21) and nothing was recorded with the tap, so its row says where its answers are typed and no longer says that it is not installed.
     assert_eq!(&row("grok")[2], "none", "no wire of grok is kept");
     assert!(row("grok")[3].contains("grok_real_wire.rs") && row("grok")[3].contains("no tap"), "grok: {:?}", row("grok")[3]);

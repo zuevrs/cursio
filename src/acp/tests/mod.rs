@@ -964,6 +964,7 @@ mod dialect_helpers;
 mod gemini_dialect;
 // Gemini CLI 0.68.0 against the engine with the lines that the real program said: its handshake, two turns and its ask; and the list of sessions that it does not give.
 mod gemini_real_list;
+mod gemini_real_wires;
 mod grok_dialect;
 // What a real Grok Build 1.0.89 answered to `initialize`, `session/new` and `session/list`, and the turn of a read, typed from the scrubbed records (no tap wire of it is kept).
 mod grok_real_wire;
