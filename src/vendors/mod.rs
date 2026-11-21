@@ -257,6 +257,9 @@ mod devin_power_tests;
 mod devin_look_tests;
 #[cfg(test)]
 mod devin_windows_tests;
+// What the hooks of Devin say, how they are put into its `config.json` without the person's own, and how a session that also runs the copy in Claude Code's settings is told once.
+#[cfg(test)]
+mod devin_hooks_tests;
 // What a start line that a bound of the power reader cuts asks for when it names an agent, one case for each bound and at each bound, and what the scan for the agent costs.
 #[cfg(test)]
 mod power_cut_tests;
