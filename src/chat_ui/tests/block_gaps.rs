@@ -28,6 +28,8 @@ fn the_room_between_two_blocks_is_the_pairs_whatever_the_kinds_are() {
                 ("heading", _) => HEADING_AFTER,
                 (_, "heading") => HEADING_BEFORE,
                 ("prose", "list") => LIST_BEFORE,
+                // MENDED to the new fact (the zone of the rows, S12-09): what follows a list is `LIST_AFTER` from it, whatever it is that is not a heading (it was a block gap).
+                ("list", _) => LIST_AFTER,
                 _ => BLOCK_GAP,
             };
             assert_eq!(gap_between(&above, &below), want, "{below_name} under {above_name}");
@@ -47,9 +49,12 @@ fn a_list_stands_a_step_under_a_paragraph_and_a_block_gap_under_any_other_block_
     let kinds = kinds();
     let get = |name: &str| kinds.iter().find(|(kind, _)| *kind == name).map(|(_, block)| block).expect("a block of the kind");
     assert_eq!(gap_between(get("prose"), get("list")), LIST_BEFORE);
-    for above in ["quote", "code", "rule", "call", "fold", "list"] {
+    for above in ["quote", "code", "rule", "call", "fold"] {
         assert_eq!(gap_between(get(above), get("list")), BLOCK_GAP, "a list under a {above} stands a block gap from it");
     }
+    // MENDED to the new fact (the zone of the rows, S12-09): a list under a list is under a list, and takes the room that a list leaves under it.
+    assert_eq!(gap_between(get("list"), get("list")), LIST_AFTER, "a list under a list stands the room that a list leaves");
     assert_eq!(gap_between(get("heading"), get("list")), HEADING_AFTER, "a list under a heading is the first block of its section");
-    assert_eq!(gap_between(get("list"), get("prose")), BLOCK_GAP, "the paragraph after a list is a block gap from it: the step is for what brings a list in");
+    // MENDED to the new fact (the zone of the rows, S12-09): the paragraph after a list was a block gap from it; Cursor leaves 18 under a list (`LIST_AFTER`), two over the block gap.
+    assert_eq!(gap_between(get("list"), get("prose")), LIST_AFTER, "the paragraph after a list is `LIST_AFTER` from it: the step of 8 is for what brings a list in");
 }
