@@ -322,6 +322,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "its help names `grok models` (List available models and exit, SEEN in the help of 1.0.89) but nothing that it printed was recorded, so no reader of its lines is written, and no recorded session of it shows a one-shot that leaves nothing behind" },
     screen_only: &[],
+    // The page that Grok opens in the browser ends in a code to paste (the owner's words, 2026-11-21: «если бы я через туи был - норм. но в треде то где я вставлю»), and a Thread has no
+    // place for it: `Sign in` runs `grok login` at the terminal of the pane, where the code goes in.
+    sign_in_route: super::SignInRoute::AtTerminal,
 };
 
 impl VendorHooks for GrokHooks {

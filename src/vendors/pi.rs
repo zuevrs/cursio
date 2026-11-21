@@ -199,6 +199,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::PiTable },
     // The commands of pi's own screen (its `slash-commands.js`) that pi-acp does not answer and that are not on the common list.
     screen_only: &["scoped-models", "import", "share", "bug", "copy", "clone", "trust", "quit"],
+    // Its way to sign in is a terminal way that a Thread already runs at the pane's terminal; no page of it is known to end in a code that a Thread has no place for.
+    sign_in_route: super::SignInRoute::InThread,
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).

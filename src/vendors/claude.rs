@@ -251,6 +251,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         "setup-bedrock", "setup-vertex", "skills", "subtask", "teleport", "terminal-setup", "tui", "ultraplan", "upgrade", "use-case", "web-setup",
         "wellbeing", "workflows", "keybindings-help",
     ],
+    // Its way to sign in is a terminal way (`claude auth login`) that a Thread already runs at the pane's terminal: nothing here changes.
+    sign_in_route: super::SignInRoute::InThread,
 };
 
 /// What kind each of Claude Code's modes is (`mode_look`), from the adapter's own words for them (the frame of `chat_options.rs`): Default "prompts for dangerous
