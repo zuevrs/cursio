@@ -20,7 +20,7 @@
 //! and every test, `release_repo` is nothing and nobody asks which version of Cursio is the newest.
 //!
 //! The same pass also looks at the AGENTS (`agents.rs`, build34): for each agent that is installed on this Mac and whose card has a feed
-//! (`vendors::update_feed`: a page, a GitHub release, an npm package or an install script) it asks that one place for the agent's newest version, one
+//! (`vendors::update_feed`: a page, a GitHub release, an npm package, a JSON manifest or an install script) it asks that one place for the agent's newest version, one
 //! request each, and runs the agent's own `--version` to learn which one is installed, one program at a time. What it found is kept in
 //! the same file, with a day of its own (`agents_answered`): while the repository is not open the app's own ask fails at every start, and
 //! that must not bring the agents' places back every time. The agents' part needs no repository: it is made in every window that a person

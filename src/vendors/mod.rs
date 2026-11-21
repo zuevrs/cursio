@@ -535,7 +535,8 @@ pub struct VendorSpec {
     /// on a helper's power reads it: a helper never starts with more than its Manager. `power::NO_POWER` says `unknown`, which is never refused.
     pub power: power::PowerTable,
     /// Where the newest version of the agent is told, and how the check reads it (`update_feed`, `update_check.rs`): nothing, a page, the latest
-    /// release of a GitHub repository or a package of npm. `Feed::None` gives the agent no row in the list of newer versions.
+    /// release of a GitHub repository, a package of npm, a JSON manifest or an install script. `Feed::None` gives the agent no row in the list of
+    /// newer versions.
     pub update_feed: update_feed::Feed,
     /// The line that updates the agent, as the agent's own `--help` words it (looked at on 2026-10-25, help text only, nothing was run):
     /// the notices' `Update` TYPES it into a new terminal tab and never runs it, Return is the person's. `None` where no line is verified:
