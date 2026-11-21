@@ -51,9 +51,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     config_env_var: Some("GEMINI_CLI_HOME"),
     config_env_vars: &["GEMINI_CLI_HOME"],
     default_home_rel: ".gemini",
-    // Gemini CLI saves each conversation by itself in `~/.gemini/tmp/<project_hash>/chats/` (its session page; the hash is made from the project's root folder, and how is not on the page)
-    // and drops them after 30 days unless `general.sessionRetention` says otherwise (`enabled`, `maxAge` "30d", `maxCount`, `minRetention` "1d"). Nothing of Cursio reads those files:
-    // unknown: the file format; a sample file of one real turn is owed. So this is false, as it must be while `sessions` is None.
+    // Gemini CLI saves each conversation by itself under `~/.gemini/tmp/<folder>/chats/` and drops them after 30 days unless `general.sessionRetention` says otherwise (`enabled`, `maxAge` "30d", `maxCount`,
+    // `minRetention` "1d"; its session page). SEEN on a real 0.68.0 (2026-11-21): the folder is named for the project's folder, slugged (`gemini_home` became `gemini-home`; the page says a hash, and the header's
+    // `projectHash` is one), and a session is ONE JSONL file, `session-YYYY-MM-DDTHH-MM-<first 8 hex of the id>.jsonl`: a header line `{sessionId, projectHash, startTime, lastUpdated, kind: "main"}`, then a record for
+    // each message (`type` "user" with `content` a list of `{text}` parts, the FIRST record the program's own `<session_context>` preamble of about 10 KB that nobody typed; `type` "gemini" with `content` a string,
+    // `thoughts`, `tokens` and `model`) and lines `{"$set": {...}}` that update the header. A `--resume` from the screen wrote a SECOND file for the same history. Nothing of Cursio reads those files, and a
+    // reader of them is a feature that is not built, so this is false, as it must be while `sessions` is None.
     keeps_local_session_files: false,
     link_keeps_address: true,
     elicit_other_suffix: None,
@@ -84,6 +87,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     hooks: Some(&HOOKS),
     sessions: None,
     acp_quirks: &super::NO_QUIRKS,
+    // Kept, and the list that it gives stays EMPTY: a real 0.68.0 (2026-11-21) lists no `sessionCapabilities` in `initialize`, and a `session/list` sent all the same answered
+    // `{"code": -32601, "message": "\"Method not found\": session/list", "data": {"method": "session/list"}}`, so the lister stops at `NO_LIST` before it sends one and the Sessions panel has nothing asked of it (`acp::tests::gemini_real_list` pins both).
+    // `None` would take `Product::Gemini` away, and with it the line that starts Gemini CLI again in a session (`gemini --resume ID`: `Product::resume_pane`, `lineage::way_back`), with nothing gained: the list was never filled.
     asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
         ink: super::MarkInk::Solid(0x3186FF),
@@ -113,9 +119,11 @@ pub const SPEC: VendorSpec = VendorSpec {
         "chat_options.rs, fixtures::gemini (the mode `plan`, listed by `buildAvailableModes` where plan mode is on)",
         Some("the mode is listed only where Gemini CLI has plan mode on; where it is not, the side says that it has no read-only mode"),
     )),
-    // Not with certainty. The answer of `gemini --acp` 0.68.0 to `initialize` (the registry's version, asked on 2026-11-18 and nothing more) says `loadSession: true` and lists no
-    // `sessionCapabilities`; that answer is not recorded here (`traces/` has none of Gemini CLI), and a claim at the start is not a go-back that was seen.
-    wake: super::wake::Wake::Never("its handshake says it loads a session, but none is recorded in `traces/` and nobody has seen it go back with its history"),
+    // Not with certainty. A real `gemini --acp` 0.68.0 (2026-11-21) says `loadSession: true` and lists no `sessionCapabilities`; its `session/load` of a session that it had saved answered in 2.0 s with `models` and `modes`
+    // and replayed the history: a `user_message_chunk` of the program's own `<session_context>` preamble (about 10 KB, with no `messageId`), then the person's words as another, then an `agent_message_chunk`, and an
+    // `available_commands_update` a second later. So the handshake's `loadSession` is no claim only. But no turn was run after a load, and the replay hands the preamble to the transcript as a message of the person,
+    // so a go-back that works is not seen and the card does not wake a Thread by loading it.
+    wake: super::wake::Wake::Never("its `session/load` replays the history (0.68.0), but with its own context preamble as a message of the person, and no turn after a load was seen"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     install: &[
@@ -299,6 +307,7 @@ const SHEET: SettingsSheet = SettingsSheet {
     note: None,
 };
 
+/// What Gemini CLI says it has, kept by `asked.rs`: nothing, for a real 0.68.0 does not list its sessions over ACP (`session/list` answers `-32601`; see `asked_sessions`).
 pub struct GeminiAsked;
 
 pub static ASKED: GeminiAsked = GeminiAsked;

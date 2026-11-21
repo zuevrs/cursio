@@ -962,6 +962,8 @@ mod adapter_job;
 // Gemini CLI and Grok against the engine, one line at a time (the card's own line and what the pages and the answers to `initialize` of 0.68.0 and 1.0.89 say).
 mod dialect_helpers;
 mod gemini_dialect;
+// Gemini CLI 0.68.0 against the engine with the lines that the real program said: its handshake, two turns and its ask; and the list of sessions that it does not give.
+mod gemini_real_list;
 mod grok_dialect;
 // What a real Grok Build 1.0.89 answered to `initialize`, `session/new` and `session/list`, and the turn of a read, typed from the scrubbed records (no tap wire of it is kept).
 mod grok_real_wire;
