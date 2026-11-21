@@ -82,9 +82,13 @@ fn a_thread_that_comes_back_from_the_screen_is_called_by_its_own_name_and_not_by
         ws.panes[&thread].terminal.update(cx, |terminal, cx| terminal.hears(&is_up(&root, &session), cx));
         assert_eq!(names(ws, thread, cx), said("Claude Code"), "the Thread that is up is called by its agent");
 
-        // The agent names the session, and the screen says that name with the program's prefix. The Thread that comes back is called by the name itself
-        // from the press on: the title that the Thread had for its session was kept, and the pane takes it before the agent says it again.
-        ws.panes[&thread].terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Titled { title: Some(NAMED.into()) }], cx));
+        // The agent names the session: its adapter says the name to the window as an event of the conversation (which keeps it with the session) and as the title
+        // of the pane, both at once, so the pane hears both. The screen then says that name with the program's prefix, and the Thread that comes back is called by
+        // the name itself from the press on: the title that the Thread had for its session was kept, and the pane takes it before the agent says it again.
+        ws.panes[&thread].terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::Titled { title: Some(NAMED.into()) }], cx);
+            terminal.title_is(NAMED, cx);
+        });
         assert_eq!(names(ws, thread, cx), said(NAMED), "the Thread is called by the name the agent gave the session");
         let screen = to_the_screen(ws, thread, &root, PREFIXED, window, cx);
         assert_eq!(names(ws, screen, cx), said(PREFIXED), "the tab of the screen is the program's title");
