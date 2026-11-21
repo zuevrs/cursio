@@ -4,6 +4,12 @@
 //! draws from an image of its own (`cursor: url(...)`) is no cursor of the system's: the web view's own documentation says that the number is 0 where custom cursors are used, and the toolkit cannot be given an image
 //! (the web view's other call, `Cursor`, gives the page's cursor as a handle, which the toolkit has no way to show), so that cursor is lost and the arrow is shown. Which cursor the person sees on screen is a test for
 //! a person; what is tested here is the number that the web view says and the style that it comes to.
+//!
+//! WHEN THE NUMBER COMES (read in a real window, with mouse messages that were posted to it: a real pointer is not proved to do the same). The web view says a cursor with the NEXT input of the mouse, and not with the
+//! move that put the pointer on what asks for it: a lone move got no event in a wait of a second and a half, and the next move, even to the very same point, brought it; asked for at any other time, the number
+//! is the one of the last event. The numbers that real pages said were the system's own (the hand 32649 for `pointer`, the beam 32513 for `text`, the cross 32515, the sign that says no 32648, the wait cursor
+//! 32514, the arrow 32512), and 0 for `grab`, which is a picture. So the cursor is one move late: a pointer that stops at once after it crossed the edge of a link keeps the old cursor until the mouse moves
+//! again. Sending the last move once more when the pointer has rested would bring the new one, and needs a frame that the window is asked for after the last move; it is not done here.
 
 use gpui_kit::CursorStyle;
 use windows::Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_NO, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE};
