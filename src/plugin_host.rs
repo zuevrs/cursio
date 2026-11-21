@@ -1102,7 +1102,7 @@ pub fn plugin_kv_path(data_dir: &Path, id: &str) -> PathBuf {
     plugin_data_dir(data_dir, id).join("kv.json")
 }
 
-/// Appends a line to `<data_dir>/plugins/<id>/log.txt`, keeping the file at or below `MAX_LOG_BYTES` (256 KiB).
+/// Appends a line to `<data_dir>/plugins/<id>/log.txt`, keeping the file at or below `MAX_LOG_BYTES` (256 KiB): over it, the end stays (`log_tail`).
 pub fn append_plugin_log(data_dir: &Path, id: &str, line: &str) {
     let path = plugin_log_path(data_dir, id);
     if let Some(parent) = path.parent() {
@@ -1115,25 +1115,43 @@ pub fn append_plugin_log(data_dir: &Path, id: &str, line: &str) {
     existing.extend_from_slice(line.trim_end_matches('\n').as_bytes());
     existing.push(b'\n');
     if existing.len() > MAX_LOG_BYTES {
-        let keep_from = existing.len() - (MAX_LOG_BYTES * 3 / 4);
-        let start = existing[keep_from..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .map(|pos| keep_from + pos + 1)
-            .unwrap_or(keep_from);
-        existing.drain(..start);
+        existing = log_tail(existing, MAX_LOG_BYTES * 3 / 4);
     }
     let _ = crate::scrollsave::write_atomic_file(&path, &existing, 0o600);
 }
 
-/// Reads the last `max_lines` lines from `<data_dir>/plugins/<id>/log.txt`.
+/// The end of a log that is not more than `keep` bytes, which the log is longer than: from the start of the first line that begins in what can be kept,
+/// counting the line end that closes the log as no start (the newest line is kept, whole or not); where no line begins there (one line is longer than what
+/// stays) from the first whole letter that does, so that the log is text still (a cut at a byte inside a letter left no text, and a log that stayed empty
+/// kept nothing of the line that was longer than the bound).
+fn log_tail(log: Vec<u8>, keep: usize) -> Vec<u8> {
+    let from = log.len() - keep;
+    if let Some(at) = log[from..log.len() - 1].iter().position(|&byte| byte == b'\n') {
+        return log[from + at + 1..].to_vec();
+    }
+    let text = String::from_utf8_lossy(&log);
+    let mut at = text.len().saturating_sub(keep);
+    // A cluster that goes on for longer than a kilobyte is no letter that a person reads: it is cut where a char begins.
+    let most = (at + 1024).min(text.len());
+    while at < most && !crate::graphemes::is_edge(&text, at) {
+        at += 1;
+    }
+    while !text.is_char_boundary(at) {
+        at += 1;
+    }
+    text.as_bytes()[at..].to_vec()
+}
+
+/// Reads the last `max_lines` lines from `<data_dir>/plugins/<id>/log.txt`, as the text that the file can be: a byte that is no letter (a program that writes in
+/// the code page of its console) is the mark of one, and the rest of the log is read.
 pub fn read_plugin_log(data_dir: &Path, id: &str, max_lines: usize) -> String {
     let path = plugin_log_path(data_dir, id);
-    let Ok(text) = std::fs::read_to_string(&path) else {
+    let Ok(bytes) = std::fs::read(&path) else {
         return String::new();
     };
+    let text = String::from_utf8_lossy(&bytes);
     if max_lines == 0 {
-        return text;
+        return text.into_owned();
     }
     let lines: Vec<&str> = text.lines().collect();
     let skip = lines.len().saturating_sub(max_lines);
@@ -4912,6 +4930,9 @@ mod bare_name_tests;
 // What a plugin's process is given of the environment: the names that the system's own programs need, and the places of a Unix only on a Unix.
 #[cfg(test)]
 mod run_env_tests;
+// The log that a plugin's process leaves: read as the text it can be, cut at a whole line or a whole letter.
+#[cfg(test)]
+mod log_file_tests;
 #[cfg(test)]
 mod remove_tests;
 #[cfg(test)]
