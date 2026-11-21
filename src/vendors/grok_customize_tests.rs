@@ -58,7 +58,7 @@ fn the_places_of_the_four_are_the_folders_of_the_guide_and_nothing_else() {
     assert_eq!(spots(Kind::Rules), [(Agent, "rules"), (Project, ".grok/rules")]);
     assert_eq!(spots(Kind::Commands), [(Agent, "commands"), (Project, ".grok/commands")]);
     assert_eq!(spots(Kind::Subagents), [(Agent, "agents"), (Project, ".grok/agents")]);
-    // The rules are also the `AGENTS.md` that the guide says it reads first of all names, which is the place that several agents share; the other places are its own
+    // The rules are also the shared rules file of a project that the guide says it reads first of all, which is the place that several agents share; the other places are its own
     // and the `/` menu is not offered anything from them.
     assert!(card.customize.cell(Kind::Rules).place().expect("read").shared);
     for kind in [Kind::Rules, Kind::Commands, Kind::Subagents] {
