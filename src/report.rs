@@ -126,6 +126,30 @@ fn is_name_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.')
 }
 
+/// How many letters at the start of `word` are the end of an escape that `before` (the mark in front of the word) began, and so no part of the word: the `n` of a `\n` that a JSON text has, the
+/// `20` of a `%20` in an address, the `0m` that ends a colour. They stick to the word after them, and a word that is a key or the name of a secret is not known by them. 0 where there is none.
+fn escape_prefix(before: Option<char>, word: &str) -> usize {
+    let bytes = word.as_bytes();
+    match before {
+        Some('\\') if matches!(bytes.first(), Some(b'n' | b't' | b'r' | b'b' | b'f')) => 1,
+        Some('%') if bytes.len() >= 2 && bytes[..2].iter().all(u8::is_ascii_hexdigit) => 2,
+        Some('[' | ';') => {
+            let digits = bytes.iter().take_while(|byte| byte.is_ascii_digit()).count();
+            if bytes.get(digits) == Some(&b'm') { digits + 1 } else { 0 }
+        }
+        _ => 0,
+    }
+}
+
+/// The one of two readings of a name that says more of a secret.
+fn stronger(first: Name, second: Name) -> Name {
+    match (first, second) {
+        (Name::Secret, _) | (_, Name::Secret) => Name::Secret,
+        (Name::Key, _) | (_, Name::Key) => Name::Key,
+        _ => Name::Plain,
+    }
+}
+
 /// The pairs of a name and a value (`name = "value"`, `"name": "value"`, `NAME=value`, `--name value`) whose name says that the
 /// value is a secret, or that are a key with a value that looks like one: the value is taken out, and its quotes stay.
 fn mask_pairs(text: &str) -> String {
@@ -159,7 +183,9 @@ fn mask_pairs(text: &str) -> String {
         if !(sign == '=' || sign == ':' || by_space) || url_scheme || (sign == '=' && chars.get(look + 1) == Some(&'=')) {
             continue;
         }
-        let kind = name_kind(&name);
+        // The end of an escape right before the name sticks to it (`\nAPI_KEY`): the name is read as it is, and without those letters.
+        let skip = escape_prefix(start.checked_sub(1).map(|before| chars[before]), &name);
+        let kind = if skip == 0 { name_kind(&name) } else { stronger(name_kind(&name), name_kind(&name[skip..])) };
         if kind == Name::Plain {
             continue;
         }
@@ -257,7 +283,9 @@ fn mask_bearer(text: &str) -> String {
     while let Some(found) = lower[from..].find("bearer ") {
         let word_start = from + found;
         let value_at = word_start + "bearer ".len();
-        let before_ok = text[..word_start].chars().next_back().is_none_or(|ch| !ch.is_ascii_alphanumeric());
+        let before = &text[..word_start];
+        // A `\n` in front of the word (a JSON text) ends a line: the word after it stands alone.
+        let before_ok = before.chars().next_back().is_none_or(|ch| !ch.is_ascii_alphanumeric()) || ["\\n", "\\t", "\\r"].iter().any(|escape| before.ends_with(escape));
         let len = text[value_at..]
             .find(|ch: char| !(ch.is_ascii_alphanumeric() || "._~+/=-".contains(ch)))
             .unwrap_or(text.len() - value_at);
@@ -277,14 +305,20 @@ fn mask_bearer(text: &str) -> String {
 fn mask_shapes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut word = String::new();
-    let flush = |word: &mut String, out: &mut String| {
+    let flush = |word: &mut String, before: Option<char>, out: &mut String| {
         if word.is_empty() {
             return;
         }
         // A full stop that ends a sentence is not part of a key.
         let trimmed = word.trim_end_matches(['.', '-', '_']);
         let tail = &word[trimmed.len()..];
+        let skip = escape_prefix(before, trimmed);
         if is_key_shape(trimmed) || is_jwt(trimmed) {
+            out.push_str(GONE);
+            out.push_str(tail);
+        } else if skip > 0 && (is_key_shape(&trimmed[skip..]) || is_jwt(&trimmed[skip..])) {
+            // The end of an escape (the `n` of a `\n`) sticks to the key after it: it stays, and the key goes.
+            out.push_str(&trimmed[..skip]);
             out.push_str(GONE);
             out.push_str(tail);
         } else if trimmed.contains('.') && trimmed.split('.').any(is_key_shape) {
@@ -297,15 +331,21 @@ fn mask_shapes(text: &str) -> String {
         }
         word.clear();
     };
+    // The mark in front of the word that is being read, and the one that came last.
+    let (mut before, mut last) = (None, None);
     for ch in text.chars() {
         if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.') {
+            if word.is_empty() {
+                before = last;
+            }
             word.push(ch);
         } else {
-            flush(&mut word, &mut out);
+            flush(&mut word, before, &mut out);
             out.push(ch);
         }
+        last = Some(ch);
     }
-    flush(&mut word, &mut out);
+    flush(&mut word, before, &mut out);
     out
 }
 
@@ -872,6 +912,8 @@ mod system_tests;
 mod address_tests;
 #[cfg(test)]
 mod camel_tests;
+#[cfg(test)]
+mod escape_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
