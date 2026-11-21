@@ -600,6 +600,30 @@ fn reload(rest: &[String]) -> Result<i32, String> {
     }
 }
 
+/// The log of a plugin made fit for a terminal. The plugin wrote the log (what it prints on stderr and what it says through `log`), and `plugin logs` shows it to the person who looks
+/// into why it stopped: a byte that a terminal obeys in it (an escape sequence that writes to the clipboard or clears the screen, a carriage return that draws over the line, a
+/// backspace, a bell) or a mark that turns the text round or is not seen must not get there. A tab and the line ends stay, so the layout of the rest is as the plugin wrote it.
+fn log_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (at, line) in text.split('\n').enumerate() {
+        if at > 0 {
+            out.push('\n');
+        }
+        // A carriage return right before the line end is part of that end (a log written on Windows); any other is a control like the rest.
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        for ch in line.chars() {
+            if ch == '\t' {
+                out.push(ch);
+            } else if ch.is_control() {
+                out.push(' ');
+            } else if !crate::graphemes::is_unseen(ch) {
+                out.push(ch);
+            }
+        }
+    }
+    out
+}
+
 fn logs(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &[], &["-n"])?;
     let count = match args.option(&["-n"]) {
@@ -611,7 +635,7 @@ fn logs(rest: &[String]) -> Result<i32, String> {
     let [id] = args.words.as_slice() else {
         return Err("which plugin? `cursio plugin logs ID [-n COUNT]`".to_string());
     };
-    let lines = plugin_host::read_plugin_log(&config::data_dir(), id, count);
+    let lines = log_text(&plugin_host::read_plugin_log(&config::data_dir(), id, count));
     if lines.trim().is_empty() {
         println!("no log lines for {id}");
         return Ok(0);
