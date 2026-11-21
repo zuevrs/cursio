@@ -21,11 +21,13 @@ fn its_quirks_are_the_default_ones_until_a_recorded_turn_differs_from_what_the_p
 #[test]
 fn what_its_start_line_can_change_is_not_known_so_nothing_is_named_and_nothing_is_refused() {
     let spec = hermes();
-    assert_eq!(spec.power, NO_POWER, "its permission choice is an option of the session, and no saved word of a start line changes it");
+    assert_eq!(spec.power, NO_POWER, "its permission choice is an option of the session (`edit_approval_policy`), and what its `--help` says of `--yolo` is not in hand, so no word is named");
     assert_eq!(spec.mode_look, NO_MODE_LOOK, "what `dont_ask` means is not known, so every mode is a quiet dot");
     assert_eq!(spec.session_picks, NO_PICKS);
-    assert_eq!(spec.terminal_picks, TerminalPicks::NONE);
-    assert_eq!(spec.terminal_model_flag, None);
+    assert_eq!(spec.terminal_picks, TerminalPicks::NONE, "the id that a Thread shows (`custom:glm-5.3-flash`) is not the model that the screen's own line reads");
+    // Mended to the new fact (the real look at 0.23.2): its `--help` has `-m/--model MODEL`, which a helper started in a terminal with a model takes (`seen.rs` runs that line).
+    // The pin said that no flag was known.
+    assert_eq!(spec.terminal_model_flag, Some("-m"));
     assert!(spec.forced_effort.is_none(), "no saved page names a setting that forces a level");
     assert!(spec.rpc_ui.is_none() && spec.draft_frame.is_none() && !spec.refuses_programs);
     assert!(spec.air.is_empty() && spec.screen_only.is_empty());
@@ -35,8 +37,8 @@ fn what_its_start_line_can_change_is_not_known_so_nothing_is_named_and_nothing_i
 #[test]
 fn its_sessions_are_not_read_and_its_wake_is_never_because_no_recorded_handshake_shows_one_come_back() {
     let spec = hermes();
-    assert!(spec.sessions.is_none(), "unknown: the database");
-    assert_eq!(spec.session, SessionFacts::NONE, "the id of an ACP session is not the id that `hermes --resume` takes");
+    assert!(spec.sessions.is_none(), "its sessions are rows of `state.db` and no reader of that file is built");
+    assert_eq!(spec.session, SessionFacts::NONE, "the id of an ACP session is `local-<64 hex>`, and `hermes --resume` takes an id such as `20260225_143052_a1b2c3` or a title");
     assert!(spec.side.is_none(), "it can fork a session, and none of its modes is known to only read");
     let Wake::Never(why) = spec.wake else { panic!("{:?}", spec.wake) };
     assert!(why.len() > 20 && !why.ends_with('.'), "a reason in words, as the other cards write theirs: {why:?}");

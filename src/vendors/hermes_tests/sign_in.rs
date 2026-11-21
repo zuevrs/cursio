@@ -33,7 +33,8 @@ fn nothing_says_it_is_signed_in_because_check_verifies_its_protocol_parts_and_no
     assert_eq!(crate::firstrun::check_of(agent()), SignedIn::NOTHING);
     assert!(spec.first_screen.signed_in.command.is_none());
     assert!(spec.known_bad.is_empty(), "no saved page names a version that does not work");
-    assert_eq!(spec.version_args, None, "so the program's version is not read for a window of known bad ones");
+    // Mended to the new fact (the real look at 0.23.2): the card asks for the version with `--version`, and no version is named as bad, so the read has nothing to compare it with yet.
+    assert_eq!(spec.version_args, Some(&["--version"][..]));
 }
 
 #[test]

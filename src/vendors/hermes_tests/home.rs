@@ -17,17 +17,19 @@ fn its_home_is_dot_hermes_below_a_home_and_hermes_home_is_the_variable_it_reads_
 }
 
 #[test]
-fn it_names_no_file_for_servers_skills_commands_or_sessions_because_no_page_does() {
+// Mended to the new fact (the real look at 0.23.2): the name said "because no page does". Its servers are the `mcp_servers:` mapping of `config.yaml` and its sessions are rows of `state.db`, so
+// a page and a run do name the places; what is missing is a reader of YAML (`McpConfigShape` knows JSON and TOML) and of that database, and the test says that.
+fn it_names_no_file_that_cursio_can_read_for_servers_skills_commands_or_sessions() {
     let spec = hermes();
-    assert!(spec.mcp_config_rel.is_none() && spec.mcp_config_alt_rels.is_empty() && spec.mcp_shape.is_none(), "no file for its servers is named");
+    assert!(spec.mcp_config_rel.is_none() && spec.mcp_config_alt_rels.is_empty() && spec.mcp_shape.is_none(), "no file for its servers is named: it is YAML and no shape reads that");
     assert!(spec.mcp_cli_setup.is_none() && !spec.mcp_install, "so `cursio mcp install` has nothing to write for it");
     assert!(spec.mcp_project_discovery_rels.is_empty() && spec.mcp_home_discovery_rels.is_empty() && !spec.mcp_has_embedded_projects_table);
     assert_eq!(spec.mcp_file_under_home(Path::new("/home/me")), None);
     assert!(spec.skills_subdir.is_none(), "linking a skill into a folder that is a guess would write into a person's home");
     assert!(spec.prompt_folders.is_empty() && !spec.can_take_session_start_hint);
     assert!(spec.own_places.is_empty(), "no second place under the home is named");
-    assert!(spec.sessions.is_none() && !spec.keeps_local_session_files, "its sessions are rows of a database whose file is not known");
-    assert!(spec.asked_sessions.is_none());
+    assert!(spec.sessions.is_none() && !spec.keeps_local_session_files, "its sessions are rows of `state.db`, and no reader of that file is built");
+    assert!(spec.asked_sessions.is_none(), "`session/list` answers, but a row of it could not be opened: the id of an ACP session is not the id that its screen takes");
     assert!(spec.hooks.is_none() && spec.extension.is_none(), "nothing of Cursio's is written into its folder");
 }
 
