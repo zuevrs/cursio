@@ -139,7 +139,6 @@ fn the_screens_name_for_the_home_folder_is_the_one_cursor_wrote() {
     assert_eq!(chat_hash(&nowhere, Path::new("/Users/zuevrs")), "22f514af8f7363d83b1ce6332f90ebde");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_folders_chats_are_filed_under_the_md5_of_its_real_path_and_a_link_to_it_is_the_same_folder() {
     let place = place("hash-real");
@@ -147,7 +146,7 @@ fn a_folders_chats_are_filed_under_the_md5_of_its_real_path_and_a_link_to_it_is_
     let expected = md5_hex(real.as_bytes());
     assert_eq!(chat_hash(&place.base, &place.folder), expected);
     let link = place.folder.parent().unwrap().join("by-link");
-    crate::os_fs::symlink(&place.folder, &link).unwrap();
+    crate::os_fs::link_folder(&place.folder, &link).unwrap();
     assert_eq!(chat_hash(&place.base, &link), expected, "the screen runs where getcwd says, which is the real folder");
 }
 
@@ -327,13 +326,12 @@ fn an_id_that_is_a_path_or_not_an_id_is_refused_whole_and_nothing_is_touched() {
     assert_eq!(names(&outside), [".cursor", "project"], "nothing went up out of the base");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_folder_reached_through_a_link_is_bridged_under_the_real_one() {
     let place = place("link");
     write_thread(&place.base, &place.folder, Some("T"), "thread", ago(100));
     let link = place.folder.parent().unwrap().join("by-link");
-    crate::os_fs::symlink(&place.folder, &link).unwrap();
+    crate::os_fs::link_folder(&place.folder, &link).unwrap();
     assert_eq!(to_screen(&place.base, &link, ID), Outcome::Copied);
     assert_eq!(to_screen(&place.base, &place.folder, ID), Outcome::AlreadyThere, "the real folder is where it went");
     assert_eq!(names(&place.base.join("chats")), [md5_hex(place.folder.to_str().unwrap().as_bytes())]);
@@ -404,7 +402,6 @@ fn a_chat_that_a_crash_set_aside_between_the_two_renames_comes_back() {
     assert_eq!(names(&parent), [ID]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_target_that_is_a_link_is_left_alone_and_said_so() {
     let place = place("target-link");
@@ -413,7 +410,7 @@ fn a_target_that_is_a_link_is_left_alone_and_said_so() {
     let elsewhere = place.base.parent().unwrap().join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
     fs::create_dir_all(chat.parent().unwrap()).unwrap();
-    crate::os_fs::symlink(&elsewhere, &chat).unwrap();
+    crate::os_fs::link_folder(&elsewhere, &chat).unwrap();
     let words = refusal(to_screen(&place.base, &place.folder, ID));
     assert!(words.contains("link"), "{words}");
     assert!(fs::symlink_metadata(&chat).unwrap().file_type().is_symlink());
@@ -474,6 +471,51 @@ fn what_a_copy_makes_is_the_persons_alone_to_read_and_a_store_that_was_read_only
     let chat = chat_of(&place);
     assert_eq!(fs::metadata(&chat).unwrap().permissions().mode() & 0o777, 0o700);
     assert_eq!(fs::metadata(chat.join("meta.json")).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(read(&chat, "store.db"), "SQLite format 3 thread");
+}
+
+// What a Windows has in the place of the rights of a Unix: a file is read-only by a mark of its own, and a folder is held by a program that has a file in it open.
+#[cfg(windows)]
+#[test]
+fn a_store_that_was_read_only_is_copied_all_the_same_and_leaves_nothing_when_it_is_replaced() {
+    let place = place("read-only-windows");
+    let thread = write_thread(&place.base, &place.folder, Some("T"), "thread", ago(100));
+    let mark = |dir: &Path, read_only: bool| {
+        for name in STORE_NAMES {
+            let file = dir.join(name);
+            let mut rights = fs::metadata(&file).unwrap().permissions();
+            rights.set_readonly(read_only);
+            fs::set_permissions(&file, rights).unwrap();
+        }
+    };
+    mark(&thread, true);
+    assert_eq!(to_screen(&place.base, &place.folder, ID), Outcome::Copied);
+    let chat = chat_of(&place);
+    assert_eq!(read(&chat, "store.db"), "SQLite format 3 thread");
+    // The agent writes again: the copy that was read-only is put out of its place by a newer one, and nothing of it is left beside the new one.
+    mark(&thread, false);
+    write_store(&thread, "newer", ago(10));
+    assert_eq!(to_screen(&place.base, &place.folder, ID), Outcome::Copied);
+    assert_eq!(read(&chat, "store.db"), "SQLite format 3 newer");
+    assert_eq!(names(chat.parent().unwrap()), [ID], "nothing of the first copy is left beside the second");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_chat_that_a_program_has_a_file_open_in_is_refused_in_plain_words_and_left_as_it_was() {
+    let place = place("held-windows");
+    write_chat(&place.base, &place.folder, true, "chat", ago(1000));
+    write_thread(&place.base, &place.folder, Some("T"), "thread", ago(100));
+    let chat = chat_of(&place);
+    // Windows does not move a folder that has a file open in it, however the program opened it: the screen has the store of a chat open for as long as it is on it.
+    let held = fs::File::open(chat.join("store.db")).unwrap();
+    let words = refusal(to_screen(&place.base, &place.folder, ID));
+    assert!(words.contains("Cursor Agent's screen") && !words.contains("os error") && !words.contains("Invalid params"), "{words}");
+    assert!(words.contains("another program holds it") || words.contains("permission was denied"), "{words}");
+    assert_eq!(read(&chat, "store.db"), "SQLite format 3 chat", "the chat is as it was");
+    assert_eq!(names(chat.parent().unwrap()), [ID], "nothing was left beside it");
+    drop(held);
+    assert_eq!(to_screen(&place.base, &place.folder, ID), Outcome::Copied, "once the program has let go");
     assert_eq!(read(&chat, "store.db"), "SQLite format 3 thread");
 }
 
