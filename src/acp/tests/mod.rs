@@ -117,6 +117,8 @@ mod review_notes;
 mod antigravity;
 // What a Thread begun with `--client-terminal` does with the commands that Devin CLI asks it to run, and how it reads Devin's handshake (the card of Devin).
 mod devin_terminals;
+// A signed-out Devin refuses `session/new` with the code -32000 and `Authentication failed:`: the Thread asks to sign in, or ends in one line when nobody is there to ask.
+mod devin_signed_out;
 // A read in the shape that the real Devin made over ACP (a `tool_call` of kind `read` titled `Read file`, three updates, no ask): the card needs no quirk for it.
 mod devin_read_turn;
 // How many Threads may work at once: a turn past the limit waits for room, in its Thread's own queue, and begins when a Thread stops.
