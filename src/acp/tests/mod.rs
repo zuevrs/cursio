@@ -853,6 +853,8 @@ mod omp_rpc_ui_dialogs;
 mod omp_rpc_ui_unread;
 // A question that omp asks by a method this build does not name is cancelled at once and said in the Thread (b3295, step 1).
 mod omp_unknown_request;
+// `help://` is an address of omp's as `xd://` is: a read of a page of it is a quiet row, and no file (b3296).
+mod omp_help_scheme;
 mod omp_rpc_ui_fallback;
 mod omp_rpc_ui_side;
 mod doors;

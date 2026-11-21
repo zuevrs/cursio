@@ -376,6 +376,8 @@ const OMP_URI_SCHEMES: &[&str] = &[
     "omp",
     "attachment",
     "conflict",
+    // omp 19.1.0: a page of omp's own help (`help://bash/usage`), read as the docs of a tool.
+    "help",
 ];
 
 /// Splits an omp internal URI (`xd://agent_start`, `proc://job1/kill`, `skill://foo`) into `(scheme, rest)` when its scheme is
@@ -408,7 +410,7 @@ pub(crate) fn omp_device_call_title(scheme: &str, rest: &str) -> String {
 }
 
 /// Formats the title of an omp internal URI read when no human intent was supplied
-/// (`xd://agent_start` -> `"Read agent_start docs"`, `skill://foo` -> `"Read skill://foo"`).
+/// (`xd://agent_start` -> `"Read agent_start docs"`, `help://bash/usage` -> `"Read bash docs"`, `skill://foo` -> `"Read skill://foo"`).
 pub(crate) fn omp_uri_read_title(scheme: &str, rest: &str) -> String {
     let clean = rest.trim().trim_matches('/');
     if scheme.eq_ignore_ascii_case("xd") {
@@ -416,6 +418,12 @@ pub(crate) fn omp_uri_read_title(scheme: &str, rest: &str) -> String {
             "Read xd:// docs".to_string()
         } else {
             format!("Read {clean} docs")
+        }
+    } else if scheme.eq_ignore_ascii_case("help") {
+        // The first part of the path names what the page is about (`bash` of `bash/usage`), as the name of a device does for `xd`.
+        match clean.split('/').next().filter(|topic| !topic.is_empty()) {
+            Some(topic) => format!("Read {topic} docs"),
+            None => "Read help:// docs".to_string(),
         }
     } else if clean.is_empty() {
         format!("Read {}://", scheme.to_ascii_lowercase())
