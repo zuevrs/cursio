@@ -159,3 +159,5 @@ Signing in to {who}…	Вход в {who}…
 The browser asks for a code?	Браузер просит код?
 Sign in at the terminal	Войти в терминале
 the agent	агент
+# The line over a change that is nothing but whitespace (src/workspace/peek.rs, ONLY_WHITESPACE): asked for through `tr_const!` and `tr!` from the start
+Only whitespace changed: the letters are the same.	Изменились только пробелы: буквы те же.
