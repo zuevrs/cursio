@@ -6,6 +6,7 @@
 use super::sidebar_hide_tests::{Scene, edit, open_with, read, run, set_config};
 use super::*;
 use crate::config::{TabsHide, TabsLayout, TabsSide};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// A window `width` points wide with two tabs in the list at the side the file says (the left unless `side` says the right) and the switch as `on` says, drawn.
