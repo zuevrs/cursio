@@ -1,10 +1,12 @@
 //! The person's pages on Windows: the system's own web view (WebView2) in the pane, standing in the layer that the window's own composition gives (GPUI Fast, DirectComposition). It does what `Host`
 //! says, as `macos.rs` does, against the same rules (`model`), and this file only delegates: each part of the work is in the file that is named for it. `layer` is the container that the pages
 //! stand in and `place` is where they stand in it; `runtime` is the web view's runtime that the pages need; `wire` is the one door of every handler that the system calls back (what a handler may do:
-//! put an event in the window's queue); the others (`tabs`, `nav`, `state`, `keys`, `mouse`, `text`, `pick`) are declared here at once, and each says which part it is for until that part is written.
+//! put an event in the window's queue); `state` is what the pages keep (so far the person's store: one folder and one set of options); `tabs` is the tabs and what a tab is while its page is made, and `web` is the
+//! system's own web view of a tab and the calls that make it; the others (`nav`, `keys`, `mouse`, `text`, `pick`) are declared here at once, and each says which part it is for until that part is written.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
-//! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. It is chosen by nothing
+//! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. A tab's page is made, hidden, some
+//! time after the tab is opened, and loads the address or a blank page; the tab waits for it and what is asked of the tab meanwhile waits too (`tabs`). It is chosen by nothing
 //! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
 //! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
 
@@ -20,11 +22,13 @@ mod state;
 mod stand_in;
 mod tabs;
 mod text;
+mod web;
 mod wire;
 
 use super::model::{Caps, TabId};
 use super::{Events, Go, Host};
 use gpui_kit::{Bounds, Pixels, Window};
+use tabs::{Ask, Tabs};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -44,13 +48,14 @@ fn caps_of(composition: bool, runtime: bool, shown: bool) -> Caps {
     Caps { composition, persistent_store: runtime && shown }
 }
 
-/// The pages of a window on Windows: the leaves that they stand on, one for each tab, the surface that the next tab's page will stand on, and the runtime that the pages are made in.
+/// The pages of a window on Windows: the leaves that they stand on, one for each tab, the surface that the next tab's page will stand on, and the tabs, whose pages are made in the runtime.
 pub struct Page {
     placing: Rc<place::Placing>,
     /// A tab is opened (`open`) where there is no window, and a surface can only be made with one (the window's composition is borrowed from it), so the first tab's surface is made ahead, with the page.
     spare: layer::Surface,
-    /// Asked for with the page, so that it is there by the time that a tab is opened: the system gives it inside that call or some time after.
-    runtime: runtime::Runtime,
+    /// The tabs, and what they ask the system for: the runtime is asked for with the page, so that it is there by the time that a tab is opened (the system gives it inside that call or some time after, and a tab
+    /// that is opened before waits for it).
+    tabs: Tabs,
 }
 
 impl Page {
@@ -60,19 +65,31 @@ impl Page {
         if !caps().persistent_store {
             return Err("this system cannot keep the person's logins between runs here yet".to_string());
         }
+        let handle = hwnd_of(window)?;
         // The layer comes first among the things that are made: a window that cannot make one leaves nothing of the person's behind.
         let (spare, _visual) = layer::Surface::new(window)?;
         // The person's store and the options of the environment on it are `state`'s: one folder and one set of options for every window.
         let store = state::store(root);
         let runtime = runtime::start(&state::environment(&store), events)?;
-        Ok(Page { placing: place::Placing::new(Vec::new()), spare, runtime })
+        let tabs = Tabs::new(Rc::new(web::Live::new(runtime, handle, events.clone())));
+        Ok(Page { placing: place::Placing::new(Vec::new()), spare, tabs })
+    }
+}
+
+/// The window's own handle (`HWND`) as the number that it is: the pages are made for it. A window that cannot say has no page.
+fn hwnd_of(window: &Window) -> Result<isize, String> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).map(|handle| handle.as_raw()) {
+        Ok(RawWindowHandle::Win32(handle)) => Ok(handle.hwnd.get()),
+        _ => Err("the window has no handle that the web view can be made for".to_string()),
     }
 }
 
 impl Drop for Page {
-    /// A page that is let go of leaves nothing of the person's in the window: every page is hidden and every surface is emptied.
+    /// A page that is let go of leaves nothing of the person's in the window: every page is hidden and closed, and every surface is emptied. The tabs go before the runtime that made their pages does.
     fn drop(&mut self) {
         self.placing.place(1.0, None);
+        self.tabs.close_all();
         if let Some(surface) = self.spare.attachment() {
             layer::take_away(surface);
         }
@@ -84,9 +101,8 @@ impl Host for Page {
         self.placing.place(window.scale_factor(), bounds);
     }
 
-    fn open(&self, _tab: TabId, _url: &str) -> Result<(), String> {
-        // No page is made yet: the environment that the pages will be made in is asked for with the page, and says here whether it has come.
-        Err(if self.runtime.ready() { "a page is not made on this system yet" } else { "the web view is not ready yet" }.to_string())
+    fn open(&self, tab: TabId, url: &str) -> Result<(), String> {
+        self.tabs.open(tab, url)
     }
 
     fn select(&self, tab: TabId) {
@@ -95,15 +111,24 @@ impl Host for Page {
 
     fn close(&self, tab: TabId) {
         self.placing.release(tab);
+        self.tabs.close(tab);
     }
 
-    fn go(&self, _tab: TabId, _to: Go) {}
+    fn go(&self, tab: TabId, to: Go) {
+        self.tabs.ask(tab, Ask::Go(to));
+    }
 
-    fn zoom(&self, _tab: TabId, _zoom: f64) {}
+    fn zoom(&self, tab: TabId, zoom: f64) {
+        self.tabs.ask(tab, Ask::Zoom(zoom));
+    }
 
-    fn find(&self, _tab: TabId, _text: &str, _backwards: bool) {}
+    fn find(&self, tab: TabId, text: &str, backwards: bool) {
+        self.tabs.ask(tab, Ask::Find { text: text.to_string(), backwards });
+    }
 
-    fn script(&self, _tab: TabId, _source: &str) {}
+    fn script(&self, tab: TabId, source: &str) {
+        self.tabs.ask(tab, Ask::Script(source.to_string()));
+    }
 
     fn inspect(&self, _tab: TabId) -> bool {
         false

@@ -65,13 +65,15 @@ pub enum Event {
     Cleared,
 }
 
-/// What the web view of Windows tells the window, in the build that has it: so far only that it cannot go on. What the Mac's tells besides comes with the pages that Windows does not make yet. A callback of
-/// the system makes one and nothing else (`windows::wire`), which is why the queue below takes them from any thread.
+/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, and that a tab's page is made. What the Mac's tells besides comes with the pages that Windows does not make yet.
+/// A callback of the system makes one and nothing else (`windows::wire`), which is why the queue below takes them from any thread.
 #[cfg(all(windows, feature = "native-browser"))]
 #[derive(Debug, PartialEq)]
 pub enum Event {
     /// The web view cannot go on, for the reason that `why` says (it is for the log): the window keeps the pictures from now on.
     Down { why: String },
+    /// A tab's page is made, and hidden: the window lays the pages out again, which shows it if its tab is in front. A page is made some time after its tab is opened (`Host::open` does not wait for it).
+    Made { tab: TabId },
 }
 
 /// The same on a system that has no web view (`create`): no event is made there, and an enum with no variant has no value, so `Events::take` is always empty and what the window does

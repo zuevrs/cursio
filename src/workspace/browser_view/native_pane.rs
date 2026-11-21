@@ -620,10 +620,12 @@ impl Workspace {
         }
     }
 
-    /// The web view of Windows tells only that it cannot go on: the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
+    /// The web view of Windows tells that a tab's page is made, and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, _window: &mut Window, cx: &mut Context<Self>) {
         match event {
+            // `native_hears` draws the window again once it has heard everything, and the pages are laid out in that frame: the page that was made is shown there if its tab is in front.
+            web::Event::Made { .. } => {}
             web::Event::Down { why } => {
                 warn!("the native page stopped: {why}");
                 self.native_stop(cx);

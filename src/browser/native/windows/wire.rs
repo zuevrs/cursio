@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn the_files_that_make_handlers_know_no_window() {
-        for (name, text) in [("runtime.rs", include_str!("runtime.rs")), ("wire.rs", include_str!("wire.rs"))] {
+        for (name, text) in [("runtime.rs", include_str!("runtime.rs")), ("wire.rs", include_str!("wire.rs")), ("web.rs", include_str!("web.rs"))] {
             for word in [concat!("gpui", "_kit"), concat!("gpui", "::"), concat!("&mut ", "Window"), concat!("Context", "<")] {
                 assert!(!text.contains(word), "{name} names the window ({word}): a handler would be able to run window code");
             }
