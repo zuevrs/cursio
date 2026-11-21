@@ -80,8 +80,13 @@ fn the_reference_says_what_the_hiding_does_and_does_not_do() {
         // MENDED to the new fact (his A1039f): the key was "nothing with the tabs along the top"; it is read with the strip of the horizontal tabs now (it comes back at the top edge, in the bar's row, or at the
         // bottom edge, over the panes), and the manual says so.
         "strip of the horizontal tabs",
-        "top edge",
-        "bottom edge",
+        // MENDED to the new fact (`pack_strip_rex_numbers_1121`, his A1044a, rule 8): the strip is brought by the pointer anywhere in ITS ROW (the bar's row at the top of the window, or the 42 points at the bottom), no
+        // longer by a "top edge" or a "bottom edge" of a few points; it stays within 12 points past the row, goes at once when the pointer is further, and comes and goes as a fade of 120 ms: the manual says those words.
+        "its row at the top of the window",
+        "in the 42 points at the bottom of the window",
+        "within 12 points past it",
+        "nothing waits",
+        "a fade of 120 ms",
         "under 480 points",
         // MENDED to the new fact (his A980b): the row of Settings, Appearance is `Tab list` (it was `Auto-hide the tab list`, and before that `Hide the tab list`), with the choices `Always` and `On hover` since
         // his A1039f (they were `Always shown` and `Hidden at the edge`: one pair of words for the list and the strip), and the manual says the names that the page shows.

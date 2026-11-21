@@ -96,7 +96,8 @@ fn the_reference_says_what_the_two_words_do_and_do_not_do() {
     for word in [
         "`always` or `hover`",
         "the list of the vertical tabs is put away",
-        "top row of the window (44 points high",
+        // MENDED to the new fact (`pack_strip_rex_numbers_1121`, his A1044a, rule 8): the top row of a window with the list is the list's title row, 42 points high (it was 44), and the manual says so.
+        "top row of the window (42 points high",
         "in 120 ms",
         "12 points under that row",
         "the moment the pointer is past those 12 points",
