@@ -28,8 +28,8 @@ fn call(id: &str, title: &str, kind: &str, args: Option<&str>, details: Vec<Deta
     ]
 }
 
-/// His message (item 0), then the run: a thought that is shut (1), a read (2), a call of a tool of a server (3), a command (4), a thought that is opened (5), a thought with a long
-/// title (6) and a command of a hundred and fifty letters (7); then the answer.
+/// His message (item 0), then the run: a thought that is shut (1), a read (2), a call of a tool of a server (3), a command (4), a thought that is opened (5), a read (6), a thought with a
+/// long title (7) and a command of a hundred and fifty letters (8); then the answer. A call stands between the last two thoughts, for two thoughts that follow each other are one.
 fn the_thread() -> Vec<Event> {
     let lines = |n: usize| (1..=n).map(|at| Detail::Output(format!("{at}\tline {at} of the file"))).collect::<Vec<_>>();
     let long_command = format!("Run cargo test --release {}", "chat_ui::window_tests::rows_two_levels ".repeat(4));
@@ -42,6 +42,7 @@ fn the_thread() -> Vec<Event> {
     said.extend(call("server", "mcp__cursio__agent_start", "other", Some("{\"agent\": \"omp\"}"), lines(1)));
     said.extend(call("command", "Run ls -la", "execute", None, lines(2)));
     said.push(Event::Thought { text: "A quick look at what it printed.".into() });
+    said.extend(call("between", "Read src/main.rs (lines 1-5)", "read", None, lines(1)));
     said.push(Event::Thought { text: long_title.into() });
     said.extend(call("long", &long_command, "execute", None, lines(2)));
     said.push(Event::Said { text: "The rows are drawn.".into(), fresh: true });
@@ -139,6 +140,7 @@ fn the_rows_of_work_have_a_verb_and_a_thing_in_two_inks_a_word_space_apart_and_t
         let mut found = Findings::default();
         let (read, server, command, long) = (place_of(&terminal, cx, "read"), place_of(&terminal, cx, "server"), place_of(&terminal, cx, "command"), place_of(&terminal, cx, "long"));
         let thoughts = thoughts_of(&terminal, cx);
+        assert_eq!(thoughts.len(), 3, "the Thread holds three thoughts: one shut, one that is opened and one with a long title");
         let (shut, open, titled) = (thoughts[0], thoughts[1], thoughts[2]);
         let head = 1;
         for width in WIDTHS {
