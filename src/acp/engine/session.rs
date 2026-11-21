@@ -334,36 +334,100 @@ impl Engine {
         }
     }
 
+    /// What the rail is told while the agent signs in, and while it is connected again after the person is back from signing in at the terminal: at work, in these words.
+    fn signing_in_told() -> Told {
+        Told { state: Some(AgentState::Working), activity: Some("Signing in\u{2026}".to_string()), ..Told::default() }
+    }
+
     /// Signs in to the agent by one of the ways it offers. What comes of it is waited for as long as it takes: a way
     /// may be one that is gone through in a browser, or at the terminal. Not for ever: a sign-in that shows no sign of life for
     /// `SIGN_IN_WITHIN` is given up on (the agent's own here, `sign_in_lapsed`; one at the terminal by `cli::run_login`).
     fn sign_in(&mut self, way: &AuthMethod, out: &mut Vec<Out>) {
         match &way.login {
             Login::Agent => {
-                self.tell(
-                    Told { state: Some(AgentState::Working), activity: Some("Signing in\u{2026}".to_string()), ..Told::default() },
-                    out,
-                );
+                // A card that sends `Sign in` to the terminal (`SignInRoute::AtTerminal`): the page that the agent would drive ends in a code that a Thread has no place for, so the
+                // way is run as the card's own line at the terminal of this pane, and the agent is never asked to `authenticate`.
+                if let Some((program, args)) = self.terminal_route() {
+                    // What is said of it is the agent's name, not the way's (`Log in with browser`): the card's line is the agent's own sign-in, whichever way was chosen.
+                    let who = self.who.clone();
+                    return self.sign_in_at_terminal(&who, Some(program), args, Vec::new(), true, out);
+                }
+                self.tell(Self::signing_in_told(), out);
                 let id = self.next_id();
                 self.enter(Phase::Auth(id));
                 out.push(Out::Agent(request(id, "authenticate", json!({"methodId": way.id}))));
+                // The Thread says that the agent signs in, in the browser, and offers the terminal where the card has a line for it: the page may end in a code to paste.
+                let escape = self.escape_line().is_some();
+                self.window(out, chat::Event::SignInByAgent { on: true, escape });
             }
             // Not the agent's to do, and never given to `authenticate`: this runs the agent's own program where the person is.
-            Login::Terminal { args, env, program } => {
-                if !self.opts.interactive {
-                    let words = format!("{} wants a person at a terminal; {}", way.name, how_to_sign_in(&self.ways, &self.opts.command));
-                    return self.fatal(format!("signing in failed: {words}"), out);
-                }
-                self.signing = Some(Signing { name: way.name.clone(), before: self.phase });
-                // The screen of the pane is what the person goes through it on: a window shows it for that, and says so.
-                self.window(out, chat::Event::Login { on: true });
-                // The way was chosen a moment ago: its name (which may be a command, `Launch pi in the terminal`) is not said again.
-                let said = "Signing in at the terminal of this pane (Ctrl-C there gives it up)".to_string();
-                self.window(out, chat::Event::Note { text: said, bad: false });
-                self.tell(Told { state: Some(AgentState::Waiting), message: Some(format!("Sign in: {}", way.name)), ..Told::default() }, out);
-                self.enter(Phase::Login);
-                out.push(Out::Login { args: args.clone(), env: env.clone(), program: program.clone() });
-            }
+            Login::Terminal { args, env, program } => self.sign_in_at_terminal(&way.name, program.clone(), args.clone(), env.clone(), false, out),
+        }
+    }
+
+    /// The line that a card that sends `Sign in` to the terminal (`SignInRoute::AtTerminal`) signs in by: its own `sign_in` line, at the terminal of this pane (`terminal_line`). None
+    /// where the card sends it by the agent, has no line, or nobody is at a terminal (`how_to_sign_in` says how then, as it did).
+    fn terminal_route(&self) -> Option<(String, Vec<String>)> {
+        if self.vendor()?.sign_in_route != crate::vendors::SignInRoute::AtTerminal {
+            return None;
+        }
+        self.escape_line()
+    }
+
+    /// The line that the card of this agent signs in by at the terminal of the pane, whatever its route: what the escape of a Thread that is signing in by the agent runs
+    /// (`sign_in_escape`). None where nobody is at a terminal, where the agent has no card and where its card has no line.
+    fn escape_line(&self) -> Option<(String, Vec<String>)> {
+        if !self.opts.interactive {
+            return None;
+        }
+        terminal_line(self.vendor()?, &self.opts.command)
+    }
+
+    /// Runs a program at the terminal of this pane for the person to sign in with, and waits for it (`login_over`): the agent's own way (`Login::Terminal`: the program its way names or the
+    /// line it was started with, and what the way adds), or, with `by_card`, the card's own line. The pane shows its screen for it and the window says so. What a card's line prints is the
+    /// only thing the person sees there, so the words of what to do stand on the screen too, over it.
+    fn sign_in_at_terminal(&mut self, name: &str, program: Option<String>, args: Vec<String>, env: Vec<(String, String)>, by_card: bool, out: &mut Vec<Out>) {
+        if !self.opts.interactive {
+            let words = format!("{name} wants a person at a terminal; {}", how_to_sign_in(&self.ways, &self.opts.command));
+            return self.fatal(format!("signing in failed: {words}"), out);
+        }
+        let first_screen = by_card && self.vendor().is_some_and(|card| card.sign_in_is_first_screen());
+        self.signing = Some(Signing { name: name.to_string(), before: self.phase, first_screen, gave_up_agent: false });
+        // The screen of the pane is what the person goes through it on: a window shows it for that, and says so.
+        self.window(out, chat::Event::Login { on: true });
+        // The way was chosen a moment ago: its name (which may be a command, `Launch pi in the terminal`) is not said again.
+        let said = match (by_card, first_screen) {
+            (false, _) => "Signing in at the terminal of this pane (Ctrl-C there gives it up)",
+            (true, false) => SIGNING_IN_HERE,
+            (true, true) => SIGNING_IN_ON_ITS_SCREEN,
+        };
+        self.window(out, chat::Event::Note { text: said.to_string(), bad: false });
+        if by_card {
+            let shown = self.look.dim(said);
+            self.note(out, &shown);
+        }
+        self.tell(Told { state: Some(AgentState::Waiting), message: Some(format!("Sign in: {name}")), ..Told::default() }, out);
+        self.enter(Phase::Login);
+        out.push(Out::Login { args, env, program });
+    }
+
+    /// `Sign in at the terminal` was pressed while the agent signed itself in (`Input::SignInAtTerminal`): the attempt in the browser is given up, and the card's own line is run at the
+    /// terminal of this pane in its place, as a card that sends `Sign in` there does at once. What the agent says to the request that was left is not heard from now on (no request has the
+    /// id 0, as for a sign-in that lapsed), and the connection that is begun again after the sign-in is the one that is signed in. Nothing happens in any other phase, or where the card
+    /// has no line.
+    pub(super) fn sign_in_escape(&mut self, out: &mut Vec<Out>) {
+        if !matches!(self.phase, Phase::Auth(id) if id != 0) {
+            return;
+        }
+        let Some((program, args)) = self.escape_line() else {
+            return;
+        };
+        self.enter(Phase::Auth(0));
+        self.window(out, chat::Event::SignInByAgent { on: false, escape: false });
+        let name = self.who.clone();
+        self.sign_in_at_terminal(&name, Some(program), args, Vec::new(), true, out);
+        if let Some(signing) = self.signing.as_mut() {
+            signing.gave_up_agent = true;
         }
     }
 
@@ -371,6 +435,10 @@ impl Engine {
     /// another may be: they are asked again, with what went wrong; where it was not, that is the end, and it is said how to sign in
     /// by hand.
     pub(super) fn sign_in_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
+        // Where the agent signed itself in, the Thread was told, and is told that it does not any more: what comes after (the card again, or the end) says why.
+        if matches!(self.phase, Phase::Auth(_)) {
+            self.window(out, chat::Event::SignInByAgent { on: false, escape: false });
+        }
         if self.opts.auth.is_none() && self.opts.interactive && !self.methods.is_empty() {
             let ways: Vec<String> = self
                 .methods
@@ -408,15 +476,32 @@ impl Engine {
             return;
         };
         self.window(out, chat::Event::Login { on: false });
+        // The line that was run is the agent's own first screen, and the person left it: it ended on its own, which says nothing of whether they were signed in, so it is not taken for it.
+        // The agent is begun again and finds out (`session_failed` asks again, with the reason, where it is not). What could not be run, or was given up on for want of any sign of the
+        // person, is a failure as ever.
+        if signing.first_screen && result.as_ref().err().is_none_or(|why| program_ended(why)) {
+            let shown = format!("  {}", self.look.dim(&format!("back from {}: connecting again", signing.name)));
+            self.line(out, Block::Tool, &shown);
+            self.tell(Self::signing_in_told(), out);
+            // A way that was asked for by `--auth` is gone through once: the agent that is begun again is not sent back to its screen when it is still signed out.
+            self.signed_in = self.opts.auth.is_some();
+            match result {
+                // The loop began the agent again after a program that ended well (`Ev::LoginDone`).
+                Ok(()) => self.initialize(out),
+                // After one that ended in another way it did not: the engine asks for the agent to be begun again, as it does for another account.
+                Err(_) => {
+                    self.enter(Phase::Init(0));
+                    out.push(Out::Restart);
+                }
+            }
+            return;
+        }
         match result {
             Ok(()) => {
                 self.signed_in = true;
                 let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&format!("signed in: {}", signing.name)));
                 self.line(out, Block::Tool, &shown);
-                self.tell(
-                    Told { state: Some(AgentState::Working), activity: Some("Signing in\u{2026}".to_string()), ..Told::default() },
-                    out,
-                );
+                self.tell(Self::signing_in_told(), out);
                 self.initialize(out);
             }
             Err(why) => {
@@ -428,6 +513,15 @@ impl Engine {
                 let shown = format!("{} {words}", self.look.red("\u{2717}"));
                 self.note(out, &shown);
                 self.window(out, chat::Event::Note { text: words.clone(), bad: true });
+                // The line was run in place of an attempt of the agent that was given up (`sign_in_escape`): that attempt still waits in the agent, with its page in the browser, so a way that
+                // is chosen next would be a second request to an agent that is busy with the first. The agent is begun again, and the card comes back when it says that it wants signing in,
+                // as it did the first time.
+                if signing.gave_up_agent {
+                    self.tell(Self::signing_in_told(), out);
+                    self.enter(Phase::Init(0));
+                    out.push(Out::Restart);
+                    return;
+                }
                 // The ways were being asked when this began: what waited for the answer waits again.
                 self.enter(signing.before);
                 self.ask_to_sign_in(&why, words, out);
@@ -536,6 +630,10 @@ impl Engine {
     }
 
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
+        // The agent that signed itself in did: the Thread is told that it is not signing in any more.
+        if matches!(self.phase, Phase::Auth(_)) {
+            self.window(out, chat::Event::SignInByAgent { on: false, escape: false });
+        }
         let id = self.next_id();
         let cwd = self.opts.cwd.to_string_lossy().into_owned();
         let servers = self.mcp_servers();

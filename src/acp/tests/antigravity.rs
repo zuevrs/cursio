@@ -123,10 +123,17 @@ fn a_session_asked_for_with_nobody_signed_in_offers_the_four_ways_and_goes_on_wi
     assert_eq!(offers, ["Log in with Google", "Log in with Gemini Enterprise", "gemini-api-key", "Gemini Enterprise Agent Platform"]);
     assert_eq!(talk.sent_methods(), ["initialize", "session/new"], "nothing is sent until the person chooses");
     talk.says(chat::Input::Answer { ask, choice: Some(0) });
-    let sent = talk.sent.last().unwrap();
-    assert_eq!((&sent["method"], &sent["params"]["methodId"]), (&json!("authenticate"), &json!("oauth-personal")));
-    let id = sent["id"].as_u64().unwrap();
-    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+    // MENDED to the new fact: Antigravity signs in at the terminal of the pane now (`sign_in_route.rs`). The page that its `authenticate` opens ends in a Google code that a Thread has no
+    // place for, so the way that is chosen runs the card's own line there (`agy`, its first screen: the person quits it to come back) and the agent is never asked to `authenticate`.
+    assert!(!talk.sent_methods().iter().any(|method| method == "authenticate"), "{:?}", talk.sent_methods());
+    assert_eq!(talk.logins.len(), 1, "the card's line is run at the terminal");
+    assert_eq!(talk.login_programs[0].as_deref(), Some("agy"));
+    assert!(talk.logins[0].0.is_empty(), "its first screen, with nothing added: {:?}", talk.logins[0].0);
+    // Quit after the sign-in (the loop begins the agent again after a program that ended well), the agent is greeted again and the Thread goes on to the session.
+    talk.ev(Ev::LoginDone(Ok(())));
+    assert_eq!(talk.sent.last().unwrap()["method"], "initialize", "the agent is begun again: it reads what the sign-in left");
+    let hello = real_initialize(last_id(&talk));
+    talk.hears(hello);
     assert_eq!(talk.sent.last().unwrap()["method"], "session/new", "it goes on to the session when the sign-in is done");
 }
 

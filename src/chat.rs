@@ -685,6 +685,14 @@ pub enum Event {
     /// where the helper's own session is not told to the card (Claude Code's: the card is its `Task` call). It is a fact about the agent, not part of the conversation, and is
     /// kept for a window that comes later; a window takes it as no until it hears. omp's own cards have the chip by `Steerable`, which this does not touch.
     ReadsHelpers { can: bool },
+    /// The agent signs itself in (`authenticate`: it opens a page in the browser and waits for the person there) while `on`, and no longer when it is not. `escape` is whether the
+    /// Thread has the card's own line to offer in its place, for a page that ends in a code that a Thread has no place for (`Input::SignInAtTerminal`). A state of the Thread and no part
+    /// of the conversation: it is not kept for a window that comes later, as `Login` is not.
+    SignInByAgent {
+        on: bool,
+        #[serde(default)]
+        escape: bool,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1225,6 +1233,9 @@ pub enum Input {
     GoToTurn { id: String },
     /// The capsule of a question that the agent does not wait for was pressed (`Event::Later::id`): the question is asked as a card, in front of whatever waits.
     OpenLater { ask: u64 },
+    /// `Sign in at the terminal` was pressed while the agent signed itself in (`Event::SignInByAgent`): the attempt in the browser is given up and the card's own line is run at the
+    /// terminal of this pane, as `Sign in` runs it for an agent whose page ends in a code. An agent whose card has no such line ignores it, and so does a Thread that is not signing in.
+    SignInAtTerminal,
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1766,6 +1777,8 @@ pub struct ChatLog {
     pub work_wait: Option<WorkWait>,
     /// The agent's sign-in goes on, on the screen of the pane (see `Event::Login`).
     pub login: bool,
+    /// The agent signs itself in, in the browser, and whether the Thread can offer the terminal in its place (see `Event::SignInByAgent`): none while it does not.
+    pub agent_signing: Option<bool>,
     /// How going back to a session went, when the conversation did (see `Event::Resumed`): whether the agent tells what was said
     /// in it, and how many things it told.
     pub resumed: Option<(bool, u64)>,
@@ -2764,6 +2777,7 @@ impl ChatLog {
                 self.working = None;
                 self.hushed_running.clear();
                 self.login = false;
+                self.agent_signing = None;
                 self.waking = false;
                 // A question that waits when the program ends has nobody left to hear the answer: it stays as a stopped turn leaves it, and no
                 // card, banner or Stop is made for it.
@@ -2773,6 +2787,7 @@ impl ChatLog {
                 self.stop_subagents(true);
             }
             Event::Login { on } => self.login = on,
+            Event::SignInByAgent { on, escape } => self.agent_signing = on.then_some(escape),
             Event::Resumed { loaded, told } => {
                 self.resumed = Some((loaded, told));
                 // What was told until now is the session's own history; what waits for its turn at the end is not told, it was typed here.
@@ -3896,6 +3911,9 @@ impl ChatLog {
         if self.login {
             lines.push("signing in at the terminal".to_string());
         }
+        if let Some(escape) = self.agent_signing {
+            lines.push(if escape { "signing in by the agent (the terminal is offered)" } else { "signing in by the agent" }.to_string());
+        }
         if self.asleep {
             lines.push("asleep".to_string());
         }
@@ -4467,6 +4485,39 @@ mod tests {
         log.apply(Event::Login { on: true });
         log.apply(Event::Reset);
         assert!(!log.login);
+    }
+
+    #[test]
+    fn a_sign_in_by_the_agent_is_shown_while_it_goes_on_with_whether_the_terminal_is_offered_and_is_nothing_that_is_kept() {
+        let mut log = log(vec![Event::Hello { who: "A".into(), cwd: "/".into(), ready: false, session: None }]);
+        assert_eq!(log.agent_signing, None);
+        log.apply(Event::SignInByAgent { on: true, escape: true });
+        assert_eq!(log.agent_signing, Some(true));
+        assert_eq!(log.describe().last().map(String::as_str), Some("signing in by the agent (the terminal is offered)"));
+        // Told again with no line of its own to offer, it is the same sign-in with no way out.
+        log.apply(Event::SignInByAgent { on: true, escape: false });
+        assert_eq!(log.agent_signing, Some(false));
+        assert_eq!(log.describe().last().map(String::as_str), Some("signing in by the agent"));
+        log.apply(Event::SignInByAgent { on: false, escape: false });
+        assert_eq!(log.agent_signing, None);
+        assert!(log.describe().iter().all(|line| !line.contains("signing in")), "{:?}", log.describe());
+        // The program ending, or beginning again, is the end of it too.
+        log.apply(Event::SignInByAgent { on: true, escape: true });
+        log.apply(Event::Over);
+        assert_eq!(log.agent_signing, None);
+        log.apply(Event::SignInByAgent { on: true, escape: true });
+        log.apply(Event::Reset);
+        assert_eq!(log.agent_signing, None);
+        // A program that tells it with no `escape` (the field has a default) is a sign-in with no way out, and it goes through the wire as JSON as every event does.
+        let told = serde_json::to_value(Event::SignInByAgent { on: true, escape: true }).expect("an event is JSON");
+        let mut bare = told.clone();
+        bare.as_object_mut().expect("an object").remove("escape");
+        let (full, bare): (Event, Event) = (serde_json::from_value(told).expect("it reads back"), serde_json::from_value(bare).expect("it reads with no escape"));
+        assert!(matches!(full, Event::SignInByAgent { on: true, escape: true }), "{full:?}");
+        assert!(matches!(bare, Event::SignInByAgent { on: true, escape: false }), "{bare:?}");
+        // The press that answers it is a word of the window to the engine, and reads back as it was said.
+        let wire = serde_json::to_string(&Input::SignInAtTerminal).expect("an input is JSON");
+        assert_eq!(serde_json::from_str::<Input>(&wire).expect("it reads back"), Input::SignInAtTerminal, "{wire}");
     }
 
     #[test]

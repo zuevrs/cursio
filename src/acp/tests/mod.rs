@@ -1001,3 +1001,5 @@ mod omp_multi_select_tests;
 mod queue_in_its_own_folder;
 // omp 19.1.0 asks its `ask` tool as one `form` request with a page of HTML: the form read, the card, the answer and the bridge (b3661).
 mod omp_form_tests;
+// Where `Sign in` of a Thread goes when the agent's page ends in a code: the card's own line at the terminal of the pane, and the way out of the agent's own attempt; the way back after it.
+mod sign_in_route;
