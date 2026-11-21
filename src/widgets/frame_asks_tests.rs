@@ -341,6 +341,14 @@ const ROWS: &[Row] = &[
         reason: "one callback for each cause that may have left the link stopped, a few times a day at the most; it asks nothing while the window draws or stands still, there is no loop, and a scripted run has no watch",
     },
     Row {
+        file: "src/quick_entry_ui.rs",
+        calls: 1,
+        what: "the list of the quick-entry bar that was just opened: one more frame, because a box that is asked to scroll before its first frame drops the ask, so the lit row is brought into sight at the second frame",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "`list_drawn` is set at the end of the same frame, so the frame after finds the list drawn, scrolls it and asks nothing; a list that stands, or a bar with no list, asks nothing",
+    },
+    Row {
         file: "src/workspace/chrome_pill.rs",
         calls: 1,
         what: "the pill over the top left corner (design40) comes in or goes out while the pointer reaches the strip or leaves it: a glide of a few tenths of a second",
