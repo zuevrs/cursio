@@ -138,6 +138,13 @@ impl Switching {
         }
     }
 
+    /// The name that a Thread which takes the place of a screen is called by until it says its own: the title that the Thread had for its session (what the
+    /// agent named it, kept with the session by `Terminal::keep_thread_title`), and else its agent. Never what the program set as the title of its screen.
+    fn thread_name(&self) -> String {
+        let kept = self.back.as_ref().and_then(|back| back.session.as_deref()).and_then(|session| crate::thread_titles::recall(&self.agent, session));
+        kept.and_then(|title| crate::tabs::clean_title(&title)).unwrap_or_else(|| self.agent.clone())
+    }
+
     /// What the card says while the other form is on its way. While the agent's adapter is put on this computer for the first time it says
     /// that instead, with the seconds once they are worth telling (`adapters::preparing_line`, the words of the Thread's own start line).
     pub(super) fn words(&self) -> String {
@@ -361,6 +368,17 @@ impl Workspace {
         let badge = self.badges(&[id], &self.agents(cx)).into_iter().next()?;
         let mut held = Switching::new(switch.from.other(), switch.product.name(), self.head_name(id, cx), badge.face, badge.tint, Instant::now());
         held.back = back;
+        // A Thread that takes the place of a screen is called by its own name from the press on, and not by the title that the program set on the screen: that title
+        // is the program's state and its folder (`◇ Ready (proj)`) or has the program's own prefix (`devin: first words`), and the Thread is neither. What the cover
+        // says is what the pane wears when the cover is gone (`begin_switching`), so it is told here, once. A title that only says what every session of the agent
+        // says (`π > proj`) stays as it is, so that the name that the person saw does not change at the press.
+        if switch.from == Form::Terminal
+            && let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.read(cx))
+            && terminal.title.as_deref() == Some(held.name.as_str())
+            && !crate::tabs::is_default_title(&held.name, terminal.folder().as_deref())
+        {
+            held.name = held.thread_name();
+        }
         // A Thread that drew is kept as the picture that the card stands over (`switch_picture`).
         held.old = self.picture_to_keep(id, switch.from, cx);
         Some(held)
