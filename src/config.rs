@@ -952,8 +952,9 @@ impl<'de> Deserialize<'de> for CursorBlinkSpeed {
     }
 }
 
-/// The least and the most `font.line_height` may be.
-pub const LINE_HEIGHTS: (f32, f32) = (0.9, 1.6);
+/// The least and the most `font.line_height` may be: three quarters of the usual line to twice it, which is where Rex Beta's field (minus 25 to plus 100 per
+/// cent of the cell) stops. It was 0.9 to 1.6.
+pub const LINE_HEIGHTS: (f32, f32) = (0.75, 2.0);
 /// The most families `font.fallback` may name.
 pub const MOST_FALLBACKS: usize = 16;
 
@@ -5392,7 +5393,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # family: on for JetBrains Mono, Fira Code, Cascadia Code, Iosevka and their kind, off for Menlo and the rest.
 # A ligature is never formed across a change of colour or style, nor at the cursor.
 # ligatures = false
-# The height of a line, as a multiple of what the panes have always used (1.32 times the size): 0.9 to 1.6.
+# The height of a line, as a multiple of what the panes have always used (1.32 times the size): 0.75 to 2.
 # line_height = 1.0
 # light, regular or medium, or a number from 100 to 900 in steps of 10 (300 is light, 400 regular, 500 medium); a family that has no face
 # of that weight is drawn in the nearest one it has, and a family with one face only is not changed by a number.
