@@ -14,7 +14,10 @@ use std::path::PathBuf;
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
-const DROID: crate::welcome::Agent = crate::welcome::Agent::Droid;
+/// Droid has no name of its own in `welcome::Agent` (which names the nine that were variants): the agent is made from its card.
+fn droid_agent() -> crate::welcome::Agent {
+    crate::welcome::Agent::from(crate::vendors::VendorId::Droid)
+}
 
 /// Whether the environment of this test run names a home for Droid, which this test must not use (it would write into a folder that is not the throwaway one).
 fn droid_home_is_named() -> bool {
@@ -90,10 +93,10 @@ fn the_head_of_a_droid_pane_offers_to_set_it_up_and_the_pill_puts_the_hooks_into
     assert!(!droid_folder().exists(), "the throwaway home has no Droid in it yet");
     look(cx, &opened);
     // Before: a Droid that says nothing and has nothing of Cursio's in its folder is the pill's case, as Claude Code's is.
-    assert_eq!(silence(cx, &opened, false), Some(crate::rail::Silence::SetUp(DROID)), "the head of the pane offers `Set up Droid`");
+    assert_eq!(silence(cx, &opened, false), Some(crate::rail::Silence::SetUp(droid_agent())), "the head of the pane offers `Set up Droid`");
     let entry = entry_of(cx, &opened, 1);
-    assert_eq!((entry.name.as_str(), entry.silence), ("Droid", Some(crate::rail::Silence::SetUp(DROID))), "and so does the rail: {entry:?}");
-    assert_eq!(DROID.title(), "Droid", "the pill's words are `Set up` and the card's name");
+    assert_eq!((entry.name.as_str(), entry.silence), ("Droid", Some(crate::rail::Silence::SetUp(droid_agent()))), "and so does the rail: {entry:?}");
+    assert_eq!(droid_agent().title(), "Droid", "the pill's words are `Set up` and the card's name");
 
     press_set_up(cx, &opened);
 
@@ -123,7 +126,7 @@ fn after_the_pill_the_head_reads_the_state_of_a_droid_as_it_does_for_the_others(
     press_set_up(cx, &opened);
     // The folder is done: the pill is gone, and a Droid that began before it was and works with no word of its own is the one that wants a restart.
     assert_eq!(silence(cx, &opened, false), None, "no `Set up Droid` is left in the head");
-    assert_eq!(silence(cx, &opened, true), Some(crate::rail::Silence::Restart(DROID)), "a Droid that began before the hooks says how it is from its next start");
+    assert_eq!(silence(cx, &opened, true), Some(crate::rail::Silence::Restart(droid_agent())), "a Droid that began before the hooks says how it is from its next start");
     // The next Droid says how it is through its hooks, as Claude Code's does: the same look, no pill and nothing guessed from the screen.
     cx.update(|cx| {
         let ws = opened.2.read(cx);
@@ -172,7 +175,7 @@ fn the_hooks_of_a_person_who_has_some_are_kept_when_the_pill_is_pressed(cx: &mut
     std::fs::create_dir_all(droid_folder()).expect("a folder in the throwaway home");
     std::fs::write(droid_folder().join("hooks.json"), mine).expect("his hooks");
     look(cx, &opened);
-    assert_eq!(silence(cx, &opened, false), Some(crate::rail::Silence::SetUp(DROID)), "his own hook is not Cursio's: the pill is still offered");
+    assert_eq!(silence(cx, &opened, false), Some(crate::rail::Silence::SetUp(droid_agent())), "his own hook is not Cursio's: the pill is still offered");
     press_set_up(cx, &opened);
     let hooks = hooks_file();
     let stop: Vec<String> = hooks["Stop"].as_array().expect("Stop entries").iter().filter_map(|entry| entry["hooks"][0]["command"].as_str()).map(str::to_string).collect();
