@@ -10,7 +10,7 @@
 //! variable `PARITY_TABLE_OUT` names where it is set, for whoever reads the sweep.
 
 use super::wake::Wake;
-use super::{DEFAULT_EFFORT_LOOK, MarkInk, VendorId, settings_door};
+use super::{DEFAULT_EFFORT_LOOK, MarkInk, SignInRoute, VendorId, settings_door};
 use std::fmt::Write as _;
 
 /// The columns of the table, in the order of the cells that `cells` makes.
@@ -68,6 +68,11 @@ struct SignIn {
     ways: &'static [Way],
     /// Where the row comes from: a probe, a saved page or the code, and what was and was not run. A row that is `NotSeen` says here what is known instead.
     source: &'static str,
+    /// Where `Sign in` of a Thread goes for this card (`VendorSpec::sign_in_route`): the agent drives the browser (`InThread`), or the card's own `sign_in` line runs at the terminal of the pane
+    /// (`AtTerminal`), which is where a page that ends in a code to paste can be finished.
+    route: SignInRoute,
+    /// Why the card has that route: what was seen, by whom and when, or that the card is kept as it was.
+    route_why: &'static str,
 }
 
 /// The ways to sign in inside a Thread, one row for each card. A way that was only OFFERED by an `initialize` has not been carried through unless its source says so: until now one was
@@ -76,67 +81,93 @@ static SIGN_IN: [SignIn; 13] = [
     SignIn {
         id: VendorId::Claude,
         ways: &[Way::NotSeen],
+        route: SignInRoute::InThread,
+        route_why: "its two ways are terminal ways already (`Login::Terminal`), run at the terminal of the pane; the route is not asked of them",
         source: "its saved handshake (`acp/tests/wires/claude-0.99.0-handshake.jsonl`) offers two terminal ways, `claude-ai-login` and `console-login`; no login of it was run in a Thread and the real checks have no row for it",
     },
     SignIn {
         id: VendorId::Codex,
         ways: &[Way::AgentDrives, Way::OwnKey],
+        route: SignInRoute::InThread,
+        route_why: "kept as it was: the agent drives `chat-gpt`; a page that asks for a code is the case of the Thread's `Sign in at the terminal` (`codex login`)",
         source: "its saved handshake (`acp/tests/wires/codex-2.3.0-handshake.jsonl`): `chat-gpt` and `chat-gpt-device-code` have no type, `api-key` is a key of the person's own; only frames were run, in tests",
     },
     SignIn {
         id: VendorId::Omp,
         ways: &[Way::NotSeen],
+        route: SignInRoute::InThread,
+        route_why: "kept as it was: no page of it was seen to end in a code",
         source: "its saved handshake (`acp/tests/wires/omp-18.13.3-acp-handshake.jsonl`) offers `agent` (the credentials already under `~/.omp`) and a terminal way (`--acp-terminal-auth`), and omp also signs in over its own `login` calls (`acp/tests/omp_login.rs`, typed frames); no real login was seen",
     },
     SignIn {
         id: VendorId::Pi,
         ways: &[Way::TerminalOpened],
+        route: SignInRoute::InThread,
+        route_why: "kept as it was: its way is a terminal way already, run at the terminal of the pane",
         source: "its saved handshake of a pi that was not signed in (`acp/tests/wires/pi-0.0.34-handshake-unsigned.jsonl`): `pi_terminal_login`, type `terminal`, args `--terminal-login`",
     },
     SignIn {
         id: VendorId::Cursor,
         ways: &[Way::NotSeen],
+        route: SignInRoute::InThread,
+        route_why: "kept as it was: no page of it was seen to end in a code",
         source: "the way `cursor_login` (\"Run 'agent login' first\") is a typed frame of `acp/tests/auth.rs` and the note of `acp::auth::AuthMethod::about`; no handshake of a Cursor that is signed out is saved and no real login was seen",
     },
     SignIn {
         id: VendorId::OpenCode,
         ways: &[Way::NotSeen],
+        route: SignInRoute::InThread,
+        route_why: "kept as it was: its way is a terminal way already (`opencode auth login`), run at the terminal of the pane",
         source: "read in OpenCode's own source, 1.19.0 and 2.2.7 (a way named by `_meta[\"terminal-auth\"]`, `opencode auth login`; the tests of `acp/auth.rs`); never run",
     },
     SignIn {
         id: VendorId::Gemini,
         ways: &[Way::AgentDrives, Way::OwnKey],
+        route: SignInRoute::AtTerminal,
+        route_why: "its `oauth-personal` is Google's sign-in, as Antigravity's, whose page ended in a code (the owner, 2026-11-21); Gemini's own page was not run, so this follows Antigravity's and is not seen",
         source: "the probe of `gemini --acp` 0.68.0 on 2026-11-18 (`initialize` only, the ids were read): `oauth-personal`, `vertex-ai` and `gateway` have no type, `gemini-api-key` is a key of the person's own (`acp/tests/gemini_dialect.rs`)",
     },
     SignIn {
         id: VendorId::Grok,
         ways: &[Way::AgentDrives, Way::OwnKey],
+        route: SignInRoute::AtTerminal,
+        route_why: "the owner signed in to Grok in a Thread on 2026-11-21 and the last page of the browser gave a code to paste, which a Thread has no place for",
         // Mended to the NEW fact (pack_grok_real_look_card_m): the real `initialize` of 1.0.89 offers two ways, not the one that the first probe of 2026-11-18 was taken to say.
         source: "the real `initialize` of `grok agent stdio` 1.0.89 (the run of 2026-11-21, typed in `acp/tests/grok_real_wire.rs`): `xai.api_key` is a key of the person's own and `grok.com`, named `Grok`, has no type; a sign-in that was carried through was not run (`acp/tests/grok_dialect.rs` still holds the older shape with the one way)",
     },
     SignIn {
         id: VendorId::Dsh,
         ways: &[Way::NotSeen],
+        route: SignInRoute::InThread,
+        route_why: "kept as it was: it offers no way and signs in on its own first screen",
         source: "its saved handshake (`acp/tests/wires/dsh-0.0.1-handshake.jsonl`) offers no way at all (`authMethods: []`); what a dsh that is signed out does in a Thread was not recorded, it signs in on its own first screen",
     },
     SignIn {
         id: VendorId::Droid,
         ways: &[Way::AgentDrives, Way::OwnKey],
+        route: SignInRoute::InThread,
+        route_why: "kept as it was: `device-pairing` was carried through in a Thread by the owner on 2026-11-20 and needs no pasted code",
         source: "the probe of Droid 1.14.0 on 2026-11-18 (`initialize` only): `device-pairing` (named `Login`) and `factory-api-key`; `device-pairing` was carried through by the owner on 2026-11-20: the agent asked to open a link and the Thread showed `Open auth.factory.ai in your browser?`",
     },
     SignIn {
         id: VendorId::Hermes,
         ways: &[Way::TerminalOpened, Way::AgentDrives],
+        route: SignInRoute::InThread,
+        route_why: "kept as it was: `hermes-setup` is a terminal way already, run at the terminal of the pane",
         source: "`hermes-setup` (type `terminal`, args `--setup`) and `custom` (the credentials of the configured provider) from the shapes of the real handshake that the capture `vendors/traces/hermes/hermes_read.jsonl` copies (a stand-in typed from them, `acp/tests/hermes_wire.rs`); no real login was seen",
     },
     SignIn {
         id: VendorId::Antigravity,
         ways: &[Way::AgentDrives, Way::OwnKey],
+        route: SignInRoute::AtTerminal,
+        route_why: "the owner on 2026-11-21: the browser page of Antigravity ended in a Google code to paste, which a Thread has no place for",
         source: "the real `initialize` of `agy acp` 1.5.11 (`acp/tests/antigravity.rs`): `oauth-personal`, `oauth-business` and `agent-platform` have no type, `gemini-api-key` is a key of the person's own; no login was run",
     },
     SignIn {
         id: VendorId::Devin,
         ways: &[Way::AgentDrives],
+        route: SignInRoute::AtTerminal,
+        route_why: "the owner on 2026-11-21: the browser page of Devin gave a one-time code to paste, which a Thread has no place for",
         source: "what `devin acp` answered to `initialize` (`acp/tests/devin_terminals.rs`): one way, `devin-browser`, named `Log in with browser`, with no type",
     },
 ];
@@ -299,15 +330,22 @@ fn markdown(cards: &[VendorId]) -> String {
             let _ = writeln!(out, "- {column}: empty on {} of {} cards ({})", empty.len(), rows.len(), empty.join(", "));
         }
     }
-    let _ = writeln!(out, "\n| agent | way to sign in inside the Thread | source |\n|---|---|---|");
+    let _ = writeln!(out, "\n| agent | way to sign in inside the Thread | where `Sign in` goes | source | why that route |\n|---|---|---|---|---|");
     for &id in cards {
         let name = id.spec().display_name;
         match SIGN_IN.iter().find(|row| row.id == id) {
             Some(row) => {
-                let _ = writeln!(out, "| {name} | {} | {} |", row.ways.iter().map(|way| way.words()).collect::<Vec<_>>().join(", "), row.source.replace('|', "\\|"));
+                let route = if row.route == SignInRoute::AtTerminal { "at the terminal" } else { "in the Thread" };
+                let _ = writeln!(
+                    out,
+                    "| {name} | {} | {route} | {} | {} |",
+                    row.ways.iter().map(|way| way.words()).collect::<Vec<_>>().join(", "),
+                    row.source.replace('|', "\\|"),
+                    row.route_why.replace('|', "\\|")
+                );
             }
             None => {
-                let _ = writeln!(out, "| {name} | no row | |");
+                let _ = writeln!(out, "| {name} | no row | | | |");
             }
         }
     }
@@ -356,6 +394,22 @@ fn the_table_of_ways_to_sign_in_has_one_row_for_each_card_and_a_source_for_every
         assert!(row.ways.len() == 1 || !row.ways.contains(&Way::NotSeen), "{}: not seen stands alone, a card with a way seen has no other that was not", id.spec().display_name);
         assert!(row.source.trim().len() > 20, "{}: a row says where it was read, or what is known instead of a way", id.spec().display_name);
     }
+}
+
+#[test]
+fn the_route_of_each_row_is_the_cards_own_and_a_card_that_signs_in_at_the_terminal_has_a_line_to_run_and_a_way_that_the_agent_drives() {
+    for row in &SIGN_IN {
+        let card = row.id.spec();
+        assert_eq!(card.sign_in_route, row.route, "{}: the table and the card say where `Sign in` of a Thread goes", card.display_name);
+        assert!(row.route_why.trim().len() > 20, "{}: the route says why it is the one it is", card.display_name);
+        if row.route == SignInRoute::AtTerminal {
+            assert!(!card.sign_in.trim().is_empty(), "{}: a card that signs in at the terminal has the line to run there", card.display_name);
+            assert!(row.ways.contains(&Way::AgentDrives), "{}: the route turns the ways that the agent drives into its line, and a card with none has nothing to turn", card.display_name);
+        }
+    }
+    // The four whose page was seen to end in a code, or follows one that was (Gemini), and no other.
+    let at_terminal: Vec<VendorId> = SIGN_IN.iter().filter(|row| row.route == SignInRoute::AtTerminal).map(|row| row.id).collect();
+    assert_eq!(at_terminal, [VendorId::Gemini, VendorId::Grok, VendorId::Antigravity, VendorId::Devin]);
 }
 
 #[test]

@@ -235,6 +235,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "its help names two ways to list the models, `gemini models` and `--list-models` (0.68.0, 2026-11-21), and neither was run to see what it prints; a session made only to read them has no way back, for its `initialize` lists no `sessionCapabilities` and `session/list` answers -32601" },
     screen_only: &[],
+    // Gemini CLI signs in with the same Google page as Antigravity, which ends in a code to paste: `Sign in` opens its own first screen at the terminal of the pane.
+    sign_in_route: super::SignInRoute::AtTerminal,
 };
 
 /// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`), which a real `session/new` of 0.68.0 (2026-11-21) gives again id for id: Default "prompts for approval", Auto Edit `autoEdit` (the edits

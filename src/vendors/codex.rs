@@ -210,6 +210,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         "init", "recap", "agents", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage",
         "debug-config", "title", "statusline", "pets", "apps", "quit", "exit", "feedback", "ps", "stop", "subagents",
     ],
+    // The agent drives the browser and a page of its own that comes back to a port of this Mac: nothing is pasted, so a Thread signs in by `authenticate` as it did.
+    sign_in_route: super::SignInRoute::InThread,
 };
 
 /// What kind each of Codex's modes is (`mode_look`), from the words of its own presets (the adapter's options in `chat_options.rs`): Read-only, Workspace access "edit

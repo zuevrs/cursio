@@ -296,4 +296,6 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "its models come in the answer to a new session, so asking for them would leave a session in the person's list" },
     screen_only: &[],
+    // Its way to sign in is a terminal way of its own (`hermes acp --setup`), which a Thread already runs at the pane's terminal: nothing here changes.
+    sign_in_route: super::SignInRoute::InThread,
 };

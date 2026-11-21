@@ -538,4 +538,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "`devin models list` exists and its output was never seen, so nothing reads it" },
     screen_only: &[],
+    // Devin's page gives a one-time code that a person pasted into a Thread and the agent never saw (the owner's words, 2026-11-21): `Sign in` runs `devin auth login` at the terminal
+    // of the pane, whose screen has a way to paste a token.
+    sign_in_route: super::SignInRoute::AtTerminal,
 };

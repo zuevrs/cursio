@@ -684,6 +684,20 @@ pub struct VendorSpec {
     /// of the window (`chat_offer`) does not hold already: every agent's screen has the common ones, and this list is what one agent's screen has besides. A name that the agent
     /// advertises, or that a skill is called, stays the agent's whatever stands here. Empty where nothing is known to be missing.
     pub screen_only: &'static [&'static str],
+    /// Where `Sign in` goes in a Thread of this agent (`SignInRoute`): the agent drives the browser itself (`authenticate`), or the card's own `sign_in` line is run at the
+    /// terminal of the pane. An agent whose page ends in a code to paste has no place in a Thread for it, so its card says `AtTerminal`.
+    pub sign_in_route: SignInRoute,
+}
+
+/// Where a Thread sends `Sign in` for an agent (`VendorSpec::sign_in_route`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignInRoute {
+    /// The agent signs itself in when it is asked to (`authenticate`) and the page it opens in the browser needs nothing from the person but a press: what a
+    /// way is that says no `type`, for every card that has not been seen to end in a code.
+    InThread,
+    /// The card's own `sign_in` line is run at the terminal of the pane, for a page that ends in a code that the person has to paste somewhere and a Thread has no
+    /// place for it (Grok's, Antigravity's Google code, Devin's one-time code). It is the line that the first screen and Settings run, so the three say the same.
+    AtTerminal,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.
@@ -1767,6 +1781,13 @@ impl VendorSpec {
         } else {
             SendNow::StopsAndSends
         }
+    }
+
+    /// Whether the card's `sign_in` line is the agent's own first screen (`gemini`, `agy`, `droid`, where the line is only the program) and not a command that ends
+    /// when the person is signed in (`grok login`): the program goes on after the sign-in, so it is the person who ends it, and its end says nothing of whether
+    /// they were signed in.
+    pub fn sign_in_is_first_screen(&self) -> bool {
+        !self.sign_in.is_empty() && self.sign_in == self.tui_binary
     }
 }
 
