@@ -121,7 +121,12 @@ impl Way {
 pub(super) struct Looks {
     panes: std::collections::HashMap<PaneId, Way>,
     moving: bool,
+    /// The window was not in front at the last frame. It is its own word and not the fade's: the line round the pane that has the keyboard asks it whatever the fade is set to.
+    away: bool,
 }
+
+/// How much of its strength the line round the pane that has the keyboard keeps in a window that is not in front: Rex Beta draws it at 0.35 of what it draws in front.
+pub(super) const AWAY_LINE: f32 = 0.35;
 
 impl Looks {
     /// Looks at the panes of the tab in front once a frame: `wanted` is what each is to be now, `now` is the motion clock and `moves` whether the window
@@ -147,6 +152,16 @@ impl Looks {
     /// Whether a pane is still on its way, so that the window asks for another frame; at rest it asks for none.
     pub(super) fn moving(&self) -> bool {
         self.moving
+    }
+
+    /// Tells it whether the window is in front now: once a frame, before any pane or line is drawn.
+    pub(super) fn window_is_in_front(&mut self, in_front: bool) {
+        self.away = !in_front;
+    }
+
+    /// How much of its strength the line round the pane that has the keyboard has now: all of it in front, `AWAY_LINE` of it in a window that is not.
+    pub(super) fn line_strength(&self) -> f32 {
+        if self.away { AWAY_LINE } else { 1.0 }
     }
 
     /// Forgets every pane: the settings say that nothing fades, and a pane that is looked at again when they change begins where it is to be.
@@ -187,11 +202,12 @@ impl Workspace {
             amount: crate::config::fade_amount_of(self.config.fade_amount),
             window: self.config.fade_window_inactive,
         };
+        let in_front = crate::notify::window_active(window);
+        self.fades.window_is_in_front(in_front);
         if rule.is_off() {
             self.fades.clear();
             return;
         }
-        let in_front = crate::notify::window_active(window);
         let wanted_now: Vec<(PaneId, Fade)> = self
             .layout
             .panes

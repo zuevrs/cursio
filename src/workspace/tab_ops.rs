@@ -1136,8 +1136,12 @@ impl Workspace {
             Axis::Columns => event.position.x,
             Axis::Rows => event.position.y,
         };
-        let ratio = layout::ratio_for(drag.parent, drag.axis, GAP, f32::from(along));
+        // Near the middle of its room a divider takes the middle, and keeps it a little farther out (`pane_divider.rs`).
+        let (ratio, at_middle) = pane_divider::dragged(drag.parent, drag.axis, f32::from(along), drag.at_middle);
         let path = drag.path.clone();
+        if let Some(drag) = &mut self.drag {
+            drag.at_middle = at_middle;
+        }
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.root.set_ratio(&path, ratio);
             self.touch(cx);

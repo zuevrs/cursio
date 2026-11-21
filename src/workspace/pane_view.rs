@@ -1301,7 +1301,7 @@ impl Workspace {
             }
             return;
         }
-        self.drag = Some(Drag { path, axis, parent });
+        self.drag = Some(Drag { path, axis, parent, at_middle: false });
         cx.notify();
     }
 

@@ -592,6 +592,10 @@ mod pane_style_tests;
 mod autobalance;
 #[cfg(all(test, feature = "offscreen"))]
 mod autobalance_window_tests;
+// A divider that takes the middle near it and keeps its cursor while it is held (`pane_divider.rs`, zone S6 of the Rex polish pass).
+mod pane_divider;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_zone_window_tests;
 // A saved layout that names a pane that is not there, or one twice, comes back put right and says so once (b490, `build107`, t5).
 #[cfg(all(test, feature = "offscreen"))]
 mod restore_mended_tests;
@@ -1486,6 +1490,8 @@ struct Drag {
     path: Vec<bool>,
     axis: Axis,
     parent: Rect,
+    /// The divider is at the middle of its room because THIS drag took it there (`pane_divider.rs`): it keeps it a little farther out than it took it.
+    at_middle: bool,
 }
 
 /// What the window needs to hear from a workspace.
@@ -2660,7 +2666,11 @@ impl Render for Workspace {
             .when(!crate::caption::windows_window() || self.theme.glass, |root| root.bg(self.header_ground()))
             .key_context("Workspace")
             // A pane that is carried: the zone of the pane that the pointer is over says the box that shows where it would land.
-            .on_drag_move::<DraggedPane>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedPane>, _, cx| {
+            .on_drag_move::<DraggedPane>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedPane>, window, cx| {
+                // A pane in the hand is in a closed hand wherever the pointer is (Rex Beta's); the head that took it up wears an open one at rest and gave the carry that.
+                if cx.active_drag_cursor_style() != Some(gpui_kit::CursorStyle::ClosedHand) {
+                    cx.set_active_drag_cursor_style(gpui_kit::CursorStyle::ClosedHand, window);
+                }
                 this.carry_over(event.event.position, cx);
             }))
             // A row of an earlier session that is carried: the pane that the pointer is over shows the box that says what a drop does.
@@ -2848,6 +2858,8 @@ impl Render for Workspace {
         layer.extend(self.drop_preview(window));
         // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.
         layer.extend(self.render_park(area, window, cx));
+        // While a divider is held, the layer that keeps its cursor wherever the pointer goes (`pane_divider.rs`).
+        layer.extend(self.divider_shield());
         // The list that hides has its drawer over the panes. On the Glass the drawer lays no fill of its own (`drawer_fill`): what lies under its strip is cut away instead, so that the strip is the window's ground, which is
         // what the list shows (`layer_beside_drawer`). It is told here, after the panes are made, because a native page of the Browser keeps the drawer's fill and may have been made by them.
         let leaving = self.sidebar_leaving();

@@ -117,8 +117,9 @@ fn line(rect: Rect, width: f32, colour: Hsla) -> gpui_kit::Div {
 
 /// The elements that draw the line over the panes: the line at the pane that has the keyboard, and, while a fade is on its way, the one that goes out at
 /// the pane that had it. `panes` are where the panes are drawn now, `cue` is what `Memory::look` said.
-pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cue: Option<Cue>, theme: &Theme) -> Vec<gpui_kit::AnyElement> {
-    let colour = theme.focus_line(look.colour);
+pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cue: Option<Cue>, theme: &Theme, strength: f32) -> Vec<gpui_kit::AnyElement> {
+    // `strength` is how much of the line's own colour is drawn: all of it, or the part that a window that is not in front keeps (`pane_fade::AWAY_LINE`).
+    let colour = theme.focus_line(look.colour).opacity(strength);
     let width = look.strength.width();
     let rect_of = |id: PaneId| panes.iter().find(|(pane, _)| *pane == id).map(|(_, rect)| *rect);
     let Some(rect) = rect_of(focused) else {
@@ -178,7 +179,7 @@ impl Workspace {
         if look.is_today() || panes.len() < 2 {
             return Vec::new();
         }
-        elements(look, focused, panes, cue, &self.theme)
+        elements(look, focused, panes, cue, &self.theme, self.fades.line_strength())
     }
 }
 
