@@ -53,6 +53,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     default_acp_command: Some("gemini --acp"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
+    // `-i, --prompt-interactive` of the real help (0.68.0, 2026-11-21): "Execute the provided prompt and continue in interactive mode"; `-p, --prompt` runs "non-interactive (headless) mode" and ends after the answer.
     initial_prompt_flag: Some("-i "),
     config_env_var: Some("GEMINI_CLI_HOME"),
     config_env_vars: &["GEMINI_CLI_HOME"],
@@ -161,8 +162,11 @@ pub const SPEC: VendorSpec = VendorSpec {
         signed_in: super::first_hour::SignedIn { files: &[".gemini/oauth_creds.json"], vars: &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
+    // `-m, --model` of the real help (0.68.0, 2026-11-21): "Model  [string]".
     terminal_model_flag: Some("--model"),
     session: super::session_facts::SessionFacts {
+        // `-r, --resume` of the real help (0.68.0, 2026-11-21): "Resume a previous session. Use \"latest\" for most recent or index number (e.g. --resume 5)": it names no id. A switch from a Thread typed `gemini --resume ID` all the
+        // same and the screen showed the Thread's own words and answer (a second session file of the same history was written, which nothing reads). Nothing in the help forks a session, on a flag or a command.
         resume_words: &["gemini", "--resume"],
         format: None,
         fork: super::session_facts::ForkOnScreen::No,
@@ -194,9 +198,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     first_session_within_secs: None,
     customize: CUSTOMIZE,
-    // No saved `--help` of Gemini CLI to read a flag from, and its program could not be run where the helps were read: nothing is put on its line (Seen, not mended).
+    // NONE, as the real help leaves it: `-m, --model` is "Model  [string]" with no list of values (0.68.0, 2026-11-21) and no flag of it takes a level of thinking, so the one pick that a Thread could put on its screen's
+    // line is the model, and only a run that shows that the id which a Thread lists (`auto`, `gemini-2.5-pro` ...) is what `--model` takes would say so. Its help names two ways to list the models, and neither was run (`model_list`).
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
-    // Gemini lists no level of thinking in `session/new` (its source builds modes and models only: the fixture of `chat_options.rs`), and no page says that a setting forces one.
+    // Gemini lists no level of thinking in `session/new` (a real one of 0.68.0, 2026-11-21, has `modes` and `models` and no `configOptions`; the fixture of `chat_options.rs` says the same), its help has no flag for
+    // one, and no page says that a setting forces one.
     forced_effort: None,
     // The plan's table (section 4) did not check Gemini CLI on Windows: nothing is written.
     // No page was read that says how Gemini CLI is had on Windows (`Way::Unknown`), but the card's second line is for Homebrew, which Windows has not: its npm line is the one for it.
@@ -211,7 +217,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Gemini CLI on it" },
     air: &[],
     #[cfg(feature = "gui")]
-    model_list: super::model_list::ModelList::None { why: "no saved help of its program names a command that lists the models, and no recorded session of it shows one that leaves nothing behind" },
+    model_list: super::model_list::ModelList::None { why: "its help names two ways to list the models, `gemini models` and `--list-models` (0.68.0, 2026-11-21), and neither was run to see what it prints; a session made only to read them has no way back, for its `initialize` lists no `sessionCapabilities` and `session/list` answers -32601" },
     screen_only: &[],
 };
 
@@ -225,15 +231,14 @@ const MODE_LOOK: super::mode_look::ModeLook = {
     super::mode_look::ModeLook { modes: &[("default", AsksFirst), ("autoEdit", EditsOnly), ("yolo", FullAccess), ("plan", Plan)], others: &[] }
 };
 
-/// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`
-/// fixture `gemini`), so it is at least `Safe`. `--yolo` is the one start word our code names: it is on our own list of the words that mean
-/// no questions (`chat_ui/window_tests/agent_sheet_never.rs`), and the fixture words the mode of that name "Auto-approves all tools". Since
-/// b191 the card also holds `-y` (the deprecated spelling of `--yolo`) and `--approval-mode` (the choices default, auto_edit, yolo and plan), from
-/// the public page `docs/cli/cli-reference.md` of `google-gemini/gemini-cli` on `main`, which was read on 2026-10-25 (Gemini CLI is not
-/// installed on this Mac). A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`. Since fix120 (d2) every fact of
-/// this card says `not seen on a real help` where it ends, because none of them was read off a help that Gemini CLI printed: the public page, and
-/// the frames that `chat_options.rs` holds, are what they stand on (`power_new_flags_tests` pins the words). No other flag is added: nothing new
-/// was read, and a flag that was not read is not guessed.
+/// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs` fixture `gemini`, and the same words in a real `session/new`), so it is at
+/// least `Safe`. The rows were first made from the public page `docs/cli/cli-reference.md` of `google-gemini/gemini-cli` on `main` (read on 2026-10-25) and the frames of `chat_options.rs`; since 2026-11-21 every flag and
+/// value of them is read off the `--help` of a real Gemini CLI 0.68.0 (npm, run in a private home), and each `why` quotes the help's own words (`gemini_real_help_tests` reads them against the help as it printed them).
+/// What that help settled that the page had not: `-y` and `--yolo` are ONE line, `-y, --yolo`, and not marked deprecated (the page called `-y` the deprecated spelling); the choices of `--approval-mode` are exactly
+/// `default`, `auto_edit`, `yolo` and `plan`; it is `--experimental-acp` that is deprecated (`gemini --acp` is the start of a Thread). A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`:
+/// since 2026-11-21 that is also `-w, --worktree` (as on the cards of Claude Code, Codex and Cursor Agent), `--include-directories`, `--allowed-tools` (which names tools to run without confirmation and, as Claude Code's
+/// `--allowedTools`, does not say which are wide) and `-s, --sandbox`. No other flag is added: `--policy` and `--admin-policy` load policy files whose rules this table cannot read, so no level is read from them, and
+/// the rest of the help (`--acp`, `-e`, `-o`, `-r`, `--session-id` ...) names no power at all.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -241,31 +246,55 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             flags: &["--yolo", "-y"],
             value: None,
             level: super::power::Level::Full,
-            why: "the mode `yolo` is worded \"Auto-approves all tools\" in the fixture of chat_options.rs, and `--yolo` is on our list of words that mean no questions (agent_sheet_never.rs); the public cli-reference.md of gemini-cli (read on 2026-10-25) calls `-y` the deprecated spelling of it; not seen on a real help",
+            why: "`gemini --help` of 0.68.0 (read on 2026-11-21): `-y, --yolo` \"Automatically accept all actions\" is ONE line for both spellings and is not marked deprecated (the public cli-reference.md of gemini-cli, read on 2026-10-25, called `-y` the deprecated spelling); its `session/new` words the mode `yolo` \"Auto-approves all tools\", and `--yolo` is on our list of words that mean no questions (agent_sheet_never.rs)",
         },
         super::power::PowerWord {
             flags: &["--approval-mode"],
             value: Some("yolo"),
             level: super::power::Level::Full,
-            why: "the public cli-reference.md of gemini-cli (read on 2026-10-25) lists it among the choices of --approval-mode, and the fixture of chat_options.rs words the mode \"Auto-approves all tools\"; not seen on a real help",
+            why: "`gemini --help` of 0.68.0 (read on 2026-11-21) words this choice of `--approval-mode` \"yolo (auto-approve all tools)\"; its `session/new` words the mode of that name \"Auto-approves all tools\", and the public cli-reference.md of gemini-cli (read on 2026-10-25) lists it too",
         },
         super::power::PowerWord {
             flags: &["--approval-mode"],
             value: Some("auto_edit"),
             level: super::power::Level::Edits,
-            why: "the public cli-reference.md of gemini-cli (read on 2026-10-25) lists it among the choices of --approval-mode, and the fixture of chat_options.rs words its mode `autoEdit` \"Auto-approves edit tools\"; not seen on a real help",
+            why: "`gemini --help` of 0.68.0 (read on 2026-11-21) words this choice of `--approval-mode` \"auto_edit (auto-approve edit tools)\"; its `session/new` words the mode `autoEdit` \"Auto-approves edit tools\": files change without asking, commands still ask",
         },
         super::power::PowerWord {
             flags: &["--approval-mode"],
             value: Some("plan"),
             level: super::power::Level::Safe,
-            why: "not raised: the fixture of chat_options.rs words the mode \"Read-only mode\"; not seen on a real help",
+            why: "not raised: `gemini --help` of 0.68.0 (read on 2026-11-21) words this choice of `--approval-mode` \"plan (read-only mode)\", and its `session/new` words the mode \"Read-only mode\"",
         },
         super::power::PowerWord {
             flags: &["--approval-mode"],
             value: Some("default"),
             level: super::power::Level::Safe,
-            why: "not raised: the fixture of chat_options.rs words the mode \"Prompts for approval\", which is what the floor says already; not seen on a real help",
+            why: "not raised: `gemini --help` of 0.68.0 (read on 2026-11-21) words this choice of `--approval-mode` \"default (prompt for approval)\", which is what the floor says already (its `session/new` words the mode \"Prompts for approval\")",
+        },
+        super::power::PowerWord {
+            flags: &["-w", "--worktree"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `gemini --help` of 0.68.0 (read on 2026-11-21): `-w, --worktree` \"Start Gemini in a new git worktree\"; the session works in another checkout and asks for what its other words say, so it is named and not counted",
+        },
+        super::power::PowerWord {
+            flags: &["--include-directories"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `gemini --help` of 0.68.0 (read on 2026-11-21): `--include-directories` \"Additional directories to include in the workspace\"; it widens where the tools may work and not whether they ask",
+        },
+        super::power::PowerWord {
+            flags: &["--allowed-tools"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `gemini --help` of 0.68.0 (read on 2026-11-21): `--allowed-tools` \"Tools that are allowed to run without confirmation\" (marked DEPRECATED there, for the Policy Engine); it names tools and the help does not say which of them are wide, so no level can be read from it",
+        },
+        super::power::PowerWord {
+            flags: &["-s", "--sandbox"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `gemini --help` of 0.68.0 (read on 2026-11-21): `-s, --sandbox` \"Run in sandbox?\"; it asks the program to run in its sandbox and says nothing of what is asked before a tool runs, so it is named and not counted",
         },
     ],
     // What each mode of a Gemini CLI Thread means (build76): the ids are the CLI's own as its ACP mode says them (`autoEdit`, where the flag
@@ -275,25 +304,25 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             id: "default",
             name: "default",
             level: super::power::Level::Safe,
-            why: "the agent words it \"Prompts for approval\" (chat_options.rs fixture `gemini`), which is what the floor says",
+            why: "the agent words it \"Prompts for approval\" (chat_options.rs fixture `gemini`; the same words in a real `session/new` of 0.68.0, 2026-11-21), which is what the floor says",
         },
         super::power::ModePower {
             id: "autoEdit",
             name: "auto edit",
             level: super::power::Level::Edits,
-            why: "the agent words it \"Auto-approves edit tools\" (chat_options.rs fixture `gemini`): files change without asking, commands still ask",
+            why: "the agent words it \"Auto-approves edit tools\" (chat_options.rs fixture `gemini`; the same words in a real `session/new` of 0.68.0, 2026-11-21): files change without asking, commands still ask",
         },
         super::power::ModePower {
             id: "yolo",
             name: "yolo",
             level: super::power::Level::Full,
-            why: "the agent words it \"Auto-approves all tools\" (chat_options.rs fixture `gemini`), and `--yolo` above is Full on the same words",
+            why: "the agent words it \"Auto-approves all tools\" (chat_options.rs fixture `gemini`; the same words in a real `session/new` of 0.68.0, 2026-11-21), and `--yolo` above is Full on the same words",
         },
         super::power::ModePower {
             id: "plan",
             name: "plan",
             level: super::power::Level::Safe,
-            why: "the agent words it \"Read-only mode\" (chat_options.rs fixture `gemini`)",
+            why: "the agent words it \"Read-only mode\" (chat_options.rs fixture `gemini`; the same words in a real `session/new` of 0.68.0, 2026-11-21)",
         },
     ],
     bare: None,

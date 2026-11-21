@@ -476,11 +476,14 @@ fn the_cards_that_have_no_flag_of_power_in_their_help_say_so_and_pi_is_full_by_w
 }
 
 #[test]
-fn every_fact_of_geminis_table_says_that_it_was_not_seen_on_a_real_help_and_groks_says_where_it_was_read() {
+fn every_fact_of_geminis_table_says_which_real_help_it_was_read_off_and_groks_says_where_it_was_read() {
+    // Mended to the new fact: a real Gemini CLI 0.68.0 was run on 2026-11-21 and its `--help` read, so no row says `not seen on a real help` any more; each one says which help and the day
+    // (`gemini_real_help_tests` reads the flags and the values of the rows against that help, word for word).
     let gemini = VendorId::Gemini.spec();
     assert!(!gemini.power.words.is_empty());
     for word in gemini.power.words {
-        assert!(word.why.contains("not seen on a real help"), "gemini: a fact that no real help was read for says so: {word:?}");
+        assert!(!word.why.contains("not seen on a real help"), "gemini: its help was seen: {word:?}");
+        assert!(word.why.contains("0.68.0") && word.why.contains("read on 2026-11-21"), "gemini: a row says which help it was read off, and when: {word:?}");
     }
     // Mended to the NEW fact (pack_grok_real_look_card_m): the help of Grok WAS seen (1.0.89, run once on 2026-11-21), so its card has words, and each says which help or page it was read in (`grok_real_card_tests.rs` holds the words themselves).
     assert!(VendorId::Grok.spec().power.is_known());
