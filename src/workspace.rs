@@ -962,6 +962,9 @@ mod strip_bottom_tests;
 mod strip_hide;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_hide_tests;
+// The margin that keeps the strip that hides and the way it moves (a fade of 120 ms with a slide of eight points, no wait): Rex Beta's numbers, read for the strip.
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_motion_tests;
 // A switch of agent that would end what the old agent left running asks first (b2080): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod leaving_switch_window_tests;

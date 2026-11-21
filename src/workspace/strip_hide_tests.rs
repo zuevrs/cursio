@@ -1,20 +1,20 @@
 //! The strip of the horizontal tabs that hides until the pointer is at its edge (`tabs_hide = "auto"` with `tabs = "horizontal"`, his A1039f: «и даже скрывать их и показывать только при наведении»), in windows of
-//! GPUI's test platform with stand-in panes. It is the list's drawer (`sidebar_hide_tests.rs`) read for the strip: the same edge of six points, the same 400 ms, the same things that hold it (a menu of a tab, a
-//! rename, a carried tab, the card of a tab) and the same key. The strip along the top comes back into the bar's row and the strip at the foot comes OVER the panes, which do not move for either; the bar that holds
-//! the traffic lights is there all the time. Where the strip stands is `strip_bottom_tests.rs`; the time in these tests is the test's (`sidebar_hide_tests::pass`), never the wall's.
+//! GPUI's test platform with stand-in panes. It is the list's drawer (`sidebar_hide_tests.rs`) read for the strip: the same things that hold it (a menu of a tab, a rename, a carried tab, the card of a tab) and the
+//! same key, with the strip's OWN reach (Rex Beta's numbers: the band is its row, a margin of twelve points keeps it, nothing waits; the list's drawer keeps its six points and its 400 ms). The strip along the top
+//! comes back into the bar's row and the strip at the foot comes OVER the panes, which do not move for either; the bar that holds the traffic lights is there all the time. Where the strip stands is
+//! `strip_bottom_tests.rs`, the band and the motion are `strip_motion_tests.rs`; the time in these tests is the test's (`sidebar_hide_tests::pass`), never the wall's.
 
 use super::popover_kit::spots;
-use super::sidebar_hide_tests::{self as list, GUTTER, draw, edit, leave, motion, offered, pass, point_at, press_at, read, run, settle, type_key};
+use super::sidebar_hide_tests::{self as list, GUTTER, draw, edit, leave, offered, pass, point_at, press_at, read, run, settle, type_key};
 use super::strip_bottom_tests::{WINDOW_HEIGHT, all_boxes, frames, inside, panes_span, set_place, spot, strip_scene};
 use super::*;
-use crate::config::{StripAt, TabsHide, TabsLayout};
+use crate::config::{PaneStyle, StripAt, TabsHide, TabsLayout};
 use crate::palette::Choice;
-use crate::sidebar::hide::{Cause, EDGE, LEAVE};
+use crate::sidebar::hide::Cause;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::TestAppContext;
-use std::time::Duration;
 
-/// Where the pointer rests to bring the strip at the foot (inside the edge of six points), a place in the row it then has, and the same for the strip along the top.
+/// Where the pointer rests to bring the strip at the foot (at the window's very edge, which is in the row it has), a place in the middle of that row, and the same for the strip along the top.
 const AT_THE_FOOT: f32 = WINDOW_HEIGHT - 2.0;
 const IN_THE_ROW_AT_THE_FOOT: f32 = WINDOW_HEIGHT - 20.0;
 const AT_THE_TOP: f32 = 2.0;
@@ -24,6 +24,15 @@ const ALONG: f32 = 500.0;
 const OVER_THE_PANES: f32 = 300.0;
 /// The left of the row, in the rim before the first piece: a press there falls on the row itself.
 const IN_THE_RIM: f32 = 3.0;
+
+/// Puts the look back when a test is done: in the test binary the style is a thread's own, and a thread may run more than one test.
+pub(super) struct Restore;
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        crate::design::set_pane_style(PaneStyle::Comfortable);
+    }
+}
 
 fn up(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
     read(cx, workspace, |ws| ws.strip_is_up())
@@ -62,45 +71,47 @@ fn a_strip_that_hides_at_the_foot_is_not_drawn_and_the_panes_have_the_room_it_ha
 }
 
 #[gpui_kit::test]
-fn the_pointer_at_the_bottom_edge_brings_the_strip_over_panes_that_do_not_move_and_it_goes_when_the_pointer_leaves(cx: &mut TestAppContext) {
+fn the_pointer_in_the_row_at_the_foot_brings_the_strip_over_panes_that_do_not_move_and_it_goes_when_the_pointer_leaves(cx: &mut TestAppContext) {
     let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Auto);
     let before = panes_span(cx, &workspace);
     point_at(cx, handle, ALONG, AT_THE_FOOT);
     assert!(up(cx, &workspace));
     assert_eq!(cause(cx, &workspace), Some(Cause::Pointer), "the pointer brought it, so the pointer going away takes it");
     frames(cx, handle);
-    // The row is the last `bar_row()` of the window, as wide as the window, and all that the strip is made of stands in it.
+    // The row is the last `foot_row()` of the window, as wide as the window, and all that the strip is made of stands in it.
     let foot = spot(cx, handle, "strip-foot");
-    let bar = bar_row();
-    assert!(foot[0].abs() <= 0.6 && (foot[2] - 1000.0).abs() <= 0.6 && (foot[1] - (WINDOW_HEIGHT - bar)).abs() <= 0.6 && (foot[3] - bar).abs() <= 0.6, "the foot of the window: {foot:?}");
+    let row = foot_row();
+    assert!(foot[0].abs() <= 0.6 && (foot[2] - 1000.0).abs() <= 0.6 && (foot[1] - (WINDOW_HEIGHT - row)).abs() <= 0.6 && (foot[3] - row).abs() <= 0.6, "the foot of the window: {foot:?}");
     for name in PIECES {
         let at = spot(cx, handle, name);
         assert!(inside(at, foot), "{name} {at:?} is in the row {foot:?}");
     }
     assert_eq!(panes_span(cx, &workspace), before, "the panes did not move for it");
     assert_eq!(say(cx, &workspace), "strip: at the bottom, hides: strip up (pointer)\n");
-    // It is gone 400 ms after the pointer has left it.
+    // MENDED (the strip had the list's 400 ms, and was gone 450 ms after the pointer left): it waits for nothing, so the move of the pointer over the panes is the move that takes it away.
     point_at(cx, handle, ALONG, OVER_THE_PANES);
-    pass(cx, handle, 300);
-    assert!(up(cx, &workspace), "300 ms after the pointer left: not yet");
-    pass(cx, handle, 150);
-    assert!(!up(cx, &workspace), "450 ms after: gone");
+    assert!(!up(cx, &workspace), "the pointer is far past the row and its margin: gone with that move, no time passed");
     frames(cx, handle);
     assert!(spots(cx, handle, "strip-foot").is_empty() && spots(cx, handle, "tab-strip").is_empty(), "and not drawn");
     assert_eq!(panes_span(cx, &workspace), before);
 }
 
 #[gpui_kit::test]
-fn the_edge_of_the_strip_is_six_points_along_the_whole_bottom_and_the_row_it_has_is_not_an_edge(cx: &mut TestAppContext) {
-    assert_eq!(EDGE, 6.0, "the list's own margin, read for the strip");
+fn the_band_of_the_strip_at_the_foot_is_as_deep_as_its_row_along_the_whole_width_and_the_margin_past_it_brings_nothing(cx: &mut TestAppContext) {
+    // MENDED (this pinned `EDGE == 6.0`, the list's own six points read for the strip, and the row it has as no edge): the strip's band is its row, `foot_row()` deep from the window's foot, and
+    // the twelve points past it keep a strip that is up and bring none (`design::STRIP_MARGIN`). The list's six points are the list's (`sidebar_hide_tests.rs`).
     let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Auto);
+    let row = foot_row();
     for (x, y, comes) in [
         (ALONG, WINDOW_HEIGHT - 5.9, true),
-        (ALONG, WINDOW_HEIGHT - EDGE, false),
+        (ALONG, WINDOW_HEIGHT - 6.0, true),
         (ALONG, WINDOW_HEIGHT, true),
         (0.0, WINDOW_HEIGHT - 2.0, true),
         (999.0, WINDOW_HEIGHT - 2.0, true),
-        (ALONG, WINDOW_HEIGHT - bar_row() + 1.0, false),
+        (ALONG, WINDOW_HEIGHT - row + 1.0, true),
+        (ALONG, WINDOW_HEIGHT - row, false),
+        (ALONG, WINDOW_HEIGHT - row - 6.0, false),
+        (ALONG, WINDOW_HEIGHT - row - crate::design::STRIP_MARGIN, false),
         (ALONG, OVER_THE_PANES, false),
         (3.0, OVER_THE_PANES, false),
         (ALONG, 2.0, false),
@@ -114,27 +125,26 @@ fn the_edge_of_the_strip_is_six_points_along_the_whole_bottom_and_the_row_it_has
 }
 
 #[gpui_kit::test]
-fn the_strip_stays_while_the_pointer_is_in_its_row_and_a_pointer_that_comes_back_in_time_keeps_it(cx: &mut TestAppContext) {
-    assert_eq!(LEAVE, Duration::from_millis(400));
+fn the_strip_stays_while_the_pointer_is_in_its_row_and_goes_with_the_move_that_takes_it_past_the_margin_with_no_wait(cx: &mut TestAppContext) {
+    // MENDED (this pinned `LEAVE == 400 ms`, waits of 300 ms that still kept the strip, a count that began again for a pointer that came back, and a strip gone 450 ms after the pointer left the window): the strip
+    // waits for nothing, and it is the pointer's own move out of the row and its margin that takes it away.
     let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Auto);
     point_at(cx, handle, ALONG, AT_THE_FOOT);
     point_at(cx, handle, ALONG, IN_THE_ROW_AT_THE_FOOT);
     pass(cx, handle, 1000);
     assert!(up(cx, &workspace), "the pointer is in it: it stays for as long as that is");
     point_at(cx, handle, ALONG, OVER_THE_PANES);
-    pass(cx, handle, 300);
-    assert!(up(cx, &workspace));
-    // Back in the row in time: the count begins again when it leaves again.
+    assert!(!up(cx, &workspace), "the pointer left: gone with that move, not 300 ms after it");
+    // Back in the row: it comes again at once, and goes at once when the pointer leaves again.
     point_at(cx, handle, ALONG, IN_THE_ROW_AT_THE_FOOT);
-    pass(cx, handle, 1000);
     assert!(up(cx, &workspace));
     point_at(cx, handle, ALONG, OVER_THE_PANES);
-    pass(cx, handle, 300);
-    assert!(up(cx, &workspace), "the count began again when it left again");
-    // The pointer going out of the window is leaving as well, here through the foot.
+    assert!(!up(cx, &workspace), "and the same again");
+    // The pointer going out of the window is leaving as well, here through the foot: at once too.
+    point_at(cx, handle, ALONG, IN_THE_ROW_AT_THE_FOOT);
+    assert!(up(cx, &workspace));
     leave(cx, handle, ALONG, WINDOW_HEIGHT - 1.0);
-    pass(cx, handle, 450);
-    assert!(!up(cx, &workspace), "out of the window for 400 ms");
+    assert!(!up(cx, &workspace), "out of the window: gone with no time passed");
 }
 
 #[gpui_kit::test]
@@ -147,18 +157,23 @@ fn escape_and_a_press_in_a_pane_put_the_strip_away_at_once_and_a_press_in_its_ro
     assert!(up(cx, &workspace), "a press in the row is the row's own");
     type_key(cx, handle, "escape");
     assert!(!up(cx, &workspace), "Escape puts it away at once, with no time passed");
-    // The pointer was in the row and not at the edge, so nothing holds the strip down: it comes again when the pointer is at the edge.
+    // MENDED (the row was no edge, so a strip sent away with the pointer in the row came back at the edge): the row IS the band now, so a strip sent away with the pointer in it stays down until the pointer has left
+    // the band once, or it would spring back under the hand that sent it away.
     point_at(cx, handle, ALONG, AT_THE_FOOT);
-    assert!(up(cx, &workspace), "the pointer was not at the edge when it was sent away");
-    // Sent away with the pointer at the edge, it does not come back until the pointer has left the edge.
-    type_key(cx, handle, "escape");
-    assert!(!up(cx, &workspace), "Escape puts it away at the edge too");
+    assert!(!up(cx, &workspace), "the pointer is still in the row it was sent away from");
     point_at(cx, handle, ALONG, AT_THE_FOOT - 1.0);
     pass(cx, handle, 500);
-    assert!(!up(cx, &workspace), "the pointer is still at the edge it was sent away from");
+    assert!(!up(cx, &workspace), "and a half second of it changes nothing");
     point_at(cx, handle, ALONG, OVER_THE_PANES);
     point_at(cx, handle, ALONG, AT_THE_FOOT);
-    assert!(up(cx, &workspace), "it has left the edge once: the strip comes again");
+    assert!(up(cx, &workspace), "it has left the band once: the strip comes again");
+    // Sent away from the margin (a pointer that has left the row by a few points) it is not held down: the margin is outside the band.
+    point_at(cx, handle, ALONG, WINDOW_HEIGHT - foot_row() - 5.0);
+    assert!(up(cx, &workspace), "the margin keeps it");
+    type_key(cx, handle, "escape");
+    assert!(!up(cx, &workspace), "Escape puts it away from the margin as well");
+    point_at(cx, handle, ALONG, AT_THE_FOOT);
+    assert!(up(cx, &workspace), "the pointer was not in the band when it was sent away: the band brings it again");
     // A press in a pane puts it away at once, and goes on to the pane.
     press_at(cx, handle, ALONG, OVER_THE_PANES, 1);
     assert!(!up(cx, &workspace), "a press over the panes is not the strip's");
@@ -208,11 +223,21 @@ fn a_menu_of_a_tab_holds_the_strip_and_escape_closes_the_menu_before_the_strip(c
     assert!(up(cx, &workspace), "the menu belongs to the strip: it holds it, the pointer being away");
     type_key(cx, handle, "escape");
     assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_none()), "Escape closed the menu");
-    assert!(up(cx, &workspace), "and it was the menu's: the strip is still up");
-    pass(cx, handle, 100);
-    assert!(up(cx, &workspace), "the 400 ms begin when the menu is gone");
-    pass(cx, handle, 450);
-    assert!(!up(cx, &workspace));
+    // MENDED (the strip stayed 400 ms after the menu was gone, and these lines pinned it up at 100 ms and down at 550): the menu was all that held it and the pointer is away, so it goes with the frame after the menu.
+    assert!(!up(cx, &workspace), "the menu was all that held it: it goes with the first frame after, no 400 ms begin");
+    // Escape is the menu's FIRST: with the pointer in the row, which keeps the strip, the menu closes and the strip is still there.
+    point_at(cx, handle, ALONG, AT_THE_FOOT);
+    point_at(cx, handle, ALONG, IN_THE_ROW_AT_THE_FOOT);
+    assert!(up(cx, &workspace));
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.open_tab_menu(tab, list::here(200.0, IN_THE_ROW_AT_THE_FOOT), window, cx));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_some()), "the menu is open again");
+    type_key(cx, handle, "escape");
+    assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_none()), "Escape closed it");
+    assert!(up(cx, &workspace), "and it was the menu's: the pointer is in the row, so the strip is still up");
 }
 
 #[gpui_kit::test]
@@ -227,37 +252,11 @@ fn a_rename_in_the_strip_holds_it_until_the_name_is_done(cx: &mut TestAppContext
     assert!(up(cx, &workspace), "a rename holds the strip, the pointer being away");
     type_key(cx, handle, "escape");
     assert!(read(cx, &workspace, |ws| ws.renaming.is_none()), "Escape ends the rename");
-    assert!(up(cx, &workspace), "and it was the rename's: the strip is still up");
-    pass(cx, handle, 450);
-    assert!(!up(cx, &workspace), "400 ms after the rename has gone it goes too");
+    // MENDED (a pause of 450 ms after the rename went, and "it was the rename's: the strip is still up" before it): the rename was all that held it and the pointer is away, so the first frame after it takes the strip too.
+    assert!(!up(cx, &workspace), "the rename was all that held it: it goes with the first frame after, no 400 ms begin");
 }
 
-#[gpui_kit::test]
-fn the_strip_glides_in_from_the_bottom_edge_over_200_ms_and_out_again_and_the_panes_do_not_move(cx: &mut TestAppContext) {
-    let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Auto);
-    assert!(motion(cx, true), "motion is wanted in this test");
-    draw(cx, handle);
-    let before = panes_span(cx, &workspace);
-    let rest = WINDOW_HEIGHT - bar_row();
-    point_at(cx, handle, ALONG, AT_THE_FOOT);
-    // The first frames after the ask show next to nothing of it (the clock is the test's: it adds no time).
-    draw(cx, handle);
-    let first = spots(cx, handle, "strip-foot").get("strip-foot").map(|foot| foot[1]);
-    assert!(first.is_none_or(|y| y >= WINDOW_HEIGHT - 0.1 * bar_row()), "the glide has hardly begun to show anything: {first:?}");
-    pass(cx, handle, 100);
-    let y = spot(cx, handle, "strip-foot")[1];
-    assert!(y > rest + 0.5 && y < WINDOW_HEIGHT, "half way up: {y} between {rest} and {WINDOW_HEIGHT}");
-    pass(cx, handle, 150);
-    assert!((spot(cx, handle, "strip-foot")[1] - rest).abs() <= 0.6, "all the way up");
-    assert_eq!(panes_span(cx, &workspace), before, "the panes did not move for it");
-    type_key(cx, handle, "escape");
-    pass(cx, handle, 100);
-    let y = spot(cx, handle, "strip-foot")[1];
-    assert!(y > rest + 0.5 && y < WINDOW_HEIGHT, "half way down: {y}");
-    pass(cx, handle, 150);
-    assert!(spots(cx, handle, "strip-foot").is_empty(), "gone");
-    assert!(motion(cx, false));
-}
+// The glide of 200 ms that stood here (`widgets::MOTION`, the whole row, `bar_row()` of travel) is the fade of 120 ms with a slide of eight points now: its pins are in `strip_motion_tests.rs`, mended to the new numbers.
 
 #[gpui_kit::test]
 fn a_strip_that_hides_along_the_top_is_the_bars_row_without_it_and_comes_back_in_that_row_with_the_pointer_at_the_top_edge(cx: &mut TestAppContext) {
@@ -266,9 +265,10 @@ fn a_strip_that_hides_along_the_top_is_the_bars_row_without_it_and_comes_back_in
     for gone in PIECES.iter().chain(["strip-foot"].iter()) {
         assert!(!seen.contains_key(*gone), "{gone} is not drawn while the strip is hidden: {:?}", list::names(&seen));
     }
+    // The bar's row here is the strip's own (`strip_row()`, 46 in the comfortable look): it is the same row with the strip hidden, so that the panes do not move for it.
     for name in OF_THE_BAR.iter().chain(["tabs-all", "side-front-name-0"].iter()) {
         let at = *seen.get(*name).unwrap_or_else(|| panic!("{name} is in the bar; what is: {:?}", list::names(&seen)));
-        assert!(at[1] + at[3] <= bar_row() + 0.6, "{name} {at:?} is in the bar's row");
+        assert!(at[1] + at[3] <= strip_row() + 0.6, "{name} {at:?} is in the bar's row");
     }
     assert_eq!(say(cx, &workspace), "strip: at the top, hides: strip down\n");
     let before = panes_span(cx, &workspace);
@@ -280,7 +280,7 @@ fn a_strip_that_hides_along_the_top_is_the_bars_row_without_it_and_comes_back_in
     assert!(!seen.contains_key("strip-foot"), "the strip along the top has no row at the foot");
     for name in PIECES {
         let at = *seen.get(name).unwrap_or_else(|| panic!("{name} is back in the bar's row; what is: {:?}", list::names(&seen)));
-        assert!(at[1] + at[3] <= bar_row() + 0.6, "{name} {at:?} is in the bar's row");
+        assert!(at[1] + at[3] <= strip_row() + 0.6, "{name} {at:?} is in the bar's row");
     }
     for name in OF_THE_BAR {
         assert!(seen.contains_key(name), "{name} stays: the bar keeps what is its own while the strip is back");
@@ -288,36 +288,47 @@ fn a_strip_that_hides_along_the_top_is_the_bars_row_without_it_and_comes_back_in
     assert!(!seen.contains_key("side-front-name-0"), "the strip is where the front tab's name was: {:?}", list::names(&seen));
     assert_eq!(panes_span(cx, &workspace), before, "the panes did not move for it");
     assert_eq!(say(cx, &workspace), "strip: at the top, hides: strip up (pointer)\n");
-    // In the bar's row the pointer keeps it, and over the panes it is gone after 400 ms.
+    // In the bar's row the pointer keeps it, and over the panes it is gone with the move (MENDED: it was gone 450 ms after).
     point_at(cx, handle, ALONG, IN_THE_BAR);
     pass(cx, handle, 1000);
     assert!(up(cx, &workspace), "the pointer is in the bar's row");
     point_at(cx, handle, ALONG, OVER_THE_PANES);
-    pass(cx, handle, 450);
-    assert!(!up(cx, &workspace));
+    assert!(!up(cx, &workspace), "gone with the move that took the pointer over the panes");
     frames(cx, handle);
     assert!(spots(cx, handle, "tab-strip").is_empty(), "and the bar names the tab in front again");
     assert!(spots(cx, handle, "side-front-name-0").contains_key("side-front-name-0"));
 }
 
 #[gpui_kit::test]
-fn the_top_edge_is_six_points_and_the_bottom_edge_does_nothing_for_a_strip_along_the_top(cx: &mut TestAppContext) {
-    let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);
-    for (x, y, comes) in [
-        (ALONG, 5.9, true),
-        (ALONG, EDGE, false),
-        (ALONG, 0.0, true),
-        (0.0, 2.0, true),
-        (999.0, 2.0, true),
-        (ALONG, IN_THE_BAR, false),
-        (ALONG, WINDOW_HEIGHT - 2.0, false),
-        (2.0, OVER_THE_PANES, false),
-    ] {
-        point_at(cx, handle, ALONG, OVER_THE_PANES);
-        pass(cx, handle, 500);
-        assert!(!up(cx, &workspace), "the strip is down before ({x}, {y})");
-        point_at(cx, handle, x, y);
-        assert_eq!(up(cx, &workspace), comes, "the pointer at ({x}, {y})");
+fn the_band_of_the_strip_along_the_top_is_as_deep_as_its_row_in_each_look_and_the_foot_brings_nothing(cx: &mut TestAppContext) {
+    // MENDED (this was `the_top_edge_is_six_points...`, a table of the list's six points read for the strip, `EDGE`): the band is the strip's own row, 46 points in the comfortable look and 40 in the compact one, and
+    // the twelve points past it keep a strip that is up and bring none.
+    let _restore = Restore;
+    for style in [PaneStyle::Comfortable, PaneStyle::Compact] {
+        crate::design::set_pane_style(style);
+        let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);
+        let row = strip_row();
+        assert_eq!(row, if style == PaneStyle::Compact { 40.0 } else { 46.0 }, "the strip's row in the {style:?} look");
+        for (x, y, comes) in [
+            (ALONG, 5.9, true),
+            (ALONG, 6.0, true),
+            (ALONG, 0.0, true),
+            (0.0, 2.0, true),
+            (999.0, 2.0, true),
+            (ALONG, IN_THE_BAR, true),
+            (ALONG, row - 0.1, true),
+            (ALONG, row, false),
+            (ALONG, row + 6.0, false),
+            (ALONG, row + crate::design::STRIP_MARGIN, false),
+            (ALONG, WINDOW_HEIGHT - 2.0, false),
+            (2.0, OVER_THE_PANES, false),
+        ] {
+            point_at(cx, handle, ALONG, OVER_THE_PANES);
+            pass(cx, handle, 500);
+            assert!(!up(cx, &workspace), "the strip is down before ({x}, {y})");
+            point_at(cx, handle, x, y);
+            assert_eq!(up(cx, &workspace), comes, "{style:?}: the pointer at ({x}, {y}), the band being {row} deep");
+        }
     }
 }
 

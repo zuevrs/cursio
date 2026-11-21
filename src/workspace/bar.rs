@@ -1216,6 +1216,14 @@ impl Workspace {
                 } else if strip_below {
                     foot_pieces = Some(strip_parts(div(), true, cx));
                     this
+                } else if self.strip_hides() {
+                    // A strip that hides comes and goes as a fade (`strip_hide.rs`): its pieces stand in one box that takes the room they took in the row, with the row's gap, and the box carries the fade and the slide
+                    // of `STRIP_SLIDE` points down from the window's top edge for what is missing. At rest (out is 1) the box adds nothing.
+                    let out = self.strip_out();
+                    this.child(
+                        strip_parts(div().flex_1().min_w_0().h_full().flex().items_center().gap(px(design::rhythm::BETWEEN_THINGS)), false, cx)
+                            .when(out < 1.0, |held| held.relative().top(px(-design::STRIP_SLIDE * (1.0 - out))).opacity(out)),
+                    )
                 } else {
                     strip_parts(this, false, cx)
                 }

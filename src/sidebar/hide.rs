@@ -20,6 +20,23 @@ pub const EDGE: f32 = 6.0;
 /// that a pointer which grazes the drawer's border on the way to a pane does not lose it.
 pub const LEAVE: Duration = Duration::from_millis(400);
 
+/// How far the pointer reaches: how deep from the edge it brings the drawer, how much past the drawer it still keeps it, and how long the drawer waits once it has gone further. The list's drawer has the
+/// edge of six points, no margin and the 400 ms (`Reach::LIST`); the strip of the horizontal tabs has its own (`workspace/strip_hide.rs`: as deep as its row, a margin of twelve, no wait).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reach {
+    /// How deep from the edge, in points, the pointer brings the drawer.
+    pub edge: f32,
+    /// How much past the drawer's own width the pointer still keeps a drawer that is up. It brings nothing, and a press there is not the drawer's.
+    pub margin: f32,
+    /// How long a drawer that the pointer brought waits after the pointer has gone past the margin before it goes: nothing, and it goes with the event that moved the pointer.
+    pub leave: Duration,
+}
+
+impl Reach {
+    /// The list's drawer: `EDGE`, no margin and `LEAVE`.
+    pub const LIST: Reach = Reach { edge: EDGE, margin: 0.0, leave: LEAVE };
+}
+
 /// Who brought the drawer, which says what ends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {
@@ -37,6 +54,8 @@ pub struct Moment {
     pub width: f32,
     /// The edge begins this far down the window: under the top row, where the traffic lights and the bar's buttons are.
     pub top: f32,
+    /// How deep the edge is, how far past `width` the pointer still keeps the drawer and how long it waits: `Reach::LIST` for the list.
+    pub reach: Reach,
     /// The edge is the app's to take: the window is in front, and what is under the pointer is no program that asked for the mouse.
     pub free: bool,
     /// A button is down: a text being selected, a divider, the window itself being dragged. Nothing is brought by a pointer that drags.
@@ -65,7 +84,12 @@ pub struct Drawer {
 
 /// Whether a pointer at `at` is on the edge that brings the drawer.
 pub fn at_edge(at: Option<(f32, f32)>, top: f32) -> bool {
-    at.is_some_and(|(x, y)| (0.0..EDGE).contains(&x) && y >= top)
+    within(at, EDGE, top)
+}
+
+/// Whether a pointer at `at` is within `depth` points of the edge, and not above `top` along it.
+pub fn within(at: Option<(f32, f32)>, depth: f32, top: f32) -> bool {
+    at.is_some_and(|(x, y)| (0.0..depth).contains(&x) && y >= top)
 }
 
 /// Whether the pointer is in the drawer: its column takes the whole height of the window.
@@ -100,7 +124,7 @@ impl Drawer {
             self.latched = false;
             return false;
         }
-        let edge = at_edge(self.at, moment.top);
+        let edge = within(self.at, moment.reach.edge, moment.top);
         if !edge {
             self.latched = false;
         }
@@ -113,11 +137,12 @@ impl Drawer {
             }
             Some(Cause::Hand) => self.off_since = None,
             Some(Cause::Pointer) => {
-                if in_drawer(self.at, moment.width) || moment.held {
+                // The drawer is kept by the pointer in it or within the margin past it, and by what holds it; past the margin it waits `leave` (nothing, for the strip).
+                if in_drawer(self.at, moment.width + moment.reach.margin) || moment.held {
                     self.off_since = None;
                 } else {
                     let since = *self.off_since.get_or_insert(now);
-                    if now.saturating_duration_since(since) >= LEAVE {
+                    if now.saturating_duration_since(since) >= moment.reach.leave {
                         self.up = None;
                         self.off_since = None;
                     }
@@ -151,11 +176,12 @@ impl Drawer {
             return;
         }
         self.off_since = None;
-        self.latched = at_edge(self.at, moment.top);
+        self.latched = within(self.at, moment.reach.edge, moment.top);
     }
 
     /// A button went down where the pointer is: a press anywhere but in the drawer puts it away without waiting for the 400 ms, unless
-    /// something of the drawer's is open (a menu to be dismissed, the card of a tab with a link in it): that is not the pane's press.
+    /// something of the drawer's is open (a menu to be dismissed, the card of a tab with a link in it): that is not the pane's press. The margin past the drawer keeps it, but is not the
+    /// drawer: a press there is the pane's.
     pub fn press(&mut self, moment: &Moment) {
         if self.up.is_some() && !moment.held && !in_drawer(self.at, moment.width) {
             self.put_away(moment);

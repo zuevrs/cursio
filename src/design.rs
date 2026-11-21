@@ -851,6 +851,9 @@ pub mod motion {
     pub const SLOW: Duration = ms(200);
     pub const SLOWER: Duration = ms(300);
     pub const DRAWER: Duration = ms(250);
+    /// What the strip of the tabs that hides takes to come and to go, each way, and the whole of what it waits before it goes: nothing (`STRIP_SLIDE` is how far it slides). It comes on `Curve::EASE_OUT`
+    /// and goes on `Curve::EASE_IN`; a strip that is turned round half way goes on from what was drawn and takes its own time.
+    pub const STRIP: Duration = ms(120);
     pub const HOLD: Duration = ms(1200);
     pub const CONFIRM: Duration = ms(1600);
     pub const DOT_STEP: Duration = ms(175);
@@ -867,6 +870,7 @@ pub mod motion {
         pub const EASE: Self = Self(0.25, 0.1, 0.25, 1.0);
         /// What goes away: slow at first and quickening to the end.
         pub const EASE_IN: Self = Self(0.42, 0.0, 1.0, 1.0);
+        /// What comes: quick at first and settling at the end.
         pub const EASE_OUT: Self = Self(0.0, 0.0, 0.58, 1.0);
         /// What the shimmer and the to-do drawer run on: slow at both ends.
         pub const EASE_IN_OUT: Self = Self(0.42, 0.0, 0.58, 1.0);
@@ -1602,6 +1606,13 @@ pub const TOP_ROW_COMPACT: TopRow = TopRow {
 pub fn top_row() -> TopRow {
     density_metrics(pane_style()).0
 }
+
+/// How far past its own row, in points, a pointer still keeps a strip that hides (`tabs_hide = "auto"`): the strip is brought by the pointer in its row, and kept while it stays within this much beyond it.
+/// It brings nothing, and a press in it is a press over the panes. It is the only room the pointer is given: the strip waits for nothing once the pointer is further.
+pub const STRIP_MARGIN: f32 = 12.0;
+
+/// How far the strip that hides slides while it fades, in points: it comes from this far toward its own edge (up from the foot's, down from the top's) and goes back the same way (`motion::STRIP`).
+pub const STRIP_SLIDE: f32 = 8.0;
 
 /// Both looks as data, the ONE table of the window's top: the look, its bar and its head. `top_row`, `pane_head` and the pins read their row from here, so no number of a
 /// look is spelled anywhere else.
