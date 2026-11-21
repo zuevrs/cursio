@@ -43,7 +43,8 @@ fn the_command_at_work_of_claude_code_has_the_action_in_its_line_and_the_press_s
     assert_eq!(names, ["chat-background-1"], "the one command at work has the action: {:?}", names_with(&boxes, "chat-"));
     let (row, action, object) = (boxes["chat-tool-1"], boxes["chat-background-1"], boxes["chat-line-object-1"]);
     assert!(row.3 <= 30.0, "the row is one line with it: {row:?}");
-    assert!(action.3 <= 22.0 + 0.5, "the action is no taller than the line of the row: {action:?}");
+    // MENDED to the new fact (the zone of the rows, S13-02): the line of a row is `rich::TOOL_LINE`, which was 22 and is 24; the number is read now and not pasted.
+    assert!(action.3 <= rich::TOOL_LINE + 0.5, "the action is no taller than the line of the row: {action:?}");
     assert!(action.0 >= object.0 + object.2 - 1.0 && action.0 + action.2 <= row.0 + row.2, "it stands after the words of the command and inside the row: row {row:?}, object {object:?}, action {action:?}");
 
     // At the width of a narrow pane the command is what gives way: the action is whole, in the line of the row, and the row is one line still.
@@ -51,7 +52,8 @@ fn the_command_at_work_of_claude_code_has_the_action_in_its_line_and_the_press_s
         let boxes: Seen = drawn_at(window, cx, 360.0);
         let (row, action) = (boxes["chat-tool-1"], boxes["chat-background-1"]);
         assert!(row.3 <= 30.0, "one line at 360 points: {row:?}");
-        assert!(action.0 >= row.0 && action.0 + action.2 <= row.0 + row.2 + 0.5 && action.3 <= 22.5, "the action is whole and inside the row at 360 points: row {row:?}, action {action:?}");
+        // The same mend as above: the height is the line of the row, read from `rich::TOOL_LINE` (it was 22.5 over 22).
+        assert!(action.0 >= row.0 && action.0 + action.2 <= row.0 + row.2 + 0.5 && action.3 <= rich::TOOL_LINE + 0.5, "the action is whole and inside the row at 360 points: row {row:?}, action {action:?}");
     })
     .unwrap();
 

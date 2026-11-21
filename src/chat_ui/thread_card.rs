@@ -30,7 +30,7 @@ use crate::controls;
 /// The height of a row, of the head and of the foot: the box of a row of a tool (`rich::TOOL_BOX`, 26), so that the lines of a card keep the pitch of the
 /// Thread's own and the card is as tall as its lines say.
 pub(super) const ROW: f32 = TOOL_BOX;
-/// The line that the words of a row stand on: the line of a row of a tool (`rich::TOOL_LINE`, 22), the box less two points above and below.
+/// The line that the words of a row stand on: the line of a row of a tool (`rich::TOOL_LINE`, 24), the box less a point above and below.
 pub(super) const LINE: f32 = TOOL_LINE;
 /// The room all round, between the frame and the parts: with `SIDE` it puts the first mark and the last word of a row `S3` (12) from the edge of the card.
 pub(super) const ROOM: f32 = S1;

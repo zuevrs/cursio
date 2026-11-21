@@ -1667,6 +1667,8 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             .ml(px(-S2))
             .rounded(px(design::R_SMALL))
             .text_size(px(THREAD_ROW))
+            // The line is given, as a row of a tool's is: 15 on 24, whatever the line that the words would inherit.
+            .line_height(px(rich::TOOL_LINE))
             .text_color(dim)
             .child(layer)
             // The words are named `chat-thinking-label-N` and not `chat-thought-label-N` (nor are their parts `chat-thought-…`): the layout lint of the scripts takes every
@@ -2032,6 +2034,8 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
             .cursor_pointer()
             .hover(|style| style.bg(theme.pill_hover))
             .text_size(px(THREAD_ROW))
+            // 15 on 24, the line of a row of a tool, given and not left to the line that the words would inherit.
+            .line_height(px(rich::TOOL_LINE))
             .text_color(dim)
             .child(layer)
             // The words of a run that the agent is still adding to count up as it works: they are a count (`motion::Rolling`), which rolls to the next number
@@ -2456,7 +2460,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         .child(widgets::ring(percent, 16.0, if !steps.is_empty() && done == steps.len() { theme.ok } else { theme.text_dim }))
         // `Plan` and how far it has gone are one line in one size (`THREAD_ROW`): the count was `THREAD_META` beside a word of `THREAD_ROW` and stood on a line of
         // its own; the quiet ink tells it from the word. Named `chat-line-…` for the test that reads that they share a top and a height. The line is the one of a row of work
-        // (`rich::TOOL_LINE`, 22): a size of 14 that sets none takes the 22.4 of the prose's 1.6, which is drawn 22.5, and the head stood half a point off the whole points.
+        // (`rich::TOOL_LINE`, 24), given and not left to the line that the words inherit: at 14 that was the 22.4 of the prose's 1.6, drawn 22.5, half a point off the whole points.
         .child(named(
             div().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Plan"),
             move || format!("chat-line-plan-title-{ix}"),

@@ -2,7 +2,8 @@
 //! under a list, and the line, the box and the pitch of the rows of work (a tool, a thought and the line of a batch). The numbers themselves are `tests/zone_s12_numbers.rs`.
 
 use super::block_pairs::{pair, pairs, said_in, same};
-use super::thought_line::message;
+use super::follow_and_line::began;
+use super::thought_line::{THIRTY_WORDS, at_rest, ended, message};
 use super::thread_dump::{WIDTHS, dump, open};
 use super::*;
 use crate::chat::How;
@@ -88,4 +89,75 @@ fn the_paragraph_after_a_list_of_a_long_answer_stands_eighteen_under_it_and_a_pa
         assert!(drawn.blocks_of(1).len() > code_blocks::SPLIT_BLOCKS, "{width}: the answer is long enough to be cut into rows");
         same(&pairs(&drawn), &want, &format!("the long answer at {width}"));
     }
+}
+
+#[gpui_kit::test]
+fn the_rows_of_a_tool_stand_on_a_line_of_twenty_four_in_a_box_of_twenty_six_and_are_twenty_eight_apart(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let mut said = vec![message("look at the loader"), Event::Started];
+    for n in 1..=3 {
+        let title = format!("Read src/file{n}.rs");
+        said.extend([began(&format!("r{n}"), &title, "read"), ended(&format!("r{n}"), &title)]);
+    }
+    said.extend([Event::Said { text: "That is all.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 3 }]);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    for width in [900.0f32, 480.0] {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(width), px(900.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                view.folds.insert(1, true);
+                cx.notify();
+            });
+            for _ in 0..3 {
+                window.render_frame(cx);
+            }
+            widgets::advance_clock(Duration::from_millis(600));
+            for _ in 0..3 {
+                window.render_frame(cx);
+            }
+            let boxes = frames_of(window, cx);
+            let at = |name: String| boxes.get(&name).copied().unwrap_or_else(|| panic!("{name} is drawn at {width}: {:?}", boxes.keys().collect::<Vec<_>>()));
+            for ix in 1..=3 {
+                let (row, verb) = (at(format!("chat-tool-{ix}")), at(format!("chat-verb-{ix}")));
+                assert!((row.3 - 26.0).abs() <= 0.5, "the box that is pressed is 26 high at {width}: {row:?}");
+                assert!((verb.3 - 24.0).abs() <= 0.5, "the words stand on a line of 24 at {width}: {verb:?}");
+            }
+            let (first, second, third) = (at("chat-tool-1".into()), at("chat-tool-2".into()), at("chat-tool-3".into()));
+            assert!((second.1 - first.1 - 28.0).abs() <= 1.0 && (third.1 - second.1 - 28.0).abs() <= 1.0, "the rows keep their pitch of 28 at {width}: {first:?} {second:?} {third:?}");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn the_thought_row_is_set_on_a_line_of_twenty_four_in_the_box_of_a_row(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![message("think about it"), Event::Started, Event::Thought { text: THIRTY_WORDS.into() }]);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = at_rest(window, cx);
+        let (row, label) = (boxes["chat-thought-1"], boxes["chat-thinking-label-1"]);
+        assert!((row.3 - 26.0).abs() <= 0.5, "the thought's box is the box of a row: {row:?}");
+        assert!((label.3 - 24.0).abs() <= 0.5, "its words stand on a line of 24: {label:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_line_of_a_batch_is_set_on_a_line_of_twenty_four_in_the_box_of_a_row(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    // Two reads after a thought are the one line of a batch while the turn is at work.
+    let mut said = vec![message("read the loader"), Event::Started, Event::Thought { text: THIRTY_WORDS.into() }];
+    for n in 1..=2 {
+        let title = format!("Read src/file{n}.rs");
+        said.extend([began(&format!("c{n}"), &title, "read"), ended(&format!("c{n}"), &title)]);
+    }
+    let (_guard, handle, _terminal, _view) = grouped_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = at_rest(window, cx);
+        let (line, verb) = (boxes["chat-fold-1"], boxes["chat-runverb-1"]);
+        assert!((line.3 - 26.0).abs() <= 0.5, "the line of the batch is the box of a row: {line:?}");
+        assert!((verb.3 - 24.0).abs() <= 0.5, "its words stand on a line of 24: {verb:?}");
+    })
+    .unwrap();
 }

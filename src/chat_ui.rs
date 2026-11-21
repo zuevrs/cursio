@@ -427,17 +427,15 @@ const LIST_GAP: f32 = S2;
 /// the words go on (the room before it, `LIST_BEFORE`, and between its items, `LIST_GAP`, are 8). It is for every block that is not a heading: a heading keeps the room that it has over
 /// what it follows (`HEADING_BEFORE`). The same rule for an answer that is one row, one that is cut into a row for each block, and the body of a fold (`code_blocks::gap_between`).
 const LIST_AFTER: f32 = 18.0;
-/// How big code and what a tool printed are: in the mono font, one size with the title of a row (`THREAD_ROW`) so that a line that has both
-/// has one baseline, and a point under the prose.
+/// How big code and what a tool printed are: in the mono font, a point under the prose and under the title of a row (`THREAD_ROW`). The mono words that stand in the line of a row (the
+/// name of a server's tool, a query, a command) keep this size beside a verb of 15: the line gives every piece the one height, so they stand in one box.
 const CODE: f32 = 14.0;
-/// How big the title of a row of what the agent did is, and the small print under and beside the rows, in the Thread. Cursor's tool rows are
-/// its `lg` size, 14 here (the classic numbers held them at 13 because a 14 title touched the edges of a row 22 high; the row is 26 high now,
-/// `rich::TOOL_BOX`, and the title has the room). The small print is a half point over the 12 of the classic window, as Cursor's glass sets it.
-/// `ROW` and `META` below are NOT the Thread's alone (the new Thread's room, the lists of offers, the menus, the chips under the field, the
-/// strips docked on the field (the plan, the goal, the queued lines, the agents, the working line), the strip of the history, the cards and
-/// the tips read them) and are not changed: a size that only the Thread needs has a name of its own. What is docked on the field keeps the
-/// field's small print, so that a stack of strips has one size.
-pub(crate) const THREAD_ROW: f32 = 14.0;
+/// How big the title of a row of what the agent did is, and the small print under and beside the rows, in the Thread. A row of a tool is the size of the prose, 15: Cursor sets both by the
+/// one size of its conversation, and the row stands on the same line of 24 there (its box here is 26, `rich::TOOL_BOX`, a point of room over the line and a point under it). The small print
+/// is a half point over the 12 of the classic window, as Cursor's glass sets it. `ROW` and `META` below are NOT the Thread's alone (the new Thread's room, the lists of offers, the menus, the chips under the field, the
+/// strips docked on the field (the plan, the goal, the queued lines, the agents, the working line), the strip of the history, the cards and the tips read them) and are not changed: a
+/// size that only the Thread needs has a name of its own. What is docked on the field keeps the field's small print, so that a stack of strips has one size.
+pub(crate) const THREAD_ROW: f32 = 15.0;
 pub(crate) const THREAD_META: f32 = 12.5;
 const ROW: f32 = 12.0;
 const META: f32 = 11.0;

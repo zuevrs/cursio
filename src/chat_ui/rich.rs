@@ -22,17 +22,15 @@ const PLACES: usize = 12;
 const MOST_PLACES: usize = 400;
 /// How many calls of a child agent are set inside its row, and how many levels of children are set inside each other.
 const MOST_STEPS: usize = 40;
-/// The line that the words of a row of a tool are set on: the row's box is this and two points above and two below (`TOOL_BOX`, 26), and the
-/// list takes 24 of it, one line of the prose. It is given because the words are 14 (`THREAD_ROW`), whose own line would be 22 or 23 by the
-/// font's reckoning, and a box that is a fraction off is a row that is a fraction off the list's room (S scale, `list_slots`).
-pub(super) const TOOL_LINE: f32 = 22.0;
-/// The box of a row that is pressed to open: a row of a tool, a thought's line and the line of a fold (`rows.rs`): `TOOL_LINE` and two points of
-/// padding above and below, 26. The classic numbers had it 24, the `controls::HIT` that a hand finds at the least, on a line of 20; the title is 14
-/// now, a 14 title on a line of 20 would touch the edges of the box, and the line grows by two. `HIT` is the least a pressed box is and not a size,
-/// so it stays (it is every control's) and the box is its own number. The margins of -1 stay: the list takes 24 of the 26, a line of the prose
-/// (`PROSE_LINE_DRAWN`), as it took the 22 of the classic window's line, so the pitch of the rows (24 and the S1 between them) is 28, two over
-/// what it was, as the line of the prose is.
-pub(super) const TOOL_BOX: f32 = TOOL_LINE + 4.0;
+/// The line that the words of a row of a tool are set on: 24, the line of the prose (`PROSE_LINE_DRAWN`) and the line that Cursor sets its rows on. The row's box is this and a
+/// point above and a point below (`TOOL_BOX`, 26), and the list takes 24 of it. It is given and not left to the words (`THREAD_ROW`, 15, whose own line would be the 1.6 of the
+/// prose, a whole 24 at this size but a fraction at another), because a box that is a fraction off is a row that is a fraction off the list's room (S scale, `list_slots`).
+pub(super) const TOOL_LINE: f32 = 24.0;
+/// The box of a row that is pressed to open: a row of a tool, a thought's line and the line of a fold (`rows.rs`): `TOOL_LINE` and a point of padding above and below, 26. It
+/// is two over `controls::HIT`, the least that a hand finds, which is the least a pressed box is and not a size, so it stays (it is every control's) and the box is its own number.
+/// The margins of -1 stay: the list takes 24 of the 26, a line of the prose, so the pitch of the rows (24 and the `S1` between them) is 28, as it was when the line was 22 and the
+/// padding two points: the words grew from 14 to 15 and the line with them, and the room between the rows did not.
+pub(super) const TOOL_BOX: f32 = TOOL_LINE + 2.0;
 
 /// What a row is of: the call, and where it is among the items; `root` is the row of the list that is measured again when something in
 /// it opens (the call itself, or the call that starts the child that it is a step of).
@@ -222,8 +220,8 @@ pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static s
 
 /// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
 /// medium weight and the other in the regular one; both in the ink of what follows the verb, which they take from the line they stand in, `frame_with`). It was a
-/// pill with a frame and a tint of the accent; the words say it as well. It is as large as the verb before it (`CODE` and `THREAD_ROW` are
-/// one size), so that the line has one baseline.
+/// pill with a frame and a tint of the accent; the words say it as well. It is a point under the verb before it (`CODE` is 14 and `THREAD_ROW` 15, the
+/// size of the prose), and the line gives every piece the one height, so that they stand in one box.
 fn name_el(words: &str, strong: bool, mono: &SharedString) -> Div {
     div()
         .flex_none()
@@ -334,7 +332,8 @@ pub(super) fn object_of(said: &str, file: Option<&str>) -> Object {
 /// the line of a row (the verb, the object, what follows it, the chips and the time) is of the one size `THREAD_ROW`, in two inks as Cursor's line has
 /// them: the verb is the quiet ink of the words (`dim`) and what follows it, the object, its chips and the time, is the quieter one (`thing_ink`), which the
 /// object takes from the line it stands in (`frame_with`). The medium weight of a name and the font of code tell the names apart, and not a size, because
-/// pieces of two sizes in a flex row stand on two baselines (the smaller one higher when the row is not centred, a point off when it is).
+/// pieces of two sizes in a flex row stand on two baselines (the smaller one higher when the row is not centred, a point off when it is). The words of code are the one exception
+/// since the row went to the size of the prose: they keep `CODE`, a point under it (`name_el`, `code_el`, `shell_el`), and stand in the box of the line like every piece.
 fn object_el(object: &Object, look: &Look) -> AnyElement {
     let ix = look.ix;
     match object {
@@ -603,9 +602,9 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
             .flex_col()
             .gap(px(1.0))
             .px(px(S2))
-            // The box that is pressed is `TOOL_BOX` high (the line and these two points above and below it) and the row takes 24 of the list's
+            // The box that is pressed is `TOOL_BOX` high (the line and the point above and below it that this is) and the row takes 24 of the list's
             // room, a line of the prose: Cursor's row (`fix7_thread_look`).
-            .py(px(2.0))
+            .py(px((TOOL_BOX - TOOL_LINE) / 2.0))
             .my(px(-1.0))
             .rounded(px(design::R_SMALL))
             .when(more, |this| {
@@ -624,8 +623,8 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
                 div()
                     .w_full()
                     .min_h(px(TOOL_LINE))
-                    // The line is given, not left to the size of the words: a line of 14 point words would be 22 or 23 by the font's reckoning and
-                    // the box 26 or 27, a point more than the `TOOL_BOX` that the list's room (S scale, `list_slots`) is made for.
+                    // The line is given, not left to the size of the words: words of 15 points on the font's own reckoning of a line would make a box a fraction
+                    // over or under the `TOOL_BOX` that the list's room (S scale, `list_slots`) is made for.
                     .line_height(px(TOOL_LINE))
                     .flex()
                     .items_center()
