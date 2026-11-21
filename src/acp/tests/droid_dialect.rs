@@ -64,7 +64,7 @@ fn a_droid_that_is_not_signed_in_offers_the_two_ways_that_its_handshake_names_an
     talk.ev(Ev::Start);
     talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": hello()}));
     assert_eq!(talk.sent[1]["method"], "session/new");
-    // SEEN on the real Droid 1.17.0 (2026-11-21, R12): with nobody signed in, `session/new` was refused with the protocol's own code, -32000, and `Authentication required` (`initialize` was answered, 14 s on
+    // SEEN on a real Droid 1.17.0 (2026-11-21): with nobody signed in, `session/new` was refused with the protocol's own code, -32000, and `Authentication required` (`initialize` was answered, 14 s on
     // a cold start). What the Thread does with it is the engine's, and the same for every agent.
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "Authentication required"}}));
     assert_eq!(talk.exit, None);

@@ -1,4 +1,4 @@
-//! b3164 (his A1040c, 2026-11-21, «у него tui должен быть как и у всех остальных»): the head of a pane that holds Droid said `Can't see its state` with a `Set up Droid` pill, and the pill answered
+//! A Droid pane's head must be like the others': the head of a pane that holds Droid said `Can't see its state` with a `Set up Droid` pill, and the pill answered
 //! `droid has nothing to install`, because Droid's card had no hooks to put into its folder. The card has them now (`vendors::droid_hooks_tests`: the events that the real Droid 1.17.0 was SEEN to
 //! fire), so the pill does what it does for every other agent: it puts them into the folder of the person's Droid, and the pane is then the quiet one of an agent that says how it is. The windows
 //! are GPUI's test platform and the program in front of the pane is only named: nothing starts, and no real Droid is run. The folder is the throwaway home that the window pins for the test
@@ -103,7 +103,7 @@ fn the_head_of_a_droid_pane_offers_to_set_it_up_and_the_pill_puts_the_hooks_into
     // The press is what it is for every agent: hooks in its folder, a note that says what was done, and no word that Droid has nothing to install.
     let note = note_of(cx, &opened).expect("the pane says what was done");
     assert_eq!(note, ("Set up. Droid says how it is from its next start".to_string(), false), "{note:?}");
-    assert!(!note.0.contains("nothing to install"), "b3164: {note:?}");
+    assert!(!note.0.contains("nothing to install"), "the pill's note: {note:?}");
     let hooks = hooks_file();
     let events: Vec<&str> = hooks.as_object().expect("hooks.json is keyed by event name").keys().map(String::as_str).collect();
     for event in ["SessionStart", "UserPromptSubmit", "Notification", "Stop", "SessionEnd"] {

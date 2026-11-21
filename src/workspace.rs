@@ -907,7 +907,7 @@ mod closed_tab_silent_tests;
 // `No tab was closed lately` is a plain note, not an error (`reopen_closed_tab`, `open_closed_tabs`, b1887).
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_none_tests;
-// The `Set up Droid` pill of a pane's head puts hooks into Droid's folder as it does for every other agent, and the pane then reads its state like theirs (b3164, his A1040c).
+// The `Set up Droid` pill of a pane's head puts hooks into Droid's folder as it does for every other agent, and the pane then reads its state like theirs.
 #[cfg(all(test, feature = "offscreen"))]
 mod droid_pill_window_tests;
 // A press into a field that a Thread draws besides its line to write in (the bar of its find, the box that edits a message, the answer to a helper, the card
