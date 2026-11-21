@@ -34,7 +34,8 @@
 //! `visual.SetEffect`: all Ok on a first-version device), or the device made by `DCompositionCreateDevice3` asked for `IDCompositionDesktopDevice` (asked for `IDCompositionDevice3` or `IDCompositionDevice2` it says
 //! E_NOINTERFACE), whose visuals answer `IDCompositionVisual3` and take `SetOpacity2`. In either case `rebind` should not fail for the sake of opacity.
 
-use gpui_kit::{Bounds, DevicePixels, Pixels, PlatformSurfaceAttachment, Window, WindowCompositionSurface, point, size};
+use super::mouse::{Mouse, Wheel, unhandled};
+use gpui_kit::{Bounds, DevicePixels, Pixels, PlatformInput, PlatformSurfaceAttachment, Window, WindowCompositionSurface, point, size};
 use std::any::Any;
 use std::rc::Rc;
 use windows::core::IUnknown;
@@ -116,12 +117,20 @@ pub(super) fn on_recreated(surface: &dyn PlatformSurfaceAttachment, then: impl F
 pub struct Surface(WindowCompositionSurface);
 
 impl Surface {
-    /// Takes the window into composition and makes the surface; the visual is what a web view is rooted on. A step can fail (the setting above is on, or the window has no DirectComposition),
-    /// and the window then keeps its pictures.
-    pub fn new(window: &Window) -> Result<(Surface, IUnknown), String> {
+    /// Takes the window into composition and makes the surface; the visual is what a web view is rooted on. The surface is given the mouse: what the window's composition forwards to it (the buttons, the moves,
+    /// the wheel and the leaving of the pointer, with a drag held by the surface that it began on) goes to `mouse`, which sends it to the page in front (a surface is the next tab's when its tab is closed, so the
+    /// handler is the mouse's and not a page's). A step can fail (the setting above is on, or the window has no DirectComposition), and the window then keeps its pictures.
+    pub fn new(window: &Window, mouse: &Rc<Mouse>) -> Result<(Surface, IUnknown), String> {
         let composition = window.enable_window_composition().map_err(|error| format!("the window cannot hold a native view: {error}"))?;
         let surface = composition.create_native_surface().map_err(|error| format!("the native view could not be made: {error}"))?;
         let handle = surface.platform_surface().and_then(|surface| surface.platform_handle()).map_err(|error| format!("the native view has no handle: {error}"))?;
+        // The surface keeps the handler for as long as the window lives, and the mouse must not live for that long because of it.
+        let mouse = Rc::downgrade(mouse);
+        let handler = move |event: &PlatformInput| match mouse.upgrade() {
+            Some(mouse) => mouse.input(event, &Wheel::system),
+            None => unhandled(),
+        };
+        composition.on_input(surface.id(), handler).map_err(|error| format!("the native view could not be given the mouse: {error}"))?;
         Ok((Surface(surface), visual_of(handle)?))
     }
 

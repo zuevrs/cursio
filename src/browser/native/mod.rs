@@ -65,7 +65,7 @@ pub enum Event {
     Cleared,
 }
 
-/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, and how the clearing of what the pages kept ended. What the Mac's tells besides comes with the pages that Windows does not make yet.
+/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, and how the clearing of what the pages kept ended. What the Mac's tells besides comes with the pages that Windows does not make yet.
 /// A callback of the system makes one and nothing else (`windows::wire`), which is why the queue below takes them from any thread.
 #[cfg(all(windows, feature = "native-browser"))]
 #[derive(Debug, PartialEq)]
@@ -74,6 +74,8 @@ pub enum Event {
     Down { why: String },
     /// A tab's page is made, and hidden: the window lays the pages out again, which shows it if its tab is in front. A page is made some time after its tab is opened (`Host::open` does not wait for it).
     Made { tab: TabId },
+    /// The mouse went down on the page: the keyboard is the page's now. The window's composition gives a press to the page and not to the card under it, so the card's own focus never hears it.
+    Pressed,
     /// What the browser had kept (cookies, logins, caches) is gone.
     Cleared,
     /// What the browser had kept is still there, for the reason that `why` says (it is for the log): the person is told so.
