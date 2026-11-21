@@ -397,7 +397,6 @@ fn a_folder_whose_changes_git_cannot_count_is_ready_and_claims_nothing_about_the
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_name_that_a_branch_or_a_folder_has_already_is_not_taken_again() {
     let (dir, top) = repository("taken");
@@ -413,8 +412,12 @@ fn a_name_that_a_branch_or_a_folder_has_already_is_not_taken_again() {
     fs::create_dir_all(places.join("review-2")).unwrap();
     assert!(is_taken(&project, None, "review-2") && !is_taken(&project, None, "review-3"));
     assert_eq!(name_in(&project, None, &called), "review-3");
-    // A file or a link of the name is in the way as much as a folder is (a link that points nowhere too).
-    crate::os_fs::symlink("/nonexistent-target", places.join("review-3")).unwrap();
+    // A file or a link of the name is in the way as much as a folder is (a link that points nowhere too: a link is made where it may be, and a file where it may not).
+    if cfg!(windows) {
+        fs::write(places.join("review-3"), "in the way").unwrap();
+    } else {
+        crate::os_fs::symlink("/nonexistent-target", places.join("review-3")).unwrap();
+    }
     assert_eq!(name_in(&project, None, &called), "review-4");
     // The config's own folder for the Worktrees is where the folder is looked for.
     let elsewhere = dir.join("elsewhere");
