@@ -37,6 +37,7 @@ mod row_look;
 mod new_room;
 mod new_room_glide;
 mod thread_type;
+mod zone_s12_numbers;
 mod big_turn;
 mod slash_runs;
 mod never_ran_calls;

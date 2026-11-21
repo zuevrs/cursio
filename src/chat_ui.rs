@@ -398,6 +398,10 @@ const PROSE_LINE: f32 = 1.6;
 /// The line of the prose as it is drawn, in whole points (`field::LINE` and the places that need a whole number read it). At 15 on 1.6 it is
 /// the line itself, 24; the rounding stays so that a size whose line has a fraction is still told as GPUI draws it.
 const PROSE_LINE_DRAWN: f32 = (PROSE * PROSE_LINE + 0.5) as i32 as f32;
+/// The corner of the box that holds what the user said: 12, as Cursor rounds the surface of its conversation (`--cursor-radius-xl`). It is the Thread's own and stays two over
+/// `CARD` and `design::R_CONTROL`, the corner of every card, which are 10 and are not moved with it; the box that edits, the pinned prompt and the files changed keep theirs.
+/// Cursor takes the corners where one box touches the next down to 6: a message here stands alone with room round it, so that is not taken.
+const USER_RADIUS: f32 = 12.0;
 /// The room between the blocks of what is said (a paragraph, a list, a heading's section, a code block) and between the paragraphs of a thought:
 /// Cursor's `--conversation-block-gap`, 16 px (it was 10 before r62), the same in its glass window as in its classic one, so it did not move
 /// with the type. The library sets it between the blocks that it sets itself (`prose_style`), and the rows that Cursio cuts an answer into

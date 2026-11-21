@@ -483,6 +483,7 @@ mod thread_lint;
 mod thread_gaps_lint;
 mod thread_edges_lint;
 mod block_pairs;
+mod zone_s12_numbers;
 mod whole_lines;
 mod thread_mends;
 mod isolation_chip;

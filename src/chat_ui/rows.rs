@@ -1173,8 +1173,9 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .px(px(user_box::TEXT_IN))
             .pt(px(S2))
             .pb(px(if foot { user_box::FOOT_ROOM } else { S2 }))
-            // The box's shape and fill with no line round it: the box that edits, the pinned prompt and the files changed keep theirs, a past message does not.
-            .rounded(px(design::R_CONTROL))
+            // The box's shape and fill with no line round it: the box that edits, the pinned prompt and the files changed keep theirs, a past message does not. Its corner is the
+            // Thread's own, `USER_RADIUS`, and not the card's.
+            .rounded(px(USER_RADIUS))
             .bg(ground)
             .children(words_row.map(|row| row.pb(px(S2))))
             .child(spoken)
