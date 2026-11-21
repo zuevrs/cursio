@@ -180,7 +180,7 @@ fn equalize_gives_every_pane_an_even_share_and_not_every_split_a_half(cx: &mut T
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.run_command(Command::EqualizePanes, window, cx))).expect("the window is open");
     frame(cx, handle);
     let after = widths(cx, &view);
-    assert!(spread(&after) <= even_to(3), "Equalize panes makes a row of three a third each (Rex Beta's Balance): {after:?}");
+    assert!(spread(&after) <= even_to(3), "Equalize panes makes a row of three a third each (as Rex Beta shares them): {after:?}");
 }
 
 #[gpui_kit::test]

@@ -58,7 +58,7 @@ fn leaves(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<PaneId>
     cx.update(|cx| workspace.read(cx).tabs[0].root.leaves())
 }
 
-/// How far one press moves the first divider of the tab in front: a twentieth of the room its split divides (Rex Beta's `pane.resize` is five per cent of the split;
+/// How far one press moves the first divider of the tab in front: a twentieth of the room its split divides (Rex Beta's step is five per cent of the split;
 /// it was a fixed 24 points, which is a twentieth of a window 480 points wide and a sliver of any other).
 fn step_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> f32 {
     cx.update(|cx| {

@@ -314,8 +314,8 @@ impl Node {
 
     /// Gives every pane the same room along each way it is split: a row of three is a third each, where every split at a half (what a split gives) leaves a half and
     /// two quarters. A split takes a share of its two sides that is as many panes as each side lays out along the split's own axis (a side that is split across it
-    /// counts for the larger of its two), so panes of one row are even whatever the tree that holds them. What the window does for Equalize panes (Rex Beta's Balance
-    /// does the same by the count of panes) and for `autobalance_panes` when a pane opens or closes.
+    /// counts for the larger of its two), so panes of one row are even whatever the tree that holds them. What the window does for Equalize panes (Rex Beta shares
+    /// a split by the count of panes too) and for `autobalance_panes` when a pane opens or closes.
     pub fn balance(&mut self) {
         if let Node::Split { axis, ratio, first, second } = self {
             first.balance();
@@ -414,8 +414,8 @@ fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
 
 // ---- a divider moved by a key -------------------------------------------------------------------------------------
 
-/// How far one press of the key that moves a divider moves it, as a share of the room the split divides (`⌃⌘` and an arrow): a twentieth, as Rex Beta's `pane.resize`
-/// moves a divider five per cent of its split. It was a fixed 24 points, which is a twentieth of a split 480 points wide and a sliver of a wide one.
+/// How far one press of the key that moves a divider moves it, as a share of the room the split divides (`⌃⌘` and an arrow): a twentieth, as Rex Beta
+/// moves a divider five per cent of its split a press. It was a fixed 24 points, which is a twentieth of a split 480 points wide and a sliver of a wide one.
 pub const RESIZE_SHARE: f32 = 0.05;
 
 /// Whether two edges are the same line, to the half of a point that the layout's own rounding allows.
