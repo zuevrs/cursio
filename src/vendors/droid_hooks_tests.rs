@@ -414,11 +414,10 @@ fn a_file_that_is_no_json_is_left_as_it_is_and_the_two_files_are_read_before_eit
     assert_eq!(other.text("settings.json").unwrap(), "[1, 2]");
 }
 
+// A Unix test only: `testkit::links` is the window build's, and this file is compiled in the headless build too (`own_files_tests.rs` does the same).
+#[cfg(unix)]
 #[test]
 fn a_hooks_json_that_is_a_link_is_written_through_and_stays_a_link() {
-    if !crate::testkit::links::allowed() {
-        return;
-    }
     let home = Home::new("droid-hooks-link");
     let elsewhere = home.scratch.path().join("dotfiles");
     std::fs::create_dir_all(&elsewhere).unwrap();
