@@ -4,6 +4,7 @@
 
 use gpui_kit::{Bounds, DevicePixels, Pixels, PlatformSurfaceAttachment, Window, WindowCompositionSurface, point, size};
 use std::any::Any;
+use std::rc::Rc;
 use windows::core::IUnknown;
 
 /// The setting that makes GPUI Fast draw a window without DirectComposition. It reads exactly `true` or `1`, and any other value leaves composition on.
@@ -59,6 +60,23 @@ pub(super) fn visual_of(handle: Box<dyn Any>) -> Result<IUnknown, String> {
     handle.downcast::<IUnknown>().map(|visual| *visual).map_err(|_| "the native view's handle is not a DirectComposition visual".to_string())
 }
 
+/// Asks the window's composition to say when it has rebuilt the surface. After the graphics device is lost and made again (the driver is reset, a graphics card is taken out), GPUI Fast makes the
+/// visual of every native surface anew on the new device, and tells each surface's callback, with the surface's new handle, before it sets the order of its surfaces and commits. `then` is called with the new
+/// visual. False where the surface does not take a callback.
+///
+/// The callback answers `Ok` to everything it is given. GPUI Fast makes the rebuild again when a step fails (five times, a tenth of a second apart) and ends the program with a panic when the last one has failed,
+/// and a page that is not hung on its new visual is a lesser harm than that.
+pub(super) fn on_recreated(surface: &dyn PlatformSurfaceAttachment, then: impl Fn(IUnknown) + 'static) -> bool {
+    let callback: Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>> = Rc::new(move |handle| {
+        match visual_of(handle) {
+            Ok(visual) => then(visual),
+            Err(why) => log::warn!("the rebuilt native view has no visual: {why}"),
+        }
+        Ok(())
+    });
+    surface.set_compositor_recreated_callback(callback).is_ok()
+}
+
 /// The container of the pages in the window's composition: the native surface that the window gives.
 pub struct Surface(WindowCompositionSurface);
 
@@ -101,11 +119,14 @@ mod tests {
         calls: RefCell<Vec<String>>,
         rects: RefCell<Vec<Bounds<DevicePixels>>>,
         refuses: Cell<bool>,
+        handle_is_a_visual: Cell<bool>,
+        refuses_callback: Cell<bool>,
+        callback: RefCell<Option<Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>>>>,
     }
 
     impl Stand {
         fn new() -> Stand {
-            Stand { bounds: Cell::new(Bounds::default()), calls: RefCell::new(Vec::new()), rects: RefCell::new(Vec::new()), refuses: Cell::new(false) }
+            Stand { bounds: Cell::new(Bounds::default()), calls: RefCell::new(Vec::new()), rects: RefCell::new(Vec::new()), refuses: Cell::new(false), handle_is_a_visual: Cell::new(true), refuses_callback: Cell::new(false), callback: RefCell::new(None) }
         }
 
         fn calls(&self) -> Vec<String> {
@@ -138,7 +159,24 @@ mod tests {
         }
 
         fn platform_handle(&self) -> gpui_kit::Result<Box<dyn Any>> {
-            Ok(Box::new(some_object()))
+            if self.handle_is_a_visual.get() { Ok(Box::new(some_object())) } else { Ok(Box::new(0x1000_usize)) }
+        }
+
+        fn set_compositor_recreated_callback(&self, callback: Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>>) -> gpui_kit::Result<()> {
+            if self.refuses_callback.get() {
+                return Err(std::io::Error::other("the surface keeps no callback").into());
+            }
+            *self.callback.borrow_mut() = Some(callback);
+            Ok(())
+        }
+
+        /// What GPUI Fast's surface does when the composition has rebuilt it: its callback is called with the surface's handle.
+        fn compositor_recreated(&self, _platform_context: &dyn Any) -> gpui_kit::Result<()> {
+            let callback = self.callback.borrow().clone();
+            if let Some(callback) = callback {
+                callback(self.platform_handle()?)?;
+            }
+            Ok(())
         }
     }
 
@@ -234,6 +272,35 @@ mod tests {
         commit(&stand);
         assert_eq!(stand.bounds(), Bounds::default());
         assert_eq!(stand.calls(), ["bounds", "bounds"]);
+    }
+
+    #[test]
+    fn the_callback_is_given_the_surfaces_new_visual() {
+        let stand = Stand::new();
+        let seen = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&seen);
+        assert!(on_recreated(&stand, move |_visual| counted.set(counted.get() + 1)));
+        stand.compositor_recreated(&()).expect("a rebuild is told to its surface");
+        assert_eq!(seen.get(), 1);
+    }
+
+    #[test]
+    fn the_callback_never_fails_the_rebuild_of_the_composition() {
+        // A step of the rebuild that fails is made again, and the program ends with a panic when the last try has failed: the callback answers Ok to whatever it is given.
+        let stand = Stand::new();
+        stand.handle_is_a_visual.set(false);
+        let seen = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&seen);
+        assert!(on_recreated(&stand, move |_visual| counted.set(counted.get() + 1)));
+        assert!(stand.compositor_recreated(&()).is_ok());
+        assert_eq!(seen.get(), 0, "a handle that is not a visual is not handed on");
+    }
+
+    #[test]
+    fn a_surface_that_does_not_take_the_callback_says_so() {
+        let stand = Stand::new();
+        stand.refuses_callback.set(true);
+        assert!(!on_recreated(&stand, |_visual| {}));
     }
 
     #[test]

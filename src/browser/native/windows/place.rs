@@ -151,6 +151,21 @@ fn hang(leaf: &dyn Leaf) {
     }
 }
 
+/// Asks the leaf's surface to say when the window's composition has rebuilt it (`Placing::recreated`). The placing is held by a weak reference: the surface keeps the callback for as long as the window
+/// lives, and the placing must not live for that long because of it.
+fn watch(placing: &Rc<Placing>, tab: TabId, leaf: &dyn Leaf) {
+    let Some(surface) = leaf.surface() else { return };
+    let placing = Rc::downgrade(placing);
+    let taken = layer::on_recreated(surface, move |visual| {
+        if let Some(placing) = placing.upgrade() {
+            placing.recreated(tab, &visual);
+        }
+    });
+    if !taken {
+        log::warn!("the surface of tab {tab} does not say when it is rebuilt");
+    }
+}
+
 /// The window's scale as the web view is told it: 1.1 is 1.1 and not what a 32-bit number makes of it (1.100000023841858), because the scale of a screen is a number of whole percents.
 fn exact(scale: f32) -> f64 {
     (f64::from(scale) * 1000.0).round() / 1000.0
@@ -165,8 +180,22 @@ pub struct Placing {
 impl Placing {
     /// A placing for these tabs' leaves. None is in front until `select` says which.
     pub fn new(leaves: Vec<(TabId, Rc<dyn Leaf>)>) -> Rc<Placing> {
-        let slots = leaves.into_iter().map(|(tab, leaf)| Slot::new(tab, leaf)).collect();
-        Rc::new(Placing { slots: RefCell::new(slots), front: Cell::new(None) })
+        let placing = Rc::new(Placing { slots: RefCell::new(Vec::new()), front: Cell::new(None) });
+        for (tab, leaf) in leaves {
+            watch(&placing, tab, leaf.as_ref());
+            placing.slots.borrow_mut().push(Slot::new(tab, leaf));
+        }
+        placing
+    }
+
+    /// The window's composition has rebuilt the tab's surface on a new graphics device, and `visual` is the surface's new visual: the page is hung on it again. Nothing is committed here: the composition sets
+    /// the order of its surfaces and commits right after it has told all of them, in the same rebuild. A page that is not hung yet (not shown yet) has nothing to hang again, and is hung on the new visual when it
+    /// is first shown.
+    pub fn recreated(&self, tab: TabId, visual: &IUnknown) {
+        let leaf = self.slots.borrow().iter().find(|slot| slot.tab == tab && slot.rooted).map(|slot| slot.leaf.clone());
+        if let Some(leaf) = leaf {
+            note("hung on its rebuilt surface", leaf.root(visual));
+        }
     }
 
     /// This tab's page is the one in front from the next frame on.
@@ -214,6 +243,7 @@ mod tests {
     use super::*;
     use gpui_kit::{Point, point, size};
     use std::any::Any;
+    use windows::core::Interface;
 
     /// What the placing did, in order, by the surfaces and the pages together: one log, so that the order of a surface and a page is seen as well.
     type Log = Rc<RefCell<Vec<String>>>;
@@ -234,6 +264,9 @@ mod tests {
         log: Log,
         changes: RefCell<Vec<usize>>,
         handle_is_a_visual: Cell<bool>,
+        /// The visual that the surface has now.
+        visual: RefCell<IUnknown>,
+        callback: RefCell<Option<Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>>>>,
     }
 
     impl PlatformSurfaceAttachment for Plane {
@@ -259,13 +292,33 @@ mod tests {
         }
 
         fn platform_handle(&self) -> gpui_kit::Result<Box<dyn Any>> {
-            if self.handle_is_a_visual.get() { Ok(Box::new(layer::some_object())) } else { Ok(Box::new(0_usize)) }
+            if self.handle_is_a_visual.get() { Ok(Box::new(self.visual.borrow().clone())) } else { Ok(Box::new(0_usize)) }
+        }
+
+        fn set_compositor_recreated_callback(&self, callback: Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>>) -> gpui_kit::Result<()> {
+            *self.callback.borrow_mut() = Some(callback);
+            Ok(())
+        }
+
+        /// What GPUI Fast's surface does when the composition has rebuilt it: its callback is called with the surface's handle.
+        fn compositor_recreated(&self, _platform_context: &dyn Any) -> gpui_kit::Result<()> {
+            let callback = self.callback.borrow().clone();
+            if let Some(callback) = callback {
+                callback(self.platform_handle()?)?;
+            }
+            Ok(())
         }
     }
 
     impl Plane {
         fn changes(&self) -> Vec<usize> {
             self.changes.borrow().clone()
+        }
+
+        /// The composition rebuilds the surface on a new device: it has a new visual, and says so.
+        fn rebuilt(&self) -> gpui_kit::Result<()> {
+            *self.visual.borrow_mut() = layer::some_object();
+            self.compositor_recreated(&())
         }
     }
 
@@ -281,6 +334,8 @@ mod tests {
         log: Log,
         refuses: Cell<bool>,
         refuses_root: Cell<bool>,
+        /// The visuals that the page was hung on, in order, as the addresses of the objects.
+        hung_on: RefCell<Vec<usize>>,
     }
 
     impl Sheet {
@@ -304,15 +359,16 @@ mod tests {
             self.answer()
         }
 
-        fn root(&self, _visual: &IUnknown) -> Result<(), String> {
+        fn root(&self, visual: &IUnknown) -> Result<(), String> {
             self.log.borrow_mut().push(format!("{} root", self.name));
+            self.hung_on.borrow_mut().push(visual.as_raw() as usize);
             if self.refuses_root.get() { Err("the web view is closing".to_string()) } else { Ok(()) }
         }
     }
 
     fn sheet(name: &'static str, log: &Log) -> Rc<Sheet> {
-        let plane = Plane { name, bounds: Cell::new(Bounds::default()), log: log.clone(), changes: RefCell::new(Vec::new()), handle_is_a_visual: Cell::new(true) };
-        Rc::new(Sheet { name, plane, log: log.clone(), refuses: Cell::new(false), refuses_root: Cell::new(false) })
+        let plane = Plane { name, bounds: Cell::new(Bounds::default()), log: log.clone(), changes: RefCell::new(Vec::new()), handle_is_a_visual: Cell::new(true), visual: RefCell::new(layer::some_object()), callback: RefCell::new(None) };
+        Rc::new(Sheet { name, plane, log: log.clone(), refuses: Cell::new(false), refuses_root: Cell::new(false), hung_on: RefCell::new(Vec::new()) })
     }
 
     /// A placing of these sheets as tabs 1, 2, 3 ...
@@ -585,5 +641,94 @@ mod tests {
         placing.select(1);
         placing.place(1.0, standard());
         assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1", "a show true"], "a handle that is not a visual is nothing to hang a page on");
+    }
+
+    fn visual_now(plane: &Plane) -> usize {
+        plane.visual.borrow().as_raw() as usize
+    }
+
+    #[test]
+    fn every_leaf_is_asked_to_say_when_its_surface_is_rebuilt() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let _placing = placing(&[&a, &b]);
+        assert!(a.plane.callback.borrow().is_some() && b.plane.callback.borrow().is_some());
+    }
+
+    #[test]
+    fn a_page_is_hung_on_the_new_visual_when_its_surface_is_rebuilt_and_nothing_is_committed_by_it() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        lines(&log);
+        let first = visual_now(&a.plane);
+        assert_eq!(*a.hung_on.borrow(), [first], "hung on the first visual");
+        a.plane.rebuilt().expect("the callback never fails the rebuild");
+        let second = visual_now(&a.plane);
+        assert_ne!(first, second, "the stand-in has a new visual");
+        assert_eq!(*a.hung_on.borrow(), [first, second], "hung again, on the new one");
+        assert_eq!(lines(&log), ["a root"], "nothing else is asked of the surface: the composition commits after it has told them all");
+    }
+
+    #[test]
+    fn a_page_that_is_not_hung_yet_is_hung_on_the_new_visual_when_it_is_first_shown() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        a.plane.rebuilt().expect("the callback never fails the rebuild");
+        assert!(a.hung_on.borrow().is_empty(), "a page that was never shown has nothing to hang again");
+        placing.place(1.0, standard());
+        assert_eq!(*a.hung_on.borrow(), [visual_now(&a.plane)]);
+    }
+
+    #[test]
+    fn each_tab_is_told_of_its_own_surface_only() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let placing = placing(&[&a, &b]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        placing.select(2);
+        placing.place(1.0, standard());
+        lines(&log);
+        b.plane.rebuilt().expect("the callback never fails the rebuild");
+        assert_eq!(lines(&log), ["b root"]);
+        a.plane.rebuilt().expect("the callback never fails the rebuild");
+        assert_eq!(lines(&log), ["a root"]);
+    }
+
+    #[test]
+    fn a_rebuild_that_comes_after_the_placing_is_gone_does_nothing_and_does_not_fail() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        lines(&log);
+        let weak = Rc::downgrade(&placing);
+        drop(placing);
+        assert!(weak.upgrade().is_none(), "the surface's callback does not keep the placing alive");
+        a.plane.rebuilt().expect("the callback never fails the rebuild");
+        assert_eq!(lines(&log), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_handle_that_is_not_a_visual_or_a_page_that_refuses_does_not_fail_the_rebuild() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        lines(&log);
+        a.plane.handle_is_a_visual.set(false);
+        a.plane.rebuilt().expect("a handle that is not a visual does not fail the rebuild");
+        assert_eq!(lines(&log), Vec::<String>::new());
+        a.plane.handle_is_a_visual.set(true);
+        a.refuses_root.set(true);
+        a.plane.rebuilt().expect("a page that refuses to be hung again does not fail the rebuild");
+        assert_eq!(lines(&log), ["a root"]);
     }
 }

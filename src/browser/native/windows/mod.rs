@@ -3,9 +3,9 @@
 //! stand in and `place` is where they stand in it; the others (`runtime`, `tabs`, `nav`, `state`, `keys`, `mouse`, `text`, `pick`) are declared here at once, and each says which part it is for
 //! until that part is written.
 //!
-//! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is put in the pane's card and fitted to it at the window's scale, and every other page is
-//! hidden and its surface left empty. It is chosen by nothing yet: `caps()` says that the system cannot keep a person's logins between runs, so `resolve` gives the pictures, as it does where no
-//! web view is made at all.
+//! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
+//! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. It is chosen by nothing
+//! yet: `caps()` says that the system cannot keep a person's logins between runs, so `resolve` gives the pictures, as it does where no web view is made at all.
 
 mod keys;
 mod layer;
