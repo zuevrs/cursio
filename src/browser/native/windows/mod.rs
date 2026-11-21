@@ -62,8 +62,9 @@ impl Page {
         }
         // The layer comes first among the things that are made: a window that cannot make one leaves nothing of the person's behind.
         let (spare, _visual) = layer::Surface::new(window)?;
-        let user_data = root.join(runtime::USER_DATA);
-        let runtime = runtime::start(&runtime::Settings { user_data: &user_data, runtime: None, arguments: "" }, events)?;
+        // The person's store and the options of the environment on it are `state`'s: one folder and one set of options for every window.
+        let store = state::store(root);
+        let runtime = runtime::start(&state::environment(&store), events)?;
         Ok(Page { placing: place::Placing::new(Vec::new()), spare, runtime })
     }
 }
