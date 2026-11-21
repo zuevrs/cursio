@@ -1,6 +1,21 @@
 //! The layer of the window that the pages stand in, on Windows: the window's own composition (GPUI Fast draws a Windows window with DirectComposition) makes a native surface, which is one
 //! visual with a rectangle clip, and a web view hangs its content on that visual. This file is the container and nothing more: it takes the window into composition, makes the surface, hands
 //! out its visual, and puts the surface in a rectangle of the window or takes it away. What stands in the surface is the business of the other files of this folder.
+//!
+//! HOW A SURFACE IS HIDDEN. Not by its own `set_visible(false)`, which fails: GPUI Fast turns the opacity of a visual by a cast to `IDCompositionVisual3`, and the visuals of the window's device answer
+//! `IDCompositionVisual` and nothing newer (measured on Windows 11, build 26200: the surface's visual says E_NOINTERFACE, 0x80004002, to `IDCompositionVisual2` and to `IDCompositionVisual3`, and
+//! `set_visible(false)` says it too). A page is hidden by what the layer can do, and both ways are done; each was measured alone, with pictures taken from outside the window (PrintWindow, a screen of
+//! 125 percent): with the surface's rectangle emptied (`take_away`) and the web view not told anything, none of the 350000 pixels of the page is there and the card's own grey is; with only the web
+//! view told `SetIsVisible(false)` and the rectangle kept, none is there either; put back or shown again, the page is whole (700 by 500 pixels at 50, 50). `place` says why both are done. It cannot be
+//! mended from this side: a surface of a device of Cursio's own has a `set_visible` that works (measured, by the same pictures), but that is another route, with costs of its own.
+//!
+//! FOR THE MAKER OF GPUI FAST (gpui-fast-windows 0.1.12, `fast/composition.rs`). `Portal::set_visible` and `PortalState::rebind` cast the visual to `IDCompositionVisual3` with no way out, and the
+//! composition device is made by `DCompositionCreateDevice` (`directx_renderer.rs:1312`), whose visuals do not answer it here. So: (1) `set_visible(false)` fails; (2) `WindowComposition::remove_surface`
+//! hides with `set_visible(false)?` first (gpui-fast `fast/composition.rs:1039`) and gives up with the same error (measured), so a native surface can never be removed; (3) by the code, a rebuild after
+//! a lost graphics device fails in `rebind` before any callback is told, is made five times, and ends in the `panic!("Device lost")` of `events.rs:1331`, as long as one native surface is alive.
+//! Two ways to mend it, each checked here on a device that a program made itself and not on GPUI Fast's own: opacity by an effect group (`IDCompositionDevice::CreateEffectGroup`, `SetOpacity2(0.0)`,
+//! `visual.SetEffect`: all Ok on a first-version device), or the device made by `DCompositionCreateDevice3` asked for `IDCompositionDesktopDevice` (asked for `IDCompositionDevice3` or `IDCompositionDevice2` it says
+//! E_NOINTERFACE), whose visuals answer `IDCompositionVisual3` and take `SetOpacity2`. In either case `rebind` should not fail for the sake of opacity.
 
 use gpui_kit::{Bounds, DevicePixels, Pixels, PlatformSurfaceAttachment, Window, WindowCompositionSurface, point, size};
 use std::any::Any;
