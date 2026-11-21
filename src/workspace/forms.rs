@@ -1417,6 +1417,10 @@ mod switch_states_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_tests.rs"]
 mod switch_picks_tests;
+// A Thread that is started again from an earlier message (Send of the edit box, the arrow of a turn) keeps the options its person chose (his A1037f, 2026-11-20).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "restart_picks_tests.rs"]
+mod restart_picks_tests;
 
 // What a person set on the agent's own screen is what the Thread shows when it comes back.
 #[cfg(all(test, feature = "offscreen"))]

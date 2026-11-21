@@ -320,7 +320,10 @@ impl Workspace {
                 (None, Some((prompt, files, unsent_brief_words(None))))
             }
         };
-        self.replace_chat_in_pane(
+        // What the person chose in the Thread (the model, the effort, the mode) is not the new session's: it begins at the agent's own. The new session is asked for them once its agent is up,
+        // as a fork is, and the words that go with Send wait for that: the flag is put in this same update, before any look is taken (`Terminal::picks_wait`).
+        let parent = self.inheritance_of(id, cx);
+        if let Some(new_pane) = self.replace_chat_in_pane(
             id,
             &command,
             cwd,
@@ -331,7 +334,9 @@ impl Workspace {
             first_prompt,
             window,
             cx,
-        );
+        ) {
+            self.carry_options_into(new_pane, parent.settings, window, cx);
+        }
     }
 
     /// Replaces the chat program in `id` with `command`, seeding the new pane's conversation with `items` and `note`, preserving the
@@ -634,7 +639,8 @@ impl Workspace {
                         let terminal = terminal.read(cx);
                         match terminal.chat() {
                             Some(log) if log.over => (true, None),
-                            Some(log) if log.ready => {
+                            // The options that the person chose are still to be asked of an agent that is up (`Terminal::picks_wait`): what is said goes after them.
+                            Some(log) if log.ready && !terminal.picks_wait => {
                                 let ok = terminal.send_chat(&chat::Input::Say { text: text.clone(), files: files.clone() });
                                 (false, Some(ok))
                             }
