@@ -937,12 +937,13 @@ mod tests {
             env.get("CARGO_TARGET_DIR").map(String::as_str),
             Some(format!("/tmp/plugins/demo{slash}target").as_str())
         );
+        // The folders of the PATH that was given follow `~/.cargo/bin`. `/usr/bin:/bin` is no folder on Windows (a name that begins with a slash is a folder of the current
+        // drive, and the PATH of a plugin has none), and the two places of a Unix are not added there, so there nothing follows it.
+        let cargo_bin = format!("/Users/alice/.cargo{slash}bin");
+        let path = env.get("PATH").unwrap();
         assert!(
-            env.get("PATH")
-                .unwrap()
-                .starts_with(&format!("/Users/alice/.cargo{slash}bin{list}")),
-            "expected ~/.cargo/bin prepended to PATH, got: {:?}",
-            env.get("PATH")
+            if cfg!(windows) { *path == cargo_bin } else { path.starts_with(&format!("{cargo_bin}{list}")) },
+            "expected ~/.cargo/bin prepended to PATH, got: {path:?}"
         );
 
         assert!(!env.contains_key("CURSIO_PANE"));
