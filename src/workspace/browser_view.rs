@@ -13,6 +13,7 @@ use crate::config::BrowserPanel;
 use crate::controls::{FieldState, Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
 use futures::StreamExt as _;
+use super::menus::{LineDo, MenuLine};
 use gpui_kit::{ImageSource, MouseUpEvent, ObjectFit, RenderImage, ScrollDelta, ScrollEvent, StyledImage as _, img};
 use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
@@ -49,11 +50,20 @@ mod seat_tests;
 // The head of a Browser pane as the head of a Thread (b2357).
 #[cfg(all(test, feature = "offscreen"))]
 mod head_like_thread_tests;
+// The address of a Browser head stands still, and the one `...` has the page's lines and the pane's.
+#[cfg(all(test, feature = "offscreen"))]
+mod head_steady_tests;
+// What the picker's button, its line of the `...` and the foot say in each state.
+#[cfg(all(test, feature = "offscreen"))]
+mod annotate_states_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod unreachable_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod native_keyboard_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod web_link_tests;
 use area::Pick;
+pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
@@ -769,7 +779,7 @@ const AREA_HELP: (&str, &str) = ("Add part of the page to the prompt", "Drag ove
 
 /// Whether a line said in the foot is information (what to do next, what was added) and not a refusal: it is not drawn as a trouble.
 fn is_info_notice(text: &str) -> bool {
-    [
+    let begins = [
         "Click any element",
         "Hover to highlight",
         "Inspect",
@@ -778,9 +788,9 @@ fn is_info_notice(text: &str) -> bool {
         "Open a page first",
         "Drag over the page",
         "Cutting out",
-    ]
-    .iter()
-    .any(|begin| text.starts_with(begin))
+    ];
+    // The picker's own lines are told by the words of the window's language (`annotating::is_notice`), the others by how their English begins.
+    annotating::is_notice(text) || begins.iter().any(|begin| text.starts_with(begin))
 }
 
 impl Workspace {
@@ -2416,10 +2426,12 @@ impl Workspace {
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_address_key(event, window, cx)))
                         .child(field.clone())
                         .into_any_element(),
+                    // At rest the address is the middle of the head, so its words are in the middle of their box; while it is typed in, they start at the left, as a field's do.
                     _ => div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .text_center()
                         .text_size(px(12.5))
                         .text_color(if address.is_empty() { theme.text_faint } else { theme.text })
                         .child(SharedString::from(if address.is_empty() { "Type an address".to_string() } else { address }))
@@ -2429,8 +2441,9 @@ impl Workspace {
         )
     }
 
-    /// The tools of the bar, in the box that comes and goes with the head (`pane_view::with_head`): the buttons that read the page for an agent, the one that opens it outside and the
-    /// menu of the person's own pages. `head` is the group of the head's band (the empty group where the head is held open).
+    /// The tools of the bar, in the box that comes and goes with the head (`pane_view::with_head`): the buttons that read the page for an agent and the one that opens it outside. The
+    /// page's `...` is not here: the head has ONE `...`, the pane's, which has the page's lines first (`page_menu_groups`). `head` is the group of the head's band (the empty group
+    /// where the head is held open).
     fn browser_tools(&self, pane: PaneId, head: SharedString, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         // The person's own pages have the pick of an element and the menu; the two that read the agent's pictures (the inspector, the area) are for the pictures.
@@ -2480,8 +2493,7 @@ impl Workspace {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_open_page_outside(cx))),
                     || "browser-open-outside".to_string(),
                 )
-            }))
-            .children(self.native_menu_button(cx));
+            }));
         super::pane_view::seen(super::pane_view::with_head(row, &head, kept))
     }
 
@@ -3068,10 +3080,17 @@ impl Workspace {
         }
     }
 
+    /// What the foot says of a notice: what was said and is not older than `SAID_FOR`, and while the picker of an element is on, what to do after what it said at its start has
+    /// outlived that (the page of a person's own has no pill of keys over it, so the foot is where the words stay).
+    pub(super) fn browser_foot_words(&self) -> Option<String> {
+        let fresh = self.browser.said.as_ref().filter(|(_, at)| at.elapsed() < SAID_FOR).map(|(text, _)| text.clone());
+        fresh.or_else(|| self.browser.annotate.is_on().then(|| annotating::on_foot(self.annotate_thread().is_some()).to_string()))
+    }
+
     /// The line at the foot: how the page stands (or what the browser refused), and the errors of the page.
     fn browser_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let said = self.browser.said.as_ref().filter(|(_, at)| at.elapsed() < SAID_FOR).map(|(text, _)| text.clone());
+        let said = self.browser_foot_words();
         let at = &self.browser.at;
         let title = at.title.trim();
         let standing = match (&said, at.loading) {

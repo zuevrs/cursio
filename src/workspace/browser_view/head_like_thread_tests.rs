@@ -1,8 +1,9 @@
 //! The head of a Browser pane is the pane head of a Thread (b2357; his A979j, «текущая выглядит чужеродно хотя это по сути как некий тред», ticked in A994): one row of the same
 //! height on the same grid, the address with no frame of its own until the keyboard is in it, the page's tools and the buttons of every pane (split, `...`, close) drawn with the
 //! pointer on the head and not while it is somewhere else, and the page under it as plain as the empty room of a Thread (two quiet lines in the middle, no picture over them). At rest
-//! the first row is the tile and the address and nothing more; with the pointer the three arrows come in at the left of the address, which stands to the right of them (his A1020, A1021a
-//! and the form's way B), and a strip of tabs is drawn only where there is more than one tab or the chip that goes to the agent's browser. The windows are GPUI's test platform with a
+//! the first row is the tile and the address and nothing more; with the pointer the three arrows come in at the left of the address, which does NOT move (his A1020, A1021a, the form's
+//! way B and, since his A1039b, «адрес не должен прыгать»: it stands in the middle of the head at one x at rest and under the pointer, `head_steady_tests`), and a strip of tabs is drawn
+//! only where there is more than one tab or the chip that goes to the agent's browser. The windows are GPUI's test platform with a
 //! stand-in pane (a closed session, nothing is spawned), and the browser is said to be at rest and never started: nothing here looks for the person's browser or starts one. The
 //! person's own pages are a stand-in host that does nothing (`Quiet`).
 use super::*;
@@ -17,16 +18,16 @@ use gpui_kit::{AnyWindowHandle, Bounds, ElementId, InputEvent as _, Pixels, Test
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// The pane of the shell that the window has before the Browser is opened.
-const SHELL: PaneId = 7800;
+pub(super) const SHELL: PaneId = 7800;
 
 /// The buttons that every pane's head has and that a Thread's head draws with the pointer on it.
-const BUTTONS: [&str; 4] = ["pane-move", "pane-close", "pane-split-right", "pane-split-down"];
+pub(super) const BUTTONS: [&str; 4] = ["pane-move", "pane-close", "pane-split-right", "pane-split-down"];
 
 /// A window 1200 points wide with one tab, a shell in it.
-fn with_a_shell(cx: &mut TestAppContext) -> Scene {
+pub(super) fn with_a_shell(cx: &mut TestAppContext) -> Scene {
     let (guard, handle, ws) = kit::window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[SHELL], "shell", window, cx);
@@ -42,7 +43,7 @@ fn with_a_shell(cx: &mut TestAppContext) -> Scene {
 }
 
 /// Two frames are drawn, as the window draws them between a press and the next key.
-fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.render_frame(cx);
@@ -53,7 +54,7 @@ fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 
 /// A Browser pane alone in a tab of its own, in front, with the keyboard, and the browser at rest: the page says `Open a page`. The browser is first said to be being reached, so
 /// that opening the tab does not look for the person's own browser or start one, and then to be at rest, which only changes what the page says.
-fn idle_browser(cx: &mut TestAppContext) -> (Scene, PaneId) {
+pub(super) fn idle_browser(cx: &mut TestAppContext) -> (Scene, PaneId) {
     let (guard, handle, ws) = with_a_shell(cx);
     cx.update(|cx| ws.update(cx, |ws, _| ws.browser_being_reached()));
     handle
@@ -74,7 +75,7 @@ fn idle_browser(cx: &mut TestAppContext) -> (Scene, PaneId) {
 }
 
 /// The pointer is at this point of the window, as a hand puts it, and the frames after it are drawn (what a head draws is decided by where the pointer is).
-fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+pub(super) fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
     cx.update_window(handle, |_, window, cx| {
         let _ = window.dispatch_event(
             gpui_kit::MouseMoveEvent { position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: None, modifiers: Default::default() }.to_platform_input(),
@@ -88,13 +89,13 @@ fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)
 }
 
 /// What GPUI says of the picture of a button of a pane's head: `Some(drawn)`, or none where the button has no group to wait for.
-fn picture(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str, pane: PaneId) -> Option<bool> {
+pub(super) fn picture(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str, pane: PaneId) -> Option<bool> {
     let id = ElementId::NamedChild(Arc::new(ElementId::from((name, pane))), "picture".into());
     cx.update_window(handle, |_, window, _| window.try_find(id).map(|part| part.visible())).expect("the window is open")
 }
 
 /// Whether GPUI draws a part of a head that has an id of its own: not clear, not hidden, and with a box (`pane_view::seen`).
-fn drawn_part(cx: &mut TestAppContext, handle: AnyWindowHandle, id: (&'static str, PaneId)) -> bool {
+pub(super) fn drawn_part(cx: &mut TestAppContext, handle: AnyWindowHandle, id: (&'static str, PaneId)) -> bool {
     cx.update_window(handle, |_, window, _| window.try_find(id).map(|part| part.visible()))
         .expect("the window is open")
         .unwrap_or_else(|| panic!("{id:?} is not in the window"))
@@ -115,13 +116,13 @@ fn a_well_is_painted(cx: &mut TestAppContext, handle: AnyWindowHandle, area: [f3
 }
 
 /// The three arrows of the bar, in their order: back, forward, and reload (or stop while a page loads).
-const ARROWS: [&str; 3] = ["browser-back", "browser-forward", "browser-reload"];
+pub(super) const ARROWS: [&str; 3] = ["browser-back", "browser-forward", "browser-reload"];
 
 /// What the window sends to the browser, and the other end of the socket that the sending thread would write to.
-type Peer = (mpsc::Receiver<Cmd>, crate::os_socket::Stream);
+pub(super) type Peer = (mpsc::Receiver<Cmd>, crate::os_socket::Stream);
 
 /// The person's own pages in a window that cannot make a system view: a host that does nothing and holds nothing.
-struct Quiet;
+pub(super) struct Quiet;
 
 impl Host for Quiet {
     fn place(&self, _window: &mut Window, _bounds: Option<Bounds<Pixels>>) {}
@@ -145,7 +146,12 @@ impl Host for Quiet {
 }
 
 /// A Browser pane in front whose pages are the person's own (`Quiet` is their host): one tab, at `https://example.com/`, and the agent's browser not there.
-fn native_browser(cx: &mut TestAppContext) -> (Scene, PaneId) {
+pub(super) fn native_browser(cx: &mut TestAppContext) -> (Scene, PaneId) {
+    native_browser_with(cx, Rc::new(Quiet))
+}
+
+/// `native_browser` with a host of the test's own (one that notes what the window asks of the page, for example).
+pub(super) fn native_browser_with(cx: &mut TestAppContext, host: Rc<dyn Host>) -> (Scene, PaneId) {
     let (guard, handle, ws) = kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.browser_view = Some(BrowserView::Native);
@@ -161,7 +167,7 @@ fn native_browser(cx: &mut TestAppContext) -> (Scene, PaneId) {
     cx.update(|cx| ws.update(cx, |ws, _| ws.browser_being_reached()));
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.run_command(Command::NewBrowserTab, window, cx))).expect("the window is open");
     cx.run_until_parked();
-    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.native_stand_in(Rc::new(Quiet), window, cx))).expect("the window is open");
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.native_stand_in(host, window, cx))).expect("the window is open");
     crate::workspace::float_window_tests::settle(cx, handle);
     assert!(cx.update(|cx| ws.read(cx).native_person()), "the pages are the stand-in's");
     // A blank tab has the keyboard in its address, as it does for a person who opened one, and the arrows stay drawn while it has: the keyboard goes to the page, as it does when an address is sent.
@@ -180,7 +186,7 @@ fn native_browser(cx: &mut TestAppContext) -> (Scene, PaneId) {
 }
 
 /// `idle_browser`, with the browser live and these tabs (title, address), the first of them the page: what the window sends comes out of the receiver.
-fn live_browser(cx: &mut TestAppContext, tabs: &[(&str, &str)]) -> (Scene, PaneId, Peer) {
+pub(super) fn live_browser(cx: &mut TestAppContext, tabs: &[(&str, &str)]) -> (Scene, PaneId, Peer) {
     let ((guard, handle, ws), pane) = idle_browser(cx);
     let (out_stream, in_stream) = crate::os_socket::Stream::pair().expect("a socket pair");
     let _ = in_stream.set_nonblocking(true);
@@ -201,35 +207,40 @@ fn live_browser(cx: &mut TestAppContext, tabs: &[(&str, &str)]) -> (Scene, PaneI
 }
 
 /// The head of `pane` as the last frame drew it: `[x, y, w, h]`.
-fn head_of(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId) -> [f32; 4] {
+pub(super) fn head_of(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId) -> [f32; 4] {
     kit::spots(cx, handle, "pane-head-")[&format!("pane-head-{pane}")]
 }
 
 /// The tile of the head of `pane`, where its name stands.
-fn tile_of(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId) -> [f32; 4] {
+pub(super) fn tile_of(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId) -> [f32; 4] {
     kit::spots(cx, handle, "pane-head-tile-")[&format!("pane-head-tile-{pane}")]
 }
 
 /// A place on the head, where the pointer comes onto it, and a place in the body of the pane well under it, where it is not.
-fn on_and_away(head: [f32; 4]) -> ((f32, f32), (f32, f32)) {
+pub(super) fn on_and_away(head: [f32; 4]) -> ((f32, f32), (f32, f32)) {
     let middle = head[0] + head[2] / 2.0;
     ((middle, head[1] + head[3] / 2.0), (middle, head[1] + head[3] + 150.0))
 }
 
 /// The pointer comes to this place and the clock runs on past what eases in with it, as it does for a hand.
-fn pointer_on(cx: &mut TestAppContext, handle: AnyWindowHandle, at: (f32, f32)) {
+pub(super) fn pointer_on(cx: &mut TestAppContext, handle: AnyWindowHandle, at: (f32, f32)) {
     point_at(cx, handle, at);
     crate::widgets::advance_clock(std::time::Duration::from_millis(300));
     frames(cx, handle);
 }
 
 /// Whether two numbers of a layout are the same place, to half a point.
-fn near(a: f32, b: f32) -> bool {
+pub(super) fn near(a: f32, b: f32) -> bool {
     (a - b).abs() <= 0.5
 }
 
+/// Whether two boxes of a layout (`[x, y, w, h]`) are the same, each number to half a point.
+pub(super) fn same(a: [f32; 4], b: [f32; 4]) -> bool {
+    a.iter().zip(b.iter()).all(|(a, b)| near(*a, *b))
+}
+
 /// The pointer moves to this place and nothing else is done: the move is handled, and what it set going is let go of when its update ends. No frame is drawn.
-fn move_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+pub(super) fn move_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
     cx.update_window(handle, |_, window, cx| {
         let _ = window.dispatch_event(
             gpui_kit::MouseMoveEvent { position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), pressed_button: None, modifiers: Default::default() }.to_platform_input(),
@@ -240,7 +251,7 @@ fn move_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32))
 }
 
 /// What the probes with this prefix say after ONE frame (`kit::spots` draws two): what an earlier frame drew is forgotten first, so a part is in the answer only if this frame drew it.
-fn one_frame(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> BTreeMap<String, [f32; 4]> {
+pub(super) fn one_frame(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> BTreeMap<String, [f32; 4]> {
     cx.update_window(handle, |_, window, cx| {
         crate::probe::forget_named(prefix);
         window.render_frame(cx);
@@ -260,19 +271,19 @@ fn one_frame(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> 
 }
 
 /// What GPUI says of the picture of a button of a head that has no pane in its id (`browser-newtab`): `Some(drawn)`, or none where the button has no group to wait for.
-fn picture_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str) -> Option<bool> {
+pub(super) fn picture_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str) -> Option<bool> {
     let id = ElementId::NamedChild(Arc::new(ElementId::from(name)), "picture".into());
     cx.update_window(handle, |_, window, _| window.try_find(id).map(|part| part.visible())).expect("the window is open")
 }
 
 /// The chips that a strip drew, by the number in their names (`browser-tab-1`: its name `browser-tab-name-1` and its close `browser-tab-close-1` are parts of a chip, not chips).
-fn chips_of(spots: &BTreeMap<String, [f32; 4]>, prefix: &str) -> Vec<String> {
+pub(super) fn chips_of(spots: &BTreeMap<String, [f32; 4]>, prefix: &str) -> Vec<String> {
     spots.keys().filter(|name| name.strip_prefix(prefix).is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))).cloned().collect()
 }
 
-/// What a head of either kind of pane draws of the arrows, in the three states that matter: at rest they have no box at all and the address stands one gap of the head's grid from the
-/// tile; with the pointer on the head they stand at the left of the address (the first one gap from the tile, a small gap between them) and the address stands to the right of them,
-/// its right edge where it was; and when the pointer goes they are gone again, with no hole, and the address is where it was.
+/// What a head of either kind of pane draws of the arrows, in the three states that matter. NEW FACT (his A1039b, «адрес не должен прыгать»): the arrows no longer push the address.
+/// At rest they have no box at all; with the pointer on the head they stand at the LEFT of the address, a small gap before it, the first not over the tile; the address stands where
+/// it stood at rest (the same box), and when the pointer goes they are gone again, with no hole, and the address is still where it was.
 fn the_arrows_come_and_go_with_the_pointer(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId) {
     let (on, away) = on_and_away(head_of(cx, handle, pane));
     let (gap, between) = (design::pane_head().gap, design::rhythm::BETWEEN_BUTTONS);
@@ -282,25 +293,24 @@ fn the_arrows_come_and_go_with_the_pointer(cx: &mut TestAppContext, handle: AnyW
         assert!(!rest.contains_key(name), "{name} is not drawn at rest, and not clear either (a part that is only clear keeps its room and leaves a hole): {:?}", rest.keys().collect::<Vec<_>>());
     }
     let (tile, url_rest) = (tile_of(cx, handle, pane), rest["browser-url"]);
-    assert!(near(url_rest[0] - (tile[0] + tile[2]), gap), "at rest the address stands one gap of the head's grid from the tile: tile {tile:?}, address {url_rest:?}, the gap is {gap}");
+    assert!(url_rest[0] >= tile[0] + tile[2] + gap - 0.5, "at rest the address stands at least one gap of the head's grid from the tile: tile {tile:?}, address {url_rest:?}, the gap is {gap}");
 
     pointer_on(cx, handle, on);
     let pointed = kit::spots(cx, handle, "browser-");
     let [back, forward, reload] = ARROWS.map(|name| *pointed.get(name).unwrap_or_else(|| panic!("{name} is drawn with the pointer on the head: {:?}", pointed.keys().collect::<Vec<_>>())));
     let url = pointed["browser-url"];
-    assert!(near(back[0] - (tile[0] + tile[2]), gap), "the first arrow stands one gap of the head's grid from the tile: tile {tile:?}, back {back:?}");
+    assert!(same(url, url_rest), "the address is where it stood at rest: the arrows come in beside it and do not push it: {url_rest:?} then {url:?}");
+    assert!(back[0] >= tile[0] + tile[2] + gap - 0.5, "the first arrow does not stand over the tile: tile {tile:?}, back {back:?}");
     assert!(near(forward[0] - (back[0] + back[2]), between), "forward stands one small gap from back: {back:?} {forward:?}");
     assert!(near(reload[0] - (forward[0] + forward[2]), between), "reload stands one small gap from forward: {forward:?} {reload:?}");
-    assert!(near(url[0] - (reload[0] + reload[2]), between), "the address stands to the right of the three: {reload:?} {url:?}");
-    assert!(near(url[0] - url_rest[0], (reload[0] + reload[2] + between) - back[0]), "it moved right by exactly the room of the three: {url_rest:?} then {url:?}");
-    assert!(near(url[0] + url[2], url_rest[0] + url_rest[2]), "and ends where it ended, so what stands at the right of it has not moved: {url_rest:?} then {url:?}");
+    assert!(near(url[0] - (reload[0] + reload[2]), between), "the address stands to the right of the three, a small gap after them: {reload:?} {url:?}");
 
     point_at(cx, handle, away);
     let gone = kit::spots(cx, handle, "browser-");
     for name in ARROWS {
         assert!(!gone.contains_key(name), "{name} goes with the pointer, and is not left as a hole");
     }
-    assert_eq!(gone["browser-url"], url_rest, "the address is back where it stood at rest");
+    assert!(same(gone["browser-url"], url_rest), "the address is where it was: {url_rest:?} then {:?}", gone["browser-url"]);
 }
 
 #[gpui_kit::test]
@@ -315,8 +325,8 @@ fn the_tools_and_the_buttons_of_every_pane_come_with_the_pointer_on_the_head_as_
     }
     assert!(!drawn_part(cx, handle, ("browser-tools", pane)), "so do the tools that read the page for an agent, which stand in one box that comes and goes with the head");
     assert!(drawn_part(cx, handle, ("pane-drag", pane)), "what the head is for stays: the tile that the pane is picked up by");
-    // The pointer comes onto the head: all of it is drawn, and what is at its right end stands where it stood. NEW FACT (the arrows are not in the head at rest: his A1020): the address does not
-    // stand where it stood, because the three arrows come in at its left and it gives them the room (`with_the_pointer_on_the_head_the_three_arrows_come_in_...`); only its right edge stays.
+    // The pointer comes onto the head: all of it is drawn, and nothing stands elsewhere. NEW FACT (his A1039b): the address does not move at all (it used to give the three arrows its
+    // left part and keep only its right edge); the arrows come in beside it (`head_steady_tests`).
     let at_rest = kit::spots(cx, handle, "browser-");
     point_at(cx, handle, on);
     for name in BUTTONS {
@@ -326,7 +336,7 @@ fn the_tools_and_the_buttons_of_every_pane_come_with_the_pointer_on_the_head_as_
     let pointed = kit::spots(cx, handle, "browser-");
     assert_eq!(at_rest.get("browser-annotate"), pointed.get("browser-annotate"), "the tools stand where they stood");
     let (rest_url, url) = (at_rest["browser-url"], pointed["browser-url"]);
-    assert!(((rest_url[0] + rest_url[2]) - (url[0] + url[2])).abs() <= 0.5, "the address ends where it ended: {rest_url:?} and {url:?}");
+    assert!(same(rest_url, url), "the address stands where it stood: {rest_url:?} and {url:?}");
     // A pointer that goes away takes them with it again.
     point_at(cx, handle, away);
     assert_eq!(picture(cx, handle, "pane-close", pane), Some(false));
@@ -344,12 +354,16 @@ fn the_buttons_of_the_page_wear_the_quiet_ink_of_the_frame_and_stand_on_the_grid
     for name in ["browser-back", "browser-forward", "browser-reload"] {
         assert_eq!(told.get(name).copied(), Some((theme.chrome_rest, Some(theme.text_dim))), "{name} wears the ink that the buttons of a head wear at rest: {:?}", told.keys().collect::<Vec<_>>());
     }
-    // The first button stands one gap of the head's own grid from the tile, as the name of a Thread does, and not a second gap further in.
+    // MENDED to the new fact (his A1039b, «адрес не должен прыгать»): the first arrow no longer stands one gap of the head's grid from the tile. The address is fixed in the middle of the head
+    // and the arrows are laid at ITS left, a small gap before it, wherever that is (`head_steady_tests` says where, at four widths); so what stands here is that they are on the head's own
+    // grid after the tile (not over it, and one head's gap from it at least) and that they end where the address begins, or lie over its left end where the head has no room beside it.
     let tile = kit::spots(cx, handle, "pane-head-tile-")[&format!("pane-head-tile-{pane}")];
-    let back = kit::spots(cx, handle, "browser-back")["browser-back"];
-    let gap = back[0] - (tile[0] + tile[2]);
+    let [back, reload, url] = ["browser-back", "browser-reload", "browser-url"].map(|name| kit::spots(cx, handle, name)[name]);
     let wanted = design::pane_head().gap;
-    assert!((gap - wanted).abs() <= 0.5, "the room between the tile and the first button is {gap} points, the head's gap is {wanted}");
+    assert!(back[0] - (tile[0] + tile[2]) >= wanted - 0.5, "the first arrow is a head's gap from the tile at least: tile {tile:?}, arrow {back:?}, the head's gap is {wanted}");
+    let beside = (url[0] - (reload[0] + reload[2]) - design::rhythm::BETWEEN_BUTTONS).abs() <= 0.5;
+    let over = (back[0] - url[0]).abs() <= 0.5;
+    assert!(beside || over, "the arrows end a small gap before the address or lie over its left end: {back:?} {reload:?} {url:?}");
 }
 
 #[gpui_kit::test]
@@ -398,8 +412,10 @@ fn a_split_button_that_the_person_hid_is_not_drawn_in_the_head_of_the_browser_as
     }
 }
 
+/// NEW FACT (his A1039b): the address no longer stands one gap from the tile; it is fixed in the middle of the head (`head_steady_tests` reads it at four widths), and at rest it is
+/// never nearer to the tile than one gap of the grid.
 #[gpui_kit::test]
-fn at_rest_the_first_row_of_the_head_is_the_tile_and_the_address_and_the_three_arrows_have_no_box(cx: &mut TestAppContext) {
+fn at_rest_the_first_row_of_the_head_is_the_tile_and_the_address_in_the_middle_and_the_three_arrows_have_no_box(cx: &mut TestAppContext) {
     let ((_guard, handle, _ws), pane) = idle_browser(cx);
     let (_, away) = on_and_away(head_of(cx, handle, pane));
     point_at(cx, handle, away);
@@ -407,51 +423,46 @@ fn at_rest_the_first_row_of_the_head_is_the_tile_and_the_address_and_the_three_a
     for name in ARROWS {
         assert!(!spots.contains_key(name), "{name} is not drawn at rest, and not clear either (a part that is only clear keeps its room and leaves a hole): {:?}", spots.keys().collect::<Vec<_>>());
     }
-    let (tile, url) = (tile_of(cx, handle, pane), spots["browser-url"]);
+    let (tile, url, head) = (tile_of(cx, handle, pane), spots["browser-url"], head_of(cx, handle, pane));
     let wanted = design::pane_head().gap;
-    assert!(near(url[0] - (tile[0] + tile[2]), wanted), "the address stands one gap of the head's grid from the tile: tile {tile:?}, address {url:?}, the gap is {wanted}");
+    assert!(url[0] >= tile[0] + tile[2] + wanted - 0.5, "the address is not nearer to the tile than the head's gap: tile {tile:?}, address {url:?}, the gap is {wanted}");
+    assert!(near(url[0] + url[2] / 2.0, head[0] + head[2] / 2.0), "and it stands in the middle of the head: head {head:?}, address {url:?}");
 }
 
 #[gpui_kit::test]
-fn with_the_pointer_on_the_head_the_three_arrows_come_in_at_the_left_of_the_address_and_it_stands_to_the_right_of_them(cx: &mut TestAppContext) {
+fn with_the_pointer_on_the_head_the_three_arrows_come_in_at_the_left_of_the_address_and_it_stays_where_it_was(cx: &mut TestAppContext) {
     let ((_guard, handle, _ws), pane) = idle_browser(cx);
     the_arrows_come_and_go_with_the_pointer(cx, handle, pane);
 }
 
-/// The arrows jump: after the pointer's move, in each of the frames that follow, the address stands at one of its two places (where it stands at rest and where it stands with the arrows
-/// before it) and never between, and the arrows are in exactly the frames in which it stands at the second. They are in within two frames of the move and out within two frames of the pointer's
-/// leaving, and the frames are read one at a time (`one_frame`).
+/// NEW FACT (his A1039b, «адрес не должен прыгать»): the address does not jump between two places any more, it has one. After the pointer's move, in each of the frames that follow, the
+/// address is at that place and the arrows are drawn exactly when the pointer is on the head (they fade in, and in a test the clock does not run, so they are in at once): within two
+/// frames of the move and out within two frames of the pointer's leaving, and the frames are read one at a time (`one_frame`).
 #[gpui_kit::test]
-fn the_arrows_jump_in_and_out_with_the_pointer_and_the_address_is_never_between_its_two_places(cx: &mut TestAppContext) {
+fn the_arrows_fade_in_and_out_with_the_pointer_and_the_address_is_at_one_place_in_every_frame(cx: &mut TestAppContext) {
     let ((_guard, handle, _ws), pane) = idle_browser(cx);
     let (on, away) = on_and_away(head_of(cx, handle, pane));
     point_at(cx, handle, away);
-    let rest = one_frame(cx, handle, "browser-")["browser-url"][0];
-    pointer_on(cx, handle, on);
-    let with_arrows = one_frame(cx, handle, "browser-")["browser-url"][0];
-    assert!(with_arrows > rest + 40.0, "the address stands further right with the arrows before it: {rest} then {with_arrows}");
-    point_at(cx, handle, away);
-    let watch = |cx: &mut TestAppContext, to: (f32, f32)| -> Vec<(bool, f32)> {
+    let rest = one_frame(cx, handle, "browser-")["browser-url"];
+    let watch = |cx: &mut TestAppContext, to: (f32, f32)| -> Vec<(bool, [f32; 4])> {
         move_to(cx, handle, to);
         (0..3)
             .map(|_| {
                 let spots = one_frame(cx, handle, "browser-");
-                (ARROWS.iter().all(|name| spots.contains_key(*name)), spots["browser-url"][0])
+                (ARROWS.iter().all(|name| spots.contains_key(*name)), spots["browser-url"])
             })
             .collect()
     };
     let coming = watch(cx, on);
-    eprintln!("after the pointer comes onto the head, frame by frame (the three arrows are drawn, the address's left edge): {coming:?}, at rest {rest}, with the arrows {with_arrows}");
-    for (arrows, x) in &coming {
-        assert!(near(*x, rest) || near(*x, with_arrows), "the address is at one of its two places in every frame, never between: {x} of {rest} and {with_arrows}: {coming:?}");
-        assert_eq!(*arrows, near(*x, with_arrows), "the arrows are drawn exactly when the address has made room for them: {coming:?}");
+    eprintln!("after the pointer comes onto the head, frame by frame (the three arrows are drawn, the address's box): {coming:?}, at rest {rest:?}");
+    for (_, url) in &coming {
+        assert!(same(*url, rest), "the address is at its one place in every frame: {url:?} against {rest:?}: {coming:?}");
     }
     assert!(coming[1].0 && coming[2].0, "the arrows are in within two frames of the move and stay: {coming:?}");
     let going = watch(cx, away);
     eprintln!("after the pointer leaves the head, frame by frame: {going:?}");
-    for (arrows, x) in &going {
-        assert!(near(*x, rest) || near(*x, with_arrows), "the address is at one of its two places in every frame, never between: {x} of {rest} and {with_arrows}: {going:?}");
-        assert_eq!(*arrows, near(*x, with_arrows), "the arrows are drawn exactly when the address has made room for them: {going:?}");
+    for (_, url) in &going {
+        assert!(same(*url, rest), "the address is at its one place in every frame: {url:?} against {rest:?}: {going:?}");
     }
     assert!(!going[1].0 && !going[2].0, "the arrows are out within two frames of the pointer's leaving and stay out: {going:?}");
 }

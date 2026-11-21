@@ -1,4 +1,4 @@
-//! The Annotate button of the Browser from the window's side (`design55`): what the button says while there is no page or no Thread, what a
+//! The Annotate button of the Browser from the window's side (`design55`): what the button says while there is no page, what a
 //! press does while the picker is on (the point is asked of the browser and the page is given nothing), what the answers make (a chip with the next
 //! number in the Thread in front, a numbered outline, a line in the foot and one in the pane's note, nothing said to the agent), Shift-click and Escape,
 //! the outline that goes when its chip does, and the page that moves on. Real handlers of the Browser, in a window with a pane of the Browser on a live page
@@ -19,7 +19,7 @@ use crate::workspace::popover_kit as kit;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 #[cfg(unix)]
-type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream);
+pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream);
 
 /// The page's window is 900 by 600 and the picture's place is that size, 100 points down from the top of the window: a point of the window is
 /// the same point of the page, 100 higher.
@@ -48,7 +48,7 @@ fn live() -> (Conn, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream) {
 /// A window with a pane of the Browser (`base + 2`) on a live page and a tab of three panes: a shell in front (`base`), `base + 1` beside it, which is a Thread of
 /// Claude's when `thread` says (the only pane that can take a chip) and a shell too when it does not, and the Browser.
 #[cfg(unix)]
-fn open_page(cx: &mut TestAppContext, base: PaneId, thread: bool) -> Opened {
+pub(super) fn open_page(cx: &mut TestAppContext, base: PaneId, thread: bool) -> Opened {
     let (conn, rx, in_stream) = live();
     let (guard, handle, view) = kit::window(cx, |window, cx| {
         crate::app::bind_keys(cx);
@@ -81,13 +81,13 @@ fn open_page(cx: &mut TestAppContext, base: PaneId, thread: bool) -> Opened {
 
 /// The Annotate button is pressed.
 #[cfg(unix)]
-fn toggle(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+pub(super) fn toggle(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
     handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.toggle_browser_annotate(window, cx))).expect("the window is open");
 }
 
 /// The left button goes down on the page at a point of the window, by the card's own handler.
 #[cfg(unix)]
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, at: (f32, f32), shift: bool) {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, at: (f32, f32), shift: bool) {
     handle
         .update(cx, |_, window, cx| {
             view.update(cx, |ws, cx| {
@@ -107,12 +107,12 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspa
 
 /// What the browser tells the window.
 #[cfg(unix)]
-fn tell(cx: &mut TestAppContext, view: &Entity<Workspace>, header: Header) {
+pub(super) fn tell(cx: &mut TestAppContext, view: &Entity<Workspace>, header: Header) {
     cx.update(|cx| view.update(cx, |ws, cx| ws.browser_event(Event::Header(header), cx)));
 }
 
 #[cfg(unix)]
-fn the_button() -> Outline {
+pub(super) fn the_button() -> Outline {
     Outline { label: "button#buy.cta".into(), rect: Rect { x: 24.0, y: 24.0, width: 240.0, height: 180.0 }, radius: 8.0, node: 7 }
 }
 
@@ -130,40 +130,42 @@ fn the_element(n: u32) -> Annotation {
 
 /// The browser answers a press with the element that was under it.
 #[cfg(unix)]
-fn answer(cx: &mut TestAppContext, view: &Entity<Workspace>, n: u32) {
+pub(super) fn answer(cx: &mut TestAppContext, view: &Entity<Workspace>, n: u32) {
     tell(cx, view, Header::Annotated { annotation: Box::new(the_element(n)), outline: Outline { node: 7 + i64::from(n), ..the_button() } });
 }
 
 #[cfg(unix)]
-fn chat_of(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Entity<ChatView> {
+pub(super) fn chat_of(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Entity<ChatView> {
     cx.update(|cx| view.read(cx).panes[&pane].chat.clone().expect("a Thread"))
 }
 
 #[cfg(unix)]
-fn foot(ws: &Workspace) -> Option<String> {
+pub(super) fn foot(ws: &Workspace) -> Option<String> {
     ws.browser.said.as_ref().map(|(said, _)| said.clone())
 }
 
 /// What the commands that the window sent since the last look are, of the three that the button's are.
 #[cfg(unix)]
-fn asked_of_the_page(rx: &mpsc::Receiver<Cmd>) -> (Vec<Cmd>, Vec<Cmd>) {
+pub(super) fn asked_of_the_page(rx: &mpsc::Receiver<Cmd>) -> (Vec<Cmd>, Vec<Cmd>) {
     let all: Vec<Cmd> = rx.try_iter().collect();
     let annotate = all.iter().filter(|cmd| matches!(cmd, Cmd::AnnotateAt { .. } | Cmd::AnnotateHover { .. } | Cmd::AnnotateBoxes { .. })).cloned().collect();
     let page = all.iter().filter(|cmd| matches!(cmd, Cmd::InputMouse { .. } | Cmd::InputKey { .. } | Cmd::InputText { .. } | Cmd::InputWheel { .. })).cloned().collect();
     (annotate, page)
 }
 
+/// NEW FACT (his A1041a, «так select element я думал будет подсвечивать их»): a Browser opened by itself has no Thread beside it, and the button used to put `Open a Thread in this tab`
+/// in the foot and never turn the picker on. It turns it on with a page alone (a Thread is not needed to point at an element), and the foot says what a click does there.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn with_no_thread_in_the_tab_the_button_says_so_and_the_picker_is_not_turned_on(cx: &mut TestAppContext) {
+fn with_no_thread_in_the_tab_the_picker_is_turned_on_and_the_foot_says_what_a_click_does(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx, _peer) = open_page(cx, 7600, false);
     toggle(cx, handle, &view);
     cx.update(|cx| {
         let ws = view.read(cx);
-        assert!(!ws.browser.annotate.is_on(), "no Thread to take the chip");
-        assert_eq!(foot(ws).as_deref(), Some(annotating::NO_THREAD));
+        assert!(ws.browser.annotate.is_on(), "a page is all the picker needs");
+        assert_eq!(foot(ws).as_deref(), Some(annotating::ON_FOOT_ALONE));
     });
-    assert!(asked_of_the_page(&rx).0.is_empty(), "the browser was asked nothing");
+    assert!(asked_of_the_page(&rx).0.is_empty(), "nothing is asked of the browser until the pointer is on the page");
 }
 
 #[cfg(unix)]

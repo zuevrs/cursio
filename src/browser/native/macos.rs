@@ -331,11 +331,6 @@ pub fn keyboard_facts() -> Option<KeyFacts> {
     }
 }
 
-/// A line of text made safe to put in a page of HTML.
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-}
-
 /// What was last told of a page, so that a change is told once.
 #[derive(Default)]
 struct Last {
@@ -344,6 +339,9 @@ struct Last {
     loading: bool,
     back: bool,
     forward: bool,
+    /// The last load failed and none has begun since: the address that is told is the one that failed (`failed`), not what the web view says of its own page, which is blank after
+    /// a first load that failed and still the old page after a later one.
+    failed: bool,
 }
 
 /// A sheet that a page's dialog put on the window, kept so that it can be ended with the page: the window it stands on, and the sheet's own window (an alert's panel, or the file panel).
@@ -391,13 +389,13 @@ define_class!(
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
-        fn failed_to_begin(&self, view: &AnyObject, _navigation: Option<&AnyObject>, error: &AnyObject) {
-            self.failed(view, error);
+        fn failed_to_begin(&self, _view: &AnyObject, _navigation: Option<&AnyObject>, error: &AnyObject) {
+            self.failed(error);
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
-        fn failed_to_end(&self, view: &AnyObject, _navigation: Option<&AnyObject>, error: &AnyObject) {
-            self.failed(view, error);
+        fn failed_to_end(&self, _view: &AnyObject, _navigation: Option<&AnyObject>, error: &AnyObject) {
+            self.failed(error);
         }
 
         /// The process that draws the page ended: the page is loaded again, and the window says so.
@@ -594,7 +592,11 @@ impl Wire {
         let mut told = Vec::new();
         {
             let mut last = self.ivars().last.borrow_mut();
-            if url != last.url {
+            // A load begins: the failure of the one before is over, and what the web view says of its page counts again.
+            if loading {
+                last.failed = false;
+            }
+            if url != last.url && !last.failed {
                 last.url = url.clone();
                 told.push(Change::Url(url));
             }
@@ -693,37 +695,57 @@ impl Wire {
         CANCEL
     }
 
-    /// A page did not load: the window is told why, and the web view shows a page that says it (as a browser does), in the colours of the system.
-    fn failed(&self, view: &AnyObject, error: &AnyObject) {
+    /// A page did not load: the window is told which address it was and why, and says it in the page's place (`native_failure`). The reason is in the words of `io_words` where the
+    /// failure has them (refused, timed out, no such host: `failure_words`). The address is told here because the web view does not know it: after a first load that failed its own
+    /// page is blank, which is how a refused `127.0.0.1:8939` once emptied the field and left `Open a page` behind.
+    fn failed(&self, error: &AnyObject) {
         // SAFETY: the object is an `NSError`.
-        let (code, domain, why, failing) = unsafe {
+        let (code, domain, said, failing) = unsafe {
             let code: isize = msg_send![error, code];
             let domain: Option<Retained<AnyObject>> = msg_send![error, domain];
-            let why: Option<Retained<AnyObject>> = msg_send![error, localizedDescription];
+            let said: Option<Retained<AnyObject>> = msg_send![error, localizedDescription];
             let info: Option<Retained<AnyObject>> = msg_send![error, userInfo];
             let failing: Option<Retained<AnyObject>> = info.as_deref().and_then(|info| msg_send![info, objectForKey: &*ns("NSErrorFailingURLStringKey")]);
-            (code, domain.as_deref().map(text_of).unwrap_or_default(), why.as_deref().map(text_of).unwrap_or_default(), failing.as_deref().map(text_of).unwrap_or_default())
+            (code, domain.as_deref().map(text_of).unwrap_or_default(), said.as_deref().map(text_of).unwrap_or_default(), failing.as_deref().map(text_of).unwrap_or_default())
         };
         // Stopped by the person (-999) or by a decision that said no (WebKit's own 102, "frame load interrupted"): nothing failed.
         if code == -999 || (domain == "WebKitErrorDomain" && code == 102) {
             return;
         }
-        let why = crate::graphemes::head(why.trim(), 200).to_string();
-        self.push(Change::Failed(why.clone()));
-        if model::allowed_page(&failing) {
-            let page = format!(
-                "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><title>{title}</title>\
-                 <style>body{{font:14px -apple-system,system-ui,sans-serif;color:CanvasText;background:Canvas;display:flex;min-height:70vh;align-items:center;justify-content:center;margin:0}}\
-                 main{{max-width:440px;padding:24px;text-align:center}}h1{{font-size:17px;font-weight:600;margin:0 0 8px}}p{{margin:6px 0;opacity:.7;word-break:break-word}}</style>\
-                 <main><h1>{title}</h1><p>{why}</p><p>{address}</p></main>",
-                title = escaped(tr!("This page could not be opened")),
-                why = escaped(&why),
-                address = escaped(crate::graphemes::head(&failing, 300)),
-            );
-            let base = url_of(&failing);
-            // SAFETY: `loadHTMLString:baseURL:` is given a string and a URL.
-            let _: Option<Retained<AnyObject>> = unsafe { msg_send![view, loadHTMLString: &*ns(&page), baseURL: base.as_deref()] };
+        let address = if model::allowed_page(&failing) { failing } else { String::new() };
+        {
+            let mut last = self.ivars().last.borrow_mut();
+            last.failed = true;
+            if !address.is_empty() && address != last.url {
+                last.url = address.clone();
+                drop(last);
+                self.push(Change::Url(address));
+            }
         }
+        self.push(Change::Failed(failure_words(&domain, code, &said)));
+    }
+}
+
+/// What a load that failed says to the person: the words of `io_words` for the failures of the system's network (`NSURLErrorDomain` has a number for each), else what the system said,
+/// cut to a line. The number of another domain is not a network failure whatever its value.
+fn failure_words(domain: &str, code: isize, said: &str) -> String {
+    use std::io::{Error, ErrorKind};
+    let error = if domain == "NSURLErrorDomain" {
+        match code {
+            -1004 => Some(Error::from(ErrorKind::ConnectionRefused)),
+            -1001 => Some(Error::from(ErrorKind::TimedOut)),
+            // A name that no server answers for: `NSURLErrorCannotFindHost` and `NSURLErrorDNSLookupFailed`.
+            -1003 | -1006 => Some(Error::new(ErrorKind::NotFound, "no such host")),
+            -1005 => Some(Error::from(ErrorKind::ConnectionReset)),
+            -1009 => Some(Error::from(ErrorKind::NetworkUnreachable)),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    match error {
+        Some(error) => crate::io_words::why(&error),
+        None => crate::graphemes::head(said.trim(), 200).to_string(),
     }
 }
 
@@ -1224,6 +1246,28 @@ mod tests {
         assert_eq!(Responder::InPages { hidden: true }.holder(), Holder::Nobody);
         assert_eq!(Responder::InPages { hidden: false }.holder(), Holder::Page);
         assert_eq!(Responder::Elsewhere.holder(), Holder::Window);
+    }
+
+    /// A page that could not be reached says why in the words of `io_words` (his A1039d): the numbers are the system's network failures, which `NSURLErrorDomain` gives one each.
+    #[test]
+    fn a_load_that_failed_says_why_in_the_words_of_the_systems_failures() {
+        let said = "Could not connect to the server.";
+        assert_eq!(failure_words("NSURLErrorDomain", -1004, said), "the connection was refused");
+        assert_eq!(failure_words("NSURLErrorDomain", -1001, said), "it took too long");
+        assert_eq!(failure_words("NSURLErrorDomain", -1003, said), "no such host");
+        assert_eq!(failure_words("NSURLErrorDomain", -1006, said), "no such host");
+        assert_eq!(failure_words("NSURLErrorDomain", -1005, said), "the connection was lost");
+        assert_eq!(failure_words("NSURLErrorDomain", -1009, said), "the network cannot be reached");
+    }
+
+    /// What has no words of its own is what the system said, cut to a line, and a number of another domain is not a network failure.
+    #[test]
+    fn a_load_that_has_no_words_of_its_own_is_told_as_the_system_told_it() {
+        let tls = "A TLS error caused the secure connection to fail.";
+        assert_eq!(failure_words("NSURLErrorDomain", -1200, tls), tls, "a failure that io_words has no word for");
+        assert_eq!(failure_words("WebKitErrorDomain", -1004, "Cannot show URL"), "Cannot show URL", "-1004 of another domain is not a refused connection");
+        assert_eq!(failure_words("NSURLErrorDomain", -1004, ""), "the connection was refused", "the system's own words are not needed where we have ours");
+        assert!(failure_words("NSURLErrorDomain", -1200, &"x".repeat(900)).chars().count() <= 200, "and a long text is cut");
     }
 }
 

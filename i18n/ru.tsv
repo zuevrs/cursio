@@ -139,3 +139,12 @@ Show every computer	Показывать все компьютеры
 {n} computer hidden	Скрыт {n} компьютер	Скрыто {n} компьютера	Скрыто {n} компьютеров
 change key	сменить клавишу
 Go to recent tab	Перейти к недавней вкладке
+
+# The Browser pane's head (his A1039c, A1039d and A1041a, 2026-11-21): Select element with a Thread in the tab and with none, and a page that could not be reached
+Click an element to add it to the Thread	Нажмите на элемент, чтобы добавить его в Thread
+Click an element to copy it	Нажмите на элемент, чтобы скопировать его
+Click an element to add it to the Thread. Esc stops.	Нажмите на элемент, чтобы добавить его в Thread. Esc — отмена.
+Click an element to copy it. Esc stops.	Нажмите на элемент, чтобы скопировать его. Esc — отмена.
+Copied the element: this tab has no Thread to add it to	Элемент скопирован: у этой вкладки нет Thread, куда его добавить
+Can't reach {host}	Не удаётся открыть {host}
+This page could not be opened	Не удалось открыть страницу
