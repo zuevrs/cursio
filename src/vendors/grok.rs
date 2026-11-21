@@ -1,4 +1,24 @@
-//! Vendor specification for Grok CLI.
+//! Vendor specification for Grok Build (`grok`; a Thread runs `grok --no-auto-update agent stdio`).
+//!
+//! SEEN AND PAGE. Grok Build 1.0.89 was run for real once (the orchestrator, 2026-11-21: a private home, a placeholder key and a local bridge in place of xAI's API, so the models are the router's; the records are outside the repository, in
+//! `.par/runs/agents_here/grok/`: `FACTS.md`, `help.txt`, `hooks_seen/`, `hooks_seen_acp/`, `acp_*_full.json`, `acp_hooks.json`, the screens, and the program's own 28-page guide in `docs/user-guide/`).
+//! A comment below that says SEEN holds a fact that was read off one of those records and is pinned by a test that carries it (`grok_real_hooks_tests.rs`, `grok_real_card_tests.rs`,
+//! `grok_trust_screen_tests.rs`, `grok_customize_tests.rs`, `acp/tests/grok_real_wire.rs`); a comment that says "the guide" holds what the guide says and was not tried; what is neither stays
+//! `Unknown`, `None` or `false`, and its comment says what is owed.
+//!
+//! HOOKS, SEEN. A file of the card's own shape (`~/.grok/hooks/orb.json` in that run, on fifteen events of the guide's page; Cursio's own is `hooks/cursio.json`) fired on the screen AND over ACP for `SessionStart` (`source: "new"`: the guide adds `load`, for a saved session that is opened again, and says
+//! that Claude Code's `startup`, `resume`, `clear` and `compact` never match, and that compaction fires no `SessionStart`), `UserPromptSubmit`, `PreToolUse`, `PostToolUse` and `Stop` (`reason: "end_turn"`
+//! with `lastAssistantMessage`, and once more as the session ends with `reason: "shutdown"`, which is no turn); over ACP `SessionEnd` (`reason: "shutdown"`) fired too. `FACTS.md` says that `SessionStart` did not fire over ACP: it did not in the first ACP probe (`hooks_seen_acp/`), and it did in the session that
+//! `acp_list_full.json` made (`hooks_seen/event_14.json`, the same id) and in the engine's run through `grok agent stdio` (`hooks_seen/_engine_runs_1343/`); the fixture's `acp_session_start` is the first. Every payload carries both
+//! spellings (`hook_event_name: "Stop"` and `hookEventName: "stop"`, `sessionId` and `session_id`). `Notification`, `StopFailure`, `StopCancelled`, `SubagentStart`, `SubagentStop` and the compaction hooks did
+//! not fire in that run: what `grok()` does with them is the guide's. The payloads are `fixtures/grok_hooks_1_0_89.json`; `grok_real_hooks_tests.rs` gives each to `grok()` and says its verdict.
+//!
+//! FOLDER TRUST, what it means for a pane. A hook file of the USER (`~/.grok/hooks/*.json`, where Cursio's `hooks/cursio.json` is) is read only AFTER the folder is trusted: `grok inspect --json` in a
+//! folder that was not yet trusted said `projectTrusted: false` and `hooks: []` with `orb.json` in place (SEEN; the guide's table of hook locations says the same). The first run of a folder asks, on the
+//! SCREEN, `Do you trust the contents of this directory?` with `Yes, proceed  y` and `No, quit  n`, and the default is quit (SEEN with `orb.json` in place; a first run with no hook file was not seen; Return ended
+//! the program, `y` went on, the question came AFTER the sign-in on a first run, and the run over ACP asked nothing). So until a person has answered it, a pane of a new folder runs no hook of
+//! Cursio's: no `Working`, no `Done`, only what the process alone says, and the answer is the person's to give, for Cursio sends no key for it (`first_screen` below, `grok_trust_screen_tests.rs`).
+//! A Thread (`agent stdio`) is not asked. Whether the folder of a fresh Worktree asks again is owed.
 
 use super::{VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, text};
@@ -86,6 +106,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     skills_subdir: None,
     no_skills_reason: None,
     parent_dir_marks_presence: false,
+    // False, and `grok_real_hooks_tests.rs` holds it there. The hint is text that a `SessionStart` hook hands to the agent, and the guide's page of hooks makes `SessionStart` a passive event: only a
+    // top-level `systemMessage` of its reply is read ("Passive Hooks"), and no page says that this reaches the model. A real `SessionStart` was SEEN (screen and ACP) and no reply was tried on it, so
+    // nothing proves that the hint can be taken; it stays false until a real run shows a reply that does.
     can_take_session_start_hint: false,
     prompt_folders: &[],
     hooks: Some(&HOOKS),
@@ -367,8 +390,11 @@ pub fn grok(report: &Value) -> Verdict {
                 .to_string(),
             ),
         ),
+        // Grok's own words for the start: `new` for a fresh session (one from `/new` or `/clear` too) and `load` for a saved one that is opened again (the guide; `new` was SEEN on the
+        // screen and over ACP). Claude Code's `startup`, `resume`, `clear` and `compact` are never said by Grok (the guide) and compaction fires no `SessionStart`: another word is no new
+        // session and is left alone.
         "SessionStart" => match text(report, "source") {
-            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
+            Some("new" | "load") | None => Verdict::Clear,
             Some(_) => Verdict::Nothing,
         },
         "SessionEnd" if helper.is_none() => Verdict::Clear,
@@ -494,7 +520,9 @@ mod tests {
                 "{reason}"
             );
         }
-        assert_eq!(said(event("session_start", "SessionStart", json!({"source": "startup"}))), Verdict::Clear);
+        // Mended to the new fact (pack_grok_real_look_card_m): Grok's word for a session that begins is `new` (SEEN on the screen and over ACP), not Claude Code's `startup`, which it never says.
+        assert_eq!(said(event("session_start", "SessionStart", json!({"source": "new"}))), Verdict::Clear);
+        assert_eq!(said(event("session_start", "SessionStart", json!({"source": "startup"}))), Verdict::Nothing);
         assert_eq!(said(event("session_end", "SessionEnd", json!({}))), Verdict::Clear);
         // Told by its own name for the event only, it is the same.
         assert_eq!(
