@@ -1,5 +1,6 @@
-//! The first moments of the card, in GPUI's test context: it comes in as every sheet does (clear to whole in a hundred milliseconds), and the cross says what it
-//! does when it is rested on. The motion clock is the test's where a test is about motion (`step_clock_in_test`): it moves by what the test says and by nothing else.
+//! The first moments of the card, in GPUI's test context: it comes in as every sheet does (clear to whole in a hundred milliseconds), the cross says what it
+//! does when it is rested on, and the line that says the programs are being asked has the ring that turns while they are. The motion clock is the test's where a
+//! test is about motion (`step_clock_in_test`): it moves by what the test says and by nothing else.
 
 use super::*;
 
@@ -58,4 +59,19 @@ fn the_cross_has_a_tip_and_the_pointer_at_rest_on_it_is_told_what_it_does(cx: &m
     assert!(before.iter().any(|name| name == "welcome-close") && !before.iter().any(|name| name == "tooltip"), "{before:?}");
     let resting = rest_on(cx, handle, "welcome-close");
     assert!(resting.iter().any(|name| name == "tooltip"), "a pointer at rest on the cross is told what it does: {resting:?}");
+}
+
+#[gpui_kit::test]
+fn while_the_programs_are_asked_the_line_has_the_ring_that_turns_and_it_is_gone_when_they_have_answered(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), signed_out(Agent::Codex)], None, WIDE);
+    assert!(!is_drawn(cx, handle, "welcome-looking-spin"), "nothing is being asked yet");
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.asking = true;
+            cx.notify();
+        })
+    });
+    assert!(is_drawn(cx, handle, "welcome-looking-spin"), "the programs are being asked, and the line says so with the ring that turns");
+    cx.update(|cx| view.update(cx, |view, cx| view.heard(Found::Done, cx)));
+    assert!(!is_drawn(cx, handle, "welcome-looking-spin"), "they have answered: the line and its ring are gone");
 }
