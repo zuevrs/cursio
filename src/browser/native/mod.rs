@@ -266,9 +266,9 @@ pub fn create(window: &Window, events: Arc<Events>, root: &Path) -> Result<Box<d
     }
     #[cfg(all(windows, feature = "native-browser"))]
     {
-        // Nothing of the person's is made yet that the events or the folder would be for.
-        let _ = (events, root);
-        windows::Page::new(window).map(|page| Box::new(page) as Box<dyn Host>)
+        // Nothing is told to the window yet that the events would be for.
+        let _ = events;
+        windows::Page::new(window, root).map(|page| Box::new(page) as Box<dyn Host>)
     }
     #[cfg(not(any(target_os = "macos", all(windows, feature = "native-browser"))))]
     {
