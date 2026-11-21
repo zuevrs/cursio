@@ -29,6 +29,8 @@ mod suggest;
 #[cfg(all(test, windows, feature = "native-browser"))]
 mod chords_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod find_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod scene_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_tests;
@@ -653,11 +655,7 @@ impl Workspace {
                 }
             }
             web::Event::Script { tab, json } => self.native_script_said(tab, &json, cx),
-            web::Event::Found { tab, found } => {
-                if let Some(native) = self.browser.native.as_mut().filter(|native| native.current == tab) {
-                    native.finding.found = Some(found);
-                }
-            }
+            web::Event::Found { tab, found } => self.native_found_said(tab, found),
             web::Event::Crashed { .. } => self.native_say(tr!("The page stopped and was loaded again").to_string(), true, cx),
             web::Event::Cleared => self.native_say(tr!("Browsing data cleared").to_string(), true, cx),
         }
@@ -665,8 +663,8 @@ impl Workspace {
 
     /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), what a
     /// page says of itself (its address, its title, whether it loads, which way it can go, that it did not load), that a page stopped and was loaded again (a page whose process ended, or each page when the browser's did and the
-    /// pages were made again), that a page asked for a window, what a page refused to do, how the clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and the window keeps its pictures
-    /// for the rest of its life, as it does where the host was not made.
+    /// pages were made again), that a page asked for a window, what a page refused to do, how a search in a page ended, how the clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and
+    /// the window keeps its pictures for the rest of its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
@@ -695,6 +693,7 @@ impl Workspace {
             web::Event::Page { tab, change } => self.native_page_said(tab, change, cx),
             web::Event::NewTab { url, .. } => self.native_open_tab(Some(url), window, cx),
             web::Event::Refused { what, .. } => self.native_say(refusal_words(what), false, cx),
+            web::Event::Found { tab, found } => self.native_found_said(tab, found),
             web::Event::Crashed { .. } => self.native_say(tr!("The page stopped and was loaded again").to_string(), true, cx),
             web::Event::Down { why } => {
                 warn!("the native page stopped: {why}");
@@ -753,6 +752,15 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// A search in a tab's page ended: whether it found anything. The strip says `Not found` from it, for the page in front only: the answer of another page is let go of, as the strip is cleared where a page comes
+    /// to the front (`native_in_front_changed`).
+    #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), all(test, feature = "offscreen")))]
+    pub(super) fn native_found_said(&mut self, tab: TabId, found: bool) {
+        if let Some(native) = self.browser.native.as_mut().filter(|native| native.current == tab) {
+            native.finding.found = Some(found);
+        }
     }
 
     /// The script of the pick spoke: an element was pointed at, or Escape ended the pick.
