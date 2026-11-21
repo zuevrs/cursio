@@ -33,6 +33,17 @@ fn what_enable_prints_of_a_manifest_is_made_fit_for_a_terminal_and_nothing_of_th
 }
 
 #[test]
+fn what_enable_build_and_dev_say_of_a_manifest_that_is_not_read_is_made_fit_for_a_terminal() {
+    // The reason quotes the text of the manifest, here an id that has the byte of an escape sequence and a mark that turns the text round.
+    let raw = "id = \"demo\\u001b[2K\\u202efake\"\nname = \"Demo\"\nversion = \"0.1.0\"\nprotocol = 1\nrun = [\"sh\"]\n";
+    let reason = plugin_host::parse_manifest(raw, "demo").expect_err("an id with such letters is no id");
+    assert!(!plain(&reason), "the reason quotes the manifest as it is: {reason:?}");
+    let said = invalid_manifest("demo", &reason);
+    assert!(plain(&said), "a control or an unseen character reached the terminal: {said:?}");
+    assert!(said.starts_with("plugin `demo` has an invalid manifest (line 1: id `demo"), "{said}");
+}
+
+#[test]
 fn a_program_that_is_long_is_said_to_its_end_so_that_nothing_that_runs_hides_behind_an_ellipsis() {
     let dir = Scratch::new("enable-long-run");
     dir.create();
