@@ -36,9 +36,13 @@ fn it_is_started_as_its_own_pages_say() {
     assert!(!spec.requires_base_binary_on_path, "`agy acp` is a subcommand of the program itself");
     assert_eq!(spec.initial_prompt_flag, Some("-i "), "`-i, --prompt-interactive` continues the session; `-p` runs once and exits");
     assert_eq!(spec.terminal_model_flag, Some("--model"));
-    assert_eq!(spec.version_args, None, "no page shows what it prints for a version flag, so nothing asks for its version");
+    // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21): `agy --version` prints `1.5.11`, so the card says the flag; this line said no page showed one.
+    assert_eq!(spec.version_args, Some(&["--version"][..]), "SEEN: `agy --version` prints `1.5.11`; `agy version` is an error");
     assert!(!spec.starts_as_thread);
-    assert_eq!(spec.typical_start_secs, super::DEFAULT_TYPICAL_START_SECS, "only `initialize` was timed, not a first screen");
+    // Mended reason (the same value): one real run timed `initialize` at 0.1 s, `session/new` at 0.0 s, the first answer at 5.9 s and a turn that read a file at 30 s, on one machine's route to its
+    // model. That is one run and no table of starts, so the default stays.
+    assert_eq!(spec.typical_start_secs, super::DEFAULT_TYPICAL_START_SECS, "one run is no table of starts: `initialize` 0.1 s, `session/new` 0.0 s, first answer 5.9 s, a turn that read a file 30 s");
+    assert!(include_str!("antigravity.rs").contains("The default stays: one real run of 1.5.11 answered `initialize` in 0.1 s"), "the card gives the numbers and the reason");
     assert!(!spec.client_terminal, "false in every card until a real turn has been looked at");
 }
 

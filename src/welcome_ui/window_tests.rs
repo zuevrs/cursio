@@ -570,8 +570,8 @@ fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppCo
             let (hooked, _) = crate::install::hooked_in_folder(agent.spec().key, &folder);
             assert!(matches!(hooked, crate::install::Hooked::Yes | crate::install::Hooked::Untrusted(_)), "{agent:?}: {hooked:?}");
         }
-        // And an agent that tells Cursio by itself has nothing of Cursio's in its folder but the skill, where it has a folder of skills (omp has one, Antigravity has none
-        // that a page names, and nothing at all is written for it): nothing is written to watch it. Mended to the new fact: Hermes Agent tells
+        // And an agent that tells Cursio by itself has nothing of Cursio's in its folder but the skill, where it has a folder of skills (omp has one; Antigravity was one that had none and wrote
+        // nothing, until its hooks were seen on a real 1.5.11 and it became an agent that is written for): nothing is written to watch it. Mended to the new fact: Hermes Agent tells
         // Cursio by itself and has no folder of skills either (its card knows none), so nothing at all is in its folder. Mended to the new
         // fact (the card of Devin): the agent that tells Cursio by itself and has no folder of skills that is known has nothing of Cursio's in its folder at all.
         if gets.watching == Watching::Itself {

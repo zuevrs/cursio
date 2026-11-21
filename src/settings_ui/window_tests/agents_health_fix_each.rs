@@ -104,8 +104,9 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
 }
 
 /// Every agent that can have hooks (or the extension) is pressed by a test of its own below, and the list here is the one the page keeps.
-// Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `vendors/droid_hooks_tests.rs`): Droid and Devin have hooks now, and its page has its press below; the list ended at dsh.
-const WITH_HOOKS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh", "droid", "devin"];
+// Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `vendors/droid_hooks_tests.rs`; a real `agy` 1.5.11, `vendors/antigravity_hooks_tests.rs`; the real look of Devin's card): Droid,
+// Antigravity (Cursio's own named hook in `config/hooks.json`) and Devin have hooks now, and their pages have their press below; the list ended at dsh.
+const WITH_HOOKS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh", "droid", "antigravity", "devin"];
 
 #[test]
 fn every_agent_that_can_have_hooks_has_its_install_hooks_pressed_here() {
@@ -174,4 +175,11 @@ fn install_hooks_of_droid_puts_the_hooks_in(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn install_hooks_of_devin_puts_the_hooks_in(cx: &mut TestAppContext) {
     the_hooks_of(cx, Agent::from(VendorId::Devin));
+}
+
+/// Antigravity's hooks are in the `hooks.json` of its `config` folder, which sits beside the folder of its card, and the page of Antigravity in a home of the test's own puts them there (`Places::kept_other`
+/// knows its folder there, as `Places::kept` knows Grok's and dsh's).
+#[gpui_kit::test]
+fn install_hooks_of_antigravity_puts_the_hooks_in(cx: &mut TestAppContext) {
+    the_hooks_of(cx, Agent::from(VendorId::Antigravity));
 }

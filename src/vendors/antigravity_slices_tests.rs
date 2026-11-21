@@ -1,6 +1,6 @@
-//! What the card of Antigravity says in its slices (`power`, `mode_look`, `settings_sheet` and the facts that stay empty), and why each is what it is. Everything that is a word of the agent here was
-//! read on the CLI commands page of its docs on 2026-11-18, and no real session of it was started: a fact that the page does not say is left out and a test below says so, so that one is added with a
-//! real turn beside it and not from memory.
+//! What the card of Antigravity says in its slices (`power`, `mode_look`, `settings_sheet` and the facts that stay empty), and why each is what it is. A word of the agent here was read on the CLI
+//! commands page of its docs on 2026-11-18 or SEEN on a real `agy` 1.5.11 on 2026-11-21 (its `--help` and the `session/new` of one run over ACP): a fact that neither says is left out and a test below
+//! says so, so that one is added with a real turn beside it and not from memory.
 
 use super::mode_look::ModeKind;
 use super::power::{Level, asked_by, mode_level, mode_row, reading_of};
@@ -26,6 +26,14 @@ fn its_four_modes_are_in_the_power_table_in_the_words_of_its_page_and_with_the_l
     for row in card().power.mode_power {
         assert!(row.why.contains("CLI commands page (read on 2026-11-18)"), "{}: say where the page said it: {}", row.id, row.why);
     }
+    // MENDED to the new fact (the `session/new` of a real 1.5.11, 2026-11-21): it listed `default`, `accept-edits` and `plan`, so those three rows say they were SEEN, and `auto`, which only its
+    // `--mode` flag takes, says that the list did not name it.
+    for id in ["default", "accept-edits", "plan"] {
+        let row = mode_row(card(), id).unwrap();
+        assert!(row.why.starts_with("SEEN in the `session/new` of 1.5.11 (2026-11-21)"), "{id}: {}", row.why);
+    }
+    let auto = mode_row(card(), "auto").unwrap();
+    assert!(auto.why.starts_with("not among the modes of the `session/new` of 1.5.11 (2026-11-21)") && auto.why.contains("`--mode` flag takes it"), "{}", auto.why);
     // `auto` is not Full: its irreversible actions still ask and its sandbox is on; it is the step below, as Claude Code's `auto` is.
     assert_eq!(mode_level(card(), "auto"), mode_level(VendorId::Claude.spec(), "auto"));
     // A word of another agent is no row here: the ids are compared whole and by their case, and never guessed.
@@ -62,6 +70,30 @@ fn the_start_words_that_raise_it_are_read_and_a_start_that_names_no_mode_is_read
     ] {
         assert_eq!(asked_by(line), wanted, "{line}");
     }
+}
+
+#[test]
+fn every_word_of_a_start_line_that_it_reads_is_one_that_the_real_help_lists() {
+    // MENDED to the new fact (the real `--help` of 1.5.11, 2026-11-21): these rows said `not seen on a real help`. The help lists `--dangerously-skip-permissions`, `--mode accept-edits|auto|plan` and
+    // `--sandbox`, so each row says that; `--mode` takes no `default` there, and no row is made for one.
+    let flags: Vec<(&[&str], Option<&str>)> = card().power.words.iter().map(|word| (word.flags, word.value)).collect();
+    assert_eq!(
+        flags,
+        [
+            (&["--dangerously-skip-permissions"][..], None),
+            (&["--mode"][..], Some("accept-edits")),
+            (&["--mode"][..], Some("auto")),
+            (&["--mode"][..], Some("plan")),
+            (&["--sandbox"][..], None),
+        ]
+    );
+    for word in card().power.words {
+        assert!(word.why.contains("listed by the real `--help` of 1.5.11 (seen 2026-11-21)"), "{:?}: {}", word.flags, word.why);
+        assert!(!word.why.contains("not seen on a real help"), "{:?}: the real help was seen: {}", word.flags, word.why);
+        assert!(word.why.contains("CLI commands page (read on 2026-11-18)"), "{:?}: the page's words stay: {}", word.flags, word.why);
+    }
+    assert!(!card().power.words.iter().any(|word| word.value == Some("default")), "`--mode` takes no `default` in the real help");
+    assert!(card().power.bare.unwrap().why.contains("lists no `auto` among its modes"), "the ACP list's silence about `auto` is said where a plain start is read");
 }
 
 #[test]
@@ -142,22 +174,27 @@ fn its_settings_sheet_reads_the_mode_and_the_tool_permission_from_settings_json_
     let file = sheet.file.expect("the file that its page names");
     assert_eq!((file.names, file.format), (&["settings.json"][..], FileFormat::Json));
     let ids: Vec<&str> = sheet.keys.iter().map(|key| key.id).collect();
-    assert_eq!(ids, ["agentMode", "toolPermission", "enableTerminalSandbox", "model", "permissions"]);
+    // MENDED to the new fact (a real settings file of 1.5.11): `modelProvider` is a key that a real file held, shown as the file spells it.
+    assert_eq!(ids, ["agentMode", "toolPermission", "enableTerminalSandbox", "model", "modelProvider", "permissions"]);
     for key in sheet.keys {
-        assert!(!key.kind.is_written(), "{}: no real file of it was looked at, so the page writes nothing into one", key.id);
+        assert!(!key.kind.is_written(), "{}: only two keys of a real file were seen and the page writes nothing into any file", key.id);
         assert_eq!(key.paths.len(), 1, "{}: the key is at the top of the file, as its page's example shows", key.id);
     }
     let words = |id: &str| -> Vec<&str> { sheet.keys.iter().find(|key| key.id == id).map(|key| key.kind.words().iter().map(|word| word.value).collect()).unwrap() };
     assert_eq!(words("agentMode"), ["", "accept-edits", "auto", "plan"], "the values of `agentMode` in its settings table");
     assert_eq!(words("toolPermission"), ["request-review", "proceed-in-sandbox", "always-proceed", "strict"], "the presets of `toolPermission` in its settings table");
     assert_eq!(sheet.keys.last().map(|key| key.kind), Some(KeyKind::PermissionRules));
-    assert!(sheet.rules.is_empty() && sheet.project_servers.is_empty(), "no page says which files it reads for rules or for servers");
+    // MENDED to the new fact (its own guide, seen with 1.5.11): it names the files it reads for rules and for servers, in a project under `.agents/` and its three other spellings. This line said no page did.
+    assert_eq!(sheet.rules.len(), 3, "GEMINI.md, AGENTS.md and the folder `.agents/rules`");
+    assert_eq!(sheet.project_servers, [".agents/mcp_config.json", ".agent/mcp_config.json", "_agents/mcp_config.json", "_agent/mcp_config.json"]);
+    assert!(sheet.rules_hint.contains("GEMINI.md") && sheet.rules_hint.contains(".agents/rules"), "{}", sheet.rules_hint);
     assert_eq!(sheet.door, "Antigravity settings");
     // Its folder is the one that holds the file: the page says `~/.gemini/antigravity-cli/settings.json`.
     assert_eq!(card().default_home_rel, ".gemini/antigravity-cli");
     // The sentences of the sheet are the window's words (`agent_sheet::tests` reads those of the seven for the same: a card of the window's own says none of these).
     let mut said: Vec<&str> = vec![sheet.door, sheet.rules_hint];
     said.extend(sheet.note);
+    said.extend(sheet.counted.iter().flat_map(|counted| [counted.one, counted.many]));
     for key in sheet.keys {
         said.extend([key.label, key.about]);
         said.extend(key.kind.words().into_iter().map(|word| word.shown));
@@ -174,10 +211,11 @@ fn its_settings_sheet_reads_the_mode_and_the_tool_permission_from_settings_json_
 #[test]
 fn what_no_page_and_no_real_session_has_said_stays_empty() {
     let card = card();
-    // Where it keeps its sessions and how to read them, what its hooks are called and how they are worded, where its skills, servers and rules are: no page names them.
-    // Mended to the new fact (the door of Antigravity): what it lists is what it says when it is asked (`asked_sessions`); this line said it had none. No file of its sessions is read and no hook is known.
-    assert!(card.sessions.is_none() && card.hooks.is_none() && card.asked_sessions.is_some());
-    assert!(card.skills_subdir.is_none() && card.mcp_config_rel.is_none() && card.own_places.is_empty());
+    // Where it keeps its sessions and how to read them: nothing reads the `.db` of a conversation. Mended to the new fact twice: what it lists is what it says when it is asked (`asked_sessions`), and its
+    // hooks, its servers' file and its second root were SEEN on a real 1.5.11 (2026-11-21), so these three are no longer empty (`antigravity_hooks_tests.rs`, `antigravity_files_tests.rs`).
+    assert!(card.sessions.is_none() && card.asked_sessions.is_some());
+    assert!(card.hooks.is_some() && card.mcp_config_rel.is_some() && card.own_places == [".gemini/config"]);
+    assert!(card.skills_subdir.is_none(), "its skills are not under the card's folder");
     // How its tool results are worded and what it does with the client's terminal: no turn of it has been recorded.
     assert!(include_str!("antigravity.rs").contains("acp_quirks: &super::NO_QUIRKS"), "its card names no quirk: no recorded turn of it shows one");
     assert!(!card.client_terminal);

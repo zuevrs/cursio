@@ -420,9 +420,10 @@ mod tests {
             // Hermes Agent has no hooks (what its Thread says comes over its protocol) and no folder of skills that was read from its pages, so it tells Cursio by itself
             // and is neither written for nor taught: both reasons for less are named.
             (hermes(), Itself, false, false, vec![TellsItself, NoSkillsFolder]),
-            // Antigravity has no hooks of Cursio's (the format of its own is not known) and no folder of skills that a page names: its Thread tells Cursio how it is, and
-            // nothing is written for it.
-            (Antigravity, Itself, false, false, vec![TellsItself, NoSkillsFolder]),
+            // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `antigravity_hooks_tests`): Antigravity has hooks of Cursio's now (its named hook `cursio` in `config/hooks.json`), so it is watched
+            // by what is written for it and is no longer told by its Thread alone; its skills are in a root that is not under its folder, so it is not taught, and the note of the skills has nothing to ride on.
+            // The row said `Itself` with both reasons for less.
+            (Antigravity, Writes, false, false, vec![NoSkillsFolder]),
             // Mended to the new fact (the real look of Devin's card): Devin has hooks that Cursio sets up now (six events of a run were seen), so it is watched, and it has no folder of
             // skills that is known, so it is not taught. The card has no name in `named`: it is one card of the registry like any other.
             (Agent::from(crate::vendors::VendorId::Devin), Writes, false, false, vec![NoSkillsFolder]),

@@ -160,7 +160,6 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so its card has no floor and no start word (it keeps two rows for the modes a newer dsh may send, and only `plan` is known to be read-only)"),
     (VendorId::Omp, "hooks", Kind::ByDesign, "it speaks Warp's protocol by itself: there is nothing to install and its Thread is told by the agent"),
     (VendorId::Hermes, "hooks", Kind::Owed, "what its Thread says comes over its protocol, and nothing of its own screen is told to Cursio"),
-    (VendorId::Antigravity, "hooks", Kind::Owed, "`/hooks` lists script hooks and nothing names their file or their words, so its notices come over ACP alone"),
     (VendorId::Hermes, "sessions", Kind::Owed, "where its sessions are written and in what shape is not known, so no list of its past sessions is read"),
     (VendorId::Hermes, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason"),
     (VendorId::Grok, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason (its settings file is `~/.grok/config.toml`, named on its enterprise page)"),
@@ -180,9 +179,9 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 
 /// How many cells are owed (`Kind::Owed`) at the time of this sweep. It only goes DOWN: a line that is mended takes this number down with it, and a line that is added is a card that was
 /// added with a hole that nobody has said is owed. Mend the number, never raise it.
-// Mended to the new fact (the real Droid 1.17.0, 2026-11-21: its hooks are seen and the card writes them, `droid_hooks_tests`; and the real look of Devin's card: its hooks are set up now,
-// six events of a run were seen): the `hooks` lines of Droid and of Devin are both out of `OWED`, so nineteen cells are owed and not twenty-one.
-const MOST_OWED: usize = 19;
+// Mended to the new fact (the real Droid 1.17.0, 2026-11-21: its hooks are seen and the card writes them, `droid_hooks_tests`; a real `agy` 1.5.11: `antigravity_hooks_tests`; and the real look
+// of Devin's card: its hooks are set up now, six events of a run were seen): the `hooks` lines of Droid, Antigravity and Devin are all out of `OWED`, so eighteen cells are owed and not twenty-one.
+const MOST_OWED: usize = 18;
 
 /// What the card says in one cell, and, where it says nothing, why.
 struct Cell {
