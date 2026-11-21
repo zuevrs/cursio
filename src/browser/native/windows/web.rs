@@ -1,5 +1,6 @@
-//! The system's web view of a tab: the calls that make a page, and the page itself once it is made. Nothing else of the Windows page names a web view's own objects but `runtime` (the environment) and this
-//! file, and what they hand to the rest is behind `Made` and `System` (`tabs`), so that what a tab does is a test with stand-ins.
+//! The system's web view of a tab: the calls that make a page, and the page itself once it is made. Nothing else of the Windows page names a web view's own objects but `runtime` (the environment), this
+//! file, and `nav` (the calls that take a page somewhere, which it makes on this file's view), and what they hand to the rest is behind `Made` and `System` (`tabs`), so that what a tab does is a test with
+//! stand-ins.
 //!
 //! A page is a composition controller: the page is drawn into a visual that the window's composition gives (`layer`), and it is a controller of the browser that is made for a parent window (the system still asks
 //! for an `HWND`, the window's own, although nothing of the page is drawn in it). The handler that the system calls back with it only turns what it was given into the answer that `tabs` waits for (`wire::tell`),
@@ -9,6 +10,7 @@ use super::super::{Event, Events};
 use super::chords::{self, Chords, Held, Press, Verdict};
 use super::drops;
 use super::mouse::{Drag, Message, Pointed};
+use super::nav;
 use super::runtime::{self, Runtime};
 use super::state::Done;
 use super::tabs::{Ask, Load, Made, System, Then};
@@ -28,6 +30,11 @@ use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
 /// A page that has nothing to show yet: a page of the colour of the system's own, so that a new tab is not a white block in a dark window (the same words as the Mac's blank page).
 pub(super) const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><body style=\"background:Canvas\"></body>";
+
+/// What a page says to a call that it does not take yet.
+fn not_yet(what: &str) -> String {
+    format!("{what} is not done by the page of this system yet")
+}
 
 /// The words of a refused call, with the name of the call.
 pub(super) fn its(what: &'static str) -> impl Fn(windows::core::Error) -> String {
@@ -205,16 +212,13 @@ impl Made for Web {
     }
 
     fn ask(&self, ask: &Ask) -> Result<(), String> {
-        // Where a tab goes, what it zooms to, what it looks for and what runs in it are the parts of the plan that come after the tab itself (the address and its buttons, the zoom, the search, the pick).
-        Err(format!(
-            "{} is not done by the page of this system yet",
-            match ask {
-                Ask::Go(_) => "going somewhere",
-                Ask::Zoom(_) => "zooming",
-                Ask::Find { .. } => "searching",
-                Ask::Script(_) => "running a script",
-            }
-        ))
+        // Where a tab goes is `nav`'s. What it zooms to, what it looks for and what runs in it are the parts of the plan that come after (the zoom, the search, the pick).
+        match ask {
+            Ask::Go(to) => nav::go(&self.view, to),
+            Ask::Zoom(_) => Err(not_yet("zooming")),
+            Ask::Find { .. } => Err(not_yet("searching")),
+            Ask::Script(_) => Err(not_yet("running a script")),
+        }
     }
 
     fn clear_data(&self, done: Done) -> Result<(), String> {
