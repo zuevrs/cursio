@@ -84,9 +84,10 @@ fn grok_reads_its_rules_commands_and_subagents_from_the_folders_the_guide_names(
     let list = read(&World::under(&home, Some(&project)));
     assert!(list.here.contains(&VendorId::Grok), "{:?}", list.here);
 
-    assert_eq!(names(&list, Kind::Rules), ["style", "team"], "the person's first, then the project's; no folder, no `.txt`");
-    assert_eq!(named(&list, Kind::Rules, "style").scope, Scope::User);
-    assert_eq!(named(&list, Kind::Rules, "team").scope, Scope::Project);
+    // A rule is called by its file as a person writes it (`customize/tests.rs`: `~/.claude/CLAUDE.md`, `CLAUDE.md`), so a folder of rules gives the person's path with `~` and the project's from its root.
+    assert_eq!(names(&list, Kind::Rules), ["~/.grok/rules/style.md", ".grok/rules/team.md"], "the person's first, then the project's; no folder, no `.txt`");
+    assert_eq!(named(&list, Kind::Rules, "~/.grok/rules/style.md").scope, Scope::User);
+    assert_eq!(named(&list, Kind::Rules, ".grok/rules/team.md").scope, Scope::Project);
     assert_eq!(names(&list, Kind::Commands), ["ship", "local"]);
     assert_eq!(named(&list, Kind::Commands, "ship").about, "Ship the release");
     assert_eq!(named(&list, Kind::Commands, "local").scope, Scope::Project);
