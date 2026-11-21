@@ -51,6 +51,8 @@ impl Workspace {
     pub(super) fn native_suggest_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let field = self.browser.field.clone();
         let held = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) && self.browser_shown();
+        // The head's `...` is the pane's menu (`pane_menu`): the rows go while it is open, as they went for the page's own menu.
+        let menu_open = self.pane_menu.is_some();
         let Some(native) = self.browser.native.as_mut() else { return };
         if let Some(field) = field
             && native.suggest.heard.as_ref().map(|(id, _)| *id) != Some(field.entity_id())
@@ -58,7 +60,7 @@ impl Workspace {
             let heard = cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, window, cx| this.native_suggest_typed(window, cx));
             native.suggest.heard = Some((field.entity_id(), heard));
         }
-        if native.suggest.open.is_some() && !(held && native.source == Source::Person && native.menu.is_none() && native.sheet.is_none()) {
+        if native.suggest.open.is_some() && !(held && native.source == Source::Person && !menu_open && native.sheet.is_none()) {
             native.suggest.open = None;
         }
     }

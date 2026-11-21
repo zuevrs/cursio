@@ -9,7 +9,8 @@
 //! Escape or the button ends it, and the page moving to another address ends it and drops the outlines.
 //!
 //! Which Thread takes the chip: the browser does not know which agent drives it, so the front Thread of the tab (the focused pane first,
-//! then the others as they stand); the button says why when there is none.
+//! then the others as they stand). A tab that has none (a Browser opened by itself) still picks: the click copies the element's words and the
+//! foot says that there was no Thread to add it to (his A1041a).
 
 use super::*;
 use crate::browser::annotate::{Annotation, Outline, Rect};
@@ -28,9 +29,22 @@ const MOST_ASKED: usize = 4;
 
 /// What the button says when it is rested on, by the state it is in (the title is the same in all of them).
 pub(super) const TITLE: &str = "Select an element";
-const HINT_READY: &str = "Point at an element of the page: it goes to the prompt as a numbered chip";
+/// The line under the title is said as Inspect says its own (`INSPECT_HELP`: what a click does, in the words of what it adds to), and the foot says the same
+/// thing while the picker is on (`ON_FOOT`). A tab with no Thread says what the click does there: it copies.
+const HINT_READY: &str = tr_const!("Click an element to add it to the Thread");
+const HINT_READY_ALONE: &str = tr_const!("Click an element to copy it");
 const HINT_NEEDS_PAGE: &str = "Open a page first, then pick an element of it";
-pub(super) const NO_THREAD: &str = "Open a Thread in this tab: a picked element goes to its prompt as a chip";
+/// What the foot says while the picker is on, and the tip says while the button is lit: what to do and how to stop. It is information, not a refusal (`is_info_notice`).
+pub(super) const ON_FOOT: &str = tr_const!("Click an element to add it to the Thread. Esc stops.");
+pub(super) const ON_FOOT_ALONE: &str = tr_const!("Click an element to copy it. Esc stops.");
+/// What the foot says after a click in a tab that has no Thread: the element's words are on the clipboard and nothing was added to a prompt.
+pub(super) const COPIED_ALONE: &str = tr_const!("Copied the element: this tab has no Thread to add it to");
+
+/// Whether a line of the foot is one of the picker's own: what a click does while it is on, and that a click copied the element. They are said in the window's language, so they are
+/// told by the words the window has for them and not by the beginning of the English text (`is_info_notice`: a line that is not information is drawn as a trouble).
+pub(super) fn is_notice(text: &str) -> bool {
+    [ON_FOOT, ON_FOOT_ALONE, COPIED_ALONE].into_iter().any(|own| text == tr!(own))
+}
 
 /// What the browser is doing for the button, kept in `Browser`.
 #[derive(Default)]
@@ -107,36 +121,39 @@ impl Annotating {
 /// How the button stands in the bar of the card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stand {
-    /// A page and a Thread are there: the button may be pressed.
+    /// A page is there: the button may be pressed (with a Thread the click adds the element to its prompt, without one it copies the element).
     Ready,
     /// The picker is on: the button is lit.
     On,
     /// There is no page to pick from.
     NeedsPage,
-    /// No Thread of this tab can take a chip: the button is dim and says so.
-    NoThread,
 }
 
-/// How the button stands: lit while picking, else dim for no page or no Thread (the page is asked first), else ready.
-pub(super) fn stand(page: bool, thread: bool, on: bool) -> Stand {
-    if on {
-        Stand::On
-    } else if !page {
+/// How the button stands: dim for no page (asked first: a picker that is on over a page that has gone is put out by `annotate_follow_state` in the same frame, and is not lit in the
+/// meantime), else lit while picking, else ready. A missing Thread does not dim it: the click copies.
+pub(super) fn stand(page: bool, on: bool) -> Stand {
+    if !page {
         Stand::NeedsPage
-    } else if !thread {
-        Stand::NoThread
+    } else if on {
+        Stand::On
     } else {
         Stand::Ready
     }
 }
 
-/// The title and the line under it that the button's tip has in `stand`.
-pub(super) fn help(stand: Stand) -> (&'static str, &'static str) {
-    match stand {
-        Stand::Ready | Stand::On => (TITLE, HINT_READY),
-        Stand::NeedsPage => (TITLE, HINT_NEEDS_PAGE),
-        Stand::NoThread => (TITLE, NO_THREAD),
+/// The title and the line under it that the button's tip has in `stand`, for a tab that has a Thread (`thread`) or has none.
+pub(super) fn help(stand: Stand, thread: bool) -> (&'static str, &'static str) {
+    match (stand, thread) {
+        (Stand::Ready, true) => (TITLE, tr!(HINT_READY)),
+        (Stand::Ready, false) => (TITLE, tr!(HINT_READY_ALONE)),
+        (Stand::On, _) => (TITLE, on_foot(thread)),
+        (Stand::NeedsPage, _) => (TITLE, HINT_NEEDS_PAGE),
     }
+}
+
+/// What the foot says while the picker is on.
+pub(super) fn on_foot(thread: bool) -> &'static str {
+    tr!(if thread { ON_FOOT } else { ON_FOOT_ALONE })
 }
 
 /// Where an element's box is drawn in the panel: the box of the page's own pixels, taken to the place the picture has (`stream::rect_to_panel`).
@@ -178,7 +195,7 @@ pub(super) fn describe(browser: &Browser, out: &mut String) {
 impl Workspace {
     /// The Thread that a picked element goes to: the front Thread of this tab, the focused pane first and then the others as they stand in
     /// the tab. A pane that shows its agent's own screen is no Thread to put a chip in.
-    fn annotate_thread(&self) -> Option<(PaneId, Entity<ChatView>)> {
+    pub(super) fn annotate_thread(&self) -> Option<(PaneId, Entity<ChatView>)> {
         let tab = self.tabs.get(self.active)?;
         let leaves = self.float.panes(tab);
         let at = leaves.iter().position(|id| *id == tab.focused).unwrap_or(0);
@@ -221,11 +238,11 @@ impl Workspace {
             self.browser_say("Open a page first, then select an element of it".to_string(), cx);
             return;
         }
-        let Some((pane, chat)) = self.annotate_thread() else {
-            self.browser_say(NO_THREAD.to_string(), cx);
-            return;
-        };
-        if let Err(why) = chat.read(cx).takes_annotation() {
+        // A Thread of the tab takes the pick as a chip; a tab with none (a Browser opened by itself) still picks, and the click copies the element's words (`annotate_picked`).
+        let thread = self.annotate_thread();
+        if let Some((_, chat)) = &thread
+            && let Err(why) = chat.read(cx).takes_annotation()
+        {
             self.browser_say(why, cx);
             return;
         }
@@ -236,7 +253,7 @@ impl Workspace {
         let annotate = &mut self.browser.annotate;
         annotate.on = true;
         annotate.hover = None;
-        annotate.target = Some(pane);
+        annotate.target = thread.as_ref().map(|(pane, _)| *pane);
         annotate.about(&self.browser.at);
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
@@ -244,8 +261,30 @@ impl Workspace {
         if x > 0.0 || y > 0.0 {
             self.browser_send(Cmd::AnnotateHover { x, y });
         }
-        self.browser.said = None;
-        cx.notify();
+        // The foot says what to do (and goes on saying it while the picker is on, `browser_status`): the page of a person's own is no picture that can show the pill of keys.
+        self.browser_say(on_foot(thread.is_some()).to_string(), cx);
+    }
+
+    /// The button and the picker must say the same thing: the picker is lit only while a page is there to pick from. A page that failed, went blank or was closed under a
+    /// picker that was on ends it, so the button is dim and says why and no press is taken for a pick that nothing would answer. A Thread that went does not: a pick without one
+    /// is copied. With every frame (`native_follow`).
+    pub(super) fn annotate_follow_state(&mut self, cx: &mut Context<Self>) {
+        if self.browser.annotate.on && !self.browser_page_ready() {
+            self.annotate_end(cx);
+        }
+    }
+
+    /// The line of the head's `...` for the picker, when the head has no room for its button (and as a second way to it where it has): the same words, the state in it (a check
+    /// while it is on, grey with the reason while there is no page, which the tip of the button says too).
+    pub(super) fn annotate_menu_line(&self) -> MenuLine {
+        let state = stand(self.browser_page_ready(), self.browser.annotate.on);
+        let usable = state != Stand::NeedsPage;
+        MenuLine {
+            enabled: usable,
+            checked: state == Stand::On,
+            why_not: (!usable).then(|| help(state, self.annotate_thread().is_some()).1),
+            ..MenuLine::new(TITLE, "page-select", "", LineDo::Page(PageDo::Select)).with_icon(assets::ANNOTATE)
+        }
     }
 
     /// The picker is turned off (Escape, the button, a pick that is not Shift-clicked): the outline under the pointer goes, what was picked stays.
@@ -323,8 +362,12 @@ impl Workspace {
         }
         self.browser.annotate.asked -= 1;
         let Some((pane, chat)) = self.annotate_find() else {
-            self.browser.annotate.end();
-            self.browser_say(NO_THREAD.to_string(), cx);
+            // No Thread in this tab (a Browser opened by itself): the element's words, as an agent is told them, go to the clipboard to be pasted where they are wanted, and the foot says
+            // that nothing was added to a prompt. No chip, so no number and no outline is kept.
+            let alone = Annotation { n: 1, ..annotation.bounded() };
+            cx.write_to_clipboard(ClipboardItem::new_string(crate::browser::annotate::block_of(&[alone])));
+            self.browser_say(tr!(COPIED_ALONE).to_string(), cx);
+            cx.notify();
             return;
         };
         let annotation = annotation.bounded();
@@ -452,36 +495,22 @@ impl Workspace {
     /// The button of the bar: the pointer in the corners of a frame, left of the card's other end buttons.
     pub(super) fn browser_annotate_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let state = stand(self.browser_page_ready(), self.annotate_thread().is_some(), self.browser.annotate.on);
-        let (title, hint) = help(state);
+        let state = stand(self.browser_page_ready(), self.browser.annotate.on);
+        let (title, hint) = help(state, self.annotate_thread().is_some());
         let tip = widgets::tip(title, Some(hint), None, theme);
         let on_click = cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_browser_annotate(window, cx));
-        match state {
-            Stand::Ready | Stand::On => probe::named(
-                controls::icon_button("browser-annotate", assets::ANNOTATE, theme).chrome().selected(state == Stand::On).tooltip(tip).on_click(on_click),
-                || "browser-annotate".to_string(),
-            )
-            .into_any_element(),
-            Stand::NeedsPage | Stand::NoThread => {
-                let anchor = widgets::Anchor::default();
-                let mut button = div()
-                    .id("browser-annotate")
-                    .size(px(controls::ICON_BUTTON))
-                    .flex_none()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(controls::RADIUS))
-                    .cursor_pointer()
-                    .hover_tone(&theme, Tone::Raised)
-                    .pressed_tone(&theme, Tone::Raised)
-                    .on_click(on_click);
-                anchor.hang(button.interactivity(), tip);
-                probe::named(button.child(glyph(assets::ANNOTATE, controls::ICON, theme.text_faint)).child(anchor.mark()), || "browser-annotate".to_string())
-                    .into_any_element()
-            }
-        }
+        // One button in every state, so that how it looks is the one rule of the frame's buttons: lit while the picker is on, and OFF (the quiet ink of a button that cannot be used, no
+        // wash under the pointer) while there is no page. A tab with no Thread does not dim it (his A1041a): the click copies the element. The tip says why it is off, and a press still
+        // puts the same words in the foot (and the keyboard in the address).
+        probe::named(
+            controls::icon_button("browser-annotate", assets::ANNOTATE, theme)
+                .chrome()
+                .selected(state == Stand::On)
+                .disabled(state == Stand::NeedsPage)
+                .tooltip(tip)
+                .on_click(on_click),
+            || "browser-annotate".to_string(),
+        )
     }
 
     /// The pill over the top of the page that says what the keys are while the picker is on.
@@ -628,17 +657,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_button_is_lit_while_picking_and_says_why_it_waits_otherwise() {
-        assert_eq!(stand(true, true, false), Stand::Ready);
-        assert_eq!(stand(true, true, true), Stand::On);
-        assert_eq!(stand(false, true, false), Stand::NeedsPage, "no page: that is asked first");
-        assert_eq!(stand(false, false, false), Stand::NeedsPage);
-        assert_eq!(stand(true, false, false), Stand::NoThread);
-        assert_eq!(stand(true, false, true), Stand::On, "a picker that is on is not turned off by a Thread that went");
-        for state in [Stand::Ready, Stand::On, Stand::NeedsPage, Stand::NoThread] {
-            assert_eq!(help(state).0, "Select an element");
+    fn the_button_is_lit_while_picking_and_dim_only_for_no_page() {
+        assert_eq!(stand(true, false), Stand::Ready);
+        assert_eq!(stand(true, true), Stand::On);
+        assert_eq!(stand(false, false), Stand::NeedsPage, "no page: that is asked first");
+        assert_eq!(stand(false, true), Stand::NeedsPage, "a picker on a page that is gone is not lit (`annotate_follow_state` puts it out)");
+        for thread in [true, false] {
+            for state in [Stand::Ready, Stand::On, Stand::NeedsPage] {
+                assert_eq!(help(state, thread).0, "Select an element");
+            }
+            assert_ne!(help(Stand::Ready, thread).1, help(Stand::NeedsPage, thread).1);
         }
-        assert_ne!(help(Stand::NoThread).1, help(Stand::NeedsPage).1);
+    }
+
+    /// NEW FACT (his A1041a): a tab with no Thread does not dim the button; the words say what a click does there (it copies) and not what it does with a Thread (it adds).
+    #[test]
+    fn with_no_thread_the_words_say_that_a_click_copies_and_with_one_that_it_adds() {
+        assert_eq!(help(Stand::Ready, true).1, "Click an element to add it to the Thread");
+        assert_eq!(help(Stand::Ready, false).1, "Click an element to copy it");
+        assert_eq!(on_foot(true), "Click an element to add it to the Thread. Esc stops.");
+        assert_eq!(on_foot(false), "Click an element to copy it. Esc stops.");
+        assert_eq!(help(Stand::On, true).1, on_foot(true), "the tip of a lit button is what the foot says");
+        assert_eq!(help(Stand::On, false).1, on_foot(false));
+        assert!(COPIED_ALONE.starts_with("Copied the element"), "{COPIED_ALONE}");
+    }
+
+    /// The picker's own lines of the foot are information in every language: a window in Russian says them in Russian, and the foot still takes them for information (a line that it did not
+    /// take for it would be drawn in the colour of a trouble).
+    #[test]
+    fn the_lines_of_the_picker_are_information_in_a_window_in_russian_too() {
+        for own in [ON_FOOT, ON_FOOT_ALONE, COPIED_ALONE] {
+            assert!(is_notice(tr!(own)) && super::super::is_info_notice(tr!(own)), "{own}");
+        }
+        assert!(!is_notice("Open a page first, then select an element of it"), "a refusal is not one of them");
+        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for own in [ON_FOOT, ON_FOOT_ALONE, COPIED_ALONE] {
+            let said = tr!(own);
+            assert_ne!(said, own, "the table has words for it");
+            assert!(is_notice(said) && super::super::is_info_notice(said), "{said}");
+        }
     }
 
     #[test]

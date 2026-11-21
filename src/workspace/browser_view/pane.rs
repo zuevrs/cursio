@@ -4,7 +4,7 @@
 //! tab and closed as the others are, and its tab is a row of the lists with the globe for its mark and the page's title for its name. What it shows is the window's one
 //! browser (`Browser`, above): the page that an agent drives with `cursio browser`, with its strip of pages (where there is more than one) and the line of what the agent does. Its head is
 //! the tile and the address at rest, because the address is what asks for the person, as the name and the waiting dot of a Thread do (fix401); with the pointer on it back, forward
-//! and reload come in at the left of the address, which stands to the right of them (`BrowserHead`).
+//! and reload come in at the left of the address, which stays where it is (`BrowserHead`: the address is fixed in the middle of the head and the arrows fade in beside it).
 //!
 //! WHAT IT IS MADE OF. The pane model has one kind of pane, a program that a session server runs, so a Browser pane keeps a plain shell under it that nobody sees, as the new
 //! tab's page keeps a Thread under it (`Pane::page`). The shell is what the pane's number, its tab, its closing and its place in the split are made of; what is drawn in the
@@ -42,12 +42,65 @@ pub(in crate::workspace) fn tab_name(title: &str, url: &str) -> String {
 /// What the Browser is called where there is no page: the word of the tile, the palette's line and the row's name before a page has a title.
 pub(in crate::workspace) const NAME: &str = "Browser";
 
-/// How wide a pane of the Browser must be for its head to hold the buttons that read the page for an agent (Inspect, Area) and the one that opens it outside: below this the
-/// address keeps the room.
-const TOOLS_WIDE: f32 = 520.0;
+/// The room of `count` buttons side by side, in points.
+fn run_of(count: usize) -> f32 {
+    if count == 0 { 0.0 } else { count as f32 * controls::ICON_BUTTON + (count - 1) as f32 * APART }
+}
 
-/// How wide a pane of the Browser must be for its head to hold the buttons that split it: below this the menu of the head has them.
-const SPLITS_WIDE: f32 = 380.0;
+/// The gap between two buttons of a head.
+const APART: f32 = crate::design::rhythm::BETWEEN_BUTTONS;
+
+/// What the three arrows take with the gap that stands between the last of them and the address: the room the address used to be pushed by when the pointer came on the head.
+const ARROWS_ROOM: f32 = 3.0 * controls::ICON_BUTTON + 3.0 * APART;
+
+/// How many tools of the page the head holds where it is wide enough for them: Select an element, Inspect, Area and the way out to the person's own browser. The room of all four
+/// is kept whether a page has them or not, so that the address does not move when one comes or goes.
+const TOOLS_COUNT: usize = 4;
+
+/// The least width of the address where it stands in the middle of the head, and the most. A head that cannot give the least, even with its tools and its two splits in the menu, keeps
+/// the address where it is NOT in the middle and as wide as what is left (still fixed: it depends on the head's width and nothing else).
+const ADDRESS_LEAST: f32 = 200.0;
+const ADDRESS_MOST: f32 = 560.0;
+const ADDRESS_NARROWEST: f32 = 48.0;
+
+/// Where the address of a Browser head stands, and what the head holds beside it. It depends on the head's width and on what the head always holds, and on nothing that changes when the
+/// pointer comes: the address does not move.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HeadPlan {
+    /// The tools of the page are drawn in the head (else they are lines of its `...`).
+    tools: bool,
+    /// The two buttons that split the pane are drawn in the head (else they are lines of its `...`; the person may have hidden them too).
+    splits: bool,
+    /// The address's left edge from the head's left edge, and how wide it is.
+    left: f32,
+    width: f32,
+    /// The arrows come in at the left of the address; where there is no room for them there, they lie over its left end.
+    beside: bool,
+}
+
+/// The plan of a head `head` wide whose left part (what stands before the address: the head's padding, the window's buttons where it wears them, the tile and the gap after it)
+/// takes `before`, with `hidden_splits` of its two split buttons hidden by the person. `right` and `gap` are the head's own padding at the right and gap between its parts.
+///
+/// The address is in the middle of the head, as wide as the room allows on the side that has less of it, and never more than `ADDRESS_MOST`. Three steps of a narrowing head, each taken
+/// only when the one before leaves the address less than `ADDRESS_LEAST`: the tools go into the `...`; then the two splits go; then the address gives up the middle.
+fn head_plan(head: f32, before: f32, right: f32, gap: f32, hidden_splits: usize) -> HeadPlan {
+    let splits_at_most = 2 - hidden_splits.min(2);
+    let steps = [(true, splits_at_most), (false, splits_at_most), (false, 0)];
+    let beside = |left: f32| left - before >= ARROWS_ROOM;
+    let mut last = (before, 0.0);
+    for (tools, splits) in steps {
+        // The plus that opens a tab is kept in room too, whether the head has it now or not: a second tab takes it away.
+        let room = right + run_of(2 + splits) + gap + controls::ICON_BUTTON + if tools { APART + run_of(TOOLS_COUNT) } else { 0.0 };
+        let width = (head - 2.0 * before.max(room)).min(ADDRESS_MOST);
+        last = (before, room);
+        if width >= ADDRESS_LEAST {
+            let left = (head - width) / 2.0;
+            return HeadPlan { tools, splits: splits > 0, left, width, beside: beside(left) };
+        }
+    }
+    let width = (head - last.0 - last.1).max(ADDRESS_NARROWEST);
+    HeadPlan { tools: false, splits: false, left: last.0, width, beside: beside(last.0) }
+}
 
 /// What the first row of a Browser head has after the tile, each part built by the window (it knows the page and takes the presses) and put in its place by `BrowserHead`.
 struct Bar {
@@ -57,16 +110,17 @@ struct Bar {
     address: gpui_kit::AnyElement,
     /// The plus that opens a tab, where the strip of tabs is not drawn (`strip_wanted`): the first of the right group.
     newtab: Option<gpui_kit::AnyElement>,
-    /// The tools that read the page for an agent, where the pane is wide enough for them (`TOOLS_WIDE`).
+    /// The tools that read the page for an agent, where the head is wide enough for them (`HeadPlan::tools`); below that they are lines of the head's `...`.
     tools: Option<gpui_kit::AnyElement>,
 }
 
-/// The head of a pane of the Browser as it is drawn (his A1020, A1021a and the form's way B, 2026-11-19). At rest it is the tile and the address and nothing more; the page's tools, the
-/// pane's own buttons and the rest of the right group come with the pointer on the head (`pane_view::with_head`), and with the pointer the three arrows come in at the left of the address,
-/// which stands to the right of them. The arrows are not clear at rest, they are not drawn: a part that is only clear keeps its room and leaves a hole before the address. They stay while the
-/// address is typed in, so that the field does not move under the caret when the pointer goes, and while a menu of the head is open (`keep`). Where the pointer is on the head is what GPUI says
-/// of the head's box (`on_hover`), held in a state that lives and ends with the head's own drawing: a head that was put away and drawn again does not come back with the arrows on a
-/// pointer that went in between. The change is one jump, in the frame after the pointer came or went.
+/// The head of a pane of the Browser as it is drawn (his A1020, A1021a, the form's way B of 2026-11-19 and his A1039b, 2026-11-21: «адрес не должен прыгать»). At rest it is the tile and the
+/// address and nothing more; the page's tools, the pane's own buttons and the rest of the right group come with the pointer on the head (`pane_view::with_head`), and with the pointer the
+/// three arrows come in at the LEFT of the address. THE ADDRESS DOES NOT MOVE: it is fixed in the middle of the head at a place and a width that the head's own width decides (`HeadPlan`) and
+/// nothing the pointer does, so it stands at one x at rest and under the pointer. The arrows are laid beside it and fade in (the first draft pushed the address 84 points to the right); where the
+/// head is too narrow for them beside it they lie over its left end. They are not clear at rest, they are not drawn: a part that is only clear is a hole. They stay while the address is typed
+/// in and while a menu of the head is open (`keep`). Where the pointer is on the head is what GPUI says of the head's box (`on_hover`), held in a state that lives and ends with the head's own
+/// drawing: a head that was put away and drawn again does not come back with the arrows on a pointer that went in between.
 #[derive(IntoElement)]
 struct BrowserHead {
     pane: PaneId,
@@ -80,28 +134,43 @@ struct BrowserHead {
     height: f32,
     /// The pane's own buttons, at the right end.
     controls: gpui_kit::AnyElement,
+    /// Where the address stands and what the head holds beside it.
+    plan: HeadPlan,
+    /// The fill under arrows that lie over the address (where the head's own is not enough: the head has none).
+    backing: Hsla,
 }
 
 impl gpui_kit::RenderOnce for BrowserHead {
     fn render(self, window: &mut Window, cx: &mut gpui_kit::App) -> impl IntoElement {
-        let BrowserHead { pane, head, before, bar, keep, height, controls } = self;
+        let BrowserHead { pane, head, before, bar, keep, height, controls, plan, backing } = self;
         let pointed = window.use_keyed_state(("browser-head-pointed", pane), cx, |_, _| false);
         let drawn = keep || *pointed.read(cx);
         let Bar { arrows, address, newtab, tools } = bar;
-        let row = div()
-            .flex_none()
-            .h(px(height))
-            .flex()
-            .items_center()
-            .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
-            .children(drawn.then_some(arrows).into_iter().flatten())
-            .child(address)
-            .children(newtab)
-            .children(tools);
+        let has_right = newtab.is_some() || tools.is_some();
+        // The address is laid at its own place, over the head's whole height, and the head's other parts are laid round it: nothing that comes and goes moves it.
+        let address = div().absolute().top_0().left(px(plan.left)).w(px(plan.width)).h(px(height)).flex().items_center().child(address);
+        let arrows = (drawn && !arrows.is_empty()).then(|| {
+            let beside = plan.beside;
+            let row = div()
+                .absolute()
+                .top_0()
+                .left(px(if beside { plan.left - ARROWS_ROOM } else { plan.left }))
+                .h(px(height))
+                .flex()
+                .items_center()
+                .gap(px(APART))
+                // Over the address's left end the arrows have a fill of their own, so the words under them do not show through.
+                .when(!beside, |row| row.pr(px(APART)).rounded(px(crate::controls::RADIUS)).bg(backing))
+                .children(arrows);
+            widgets::eased(widgets::moves(), row, ("browser-arrows-in", pane), widgets::FADE, |row, done| row.opacity(widgets::settle(done)))
+        });
         head.on_hover(move |on, _, cx| put_pointed(&pointed, *on, cx))
             .children(before)
-            .child(div().flex_1().min_w_0().child(row))
+            .child(div().flex_1().min_w_0())
+            .when(has_right, |head| head.child(div().flex_none().flex().items_center().gap(px(APART)).children(newtab).children(tools)))
             .child(controls)
+            .child(address)
+            .children(arrows)
     }
 }
 
@@ -328,6 +397,25 @@ impl Workspace {
         let globe = mark::browser_tile();
         let name = self.browser_name();
         let height = in_row.map_or(style.height, |row| row.row);
+        // Where the address stands and what the head can hold beside it: from the head's width, the room that its left part takes (the padding, the corner's buttons, the tile) and
+        // what its right group keeps, none of which the pointer changes (`head_plan`).
+        let hidden = self.config.pane_buttons();
+        let head_w = match in_row {
+            Some(row) => rect.w - row.taken,
+            None if under_group > 0.0 => rect.w - 2.0 * super::super::one_row::PANE_EDGE - under_group,
+            // Inside the card's line at each side.
+            None => rect.w - 2.0,
+        }
+        .max(0.0);
+        let pad = corner.map_or(style.left, |corner| corner.pad) + if in_row.is_some() { super::super::one_row::PANE_EDGE } else { 0.0 };
+        let corner_buttons = corner.map_or(0.0, |_| self.corner_button_count() as f32 * (crate::design::rhythm::CONTROL + style.gap));
+        let plan = head_plan(
+            head_w,
+            pad + corner_buttons + tabs::DISC + style.gap,
+            style.right,
+            style.gap,
+            usize::from(hidden.has("pane-split-right")) + usize::from(hidden.has("pane-split-down")),
+        );
         // What the pane is picked up by, as the name of any pane is: carried to another tab, or against another pane.
         let mark = probe::named(
             probe::named(
@@ -364,17 +452,16 @@ impl Workspace {
                     self.browser_newtab(Some(buttons.clone()), cx).into_any_element()
                 }
             }),
-            tools: (holds && rect.w >= TOOLS_WIDE).then(|| self.browser_tools(id, buttons.clone(), cx)),
+            tools: (holds && plan.tools).then(|| self.browser_tools(id, buttons.clone(), cx)),
         };
         // The two split buttons are the person's to hide as those of a Thread's and a Terminal's head are (`config.pane_buttons()`, the same two names, and a right press on the
         // button offers `Hide this button`); where they are hidden, or the head is narrow, the menu of the head has the lines.
-        let hidden = self.config.pane_buttons();
         let controls = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
-            .when(rect.w >= SPLITS_WIDE && !hidden.has("pane-split-right"), |this| {
+            .when(plan.splits && !hidden.has("pane-split-right"), |this| {
                 this.child(probe::named(
                     controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                         .chrome()
@@ -389,7 +476,7 @@ impl Workspace {
                     move || format!("pane-split-right-{id}"),
                 ))
             })
-            .when(rect.w >= SPLITS_WIDE && !hidden.has("pane-split-down"), |this| {
+            .when(plan.splits && !hidden.has("pane-split-down"), |this| {
                 this.child(probe::named(
                     controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                         .chrome()
@@ -404,6 +491,7 @@ impl Workspace {
                     move || format!("pane-split-down-{id}"),
                 ))
             })
+            // The head's ONE `...` (his A1039a): the page's lines first, a rule, then the pane's own (`menus::browser_menu_lines`). The pane that draws the page calls it `browser-menu`.
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .chrome()
@@ -414,7 +502,7 @@ impl Workspace {
                         cx.stop_propagation();
                         this.open_head_menu(id, event.position(), window, cx);
                     })),
-                move || format!("pane-move-{id}"),
+                move || if holds { "browser-menu".to_string() } else { format!("browser-menu-{id}") },
             ))
             // The close button is drawn at every width, as every pane's is.
             .child(probe::named(
@@ -489,7 +577,17 @@ impl Workspace {
         };
         let fade = self.fades.of(id, widgets::now());
         let clear = 1.0 - fade.surface;
-        let header = BrowserHead { pane: id, head: header.opacity(clear), before, bar, keep: held_open || editing, height, controls: controls.into_any_element() };
+        let header = BrowserHead {
+            pane: id,
+            head: header.opacity(clear),
+            before,
+            bar,
+            keep: held_open || editing,
+            height,
+            controls: controls.into_any_element(),
+            plan,
+            backing: theme.card_on_ground(),
+        };
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
         let card = div()
@@ -537,6 +635,52 @@ mod tests {
         assert_eq!(tab_name("  Example Domain  ", "https://example.com/"), "Example Domain", "the title is trimmed");
         assert_eq!(tab_name("", "https://example.com/docs/"), "example.com/docs", "a page with no title is where it is, as a chip of the strip says it");
         assert_eq!(tab_name("   ", "http://localhost:3000"), "localhost:3000");
+    }
+
+    /// The head as the first frame of the Comfortable look has it: 14 of padding before the tile, 8 after the last button, 8 between parts.
+    fn plan_at(head: f32) -> HeadPlan {
+        head_plan(head, 14.0 + crate::tabs::DISC + 8.0, 8.0, 8.0, 0)
+    }
+
+    #[test]
+    fn the_address_stands_in_the_middle_of_a_wide_head_and_the_arrows_have_room_beside_it() {
+        for head in [1180.0, 900.0, 760.0] {
+            let plan = plan_at(head);
+            assert!(plan.tools && plan.splits, "{head}: a wide head holds its tools and its splits: {plan:?}");
+            assert!((plan.left + plan.width / 2.0 - head / 2.0).abs() < 0.01, "{head}: the address is centred on the head: {plan:?}");
+            assert!(plan.width >= ADDRESS_LEAST && plan.width <= ADDRESS_MOST, "{head}: {plan:?}");
+            assert!(plan.beside, "{head}: the arrows have the room beside the address: {plan:?}");
+        }
+        assert_eq!(plan_at(1180.0).width, ADDRESS_MOST, "a head wider than the address needs does not stretch it");
+    }
+
+    #[test]
+    fn a_narrowing_head_gives_up_its_tools_then_its_splits_then_the_place_of_the_arrows_and_the_address_stays_in_the_middle_as_long_as_it_can() {
+        let plan = plan_at(600.0);
+        assert!(!plan.tools && plan.splits, "step one: the tools are lines of the `...` and the splits stay: {plan:?}");
+        assert!((plan.left + plan.width / 2.0 - 300.0).abs() < 0.01 && plan.beside, "{plan:?}");
+        let plan = plan_at(400.0);
+        assert!(!plan.tools && !plan.splits, "the splits go too: {plan:?}");
+        assert!((plan.left + plan.width / 2.0 - 200.0).abs() < 0.01, "and the address is still in the middle: {plan:?}");
+        assert!(!plan.beside, "step two: the arrows lie over the left end of the address: {plan:?}");
+        let plan = plan_at(300.0);
+        let least_right = 8.0 + run_of(2) + 8.0 + controls::ICON_BUTTON;
+        assert_eq!(plan.left, 14.0 + crate::tabs::DISC + 8.0, "too narrow for the middle: the address begins where the tile ends");
+        assert_eq!(plan.width, 300.0 - plan.left - least_right, "and takes what is left of the head: {plan:?}");
+    }
+
+    #[test]
+    fn the_address_never_lies_over_the_tile_or_the_buttons_at_any_width_and_the_plan_is_all_the_head_asks() {
+        let before = 14.0 + crate::tabs::DISC + 8.0;
+        let least_right = 8.0 + run_of(2) + 8.0 + controls::ICON_BUTTON;
+        let mut head = 220.0;
+        while head <= 2400.0 {
+            let plan = plan_at(head);
+            assert_eq!(plan, plan_at(head), "{head}: the same head gives the same plan, whatever the pointer does");
+            assert!(plan.left >= before - 0.01, "{head}: clear of the tile: {plan:?}");
+            assert!(plan.left + plan.width <= head - least_right + 0.01, "{head}: clear of the buttons at the right: {plan:?}");
+            head += 10.0;
+        }
     }
 
     #[test]

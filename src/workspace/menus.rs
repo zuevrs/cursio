@@ -43,6 +43,9 @@ pub(super) enum LineDo {
     /// A line of the menu of a Thread that works on the words that were selected in it when the menu opened (Copy, Ask agent; `Workspace::hold_the_words`). A press on a line of a
     /// menu is a press on the window, which lets go of selected words (and the bar that holds them) before the line is chosen, so the line is given the words to keep.
     Words(PaneDo, String),
+    /// A line about the page that a Browser pane shows (the size of its text, Find, Select an element ...): the head's one `...` lists them ahead of the pane's own lines
+    /// (`Workspace::page_menu_groups`).
+    Page(super::browser_view::PageDo),
 }
 
 /// A line of the menu of a pane.
@@ -461,11 +464,13 @@ impl Workspace {
         let moves = self.move_lines(id, cx);
         let move_to = (!moves.tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
         let alone = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).is_some_and(|tab| self.float.panes(tab).len() == 1);
-        let groups = vec![
+        // The head of a Browser pane has ONE `...`: the page's lines come first, then a rule, then the pane's.
+        let mut groups = if self.is_browser_pane(id) { self.page_menu_groups() } else { Vec::new() };
+        groups.extend([
             split_lines().into_iter().chain(moves.zoom).chain(move_to).collect::<Vec<_>>(),
             moves.break_out.into_iter().collect(),
             vec![close_line(alone)],
-        ];
+        ]);
         PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
     }
 
@@ -638,6 +643,11 @@ impl Workspace {
                 self.more_do(what, at, window, cx);
             }
             LineDo::Words(what, words) => self.words_do(what, words, id, window, cx),
+            // What the page's lines did when the page had a menu of its own: the menu is closed, then the page does it.
+            LineDo::Page(what) => {
+                self.close_pane_menu(window, cx);
+                self.page_menu_do(what, window, cx);
+            }
         }
     }
 

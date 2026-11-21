@@ -49,9 +49,9 @@ enum Sheet {
     Settings,
 }
 
-/// What a line of the `...` menu does.
+/// What a line of the page's group of the head's one `...` does (`page_menu_groups`; the pane's own lines are the pane menu's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MenuDo {
+pub(in crate::workspace) enum PageDo {
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -61,12 +61,17 @@ enum MenuDo {
     Inspect,
     History,
     Settings,
+    /// The picker of an element for the Thread (`toggle_browser_annotate`), where the head has no room for its button.
+    Select,
+    /// The agent's pictures only: the two ways of reading the page for an agent that the head has no room for.
+    PickInspect,
+    PickArea,
 }
 
 /// A tab of the person's pages and what its page says of itself.
-struct NativeTab {
-    id: TabId,
-    page: PageState,
+pub(super) struct NativeTab {
+    pub(super) id: TabId,
+    pub(super) page: PageState,
 }
 
 /// The strip that looks for words in the page.
@@ -76,13 +81,6 @@ struct Finding {
     field: Option<Entity<Field>>,
     /// What the last search found: nothing yet, something, or nothing.
     found: Option<bool>,
-}
-
-struct NativeMenu {
-    popup: Entity<PopupMenu>,
-    /// Where the menu hangs from, in the points the layer is given.
-    at: (f32, f32),
-    _let_go: Subscription,
 }
 
 /// What the window keeps of the person's native pages.
@@ -99,7 +97,6 @@ pub(super) struct Native {
     nonce: String,
     visited: Visited,
     finding: Finding,
-    menu: Option<NativeMenu>,
     /// Whether the page's place was drawn in the frame that is being made (`native_sentinel` hides the view when it was not).
     placed: Rc<Cell<bool>>,
     /// The agent's page as the pictures last said it, kept while the person's own pages are in front.
@@ -127,6 +124,30 @@ fn tab_label(page: &PageState) -> String {
 /// Whether a page has nothing to draw yet: no address, or the blank page, and no load on its way.
 fn is_blank(page: &PageState) -> bool {
     !page.loading && (page.url.is_empty() || page.url == "about:blank")
+}
+
+/// The host of a page's address, with its port where it has one, as the page that did not load names it: `127.0.0.1:8939` for `http://127.0.0.1:8939/index.html`. Empty for an address
+/// that has no host (`about:blank`, nothing at all).
+pub(super) fn host_of(url: &str) -> String {
+    let Some((_, rest)) = url.trim().split_once("://") else { return String::new() };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority.rsplit_once('@').map_or(authority, |(_, host)| host).to_string()
+}
+
+/// What the page's place says when its address did not load: it names the host that could not be reached, and an address that has none is said plainly.
+pub(super) fn unreachable_title(url: &str) -> String {
+    let host = host_of(url);
+    if host.is_empty() {
+        return tr!("This page could not be opened").to_string();
+    }
+    tr_f!("Can't reach {host}", host = host) // words-allow: the owner's own words for this card (his A1039d): `Can't reach 127.0.0.1:8939`
+}
+
+/// A reason as the line under a title: the same words with a capital at the start (the words of `io_words` are lower case, for a place after a colon).
+pub(super) fn capital(words: &str) -> String {
+    let words = words.trim();
+    let mut chars = words.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// A colour as a page's style says it.
@@ -166,7 +187,7 @@ impl Workspace {
     }
 
     /// The tab of the person's pages that is in front.
-    fn native_tab(&self) -> Option<&NativeTab> {
+    pub(super) fn native_tab(&self) -> Option<&NativeTab> {
         let native = self.browser.native.as_ref()?;
         native.tabs.iter().find(|tab| tab.id == native.current)
     }
@@ -212,6 +233,8 @@ impl Workspace {
     /// longer does, and puts what the window knows into the web view: where the keyboard is, and whether an element is being picked. A window that has no pages is asked once, too,
     /// whether the keyboard fell to the window itself, as it does when a page that had it is taken out: no letter reaches anything then, while the window's chords still do.
     pub(in crate::workspace) fn native_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The picker's button says what is so (`annotate_follow_state`), for the person's pages and the agent's pictures alike.
+        self.annotate_follow_state(cx);
         self.native_follow_pages(window, cx);
         if self.browser.native.is_none() && web::holder_of(window) == web::Holder::Nobody {
             web::give_back(window);
@@ -291,7 +314,6 @@ impl Workspace {
             nonce: fresh_nonce(),
             visited,
             finding: Finding::default(),
-            menu: None,
             placed: Rc::default(),
             agent_at: At::default(),
             marked: Vec::new(),
@@ -351,8 +373,10 @@ impl Workspace {
         let shown = self.browser_shown();
         let page_has = self.browser.focus.is_focused(window);
         let blank = self.native_tab().is_none_or(|tab| is_blank(&tab.page));
+        // A page that did not load is not drawn: the window says so in its place (`native_failure`), and the picker over a page that is not there ends.
+        let failed = self.native_tab().is_some_and(|tab| tab.page.failed.is_some());
         let Some(native) = self.browser.native.as_mut() else { return };
-        let drawn = shown && native.source == Source::Person && native.sheet.is_none() && !blank;
+        let drawn = shown && native.source == Source::Person && native.sheet.is_none() && !blank && !failed;
         let want = drawn && page_has;
         // Who has the keyboard is asked, not only whether the page has it: a page that was hidden or taken out while it had the keyboard left it with the window itself, which
         // hears no letter, and that is put right whether the page is wanted or not.
@@ -393,7 +417,6 @@ impl Workspace {
             return;
         }
         native.source = source;
-        native.menu = None;
         self.browser.annotate.forget();
         match source {
             Source::Person => {
@@ -492,7 +515,6 @@ impl Workspace {
         if let Some(native) = self.browser.native.as_mut() {
             native.picking = false;
             native.marked.clear();
-            native.menu = None;
             native.finding.found = None;
             native.host.find(native.current, "", false);
         }
@@ -608,6 +630,16 @@ impl Workspace {
     pub(super) fn native_page_said(&mut self, tab: TabId, change: model::Change, cx: &mut Context<Self>) {
         let Some(native) = self.browser.native.as_mut() else { return };
         let Some(entry) = native.tabs.iter_mut().find(|entry| entry.id == tab) else { return };
+        // After a first load that failed the web view says its page is blank, and that would take the failed address (and the failure with it) away from the page: the address that
+        // did not open stays the page's, as the field of a person who typed it keeps it, until the page is loaded again (`Loading` forgets the failure first).
+        if let model::Change::Url(url) = &change
+            && (url.is_empty() || url == "about:blank")
+            && entry.page.failed.is_some()
+            && !entry.page.url.is_empty()
+            && entry.page.url != "about:blank"
+        {
+            return;
+        }
         let (title_or_end, url_changed) = match &change {
             model::Change::Title(_) | model::Change::Loading(false) => (true, false),
             model::Change::Url(url) => (false, *url != entry.page.url),
@@ -794,107 +826,82 @@ impl Workspace {
         cx.stop_propagation();
     }
 
-    // ---- the `...` menu ------------------------------------------------------------------------------------------------------------
+    // ---- the page's lines of the `...` menu ------------------------------------------------------------------------------------------
 
-    /// The menu opens under the button that was pressed.
-    fn native_open_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let (theme, this) = (self.theme, cx.entity().downgrade());
+    /// The page's lines for the head's one `...`, which has them first, then a rule, then the pane's own (`menus::browser_menu_lines`, so every way into the menu has the same
+    /// lines: the button, the right button on the head, the keyboard). The person's own pages have the size of the text, Find, the link, the system's inspector, the history and
+    /// the settings, and the pick of an element for the Thread; the agent's pictures have the three tools that a head with no room for them puts here (the pick, the inspector and the
+    /// area that read the page for an agent, and the way out to the person's own browser). The keys are the ones the window binds for the commands that the page takes over, in the
+    /// words the key map says them in.
+    pub(in crate::workspace) fn page_menu_groups(&self) -> Vec<Vec<MenuLine>> {
+        let line = |what: PageDo, key: &str, label: &str, enabled: bool, keys: Option<&'static str>| MenuLine {
+            enabled,
+            ..MenuLine::new(label, key, keys.unwrap_or(""), LineDo::Page(what))
+        };
+        if !self.native_person() {
+            let page = self.browser_page_ready();
+            let why = |line: MenuLine| MenuLine { why_not: (!line.enabled).then_some(tr!("Open a page first")), ..line };
+            return vec![vec![
+                self.annotate_menu_line(),
+                why(line(PageDo::PickInspect, "page-inspect-agent", tr!("Inspect element for agent"), page, None)),
+                why(line(PageDo::PickArea, "page-area", tr!("Add part of the page to the prompt"), page, None)),
+                why(line(PageDo::OpenOutside, "page-open-outside", tr!("Open this page in your browser"), external_page(&self.browser.at.url).is_some(), None)),
+            ]];
+        }
         let zoom = self.native_tab().map_or(1.0, |tab| tab.page.zoom);
         let page = self.native_page_ready();
-        // The keys are the ones the window binds for the commands the page takes over (the text's size and Find), in the words the key map says them in.
-        let lines: Vec<(MenuDo, &'static str, &'static str, bool, Option<&'static str>)> = vec![
-            (MenuDo::ZoomIn, "native-menu-zoom-in", tr!("Zoom in"), page, crate::keymap::live::keys_or("bigger-text", "⌘+")),
-            (MenuDo::ZoomOut, "native-menu-zoom-out", tr!("Zoom out"), page, crate::keymap::live::keys_or("smaller-text", "⌘−")),
-            (MenuDo::ZoomReset, "native-menu-zoom-reset", tr!("Actual size"), page && (zoom - 1.0).abs() > 0.001, crate::keymap::live::keys_or("actual-text-size", "⌘0")),
-            (MenuDo::Find, "native-menu-find", tr!("Find in page"), page, crate::keymap::live::keys_or("find", "⌘F")),
-            (MenuDo::CopyLink, "native-menu-copy-link", tr!("Copy link"), page, None),
-            (MenuDo::OpenOutside, "native-menu-open-outside", tr!("Open in your browser"), page, None),
-            (MenuDo::Inspect, "native-menu-inspect", tr!("Inspect page"), page, None),
-            (MenuDo::History, "native-menu-history", tr!("History"), true, None),
-            (MenuDo::Settings, "native-menu-settings", tr!("Browser settings"), true, None),
-        ];
-        let zoom_head = self.native_zoom_head();
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(232.0));
-            // The first line says how far the page is zoomed now, as the heading of the lines that follow: it is no line to press.
-            menu = menu.item(
-                PopupMenuItem::element(move |_, _| {
-                    probe::named(controls::menu_line(zoom_head.clone(), controls::MenuLook::default(), false, theme), || "native-menu-zoom-head".to_string())
-                })
-                .disabled(true),
-            );
-            for (index, (what, key, label, enabled, keys)) in lines.into_iter().enumerate() {
-                if index == 3 || index == 7 {
-                    menu = menu.separator();
-                }
-                let this = this.clone();
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook { keys: keys.map(Into::into), ..Default::default() };
-                        probe::named(controls::menu_line(label, look, enabled, theme), move || key.to_string())
-                    })
-                    .disabled(!enabled)
-                    .on_click(move |_, window, cx| {
-                        this.update(cx, |this, cx| this.native_menu_do(what, window, cx)).ok();
-                    }),
-                );
-            }
-            menu
-        });
-        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.native_close_menu(window, cx));
-        let focus = popup.focus_handle(cx);
-        window.focus(&focus, cx);
-        let at = (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)));
-        if let Some(native) = self.browser.native.as_mut() {
-            native.menu = Some(NativeMenu { popup, at, _let_go: let_go });
-        }
-        cx.notify();
+        let keys = crate::keymap::live::keys_or;
+        vec![
+            vec![
+                // The first line says how far the page is zoomed now, as the heading of the lines that follow: it is no line to press.
+                line(PageDo::ZoomReset, "page-zoom-head", &self.native_zoom_head(), false, None),
+                line(PageDo::ZoomIn, "page-zoom-in", tr!("Zoom in"), page, keys("bigger-text", "⌘+")),
+                line(PageDo::ZoomOut, "page-zoom-out", tr!("Zoom out"), page, keys("smaller-text", "⌘−")),
+                line(PageDo::ZoomReset, "page-zoom-reset", tr!("Actual size"), page && (zoom - 1.0).abs() > 0.001, keys("actual-text-size", "⌘0")),
+            ],
+            vec![
+                self.annotate_menu_line(),
+                line(PageDo::Find, "page-find", tr!("Find in page"), page, keys("find", "⌘F")),
+                line(PageDo::CopyLink, "page-copy-link", tr!("Copy link"), page, None),
+                line(PageDo::OpenOutside, "page-open-outside", tr!("Open in your browser"), page, None),
+                line(PageDo::Inspect, "page-inspect", tr!("Inspect page"), page, None),
+            ],
+            vec![line(PageDo::History, "page-history", tr!("History"), true, None), line(PageDo::Settings, "page-settings", tr!("Browser settings"), true, None)],
+        ]
     }
 
-    fn native_close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(native) = self.browser.native.as_mut() else { return };
-        if native.menu.take().is_some() {
-            self.focus_current(window, cx);
-            cx.notify();
-        }
-    }
-
-    /// The menu's layer, drawn with what the window lays over its panes. While no menu is open the rows under the address field stand in this layer.
+    /// What stands over the panes for the person's pages: the rows under the address field. (The `...` menu is the pane's menu now and has its layer with the others.)
     pub(in crate::workspace) fn native_menu_layer(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let native = self.browser.native.as_ref()?;
-        let Some(menu) = native.menu.as_ref() else { return self.native_suggest_layer(cx) };
-        let this = cx.entity();
-        let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
-            this.update(cx, |this, cx| this.native_close_menu(window, cx));
-        });
-        Some(popover_kit::layer("native-menu", &menu.popup, menu.at, away))
+        self.browser.native.as_ref()?;
+        self.native_suggest_layer(cx)
     }
 
-    fn native_menu_do(&mut self, what: MenuDo, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(native) = self.browser.native.as_mut() {
-            native.menu = None;
-        }
+    /// Does what a page line of the head's `...` says. The pane menu is closed already (`line_do`).
+    pub(in crate::workspace) fn page_menu_do(&mut self, what: PageDo, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_current(window, cx);
         match what {
-            MenuDo::ZoomIn => self.native_zoom(1, cx),
-            MenuDo::ZoomOut => self.native_zoom(-1, cx),
-            MenuDo::ZoomReset => self.native_zoom(0, cx),
-            MenuDo::Find => self.native_open_find(window, cx),
-            MenuDo::CopyLink => {
+            PageDo::ZoomIn => self.native_zoom(1, cx),
+            PageDo::ZoomOut => self.native_zoom(-1, cx),
+            PageDo::ZoomReset => self.native_zoom(0, cx),
+            PageDo::Find => self.native_open_find(window, cx),
+            PageDo::CopyLink => {
                 if let Some(url) = self.native_tab().map(|tab| tab.page.url.clone()).filter(|url| model::allowed_page(url)) {
                     cx.write_to_clipboard(ClipboardItem::new_string(url));
                     self.native_say(tr!("Link copied").to_string(), true, cx);
                 }
             }
-            MenuDo::OpenOutside => self.browser_open_page_outside(cx),
-            MenuDo::Inspect => {
+            PageDo::OpenOutside => self.browser_open_page_outside(cx),
+            PageDo::Inspect => {
                 let opened = self.browser.native.as_ref().is_some_and(|native| native.host.inspect(native.current));
                 if !opened {
                     self.native_say(tr!("This page cannot be inspected here").to_string(), true, cx);
                 }
             }
-            MenuDo::History => self.native_open_sheet(Sheet::History, cx),
-            MenuDo::Settings => self.native_open_sheet(Sheet::Settings, cx),
+            PageDo::History => self.native_open_sheet(Sheet::History, cx),
+            PageDo::Settings => self.native_open_sheet(Sheet::Settings, cx),
+            PageDo::Select => self.toggle_browser_annotate(window, cx),
+            PageDo::PickInspect => self.toggle_browser_inspect(window, cx),
+            PageDo::PickArea => self.toggle_browser_area(window, cx),
         }
         cx.notify();
     }
@@ -1205,7 +1212,10 @@ impl Workspace {
         let (host, placed, area) = (native.host.clone(), native.placed.clone(), self.browser.area.clone());
         let blank = self.native_tab().is_none_or(|tab| is_blank(&tab.page));
         let sheet = native.sheet;
-        let draws = !blank && sheet.is_none();
+        // What did not load is said in the page's place with the address that was asked for and why (a first load that failed leaves the web view with a blank page, so the window is
+        // the one that knows what the person typed).
+        let failure = self.native_tab().and_then(|tab| tab.page.failed.clone().map(|why| (tab.page.url.clone(), why)));
+        let draws = !blank && sheet.is_none() && failure.is_none();
         probe::named(
             div()
                 .id("browser-page")
@@ -1231,7 +1241,7 @@ impl Workspace {
                     .absolute()
                     .size_full(),
                 )
-                .when(blank && sheet.is_none(), |page| {
+                .when(blank && sheet.is_none() && failure.is_none(), |page| {
                     page.child(
                         div().size_full().flex().flex_col().child(
                             state_block(Phase::Empty, Room::Page, tr!("Open a page"), &theme)
@@ -1240,10 +1250,27 @@ impl Workspace {
                         ),
                     )
                 })
+                .when_some(failure.filter(|_| sheet.is_none()), |page, (url, why)| page.child(self.native_failure(&url, &why, cx)))
                 .children(sheet.map(|sheet| self.native_sheet(sheet, cx))),
             || "browser-page".to_string(),
         )
         .into_any_element()
+    }
+
+    /// The page's place when its address did not load: `Can't reach 127.0.0.1:8939`, the reason in the words of the system's failures (`io_words`: the connection was refused, it took too
+    /// long, no such host) as one line under it, and `Try again`, which asks for the same address (a reload of a page that never was would do nothing: `native_send`).
+    fn native_failure(&self, url: &str, why: &str, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let again = Way::retry("native-try-again", cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.browser_send(Cmd::Reload);
+            cx.notify();
+        }));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(StateBlock::failed(Room::Page, unreachable_title(url), Why::plain(capital(why)), again, &theme).named("state-native-failed"))
+            .into_any_element()
     }
 
     /// The history of the pages seen, or the settings of the browser, in the page's place.
@@ -1330,24 +1357,6 @@ impl Workspace {
             || "native-sheet".to_string(),
         )
         .into_any_element()
-    }
-
-    /// The `...` button of the address bar, while the person's pages are in front.
-    pub(super) fn native_menu_button(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        if !self.native_person() {
-            return None;
-        }
-        let theme = self.theme;
-        Some(
-            probe::named(
-                controls::icon_button("browser-menu", assets::MORE, theme)
-                    .chrome()
-                    .tooltip(widgets::tip(tr!("More"), None, None, theme))
-                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.native_open_menu(event.position(), window, cx))),
-                || "browser-menu".to_string(),
-            )
-            .into_any_element(),
-        )
     }
 
     /// The last child of the window: it hides the system's view in a frame that did not draw the page's place (the card is not there: another tab is in front, the pane is
