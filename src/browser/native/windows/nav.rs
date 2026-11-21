@@ -10,6 +10,10 @@
 //! not taken somewhere (`Refusal::Address`), and not of a frame. The one exception is the page's own blank page: the system names a page that is made from a string by a `data:` document, and says so at each
 //! start of it (the first, and each time the tab goes back or forward to it or loads it again: measured), so a tab says that it asks for it (`asks_for_blank`), and the first `data:` page of HTML that starts after is
 //! the blank one, which is followed from then on at the address that the system gave it. A blank page that is cancelled leaves `about:blank` for good, and a `GoBack` to it then does nothing (measured).
+//!
+//! A WINDOW THAT A PAGE ASKS FOR (row 14). A page that asks for a window (a link with a target, `window.open`) is given none: the request is always answered as handled, so that the system opens no window of its own,
+//! and a tab of the window is opened at the address where a person asked for the window and the address is a page of the web (`new_window`). A page that opens windows by itself, with no gesture of a person,
+//! gets no tab (the system leaves it to the program to stop those; the Mac's web view does not give them), and nor does an address that is no page of the web (`window.open('mailto:...')`, `window.open()`).
 
 use super::super::Go;
 use super::super::model::{Navigation, Place, Refusal, allowed_page, navigation};
@@ -118,6 +122,17 @@ impl Going {
             return true;
         }
         false
+    }
+}
+
+/// The address of the tab that a request for a window opens, if it opens one: the window was asked for by a person (`by_a_person`: a click or a key, as the system says it) and the address is a page of the web.
+pub(super) fn new_window(uri: &str, by_a_person: bool) -> Option<String> {
+    if !by_a_person {
+        return None;
+    }
+    match navigation(uri, Place::NewWindow) {
+        Navigation::NewTab(url) => Some(url),
+        Navigation::Allow | Navigation::Cancel => None,
     }
 }
 
@@ -285,6 +300,27 @@ mod tests {
         refused.asks_for_blank();
         refused.blank_not_asked();
         assert_eq!(refused.starting(Place::Main, OWN), STOPPED_AND_TOLD, "the call was refused, so no start of it comes and none is followed");
+    }
+
+    #[test]
+    fn a_window_that_a_person_asked_for_at_an_address_of_the_web_is_a_tab_at_that_address() {
+        for (uri, tab) in [("https://example.com/a?b=c#d", "https://example.com/a?b=c#d"), ("http://127.0.0.1:8080/pop", "http://127.0.0.1:8080/pop"), ("  https://example.com/x  ", "https://example.com/x"), ("HTTPS://Example.COM/", "HTTPS://Example.COM/")] {
+            assert_eq!(new_window(uri, true), Some(tab.to_string()), "{uri:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_that_a_page_opens_by_itself_is_no_tab_whatever_the_address() {
+        for uri in ["https://example.com/", "http://127.0.0.1:8080/auto", "mailto:a@b.c", "about:blank"] {
+            assert_eq!(new_window(uri, false), None, "{uri}");
+        }
+    }
+
+    #[test]
+    fn a_window_at_an_address_that_is_no_page_of_the_web_is_no_tab_even_when_a_person_asked() {
+        for uri in ["", "about:blank", "mailto:a@b.c", "javascript:alert(1)", "file:///C:/Windows/win.ini", "data:text/html,x", "blob:https://example.com/9", "ms-settings:display", "https://example.com@elsewhere.test/", "https://exa mple.com/"] {
+            assert_eq!(new_window(uri, true), None, "{uri:?}");
+        }
     }
 
     #[test]

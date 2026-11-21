@@ -102,7 +102,6 @@ pub enum Place {
     /// A frame inside it.
     Frame,
     /// A new window: a link with `target=_blank`, `window.open`.
-    #[cfg_attr(all(windows, feature = "native-browser"), allow(dead_code))]
     NewWindow,
 }
 

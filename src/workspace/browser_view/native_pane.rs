@@ -663,7 +663,7 @@ impl Workspace {
         }
     }
 
-    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), what a page refused to do, how the
+    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), that a page asked for a window, what a page refused to do, how the
     /// clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
@@ -690,6 +690,7 @@ impl Workspace {
             }
             // The cursor is asked in the frame that `native_hears` draws once it has heard everything: the card's paint says it to the window (`native_cursor`).
             web::Event::Cursor => {}
+            web::Event::NewTab { url, .. } => self.native_open_tab(Some(url), window, cx),
             web::Event::Refused { what, .. } => self.native_say(refusal_words(what), false, cx),
             web::Event::Down { why } => {
                 warn!("the native page stopped: {why}");

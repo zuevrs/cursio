@@ -80,6 +80,8 @@ pub enum Event {
     Pressed,
     /// The cursor that the page asks for may be another: the page said so, or the pointer came to the page or left it. The window is drawn again, and asks `Host::cursor` there.
     Cursor,
+    /// A page asked for a window of its own (a link with a target, `window.open`) and a person asked for it: a new tab at this address.
+    NewTab { from: TabId, url: String },
     /// Something was not done, and the person is told why (the Mac's words).
     Refused { tab: TabId, what: Refusal },
     /// What the browser had kept (cookies, logins, caches) is gone.
