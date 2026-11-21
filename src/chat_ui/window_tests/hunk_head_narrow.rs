@@ -2,7 +2,7 @@
 //! letters, and the head, which is one line of the file and the words after it (`src/…/parser.rs · Hunk 1`), was cut at its END, which took the name of the
 //! file and the number of the hunk first. The head is now two pieces in one row: the folders of the path, which give way first (they are cut at their end,
 //! with the ellipsis), and the name of the file with the words after it, which are kept whole while the room has them (`rich::head_parts`).
-//! This reads the boxes of the head at 300, 410 and 860 points. What the pieces say is `chat_ui::tests::head_parts`. No agent runs.
+//! This reads the boxes of the head at 300, 410, 440 and 860 points. What the pieces say is `chat_ui::tests::head_parts`. No agent runs.
 
 use super::composer_and_bar::boxes_drawn;
 use super::*;
@@ -51,7 +51,7 @@ fn the_name_of_the_file_keeps_its_whole_width_when_the_pane_narrows_and_the_fold
             cx.notify();
         });
         let mut at = Vec::new();
-        for width in [860.0, 410.0, 300.0] {
+        for width in [860.0, 440.0, 410.0, 300.0] {
             window.resize(gpui_kit::size(px(width), px(760.0)));
             window.bounds_changed(cx);
             for _ in 0..3 {
@@ -69,9 +69,12 @@ fn the_name_of_the_file_keeps_its_whole_width_when_the_pane_narrows_and_the_fold
             }
             at.push((width, front.map_or(0.0, |front| front.2), name.2));
         }
-        let (wide, narrow) = (at[0], at[1]);
-        assert!((wide.2 - narrow.2).abs() <= 0.5, "the name is as wide at 410 as at 860, whole: {at:?}");
+        // Mended to the new fact: the head is set in the small print, 13 points since `THREAD_META` moved from 12.5, and the name of the file with the words after it is 141 wide; the line has
+        // 134 of room at 410, so the name is whole from 440 on, and at 410 the folders are gone and the name is cut to what is left.
+        let (wide, narrow, tight) = (at[0], at[1], at[2]);
+        assert!((wide.2 - narrow.2).abs() <= 0.5, "the name is as wide at 440 as at 860, whole: {at:?}");
         assert!(narrow.1 < wide.1 - 1.0, "and the folders are what gave way: {at:?}");
+        assert!(tight.1 < 0.5 && tight.2 < wide.2 - 1.0, "at 410 the folders are gone and the name is cut to the room that is left: {at:?}");
     })
     .unwrap();
 }

@@ -339,17 +339,19 @@ fn width_mark(seen: &std::rc::Rc<std::cell::Cell<f32>>, view: &WeakEntity<ChatVi
 /// The button stands out of the line that it ends, as the box of a row of work stands out of its words: it is as high as the other small buttons of a
 /// row and the line is not made higher by it, so that a note is as high with `Details` as without (in a narrow pane, where the line is cut and the button
 /// comes, the note was 5.5 points taller, the rows under it that much lower, and its words 2.5 under the top of its row). It hangs from the top of the
-/// line by a whole number of points (`LIFT`) and is not centred on it: the line is 18.75 high and the button 24, so centring put both its edges on half
-/// points, and a box that the window snaps to the pixel grid from the corner of its own row (the list lays a row out as a root of its own) is moved
-/// toward that corner at each half point. Below the first row of the Thread both edges are inside the row and move the same way, and above it the top edge,
-/// 2.5 above the corner, moved down and the bottom edge up: the button was 23 high (23.5 where the screen is 2 to the point), and `thread_calm_gui` said so.
+/// line by a whole number of points (`LIFT`) and is not centred on it: the line is 19.5 high (the small print is 13 on a line of 1.5; it was 18.75 for 12.5) and the
+/// button 24, so centring puts both its edges on a fraction of a point (2.25 above the line; 2.625 for the line of 18.75, which was a half point), and a box that the
+/// window snaps to the pixel grid from the corner of its own row (the list lays a row out as a root of its own) is moved toward that corner at each fraction.
+/// Below the first row of the Thread both edges are inside the row and move the same way, and above it the top edge, a fraction above the corner, moved down
+/// and the bottom edge up: the button was 23 high (23.5 where the screen is 2 to the point), and `thread_calm_gui` said so.
 fn out_of_the_line(button: AnyElement) -> Div {
     div().flex_none().h(px(0.0)).self_start().flex().items_start().child(button)
 }
 
-/// How far the button stands above the top of its line, in whole points: the 2.625 that centring it needs, up to the next whole point (the same place that
-/// the snapping gave it in every row but the first, so no picture of a note that is not the first moves).
-const LIFT: f32 = 3.0;
+/// How far the button stands above the top of its line, in whole points: the 2.25 that centring it on the line of 19.5 needs, down to the whole point, which leaves it a
+/// quarter of a point under the middle of the words (it was 3, the 2.625 that the line of 18.75 needed, up to the next whole point, and 3/8 over the middle: the
+/// small print is 13 now, `THREAD_META`, and the line is 0.75 higher).
+const LIFT: f32 = 2.0;
 
 /// The button at the end of a note's line that opens what the note said besides, and shuts it (`chat-note-more-N`): as high as the
 /// other small buttons of a row, so that a thumb finds it.

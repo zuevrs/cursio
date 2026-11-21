@@ -80,12 +80,20 @@ fn the_line_of_the_note_under_a_stop_says_that_the_command_goes_on_at_410_and_at
 }
 
 #[gpui_kit::test]
-fn a_wide_pane_shows_the_whole_note_under_a_stop_with_no_details(cx: &mut TestAppContext) {
-    // A pane that has room for the words stands them whole, as every note does (`thread_calm.rs`): 1000 points hold the longest of them.
+fn a_wide_pane_shows_the_whole_note_of_codex_under_a_stop_and_the_first_sentence_of_the_longer_one_of_claude_code_with_the_rest_behind_details(cx: &mut TestAppContext) {
+    // A pane that has room for the words stands them whole, as every note does (`thread_calm.rs`). Mended to the new fact: the small print is 13 points (`THREAD_META`, it was 12.5), and
+    // 1000 points, which held the longest of them whole, hold the note of Claude Code (101 letters) no longer: its line is the first sentence and the rest is behind `Details`, whole;
+    // the note of Codex (63 letters) stands whole as it did.
     for (who, words) in agents() {
         let (line, more, one_line) = shown_at(cx, &words, 1000.0);
-        assert_eq!(line, words, "{who}: the whole note is the line");
-        assert_eq!(more, None, "{who}: and nothing is behind `Details`");
+        if who == "Claude Code" {
+            assert_eq!(line, "The command goes on.", "{who}: the first sentence is the line");
+            let rest = more.expect("the rest is behind `Details`");
+            assert!(words.starts_with(&line) && words.ends_with(rest.trim_start()), "{who}: {line:?} and {rest:?} are the words of {words:?}");
+        } else {
+            assert_eq!(line, words, "{who}: the whole note is the line");
+            assert_eq!(more, None, "{who}: and nothing is behind `Details`");
+        }
         assert!(one_line, "{who}");
     }
 }
