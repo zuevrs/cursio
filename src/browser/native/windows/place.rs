@@ -270,7 +270,7 @@ mod tests {
         handle_is_a_visual: Cell<bool>,
         /// The visual that the surface has now.
         visual: RefCell<IUnknown>,
-        callback: RefCell<Option<Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>>>>,
+        callback: RefCell<Option<layer::Rebuilt>>,
     }
 
     impl PlatformSurfaceAttachment for Plane {

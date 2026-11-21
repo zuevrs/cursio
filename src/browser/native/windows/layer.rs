@@ -92,6 +92,9 @@ pub(super) fn visual_of(handle: Box<dyn Any>) -> Result<IUnknown, String> {
     handle.downcast::<IUnknown>().map(|visual| *visual).map_err(|_| "the native view's handle is not a DirectComposition visual".to_string())
 }
 
+/// What a surface calls when the window's composition has rebuilt it: it is given the surface's new handle, and answers whether the rebuild may go on.
+pub(super) type Rebuilt = Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>>;
+
 /// Asks the window's composition to say when it has rebuilt the surface. After the graphics device is lost and made again (the driver is reset, a graphics card is taken out), GPUI Fast makes the
 /// visual of every native surface anew on the new device, and tells each surface's callback, with the surface's new handle, before it sets the order of its surfaces and commits. `then` is called with the new
 /// visual. False where the surface does not take a callback.
@@ -99,7 +102,7 @@ pub(super) fn visual_of(handle: Box<dyn Any>) -> Result<IUnknown, String> {
 /// The callback answers `Ok` to everything it is given. GPUI Fast makes the rebuild again when a step fails (five times, a tenth of a second apart) and ends the program with a panic when the last one has failed,
 /// and a page that is not hung on its new visual is a lesser harm than that.
 pub(super) fn on_recreated(surface: &dyn PlatformSurfaceAttachment, then: impl Fn(IUnknown) + 'static) -> bool {
-    let callback: Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>> = Rc::new(move |handle| {
+    let callback: Rebuilt = Rc::new(move |handle| {
         match visual_of(handle) {
             Ok(visual) => then(visual),
             Err(why) => log::warn!("the rebuilt native view has no visual: {why}"),
@@ -153,7 +156,7 @@ mod tests {
         refuses: Cell<bool>,
         handle_is_a_visual: Cell<bool>,
         refuses_callback: Cell<bool>,
-        callback: RefCell<Option<Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>>>>,
+        callback: RefCell<Option<Rebuilt>>,
     }
 
     impl Stand {
@@ -194,7 +197,7 @@ mod tests {
             if self.handle_is_a_visual.get() { Ok(Box::new(some_object())) } else { Ok(Box::new(0x1000_usize)) }
         }
 
-        fn set_compositor_recreated_callback(&self, callback: Rc<dyn Fn(Box<dyn Any>) -> gpui_kit::Result<()>>) -> gpui_kit::Result<()> {
+        fn set_compositor_recreated_callback(&self, callback: Rebuilt) -> gpui_kit::Result<()> {
             if self.refuses_callback.get() {
                 return Err(std::io::Error::other("the surface keeps no callback").into());
             }
