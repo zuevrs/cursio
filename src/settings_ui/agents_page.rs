@@ -223,12 +223,14 @@ pub(crate) struct Places {
     /// Whether the data folder of this window is not the person's own (a trial: `CURSIO_HOME` is a folder of its own) while the folders of the agents are still the person's. Such a window
     /// shows how an agent stands there and never writes in its folders (b2362).
     trial: bool,
+    /// In a throwaway home, the folders of the other cards that have hooks and no place in `Folders` (Antigravity's: its state root, `.gemini/antigravity-cli`), by card. Empty on this person's computer.
+    others: Vec<(crate::vendors::VendorId, PathBuf)>,
 }
 
 impl Places {
     /// This person's computer: where each agent keeps its things, as the environment says.
     pub(crate) fn current() -> Places {
-        Places { library: Library::current(), folders: Folders::current(), throwaway: None, trial: keeps_data_apart() }
+        Places { library: Library::current(), folders: Folders::current(), throwaway: None, trial: keeps_data_apart(), others: Vec::new() }
     }
 
     /// A home of a test's own, with a library of its own in it.
@@ -240,6 +242,12 @@ impl Places {
             folders: Folders::under(home),
             throwaway: Some((kept(welcome::Agent::Grok), kept(welcome::Agent::Dsh), kept(welcome::Agent::from(crate::vendors::VendorId::Droid)), kept(welcome::Agent::from(crate::vendors::VendorId::Devin)))),
             trial: false,
+            others: welcome::Agent::all()
+                .iter()
+                .copied()
+                .filter(|agent| agent.spec().hooks.is_some() && Who::try_from(crate::vendors::VendorId::from(*agent)).is_err())
+                .map(|agent| (agent.id(), kept(agent)))
+                .collect(),
         }
     }
 
@@ -261,12 +269,17 @@ impl Places {
         }
     }
 
+    /// The folder of one of the other cards that have hooks and no place in `Folders` (Antigravity's), in a throwaway home: where its hooks are put and read, as Grok's and dsh's are.
+    fn kept_other(&self, agent: welcome::Agent) -> Option<&std::path::Path> {
+        self.others.iter().find(|(id, _)| *id == agent.id()).map(|(_, folder)| folder.as_path())
+    }
+
     /// How an agent's hooks stand. This person's computer is read as the first run reads it.
     fn hooks(&self, agent: welcome::Agent) -> Hooks {
         if self.throwaway.is_none() {
             return welcome::standing_running(agent);
         }
-        let folder = match self.kept(agent) {
+        let folder = match self.kept(agent).or_else(|| self.kept_other(agent)) {
             Some(folder) => folder.to_path_buf(),
             None => match Who::try_from(crate::vendors::VendorId::from(agent)) {
                 Ok(who) => self.folders.folder(who).to_path_buf(),
@@ -286,6 +299,7 @@ impl Places {
         if plugins::Which::from_word(agent.spec().key).is_some() {
             return None;
         }
+        // Not `kept_other`: the hooks file of those cards is in the root beside their folder, so it is not "a file of that folder".
         let folder = match self.kept(agent) {
             Some(folder) => folder.to_path_buf(),
             None => self.folders.folder(Who::try_from(crate::vendors::VendorId::from(agent)).ok()?).to_path_buf(),
@@ -312,7 +326,7 @@ impl Places {
             return if remove { welcome::take_out(agent) } else { welcome::set_up(agent) };
         }
         let verb = if remove { "uninstall" } else { "install" };
-        match (self.kept(agent), Who::try_from(crate::vendors::VendorId::from(agent))) {
+        match (self.kept(agent).or_else(|| self.kept_other(agent)), Who::try_from(crate::vendors::VendorId::from(agent))) {
             (Some(folder), _) => crate::install::change_in_folder(verb, agent.spec().key, folder),
             (None, Ok(who)) => match plugins::Which::from_word(agent.spec().key) {
                 Some(which) => plugins::command_in(verb, which, self.folders.folder(who), false),
