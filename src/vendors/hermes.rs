@@ -177,9 +177,12 @@ pub const SPEC: VendorSpec = VendorSpec {
         tells_by_itself: true,
         ..super::first_hour::FirstScreen::STANDARD
     },
-    // SEEN in its `--help`: `-m/--model MODEL` (and the variable `HERMES_INFERENCE_MODEL`). It is what a helper that is started in a terminal with a model takes (`agent start --model`),
-    // which is the one reader of this cell that matters here. The model of a Thread does not ride along on the line of its screen (`terminal_picks` below): the id that a Thread shows is
-    // `custom:glm-5.3-flash` and the model line of the screen reads `glm-5.3-flash · Nous Research`, so what `-m` takes of an id with a provider in front of it is not seen.
+    // SEEN in its `--help`: `-m/--model MODEL` (and the variable `HERMES_INFERENCE_MODEL`). Two readers take it from the card. A helper that is started in a terminal with a model puts it
+    // on the line (`agent start --model`, `control::with_agent_model`). And the first menu's tabs take "has a flag" for "starts with a model": a model that Hermes ITSELF listed in this run
+    // rides along into its new Thread, as the `--model` of the Thread's own line and with the id as it listed it, and a model that no list gave never does (`workspace/agent_switch.rs`,
+    // `model_goes_along`; until this flag, a pick on its tab always started it at its own default and opened the model menu of the new Thread instead). The model of a Thread does not ride
+    // along on the line of its SCREEN (`terminal_picks` below): the id that a Thread shows is `custom:glm-5.3-flash` and the model line of the screen reads `glm-5.3-flash · Nous Research`,
+    // so what `-m` takes of an id with a provider in front of it is not seen.
     terminal_model_flag: Some("-m"),
     // `hermes --resume SESSION` (or `-r`: an id such as `20260225_143052_a1b2c3`, or a title) goes back to a session in its own screen, and `--continue [NAME]` to the last one (SEEN in its
     // `--help`). The words are NOT written: the id of a Thread's session is `local-<64 hex>` (SEEN), which is not that kind of id, and the `currentHermesSessionId` that `session/new` says
