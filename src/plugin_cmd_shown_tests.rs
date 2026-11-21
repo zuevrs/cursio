@@ -44,6 +44,20 @@ fn what_enable_build_and_dev_say_of_a_manifest_that_is_not_read_is_made_fit_for_
 }
 
 #[test]
+fn what_plugin_logs_prints_of_a_log_has_no_byte_that_a_terminal_obeys_and_keeps_the_layout_of_the_rest() {
+    // The plugin writes its own log, and an escape sequence in it (a write to the clipboard, a clear of the screen), a bell, a carriage return that draws over the line, a
+    // backspace and a mark that turns the text round were all printed as they were.
+    let log = "[stderr] \u{1b}]52;c;ZXZpbA==\u{7}copied\n\tindented \u{1b}[2J\u{202e}text\u{200b}!\r\nlast\u{8}\u{8}line\rover\n";
+    let said = log_text(log);
+    assert_eq!(said.lines().count(), 3, "the lines are the lines of the log: {said:?}");
+    assert!(said.chars().all(|ch| ch == '\n' || ch == '\t' || !(ch.is_control() || crate::graphemes::is_unseen(ch))), "a control or an unseen character reached the terminal: {said:?}");
+    assert!(said.starts_with("[stderr] "), "{said:?}");
+    assert!(said.contains("copied") && said.contains("text!") && said.contains("last") && said.contains("line"), "what is said stays: {said:?}");
+    assert!(said.contains("\n\tindented "), "a tab stays where the plugin put it: {said:?}");
+    assert_eq!(log_text("a plain line\n\tand one with a tab\n"), "a plain line\n\tand one with a tab\n", "a log of plain text is printed as it is");
+}
+
+#[test]
 fn a_program_that_is_long_is_said_to_its_end_so_that_nothing_that_runs_hides_behind_an_ellipsis() {
     let dir = Scratch::new("enable-long-run");
     dir.create();
