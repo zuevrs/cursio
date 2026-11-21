@@ -10,7 +10,7 @@ use gpui_kit::{Modifiers, OwnedMenuItem, TestAppContext};
 
 /// The label of each line of the menus that no row of the key table runs, the title of the palette row that is its door (none where the door is not a row), and the way in words.
 /// Two lines left this list when the table took a row for each (Split Best Fit, Enter Full Screen); Windows has its key or its reason for them in `keymap/windows.rs`.
-const LONE: [(&str, &str, &str); 21] = [
+const LONE: [(&str, &str, &str); 22] = [
     ("About Cursio", "About Cursio", "the palette row that stands in for the menu line"),
     ("Check for Updates…", "Check for updates", "the palette"),
     ("Customize Agents…", "Customize agents...", "the palette"),
@@ -29,6 +29,7 @@ const LONE: [(&str, &str, &str); 21] = [
     ("Notices", "Notices", "the palette, and the line of the pane head's menu"),
     ("Zoom", "Zoom window", "the palette row that stands in for the menu line; Win+Up and the title bar are the system's"),
     ("Welcome and Setup…", "Set up agents", "the palette"),
+    ("Cursio Guide", "Open the guide", "the palette"),
     ("Open Config File", "Open config file", "the palette row that stands in for the menu line"),
     ("Release Notes", "Release notes", "the palette"),
     ("Copy Version Info", "Copy version info", "the palette"),
