@@ -214,12 +214,14 @@ fn unknown_on_either_side_is_not_refused() {
     // now, a plain start of them is Safe (as Claude's was until build224, whose plain start is `Edits` now and whose Safe Manager is the one in `plan`), and the
     // lines below say what is refused them. `cursor-agent --force` is Full by a word of its own help and stays: now because it is Full, and no more because its
     // card said nothing.
-    for manager in [&["cursor-agent", "--force"][..], &["omp", "--auto-approve"], &["opencode", "--auto"], &["grok"], &["dsh"]] {
+    // Mended to the NEW fact (pack_grok_real_look_card_m): a plain `grok` was in this list, for a card that said nothing. Its card has the words of its real help now (1.0.89, run once on 2026-11-21) and a plain start of it is Safe,
+    // as omp's is, so it moved to the next list; started with `--always-approve` it is Full, and it stands here.
+    for manager in [&["cursor-agent", "--force"][..], &["omp", "--auto-approve"], &["opencode", "--auto"], &["grok", "--always-approve"], &["dsh"]] {
         set_test_words(MANAGER, manager);
         assert_eq!(server.check_power(&launch(FULL_LINE, Some(MANAGER))), Ok(()), "{manager:?}");
         assert_eq!(server.check_power(&tab(&[(EDITS_LINE, Some(MANAGER))])), Ok(()), "{manager:?}");
     }
-    for manager in [&["omp"][..], &["opencode"], &["cursor-agent"]] {
+    for manager in [&["omp"][..], &["opencode"], &["cursor-agent"], &["grok"]] {
         set_test_words(MANAGER, manager);
         assert_eq!(server.check_power(&launch(FULL_LINE, Some(MANAGER))), Err(refusal("for full access")), "{manager:?}");
         assert_eq!(server.check_power(&tab(&[(EDITS_LINE, Some(MANAGER))])), Err(refusal("to change files without asking")), "{manager:?}");
@@ -227,10 +229,18 @@ fn unknown_on_either_side_is_not_refused() {
     // A helper of an agent whose card says nothing (or that has no card), or that names a flag that no card of it has, asks for nothing that
     // is known, whatever its Manager is. `cursor-agent --force` was in this list too and is not any more: it is Full (b191).
     set_test_words(MANAGER, SAFE);
-    for line in ["omp --dangerously-skip-permissions", "opencode --yolo", "grok --yolo", "dsh --yolo", "aider --yes-always", "ls"] {
+    // Mended to the NEW fact (pack_grok_real_look_card_m): `grok --yolo` was in this list; `--yolo` is the page's word of Grok for `--always-approve` (Full) now and is refused below. Claude Code's flag is no word of Grok's.
+    for line in ["omp --dangerously-skip-permissions", "opencode --yolo", "grok --dangerously-skip-permissions", "dsh --yolo", "aider --yes-always", "ls"] {
         assert_eq!(server.check_power(&launch(line, Some(MANAGER))), Ok(()), "{line}");
     }
-    for (line, asked) in [("cursor-agent --force", "for full access"), ("omp --auto-approve", "for full access"), ("opencode --auto", "for full access"), ("omp --plan-yolo", "to change files without asking")] {
+    for (line, asked) in [
+        ("cursor-agent --force", "for full access"),
+        ("omp --auto-approve", "for full access"),
+        ("opencode --auto", "for full access"),
+        ("omp --plan-yolo", "to change files without asking"),
+        ("grok --yolo", "for full access"),
+        ("grok --permission-mode acceptEdits", "to change files without asking"),
+    ] {
         assert_eq!(server.check_power(&launch(line, Some(MANAGER))), Err(refusal(asked)), "{line}");
     }
 }

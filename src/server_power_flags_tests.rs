@@ -36,7 +36,8 @@ const FULL: &str = "for full access";
 const EDITS: &str = "to change files without asking";
 
 /// The widest start word of each card that names one: the program and the word that the card says is Full. pi has no word (it is Full by what it
-/// is), and Grok and dsh say nothing, so they are the other tests.
+/// is), and dsh says nothing, so it is the other test. Grok's `--always-approve` is not a row of this table (its own pins: `vendors::grok_real_card_tests`, and the lines in
+/// `a_persons_own_start_with_any_of_these_words_is_never_capped_and_a_card_that_says_nothing_is_never_refused` below).
 const WIDEST: &[(&str, &[&str])] = &[
     ("claude", &["claude", "--dangerously-skip-permissions"]),
     ("codex", &["codex", "--dangerously-bypass-approvals-and-sandbox"]),
@@ -181,15 +182,28 @@ fn a_persons_own_start_with_any_of_these_words_is_never_capped_and_a_card_that_s
         assert_eq!(server.check_power(&start(line, None)), Ok(()), "{line}");
     }
     // A helper of a card that says nothing is not known to ask for more, and a Manager of one is not known to have less.
-    for line in ["grok --yolo --dangerously-skip-permissions", "dsh --profile web --patch x --yolo", "aider --yes-always"] {
+    // Mended to the NEW fact (pack_grok_real_look_card_m): `grok --yolo ...` and a plain `grok` Manager were in these two lists, for a card that said nothing. Grok's card has the words of its real help now
+    // (`--yolo` is Full), so the helper line names only the flag of Claude Code that Grok does not have, and the Manager moved to the lines below.
+    for line in ["grok --dangerously-skip-permissions", "dsh --profile web --patch x --yolo", "aider --yes-always"] {
         assert_eq!(server.check_power(&start(line, Some(MANAGER))), Ok(()), "{line}");
     }
-    for manager in [&["grok"][..], &["dsh", "--profile", "web"]] {
+    for manager in [&["dsh", "--profile", "web"][..]] {
         set_test_words(MANAGER, manager);
         for (_, words) in WIDEST {
             assert_eq!(server.check_power(&start(&words.join(" "), Some(MANAGER))), Ok(()), "{manager:?} Manager, {words:?}");
         }
     }
+    // A plain Grok is Safe (the floor of its table), so the widest word of every other card is refused under it; started with `--always-approve` it is Full and nothing is refused.
+    set_test_words(MANAGER, &["grok"]);
+    for (_, words) in WIDEST {
+        assert_eq!(server.check_power(&start(&words.join(" "), Some(MANAGER))), Err(refusal(FULL)), "plain grok Manager, {words:?}");
+    }
+    set_test_words(MANAGER, &["grok", "--always-approve"]);
+    for (_, words) in WIDEST {
+        assert_eq!(server.check_power(&start(&words.join(" "), Some(MANAGER))), Ok(()), "grok --always-approve Manager, {words:?}");
+    }
+    set_test_words(MANAGER, &["claude", "--permission-mode", "plan"]);
+    assert_eq!(server.check_power(&start("grok --always-approve", Some(MANAGER))), Err(refusal(FULL)), "a helper of Grok with its widest word under a Manager that only asks");
     // pi has no approval step: as a Manager it is Full, and as a helper it asks for nothing, so it is never refused, under any Manager.
     set_test_words(MANAGER, &["pi"]);
     for (_, words) in WIDEST {

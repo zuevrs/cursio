@@ -159,7 +159,8 @@ fn a_start_line_may_write_where_its_card_and_its_words_say_so() {
         // pi has no approval step: a plain start of it asks for nothing in the cap's reading, and may write all the same.
         ("pi", Level::Full),
         ("cursor-agent --force", Level::Full),
-        ("grok", Level::Unknown),
+        // Mended to the NEW fact (pack_grok_real_look_card_m): Grok's card has the words of its real help now, so a plain start of it is Safe (the floor of its table), as omp's is, and no more a card that says nothing.
+        ("grok", Level::Safe),
         ("ls -la", Level::Unknown),
         ("npm run dev", Level::Unknown),
         ("", Level::Unknown),
