@@ -15,3 +15,12 @@ fn a_file_that_shares_only_the_disk_with_the_folder_is_named_by_its_whole_path()
     assert_eq!(mention(Path::new(r"C:\work\app\src\a.rs"), Path::new(r"C:\work\app"), true), r"@src\a.rs");
     assert_eq!(mention(Path::new(r"C:\work\app\README.md"), Path::new(r"C:\work\app\src\ui"), true), r"@..\..\README.md");
 }
+
+/// Windows does not tell `C:\Work\App` from `c:\work\app`: the folder that a shell says it is in is written as the person typed it, and a file of the project is named by its name from it
+/// whichever way either was written.
+#[test]
+fn a_folder_that_is_written_in_other_letters_is_the_same_folder() {
+    assert_eq!(mention(Path::new(r"C:\Work\App\src\a.rs"), Path::new(r"c:\work\app"), true), r"@src\a.rs");
+    assert_eq!(mention(Path::new(r"C:\Work\App\README.md"), Path::new(r"c:\WORK\app\src\ui"), true), r"@..\..\README.md");
+    assert_eq!(mention(Path::new(r"\\?\C:\work\app\src\a.rs"), Path::new(r"C:\work\app"), true), r"@src\a.rs", "the `\\?\\` in front of a path is no part of its place");
+}
