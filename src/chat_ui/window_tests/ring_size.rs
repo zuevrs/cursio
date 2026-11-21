@@ -1,5 +1,5 @@
 //! The ring of the context is 14 points (the owner's A933f, his shot of the foot line: the ring was the biggest thing in it, 18 points among words of 12 and marks of 14), and the
-//! button that holds it keeps the press box of the whole line, 24, with the ring in the middle of it. Read by the boxes the window names, in the one row and in the stacked card.
+//! button that holds it keeps the press box of the whole line, 20 (it was 24, and the line is 20 now: the ring still stands in the middle of it, with 3 points round it), with the ring in the middle of it. Read by the boxes the window names, in the one row and in the stacked card.
 //! No agent runs: the Thread is told by hand.
 
 use super::composer_and_bar::drawn_with;

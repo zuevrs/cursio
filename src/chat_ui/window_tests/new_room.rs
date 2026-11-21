@@ -588,7 +588,7 @@ fn the_chip_of_the_footer_is_where_the_menu_rule_says_it_is(cx: &mut TestAppCont
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 840.0);
         let (field, chip) = (at(&boxes, "chat-field"), at(&boxes, "chat-setting-mode"));
-        // The chips are the foot line's (A868 to A874): the line is 24 right under the card (his A910, way C: no gap), so they stand 44 under the top of the one row (and 80 under the
+        // The chips are the foot line's (A868 to A874): the line is 20 right under the card (his A910, way C: no gap), so they stand 40 under the top of the one row (and 72 under the
         // top of the stacked card).
         let under = field::chip_under(view.read(cx).row.shape);
         assert_eq!(under, field::ONE_ROW, "the card of an empty Thread in a pane of 900 is the one row, and its chips are the foot line's, right under it");
@@ -775,8 +775,9 @@ fn the_field_grows_round_the_middle_so_the_row_rises_and_the_foot_of_the_card_go
             let room = at(boxes, "chat-state-room");
             room.1 + room.3 / 2.0
         };
-        // The card is the one row of 44 at rest and the stacked card from two lines: it grows by what the rows make it, less the 44 it was.
-        for (rows, shown) in [(5usize, 5usize), (14, field::MAX_ROWS)] {
+        // The card is the one row of 40 at rest and the stacked card from two lines: it grows by what the rows make it, less the 40 it was. Mended to the new fact (the most rows are seventeen in a
+        // pane of this height, `field::most_rows`; they were ten): ten rows are ten now, the last that was held to the cap, and the cap itself is read in `zone_s13_numbers`.
+        for (rows, shown) in [(5usize, 5usize), (10, 10)] {
             let now = written_in(&view, &super::composer_and_bar::written(rows), window, cx);
             let (before, after) = (at(&rest, "chat-field"), at(&now, "chat-field"));
             let grown_by = field::height(shown, 1, field::LINE) - field::ONE_ROW;

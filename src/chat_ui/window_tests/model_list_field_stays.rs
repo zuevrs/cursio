@@ -20,7 +20,11 @@ use crate::chat_ui::newroom::{menu_clamp, menu_place_of, MenuPlace, MENU_OVER_CH
 type Bx = (f32, f32, f32, f32);
 
 /// The size of his window, and two lower ones: the list of 360 points has a place over its chip or under it in the first only where the pane is a little higher than this one is; in the others it has none.
-const SIZES: [(f32, f32); 3] = [(1024.0, 751.0), (900.0, 640.0), (700.0, 600.0)];
+/// Mended to the new fact (the composer's new numbers: the card's controls are 24 and the first line is 8 under its top, so the model's chip stands two points lower in the pane): his window, 1024 x 751,
+/// has the room over the chip for the list of 360 now, by one point (361), so the list opens over it whole and the field does not move for it; that is the other branch of the rule, and in this window (whose
+/// pane begins at the window's top) the library's 8 points from the edge would push a list that ends exactly there down over its chip. The first size is the one that keeps what this test is for, a list a little
+/// too tall for its room, held to it: 1024 x 746, five points lower.
+const SIZES: [(f32, f32); 3] = [(1024.0, 746.0), (900.0, 640.0), (700.0, 600.0)];
 
 /// The forty models of a gateway that has five companies, as OpenCode lists the models it was given: more than eight, so the list has its field, and grouped by company.
 fn forty_models() -> chat::Setting {

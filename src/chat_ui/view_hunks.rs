@@ -183,7 +183,7 @@ impl ChatView {
             if control.marked {
                 parts.push(chip_mark(&control.id, theme).into_any_element());
             }
-            parts.push(chip_words(words.clone()).into_any_element());
+            parts.push(field::foot_words(SharedString::from(words.clone())).min_w_0().truncate().into_any_element());
             let chip = self.setting_chip(
                 cx,
                 at_of(&control.id),
@@ -248,7 +248,7 @@ impl ChatView {
         if self.placing.wish.get() == agent_tabs::Wish::Idle {
             self.row.model_by_key.set(false);
         }
-        // The model's chip is the one chip of the card, 28 high as the controls beside it; the chips of the foot line are as high as that line (`field::FOOT_CHIP`).
+        // The model's chip is the one chip of the card, 24 high as the controls beside it; the chips of the foot line are as high as that line (`field::FOOT_CHIP`).
         self.row.chip_h.set(slots::HEIGHT);
         // The three inks of the chip are quieter while the agent works, as Cursor's follow-up input draws them (`field::working`); the chevron is the button's own foreground,
         // which the button reads from the row for as long as this chip is made.
@@ -367,7 +367,7 @@ impl ChatView {
     fn chip_button_as(&self, cx: &mut Context<Self>, at: usize, id: &str, parts: Vec<AnyElement>, fill: gpui_kit::Hsla, hover: gpui_kit::Hsla, mark_only: bool) -> Button {
         let theme = self.theme;
         let height = self.row.chip_h.get();
-        // A chip of the foot line (24 high, the model's in the card is 28) with no fill of its own is the one kind of chip of that line (`field::foot_ink`): the ink of the text at three quarters
+        // A chip of the foot line (20 high, the model's in the card is 24) with no fill of its own is the one kind of chip of that line (`field::foot_ink`): the ink of the text at three quarters
         // of it, the whole of it under the pointer, and no fill at rest or under the pointer. A chip that is filled (the mode that does what it likes, the plan nearly gone) keeps its tone.
         let bare = height <= field::FOOT_CHIP && fill.a == 0.0;
         let look = if bare {
@@ -382,7 +382,8 @@ impl ChatView {
             .with_size(Size::XSmall)
             .h(px(height))
             .px(px(if mark_only { field::mark_chip_side(height) } else { S2 }))
-            .rounded(px(design::R_CONTROL))
+            // A chip of the line under the field (20 high) has the ladder's small corner, as the others of the line have it; the card's own chip (24) has the control's.
+            .rounded(px(if height <= field::FOOT_CHIP { design::R_SMALL } else { design::R_CONTROL }))
             .text_size(px(META))
             .dropdown_caret(!mark_only)
             .tab_stop(true)
@@ -455,7 +456,7 @@ impl ChatView {
         // The one recipe (`hover_rules`): the wash over the chip's own fill where it has one, the wash alone where it is bare at rest.
         let hover = if chip.danger { design::hover_over(&theme, fill) } else { fill };
         // The plan nearly gone has its own colour; every other chip of the line has the ink of the button it is on, which lights up under the pointer (`field::foot_ink`).
-        let words = chip_words(chip.words.clone());
+        let words = field::foot_words(SharedString::from(chip.words.clone())).min_w_0().truncate();
         let parts = vec![if chip.danger { words.text_color(ink) } else { words }.into_any_element()];
         let button = self.chip_button(cx, at, "plan-left", parts, fill, hover);
         // The card's height is told to the window before the menu opens, as every menu of the footer is (`newroom::menus`).
@@ -482,7 +483,7 @@ impl ChatView {
             .with_size(Size::XSmall)
             .h(px(height))
             .px(px(if mark_only { field::mark_chip_side(height) } else { S2 }))
-            .rounded(px(design::R_CONTROL))
+            .rounded(px(if height <= field::FOOT_CHIP { design::R_SMALL } else { design::R_CONTROL }))
             .text_size(px(META))
             .tab_stop(false)
             .children(parts);

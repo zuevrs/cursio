@@ -1479,9 +1479,9 @@ pub(super) fn usage_ring(
     let color = ring_ink(usage.percent().map_or(super::calm::RingTone::Calm, super::calm::ring_tone), theme);
     let mark = match usage.percent() {
         Some(percent) => named(div().flex().items_center().child(widgets::ring(percent.min(100) as u32, super::slots::RING, color)), || "chat-context-ring-mark".to_string()).into_any_element(),
-        None => super::field::lifted(SharedString::from(words.clone()), META).text_size(px(META)).text_color(color).into_any_element(),
+        None => super::field::foot_words(SharedString::from(words.clone())).text_color(color).into_any_element(),
     };
-    // The ring is a control of the foot line, whose chips have no fill at rest or under the pointer (`field::foot_ink`); its colour says how full the window is, and its box stays the 24 it was.
+    // The ring is a control of the foot line, whose chips have no fill at rest or under the pointer (`field::foot_ink`); its colour says how full the window is, and its box is as high as the line (`field::FOOT_CHIP`).
     let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(ground.opacity(0.0)).active(crate::design::press(&theme));
     // The ring by itself is a round button; the words of a cost are what make it wider.
     let bare = usage.percent().is_some();
@@ -1491,7 +1491,8 @@ pub(super) fn usage_ring(
         .with_size(Size::XSmall)
         .h(px(super::field::FOOT_CHIP))
         .min_w(px(super::field::FOOT_CHIP))
-        .rounded(px(design::R_CONTROL))
+        // The small corner of the ladder, as the other chips of the line have it (this one is 20 high too).
+        .rounded(px(design::R_SMALL))
         .when(bare, |this| this.p_0())
         .when(!bare, |this| this.px(px(S2)))
         .tab_stop(true)

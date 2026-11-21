@@ -32,7 +32,7 @@ pub(super) struct Change {
     pub epoch: usize,
 }
 
-/// How high the chips are that are being made: the foot line's (`field::FOOT_CHIP`), except while the model's chip is made, which is the card's own control of 28
+/// How high the chips are that are being made: the foot line's (`field::FOOT_CHIP`), except while the model's chip is made, which is the card's own control of 24
 /// (`ChatView::model_chip`). Everything that makes a chip asks it, so the one chip of the card and the line under it are not told apart by each builder.
 pub(super) struct ChipHeight(Cell<f32>);
 
