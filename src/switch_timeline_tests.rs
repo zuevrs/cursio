@@ -170,15 +170,17 @@ fn the_file_keeps_the_last_fifty_and_lets_go_of_a_line_it_cannot_read() {
     assert_eq!(newest[0].way, Way::NewThread, "the newest is first");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_file_is_private_and_holds_no_words_of_a_conversation_or_a_path() {
-    #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt as _;
     let home = Scratch::new("timeline_private");
     let file = home.join("switch-timeline.jsonl");
     keep_in(&file, &record(Way::ToThread, &[(Stage::ShellUp, 12)])).unwrap();
-    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    // The mode of a file is a Unix's; what the file says is the same on every system.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(!text.contains('/'), "a path: {text}");
     assert_eq!(text.lines().count(), 1);
