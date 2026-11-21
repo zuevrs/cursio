@@ -18,10 +18,12 @@ pub(super) fn listening() -> (Arc<Events>, UnboundedReceiver<()>) {
     (Events::new(wake), woken)
 }
 
-/// The reason that an event gives for the web view being down, which is all that an event says so far: the one place that a test reads it, and that a kind of event that is added to `Event` is to be given a word in.
+/// The reason that an event gives for the web view being down: the one place that a test reads it, and that a kind of event that is added to `Event` is to be given a word in. An event that is no end of the web view
+/// says so in words, so that a test that reads the reason of one fails by what it says and not by a panic.
 pub(super) fn why_down(event: &Event) -> &str {
     match event {
         Event::Down { why } => why,
+        Event::Made { .. } => "(a page was made, which is no end of the web view)",
     }
 }
 
