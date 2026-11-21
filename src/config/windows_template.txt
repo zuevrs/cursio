@@ -76,6 +76,10 @@ as this\n# Mac in it => this\n# computer in it
 as # browser_path = "/Applications/Brave Browser.app" => # browser_path = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 as at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel goes to the left of the panes => at the right edge; the Files and Changes panel goes to the left of the panes
 
+# What the Browser's page needs is said for Windows by this rule, above the word rule at the end, which would read `macOS 14` as a version of Windows that does not exist. The page of Windows is drawn by the
+# runtime of the system's web view (WebView2), and a computer that does not have it keeps the pictures.
+as pictures; it needs macOS 14 or later, and wherever it cannot be shown the Browser draws pictures). => pictures; it needs the WebView2 runtime of Windows, and wherever it cannot be shown\n# the Browser draws pictures).
+
 # The words, last: a Mac is a computer, macOS is Windows, and Option and Cmd are the keys that Windows has in their place. `This Mac`, with its capital, is the name that the list
 # of tabs gives this computer where its owner gave it none, and a PC says it `This PC` (`this_computer::in_a_list`): the two lines of `this_mac_name` say what the list says.
 as This Mac => This PC
