@@ -1,21 +1,23 @@
 //! A Devin CLI that is signed out refuses `session/new`. The real program was asked on 2026-11-21 (3000.14.30821, no account of anybody's) and answered with the error code `-32000` and a message
-//! that begins `Authentication failed:`; what follows the colon was not kept, so the tail below is invented and says so. The engine reads such a refusal by its CODE (`Failure::wants_signing_in`),
+//! that begins `Authentication failed:`; when the server it asked for the team's settings answered 404 the whole message was `Authentication failed: Failed to fetch team settings`, and that is
+//! the message below (what it says to a person with no credentials at all was not kept, the head only). The engine reads such a refusal by its CODE (`Failure::wants_signing_in`),
 //! so the words may change and the Thread does not: it says that Devin is not signed in, offers the one way that `initialize` listed, and shows the program's own words under it. The same
 //! refusal, with nobody there to ask, ends the Thread in a line of its own that tells what to do and no bare error. The tests before these that use `Authentication required` (the words of the
 //! protocol's own error, `devin_terminals`) are the same path with the words the engine knows best.
 
 use super::*;
 
-/// What `devin acp` answered to `initialize` on 2026-11-21, as far as it was kept: protocol 1, the agent `affogato` titled `Devin Agent`, `loadSession`, the session capabilities
-/// `additionalDirectories`, `close`, `delete` and `list`, prompts with images and embedded context, MCP over http and sse, ONE way to sign in (`devin-browser`), and a key of its own,
-/// `cognition.ai/untrustedPageContent`, among the capabilities of a prompt. SEEN: that the key is there. ASSUMED: that it sits under `_meta` and that its value is `true`.
+/// What `devin acp` answered to `initialize` on 2026-11-21, as far as it was kept (the record keeps 300 characters of the frame): protocol 1, `loadSession`, prompts with images and embedded
+/// context and no audio, a key of its own, `cognition.ai/untrustedPageContent` with the value `true`, under `_meta` among the capabilities of a prompt, and MCP over http and sse: all SEEN. The
+/// record ends inside the session capabilities, which are `additionalDirectories`, `close`, `delete` and `list` (their shape is the saved pages' of 2026-11-18, not seen), and the agent's name
+/// and title (`affogato`, `Devin Agent`) and the ONE way to sign in (`devin-browser`) are the pages' too: that part of the frame is not in what was kept.
 fn devin_initialize() -> Value {
     json!({"jsonrpc": "2.0", "id": 1, "result": {
         "protocolVersion": 1,
         "agentInfo": {"name": "affogato", "title": "Devin Agent"},
         "agentCapabilities": {
             "loadSession": true,
-            "promptCapabilities": {"image": true, "embeddedContext": true, "_meta": {"cognition.ai/untrustedPageContent": true}},
+            "promptCapabilities": {"image": true, "audio": false, "embeddedContext": true, "_meta": {"cognition.ai/untrustedPageContent": true}},
             "mcpCapabilities": {"http": true, "sse": true},
             "sessionCapabilities": {"additionalDirectories": {}, "close": {}, "delete": {}, "list": {}},
         },
@@ -23,9 +25,9 @@ fn devin_initialize() -> Value {
     }})
 }
 
-/// The refusal of a signed-out Devin: SEEN the code and the head of the message, ASSUMED the tail.
+/// The refusal of a Devin that could not get the team's settings, as the real program worded it (SEEN: the code and the whole message, with a server that answered 404 to that one call).
 fn refused(id: u64) -> Value {
-    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication failed: no credentials were found (stand-in words)"}})
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication failed: Failed to fetch team settings"}})
 }
 
 fn devin_command() -> Vec<String> {

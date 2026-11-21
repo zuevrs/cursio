@@ -1,8 +1,7 @@
-//! What the words of a start line raise Devin CLI to (the card of Devin, its fifth part): the five values of `--permission-mode` as the page of its commands and flags words
-//! them (`normal` with its alias `auto`, `accept-edits`, `smart`, `dangerous` with `yolo` and `bypass`, and `autonomous`, which asks for `--sandbox`). The text that the real `--help`
-//! has for each value was not read for the words (they say so), so they stand on the page. What the real program showed (2026-11-21) is the five ids of the modes of its session
-//! (`accept-edits`, `smart`, `ask`, `plan`, `bypass`: `devin_modes_tests` has a test of each), so a Thread that is in one of those is read by its mode and any other by the words it
-//! began with. Cursio itself never starts it with a word that raises it.
+//! What the words of a start line raise Devin CLI to (the card of Devin, its fifth part): the values of `--permission-mode` and the sandbox. Four values are in the REAL `--help` (seen on
+//! 3000.14.30821, 2026-11-21: `auto`, `accept-edits`, `smart` and `dangerous`, each worded there), and the other four are the program's own docs' (`normal`, and `yolo`, `bypass` and `autonomous`,
+//! the last asking for `--sandbox`). What the real program showed of its sessions is the five ids of their modes (`accept-edits`, `smart`, `ask`, `plan`, `bypass`: `devin_modes_tests` has a
+//! test of each), so a Thread that is in one of those is read by its mode and any other by the words it began with. Cursio itself never starts it with a word that raises it.
 
 use super::VendorId;
 use super::power::{Level, asked_by, level_of, mode_level, verdict};
@@ -16,7 +15,7 @@ fn words(line: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_five_permission_modes_of_devin_are_read_at_the_level_its_page_words_them() {
+fn the_permission_modes_of_devin_are_read_at_the_level_its_help_and_docs_word_them() {
     for (line, level) in [
         ("devin", Level::Safe),
         ("devin --permission-mode normal", Level::Safe),
@@ -65,19 +64,27 @@ fn the_card_says_it_asks_by_default_and_names_the_five_modes_that_its_session_of
 }
 
 #[test]
-fn every_word_of_the_card_is_a_value_of_its_one_flag_or_its_sandbox_and_each_says_where_the_page_says_it() {
+fn every_word_of_the_card_is_a_value_of_its_one_flag_or_its_sandbox_and_each_says_whether_the_help_or_the_docs_say_it() {
     let table = devin().power.words;
     let flags: Vec<(&[&str], Option<&str>)> = table.iter().map(|word| (word.flags, word.value)).collect();
     for value in ["normal", "auto", "accept-edits", "smart", "dangerous", "yolo", "bypass", "autonomous"] {
         assert!(flags.contains(&(&["--permission-mode"][..], Some(value))), "{value} is not in the table: {flags:?}");
     }
     assert!(flags.contains(&(&["--sandbox"][..], None)), "{flags:?}");
-    assert_eq!(table.len(), 9, "five modes, three aliases and the sandbox, and nothing else was read: {flags:?}");
+    assert_eq!(table.len(), 9, "eight values of the flag and the sandbox, and nothing else was read: {flags:?}");
+    // Mended to the new fact: the real `--help` was read (2026-11-21), so four values say that it is the help that says them and the other four say that they are its docs' and not in the help.
+    let in_the_help = ["auto", "accept-edits", "smart", "dangerous"];
     for word in table {
-        assert!(word.why.contains("2026-11-18") && word.why.contains("not seen on a real help"), "a word says when its page was read and that no help showed it: {word:?}");
+        let value = word.value.unwrap_or("--sandbox");
+        if in_the_help.contains(&value) || value == "--sandbox" {
+            assert!(word.why.contains("its help (seen on the real program, 2026-11-21)"), "{value}: a word of the real help says so: {:?}", word.why);
+        } else {
+            assert!(word.why.contains("its docs") && word.why.contains("2026-11-21"), "{value}: a word that only its docs have says so: {:?}", word.why);
+            assert!(word.why.contains("help"), "{value}: and says that the help does not list it: {:?}", word.why);
+        }
     }
     let autonomous = table.iter().find(|word| word.value == Some("autonomous")).expect("autonomous");
-    assert!(autonomous.why.contains("--sandbox") && autonomous.why.contains("Windows"), "it says what its page says of the sandbox, and that native Windows cannot run it: {:?}", autonomous.why);
+    assert!(autonomous.why.contains("--sandbox") && autonomous.why.contains("Windows"), "it says what its docs say of the sandbox, and that native Windows cannot run it: {:?}", autonomous.why);
 }
 
 #[test]

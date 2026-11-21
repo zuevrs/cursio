@@ -10,9 +10,10 @@ use crate::sessions::Product;
 /// The cards of which the two places do not say the same, each with what the card says and what `first_words_flag` says of its program. The list only shrinks: a card that is made to agree is taken
 /// off it (a row that still is on it while the two agree is a red test), and no row is ever added to hide a card that was written wrong.
 ///
-/// Devin and Antigravity are the two today. Their cards say a first message goes after the program (`devin "query"`: plain) and after `-i` (`agy -i "query"`), and the list of programs in `agents.rs`
-/// has no word for either, so a long first message for them is typed whole and not read from a file.
-const DISAGREE: &[(VendorId, Option<&str>, Option<&str>)] = &[(VendorId::Devin, Some(""), None), (VendorId::Antigravity, Some("-i "), None)];
+/// Devin and Antigravity are the two today. Their cards say a first message goes after `--` (`devin -- "query"`: the real help of 3000.14.30821 says `[PATH]... [-- <PROMPT>...]`, and a bare word is
+/// a path, so the row said `Some("")` until that help was read) and after `-i` (`agy -i "query"`), and the list of programs in `agents.rs` has no word for either, so a long first message for them is
+/// typed whole and not read from a file.
+const DISAGREE: &[(VendorId, Option<&str>, Option<&str>)] = &[(VendorId::Devin, Some("-- "), None), (VendorId::Antigravity, Some("-i "), None)];
 
 #[test]
 fn the_card_and_the_list_of_programs_say_the_same_word_for_a_first_message_on_every_card_but_the_ones_listed() {

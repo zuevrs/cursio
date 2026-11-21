@@ -1,6 +1,7 @@
-//! The five modes that `session/new` of the real Devin CLI offered (version 3000.14.30821, 2026-11-21): `accept-edits`, `smart`, `ask`, `plan` and `bypass`, one test for each. A Thread
-//! that says it is in one of them is read by the mode, over the words its start line had (`power::reading_of`); what each mode lets Devin do without asking is the page of its commands
-//! (read 2026-11-18), because no run of a mode was made: the ids are seen, and the meaning of each stands on that page and says so in the row.
+//! The five modes that `session/new` of the real Devin CLI offered (version 3000.14.30821, 2026-11-21, in three runs and in a window of Cursio): `accept-edits` (its menu calls it Code, and a new session
+//! began in it), `smart`, `ask`, `plan` and `bypass` (its menu calls it `Bypass Pe...`, a name that the record cut), one test for each. A Thread that says it is in one of them is read by the
+//! mode, over the words its start line had (`power::reading_of`); what each mode lets Devin do without asking is the page of its commands that the program carries (read 2026-11-21), because no
+//! run of a mode was made: the ids and the names are seen, and the meaning of each stands on that page and says so in the row.
 
 use super::VendorId;
 use super::power::{Level, mode_level, mode_row, reading_of, verdict_in};
@@ -22,7 +23,7 @@ fn the_mode(id: &str, name: &str, level: Level) {
     assert_eq!((row.id, row.name, row.level), (id, name, level), "{id}");
     assert_eq!(mode_level(card, id), level, "{id}");
     assert!(row.why.contains("session/new") && row.why.contains("2026-11-21"), "{id}: the row says the id was seen on a real session: {}", row.why);
-    assert!(row.why.contains("2026-11-18"), "{id}: and that what it lets Devin do is the page's: {}", row.why);
+    assert!(row.why.contains("CLI commands page (read on 2026-11-21"), "{id}: and that what it lets Devin do is the page's, the copy that the program carries: {}", row.why);
 
     for start in ["devin", "devin --permission-mode dangerous", "devin --permission-mode accept-edits"] {
         let reading = reading_of(&words(start), Some(id)).unwrap_or_else(|| panic!("{start}: it names Devin"));
@@ -39,7 +40,9 @@ fn the_mode(id: &str, name: &str, level: Level) {
 
 #[test]
 fn accept_edits_lets_it_change_files_and_asks_for_a_command() {
-    the_mode("accept-edits", "accept edits", Level::Edits);
+    // The menu of the real program calls this mode Code (`{"id": "accept-edits", "name": "Code"}`), so that is the name in lower case, as the field says; it said `accept edits` before the
+    // names were seen.
+    the_mode("accept-edits", "code", Level::Edits);
 }
 
 #[test]

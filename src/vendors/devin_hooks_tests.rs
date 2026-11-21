@@ -12,9 +12,9 @@ use crate::wire::AgentState;
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// A report as Devin gave it to a hook of a run: Claude Code's shape in `snake_case`, the session named by two words.
+/// A report as Devin gave it to a hook of a run: Claude Code's shape in `snake_case`, the session named by two words, and no `cwd` (none of the six events the real run made had one).
 fn seen(event: &str, more: Value) -> Value {
-    let mut report = json!({ "session_id": "innate-mind", "hook_event_name": event, "cwd": "/tmp/devin-project" });
+    let mut report = json!({ "session_id": "innate-mind", "hook_event_name": event });
     for (key, value) in more.as_object().cloned().unwrap_or_default() {
         report[key] = value;
     }
@@ -88,18 +88,21 @@ fn a_session_that_starts_or_ends_is_no_state_and_one_that_goes_on_after_a_compac
     assert_eq!(devin(&seen("SessionEnd", json!({ "reason": "other" }))), Verdict::Clear);
 }
 
-/// `PermissionRequest` is on Devin's page and in no run of it (the six events of the run did not have it), so what Cursio reads is the shape that Claude Code's has, and this test pins that and no more.
-/// The only name of a tool of Devin's that was seen is `read`: a name that `hooks::normal` knows for a command is said as a command (`bash` stands for the name of Devin's own, which is not known),
-/// and a name that it does not know is said as it is.
+/// `PermissionRequest` is in Devin's docs and in no run of it (the six events of the run did not have it), so what Cursio reads is the shape that Claude Code's has, and this test pins that and no
+/// more. The only name of a tool of Devin's that a run made is `read`; its docs name the shell `exec` and give its input as `{command, shell_id}`, and `devin` says that name as a command is said
+/// (`hooks::normal` knows a shell by `bash`); a name that is neither is said as it is.
 #[test]
 fn a_request_for_a_permission_that_no_run_has_made_yet_is_read_as_claude_codes_is_and_waits() {
-    let said = devin(&seen("PermissionRequest", json!({ "tool_name": "bash", "tool_input": { "command": "cargo test" } })));
+    let said = devin(&seen("PermissionRequest", json!({ "tool_name": "exec", "tool_input": { "command": "cargo test", "shell_id": "main" } })));
     let Verdict::Say(told) = said else { panic!("a request to be allowed is told: {said:?}") };
     assert_eq!(told.state, Some(AgentState::Waiting));
-    assert_eq!(told.message.as_deref(), Some("Wants to run cargo test"));
-    let unknown = devin(&seen("PermissionRequest", json!({ "tool_name": "exec", "tool_input": { "command": "cargo test" } })));
+    assert_eq!(told.message.as_deref(), Some("Wants to run cargo test"), "its docs' name for a shell is told as a command");
+    let other = devin(&seen("PermissionRequest", json!({ "tool_name": "bash", "tool_input": { "command": "cargo test" } })));
+    let Verdict::Say(told) = other else { panic!("a request to be allowed is told: {other:?}") };
+    assert_eq!(told.message.as_deref(), Some("Wants to run cargo test"), "and so is the name that every other agent's shell has");
+    let unknown = devin(&seen("PermissionRequest", json!({ "tool_name": "request_scope", "tool_input": { "path": "/etc" } })));
     let Verdict::Say(told) = unknown else { panic!("a request to be allowed is told: {unknown:?}") };
-    assert_eq!(told.message.as_deref(), Some("Wants to use exec"), "a name that nothing knows is not guessed at");
+    assert_eq!(told.message.as_deref(), Some("Wants to use request_scope"), "a name that nothing knows is not guessed at");
     let bare = devin(&seen("PermissionRequest", json!({})));
     assert_eq!(bare, Verdict::state(AgentState::Waiting, Some("Wants a permission".to_string())), "no tool named: still waiting, in plain words");
 }
@@ -120,7 +123,7 @@ fn the_entry_that_cursio_writes_is_a_command_that_runs_its_own_hook_and_names_no
     assert_eq!(hook["type"], "command");
     let command = hook["command"].as_str().expect("a command");
     assert!(command.contains("CURSIO_BIN") && command.contains("hook devin"), "{command}");
-    assert!(hook.get("timeout").is_none(), "what unit a timeout counts in was never seen: {hook}");
+    assert!(hook.get("matcher").is_none() && hook.get("timeout").is_none(), "its docs: an omitted matcher matches every tool, and a timeout is optional, in seconds: {hook}");
     assert_eq!(DEVIN_EVENTS, ["SessionStart", "UserPromptSubmit", "PostToolUse", "PermissionRequest", "Stop", "SessionEnd"]);
 }
 
@@ -326,4 +329,60 @@ fn removing_cursios_hooks_from_claude_codes_settings_does_not_touch_devins_and_t
     assert!(without_devin.contains("hook claude"), "Cursio's entries for Claude Code stay when Devin's go");
     let without_claude = crate::install::hooks_remove(Some(&both), "claude").unwrap().unwrap().0;
     assert_eq!(devin_has(Some(&without_claude)).unwrap(), DEVIN_EVENTS, "and Devin's stay when Claude Code's go");
+}
+
+/// The six payloads of the real run (2026-11-21, 3000.14.30821, through ACP, a hook that dumped its standard input), word for word. A change to what the parser says of any of them is a change to
+/// what a real Devin told a pane, so each line here is what the pane was told.
+#[test]
+fn the_six_payloads_of_the_real_run_are_told_as_they_were_seen() {
+    let payloads = [
+        r#"{"hook_event_name":"SessionStart","source":"startup","session_id":"innate-mind"}"#,
+        r#"{"hook_event_name":"UserPromptSubmit","prompt":"Read the file notes.txt in the current folder with your read tool and tell me its first word.","source":"user","session_id":"innate-mind","prompt_id":"b4b1a565-7a04-4dda-8370-e012c50278cb"}"#,
+        r#"{"hook_event_name":"PreToolUse","tool_name":"read","tool_input":{"file_path":"/private/tmp/orb_agents_work/devin_acp/notes.txt"},"tool_use_id":"call_6aaf595f45f3425f84d76c8c","session_id":"innate-mind","prompt_id":"b4b1a565-7a04-4dda-8370-e012c50278cb"}"#,
+        r#"{"hook_event_name":"PostToolUse","tool_name":"read","tool_input":{"file_path":"/private/tmp/orb_agents_work/devin_acp/notes.txt"},"tool_use_id":"call_6aaf595f45f3425f84d76c8c","tool_response":{"success":true,"output":"<file-view path=\"/private/tmp/orb_agents_work/devin_acp/notes.txt\" start_line=\"1\" end_line=\"1\" total_lines=\"1\">\n  1|orb scratch file\n</file-view>","error":null},"session_id":"innate-mind","prompt_id":"b4b1a565-7a04-4dda-8370-e012c50278cb"}"#,
+        r#"{"hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"The first word is **orb** (the file reads \"orb scratch file\").","session_id":"innate-mind","prompt_id":"b4b1a565-7a04-4dda-8370-e012c50278cb"}"#,
+        r#"{"hook_event_name":"SessionEnd","reason":"other","session_id":"innate-mind","prompt_id":"b4b1a565-7a04-4dda-8370-e012c50278cb"}"#,
+    ];
+    let told: Vec<Verdict> = payloads.iter().map(|text| devin(&serde_json::from_str(text).unwrap())).collect();
+    assert_eq!(told[0], Verdict::Clear, "a session begins");
+    assert_eq!(
+        told[1],
+        Verdict::Say(Told {
+            state: Some(AgentState::Working),
+            task: Some("Read the file notes.txt in the current folder with your read tool and tell me its first word.".to_string()),
+            ..Told::default()
+        })
+    );
+    assert_eq!(told[2], Verdict::Say(Told { state: Some(AgentState::Working), ..Told::default() }), "about to read: at work");
+    assert_eq!(told[3], Verdict::Say(Told { state: Some(AgentState::Working), activity: Some("Read notes.txt".to_string()), ..Told::default() }));
+    assert_eq!(told[4], Verdict::state(AgentState::Done, Some("The first word is **orb** (the file reads \"orb scratch file\").".to_string())));
+    assert_eq!(told[5], Verdict::Clear, "a session ends");
+    // Each is Devin's own session (two words, and none of them a Claude Code id), so the copy that Claude Code's settings give it is the one that is dropped, whichever event it is.
+    for text in payloads {
+        let report: Value = serde_json::from_str(text).unwrap();
+        assert!(is_devin_report(&report, false), "{text}");
+    }
+}
+
+/// A command of Devin's is `exec` (its docs), and a step that is done is told as the other agents' commands are.
+#[test]
+fn a_command_that_is_done_is_a_step_in_the_words_of_every_agents_command() {
+    let done = devin(&seen("PostToolUse", json!({ "tool_name": "exec", "tool_input": { "command": "cargo test", "shell_id": "main" }, "tool_use_id": "t2", "tool_response": { "success": true, "output": "ok", "error": null } })));
+    assert_eq!(done, Verdict::Say(Told { state: Some(AgentState::Working), activity: Some("Ran cargo test".to_string()), ..Told::default() }));
+}
+
+/// Devin's docs call its `config.json` JSON "with comment support", and Cursio reads plain JSON: a file with a comment is told as not readable, nothing is written to it, and the person's
+/// own words are as they were (what cannot be read whole is not rewritten).
+#[test]
+fn a_config_file_with_a_comment_in_it_is_told_as_not_readable_and_is_left_as_it_is() {
+    let commented = "{\n  // my own note\n  \"version\": 1,\n  \"theme_mode\": \"dark\"\n}\n";
+    let folder = Scratch::new("devin_hooks_comment");
+    let path = file_with(&folder, commented);
+    let (lines, problem) = devin_command_at(&path, "install", false);
+    assert!(lines.is_empty(), "nothing was done: {lines:?}");
+    assert!(problem.is_some(), "and the person is told why");
+    assert_eq!(read(&path), commented, "the file is as it was, comment and all");
+    assert!(!backup_path(&path).exists(), "and no copy of it was made, since nothing was changed");
+    let (state, _) = HOOKS.is_installed_in(path.parent().unwrap());
+    assert!(matches!(state, Hooked::Unreadable(_)), "the status says that it cannot read it: {state:?}");
 }

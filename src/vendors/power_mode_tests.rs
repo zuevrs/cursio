@@ -57,7 +57,7 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
     // session lists and the card does not name is read from the start words, as for every agent, and the first session of a signed-in `agy acp` is an owed row to be compared.
     ("antigravity", &[("default", Level::Safe), ("accept-edits", Level::Edits), ("auto", Level::Edits), ("plan", Level::Safe)]),
     // Mended to the NEW fact (the real look of Devin's card): the real program was run and the `session/new` of an ACP turn offered five modes, `accept-edits`, `smart`, `ask`, `plan` and
-    // `bypass`; each row stands on its CLI commands page (read on 2026-11-18) for what the mode lets it do and on that run for the id (`devin_modes_tests` has a test of each). The words
+    // `bypass`; each row stands on its CLI commands page (the copy that the program carries, read on 2026-11-21) for what the mode lets it do and on that run for the id and the name (`devin_modes_tests` has a test of each). The words
     // `normal`, `dangerous` and `autonomous` of `--permission-mode` were not among the ids, so they stay start words.
     ("devin", &[("accept-edits", Level::Edits), ("smart", Level::Edits), ("ask", Level::Safe), ("plan", Level::Safe), ("bypass", Level::Full)]),
 ];
