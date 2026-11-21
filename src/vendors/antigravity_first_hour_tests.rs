@@ -1,6 +1,6 @@
 //! What a person meets in the first hour with Antigravity: the line that installs it, what a PC is told in its place, how it is signed in, and what Cursio can say before it is. The line is the one
 //! its own installer gives (a real `agy acp` answered `initialize` after it); how it is signed in is its page's one sentence, "Authenticate once with an interactive `agy` session first". What no
-//! page says (a command that tells whether it is signed in, a version that fails) is left out, and a test below says so, so that it is added with the page that says it.
+//! page and no run says (a command that tells whether it is signed in, a version that fails) is left out, and a test below says so, so that it is added with the run that says it.
 
 use super::first_hour::SignedIn;
 use super::*;
@@ -55,6 +55,8 @@ fn nothing_says_it_is_signed_in_and_no_version_is_known_to_fail_because_no_page_
     // Its tokens are in the system keyring (the page of `/logout`), which Cursio never opens, and no page names a command that exits with the state of the sign-in.
     assert_eq!(card.first_screen.signed_in, SignedIn::NOTHING);
     assert!(card.known_bad.is_empty(), "no page names a version that fails, and none was run");
-    assert!(card.version_args.is_none(), "no page shows what `agy` prints for a version flag, so nothing asks for its version");
-    assert!(card.first_screen.tells_by_itself && !card.first_screen.needs_its_program, "its Thread tells how it is, and its folder is its own");
+    // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21): the version flag was seen, and it has hooks to be set up, so it no longer tells how it is by itself (the pill of a pane that has none says so).
+    assert_eq!(card.version_args, Some(&["--version"][..]), "`agy --version` prints `1.5.11`");
+    assert!(!card.first_screen.tells_by_itself && !card.first_screen.needs_its_program, "it has hooks to set up, and its folder is its own");
+    assert!(!card.first_screen.tells_when_it_asks, "none of the six events seen says that it asks: a pane reads that off its screen");
 }

@@ -76,6 +76,12 @@ fn what_a_card_says_here_agrees_with_what_its_other_slices_say() {
         let key = spec.key;
         // Skills: a folder where the card has one, and the card's own words where it says why it has none.
         match spec.customize.skills {
+            // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `antigravity_files_tests`): Antigravity's skills are in its `config/` root, which is BESIDE the folder of its card and not under it, so its places
+            // are counted from the home and from a project, it has no folder of its own to name and the card has no `skills_subdir` (a card with one is a library agent, which it is not). The pin asked for a
+            // folder of the agent's own in every card that reads skills.
+            Cell::Has(place) if spec.key == "antigravity" => {
+                assert!(spec.skills_subdir.is_none() && place.spots.iter().all(|spot| spot.base != Base::Agent && spot.shape == Shape::SkillDirs), "{key}: places from the home and the project only");
+            }
             Cell::Has(place) => {
                 let own = place.spots.iter().find(|spot| spot.base == Base::Agent).unwrap_or_else(|| panic!("{key}: no folder of its own"));
                 assert_eq!(Some(own.path), spec.skills_subdir, "{key}: the folder of its own is `skills_subdir`");
@@ -84,7 +90,7 @@ fn what_a_card_says_here_agrees_with_what_its_other_slices_say() {
             Cell::Not(why) => assert_eq!(Some(why), spec.no_skills_reason, "{key}: the reason is the card's"),
             Cell::Unknown => assert!(spec.skills_subdir.is_none(), "{key}: a card with a skills folder reads it"),
         }
-        assert_eq!(matches!(spec.customize.skills, Cell::Has(_)), spec.skills_subdir.is_some(), "{key}");
+        assert_eq!(matches!(spec.customize.skills, Cell::Has(_)), spec.skills_subdir.is_some() || spec.key == "antigravity", "{key}");
         // Servers: read through the `mcp_*` facts, so only where the card has a file for them.
         assert_eq!(matches!(spec.customize.servers, Cell::Has(_)), spec.mcp_config_rel.is_some(), "{key}: servers");
         // Hooks: read through the hooks slice, and omp, which needs none (it tells Cursio by itself), through the scripts of its own hook folders.

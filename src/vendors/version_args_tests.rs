@@ -28,8 +28,9 @@ fn every_card_says_how_its_program_is_asked_for_its_version_or_says_none() {
             ("droid", FLAG),
             // No page that was read says how Hermes Agent's program prints its version (`hermes acp --check` is not a flag of the program and no version word), so nothing reads it.
             ("hermes", None),
-            // No page that is kept says its program answers `--version`, so none is known and nothing reads its version (the pages' own flags are `--help`-less).
-            ("antigravity", None),
+            // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21): `agy --version` printed `1.5.11` and nothing else (`agy version` is an error), so the card names the flag. It was none while no saved
+            // page and no look named one.
+            ("antigravity", FLAG),
             // Its help lists `devin version` as the same as `devin --version`.
             ("devin", FLAG),
         ]

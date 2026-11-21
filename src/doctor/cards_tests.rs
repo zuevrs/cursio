@@ -296,7 +296,8 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Antigravity, the twelfth card, after Hermes Agent's: its Thread is `agy acp`, it takes tools over stdio, and no quirk of its tool results is known.
     let agy = text.lines().skip(22).take(2).collect::<Vec<_>>().join("\n");
     assert!(agy.starts_with("antigravity Antigravity   acp: agy acp\n"), "{agy}");
-    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 0"), "{agy}");
+    // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `antigravity_hooks_tests`): its card has hooks now, so its second line says `hooks: hooks`.
+    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 0") && agy.contains("hooks: hooks"), "{agy}");
     // Devin's card comes last, after Antigravity's: it goes through no adapter, has no quirk of its own, and does not wake a session it has not been seen to load.
     let devin = text.lines().skip(24).take(2).collect::<Vec<_>>().join("\n");
     assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: stdio") && devin.contains("wake: never") && devin.contains("quirks: 0"), "{devin}");

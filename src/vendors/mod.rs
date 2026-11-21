@@ -243,6 +243,15 @@ mod antigravity_mark_tests;
 // What its card says of a PC: a program of its own, no folder or need that no page names, and the version that `--mode auto` asks for there (`antigravity_windows_tests.rs`).
 #[cfg(test)]
 mod antigravity_windows_tests;
+// Its hooks, as SEEN on a real `agy` 1.5.11 over ACP: the six events and their payloads, the layout each takes in its file, and Cursio's own named hook among the person's (`antigravity_hooks_tests.rs`).
+#[cfg(test)]
+mod antigravity_hooks_tests;
+// What the same real run saw of its files: the version words, the two keys of its settings, the places of the Customize view and its servers' file with both spellings of an address (`antigravity_files_tests.rs`).
+#[cfg(test)]
+mod antigravity_files_tests;
+// What it saw of the first screen, the flags, the modes, the models and the words of its tool results, and what the header of the card claims (`antigravity_seen_tests.rs`).
+#[cfg(test)]
+mod antigravity_seen_tests;
 // The card of Devin CLI, part by part (the checklist of a new agent): the names and the rows that start it, its files and the words of its servers, its first hour, the power of its
 // words, its look and its build for Windows.
 #[cfg(test)]

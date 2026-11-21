@@ -58,8 +58,9 @@ fn each_agent_of_the_first_run_can_have_hooks_and_a_skill_but_omp_has_no_hooks_a
         // Hermes Agent has neither: its card says no hooks (what its Thread says comes over its protocol) and no folder of skills, so its row says nothing of being set up.
         // Mended to the new fact: `can_of` asked `agent != Omp` for the hooks, which said that Hermes could have them; it asks the card now.
         (A::from(crate::vendors::VendorId::Hermes), false, false),
-        // Antigravity tells Cursio how it is by itself over its own protocol, so nothing is written for hooks, and no folder of skills is known of it.
-        (antigravity, false, false),
+        // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `vendors/antigravity_hooks_tests.rs`): Antigravity's card has hooks now (its named hook `cursio` in `config/hooks.json`), and its skills are not in a
+        // folder under its own, so there is no skill of Cursio's to give it; the row said that nothing was written for it.
+        (antigravity, true, false),
         // Mended to the new fact (the real look of Devin's card): Devin has hooks that Cursio sets up now (six events of a run were seen) and no folder of skills that is known.
         (A::from(crate::vendors::VendorId::Devin), true, false),
     ];
