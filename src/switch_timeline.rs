@@ -357,9 +357,9 @@ impl Clock {
     }
 
     /// Marks a stage that another program noted at `at_unix_ms` of the clock of this computer. A note from before the press (less the
-    /// skew of two clocks) is of an earlier start of the pane and is let go.
+    /// skew of two clocks) is of an earlier start of the pane and is let go, and so is a stamp that is too late for the skew to be added to it.
     pub fn external(&mut self, stage: Stage, at_unix_ms: u64) -> bool {
-        if at_unix_ms + SKEW_MS < self.press_unix_ms {
+        if at_unix_ms.checked_add(SKEW_MS).is_none_or(|late| late < self.press_unix_ms) {
             return false;
         }
         // What another program noted never ends a start: the stage that does is what the window itself saw (`advance`). `cursio acp` notes
