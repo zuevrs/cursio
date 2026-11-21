@@ -929,4 +929,7 @@ mod tests {
 mod list_follow_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
+mod card_most_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 mod long_name_tests;
