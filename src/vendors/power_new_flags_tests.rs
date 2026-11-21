@@ -447,21 +447,22 @@ fn claudes_settings_json_that_sets_the_default_mode_is_read_as_the_permission_mo
 
 #[test]
 fn the_cards_that_have_no_flag_of_power_in_their_help_say_so_and_pi_is_full_by_what_it_is() {
-    // dsh and Grok say nothing: no word of any agent is read for them, and nothing of them is ever refused.
+    // dsh says nothing: no word of any agent is read for it, and nothing of it is ever refused. Mended to the NEW fact (pack_grok_real_look_card_m): Grok has a table now (`grok_real_card_tests.rs`), so its lines
+    // left this list: `--yolo` is its word for Full, and `grok agent stdio` and the flag of a Thread's start (its headless page: no check for a newer version) ask for nothing.
     for line in [
         "dsh --profile web",
         "dsh --profile tui --patch ./extra.yml",
         "dsh --profile headless 'run the tests'",
         "dsh --dangerously-skip-permissions --yolo --auto --force",
-        "grok --yolo --dangerously-skip-permissions",
-        "grok agent stdio",
-        // The flag of a Thread's start (its headless page: no check for a newer version in the background) is no word of power.
-        "grok --no-auto-update agent stdio",
     ] {
         assert_eq!(asks(line), Level::Unknown, "{line}");
     }
+    // The flag of a Thread's start (its headless page: no check for a newer version in the background) is no word of power.
+    for (line, asked) in [("grok --yolo --dangerously-skip-permissions", Level::Full), ("grok agent stdio", Level::Safe), ("grok --no-auto-update agent stdio", Level::Safe)] {
+        assert_eq!(asks(line), asked, "{line}");
+    }
     assert_eq!(level(&["dsh", "--profile", "web"]), Some(Level::Unknown));
-    assert_eq!(level(&["grok"]), Some(Level::Unknown));
+    assert_eq!(level(&["grok"]), Some(Level::Safe));
     // pi has no approval step: a pi that is a helper asks for nothing, whatever it is given, and a flag that takes tools away is no word and does not
     // lower it, so a pi that is a Manager stays Full (it is the card's floor, `power_of`, and not a word).
     for line in ["pi --tools read,grep,find,ls -p 'review src'", "pi --no-tools", "pi -nt", "pi --no-builtin-tools"] {
@@ -475,15 +476,15 @@ fn the_cards_that_have_no_flag_of_power_in_their_help_say_so_and_pi_is_full_by_w
 }
 
 #[test]
-fn every_fact_of_geminis_table_says_that_it_was_not_seen_on_a_real_help_and_grok_has_none_to_say() {
+fn every_fact_of_geminis_table_says_that_it_was_not_seen_on_a_real_help_and_groks_says_where_it_was_read() {
     let gemini = VendorId::Gemini.spec();
     assert!(!gemini.power.words.is_empty());
     for word in gemini.power.words {
         assert!(word.why.contains("not seen on a real help"), "gemini: a fact that no real help was read for says so: {word:?}");
     }
-    // The agent is not installed on the Mac that this was read on, and nobody has seen a help of Grok at all: its card says nothing, as `NO_POWER` does.
-    assert!(!VendorId::Grok.spec().power.is_known());
-    assert_eq!(VendorId::Grok.spec().power.words.len(), 0);
+    // Mended to the NEW fact (pack_grok_real_look_card_m): the help of Grok WAS seen (1.0.89, run once on 2026-11-21), so its card has words, and each says which help or page it was read in (`grok_real_card_tests.rs` holds the words themselves).
+    assert!(VendorId::Grok.spec().power.is_known());
+    assert!(VendorId::Grok.spec().power.words.iter().all(|word| word.why.contains("1.0.89") || word.why.contains(".md")), "a fact that a real help or a page gave says which");
     // The cards that WERE read from a help of their own say where: the file that the help is kept in, and the day.
     for vendor in [VendorId::Claude, VendorId::Codex, VendorId::Cursor, VendorId::Omp, VendorId::OpenCode] {
         let table = vendor.spec().power;

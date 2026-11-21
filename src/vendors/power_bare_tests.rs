@@ -102,13 +102,14 @@ fn the_other_eight_cards_read_as_they_did_and_only_claude_says_what_a_plain_star
         ("cursor", Level::Safe, Level::Safe),
         ("opencode", Level::Safe, Level::Safe),
         ("gemini", Level::Safe, Level::Safe),
-        ("grok", Level::Unknown, Level::Unknown),
+        // Mended to the NEW fact (pack_grok_real_look_card_m): Grok has a table (its real help and its page of permissions); a plain start of it asks for nothing and it is Safe at least, with no `bare` row: its Thread lists no mode.
+        ("grok", Level::Safe, Level::Safe),
         ("dsh", Level::Unknown, Level::Unknown),
         // Mended to the new fact (the card of Droid): a row for it, the nine others being what they were. Its words are those of `droid exec`; a plain start of `droid` asks for none
         // of them, and its floor is the read-only one.
         ("droid", Level::Safe, Level::Safe),
         // Mended to the new fact: Hermes Agent is the eleventh card and has no table of power (what a word of its start line allows is not known: its permission
-        // choice is an option of the session), so, like Grok and dsh, a plain start of it is read as Unknown.
+        // choice is an option of the session), so, like dsh, a plain start of it is read as Unknown.
         ("hermes", Level::Unknown, Level::Unknown),
         // Antigravity, the twelfth card: `agentMode` is `auto` where it is available (v1.5.7+), so a start that names no mode may change files without asking.
         ("antigravity", Level::Edits, Level::Edits),

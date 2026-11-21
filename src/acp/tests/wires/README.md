@@ -41,7 +41,7 @@ Which of the agents of Cursio have a wire here, and why the others have none.
 | Cursor Agent | `cursor` | none | its sessions are kept in a store that only it can edit, and the owner has not said yes |
 | OpenCode | `opencode` | none | the same: its sessions are kept in a store that only it can edit |
 | Gemini CLI | `gemini` | none | not installed on the machine that records |
-| Grok | `grok` | none | not installed on the machine that records |
+| Grok | `grok` | none | run for real once (2026-11-21, a private home, no tap): its `initialize`, `session/new` and `session/list` answers and a turn that reads a file are typed from the scrubbed records into `src/acp/tests/grok_real_wire.rs`; no wire of it is kept here, and no turn with a real model was seen |
 | dsh | `dsh` | `dsh-0.0.1-handshake`, `dsh-0.0.1-pong`, `dsh-0.0.1-cancel` | |
 | Droid | `droid` | none | its answer to `initialize` was read once, with no sign-in, and typed into a test (`src/acp/tests/droid_dialect.rs`); nothing was recorded with the tap, and no signed-in session of it was seen |
 | Hermes Agent | `hermes` | none | no wire of the real program is kept here: its handshake and three turns were looked at once and not scrubbed into a file; the capture under `src/vendors/traces/hermes/` is of a stand-in and is not a recording |

@@ -205,6 +205,10 @@ mod grok_tune_tests;
 mod grok_real_hooks_tests;
 #[cfg(test)]
 mod grok_customize_tests;
+#[cfg(test)]
+mod grok_trust_screen_tests;
+#[cfg(test)]
+mod grok_real_card_tests;
 // What the Gemini CLI card says of the one fault of its own that a page names (its hooks over ACP) and where it stops saying it.
 #[cfg(test)]
 mod gemini_tune_tests;

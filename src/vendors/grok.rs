@@ -66,8 +66,63 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
-/// How Grok lists its sessions: Cursio reads no file of Grok's (the file format is not known), and Grok says what it has when it is asked (ACP `session/list`, which its `initialize` lists
-/// among its session capabilities as Gemini CLI's and Droid's do, and whose answer `asked` keeps).
+/// What a start line of Grok may do (`power.rs`): the words of its help (1.0.89, run for real on 2026-11-21: `help.txt` of the records) and of the guide's pages of permissions (`22-permissions-and-safety.md`) and
+/// of its sandbox (`18-sandbox.md`). A plain start asks for nothing by its words. The Thread (`grok agent stdio`) begins in ask mode (the page: "`grok -p` and `grok agent` start in ask mode"); the SCREEN begins in
+/// auto-review, which `bare` cannot say, for `bare` names a row of the Thread's modes and the Thread lists none (SEEN): so a plain Manager of Grok is read at the floor, which under-reads a screen and is the safe
+/// direction for a Manager, and a plain helper asks for nothing (owed: whether the default of a screen is a word that Cursio should read as `Edits`).
+const POWER: super::power::PowerTable = super::power::PowerTable {
+    floor: super::power::Level::Safe,
+    words: &[
+        super::power::PowerWord {
+            flags: &["--always-approve"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "its help (1.0.89): `--always-approve  Auto-approve all tool executions`; `22-permissions-and-safety.md`: always-approve passes tool calls through, and `deny` rules, hooks and some shell `ask` rules still apply",
+        },
+        super::power::PowerWord {
+            flags: &["--yolo"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "`22-permissions-and-safety.md` (and the headless page): `--always-approve` has the alias `--yolo`; not in the help of 1.0.89, which hides it, so this is the page's and was not run",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("bypassPermissions"),
+            level: super::power::Level::Full,
+            why: "its help (1.0.89) lists `--permission-mode <MODE>` with `bypassPermissions`; `22-permissions-and-safety.md`: `bypassPermissions` is always-approve (`deny` rules and hooks still apply)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("acceptEdits"),
+            level: super::power::Level::Edits,
+            why: "its help (1.0.89) lists `acceptEdits`; `22-permissions-and-safety.md`: `acceptEdits` runs file edits without a prompt",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("auto"),
+            level: super::power::Level::Edits,
+            why: "its help (1.0.89) lists `auto`; `22-permissions-and-safety.md` (Auto-review): it checks many tool calls before they run and routine local work often proceeds; read as Edits, for the ladder has no step between asking and files (as Claude Code's `auto` is)",
+        },
+        super::power::PowerWord {
+            flags: &["--allow", "--allowedTools", "--allowed-tools"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: its help (1.0.89) names `--allow <RULE>` (aliases `--allowedTools` and `--allowed-tools`), and how wide a rule is cannot be read from the word (it may allow one command or every tool); nothing is refused for what is not understood",
+        },
+        super::power::PowerWord {
+            flags: &["--sandbox"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: its help (1.0.89) names `--sandbox <PROFILE>`, and `18-sandbox.md` says that sandbox mode is off by default and a profile narrows what the agent can reach, so no profile asks for more",
+        },
+    ],
+    mode_power: &[],
+    bare: None,
+};
+
+/// How Grok lists its sessions: Cursio reads no file of Grok's, and Grok says what it has when it is asked (ACP `session/list`, which its own `initialize` lists among its session capabilities: `list`, `resume`
+/// and `close`, and no `fork` (SEEN on 1.0.89), and whose answer `asked` keeps). The shape of that answer was SEEN too, with one session in it: `{sessions: [{sessionId, cwd, title, updatedAt, _meta}]}`;
+/// `acp/tests/grok_real_wire.rs` gives it to `acp::list` and to `asked`. The files of the sessions under `~/.grok/sessions/` have a layout that the guide describes and no record here shows: no reader is written.
 pub struct GrokAsked;
 
 pub static ASKED: GrokAsked = GrokAsked;
@@ -95,14 +150,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     default_acp_command: Some("grok --no-auto-update agent stdio"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
+    // None, and it should say `Some("")`: the real help is `Usage: grok [OPTIONS] [PROMPT] [COMMAND]` with `[PROMPT]  Initial prompt for the interactive session` (SEEN, 1.0.89), so the first words of a
+    // start can be the last argument of its line. The second place that holds this fact, `agents::first_words_flag`, says `None` too and is not a file of this card (`grok_real_card_tests.rs` pins both and says
+    // so): the two are mended together, and a prompt on the line would still meet the question of a folder that is new first (`first_screen` below).
     initial_prompt_flag: None,
     config_env_var: Some("GROK_HOME"),
     config_env_vars: &["GROK_HOME"],
     default_home_rel: ".grok",
-    // Grok saves every conversation under `~/.grok/sessions/`, keyed by the working folder, the same for its own screen, headless and ACP (its sessions page): `grok sessions
-    // list|search|delete`, `grok export` and `grok import` are its commands for them, and `--resume [ID]`, `-c`, `-s UUID` and `--fork-session` go back to one. Nothing of Cursio reads
-    // those files: unknown: the file format; a sample file of one real turn is owed. So this is false, as it must be while `sessions` is None; what it lists is what Grok says when it is asked
-    // (`asked_sessions`).
+    // Grok saves every conversation under `~/.grok/sessions/<encoded-cwd>/<session-id>/`, the same for its own screen, headless and ACP (its sessions page, `17-sessions.md`: `updates.jsonl`,
+    // `chat_history.jsonl`, `summary.json`, `signals.json` ...): `grok sessions list|search|delete`, `grok export` and `grok import` are its commands for them, and `--resume [ID]`, `-c`, `-s UUID` and
+    // `--fork-session` go back to one. That layout is the page's: no sample file of the real run was kept with its records, and nothing of Cursio reads those files (a reader is not written here). So
+    // this is false, as it must be while `sessions` is None; what it lists is what Grok says when it is asked (`asked_sessions`).
     keeps_local_session_files: false,
     link_keeps_address: true,
     elicit_other_suffix: None,
@@ -136,17 +194,21 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[],
     hooks: Some(&HOOKS),
     sessions: None,
+    // `NO_QUIRKS` holds for what the wire of the real run showed: a read turn's `tool_call` `read_file` (no kind), its update of kind `read` titled ``Read `notes.txt` `` and the `completed` with no kind are read by the default
+    // as one read that ends, with no ask (`acp/tests/grok_real_wire.rs`, from `acp_hooks.json`). A write, a shell command and a permission offer were not run, so the default's reading of THEIR words is not
+    // proven for Grok (owed: one real turn that writes a file and one that runs a command).
     acp_quirks: &super::NO_QUIRKS,
-    // Its sessions are the ones it says it has when it is asked, as Gemini CLI's and Droid's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
+    // Its sessions are the ones it says it has when it is asked (`ASKED` above; `session/list` answered with one session on 1.0.89, SEEN): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
         ink: super::MarkInk::Mono,
         source: "no xAI icon is on this Mac (Grok Bot.app is another product): not sampled, and no colour is invented",
     },
     settings_sheet: None,
-    // Grok: lime, a choice of this table (no xAI icon was sampled, see `mark`); columns that rise and fall. Nothing of Grok 1.0.89 past `initialize` was seen, so no word is named for
-    // the top of its row; the one recorded `session/new` of it (1.0.41, a third party's capture) lists a level of thinking, `reasoning_effort`, with four stops, and the Thread's
-    // slider is drawn from what an agent lists (`acp::tests::grok_dialect` pins that for this shape).
+    // Grok: lime, a choice of this table (no xAI icon was sampled, see `mark`); columns that rise and fall. SEEN on 1.0.89: `session/new` lists the model alone (`configOptions` has just `model`), so a Thread of the
+    // stand-in model drew no level at all. A model that reasons may list one: the help names `--reasoning-effort` (alias `--effort`) with no level, and the 1.0.41 capture (a third party's) had `reasoning_effort` with
+    // four stops. No word is named for the top of its row (none is invented), and the slider is drawn from what an agent lists (`acp::tests::grok_dialect` pins that for the older shape,
+    // `acp/tests/grok_real_wire.rs` the newer).
     effort_look: EffortLook {
         word: None,
         rainbow: false,
@@ -156,9 +218,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0x5C8A12, glow: 0x8DBE2A },
         ramp: Ramp::Blocks,
     },
-    // `unknown`: our code knows that Grok has permission prompts (its hook words) and nothing of what a start word of it changes. No help of
-    // Grok was seen on a real machine (not seen on a real help), so no word is named; fix120 (d2) looked again and a flag is not guessed.
-    power: super::power::NO_POWER,
+    // The words of its help (1.0.89, SEEN) and of the guide's pages of permissions and sandbox: `POWER` above.
+    power: POWER,
     // Grok is published as the npm package `@xai-official/grok`: the ACP registry's entry runs `npx @xai-official/grok@1.0.89 agent stdio`, and that package
     // installed with npm gives the `grok` program (read on 2026-11-18). No page says that `grok update` takes its newest version from the same place, so
     // the row may name a version a little ahead of or behind the one that the line installs.
@@ -166,11 +227,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The command `grok update` is in Grok's CLI reference (docs.x.ai/build, the page of the CLI reference), as the agent's updater. Nothing was run: a real
     // `grok update` on a copy that npm installed is owed, for an updater may say that an npm copy is updated by npm.
     update_line: Some("grok update"),
-    // Nothing is known of its modes: no session start of Grok is among the fixtures of `chat_options.rs`.
+    // None: the `session/new` of 1.0.89 lists no mode at all (SEEN: `modes` is absent), so no read-only mode of its Thread is known.
     side: super::side::NO_SIDE,
-    // Not with certainty. The answer of `grok agent stdio` 1.0.89 to `initialize` (the registry's version, asked on 2026-11-18 and nothing more) says `loadSession: true` and lists
-    // `close`, `list` and `resume` among its session capabilities; that answer is not recorded here (`traces/` has none of Grok), and a claim at the start is not a go-back that was seen.
-    wake: super::wake::Wake::Never("it says at its start that it loads and resumes a session, but none is recorded in `traces/` and nobody has seen it go back with its history"),
+    // Not with certainty. The answer of `grok agent stdio` 1.0.89 to `initialize` is recorded now (SEEN on 2026-11-21, `acp/tests/grok_real_wire.rs`): `loadSession: true` and `close`, `list` and `resume`
+    // among its session capabilities. That is still a claim at the start, and the rule of `wake.rs` asks for a go-back that was SEEN: no `session/load` or `session/resume` of Grok was run, and the window check's
+    // round trip to its screen and back kept the rows of the Thread itself, which does not show that Grok told the history again. Owed: one real wake of a quiet Thread (does `session/load` replay the history, and
+    // does the next turn know it).
+    wake: super::wake::Wake::Never("its real handshake says it loads and resumes a session, but no go-back by session/load or session/resume was run and nobody has seen it come back with its history"),
     // `Stdio` is the baseline of the protocol and what every card but one has. The real `initialize` of 1.0.89 lists `mcpCapabilities {http: true, sse: true}` (SEEN, `acp/tests/grok_real_wire.rs`), and no turn
     // that calls a tool of Cursio's own `--tools` server over `grok agent stdio` was run: whether Grok starts the program that a `session/new` names and talks to it is NOT seen, and owed to the
     // orchestrator with the real program.
@@ -186,23 +249,34 @@ pub const SPEC: VendorSpec = VendorSpec {
     known_bad: &[],
     // The one variable that a page names as a way in is `XAI_API_KEY` (the enterprise page, above). `GROK_API_KEY` stood here too and is on no page that was read: a person who had set it
     // was shown as signed in by a word that the program may not read, and the Agents page offered it as a way in (b2827).
+    // THE QUESTION OF A FOLDER THAT IS NEW is not a field of this struct, so it is said here and held by `grok_trust_screen_tests.rs` (the screen of a first run is `fixtures/grok_trust_first.txt`): the first
+    // run of a folder that Grok has not met asks, on its SCREEN, `Do you trust the contents of this directory?` with `Yes, proceed  y` and `No, quit  n` (SEEN, 1.0.89; the default is quit: Return on it ended the
+    // program), and on a first run it comes AFTER the sign-in. Until it is answered the user's hooks are not read (`grok inspect --json`: `projectTrusted: false`, `hooks: []`), so a pane of a new folder shows no
+    // `Working` and no `Done`. A Thread (`agent stdio`) is not asked. The answer is the PERSON's: Cursio sends no key for it, and the typing guard that holds a helper's message does not know this question
+    // (`grok_trust_screen_tests.rs`, `known_gap_...`). What the sentence below promises is true once the folder is trusted; a word for that in it is a visible change and the owner's to decide.
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { vars: &["XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
+    // `-m, --model <MODEL>` is an option of the TOP-LEVEL command: `grok agent stdio -m X` is an error (`unexpected argument '-m' found`, SEEN), so the flag goes on the line of a screen and never on a Thread's.
     terminal_model_flag: Some("--model"),
-    // `grok --resume <id>` goes back to a session in its own screen (its sessions page: every conversation is saved under `~/.grok/sessions/` and it is the same for its screen, headless and ACP). NOT seen:
-    // that the id that a Thread's `session/new` gives is the id that `--resume` takes, and `grok --resume` of such an id on a real Grok opening the same conversation; that is owed to one run of the real
-    // program. `-s/--session-id` names a NEW session and is never typed, and `-c` takes the last one, which is not the one of this Thread. `--fork-session` is on the page and its page does not show it WITH
-    // `--resume`, so no words fork a session in its screen (`fork: No`) until one real run says so.
+    // `grok --resume <id>` goes back to a session in its own screen: the help says `-r, --resume [<SESSION_ID_OR_TITLE>]  Resume a session by ID or title` and the sessions page that a conversation is saved under
+    // `~/.grok/sessions/` the same for its screen, headless and ACP. SEEN in ONE run (one run is not a proof for every case): the id that a Thread's `session/new` gave (`01a1fd93-c43e-7283-a773-2a5935740b40`,
+    // `acp_hooks.json`) is the id that the hooks of that session carried and the id that `session/list` listed afterwards (`acp_list_full.json`), so a Thread's id was a session id of Grok's own. SEEN in a real window
+    // too (the orchestrator's check of 2026-11-21, `FACTS.md`, "IN A REAL WINDOW"): a Thread that had answered a turn went to the agent's own screen and the screen showed the same conversation, and back. The
+    // line that window typed is not among the records, so that is not a pin of the words of `resume_words`; they are the help's. `-s/--session-id` makes a NEW session with a UUID and is never typed, and `-c/--continue`
+    // takes the last one of the folder, which may not be the one of this Thread. `--fork-session` is named by the help WITH resuming (`When resuming, create a new session ID instead of reusing the original`) and by
+    // the headless page (`With -r/-c, fork into a new session ID`; alone it is ignored with a warning), so the screen forks with the words below, as Claude Code's does. No fork was run: the id the fork gets, and
+    // whether it shows in `session/list`, are owed.
     session: super::session_facts::SessionFacts {
         resume_words: &["grok", "--resume"],
         format: None,
-        fork: super::session_facts::ForkOnScreen::No,
+        fork: super::session_facts::ForkOnScreen::ResumeFlag(&["--resume", "{id}", "--fork-session"]),
         native_source: None,
         wire: "grok",
         in_a_thread: super::session_facts::InAThread::Never,
     },
+    // False: Cursio writes no `[mcp_servers.NAME]` table for Grok (the reasons are at `mcp_config_rel`); `grok mcp add` is the way in.
     mcp_install: false,
     extension: None,
     hook_words: super::hook_words::HookWords { runs_hook_command: true, ..super::hook_words::HookWords::NONE },
@@ -216,15 +290,19 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
-    // Grok's CLI reference lists the command `grok version`. No page shows that the program also takes `--version`, so the read asks it with the word the
-    // reference gives, and what it prints is not on a page either: a line with no version in it is no version and no guess (`update_check::agents::look`).
+    // Grok's CLI reference lists the command `grok version` (alias `v`). SEEN on 1.0.89: `grok version` and `grok --version` both exit 0 and print the same line, `grok 1.0.89 (28be5bb1bf65) [stable]` (the help
+    // lists `-v, --version` too). The read keeps the word the reference gives, which `version_args_tests.rs` pins, and takes the version out of that line (the build's hash has no dots: `grok_real_card_tests.rs`).
+    // A line with no version in it is no version and no guess (`update_check::agents::look`).
     version_args: Some(&["version"]),
+    // The default: nothing seen is slower. SEEN: `initialize` answered in 0.3 s and `session/new` in 0.2 s (`acp_hooks.json`), and a window's switch to its screen drew the first frame 576 ms after (`switch-timeline.jsonl`
+    // of the window check), all under the default (`chat_ui/window_tests/silent_start.rs` pins the seconds of every card).
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     first_session_within_secs: None,
     customize: CUSTOMIZE,
-    // Its CLI reference names `-m/--model` (so `terminal_model_flag` above), but no saved `--help` of Grok was read, and whether the id of the model that a Thread shows is what `-m` takes
-    // has not been seen: a wrong id would start its own screen on a model it does not have, so nothing is put on its line until one real switch says so (Seen, not mended).
-    terminal_picks: super::terminal_picks::TerminalPicks::NONE,
+    // The real help of 1.0.89 names `-m, --model <MODEL>  Model ID to use` (`terminal_model_flag` above), and the id was SEEN to be the Thread's own: a screen started with `-m glm-5.3-flash` drew `glm-5.3-flash` in
+    // the border of its input box, and that is one of the ids that `session/new` lists as a model. So the model of a Thread goes on the line of its SCREEN (`grok --model ID --resume SESSION`). The level does not: the help
+    // names `--reasoning-effort <EFFORT>` (alias `--effort`) and lists no level, and the `session/new` that was seen offers the model alone, so no word of a level is the card's (owed: the levels, from a run of a model that reasons).
+    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     // No page says that a setting of Grok forces a level of thinking on every session; the pages that were read name only `model.api_key` and `model.env_key` under `[model]`.
     forced_effort: None,
     // The plan's table (section 4) did not check Grok on Windows: nothing is written.
@@ -233,16 +311,16 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No reader (build272): Grok keeps no list of what runs that a program which only looks can read.
     #[cfg(feature = "gui")]
     running: None,
-    // No mode of Grok is known, and the one recorded `session/new` of it (an older Grok, 1.0.41, a third party's capture) lists none: it gives the model and the level of its thinking as
-    // options, and its permissions come as the four offers of each ask. A mode that nobody has seen is a quiet dot, so the table is empty (`--always-approve` is a flag of its start and
-    // not a mode: its CLI reference names it, and no row of its power table says what it allows yet, Seen, not mended).
+    // None: the `session/new` of 1.0.89 lists no mode (SEEN: `modes` is absent and `configOptions` has the model alone), and the 1.0.41 capture (a third party's) listed none either. Its SCREEN has modes of its own
+    // (`Shift+Tab:mode`, and the input box read `deepseek · auto-review` in a real window), and the permission mode of its hooks said `default`: none of those words reaches a Thread, so a mode is a quiet dot and
+    // the table is empty (`--always-approve` is a flag of its start and not a mode: its row is in the power table).
     mode_look: super::mode_look::NO_MODE_LOOK,
     // No command of Grok CLI opens a second screen onto a session that runs (`screens.tsv` of build273).
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Grok CLI on it" },
     air: &[],
     #[cfg(feature = "gui")]
-    model_list: super::model_list::ModelList::None { why: "no saved help of its program names a command that lists the models, and no recorded session of it shows one that leaves nothing behind" },
+    model_list: super::model_list::ModelList::None { why: "its help names `grok models` (List available models and exit, SEEN in the help of 1.0.89) but nothing that it printed was recorded, so no reader of its lines is written, and no recorded session of it shows a one-shot that leaves nothing behind" },
     screen_only: &[],
 };
 

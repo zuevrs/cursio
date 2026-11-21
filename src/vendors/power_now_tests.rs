@@ -115,7 +115,8 @@ fn a_mode_that_says_nothing_or_that_no_row_names_leaves_the_words_to_decide() {
         ("claude --dangerously-skip-permissions", Level::Full),
         ("codex --full-auto", Level::Edits),
         ("pi", Level::Full),
-        ("grok", Level::Unknown),
+        // Mended to the NEW fact (pack_grok_real_look_card_m): Grok has a table, and a plain start of it is its floor.
+        ("grok", Level::Safe),
         ("dsh", Level::Unknown),
     ] {
         assert_eq!(read(line, None), Some((wanted, None)), "{line}");
@@ -152,7 +153,8 @@ fn a_manager_that_cannot_be_read_has_no_reading_and_no_mode_makes_it_one() {
 #[test]
 fn a_card_that_names_no_mode_is_read_by_its_words_whatever_mode_is_said() {
     for mode in ["plan", "yolo", "bypassPermissions", "read-only"] {
-        assert_eq!(read("grok", Some(mode)), Some((Level::Unknown, None)), "{mode}");
+        // Mended to the NEW fact (pack_grok_real_look_card_m): Grok names no mode (SEEN), so its words decide, and a plain `grok` is Safe.
+        assert_eq!(read("grok", Some(mode)), Some((Level::Safe, None)), "{mode}");
         assert_eq!(read("pi", Some(mode)), Some((Level::Full, None)), "{mode}");
     }
 }
@@ -209,7 +211,8 @@ fn a_helper_is_refused_or_let_through_by_the_mode_its_manager_is_in() {
         assert!(verdict_in(Level::Full, "lead", Some(&dsh), mode).is_ok(), "{mode:?}");
     }
     assert!(verdict_in(Level::Full, "lead", Some(&dsh), Some("plan")).is_err());
-    assert!(verdict_in(Level::Full, "lead", Some(&words("grok")), Some("plan")).is_ok());
+    // Mended to the NEW fact (pack_grok_real_look_card_m): Grok is a card with words now, and a plain Grok is Safe whatever mode is said (it names none), so a Full helper under it is refused.
+    assert!(verdict_in(Level::Full, "lead", Some(&words("grok")), Some("plan")).is_err());
     // A helper whose own level is not known asks for nothing that is known: never refused.
     assert!(verdict_in(Level::Unknown, "lead", Some(&plain), Some("plan")).is_ok());
 }

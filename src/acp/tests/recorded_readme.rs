@@ -121,10 +121,11 @@ fn an_agent_that_is_not_recorded_has_its_reason_and_the_two_that_the_owner_has_n
         assert_eq!(wires, "none", "{key} is not recorded");
         assert!(why.contains("store that only it can edit"), "{key}: the reason is the store of its sessions: {why:?}");
     }
-    for key in ["gemini", "grok"] {
-        assert_eq!(&row(key)[2], "none", "{key} is not recorded");
-        assert!(row(key)[3].contains("not installed"), "{key}: {:?}", row(key)[3]);
-    }
+    assert_eq!(&row("gemini")[2], "none", "gemini is not recorded");
+    assert!(row("gemini")[3].contains("not installed"), "gemini: {:?}", row("gemini")[3]);
+    // Mended to the NEW fact (pack_grok_real_look_card_m): Grok was run for real once (2026-11-21) and nothing was recorded with the tap, so its row says where its answers are typed and no longer says that it is not installed.
+    assert_eq!(&row("grok")[2], "none", "no wire of grok is kept");
+    assert!(row("grok")[3].contains("grok_real_wire.rs") && row("grok")[3].contains("no tap"), "grok: {:?}", row("grok")[3]);
     // Hermes Agent has a capture of a stand-in and no wire of the program: the table says that, so that nobody takes the capture for a recording.
     assert_eq!(&row("hermes")[2], "none", "no wire of the real program is kept");
     assert!(row("hermes")[3].contains("stand-in") && row("hermes")[3].contains("not a recording"), "{:?}", row("hermes")[3]);
