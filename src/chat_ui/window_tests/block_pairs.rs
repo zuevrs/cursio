@@ -1,6 +1,6 @@
 //! The room between two blocks of an answer is the pair's (`code_blocks::gap_between`), read from the boxes that the window draws: the block under a
-//! heading stands `HEADING_AFTER` under it, a heading stands `HEADING_BEFORE` under what is over it, a list stands `LIST_BEFORE` under the paragraph over it, and every other
-//! pair stands a `BLOCK_GAP` apart.
+//! heading stands `HEADING_AFTER` under it, a heading stands `HEADING_BEFORE` under what is over it, a list stands `LIST_BEFORE` under the paragraph over it, what follows a
+//! list stands `LIST_AFTER` under it, and every other pair stands a `BLOCK_GAP` apart.
 //! The same numbers, pair by pair, for an answer that is one row of the list and for one that is cut into a row for each block, at every width: the
 //! library has no gap of its own for a heading, so Cursio sets the room itself, and a long answer is the same answer as a short one.
 
@@ -14,7 +14,7 @@ fn kind_of(name: &str) -> &str {
 }
 
 /// What stands between each block of the answer of item 1 and the one under it: the two kinds and the room between their boxes.
-fn pairs(drawn: &Dump) -> Vec<(String, String, f32)> {
+pub(super) fn pairs(drawn: &Dump) -> Vec<(String, String, f32)> {
     drawn.blocks_of(1).windows(2).map(|pair| (kind_of(&pair[0].name).to_string(), kind_of(&pair[1].name).to_string(), pair[1].top - pair[0].bottom)).collect()
 }
 
@@ -23,7 +23,7 @@ pub(super) fn said_in(name: &'static str, text: &str) -> Scene {
     Scene::new(name, said)
 }
 
-fn pair(above: &str, below: &str, pt: f32) -> (String, String, f32) {
+pub(super) fn pair(above: &str, below: &str, pt: f32) -> (String, String, f32) {
     (above.to_string(), below.to_string(), pt)
 }
 
@@ -49,7 +49,7 @@ fn pairs_of_the_cut_answer() -> Vec<(String, String, f32)> {
     cut
 }
 
-fn same(read: &[(String, String, f32)], want: &[(String, String, f32)], what: &str) {
+pub(super) fn same(read: &[(String, String, f32)], want: &[(String, String, f32)], what: &str) {
     let kinds = |list: &[(String, String, f32)]| list.iter().map(|(above, below, _)| format!("{above} > {below}")).collect::<Vec<_>>();
     assert_eq!(kinds(read), kinds(want), "{what}: the blocks are the ones that the text has");
     for ((above, below, pt), (_, _, want)) in read.iter().zip(want) {
@@ -98,7 +98,8 @@ fn a_heading_paragraph_list_and_rule_in_a_long_answer_have_the_rooms_of_their_pa
     let drawn = dump(cx, handle, &view, 700.0);
     let read = pairs(&drawn);
     assert_eq!(read.len(), 39, "forty blocks have 39 pairs");
-    let part = [pair("heading", "prose", HEADING_AFTER), pair("prose", "list", LIST_BEFORE), pair("list", "rule", BLOCK_GAP), pair("rule", "heading", HEADING_BEFORE)];
+    // MENDED to the new fact (the zone of the rows, S12-09): the rule under the list is `LIST_AFTER` from it, and not a block gap.
+    let part = [pair("heading", "prose", HEADING_AFTER), pair("prose", "list", LIST_BEFORE), pair("list", "rule", LIST_AFTER), pair("rule", "heading", HEADING_BEFORE)];
     let want: Vec<_> = part.iter().cycle().take(39).cloned().collect();
     same(&read, &want, "the long answer at 700");
 }

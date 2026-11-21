@@ -423,6 +423,10 @@ const LIST_BEFORE: f32 = S2;
 /// The room between the items of a list that Cursio draws itself (the top-level lists of an answer): Cursor's list item gap, 8 px, a step of
 /// the S scale, as it was at r62 (it was S1, a tight list, before). On a line of 24 it is a third of a line, and still tighter than the blocks.
 const LIST_GAP: f32 = S2;
+/// The room under a list, from its last item to the block that follows it: Cursor's `--conversation-list-after-gap`, 18 px, two over a block gap, so that a list is closed off before
+/// the words go on (the room before it, `LIST_BEFORE`, and between its items, `LIST_GAP`, are 8). It is for every block that is not a heading: a heading keeps the room that it has over
+/// what it follows (`HEADING_BEFORE`). The same rule for an answer that is one row, one that is cut into a row for each block, and the body of a fold (`code_blocks::gap_between`).
+const LIST_AFTER: f32 = 18.0;
 /// How big code and what a tool printed are: in the mono font, one size with the title of a row (`THREAD_ROW`) so that a line that has both
 /// has one baseline, and a point under the prose.
 const CODE: f32 = 14.0;
