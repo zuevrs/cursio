@@ -460,10 +460,21 @@ const PILL: f32 = 99.0;
 /// still off the ladder, and the table of exceptions did not grow. `chat_ui::tests::field_corner` pins it to the design's number. It was 20 while the one row was 44; the share of the row
 /// is the same 0.45 at 18 on the row of 40.
 pub(crate) const FIELD_CORNER: f32 = 18.0;
+/// The other corner outside the ladder, the Thread's own for the box of what the user said (`chat_ui::USER_RADIUS`, his A1044a-b: Cursor rounds the surface of its conversation at
+/// 12, its `--cursor-radius-xl`, and the Thread follows it where it is the conversation; every card keeps the 10 of `design::R_CONTROL`). It is known as that number only where the
+/// call names it by its own name, as the field's is, so a bare 12 anywhere else is still off the ladder and the table of exceptions did not grow.
+/// `chat_ui::tests::zone_s12_numbers` pins it to the Thread's number.
+pub(crate) const USER_CORNER: f32 = 12.0;
 
-/// Whether every value of a corner is a corner there may be: a rung of the ladder, a pill, or the field's own where the call says `R_FIELD`.
+/// Whether every value of a corner is a corner there may be: a rung of the ladder, a pill, or the field's own where the call says `R_FIELD`, or the box of a message where it says
+/// `USER_RADIUS`.
 fn on_the_ladder(values: &[f32], radius: &str) -> bool {
-    values.iter().all(|value| CORNERS.contains(value) || *value >= PILL || (*value == FIELD_CORNER && radius.contains("R_FIELD")))
+    values.iter().all(|value| {
+        CORNERS.contains(value)
+            || *value >= PILL
+            || (*value == FIELD_CORNER && radius.contains("R_FIELD"))
+            || (*value == USER_CORNER && radius.contains("USER_RADIUS"))
+    })
 }
 
 /// Every corner a program asks for: (where the call is, the radius as it is written). `.rounded(..)` and the one-sided
@@ -880,6 +891,18 @@ fn the_fields_own_corner_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_
     assert!(!on_the_ladder(&[14.0, 20.0], "px(design::R_FIELD)"), "the name does not pardon a number that is not the field's (20 was, until the one row was 40)");
     assert!(!on_the_ladder(&[12.0], "px(R_FIELD - 8.0)"), "nor a sum that only has the name in it");
     assert!(!CORNERS.contains(&FIELD_CORNER), "the ladder itself did not grow a fifth rung");
+}
+
+#[test]
+fn the_corner_of_the_box_of_a_message_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_what_it_was() {
+    assert!(on_the_ladder(&[USER_CORNER], "px(USER_RADIUS)"), "the corner of the box of a message named as itself");
+    assert!(on_the_ladder(&[USER_CORNER], "px(super::USER_RADIUS)"));
+    assert!(!on_the_ladder(&[USER_CORNER], "px(12.0)"), "a bare 12 is off the ladder, wherever it stands");
+    assert!(!on_the_ladder(&[USER_CORNER], "px(radius)"), "and so is a 12 that goes by another name");
+    assert!(!on_the_ladder(&[USER_CORNER], "px(R_FIELD)"), "the field's name does not pardon it");
+    assert!(!on_the_ladder(&[FIELD_CORNER], "px(USER_RADIUS)"), "nor does the box's name pardon the field's 20");
+    assert!(!on_the_ladder(&[11.0], "px(USER_RADIUS - 1.0)"), "the name does not pardon a number that is not the box's");
+    assert!(!CORNERS.contains(&USER_CORNER) && USER_CORNER != FIELD_CORNER, "the ladder itself did not grow a fifth rung");
 }
 
 // ---- the cards ----------------------------------------------------------------------------------------------------------------------
