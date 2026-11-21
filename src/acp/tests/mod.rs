@@ -841,6 +841,7 @@ mod codex_waits;
 mod codex_note_late;
 mod plan_holds;
 mod stop_marker_replay;
+mod replay_context;
 mod claude_helpers_visible;
 mod codex_spare_row;
 mod claude_rate_limit;

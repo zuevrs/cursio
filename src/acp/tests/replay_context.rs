@@ -1,0 +1,79 @@
+//! The context that Gemini CLI writes at the head of every session of its own is no message of the person. Loading a saved session, the program tells that
+//! record again with the rest as a message of the user (SEEN on 0.68.0: `<session_context>`, its date, its system and a tree of the folder, between 5,454 and
+//! 10,178 characters as the program patches it), then the words that the person typed as a second one, and neither chunk has a `messageId`: the Thread joined
+//! them into ONE message of the person, the whole preamble with the words glued to its closing tag. The replay leaves the preamble out, as it leaves out the
+//! wake report of a helper, and only when a chunk is the whole of it, both tags. Chunks in the recorded order and of the recorded sizes, no real agent.
+
+use super::*;
+
+/// A preamble of the shape that was seen: its opening tag and sentence, a tree of a folder of `files` lines, its closing tags. 200 lines are about the
+/// shorter preamble that was seen, 380 the longer one.
+fn gemini_preamble(files: usize) -> String {
+    let tree: String = (0..files).map(|at| format!("src/part_{at}/module_{at}.rs\n")).collect();
+    format!(
+        "<session_context>\nThis is the Gemini CLI. We are setting up the context for our chat.\nToday's date is Saturday, November 21, 2026.\n\
+         <loaded_context>\n<project_context>\n{tree}</project_context>\n</loaded_context>\n</session_context>"
+    )
+}
+
+/// A `user_message_chunk` of `words` that names no message, as Gemini CLI tells every one of them.
+fn user_chunk_of(words: &str) -> Value {
+    json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": words}})
+}
+
+/// Every draw that these updates make, in order, with the last words of the user made whole as the end of a load makes them.
+fn drawn(updates: &[Value]) -> Vec<Draw> {
+    let mut transcript = Transcript::default();
+    let mut draws: Vec<Draw> = updates.iter().flat_map(|update| transcript.update(update)).collect();
+    draws.extend(transcript.whole_asked());
+    draws
+}
+
+/// The words of the messages of the person among `draws`, in order.
+fn messages_of_the_person(draws: &[Draw]) -> Vec<&str> {
+    draws.iter().filter_map(|draw| if let Draw::Asked(words, _) = draw { Some(words.as_str()) } else { None }).collect()
+}
+
+#[test]
+fn the_context_that_gemini_wrote_is_no_message_of_the_person_and_is_not_glued_to_the_first_one() {
+    // The sizes of the two preambles that were seen: the shorter is under what is kept of a message of the user (the words of the person came out glued to
+    // its end), the longer is over it (a check that read what is kept of the message, and not the chunk, would not find its closing tag).
+    for (files, longer) in [(200, false), (380, true)] {
+        let preamble = gemini_preamble(files);
+        assert_eq!(preamble.len() > 10_000, longer, "the helper makes the size that is meant: {} bytes", preamble.len());
+        // The order of the real replay: the preamble, the words of the person, the answer, and no id on any of them.
+        let draws = drawn(&[user_chunk_of(&preamble), user_chunk_of("Reply with the single word ready."), said("ready")]);
+        assert_eq!(messages_of_the_person(&draws), ["Reply with the single word ready."], "{files} lines: the first message is what the person typed");
+        assert!(!format!("{draws:?}").contains("session_context"), "{files} lines: nothing of the preamble is drawn");
+        assert!(
+            matches!(draws.as_slice(), [Draw::Asked(..), Draw::Said { text, .. }] if text == "ready"),
+            "{files} lines: the answer is drawn after the message and nothing else is: {draws:?}"
+        );
+    }
+}
+
+#[test]
+fn words_that_only_mention_the_tag_are_a_message_and_stay_whole() {
+    for words in [
+        // The tag inside a sentence.
+        "please explain the <session_context> block of this log",
+        // The end of a sentence is not the end of a preamble: both tags are wanted.
+        "the log ends with </session_context>",
+    ] {
+        let draws = drawn(&[user_chunk_of(words)]);
+        assert_eq!(messages_of_the_person(&draws), [words], "{draws:?}");
+    }
+}
+
+#[test]
+fn a_chunk_that_begins_with_the_tag_and_is_cut_before_its_end_stays_whole() {
+    for cut in [
+        // Cut in the tree of the folder.
+        "<session_context>\nThis is the Gemini CLI. We are setting up the context for our chat.\n<project_context>\nsrc/part_0/module_0.rs\nsrc/part_1/mod",
+        // Cut in the closing tag itself.
+        "<session_context>\nThis is the Gemini CLI.\n</project_context>\n</session_con",
+    ] {
+        let draws = drawn(&[user_chunk_of(cut)]);
+        assert_eq!(messages_of_the_person(&draws), [cut], "{draws:?}");
+    }
+}
