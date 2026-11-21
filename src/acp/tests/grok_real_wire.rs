@@ -140,8 +140,9 @@ fn a_turn_of_grok_that_reads_a_file_shows_one_row_that_ends_done_with_the_words_
     assert_eq!(ended, [("call_00", true)], "one row, and it ended well: {told:?}");
     assert!(began.iter().all(|(id, ..)| *id == "call_00") && !began.is_empty(), "{began:?}");
     let last = began.last().unwrap();
-    // The title came with its code marks (``Read `notes.txt` ``) and the row has it without them: the engine takes the marks off a title.
-    assert_eq!((last.1, last.2), ("Read notes.txt", "read"), "the row says what the agent said it was by its last word: {began:?}");
+    // The row is named at its first mention, from `read_file` and the `target_file` of its input (`dialect::normalize_title`: `Read notes.txt`, kind `read`); the title that comes later, with its
+    // code marks (``Read `notes.txt` ``), is no better one and the row is not told again, so the last `ToolBegan` is the first.
+    assert_eq!((last.1, last.2), ("Read notes.txt", "read"), "the row is named from the tool and the file of its input: {began:?}");
     assert!(told.iter().any(|event| matches!(event, chat::Event::Said { .. })), "{told:?}");
     ends_turn(&mut talk, "end_turn");
     assert_eq!(state_of(&talk), Some(AgentState::Done));
