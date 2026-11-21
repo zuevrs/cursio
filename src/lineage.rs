@@ -236,11 +236,12 @@ impl Lineage {
     /// The memory of a server that starts over the file at `path`: what the file says (empty when it cannot be read), a new run, and
     /// every helper that was still open then turned into `Lost`, for the server that held it is gone. A file that cannot be read is
     /// kept beside itself first (`atomic_file::set_aside`), so that the write that comes next takes nothing away that a person could
-    /// still get. It never fails: a memory that cannot be read is an empty one.
+    /// still get. It never fails: a memory that cannot be read is an empty one. The file is read as text (`os_fs::read_text`): the mark that
+    /// a Windows editor puts in front of a file it saved is no part of what the file says, and a memory that was whole is not one that is damaged.
     pub fn load(path: &Path, now: u64) -> (Lineage, Read) {
-        let (mut lineage, read) = match std::fs::read(path) {
-            Ok(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => (Lineage::default(), Read::Missing),
-            Ok(bytes) => match Lineage::parse(&bytes) {
+        let (mut lineage, read) = match crate::os_fs::read_text(path) {
+            Ok(text) if text.bytes().all(|byte| byte.is_ascii_whitespace()) => (Lineage::default(), Read::Missing),
+            Ok(text) => match Lineage::parse(text.as_bytes()) {
                 Ok(lineage) => (lineage, Read::Whole),
                 Err(read) => {
                     let _ = crate::atomic_file::set_aside(path, crate::atomic_file::Aside::Copy);

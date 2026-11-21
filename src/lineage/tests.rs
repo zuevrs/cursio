@@ -300,6 +300,32 @@ fn a_file_of_a_newer_version_is_read_as_empty_and_kept_beside_as_it_was() {
     assert_eq!(Lineage::load(&path, NOW).1, Read::Whole);
 }
 
+/// What a person who opens the file in an editor of Windows and saves it again has made (`os_fs::drop_text_mark`): the three bytes of the mark in front of the text, and the line ends
+/// of that system. The memory in it is whole; it was read as a file that is not ours, as empty, with a copy kept beside it.
+#[cfg(windows)]
+#[test]
+fn a_file_that_a_windows_editor_saved_again_with_its_mark_in_front_is_read_whole() {
+    let dir = folder();
+    let path = dir.join(FILE);
+    let before = with_some_of_everything();
+    before.save(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let inner = text.trim().strip_prefix('{').and_then(|rest| rest.strip_suffix('}')).expect("the file is an object");
+    let mut edited = vec![0xEF, 0xBB, 0xBF];
+    edited.extend_from_slice(format!("{{\r\n{inner}\r\n}}\r\n").as_bytes());
+    std::fs::write(&path, &edited).unwrap();
+    let (after, read) = Lineage::load(&path, NOW + 100);
+    assert_eq!(read, Read::Whole, "a memory that was whole is read, whatever the editor put in front of it");
+    assert_eq!(after.kin().len(), before.kin().len());
+    assert_eq!(after.marks(), before.marks());
+    assert_eq!(names_in(&dir), [FILE], "nothing is kept beside a file that was whole");
+    // The mark and nothing else is no data, as an empty file is none.
+    std::fs::write(&path, [0xEF, 0xBB, 0xBF]).unwrap();
+    let (empty, read) = Lineage::load(&path, NOW);
+    assert_eq!((read, empty.kin().len()), (Read::Missing, 0));
+    assert_eq!(names_in(&dir), [FILE]);
+}
+
 #[test]
 fn a_file_cut_in_the_middle_is_read_as_empty_and_kept_beside() {
     let dir = folder();
