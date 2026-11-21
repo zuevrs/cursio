@@ -95,17 +95,17 @@ fn a_tab_of_one_pane_has_nothing_to_balance() {
     assert!(matches!(root, Node::Leaf(7)), "a lone pane stays what it is: {root:?}");
 }
 
+// Mended to the new fact (zone S6): Equalize panes (the key, the menu) is `balance` now, as Rex Beta's Balance is, so it no longer gives every SPLIT a half. What it was is what a
+// split gives, and that is what the second half of this test pins: a row of three that nobody balanced is a half and two quarters.
 #[test]
-fn a_row_of_three_panes_is_a_third_each_where_equalize_gives_the_first_one_half() {
+fn a_row_of_three_panes_is_a_third_each_where_a_split_gives_the_first_one_half() {
     let mut balanced = row_of(3);
     balanced.balance();
     let sizes = widths(&balanced);
     assert!(spread(&sizes) <= allowed(3), "three panes in a row are as wide as each other: {sizes:?}");
-    // Equalize (the key, the menu) gives every SPLIT one half, which is not every pane: it stays as it was, and says so here.
-    let mut equalized = row_of(3);
-    equalized.equalize();
-    let sizes = widths(&equalized);
-    assert!(sizes[0] > 1.9 * sizes[1] && (sizes[1] - sizes[2]).abs() <= 2.0, "equalize gives the first of three panes a half and the other two a quarter: {sizes:?}");
+    let unbalanced = row_of(3);
+    let sizes = widths(&unbalanced);
+    assert!(sizes[0] > 1.9 * sizes[1] && (sizes[1] - sizes[2]).abs() <= 2.0, "a split gives the first of three panes a half and the other two a quarter: {sizes:?}");
 }
 
 #[test]
