@@ -10,12 +10,22 @@
 //! WHAT A QUEUE KEEPS is what is of use to a page that has no history and no document yet: the address that was asked for last (it is what the page loads when it is made: of two addresses asked for before the
 //! first was loaded, the second is the one that the person meant), the zoom asked for last, the search asked for last (a search for nothing takes marks away, and a new page has none) and every script, in order.
 //! Back, forward, reload and stop are no use to a page that has loaded nothing, and are dropped. Which tab is in front is not in a queue: it is the placing's own (`Placing::select`).
+//!
+//! A PAGE STANDS ON A SURFACE OF ITS OWN (row 11 of the plan, plan A: one surface for each tab). A page that is made is given a surface of the window's composition when the window next asks for the pages to be
+//! placed (`Tabs::place`: the window is there then, and a surface can only be made with it), and joins the placing (`place`), which shows the page of the tab in front and hides the others. A surface cannot be taken
+//! out of the window's composition, so the surface that a closed tab leaves is used again by the next page before another is made. A tab that is let go of is released in this order: its page is hidden (the keyboard
+//! is given back to the window first, if the page is shown: `Stood::show`), its surface is emptied, its page is closed, and its surface is kept for the next tab.
 
 use super::super::model::{TabId, allowed_page};
 use super::super::{Event, Go};
+use super::keys::Keys;
+use super::layer;
+use super::place::{Leaf, Placing};
 use super::state::{Clearing, Done};
-use std::cell::RefCell;
+use gpui_kit::{Bounds, Pixels, PlatformSurfaceAttachment};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use windows::core::IUnknown;
 
 /// What a tab's page loads when it is made.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,8 +94,12 @@ impl Queue {
 /// A tab's page, once it is made: what the tab asks of it. The system's own is `web::Web`; a test's is a stand-in that writes what it is asked. A call that the page refuses comes back as its words, which the tab
 /// writes to the log before it goes on.
 pub(super) trait Made {
+    /// The page is `width` by `height` device pixels, drawn at `scale` (1.25 on a screen of 125 percent).
+    fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String>;
     /// The page is shown, or hidden.
     fn show(&self, shown: bool) -> Result<(), String>;
+    /// The page is hung on `visual`, which is its surface's own: what it draws is drawn there.
+    fn root(&self, visual: &IUnknown) -> Result<(), String>;
     /// The page loads this.
     fn load(&self, load: &Load) -> Result<(), String>;
     /// The page does what it is asked (`Ask`).
@@ -99,6 +113,50 @@ pub(super) trait Made {
 /// What the tabs get from the system when they ask for a page: it comes (or does not) to what is given here, inside the call or later from the message loop of the thread, and what the answer is says is what
 /// the window is told.
 pub(super) type Then = Box<dyn FnOnce(Result<Rc<dyn Made>, String>) -> Option<Event>>;
+
+/// The surface of the window's composition that a page stands on: the layer's own (`layer::Surface`), or a test's.
+pub(super) trait Hold {
+    /// The surface, or None when the window no longer has it.
+    fn attachment(&self) -> Option<&dyn PlatformSurfaceAttachment>;
+}
+
+impl Hold for layer::Surface {
+    fn attachment(&self) -> Option<&dyn PlatformSurfaceAttachment> {
+        layer::Surface::attachment(self)
+    }
+}
+
+/// A tab's page on its surface, as the placing sees it (`Leaf`). The keyboard rule is here: a page that is shown may hold the keyboard (a click or a key moved it into a window of the page's), and a page that is hidden
+/// while it holds it leaves the window with no keyboard at all (the Mac's fault of 2026-11-18), so a page that is shown gives the keyboard back before it is hidden. A page that is not shown holds nothing and
+/// is never asked: a page of the background that is hidden again, or let go of, must not take the keyboard from the page in front.
+struct Stood {
+    surface: Rc<dyn Hold>,
+    page: Rc<dyn Made>,
+    keys: Rc<dyn Keys>,
+    /// Whether the page was last shown.
+    shown: Cell<bool>,
+}
+
+impl Leaf for Stood {
+    fn surface(&self) -> Option<&dyn PlatformSurfaceAttachment> {
+        self.surface.attachment()
+    }
+
+    fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String> {
+        self.page.fit(width, height, scale)
+    }
+
+    fn show(&self, shown: bool) -> Result<(), String> {
+        if self.shown.replace(shown) && !shown {
+            self.keys.give_back();
+        }
+        self.page.show(shown)
+    }
+
+    fn root(&self, visual: &IUnknown) -> Result<(), String> {
+        self.page.root(visual)
+    }
+}
 
 /// What the tabs ask of the system: a page for a tab. The request is taken (the answer is `then`'s, and a request that is refused is answered to it as a failure, so that a tab has one way of knowing).
 pub(super) trait System {
@@ -212,20 +270,29 @@ impl Tab {
 struct Entry {
     id: TabId,
     tab: Rc<Tab>,
+    /// The surface that its page stands on, once the page is made and has joined the placing.
+    surface: Option<Rc<dyn Hold>>,
 }
 
-/// The tabs of a window: the open ones, and the system that makes their pages.
+/// The tabs of a window: the open ones, the system that makes their pages, and the placing that shows the page of the tab in front.
 pub(super) struct Tabs {
     system: Rc<dyn System>,
+    keys: Rc<dyn Keys>,
+    placing: Rc<Placing>,
     list: RefCell<Vec<Entry>>,
+    /// The surfaces that no page stands on: those made ahead and those that closed tabs left, all of them empty.
+    spare: RefCell<Vec<Rc<dyn Hold>>>,
+    /// Set when a surface could not be made: no more are tried for, and the window has been told once.
+    given_up: Cell<bool>,
     /// Where the clearing of what the pages kept is.
     clearing: Clearing,
 }
 
 impl Tabs {
-    /// No tab is open.
-    pub(super) fn new(system: Rc<dyn System>) -> Tabs {
-        Tabs { system, list: RefCell::new(Vec::new()), clearing: Clearing::new() }
+    /// No tab is open. `spare` are the surfaces that were made ahead (a tab is opened where there is no window, and a surface can only be made with one), and `keys` is how a page that is shown gives the keyboard
+    /// back to the window.
+    pub(super) fn new(system: Rc<dyn System>, keys: Rc<dyn Keys>, spare: Vec<Rc<dyn Hold>>) -> Tabs {
+        Tabs { system, keys, placing: Placing::new(Vec::new()), list: RefCell::new(Vec::new()), spare: RefCell::new(spare), given_up: Cell::new(false), clearing: Clearing::new() }
     }
 
     fn tab(&self, id: TabId) -> Option<Rc<Tab>> {
@@ -238,7 +305,7 @@ impl Tabs {
             return Err(format!("tab {id} is open already"));
         }
         let tab = Tab::new(id, Load::of(url));
-        self.list.borrow_mut().push(Entry { id, tab: tab.clone() });
+        self.list.borrow_mut().push(Entry { id, tab: tab.clone(), surface: None });
         // The entry is there before the system is asked: the answer may come inside the call.
         self.system.make(Box::new(move |outcome| tab.made(outcome)));
         Ok(())
@@ -251,14 +318,55 @@ impl Tabs {
         }
     }
 
-    /// A tab is let go of.
+    /// This tab's page is the one in front from the next frame on.
+    pub(super) fn select(&self, id: TabId) {
+        self.placing.select(id);
+    }
+
+    /// The pages are placed in the card (`bounds`, in the window's points, none for no card) at the window's `scale`: every page that is made and has no surface yet is given one first (a spare one, else the one that
+    /// `make` makes, which is asked for with the window), then the placing shows the page of the tab in front and hides the others. A surface that `make` could not make is the error, the first time: the pages
+    /// that have none stay hidden, and none is tried for again.
+    pub(super) fn place(&self, scale: f32, bounds: Option<Bounds<Pixels>>, make: &mut dyn FnMut() -> Result<Rc<dyn Hold>, String>) -> Result<(), String> {
+        let told = if self.given_up.get() { Ok(()) } else { self.stand(make) };
+        self.placing.place(scale, bounds);
+        told
+    }
+
+    /// Gives a surface to each page that is made and has none, and hands the page to the placing.
+    fn stand(&self, make: &mut dyn FnMut() -> Result<Rc<dyn Hold>, String>) -> Result<(), String> {
+        let waiting: Vec<(TabId, Rc<dyn Made>)> = self.list.borrow().iter().filter(|entry| entry.surface.is_none()).filter_map(|entry| entry.tab.page().map(|page| (entry.id, page))).collect();
+        for (id, page) in waiting {
+            let spare = self.spare.borrow_mut().pop();
+            let surface = match spare {
+                Some(surface) => surface,
+                None => match make() {
+                    Ok(surface) => surface,
+                    Err(why) => {
+                        self.given_up.set(true);
+                        return Err(format!("no surface for the page of tab {id}: {why}"));
+                    }
+                },
+            };
+            if let Some(entry) = self.list.borrow_mut().iter_mut().find(|entry| entry.id == id) {
+                entry.surface = Some(surface.clone());
+            }
+            self.placing.adopt(id, Rc::new(Stood { surface, page, keys: self.keys.clone(), shown: Cell::new(false) }));
+        }
+        Ok(())
+    }
+
+    /// A tab is let go of, in this order: its page is hidden (it gives the keyboard back first if it is shown) and its surface is emptied, both by the placing; its page is closed; its surface is kept for the next tab.
     pub(super) fn close(&self, id: TabId) {
         let gone = {
             let mut list = self.list.borrow_mut();
             list.iter().position(|entry| entry.id == id).map(|at| list.remove(at))
         };
         if let Some(entry) = gone {
+            self.placing.release(id);
             entry.tab.close();
+            if let Some(surface) = entry.surface {
+                self.spare.borrow_mut().push(surface);
+            }
         }
     }
 
@@ -279,11 +387,16 @@ impl Tabs {
         asked
     }
 
-    /// Every tab is let go of: the window is leaving nothing of the person's behind.
+    /// Every tab is let go of, and every surface is left empty: the window is leaving nothing of the person's behind.
     pub(super) fn close_all(&self) {
         let ids: Vec<TabId> = self.list.borrow().iter().map(|entry| entry.id).collect();
         for id in ids {
             self.close(id);
+        }
+        for surface in self.spare.borrow().iter() {
+            if let Some(attachment) = surface.attachment() {
+                layer::take_away(attachment);
+            }
         }
     }
 }
@@ -291,7 +404,6 @@ impl Tabs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     /// What the pages did, in order, in one log.
     type Log = Rc<RefCell<Vec<String>>>;
@@ -321,8 +433,16 @@ mod tests {
     }
 
     impl Made for Page {
+        fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String> {
+            self.said(format!("fit {width}x{height} at {scale}"))
+        }
+
         fn show(&self, shown: bool) -> Result<(), String> {
             self.said(format!("show {shown}"))
+        }
+
+        fn root(&self, _visual: &IUnknown) -> Result<(), String> {
+            self.said("root".to_string())
         }
 
         fn load(&self, load: &Load) -> Result<(), String> {
@@ -385,9 +505,60 @@ mod tests {
         }
     }
 
-    fn tabs_over(ground: &Rc<Ground>) -> Tabs {
+    /// The keyboard as a test has it: it writes in the log that the window was given it back, among what the pages are asked, so that the order is seen.
+    struct Typing(Log);
+
+    impl Keys for Typing {
+        fn give_back(&self) {
+            self.0.borrow_mut().push("keys give_back".to_string());
+        }
+    }
+
+    /// A surface that has no part of the window's composition behind it: the placing then asks the page and nothing else.
+    struct Pad;
+
+    impl Hold for Pad {
+        fn attachment(&self) -> Option<&dyn PlatformSurfaceAttachment> {
+            None
+        }
+    }
+
+    fn pads(count: usize) -> Vec<Rc<dyn Hold>> {
+        (0..count).map(|_| Rc::new(Pad) as Rc<dyn Hold>).collect()
+    }
+
+    fn tabs_with(ground: &Rc<Ground>, log: &Log, spare: Vec<Rc<dyn Hold>>) -> Tabs {
         let system: Rc<dyn System> = ground.clone();
-        Tabs::new(system)
+        Tabs::new(system, Rc::new(Typing(log.clone())), spare)
+    }
+
+    fn tabs_over(ground: &Rc<Ground>) -> Tabs {
+        tabs_with(ground, &new_log(), Vec::new())
+    }
+
+    /// The card of the pictures, 560 by 400 points at 40, 40.
+    fn standard() -> Option<Bounds<Pixels>> {
+        Some(Bounds { origin: gpui_kit::point(gpui_kit::px(40.0), gpui_kit::px(40.0)), size: gpui_kit::size(gpui_kit::px(560.0), gpui_kit::px(400.0)) })
+    }
+
+    /// A way to make a surface that counts the surfaces made, and refuses where it is told to, as the window's composition does when it cannot.
+    struct Maker {
+        made: Cell<usize>,
+        refuses: Cell<bool>,
+    }
+
+    impl Maker {
+        fn new() -> Maker {
+            Maker { made: Cell::new(0), refuses: Cell::new(false) }
+        }
+
+        fn make(&self) -> Result<Rc<dyn Hold>, String> {
+            if self.refuses.get() {
+                return Err("the window's composition said no".to_string());
+            }
+            self.made.set(self.made.get() + 1);
+            Ok(Rc::new(Pad))
+        }
     }
 
     #[test]
@@ -431,7 +602,7 @@ mod tests {
     fn a_system_that_answers_inside_the_call_has_the_tab_ready_when_open_returns() {
         let log = new_log();
         let first = page("p1", &log);
-        let tabs = Tabs::new(Rc::new(Quick(first)));
+        let tabs = Tabs::new(Rc::new(Quick(first)), Rc::new(Typing(log.clone())), Vec::new());
         tabs.open(1, "https://example.com/").expect("opened");
         assert!(tabs.tab(1).is_some_and(|tab| tab.is_ready()), "the entry is there before the system is asked, so an answer inside the call finds the tab");
         assert_eq!(lines(&log), ["p1 show false", "p1 load Url(\"https://example.com/\")"]);
@@ -598,7 +769,7 @@ mod tests {
     fn a_clearing_that_the_page_refuses_is_an_error_at_once_and_the_next_is_not_kept_waiting() {
         let log = new_log();
         let first = page("p1", &log);
-        let tabs = Tabs::new(Rc::new(Quick(first.clone())));
+        let tabs = Tabs::new(Rc::new(Quick(first.clone())), Rc::new(Typing(log.clone())), Vec::new());
         tabs.open(1, "").expect("opened");
         lines(&log);
         first.refuses.set(true);
@@ -607,5 +778,124 @@ mod tests {
         assert!(first.done.borrow().is_none(), "no end is waited for");
         first.refuses.set(false);
         assert_eq!(tabs.clear_data(), Ok(()), "a call that was refused leaves no clearing running");
+    }
+
+    /// Two tabs open, both pages made (and hidden), tab 1 in front, `spare` surfaces ahead; what the pages were asked so far is gone from the log.
+    fn two_made(log: &Log, spare: usize) -> (Tabs, Rc<Ground>) {
+        let ground = Rc::new(Ground::default());
+        let tabs = tabs_with(&ground, log, pads(spare));
+        tabs.open(1, "").expect("opened");
+        tabs.open(2, "").expect("opened");
+        tabs.select(1);
+        ground.answer(0, came(&page("p1", log)));
+        ground.answer(1, came(&page("p2", log)));
+        lines(log);
+        (tabs, ground)
+    }
+
+    #[test]
+    fn a_page_stands_on_a_surface_when_the_tabs_are_placed_and_only_the_page_of_the_tab_in_front_is_shown() {
+        let (log, ground, maker) = (new_log(), Rc::new(Ground::default()), Maker::new());
+        let tabs = tabs_with(&ground, &log, pads(1));
+        tabs.open(1, "").expect("opened");
+        tabs.open(2, "").expect("opened");
+        tabs.select(1);
+        assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
+        assert!(lines(&log).is_empty() && maker.made.get() == 0, "no page is made yet: nothing stands, and no surface is made for it");
+        ground.answer(0, came(&page("p1", &log)));
+        ground.answer(1, came(&page("p2", &log)));
+        lines(&log);
+        assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
+        assert_eq!(maker.made.get(), 1, "the surface that was made ahead is the first page's, and the second page's is made");
+        assert_eq!(lines(&log), ["p1 fit 560x400 at 1", "p1 show true", "p2 show false"], "the page of the tab in front is fitted to the card and shown, and the other is hidden");
+        assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
+        assert_eq!(maker.made.get(), 1, "a page has its surface once");
+        assert!(lines(&log).is_empty(), "a frame that changes nothing asks the pages nothing");
+    }
+
+    #[test]
+    fn a_page_that_is_shown_gives_the_keyboard_back_before_it_is_hidden_and_a_page_that_is_not_shown_never_does() {
+        let log = new_log();
+        let (tabs, _ground) = two_made(&log, 2);
+        let maker = Maker::new();
+        let mut make = || maker.make();
+        tabs.place(1.0, standard(), &mut make).expect("placed");
+        lines(&log);
+        tabs.select(2);
+        tabs.place(1.0, standard(), &mut make).expect("placed");
+        assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p2 fit 560x400 at 1", "p2 show true"], "the tab in front changes: the page that was shown gives the keyboard back, then it is hidden");
+        tabs.place(1.0, None, &mut make).expect("placed");
+        assert_eq!(lines(&log), ["keys give_back", "p2 show false"], "no card: the page that was shown gives it back, and the one that was not holds none");
+        tabs.place(1.0, standard(), &mut make).expect("placed");
+        assert_eq!(lines(&log), ["p2 show true"], "a page that is brought back is not asked for anything");
+        tabs.select(1);
+        tabs.place(1.0, standard(), &mut make).expect("placed");
+        assert_eq!(lines(&log), ["p1 show true", "keys give_back", "p2 show false"]);
+    }
+
+    #[test]
+    fn a_tab_that_is_let_go_of_is_released_in_order_and_its_surface_is_used_again() {
+        let log = new_log();
+        let (tabs, ground) = two_made(&log, 0);
+        let maker = Maker::new();
+        let mut make = || maker.make();
+        tabs.place(1.0, standard(), &mut make).expect("placed");
+        assert_eq!(maker.made.get(), 2, "no surface was ahead: one is made for each page");
+        lines(&log);
+        tabs.close(1);
+        assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p1 close"], "the keyboard is given back first, the page is hidden, and only then is it closed");
+        assert_eq!(tabs.spare.borrow().len(), 1, "its surface is kept for the next tab");
+        tabs.open(3, "").expect("opened");
+        ground.answer(2, came(&page("p3", &log)));
+        tabs.place(1.0, standard(), &mut make).expect("placed");
+        assert_eq!(maker.made.get(), 2, "the next page stands on the surface that tab 1 left, and none is made");
+        assert!(tabs.spare.borrow().is_empty());
+        lines(&log);
+        tabs.close(2);
+        assert_eq!(lines(&log), ["p2 close"], "a page that was never in front holds no keyboard and is not asked to give it back");
+        tabs.close(2);
+        assert!(lines(&log).is_empty(), "a tab is let go of once");
+        assert_eq!(tabs.spare.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_tab_whose_page_is_not_made_yet_is_let_go_of_with_nothing_to_hide_and_its_page_is_closed_when_it_comes() {
+        let (log, ground, maker) = (new_log(), Rc::new(Ground::default()), Maker::new());
+        let tabs = tabs_with(&ground, &log, pads(1));
+        tabs.open(1, "").expect("opened");
+        tabs.select(1);
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        tabs.close(1);
+        assert_eq!(tabs.spare.borrow().len(), 1, "no surface was given to a tab with no page, so the one ahead is still there");
+        assert_eq!(ground.answer(0, came(&page("p1", &log))), None);
+        assert_eq!(lines(&log), ["p1 close"], "the page that comes for a tab that is gone is never shown: it is closed");
+    }
+
+    #[test]
+    fn a_surface_that_cannot_be_made_is_told_once_and_the_pages_stay_hidden() {
+        let log = new_log();
+        let (tabs, _ground) = two_made(&log, 0);
+        let maker = Maker::new();
+        maker.refuses.set(true);
+        let why = tabs.place(1.0, standard(), &mut || maker.make()).expect_err("no surface for the first page");
+        assert!(why.contains("tab 1") && why.contains("said no"), "{why}");
+        assert!(lines(&log).is_empty(), "no page stands, so no page is shown (nor hidden: it was hidden when it was made)");
+        assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()), "the window is told once, and no more surfaces are tried for");
+        maker.refuses.set(false);
+        assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
+        assert_eq!(maker.made.get(), 0);
+    }
+
+    #[test]
+    fn every_tab_goes_with_the_window_in_the_same_order_and_no_page_is_left_shown() {
+        let log = new_log();
+        let (tabs, _ground) = two_made(&log, 2);
+        let maker = Maker::new();
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        lines(&log);
+        tabs.close_all();
+        assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p1 close", "p2 close"]);
+        assert!(tabs.list.borrow().is_empty());
+        assert_eq!(tabs.spare.borrow().len(), 2, "both surfaces are kept, empty");
     }
 }

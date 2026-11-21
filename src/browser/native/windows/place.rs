@@ -186,10 +186,15 @@ impl Placing {
     pub fn new(leaves: Vec<(TabId, Rc<dyn Leaf>)>) -> Rc<Placing> {
         let placing = Rc::new(Placing { slots: RefCell::new(Vec::new()), front: Cell::new(None) });
         for (tab, leaf) in leaves {
-            watch(&placing, tab, leaf.as_ref());
-            placing.slots.borrow_mut().push(Slot::new(tab, leaf));
+            placing.adopt(tab, leaf);
         }
         placing
+    }
+
+    /// A tab's leaf joins the placing: from the next frame on it is placed with the others (hidden, until its tab is in front), and it is watched for the window's composition rebuilding its surface.
+    pub fn adopt(self: &Rc<Self>, tab: TabId, leaf: Rc<dyn Leaf>) {
+        watch(self, tab, leaf.as_ref());
+        self.slots.borrow_mut().push(Slot::new(tab, leaf));
     }
 
     /// The window's composition has rebuilt the tab's surface on a new graphics device, and `visual` is the surface's new visual: the page is hung on it again. Nothing is committed here: the composition sets
@@ -523,6 +528,26 @@ mod tests {
         placing.select(1);
         placing.place(1.0, standard());
         assert_eq!(lines(&log), ["a put 40,40 560x400", "a show true", "b put 40,40 0x0", "b show false"], "back to the first, which is not fitted again");
+    }
+
+    #[test]
+    fn a_leaf_that_joins_later_is_placed_as_the_others_are_and_watched_for_its_surface_being_rebuilt() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        lines(&log);
+        placing.adopt(2, b.clone() as Rc<dyn Leaf>);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "b put 0,0 0x0", "b show false"], "the tab in front stays as it was, and the one that joined is hidden until its tab is in front");
+        placing.select(2);
+        placing.place(1.0, standard());
+        let mut want = vec!["a put 40,40 0x0".to_string(), "a show false".to_string(), "b put 40,40 560x400".to_string(), "b fit 560x400 at 1".to_string(), "b show true".to_string()];
+        want.extend(hung("b", 40, 40, 560, 400));
+        assert_eq!(lines(&log), want);
+        b.plane.rebuilt().expect("the composition rebuilt the surface");
+        assert_eq!(lines(&log), ["b root"], "a leaf that joined later is hung on its new visual as the others are");
     }
 
     #[test]
