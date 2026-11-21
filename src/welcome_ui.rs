@@ -713,7 +713,10 @@ impl WelcomeView {
             }
             // Enter is Continue's while nothing on the card has the keyboard: a button that has it is pressed by it, and that is all.
             "enter" if self.focus.is_focused(window) => {
-                self.press_continue(1, cx);
+                // A key that is held repeats, and a repeat is nobody's second press: `Settling` covers the first moments of a page only.
+                if !event.is_held {
+                    self.press_continue(1, cx);
+                }
                 cx.stop_propagation();
             }
             _ => {}
