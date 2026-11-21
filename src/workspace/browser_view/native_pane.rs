@@ -150,6 +150,19 @@ pub(super) fn capital(words: &str) -> String {
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
+/// The cursor over the card of the page, said to the window in the card's paint: the page's own where the pointer is over the page in front and the page asks for one that the window can draw (`Host::cursor`),
+/// and nothing otherwise, which leaves the window's own cursor.
+#[cfg(all(windows, feature = "native-browser"))]
+fn native_cursor(host: &dyn Host, window: &mut Window) {
+    if let Some(style) = host.cursor() {
+        window.set_window_cursor_style(style);
+    }
+}
+
+/// Where the web view is not Windows' (the Mac's draws its own cursor in its own view), or none is made, the card says no cursor.
+#[cfg(not(all(windows, feature = "native-browser")))]
+fn native_cursor(_host: &dyn Host, _window: &mut Window) {}
+
 /// A colour as a page's style says it.
 fn css(colour: Hsla) -> String {
     let rgb = colour.to_rgb();
@@ -620,8 +633,8 @@ impl Workspace {
         }
     }
 
-    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, how the clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and the window keeps its
-    /// pictures for the rest of its life, as it does where the host was not made.
+    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, how the clearing of what the pages kept ended, and that it cannot go on: then the
+    /// pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
@@ -635,6 +648,8 @@ impl Workspace {
                     window.focus(&focus, cx);
                 }
             }
+            // The cursor is asked in the frame that `native_hears` draws once it has heard everything: the card's paint says it to the window (`native_cursor`).
+            web::Event::Cursor => {}
             web::Event::Down { why } => {
                 warn!("the native page stopped: {why}");
                 self.native_stop(cx);
@@ -1237,6 +1252,7 @@ impl Workspace {
         let theme = self.theme;
         let Some(native) = self.browser.native.as_ref() else { return div().into_any_element() };
         let (host, placed, area) = (native.host.clone(), native.placed.clone(), self.browser.area.clone());
+        let shown = host.clone();
         let blank = self.native_tab().is_none_or(|tab| is_blank(&tab.page));
         let sheet = native.sheet;
         // What did not load is said in the page's place with the address that was asked for and why (a first load that failed leaves the web view with a blank page, so the window is
@@ -1263,7 +1279,12 @@ impl Workspace {
                                 placed.set(true);
                             }
                         },
-                        |_, _, _, _| {},
+                        // The pointer over the page shows the page's cursor (the page that is in front is the one that `place` told the mouse of): the style is said in the paint, where the window takes it.
+                        move |_, _, window, _| {
+                            if draws {
+                                native_cursor(shown.as_ref(), window);
+                            }
+                        },
                     )
                     .absolute()
                     .size_full(),

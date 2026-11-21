@@ -5,20 +5,20 @@
 //! for an `HWND`, the window's own, although nothing of the page is drawn in it). The handler that the system calls back with it only turns what it was given into the answer that `tabs` waits for (`wire::tell`),
 //! and keeps the objects in the page that it makes, never in the window.
 
-use super::super::Events;
+use super::super::{Event, Events};
 use super::mouse::{Message, Pointed};
 use super::runtime::{self, Runtime};
 use super::state::Done;
 use super::tabs::{Ask, Load, Made, System, Then};
 use super::wire;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, ICoreWebView2, ICoreWebView2_13, ICoreWebView2CompositionController, ICoreWebView2Controller,
     ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2,
 };
-use webview2_com::{ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler};
+use webview2_com::{ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
@@ -98,14 +98,30 @@ pub(super) struct Web {
     view: ICoreWebView2,
     /// Where what a callback of this page has to say is put (`wire::tell`).
     events: Arc<Events>,
+    /// The number of the cursor that the page asks for now, which the handler of its changes of cursor keeps (`follow_cursor`): 0 until the page has asked for one.
+    cursor: Rc<Cell<u32>>,
+    /// The registration of that handler, until it is taken back when the page is closed; none where the system refused it (the page then shows no cursor of its own: the window's is the one that is seen over it).
+    following: Cell<Option<i64>>,
 }
 
 impl Web {
-    /// The page that the system gave. It is told that the scale is the window's (it is not left to find it from the screen: the surface and the page can never disagree). A page that cannot be made ready is closed.
+    /// The page that the system gave. It is told that the scale is the window's (it is not left to find it from the screen: the surface and the page can never disagree), and its changes of cursor are followed. A page
+    /// that cannot be made ready is closed.
     fn dress(composition: ICoreWebView2CompositionController, events: Arc<Events>) -> Result<Web, String> {
         let controller: ICoreWebView2Controller = composition.cast().map_err(its("the page's controller"))?;
         match Self::ready(&controller) {
-            Ok((scaled, view)) => Ok(Web { composition, controller, scaled, view, events }),
+            Ok((scaled, view)) => {
+                let cursor = Rc::new(Cell::new(0));
+                let following = match follow_cursor(&composition, &cursor, &events) {
+                    Ok(token) => Some(token),
+                    Err(why) => {
+                        // A page whose cursor cannot be followed is a page all the same: it is clicked and scrolled, and the window's own cursor is what is shown over it.
+                        log::warn!("the page's cursor is not followed: {why}");
+                        None
+                    }
+                };
+                Ok(Web { composition, controller, scaled, view, events, cursor, following: Cell::new(following) })
+            }
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
                 let _ = unsafe { controller.Close() };
@@ -193,6 +209,9 @@ impl Made for Web {
     }
 
     fn close(&self) {
+        if let Some(token) = self.following.take() {
+            unfollow_cursor(&self.composition, token);
+        }
         // SAFETY: as above. After this the controller answers every call with an error, and the objects are let go of with the page.
         if let Err(why) = unsafe { self.controller.Close() } {
             log::warn!("the page could not be closed: {}", runtime::words(&why));
@@ -203,6 +222,51 @@ impl Made for Web {
 impl Pointed for Web {
     fn mouse(&self, message: Message) -> Result<(), String> {
         send(&self.composition, message)
+    }
+
+    fn cursor(&self) -> u32 {
+        self.cursor.get()
+    }
+}
+
+/// The number of the cursor that the page asks for now: the system's own (`IDC_*`: the arrow is 32512, the text beam 32513, the hand 32649), or 0 where the page asks for a cursor of its own image, which the system
+/// does not give out as a number.
+fn cursor_id(composition: &ICoreWebView2CompositionController) -> Result<u32, String> {
+    let mut id = 0_u32;
+    // SAFETY: a call on an interface that is alive, from the thread that made it; the number is written to a place that is this function's.
+    unsafe { composition.SystemCursorId(&mut id) }.map_err(its("SystemCursorId"))?;
+    Ok(id)
+}
+
+/// Has the page's changes of cursor told: the page raises its event when the cursor that it asks for is another than it was (it does so only for a page that is sent the moves and the leave of the pointer, which
+/// `mouse` does), and the handler reads the number of the new one at once, keeps it in `asked` and tells the window to draw again (`Event::Cursor`), where `Pointed::cursor` is asked. A number that cannot be read
+/// leaves the one that was kept and says nothing. The answer is the registration, which `unfollow_cursor` takes back.
+fn follow_cursor(composition: &ICoreWebView2CompositionController, asked: &Rc<Cell<u32>>, events: &Arc<Events>) -> Result<i64, String> {
+    let (asked, events) = (asked.clone(), events.clone());
+    // The page that changed its cursor is the handler's sender, so that the handler holds no reference to the page that holds it.
+    let handler = CursorChangedEventHandler::create(Box::new(move |sender, _arguments| {
+        wire::tell(&events, || match cursor_id(sender.as_ref()?) {
+            Ok(id) => {
+                asked.set(id);
+                Some(Event::Cursor)
+            }
+            Err(why) => {
+                log::warn!("the cursor that the page asks for was not read: {why}");
+                None
+            }
+        })
+    }));
+    let mut token = 0_i64;
+    // SAFETY: a call on an interface that is alive, from the thread that made it; the handler is a live object that the call takes its own reference to, and the registration is written to a place that is this function's.
+    unsafe { composition.add_CursorChanged(&handler, &mut token) }.map_err(its("add_CursorChanged"))?;
+    Ok(token)
+}
+
+/// Takes back the registration that `follow_cursor` gave. A refusal is told in the log and nothing else: the page is being closed.
+fn unfollow_cursor(composition: &ICoreWebView2CompositionController, token: i64) {
+    // SAFETY: a call on an interface that is alive, from the thread that made it; the registration is a number.
+    if let Err(why) = unsafe { composition.remove_CursorChanged(token) } {
+        log::warn!("the page's cursor could not be let go of: {}", runtime::words(&why));
     }
 }
 
@@ -216,9 +280,9 @@ fn send(composition: &ICoreWebView2CompositionController, message: Message) -> R
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::Event;
     use super::super::stand_in;
     use super::*;
+    use std::sync::atomic::Ordering;
     use windows::Win32::Foundation::S_OK;
     use windows::core::HRESULT;
 
@@ -335,10 +399,103 @@ mod tests {
     #[test]
     fn a_controller_that_refuses_the_mouse_says_so_in_words_with_the_name_of_the_call() {
         let (composition, seen) = stand_in::composition();
-        seen.refuses.store(true, std::sync::atomic::Ordering::Relaxed);
+        seen.refuses.store(true, Ordering::Relaxed);
         let why = send(&composition, Message { kind: 512, keys: 0, data: 0, at: (1, 1) }).expect_err("refused");
         assert!(why.starts_with("SendMouseInput: "), "{why}");
         assert_eq!(seen.mouse.lock().expect("the stand-in's list").len(), 1, "the call was made");
+    }
+
+    /// A page's controller that is followed for its cursor, the number that the handler keeps, and the window's queue with the wakes it is given.
+    fn followed() -> (ICoreWebView2CompositionController, Rc<stand_in::Controlled>, Rc<Cell<u32>>, Arc<Events>, i64) {
+        let (composition, seen) = stand_in::composition();
+        // The wakes are read by no one here (the queue ignores a window that is gone): the test of the wakes makes its own.
+        let (events, _woken) = stand_in::listening();
+        let asked = Rc::new(Cell::new(0));
+        let token = follow_cursor(&composition, &asked, &events).expect("the controller takes the handler");
+        (composition, seen, asked, events, token)
+    }
+
+    #[test]
+    fn the_handler_of_the_cursor_is_registered_with_the_controller_and_taken_back_with_the_registration_that_it_was_given() {
+        let (composition, seen, asked, events, token) = followed();
+        assert_eq!(token, stand_in::FIRST_REGISTRATION, "the registration is the number that the system answered");
+        assert_eq!(seen.listener.borrow().as_ref().map(|(held, _)| *held), Some(token), "the controller holds the handler under it");
+        assert_eq!(asked.get(), 0, "no cursor is asked for until the page changes it");
+        unfollow_cursor(&composition, token);
+        assert_eq!(*seen.taken_back.lock().expect("the stand-in's list"), [token], "that registration, and no other, was taken back");
+        assert!(seen.listener.borrow().is_none(), "and the controller holds the handler no more");
+        assert!(seen.ask_for(&composition, 32649).is_none(), "the page's next change is raised to nobody");
+        assert_eq!((asked.get(), events.take()), (0, Vec::new()), "and the window hears of none");
+    }
+
+    #[test]
+    fn a_change_of_cursor_is_read_at_once_kept_and_told_to_the_window_each_time() {
+        let (composition, seen, asked, events, _token) = followed();
+        // The hand, the text beam, a cursor of the page's own image (the system gives no number for it), the arrow again.
+        for id in [32649, 32513, 0, 32512] {
+            let answered = seen.ask_for(&composition, id).expect("the handler is registered, so it is called");
+            assert!(answered.is_ok(), "what the handler answers is no failure of the system's own call");
+            assert_eq!(asked.get(), id, "the number that the controller says now is the one that is kept");
+            assert_eq!(events.take(), [Event::Cursor], "one event for each change");
+        }
+    }
+
+    #[test]
+    fn a_change_that_wakes_the_window_is_one_wake_and_one_that_cannot_be_read_is_none() {
+        let (composition, seen) = stand_in::composition();
+        let (events, mut woken) = stand_in::listening();
+        let asked = Rc::new(Cell::new(0));
+        follow_cursor(&composition, &asked, &events).expect("the controller takes the handler");
+        assert!(woken.try_recv().is_err(), "following wakes nobody");
+        seen.ask_for(&composition, 32649);
+        assert!(woken.try_recv().is_ok(), "the window is woken to draw again");
+        assert!(woken.try_recv().is_err(), "once");
+        assert_eq!(events.take(), [Event::Cursor]);
+        seen.cursor_unreadable.store(true, Ordering::Relaxed);
+        let answered = seen.ask_for(&composition, 32513).expect("the handler is called");
+        assert!(answered.is_ok(), "the system is answered that all is well, whatever the handler could read");
+        assert_eq!(asked.get(), 32649, "the cursor that was kept stays");
+        assert_eq!(events.take(), [], "the window is told nothing");
+        assert!(woken.try_recv().is_err(), "and is not woken");
+    }
+
+    #[test]
+    fn a_change_that_names_no_page_is_nothing_to_read() {
+        let (_composition, seen, asked, events, _token) = followed();
+        let handler = seen.listener.borrow().as_ref().map(|(_, handler)| handler.clone()).expect("the handler is registered");
+        seen.cursor.store(32649, Ordering::Relaxed);
+        // SAFETY: the handler is a live object; this is the call that the system makes, with no sender.
+        let answered = unsafe { handler.Invoke(None::<&ICoreWebView2CompositionController>, None::<&windows::core::IUnknown>) };
+        assert!(answered.is_ok());
+        assert_eq!((asked.get(), events.take()), (0, Vec::new()), "no controller was named, so none was read, and the window is told nothing");
+    }
+
+    #[test]
+    fn a_controller_that_refuses_the_handler_says_so_in_words_with_the_name_of_the_call_and_keeps_none() {
+        let (composition, seen) = stand_in::composition();
+        let (events, _woken) = stand_in::listening();
+        seen.listening_refused.store(true, Ordering::Relaxed);
+        let why = follow_cursor(&composition, &Rc::new(Cell::new(0)), &events).expect_err("refused");
+        assert!(why.starts_with("add_CursorChanged: "), "{why}");
+        assert!(seen.listener.borrow().is_none(), "no handler was kept");
+    }
+
+    #[test]
+    fn a_registration_that_the_controller_does_not_know_is_refused_and_does_not_take_back_the_one_that_it_has() {
+        let (composition, seen, _asked, _events, token) = followed();
+        unfollow_cursor(&composition, token + 1);
+        assert_eq!(*seen.taken_back.lock().expect("the stand-in's list"), [token + 1], "the call was made, with the number that it was given");
+        assert!(seen.listener.borrow().is_some(), "and the registration that the controller has is the one that stands");
+    }
+
+    #[test]
+    fn the_number_of_the_cursor_is_what_the_controller_says_and_a_controller_that_cannot_say_it_is_told_in_words() {
+        let (composition, seen) = stand_in::composition();
+        seen.cursor.store(32649, Ordering::Relaxed);
+        assert_eq!(cursor_id(&composition), Ok(32649));
+        seen.cursor_unreadable.store(true, Ordering::Relaxed);
+        let why = cursor_id(&composition).expect_err("unreadable");
+        assert!(why.starts_with("SystemCursorId: "), "{why}");
     }
 
     #[test]

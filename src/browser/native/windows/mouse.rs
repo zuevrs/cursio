@@ -28,11 +28,15 @@
 //!    that a positive number is a scroll to the left, as for the vertical one a positive number is a scroll up). The page takes the wheel's own units (a positive number is a wheel turned forward, away from
 //!    the person, and for the horizontal wheel to the right) and does what Windows does with the settings itself, so the lines are turned back into notches by the same settings, read when the wheel is
 //!    turned, and the sign is turned back. A setting of no lines scrolls nothing, as it does in the window; the page-at-a-time setting is `u32::MAX` lines and comes back as the notches that it was. A wheel
-//!    turned with Shift down is sent as the vertical wheel with Shift in its keys, as the person turned it: the page makes it sideways itself. A touchpad that scrolls by points (a precision touchpad is
-//!    delivered as pixels, in steps that are small and many, with the inertia that the system gives) is sent as the notches that scroll the page that many points, as small steps of the wheel's unit, and what
+//!    turned with Shift down is sent as the vertical wheel with Shift in its keys, as the person turned it: the page makes it sideways itself. A precision touchpad reaches GPUI Windows as wheel messages of
+//!    small amounts, which it turns into fractions of a line, and they come back as the same small amounts. A scroll that is given in points (the window's own pan of a finger, and whatever else says its
+//!    distance in points) is sent as the notches that scroll the page that many points (a notch scrolls the page 100 points, which was measured at 125%), as small steps of the wheel's unit, and what
 //!    is left over of a step is kept for the next one. The key of Control goes with the wheel, and where the page zooms by it is the page's own business.
 //!  - THE KEYBOARD. A press is told to the window (`Event::Pressed`) before the page is told it: the page takes the keyboard of the system for itself when it is clicked, and the window must know that
 //!    the page is what the person is on, or its next frame would take the keyboard back from a page that does not have the window's own focus (`Host::focus`).
+//!  - THE CURSOR. The page says which cursor it wants (`Pointed::cursor`, the system's number of it: `cursor`), and the window shows it while the pointer is over the page and has no other (`Mouse::cursor`, asked
+//!    by the paint of the card: the toolkit's window-wide cursor). Whether the pointer is over the page is what the page was last told (a move or a press enters it, the leave leaves it), and the window is
+//!    told to draw again, where it asks, whenever that changes (`Event::Cursor`); the page's own change of cursor is told the same way, by the page (`web`).
 //!
 //! WHICH PAGE. The handler of a surface does not know the page that is on it (a surface is the next tab's when its tab is closed): the window tells where the page in front stands every time it places
 //! the pages (`Mouse::aim`), and what the handlers are given goes to that page.
@@ -40,7 +44,8 @@
 //! NOT PROVED HERE (a hidden desktop has no hand): a real wheel (its feel, and the settings of a machine that has others), a real drag out of the window, hover, the touchpad's inertia, and touch and pen.
 
 use super::super::{Event, Events};
-use gpui_kit::{DispatchEventResult, Modifiers, MouseButton, NavigationDirection, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, TouchPhase};
+use super::cursor;
+use gpui_kit::{CursorStyle, DispatchEventResult, Modifiers, MouseButton, NavigationDirection, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, TouchPhase};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -103,6 +108,8 @@ pub(super) struct Message {
 pub(super) trait Pointed {
     /// The page is sent one message.
     fn mouse(&self, message: Message) -> Result<(), String>;
+    /// The system's number of the cursor that the page asks for (one of the `IDC_*` cursors; 0 where it is a cursor of the page's own image, or where the page has said none).
+    fn cursor(&self) -> u32;
 }
 
 /// Where the card of the page in front stands: its corner in the window's pixels, and the window's scale (the one that GPUI divided the pixels by to make the points of an event).
@@ -245,6 +252,11 @@ impl Forward {
         messages
     }
 
+    /// Whether the page was told that the pointer is over it (and not told since that it left).
+    pub(super) fn over(&self) -> bool {
+        self.over
+    }
+
     /// The pointer has left the window (not only the page): the page is told that it has left it, if it was told that the pointer was over it. Where a button is down the drag goes on (the window keeps the
     /// pointer while a button is held), and the page is told when the button is let go of and the pointer is still not in the window.
     pub(super) fn leave_window(&mut self) -> Vec<Message> {
@@ -345,7 +357,7 @@ impl Mouse {
     /// The page in front and where its card stands, or none where there is none (a frame with no card). Asked in every frame. A page that is not the one that it was is let go of: the buttons that it was told
     /// are down are released and it is told that the pointer has left it, which is the last that it hears.
     pub(super) fn aim(&self, at: Option<Aim>) {
-        let (old, owed) = {
+        let (old, owed, was_over) = {
             let mut inner = self.inner.borrow_mut();
             let same = match (&inner.aim, &at) {
                 (Some((old, _)), Some((new, _))) => same_page(old, new),
@@ -356,9 +368,14 @@ impl Mouse {
                 inner.aim = at;
                 return;
             }
+            let was_over = inner.forward.over();
             let owed = inner.forward.reset();
-            (std::mem::replace(&mut inner.aim, at), owed)
+            (std::mem::replace(&mut inner.aim, at), owed, was_over)
         };
+        if was_over {
+            // The pointer was over a page and is over none now: the cursor that the window shows is no longer the page's.
+            self.events.push(Event::Cursor);
+        }
         if let Some((old, _)) = old {
             self.tell(old.as_ref(), owed);
         }
@@ -376,19 +393,35 @@ impl Mouse {
             let Some((page, _)) = inner.aim.clone() else { return };
             (page, inner.forward.leave_window())
         };
+        if !owed.is_empty() {
+            self.events.push(Event::Cursor);
+        }
         self.tell(page.as_ref(), owed);
+    }
+
+    /// The cursor that the page in front asks for, while the pointer is over it; none where it is not, or where no page is in front: the window shows its own then. The page's own number is turned into the style that the
+    /// toolkit draws for it (`cursor`).
+    pub(super) fn cursor(&self) -> Option<CursorStyle> {
+        let inner = self.inner.borrow();
+        let (page, _) = inner.aim.as_ref()?;
+        inner.forward.over().then(|| cursor::style_of(page.cursor()))
     }
 
     /// An event of the window's composition for a surface: it goes to the page in front. What is taken is consumed, and what the page has no use for (or has none to go to) is left to the window.
     pub(super) fn input(&self, event: &PlatformInput, wheel: &dyn Fn() -> Wheel) -> DispatchEventResult {
-        let (page, step) = {
+        let (page, step, was_over) = {
             let mut inner = self.inner.borrow_mut();
             let Some((page, card)) = inner.aim.clone() else { return unhandled() };
+            let was_over = inner.forward.over();
             let Some(step) = inner.forward.step(event, card, wheel) else { return unhandled() };
-            (page, step)
+            (page, step, was_over)
         };
         if step.pressed {
             self.events.push(Event::Pressed);
+        }
+        if step.over != was_over {
+            // The pointer came to the page or left it: the window is drawn again, and shows the page's cursor or its own.
+            self.events.push(Event::Cursor);
         }
         self.tell(page.as_ref(), step.messages);
         consumed()
@@ -764,20 +797,27 @@ mod tests {
 
     // ---- the mouse of the window ----
 
-    /// A page that writes what it is sent, with what the window had heard when each message came (it reads the window's events, which takes them: `drains`), and refuses where it is told to.
+    /// A page that writes what it is sent, with whether the window had heard of a press when each message came (it reads the window's events, which takes them: `drains`), refuses where it is told to, and asks for
+    /// the cursor that it is told to.
     struct Probe {
         name: &'static str,
         log: Rc<RefCell<Vec<String>>>,
         events: Arc<Events>,
         refuses: Cell<bool>,
         drains: Cell<bool>,
+        cursor: Cell<u32>,
     }
 
     impl Pointed for Probe {
         fn mouse(&self, message: Message) -> Result<(), String> {
             let heard: Vec<Event> = if self.drains.get() { self.events.take() } else { Vec::new() };
-            self.log.borrow_mut().push(format!("{} {} {:#x} {} {},{}{}", self.name, message.kind, message.keys, message.data, message.at.0, message.at.1, if heard.is_empty() { "" } else { " (the window had heard of a press)" }));
+            let pressed = heard.contains(&Event::Pressed);
+            self.log.borrow_mut().push(format!("{} {} {:#x} {} {},{}{}", self.name, message.kind, message.keys, message.data, message.at.0, message.at.1, if pressed { " (the window had heard of a press)" } else { "" }));
             if self.refuses.get() { Err("the web view is closing".to_string()) } else { Ok(()) }
+        }
+
+        fn cursor(&self) -> u32 {
+            self.cursor.get()
         }
     }
 
@@ -794,7 +834,7 @@ mod tests {
 
     impl Setup {
         fn page(&self, name: &'static str) -> Rc<Probe> {
-            Rc::new(Probe { name, log: self.log.clone(), events: self.events.clone(), refuses: Cell::new(false), drains: Cell::new(true) })
+            Rc::new(Probe { name, log: self.log.clone(), events: self.events.clone(), refuses: Cell::new(false), drains: Cell::new(true), cursor: Cell::new(0) })
         }
 
         fn aim(&self, page: &Rc<Probe>, card: Card) {
@@ -881,15 +921,20 @@ mod tests {
         setup.input(&moved_to(125, 100, None, no_keys()));
         setup.input(&by_lines(0.0, 3.0, no_keys()));
         setup.input(&exited());
-        assert_eq!(setup.events.take(), [], "a move, a wheel and a leave are no press");
+        assert_eq!(only_presses(&setup.events), [], "a move, a wheel and a leave are no press");
         setup.input(&press(MouseButton::Left, 1, no_keys()));
         setup.input(&release(MouseButton::Left));
         setup.input(&press(MouseButton::Left, 2, no_keys()));
         setup.input(&press(MouseButton::Right, 1, no_keys()));
-        assert_eq!(setup.events.take(), [Event::Pressed, Event::Pressed, Event::Pressed], "one for each press, and none for the release");
+        assert_eq!(only_presses(&setup.events), [Event::Pressed, Event::Pressed, Event::Pressed], "one for each press, and none for the release");
         setup.input(&release(MouseButton::Right));
         setup.input(&release(MouseButton::Left));
-        assert_eq!(setup.events.take(), [], "a release is no press");
+        assert_eq!(only_presses(&setup.events), [], "a release is no press");
+    }
+
+    /// What the window heard of presses, in order, and nothing else of what it heard (it takes all of it).
+    fn only_presses(events: &Events) -> Vec<Event> {
+        events.take().into_iter().filter(|event| *event == Event::Pressed).collect()
     }
 
     #[test]
@@ -944,7 +989,80 @@ mod tests {
         assert_eq!(setup.input(&moved_to(125, 100, None, no_keys())), consumed());
         assert_eq!(setup.input(&press(MouseButton::Left, 1, no_keys())), consumed());
         assert_eq!(setup.log().len(), 2, "each message is sent, and what is refused is no reason to send fewer");
-        assert_eq!(setup.events.take(), [Event::Pressed]);
+        assert_eq!(only_presses(&setup.events), [Event::Pressed]);
+    }
+
+    #[test]
+    fn the_window_keeps_its_own_cursor_where_no_page_is_in_front_or_the_pointer_is_not_over_the_page() {
+        let setup = setup();
+        assert_eq!(setup.mouse.cursor(), None, "no page in front");
+        let page = setup.page("a");
+        page.cursor.set(32649);
+        setup.aim(&page, CARD);
+        assert_eq!(setup.mouse.cursor(), None, "the pointer was never over the page, whatever the page asks for");
+        setup.input(&moved_to(125, 100, None, no_keys()));
+        assert_eq!(setup.mouse.cursor(), Some(CursorStyle::PointingHand), "over the page: the page's");
+        setup.input(&exited());
+        assert_eq!(setup.mouse.cursor(), None, "the pointer left the page: the window's own cursor again");
+        setup.input(&press(MouseButton::Left, 1, no_keys()));
+        assert_eq!(setup.mouse.cursor(), Some(CursorStyle::PointingHand), "a press is the pointer on the page too");
+        setup.mouse.aim(None);
+        assert_eq!(setup.mouse.cursor(), None, "no page in front again");
+    }
+
+    #[test]
+    fn the_cursor_is_the_style_for_what_the_page_asks_for_now_and_it_is_asked_each_time() {
+        let setup = setup();
+        let page = setup.page("a");
+        setup.aim(&page, CARD);
+        setup.input(&moved_to(125, 100, None, no_keys()));
+        assert_eq!(setup.mouse.cursor(), Some(CursorStyle::Arrow), "a page that has said nothing asks for the arrow");
+        for (number, style) in [(32513, CursorStyle::IBeam), (32649, CursorStyle::PointingHand), (32644, CursorStyle::ResizeLeftRight), (32514, CursorStyle::Arrow), (0, CursorStyle::Arrow), (32512, CursorStyle::Arrow)] {
+            page.cursor.set(number);
+            assert_eq!(setup.mouse.cursor(), Some(style), "the page says {number}");
+        }
+    }
+
+    #[test]
+    fn the_window_is_told_to_draw_again_when_the_pointer_comes_to_the_page_or_leaves_it_and_for_nothing_else() {
+        let setup = setup();
+        let page = setup.page("a");
+        page.drains.set(false);
+        setup.aim(&page, CARD);
+        setup.input(&moved_to(125, 100, None, no_keys()));
+        assert_eq!(setup.events.take(), [Event::Cursor], "the pointer came to the page");
+        setup.input(&moved_to(130, 100, None, no_keys()));
+        setup.input(&by_lines(0.0, 3.0, no_keys()));
+        setup.input(&release(MouseButton::Left));
+        assert_eq!(setup.events.take(), [], "it is over the page still");
+        setup.input(&exited());
+        assert_eq!(setup.events.take(), [Event::Cursor], "the pointer left the page");
+        setup.input(&exited());
+        assert_eq!(setup.events.take(), [], "it had left already");
+        setup.input(&press(MouseButton::Left, 1, no_keys()));
+        assert_eq!(setup.events.take(), [Event::Pressed, Event::Cursor], "a press brings the pointer to the page too, and is a press");
+    }
+
+    #[test]
+    fn the_window_is_told_to_draw_again_when_the_window_loses_the_pointer_or_the_page_goes_while_the_pointer_was_over_it() {
+        let setup = setup();
+        let (a, b) = (setup.page("a"), setup.page("b"));
+        a.drains.set(false);
+        setup.aim(&a, CARD);
+        setup.mouse.window_hovered(false);
+        assert_eq!(setup.events.take(), [], "the pointer was never over the page");
+        setup.input(&moved_to(125, 100, None, no_keys()));
+        setup.events.take();
+        setup.mouse.window_hovered(false);
+        assert_eq!(setup.events.take(), [Event::Cursor], "the window lost the pointer");
+        setup.mouse.window_hovered(false);
+        assert_eq!(setup.events.take(), [], "once");
+        setup.input(&moved_to(125, 100, None, no_keys()));
+        setup.events.take();
+        setup.aim(&b, CARD);
+        assert_eq!(setup.events.take(), [Event::Cursor], "another page is in front: the pointer is not over a page now");
+        setup.mouse.aim(None);
+        assert_eq!(setup.events.take(), [], "and nothing more to say when it was over none");
     }
 
     #[test]
@@ -957,6 +1075,10 @@ mod tests {
                     self.0.input(&moved_to(130, 100, None, no_keys()), &settings);
                 }
                 Ok(())
+            }
+
+            fn cursor(&self) -> u32 {
+                0
             }
         }
         let (events, _woken) = stand_in::listening();

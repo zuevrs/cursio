@@ -172,6 +172,10 @@ impl Pointed for Stood {
     fn mouse(&self, message: Message) -> Result<(), String> {
         self.page.mouse(message)
     }
+
+    fn cursor(&self) -> u32 {
+        self.page.cursor()
+    }
 }
 
 /// What the tabs ask of the system: a page for a tab. The request is taken (the answer is `then`'s, and a request that is refused is answered to it as a failure, so that a tab has one way of knowing).
@@ -503,7 +507,7 @@ mod tests {
     use super::super::mouse::{self, Mouse, Wheel};
     use super::super::stand_in;
     use super::*;
-    use gpui_kit::PlatformInput;
+    use gpui_kit::{CursorStyle, PlatformInput};
 
     /// What the pages did, in order, in one log.
     type Log = Rc<RefCell<Vec<String>>>;
@@ -591,6 +595,15 @@ mod tests {
     impl Pointed for Page {
         fn mouse(&self, message: Message) -> Result<(), String> {
             self.said(format!("mouse {} {:#x} {} {},{}", message.kind, message.keys, message.data, message.at.0, message.at.1))
+        }
+
+        /// The cursor that each page asks for is told by its name: `p1` asks for the hand, `p2` for the text beam, and the others for nothing.
+        fn cursor(&self) -> u32 {
+            match self.name {
+                "p1" => 32649,
+                "p2" => 32513,
+                _ => 0,
+            }
         }
     }
 
@@ -1146,17 +1159,22 @@ mod tests {
         let mouse = Mouse::new(events);
         mouse.aim(tabs.front());
         // The card's corner is the window's pixel 50, 50 at 125 percent: the pixel 75, 75 is the page's own 25, 25.
+        assert_eq!(mouse.cursor(), None, "the pointer has not come to the page");
         mouse.input(&moved_to(75, 75), &Wheel::system);
         assert_eq!(lines(&log), ["p1 mouse 512 0x0 0 25,25"], "the page of the tab in front is sent the move");
+        assert_eq!(mouse.cursor(), Some(CursorStyle::PointingHand), "the cursor is asked of the page in front, which asks for the hand");
         tabs.select(2);
         tabs.place(1.25, standard(), &mut make).expect("placed");
         mouse.aim(tabs.front());
         assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p2 fit 700x500 at 1.25", "p2 show true", "p1 mouse 675 0x0 0 0,0"], "the page that is no longer in front is told that the pointer has left it");
+        assert_eq!(mouse.cursor(), None, "the pointer is over no page until the next move");
         mouse.input(&moved_to(75, 75), &Wheel::system);
         assert_eq!(lines(&log), ["p2 mouse 512 0x0 0 25,25"], "the next move is the other page's");
+        assert_eq!(mouse.cursor(), Some(CursorStyle::IBeam), "and so is the cursor: the other page asks for the text beam");
         tabs.place(1.25, None, &mut make).expect("placed");
         mouse.aim(tabs.front());
         assert_eq!(lines(&log), ["keys give_back", "p2 show false", "p2 mouse 675 0x0 0 0,0"], "no card, no page that is shown: the mouse has nothing to go to");
+        assert_eq!(mouse.cursor(), None, "and no cursor to show");
         assert_eq!(mouse.input(&moved_to(75, 75), &Wheel::system), mouse::unhandled(), "and the window keeps the event");
         assert!(lines(&log).is_empty());
     }

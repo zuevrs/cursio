@@ -413,6 +413,10 @@ mod tests {
             self.log.borrow_mut().push(format!("{} mouse {} {:#x} {} {},{}", self.name, message.kind, message.keys, message.data, message.at.0, message.at.1));
             self.answer()
         }
+
+        fn cursor(&self) -> u32 {
+            0
+        }
     }
 
     fn sheet(name: &'static str, log: &Log) -> Rc<Sheet> {
