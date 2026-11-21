@@ -121,7 +121,6 @@ fn project(name: &str) -> Scratch {
     scratch
 }
 
-#[cfg(unix)]
 #[test]
 fn a_path_is_looked_for_in_the_panes_folder_and_then_in_the_project_and_nowhere_else() {
     let scratch = project("paths-resolve");
@@ -148,12 +147,16 @@ fn a_path_is_looked_for_in_the_panes_folder_and_then_in_the_project_and_nowhere_
     let outside = Scratch::new("paths-outside");
     std::fs::write(outside.create().join("secret.txt"), "x\n").unwrap();
     assert_eq!(at(&outside.path().join("secret.txt").display().to_string(), &src), None);
-    // A link in the project that leads out is not followed out.
-    std::os::unix::fs::symlink(outside.path().join("secret.txt"), root.join("src/led-out.txt")).unwrap();
-    assert_eq!(at("led-out.txt", &src), None, "by its words it is in the project, and it is not");
-    // A link that leads to a file of the project is a file of it.
-    std::os::unix::fs::symlink(root.join("src/main.rs"), root.join("src/again.rs")).unwrap();
-    assert_eq!(at("again.rs", &src), Some(src.join("again.rs")));
+    // A link in the project that leads out is not followed out. (A link to a file asks Windows for a right that a person has not got by default; the folder that
+    // leads out is `odd_names_tests`'s.)
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), root.join("src/led-out.txt")).unwrap();
+        assert_eq!(at("led-out.txt", &src), None, "by its words it is in the project, and it is not");
+        // A link that leads to a file of the project is a file of it.
+        std::os::unix::fs::symlink(root.join("src/main.rs"), root.join("src/again.rs")).unwrap();
+        assert_eq!(at("again.rs", &src), Some(src.join("again.rs")));
+    }
     // No project: only the folder itself, and nothing above it.
     let bare = Scratch::new("paths-bare");
     std::fs::write(bare.create().join("a.txt"), "x\n").unwrap();
