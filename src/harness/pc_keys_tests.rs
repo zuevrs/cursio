@@ -43,10 +43,11 @@ const PRESSED_BY_SCRIPTS: &[&str] = &[
     "cmd-t", "cmd-up", "cmd-v", "cmd-w", "cmd-z", "ctrl-cmd-p", "ctrl-cmd-t", "shift-cmd-space",
 ];
 
-/// The chords that a command of the table has in a pane or in the main window and that something else reads by hand with the secondary key and the letter alone on a PC: a field (Select
-/// all, Copy, Paste), a pane's Control-C and Control-V (`keymap::windows::press`) and the Settings page's search. A script says the same words for both places, and the by-hand reading is
-/// the one that a field and the Settings page have, so these stay the plain swap.
-const READ_BY_HAND: [&str; 4] = ["cmd-a", "cmd-c", "cmd-f", "cmd-v"];
+/// The chords that a command of the table has in a pane or in the main window and that something else reads by hand with the secondary key on a PC: a field (Select
+/// all, Copy, Paste), a pane's Control-C and Control-V (`keymap::windows::press`), the Settings page's search, and the palette's split and a Thread's send (Command-Return, which the table gave
+/// `Split pane best fit` in a terminal pane; mended to the new fact, it was four chords). A script says the same words for both places, and the by-hand reading is the one that a field,
+/// the Settings page, the palette and a Thread have, so these stay the plain swap.
+const READ_BY_HAND: [&str; 5] = ["cmd-a", "cmd-c", "cmd-enter", "cmd-f", "cmd-v"];
 
 /// What the swap of `cmd` for `ctrl`, word for word, makes of a chord: what a script's key was on a PC before it looked the command up.
 fn swapped(chord: &str) -> String {
@@ -67,6 +68,7 @@ fn a_script_presses_the_chord_that_its_command_has_on_a_pc() {
             ("cmd-a", "ctrl-a", "a field's Select all is read by hand: the swap"),
             ("cmd-v", "ctrl-v", "a field's Paste and a pane's Control-V are read by hand: the swap"),
             ("cmd-f", "ctrl-f", "the Settings page's search is read by hand as Control-F: the swap, and not the main window's Find"),
+            ("cmd-enter", "ctrl-enter", "the palette's split and a Thread's send are read by hand as Control-Return, and not the split of a terminal pane, which is Alt-Shift-Return there"),
             ("cmd-alt-n", "ctrl-shift-n", "New Thread: the order of a script's words is its own, the table writes alt-cmd-n"),
             ("alt-shift-cmd-left", "ctrl-alt-shift-left", "Move the pane to the left, from words in another order than the table's"),
             ("ctrl-cmd-t", "ctrl-shift-x", "Switch Thread and Terminal: Control is a word of the Mac's chord that is not the PC's"),
