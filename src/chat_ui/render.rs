@@ -714,6 +714,7 @@ impl ChatView {
         let files = self.files_row(cx);
         // What the card is in this frame: one row, or the stacked card that it was before the row (`field::shape`, from what is written,
         // what is attached and what the bar measured last).
+        self.settle_most_rows(cx);
         let shape = self.settle_shape(files.is_some(), window, cx);
         let action = {
             // The microphone in Send's place has the fill of a lit Send: it is lit for the change from one look to another (the arrow that comes with the first word is no fade out of a muted one).

@@ -6,9 +6,9 @@
 //! (`PLUS_INSET`), the words after it, and at the right the chip of the model with its mark and how much it thinks, the voice and the send, all in the one row (the
 //! owner's A909 to A910, way C: Cursor's field). The chip of the model says less before the words do (`slots::Form`: whole, the mark and the level, the mark
 //! alone), and the row is the row at every width that has room for the words' `TEXT_FLOOR`. When the text needs a second line, or something is attached to the
-//! field, it is the STACKED card: the words over a row of controls, `+` at the left and the model, the voice and the send at the right (80 points with the
-//! 24-point line), and it grows by a line for each row that is written, to ten. It has no frame at rest: its fill is its edge, and a ring of one point is put over
-//! that edge only while the keyboard has the field.
+//! field, it is the STACKED card: the words over a row of controls, `+` at the left and the model, the voice and the send at the right (72 points with the
+//! 24-point line), and it grows by a line for each row that is written, to `MAX_ROWS` (seventeen, the most that `MOST_HEIGHT` holds, and fewer in a pane that is not tall enough for
+//! that: `most_rows`). It has no frame at rest: its fill is its edge, and a ring of one point is put over that edge only while the keyboard has the field.
 //!
 //! Under the card stands ONE quiet line of `FOOT_ROW` (20) points: the access and where the Thread works at the left, the ring of the context at the right, and no
 //! model in it.
@@ -24,9 +24,10 @@ use gpui_kit::svg;
 // What the field looks like while the agent works: the step its fill takes back and the share of the full ink that each part of its chrome is drawn in.
 pub(in crate::chat_ui) mod working;
 
-/// How many rows of text the field has when nothing is written, and the most that it grows to; past that the text scrolls inside.
+/// How many rows of text the field has when nothing is written, and the most that it grows to (as many as `MOST_HEIGHT` holds); past that the text scrolls inside. A pane that is not
+/// tall enough for that many has fewer (`most_rows`).
 pub(super) const REST_ROWS: usize = 1;
-pub(super) const MAX_ROWS: usize = 10;
+pub(super) const MAX_ROWS: usize = (MOST_HEIGHT / LINE) as usize;
 /// How high a chip of the foot line is: the line is as high as its chips, so it is ONE line of 20 points (it was 24), and not a row of the controls' height with a gap. Its words are `FOOT_WORDS` on a line of
 /// `FOOT_WORDS_LINE`.
 pub(super) const FOOT_CHIP: f32 = 20.0;
@@ -213,13 +214,26 @@ pub(super) const FIT_SAFETY: f32 = 6.0;
 const LONGEST_LINE: usize = 300;
 /// What a width is let go over by, so that a sum of fractions that comes to the width does not tip the card out of its shape.
 const EPS: f32 = 0.01;
+/// How high the field's own text grows at the most, whatever the pane is: 420 points, which holds `MAX_ROWS` lines of `LINE` (17 of 24 are 408).
+pub(super) const MOST_HEIGHT: f32 = 420.0;
+/// How much of its pane the field's text may take at the most (`most_rows`): three quarters.
+pub(super) const MOST_SHARE: f32 = 0.75;
 /// How far in from its edge the chip of the model puts its first thing: 10, where a chip of the foot line has `S2`. The parts of a chip stand 4 from each other in both (`S1`).
 pub(super) const CARD_CHIP_SIDE: f32 = 10.0;
 /// The size of the words in the line under the field, and the line they are set on: 13 on 18, so the line of 20 has a point over and under its words (`foot_words`). Everything else that is
 /// small keeps `META`.
 pub(super) const FOOT_WORDS: f32 = 13.0;
 pub(super) const FOOT_WORDS_LINE: f32 = 18.0;
+const _: () = assert!(MAX_ROWS as f32 * LINE <= MOST_HEIGHT, "the most rows are the whole lines that the most height holds");
 const _: () = assert!(FOOT_WORDS_LINE <= FOOT_CHIP, "the words of the line under the field stand inside its chips");
+
+/// How many rows of text the field may show in a pane `pane` points high (`None` while the pane has not been measured): as many whole lines as three quarters of the pane hold, with no more
+/// room than `MOST_HEIGHT` and no fewer rows than the one that an empty field has. Where the pane is not known the field has the most that it ever has (`MAX_ROWS`), so a pane that has not
+/// been drawn yet does not make the card smaller than it will be.
+pub(super) fn most_rows(pane: Option<f32>) -> usize {
+    let room = pane.map_or(MOST_HEIGHT, |height| (height * MOST_SHARE).min(MOST_HEIGHT));
+    ((room / LINE).floor() as usize).clamp(REST_ROWS, MAX_ROWS)
+}
 
 /// The words of a chip of the foot line: `FOOT_WORDS` on a line of `FOOT_WORDS_LINE`, raised to the axis of the line (`x_lift`). The library's button sets its own words at 12, so the size is
 /// said on the words themselves; a chip that must be cut says so (`min_w_0`, `truncate`).
@@ -322,12 +336,15 @@ mod tests {
         assert_eq!(height(0, 1, 19.5), 67.5, "a field with nothing in it still has its one row");
     }
 
+    // Mended to the new numbers: the card stops at the most rows that 420 points hold (seventeen of 24), not at the ten of a smaller field.
     #[test]
-    fn the_field_grows_by_a_line_for_each_row_and_stops_at_ten() {
-        assert_eq!(height(5, 1, 19.5), 153.5);
-        assert_eq!(height(10, 1, 19.5), 251.0);
-        assert_eq!(height(MAX_ROWS + 1, 1, 19.5), 251.0, "past ten rows the text scrolls and the card does not grow");
-        assert_eq!(height(400, 1, 19.5), 251.0);
+    fn the_field_grows_by_a_line_for_each_row_and_stops_at_seventeen() {
+        assert_eq!(MAX_ROWS, 17, "420 points hold seventeen lines of 24");
+        assert_eq!(height(5, 1, 19.5), 145.5);
+        assert_eq!(height(10, 1, 19.5), 243.0, "ten rows are no longer the most");
+        assert_eq!(height(MAX_ROWS, 1, 19.5), 8.0 + 17.0 * 19.5 + 8.0 + 24.0 + 8.0);
+        assert_eq!(height(MAX_ROWS + 1, 1, 19.5), height(MAX_ROWS, 1, 19.5), "past seventeen rows the text scrolls and the card does not grow");
+        assert_eq!(height(400, 1, 19.5), height(MAX_ROWS, 1, 19.5));
     }
 
     #[test]
@@ -336,6 +353,35 @@ mod tests {
         assert_eq!(height(1, 3, 19.5), 67.5 + 56.0, "three rows: three Send buttons of 24 and two gaps");
         assert_eq!(height(1, 5, 19.5), 67.5 + 112.0, "five rows: five Send buttons and four gaps");
         assert_eq!(height(1, 0, 19.5), 67.5, "a bar has one row at least, whatever was counted");
+    }
+
+    #[test]
+    fn the_most_rows_are_three_quarters_of_the_pane_held_to_420_and_one_at_the_least() {
+        assert_eq!((MOST_HEIGHT, MOST_SHARE), (420.0, 0.75));
+        // Where the pane is not known, the field has what it ever has at the most.
+        assert_eq!(most_rows(None), MAX_ROWS, "an unmeasured pane keeps the most that there is");
+        // A tall pane is held to 420: three quarters of 560 is 420, and of anything more is more than that.
+        for pane in [560.0, 561.0, 700.0, 1400.0] {
+            assert_eq!(most_rows(Some(pane)), 17, "a pane of {pane}");
+        }
+        // A pane that is not tall enough has the whole lines that three quarters of it hold: 0.75 of 300 is 225, nine lines of 24 and a part.
+        assert_eq!(most_rows(Some(300.0)), 9);
+        assert_eq!(most_rows(Some(480.0)), 15, "0.75 of 480 is 360, which is fifteen lines");
+        assert_eq!(most_rows(Some(320.0)), 10, "0.75 of 320 is 240, which is ten lines to the point");
+        assert_eq!(most_rows(Some(319.0)), 9, "and a point less is nine");
+        // A pane that is nearly nothing keeps the one row that an empty field has.
+        for pane in [0.0, 1.0, 30.0, 31.9] {
+            assert_eq!(most_rows(Some(pane)), REST_ROWS, "a pane of {pane}");
+        }
+        // The most is never more than the field's own most, nor less than the rest, whatever the pane, and a taller pane never has fewer rows.
+        let mut before = 0;
+        for pane in (0..1600).step_by(7) {
+            let rows = most_rows(Some(pane as f32));
+            assert!((REST_ROWS..=MAX_ROWS).contains(&rows), "a pane of {pane} has {rows} rows");
+            assert!(rows >= before, "a pane of {pane} has {rows} rows, fewer than the {before} of a shorter one");
+            assert!(rows as f32 * LINE <= (pane as f32 * MOST_SHARE).max(LINE) + 0.01, "a pane of {pane} is given {rows} rows, which are more than three quarters of it");
+            before = rows;
+        }
     }
 
     #[test]
@@ -386,8 +432,9 @@ mod tests {
         let rest = shape(REST_ROWS, false, wide);
         assert_eq!((rest, rest_height(rest)), (Shape::OneRow, 40.0), "an empty field is one row");
         assert_eq!(shape(1, false, wide), Shape::OneRow, "and so is a field with one line that fits");
-        // From two lines it is the old card, by the old rule: a line more for each row, to ten.
-        for (rows, old) in [(2, 104.0), (3, 128.0), (5, 176.0), (10, 296.0), (14, 296.0)] {
+        // From two lines it is the old card, by the old rule: a line more for each row, to seventeen. Mended to the new numbers (the room over the first line is 8, the controls are 24 and the most
+        // rows are seventeen): the table was 104, 128, 176, 296 and 296 for two, three, five, ten and fourteen rows.
+        for (rows, old) in [(2, 96.0), (3, 120.0), (5, 168.0), (10, 288.0), (14, 384.0), (17, 456.0), (20, 456.0)] {
             let now = shape(rows, false, wide);
             assert_eq!((now, card_height(now, rows, 1, LINE)), (Shape::Stacked, old), "{rows} rows are the card that they were");
         }

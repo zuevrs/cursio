@@ -1458,7 +1458,7 @@ pub(super) fn same_box(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool
 }
 
 #[gpui_kit::test]
-fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_row_written_up_to_ten(cx: &mut TestAppContext) {
+fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_row_written_up_to_seventeen(cx: &mut TestAppContext) {
     // The three chips that a session of Claude Code has, with the attach, the voice and the send: one row of controls in a pane of 860.
     let items = vec![
         setting("mode", "Mode", "mode", "default", "Default"),
@@ -1479,7 +1479,9 @@ fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
         let mut seen = Vec::new();
-        for rows in [0usize, 1, 5, 10, 14] {
+        // Mended to the new fact (the most rows of the field are seventeen in a pane that holds them, `field::most_rows`; they were ten): the rows that were 10 and 14 are 17 and 20, so that
+        // the card is read at the last row that grows it and at one that does not.
+        for rows in [0usize, 1, 5, 10, 17, 20] {
             let boxes = drawn_with(&view, &written(rows), window, cx);
             let field = boxes["chat-field"];
             // (Mended for the foot row, A868 to A874: the card's controls are the `+`, the voice and the send; the rest of the bar stands under the card.)
@@ -1502,7 +1504,8 @@ fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_
         let (one, five) = (field::height(field::REST_ROWS, 1, cursor_line) + 1.0, field::height(5, 1, cursor_line) + 1.0);
         assert!(height_of(0) <= one && height_of(1) <= one, "an empty field is a line over its controls, not {} high", height_of(0));
         assert!(height_of(5) <= five, "five rows written make a card of {}", height_of(5));
-        assert!((height_of(14) - height_of(10)).abs() <= 0.5, "past ten rows the text scrolls and the card stays {}, not {}", height_of(10), height_of(14));
+        assert!((height_of(20) - height_of(17)).abs() <= 0.5, "past seventeen rows the text scrolls and the card stays {}, not {}", height_of(17), height_of(20));
+        assert!(height_of(17) > height_of(10) + 0.5, "ten rows are not the most: the card of seventeen is {} and of ten {}", height_of(17), height_of(10));
         // The card stays on the foot of the pane and grows upwards, and the transcript above it gives up what the card takes.
         let (_, base_field, base_transcript) = seen[0];
         for (rows, field, transcript) in &seen {

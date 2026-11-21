@@ -1,6 +1,6 @@
 //! The corner of the writing field as it is painted (his A964e: Cursor's is 0.30 of its height, ours was 0.17 to 0.22 and the same working or at rest). One test reads the quads
-//! that the window painted where the field is, at the usual width (the one row of 44), at 300 points (the narrow row, whose words are cut), stacked, and at its tallest (about
-//! 300 points high), at rest and while the agent works: in all of them the corner is the field's own `design::R_FIELD`, a size and not a share of the height, and never past a
+//! that the window painted where the field is, at the usual width (the one row of 40), at 300 points (the narrow row, whose words are cut), stacked, and at its tallest (a field of
+//! fourteen lines and more, over 250 points high; it grows to three quarters of its pane), at rest and while the agent works: in all of them the corner is the field's own `design::R_FIELD`, a size and not a share of the height, and never past a
 //! capsule. The test platform draws no picture, so the corner is read from the quads and the field's box from the names the window gives.
 
 use super::composer_and_bar::drawn_with;
@@ -74,8 +74,8 @@ fn the_field_has_its_own_corner_at_the_usual_width_and_at_300_points_stacked_and
                 assert!(stacked["chat-field"].3 > field.3 + 20.0, "{state}, {width} points: two lines make the stacked card: {:?}", stacked["chat-field"]);
                 read(window, stacked["chat-field"], &format!("{state}, {width} points, stacked"), &mut faults);
                 let tallest = drawn_with(&view, &"line\n".repeat(14), window, cx);
-                assert!(tallest["chat-field"].3 > 250.0, "{state}, {width} points: ten lines are about 300 points: {:?}", tallest["chat-field"]);
-                read(window, tallest["chat-field"], &format!("{state}, {width} points, ten lines"), &mut faults);
+                assert!(tallest["chat-field"].3 > 250.0, "{state}, {width} points: fourteen lines make a field of over 250 points: {:?}", tallest["chat-field"]);
+                read(window, tallest["chat-field"], &format!("{state}, {width} points, fourteen lines"), &mut faults);
                 drawn_with(&view, "", window, cx);
             }
         }
