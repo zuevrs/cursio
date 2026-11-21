@@ -17,8 +17,8 @@
 //! - The error page tries again by itself: a second after it was shown, and then every few seconds. That is a start that no person asked for, to the address that the page is at, and it ends with `connection aborted`
 //!   while the server is down. It is no load that the window is told of, and the page stays failed; a try that does load commits a document that is no error page, which is a page that loads. A navigation that ends with no
 //!   failure over an error page (one that was stopped, or replaced) leaves the page failed, for the error page is still what is shown.
-//! - The window marks a page as loading when it asks for an address, and a fragment of the page that is shown starts no navigation to end it, so a page at rest is told as not loading at each event of its address, its
-//!   title or its history.
+//! - The window marks a page as loading when it asks for an address, and a fragment of the page that is shown starts no navigation to end it, so a page at rest whose address changed is told as not loading, once (the
+//!   events of its title and its history, which come after, tell what changed and no more).
 //!
 //! This file does not name the window (`wire`): what it says is `Change`s, which `watch` puts in events.
 
@@ -147,14 +147,16 @@ impl Reading {
         told
     }
 
-    /// The page says that its address, its title or its history changed. A page that no navigation is on its way for is at rest, which the window may not hold (it marks a page as loading when it asks).
+    /// The page says that its address, its title or its history changed. A page that no navigation is on its way for is at rest, which the window may not hold (it marks a page as loading when it asks, and a change of
+    /// a fragment or a pushed address is a change of the address with no navigation to end): so a page at rest whose address changed here is told as not loading, and what the window holds as loading is let go.
     pub(super) fn changed(&mut self, page: &dyn Says) -> Vec<Change> {
         let (seen, first) = (look(page), self.first_reading());
         let mut told = Vec::new();
         self.address(&mut told, &seen, first);
         self.title(&mut told, &seen, first);
         self.history(&mut told, &seen, first);
-        if self.going.is_none() {
+        let moved = told.iter().any(|change| matches!(change, Change::Url(_)));
+        if self.going.is_none() && (moved || self.told.loading) {
             self.put(&mut told, Change::Loading(false));
         }
         told
@@ -480,12 +482,16 @@ mod tests {
     }
 
     #[test]
-    fn a_page_at_rest_is_told_as_not_loading_at_each_event_so_that_the_mark_the_window_made_when_it_asked_for_a_fragment_goes() {
+    fn a_page_at_rest_whose_address_changed_is_told_as_not_loading_once_so_that_the_mark_the_window_made_when_it_asked_for_a_fragment_goes() {
         let mut session = Session::at_rest(A, "A", false, false);
         session.window.page.loading = true;
         session.face.show("https://a.test/#y", "A", false, false);
         assert_eq!(session.changed(), [url("https://a.test/#y"), Change::Loading(false)]);
         assert!(!session.window.page.loading);
+        // The events of the history and of the title that come after the address say what changed in them, and no more.
+        assert_eq!(session.changed(), [], "nothing changed");
+        session.face.show("https://a.test/#y", "A, a fragment of it", true, false);
+        assert_eq!(session.changed(), [title("A, a fragment of it"), history(true, false)], "a page at rest is not told again as not loading when its address is the same");
     }
 
     #[test]
