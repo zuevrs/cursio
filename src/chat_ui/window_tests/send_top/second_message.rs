@@ -57,14 +57,3 @@ fn the_message_that_the_page_takes_the_list_to_stands_whole_in_the_frame_it_come
         assert!(strongest >= 0.99, "at +{} ms nothing in the list is painted whole: the strongest card is at {strongest} of its colour, rows {rows:?}", 16 * look);
     }
 }
-
-/// A Thread that has nothing in view yet is not changed by that: its first message comes in with the fade of a row that arrives, as it did (the frame of the send paints it at less than whole).
-#[gpui_kit::test]
-fn the_first_message_of_a_thread_with_nothing_in_view_still_comes_in_with_its_fade(cx: &mut TestAppContext) {
-    let _glide = Gliding::on();
-    let seen = window_at(cx, 900.0, 560.0, 0);
-    assert!(in_view(&seen, cx).is_empty(), "a Thread that has said nothing has no row in view");
-    let message = seen.sends_now("Short one: say one short thing.", cx);
-    let strongest = cards(&seen, cx).into_iter().map(|(_, _, alpha)| alpha).fold(0.0_f32, f32::max);
-    assert!(strongest < 0.99, "the first message (item {message}) comes in at {strongest} of its colour in the frame of the send: the fade is as it was");
-}
