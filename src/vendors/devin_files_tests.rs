@@ -17,9 +17,10 @@ fn the_card_names_the_commands_that_put_a_server_on_the_list_of_the_user_and_tak
     let card = devin();
     let cli = card.mcp_cli_setup.expect("the card says how a server is added");
     // Mended to the new fact: `devin mcp add -s user NAME -- COMMAND ARGS` was RUN and wrote the entry, so the card types the short flag that was typed (it said `--scope`, the long word of
-    // the page). `remove` was not run, and keeps the word of its page: `devin mcp remove NAME --scope user`. The scope `user` is the list that is for every folder, as it is for Claude Code.
+    // the page), and `devin mcp remove NAME -s user` was RUN too (the real files of 2026-11-21 show it; it was `--scope user` here, the word of the page, until they were read) and took the
+    // entry off. The scope `user` is the list that is for every folder, as it is for Claude Code.
     assert_eq!(cli.add_prefix, ["mcp", "add", "-s", "user", "cursio", "--"]);
-    assert_eq!(cli.remove_args, ["mcp", "remove", "cursio", "--scope", "user"]);
+    assert_eq!(cli.remove_args, ["mcp", "remove", "cursio", "-s", "user"]);
     assert!(!cli.deferred_description);
     // Mended to the new fact: `cursio mcp install` puts Cursio's tools on Devin's list now, through the command above (`devin_mcp_tests` runs it against a stand-in that writes what the real
     // program wrote), so Devin is one of the agents it names.
@@ -38,7 +39,7 @@ fn the_files_that_were_seen_are_in_the_card_and_no_other_is() {
     // The two files of the project scopes (`devin mcp add -s project` and `-s local`) are read for the Customize view, and the one of the user scope is read from the home.
     assert_eq!(card.mcp_project_discovery_rels, [".devin/mcp_config.json", ".devin/mcp_config.local.json"]);
     assert_eq!(card.mcp_home_discovery_rels, [".config/devin/mcp_config.json"]);
-    assert_eq!(card.mcp_remote_url_key, "url", "a remote server is `devin mcp add NAME URL`: the page says it, no run did");
+    assert_eq!(card.mcp_remote_url_key, "url", "a remote server is `devin mcp add NAME URL`, and its docs give the entry as {{\"url\", \"transport\": \"http\"}}: no run made one");
     // Where its skills, rules and commands are is still on no page that was read (`devin skills paths` and `devin rules paths` PRINT where they are).
     assert_eq!((card.skills_subdir, card.no_skills_reason), (None, None), "it has skills, and where they are is not said: it is not offered the skills of the library");
     assert!(card.own_places.is_empty() && card.outer_session_env.is_empty() && card.prompt_folders.is_empty());
