@@ -2,7 +2,9 @@
 //!
 //! A tab's page stands on a surface of its own in the window's composition (a `Leaf`: the surface and the web view that hangs on it). The window asks once for each frame that draws the card,
 //! from the card's prepaint, and `Placing::place` answers it: the leaf of the tab in front is put in the card's rectangle, fitted to it and shown, and every other leaf is taken away and hidden.
-//! A frame with no card takes them all away.
+//! A frame with no card takes them all away. Measured with two tabs on two surfaces of one window, a green page and a red one (pictures taken from outside, a screen of 125 percent): a second surface made
+//! while the first page is shown leaves that page where it is; with tab 1 in front the green page is seen whole and no red, with tab 2 in front the red page and no green, back to tab 1 the green page, and
+//! after the tab in front is let go of and tab 1 is brought up the green page is whole and none of the red page is left.
 //!
 //! HOW A PAGE IS HIDDEN. Two things hide it, and both are done; either alone hides it from the eye (measured with pictures taken from outside, see `layer`: with only the rectangle emptied, or only the
 //! web view told, none of the page's pixels is left). The surface's rectangle is emptied: that takes the whole page out of the window in the very frame in which the card is gone, whatever the web
