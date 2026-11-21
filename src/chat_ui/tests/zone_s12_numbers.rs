@@ -38,3 +38,10 @@ fn a_row_of_a_tool_is_fifteen_on_a_line_of_twenty_four_in_a_box_of_twenty_six_an
     assert_eq!(rich::TOOL_BOX - 2.0 + S1, 28.0, "the list takes the box less its two margins of -1, and `S1` stands between two rows: the pitch did not move");
     assert_eq!(THREAD_ROW * PROSE_LINE, rich::TOOL_LINE, "at 15 the line that the words would take by themselves is the line they are given, a whole 24");
 }
+
+#[test]
+fn the_small_print_is_the_size_of_a_card_row_and_its_smaller_size_is_a_point_under_it() {
+    assert_eq!((THREAD_META, THREAD_SMALL), (13.0, 12.0), "the time of a turn and the figures of a card's rows; the name over a message and the labels");
+    const { assert!(THREAD_SMALL < THREAD_META && THREAD_META < THREAD_ROW, "the small size, the small print, the row: each a step over the one before") };
+    assert_eq!((THREAD_META.fract(), THREAD_SMALL.fract()), (0.0, 0.0), "whole points: no size of the small print is a half point");
+}

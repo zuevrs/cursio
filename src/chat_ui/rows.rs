@@ -509,7 +509,7 @@ fn head_div(who: &str, theme: Theme, right: bool) -> Div {
         .when(right, |this| this.justify_end())
         .gap(px(S2))
         .child(widgets::disc(16.0, crate::mark::auto_rgb(who), face_of(who), None, theme))
-        .child(div().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string())))
+        .child(div().text_size(px(THREAD_SMALL)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string())))
 }
 
 /// Whether the item at `at` is a call that is only half told: one of the agent's own (no child's), still going, with nothing after it but notes of the window's own. Such a call is the end
