@@ -86,11 +86,13 @@ pub fn build_env(
         }
     }
 
-    // Ensure `~/.cargo/bin` (or `$CARGO_HOME/bin`) is on PATH so `cargo` and `rustc` resolve.
+    // Ensure `~/.cargo/bin` (or `$CARGO_HOME/bin`) is on PATH so `cargo` and `rustc` resolve. The account's home is `HOME` on a Unix and `USERPROFILE` on Windows,
+    // which has no `HOME`: a program that was started before Rust was installed has no such folder on its PATH, and is not left without it.
+    let home_name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let cargo_bin = env
         .get("CARGO_HOME")
         .map(|ch| PathBuf::from(ch).join("bin"))
-        .or_else(|| env.get("HOME").map(|h| PathBuf::from(h).join(".cargo").join("bin")));
+        .or_else(|| env.get(home_name).map(|h| PathBuf::from(h).join(".cargo").join("bin")));
     if let Some(bin_dir) = cargo_bin {
         let bin_str = bin_dir.to_string_lossy().into_owned();
         let current_path = env.get("PATH").cloned().unwrap_or_default();
