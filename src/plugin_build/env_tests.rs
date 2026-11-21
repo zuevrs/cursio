@@ -42,3 +42,19 @@ fn a_build_is_given_the_names_that_a_toolchain_on_windows_cannot_start_without_a
     assert!(!env.contains_key("GITHUB_TOKEN"), "no secret goes through, on any system");
     assert!(env.contains_key("CARGO_TARGET_DIR") && !env.contains_key("CURSIO_SOCK"), "what the build is given of its own stands");
 }
+
+/// A program that was started before Rust was installed has no `.cargo` folder on its PATH, and a build that looks for the toolchain where rustup puts it works without a restart (a Mac's
+/// app that was opened from the Finder has a short PATH as well). The account's home is `HOME` on a Unix and `USERPROFILE` on Windows, which has no `HOME`: a build there that read
+/// `HOME` alone had no folder to add, and said that `cargo` was not found for a toolchain that was in its place.
+#[test]
+fn a_build_looks_for_the_toolchain_in_the_home_of_the_account_by_the_name_that_the_system_gives_it() {
+    let (name_of_home, home, system) = if cfg!(windows) { ("USERPROFILE", r"C:\Users\zoe", r"C:\Windows\system32") } else { ("HOME", "/home/zoe", "/usr/bin") };
+    let env = build_env("demo", Path::new("plugins").join("demo").as_path(), |name| match name {
+        "PATH" => Some(system.to_string()),
+        name if name == name_of_home => Some(home.to_string()),
+        _ => None,
+    });
+    let first = env["PATH"].split(crate::os_exec::path_separator()).next().unwrap_or_default().to_string();
+    assert_eq!(Path::new(&first), Path::new(home).join(".cargo").join("bin"), "PATH: {}", env["PATH"]);
+    assert!(env["PATH"].split(crate::os_exec::path_separator()).any(|part| part == system), "what the process had is still there: {}", env["PATH"]);
+}
