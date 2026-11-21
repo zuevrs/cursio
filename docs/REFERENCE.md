@@ -427,7 +427,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | --- | --- |
 | Split right (beside a Thread, the page of tiles) | ⌘D |
 | Split down (beside a Thread, the page of tiles) | ⇧⌘D |
-| Split along the longer side (a terminal pane) | ⌘↩ |
+| Split along the longer side (a terminal pane) | ⌘Enter |
 | Next pane | ⌘] |
 | Previous pane | ⌘[ |
 | Pane left, right, up, down | ⌥⌘ and an arrow |

@@ -90,7 +90,7 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact over `his A900c` (the keys that page a Thread, `build309`): four lines more, `pageup`, `pagedown`, `home` and `end` for the
     // Thread's page up, page down, start and end in the context of the Thread, put beside the two prompt lines where the table binds them (the field's own
     // are in the deeper context `Input` and win while it has the keyboard): 234 + 4 = 238, and the last line is still the one that it always was, four places later.
-    // Mended again to the new fact in the keys of the two references that the window had a command for and no chord (`pack_zone_s19_keys_commands_both`): eight lines more,
+    // Mended again to the new fact in the keys of the two references that the window had a command for and no chord: eight lines more,
     // each put where the table binds it: `cmd-n` for New Thread, `cmd-e` for Show what changed and `alt-cmd-enter` for Pop out pane (the last two with their quiet line in the
     // Palette), `ctrl-cmd-i` for Insert recent path (not quiet, so one line), `ctrl-cmd-f` for the full screen and `cmd-enter` for the split along the longer side of a
     // terminal pane: 238 + 8 = 246, and the last line is still the one that it always was, eight places later.

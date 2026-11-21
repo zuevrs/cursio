@@ -151,7 +151,7 @@ pub static ENTRIES: &[Entry] = &[
     keys("toggle-appearance", &[at(WORKSPACE, &["alt-shift-l"])]),
     keys("minimize", &[at(ANY, &["ctrl-shift-m"])]),
     // The reason is in lower case and has no stop, so that it is not counted among the window's English (`words_test`): only the audit file and a failed test show it.
-    no_key("toggle-full-screen", "f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is its door"),
+    no_key("toggle-full-screen", "f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is the way in"),
     // The Mac's second key for the palette, Command-P, would be Control-P here, which a shell uses to go back in its history: it is left out.
     keys("command-palette", &[at(WORKSPACE, &["ctrl-shift-p"]), at("Chat", &["ctrl-shift-k"]), at("Palette", &["ctrl-shift-k"])]),
     keys("quote-selection", &[at(crate::chat_ui::BAR_CONTEXT, &["ctrl-shift-l"])]),
