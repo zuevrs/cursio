@@ -3,9 +3,9 @@
 
 use super::hermes;
 use crate::vendors::launch_folder::LaunchFolder;
-use crate::vendors::mode_look::NO_MODE_LOOK;
+use crate::vendors::mode_look::ModeKind;
 use crate::vendors::power::NO_POWER;
-use crate::vendors::session_facts::SessionFacts;
+use crate::vendors::session_facts::{ForkOnScreen, InAThread};
 use crate::vendors::session_picks::NO_PICKS;
 use crate::vendors::terminal_picks::TerminalPicks;
 use crate::vendors::wake::Wake;
@@ -21,13 +21,11 @@ fn its_quirks_are_the_default_ones_until_a_recorded_turn_differs_from_what_the_p
 #[test]
 fn what_its_start_line_can_change_is_not_known_so_nothing_is_named_and_nothing_is_refused() {
     let spec = hermes();
-    assert_eq!(spec.power, NO_POWER, "its permission choice is an option of the session (`edit_approval_policy`), and what its `--help` says of `--yolo` is not in hand, so no word is named");
-    assert_eq!(spec.mode_look, NO_MODE_LOOK, "what `dont_ask` means is not known, so every mode is a quiet dot");
+    assert_eq!(spec.power, NO_POWER, "its permission choice is an option of the session (`edit_approval_policy`), and the descriptions of its modes speak of edits only, so no level is written and no word is named");
     assert_eq!(spec.session_picks, NO_PICKS);
     assert_eq!(spec.terminal_picks, TerminalPicks::NONE, "the id that a Thread shows (`custom:glm-5.3-flash`) is not the model that the screen's own line reads");
-    // Mended to the new fact (the real look at 0.23.2): its `--help` has `-m/--model MODEL`, which a helper started in a terminal with a model takes (`seen.rs` runs that line).
-    // The pin said that no flag was known.
-    assert_eq!(spec.terminal_model_flag, Some("-m"));
+    // Its `--help` has `-m/--model MODEL` and says that it applies to `-z/--oneshot` and `--tui`; a pane of it runs plain `hermes`, so no flag is named (`seen.rs` runs the refusal).
+    assert_eq!(spec.terminal_model_flag, None);
     assert!(spec.forced_effort.is_none(), "no saved page names a setting that forces a level");
     assert!(spec.rpc_ui.is_none() && spec.draft_frame.is_none() && !spec.refuses_programs);
     assert!(spec.air.is_empty() && spec.screen_only.is_empty());
@@ -38,7 +36,11 @@ fn what_its_start_line_can_change_is_not_known_so_nothing_is_named_and_nothing_i
 fn its_sessions_are_not_read_and_its_wake_is_never_because_no_recorded_handshake_shows_one_come_back() {
     let spec = hermes();
     assert!(spec.sessions.is_none(), "its sessions are rows of `state.db` and no reader of that file is built");
-    assert_eq!(spec.session, SessionFacts::NONE, "the id of an ACP session is `local-<64 hex>`, and `hermes --resume` takes an id such as `20260225_143052_a1b2c3` or a title");
+    // Mended to the new fact (the door of Hermes Agent): the id of a Thread's session is the id that its screen is told to go back to, by the `--resume SESSION` of its own `--help`.
+    // `acpSessionId`, `currentHermesSessionId` and `rootHermesSessionId` of `session/new` are one `local-<64 hex>`. The pin said that the words were not written.
+    assert_eq!(spec.session.resume_words, &["hermes", "--resume"][..]);
+    assert_eq!((spec.session.fork, spec.session.in_a_thread, spec.session.wire), (ForkOnScreen::No, InAThread::Never, "hermes"), "no flag of its screen forks a session, and its sessions are never read in a Thread's own folder");
+    assert!(spec.session.format.is_none() && spec.session.native_source.is_none());
     assert!(spec.side.is_none(), "it can fork a session, and none of its modes is known to only read");
     let Wake::Never(why) = spec.wake else { panic!("{:?}", spec.wake) };
     assert!(why.len() > 20 && !why.ends_with('.'), "a reason in words, as the other cards write theirs: {why:?}");
@@ -61,4 +63,22 @@ fn it_has_an_effort_look_of_its_own_with_no_word_and_a_plain_knob() {
     assert_eq!(look.word, None, "no effort level of Hermes has been seen, so no word of its own names a stop");
     assert!(!look.rainbow);
     assert_eq!((look.show, look.ramp, look.handle), (Show::Comet, Ramp::Strokes, Handle::Disc));
+}
+
+#[test]
+fn its_modes_wear_the_kinds_that_the_agents_own_words_for_them_say_and_dont_ask_is_not_an_open_lock() {
+    let look = hermes().mode_look;
+    // `default` is "Ask before edits.", `accept_edits` is "Auto-allow workspace and temp-dir edits; still asks for sensitive paths." and `dont_ask` is "Auto-allow file edits for this session except
+    // sensitive paths." (all SEEN in `session/new`): the last speaks of edits only, so it is a pencil like the one before it and never the open lock that its name might suggest.
+    assert_eq!(look.mode_kind("default"), Some(ModeKind::AsksFirst));
+    assert_eq!(look.mode_kind("accept_edits"), Some(ModeKind::EditsOnly));
+    assert_eq!(look.mode_kind("dont_ask"), Some(ModeKind::EditsOnly));
+    // The option that says the same (`edit_approval_policy`: `ask` is "Default", `workspace_session` is "Accept Edits", `session` is "Don't Ask") wears the same kinds.
+    assert_eq!(look.other_kind("edit_approval_policy", "ask"), Some(ModeKind::AsksFirst));
+    assert_eq!(look.other_kind("edit_approval_policy", "workspace_session"), Some(ModeKind::EditsOnly));
+    assert_eq!(look.other_kind("edit_approval_policy", "session"), Some(ModeKind::EditsOnly));
+    // A word that no mode of it has gets no kind, and no mode of it is a plan or an open lock: none of the three says so.
+    assert_eq!(look.mode_kind("yolo"), None);
+    assert_eq!(look.other_kind("edit_approval_policy", "yolo"), None);
+    assert!(look.modes.iter().all(|(_, kind)| !matches!(kind, ModeKind::FullAccess | ModeKind::Plan | ModeKind::ReadOnly)));
 }

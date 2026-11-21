@@ -47,14 +47,11 @@ fn the_card_and_the_list_of_programs_say_the_same_word_for_a_first_message_on_ev
 /// while the card has one is a red test), and no row is added to hide a card that was written without one. A new card has a door (`session.resume_words`, and the card a `Product`, which is a list of
 /// sessions that is read or asked for), or is on this list with its reason, or `every_card_with_a_screen_has_a_door_or_a_row_that_says_why_it_has_none` is red with its name.
 ///
-/// Hermes Agent is the one today. Its screen takes `hermes --resume <id>` (or `-r`, and `-c [title]` goes to the last session), and its own ids look like `20260225_143052_a1b2c3`, while the ids of its ACP
-/// sessions are `local-<64 hex>`: what it says of itself (`_meta.hermes.sessionProvenance`) holds `acpSessionId`, `currentHermesSessionId` and `rootHermesSessionId`, so the id to type is NOT the id of
-/// the Thread, and what its `session/list` gives for it has not been seen. Its door is owed to one real probe of the program and is not built.
-const NO_DOOR: &[(VendorId, &str)] = &[(
-    VendorId::Hermes,
-    "its screen takes `hermes --resume <id>` and its own ids look like `20260225_143052_a1b2c3`, while the ids of its ACP sessions are `local-<64 hex>`: the id to type is not the id of the Thread, \
-     and what its `session/list` gives for it is not seen; owed to a real probe of the program",
-)];
+/// Mended to the new fact (the door of Hermes Agent, built with the `--resume SESSION` of its own `--help` and the id that a Thread's `session/new` gives): no card is on the list today. Hermes Agent
+/// was the one, with the reason that the id of a Thread's session (`local-<64 hex>`) was not known to be the id that its screen takes; what it says of itself holds `acpSessionId`,
+/// `currentHermesSessionId` and `rootHermesSessionId` as one word (`_meta.hermes.sessionProvenance`), so the id of the Thread is the id to type. NOT seen: `hermes --resume` of that id on a real
+/// screen, and a `session/list` with a session in it.
+const NO_DOOR: &[(VendorId, &str)] = &[];
 
 /// What is wrong with the door of a card, in a line that names it, or nothing when it is right. `program` is what its screen is run as (`tui_binary`), `product` whether its agent is one to go back to
 /// (`Product::try_from`), `words` its `session.resume_words`, and `owed` the reason that `NO_DOOR` gives for it, when it has a row.
@@ -91,11 +88,12 @@ fn faults_of(cards: &[VendorId]) -> Vec<String> {
 fn every_card_with_a_screen_has_a_door_or_a_row_that_says_why_it_has_none() {
     let wrong = faults_of(&VendorId::ALL);
     assert!(wrong.is_empty(), "{wrong:#?}");
-    // A row is a card there is, once, and the list does not grow: Hermes Agent was the one card on it when it was made, and a card that is written with no door is not added to it to pass.
+    // A row is a card there is, once, and the list does not grow: Hermes Agent was the one card on it when it was made (it has its door now), and a card that is written with no door is not added to it to pass.
     for (at, (id, _)) in NO_DOOR.iter().enumerate() {
         assert!(VendorId::ALL.contains(id) && !NO_DOOR[..at].iter().any(|(earlier, _)| earlier == id), "{id:?}");
     }
-    assert!(NO_DOOR.iter().all(|(id, _)| *id == VendorId::Hermes), "the list only shrinks: a card with no door is given one, and it is no row's job to excuse it");
+    // Mended to the new fact (the door of Hermes Agent): the one row that was left is gone, so the list is empty.
+    assert!(NO_DOOR.is_empty(), "the list only shrinks: a card with no door is given one, and it is no row's job to excuse it");
 }
 
 #[test]

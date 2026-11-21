@@ -11,6 +11,7 @@ use crate::vendors::customize::Cell;
 /// and Cursio has no reader for yet (a fact is in hand, the code that uses it is not).
 pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("initial_prompt_flag", "unknown: a page (the page of `hermes [chat]`: no flag seen in the program's own `--help` takes a first message and leaves the screen open)"),
+    ("terminal_model_flag", "unknown: a real Hermes (whether plain `hermes`, the screen of a pane, reads `-m`: its `--help` says that `-m/--model` applies to `-z/--oneshot` and `--tui`)"),
     ("link_keeps_address", "unknown: a real Hermes (how its screen draws a link)"),
     ("elicit_other_suffix", "unknown: a page (no ask-the-person tool of it is on a saved wire)"),
     ("mcp_*", "unknown: a reader (its servers are the `mcp_servers:` mapping of `config.yaml`, which is YAML, and `McpConfigShape` cannot say YAML; `hermes mcp add` was never run)"),
@@ -19,9 +20,8 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("outer_session_env", "unknown: a page (no variable that a session of it leaves behind is named)"),
     ("own_places", "unknown: a real Hermes (a run listed `.hermes/` and found what it made there; that the rest of the home holds none of its files was not said)"),
     ("sessions", "unknown: a reader (its sessions are rows of `state.db`, SQLite with the tables `sessions` and `messages`, and a reader of that file is not built)"),
-    ("session", "unknown: a real Hermes (whether the `currentHermesSessionId` of `session/new` is the id that `hermes --resume` takes: the id of an ACP session, `local-<64 hex>`, is not that kind of id)"),
     ("mark.ink", "unknown: a page (no icon of it was sampled, so no colour is written)"),
-    ("power", "unknown: a real Hermes (what its `--help` says of `--yolo` and `--accept-hooks`, and what the descriptions of its three modes say)"),
+    ("power", "unknown: a real Hermes (what its `--help` says of `--yolo` and `--accept-hooks`, which was cut off before it was kept, and what a command does in each of its three modes: their descriptions speak of edits only)"),
     ("update_feed", "unknown: a page (where its newest version is told, and the line that updates it)"),
     ("side", "unknown: a real Hermes (a mode that only reads, and what a fork holds of a turn at work)"),
     ("wake", "unknown: a real Hermes (a recorded handshake that shows a session come back with what was said)"),
@@ -45,7 +45,6 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("forced_effort", "unknown: a page (no setting that forces a level is named)"),
     ("windows", "unknown: a page (nothing of it on Windows is saved; only a run on a Windows computer settles it)"),
     ("session_picks", "unknown: a real Hermes (what its screen records of what a person chose)"),
-    ("mode_look", "unknown: a real Hermes (the descriptions of `default`, `accept_edits` and `dont_ask`, and the values of `edit_approval_policy`)"),
     ("air", "unknown: a page"),
     ("screen_only", "unknown: a real Hermes (what only its screen can do)"),
 ];
@@ -59,6 +58,7 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
         assert!(line.starts_with("unknown: ") && !line.ends_with('.'), "{cell}: the line says what would settle it: {line:?}");
         let empty = match cell {
             "initial_prompt_flag" => spec.initial_prompt_flag.is_none(),
+            "terminal_model_flag" => spec.terminal_model_flag.is_none(),
             "link_keeps_address" => spec.link_keeps_address,
             "elicit_other_suffix" => spec.elicit_other_suffix.is_none(),
             "mcp_*" => {
@@ -78,7 +78,6 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "outer_session_env" => spec.outer_session_env.is_empty(),
             "own_places" => spec.own_places.is_empty(),
             "sessions" => spec.sessions.is_none(),
-            "session" => spec.session == crate::vendors::session_facts::SessionFacts::NONE,
             "mark.ink" => matches!(spec.mark.ink, crate::vendors::MarkInk::Mono),
             "power" => spec.power == crate::vendors::power::NO_POWER,
             "update_feed" => spec.update_feed == crate::vendors::update_feed::Feed::None && spec.update_line.is_none(),
@@ -104,7 +103,6 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "forced_effort" => spec.forced_effort.is_none(),
             "windows" => spec.windows == crate::vendors::windows::OnWindows::UNKNOWN,
             "session_picks" => spec.session_picks == crate::vendors::session_picks::NO_PICKS,
-            "mode_look" => spec.mode_look == crate::vendors::mode_look::NO_MODE_LOOK,
             "air" => spec.air.is_empty(),
             "screen_only" => spec.screen_only.is_empty(),
             other => panic!("a cell of the table that no arm reads: {other}"),
@@ -115,7 +113,9 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
 
 #[test]
 fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
-    // Mended to the new fact (the real look at 0.23.2): 38 cells that every build has, where the first card said 40. `version_args` (`--version` prints the line) and `terminal_model_flag`
-    // (`-m/--model` in its `--help`) were seen and left the table; the three that only the window's build has (`running`, `join`, `model_list`) are not counted here.
-    assert_eq!(UNKNOWN.len(), 38);
+    // Mended to the new fact (the real look at 0.23.2, and the door and the modes after the full `--help` and the real `session/new` were read): 37 cells that every build has, where the first card said
+    // 40. `version_args` (`--version` prints the line), `session` (the id of a Thread's session is the id that `--resume` takes: the door) and `mode_look` (the descriptions of its three modes) were
+    // seen and left the table. `terminal_model_flag` was taken out once and is back: `-m/--model` applies to `-z/--oneshot` and `--tui`, which is not said of the screen that a pane runs. The three
+    // that only the window's build has (`running`, `join`, `model_list`) are not counted here.
+    assert_eq!(UNKNOWN.len(), 37);
 }

@@ -91,6 +91,16 @@ const DOORS: &[Door] = &[
         session: "2ab7ed08-e39f-45bc-c62e-c47d8f90a1bf",
         said: [("3bc8fe19-f4a0-46cd-d73f-d58e9fa1b2c0", "Fix the build"), ("4cd90f2a-05b1-47de-e84a-e69fa0b2c3d1", "Add a retry to the upload")],
     },
+    // Its card is `Hermes Agent` (two words, so its file of answers is `hermes-agent-<hash>.json`), its program is `hermes`, and the id of a session that its Thread began is `local-` and 64 hex
+    // characters (SEEN in `session/new`, where `acpSessionId` and `currentHermesSessionId` are the same word); these three are made up in that shape.
+    Door {
+        product: Product::Hermes,
+        program: "hermes",
+        resume: "hermes --resume",
+        wire: "hermes",
+        session: "local-59f99d3b01076989fe29f3ee2d72067a9d34df742cbc5bf33dbaacf3810a4107",
+        said: [("local-8ed932341a6264580e8cc1c854f01be69eaae3c7f7d912f420cf739bb6c1e70e", "Fix the build"), ("local-52c798f6cd4a21c69df09e9497d7c07f8aa556251c3f6bf0852c4be918c96781", "Add a retry to the upload")],
+    },
 ];
 
 /// A window with one tab and one pane in it, `pane`, that is `is`, at the session of the door. Nothing of it is started.
@@ -267,8 +277,8 @@ fn the_sessions_panel_lists_what_the_agent_said(cx: &mut TestAppContext, door: &
     crate::asked::save(&dir, &kept).expect("the answer is kept");
     let file = crate::asked::cache_file(&dir, None, who, std::path::Path::new(ROOT));
     let name = file.file_name().unwrap().to_string_lossy().into_owned();
-    // It is named by the agent in letters (`Antigravity` is `antigravity-`, whatever its program is called).
-    assert!(file.is_file() && name.starts_with(&format!("{}-", who.to_lowercase())) && name.ends_with(".json"), "{who}: {file:?}");
+    // It is named by the agent in letters (`Antigravity` is `antigravity-`, `Hermes Agent` is `hermes-agent-`, whatever its program is called).
+    assert!(file.is_file() && name.starts_with(&format!("{}-", who.to_lowercase().replace(' ', "-"))) && name.ends_with(".json"), "{who}: {file:?}");
 
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);

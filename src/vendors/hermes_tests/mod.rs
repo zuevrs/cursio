@@ -8,6 +8,7 @@
 use super::{VendorSpec, by_key};
 
 mod card;
+mod door;
 mod home;
 mod sign_in;
 mod slices;

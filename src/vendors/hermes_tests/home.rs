@@ -29,7 +29,9 @@ fn it_names_no_file_that_cursio_can_read_for_servers_skills_commands_or_sessions
     assert!(spec.prompt_folders.is_empty() && !spec.can_take_session_start_hint);
     assert!(spec.own_places.is_empty(), "no second place under the home is named");
     assert!(spec.sessions.is_none() && !spec.keeps_local_session_files, "its sessions are rows of `state.db`, and no reader of that file is built");
-    assert!(spec.asked_sessions.is_none(), "`session/list` answers, but a row of it could not be opened: the id of an ACP session is not the id that its screen takes");
+    // Mended to the new fact (the door of Hermes Agent): `session/list` answers (SEEN: `{sessions: []}` for a fresh folder), and a row goes back to a session by the id of a Thread's session, which is the
+    // id that its screen is told (`--resume SESSION`). The pin said that a row could not be opened. No file is read for it, so `sessions` stays `None` above.
+    assert!(spec.asked_sessions.is_some(), "it says what it has when it is asked");
     assert!(spec.hooks.is_none() && spec.extension.is_none(), "nothing of Cursio's is written into its folder");
 }
 

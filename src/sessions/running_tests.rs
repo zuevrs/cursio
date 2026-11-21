@@ -297,6 +297,8 @@ fn each_card_says_how_what_runs_is_read_and_the_agent_whose_list_needs_a_server_
             ("gemini", None),
             // Mended to the new fact (the door of Grok): Grok is a product now, and its card has no reader (build272): no list of what runs that a program which only looks can read.
             ("grok", None),
+            // Mended to the new fact (the door of Hermes Agent): Hermes Agent is a product now, and its card has no reader: its sessions are asked of it, and no list of what runs is read.
+            ("hermes", None),
             ("omp", Some(Way::Files)),
             // OpenCode lists its sessions only through a server that its person starts and names (`opencode serve`), and keeps them in a database: no list that is read.
             ("opencode", None),
