@@ -58,3 +58,18 @@ fn a_build_looks_for_the_toolchain_in_the_home_of_the_account_by_the_name_that_t
     assert_eq!(Path::new(&first), Path::new(home).join(".cargo").join("bin"), "PATH: {}", env["PATH"]);
     assert!(env["PATH"].split(crate::os_exec::path_separator()).any(|part| part == system), "what the process had is still there: {}", env["PATH"]);
 }
+
+/// The base environment of a plugin adds two places of a Unix to the PATH, `/opt/homebrew/bin` and `/usr/local/bin`, after it has taken the folders of the person's own from the root
+/// alone (`agents::path_dirs`, which every other lookup of Cursio goes by). A Unix has them. On Windows a name that starts with a slash and has no drive is read as a folder of the current
+/// drive, `C:\usr\local\bin` for the second: a folder that nobody made there and that any account may make, where a program of the same name as the one a build runs would be found.
+#[test]
+fn a_build_looks_for_its_programs_in_the_folders_named_from_the_root_alone_and_the_two_places_of_a_unix_are_not_among_them_on_windows() {
+    let system = if cfg!(windows) { r"C:\Windows\system32" } else { "/usr/bin" };
+    let env = build_env("demo", Path::new("plugins").join("demo").as_path(), |name| (name == "PATH").then(|| system.to_string()));
+    let folders: Vec<&str> = env["PATH"].split(crate::os_exec::path_separator()).collect();
+    assert!(folders.contains(&system), "the folders of the person are all there: {folders:?}");
+    for place in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        assert_eq!(folders.contains(&place), !cfg!(windows), "{place} in {folders:?}: a Unix keeps its two places, and Windows has none of that name");
+    }
+    assert!(folders.iter().all(|folder| Path::new(folder).is_absolute()), "every folder of the PATH is named from the root: {folders:?}");
+}
