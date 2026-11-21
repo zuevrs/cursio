@@ -1,7 +1,7 @@
-//! The page of ONE agent in Settings, Agents (`agent_page`): a list of the nine agents at the left that stays where it is while the page scrolls (in a window narrower than 760 points,
-//! a strip of their nine marks over the page), the head of the agent that is picked (its mark, its name, its version and where it was found, how it stands in one word and, only
-//! where the agent cannot be used as it is, the ONE button that mends that) and the frames of its sections. It is the one place of an agent: the card that opened under a row of the
-//! old list, and the sheet that the Thread opened over itself, are gone, and the doors of the Thread open this page (`show_agent`).
+//! The page of ONE agent in Settings, Agents (`agent_page`): a list of the nine agents at the left that stays where it is while the page scrolls (and scrolls by itself where the window is
+//! lower than its rows; in a window narrower than 760 points, a strip of their nine marks over the page), the head of the agent that is picked (its mark, its name, its version and where it
+//! was found, how it stands in one word and, only where the agent cannot be used as it is, the ONE button that mends that) and the frames of its sections. It is the one place of an agent:
+//! the card that opened under a row of the old list, and the sheet that the Thread opened over itself, are gone, and the doors of the Thread open this page (`show_agent`).
 //!
 //! Nothing here reads a file on the window's thread but the one that a press has just written (`starts`): what the frames say is `agent_page::Data`, put together out of the way of
 //! the window when the page is opened and when an agent is picked. The page writes nothing of an agent's own files but the four keys of Codex's settings file that Cursio ever
@@ -63,6 +63,10 @@ pub(in crate::settings_ui) struct AgentPage {
     /// The Thread that Settings was opened from: its agent and the chips it holds, so that the rows of that agent say what the Thread uses. What a Thread that runs holds is what
     /// it began with, so this is taken when the window opens and again when a door of a Thread asks for the page of its agent (`Shell::open_agent_settings`), never while the page is open.
     thread: Option<(VendorId, Vec<crate::chat::Setting>)>,
+    /// Where the list at the left is scrolled to: it scrolls by itself where the window is lower than its rows and the door under them.
+    list: ScrollHandle,
+    /// The row that the list was last taken to, so that the row of the agent that is picked is brought into view when that agent changes, whoever picked it (a press, a door of a Thread).
+    followed: std::cell::Cell<Option<usize>>,
     _task: Option<Task<()>>,
     /// A test's own home and project, so that the read is made at once, on the window's thread, from files that the test made.
     #[cfg(all(test, feature = "offscreen"))]
@@ -246,24 +250,40 @@ impl SettingsView {
         self.catalogue.agent_page.read.as_ref().filter(|(vendor, _)| *vendor == agent.id()).map(|(_, data)| data)
     }
 
-    /// The list at the left: a row for each agent, its mark with the dot of how it stands and its name, and under the rows the one door to Customize.
+    /// The list at the left: a row for each agent, its mark with the dot of how it stands and its name, and under the rows the one door to Customize. It scrolls by itself where the window is
+    /// lower than its rows and the door (a window of 800 x 290 shows five of them: the rest were laid out under the foot of the card, out of reach), with the bar and the fades at its edges
+    /// that the list of pages has to say that it goes on, and the row of the agent that is picked is brought into view when that agent changes. The page does not scroll with it.
     fn agent_page_list(&self, lines: &[Listed<'_>], at: usize, cx: &mut Context<Self>) -> AnyElement {
         let rows: Vec<AnyElement> = lines.iter().enumerate().map(|(ix, row)| self.agent_page_list_row(row, ix == at, cx)).collect();
-        named(
-            div()
-                .w(px(LIST_WIDTH))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap(px(controls::XS))
-                .px(px(controls::SM))
-                .pt(px(controls::MD))
-                .pb(px(controls::MD))
-                .children(rows)
-                .child(div().flex_none().mt(px(controls::SM)).child(self.agent_page_customize(cx))),
+        let theme = self.theme;
+        let scroll = &self.catalogue.agent_page.list;
+        // A frame that the list has not been laid out in knows no rows to take it to, so the pick waits for the next one.
+        if scroll.bounds().size.height > px(0.0) && self.catalogue.agent_page.followed.replace(Some(at)) != Some(at) {
+            agent_follow(scroll, at);
+        }
+        // The name is on what holds the scroller and not on the scroller: a probe is a child that fills its parent, and in a scroller it goes up and down with what is scrolled.
+        let held = named(
+            widgets::scrolling(
+                div()
+                    .id("agent-page-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(controls::XS))
+                    .px(px(controls::SM))
+                    .pt(px(controls::MD))
+                    .pb(px(controls::MD))
+                    .overflow_y_scroll()
+                    .track_scroll(scroll)
+                    .children(rows)
+                    .child(div().flex_none().mt(px(controls::SM)).child(self.agent_page_customize(cx))),
+                scroll,
+            )
+            .child(page_list_fades(scroll.clone(), Hsla { a: 1.0, ..design::fill(&theme, Tone::Raised) })),
             || "agent-page-list".to_string(),
-        )
-        .into_any_element()
+        );
+        div().w(px(LIST_WIDTH)).flex_none().flex().flex_col().child(held).into_any_element()
     }
 
     /// One row of the list.
@@ -851,4 +871,16 @@ impl SettingsView {
 fn with_a_capital(words: &str) -> String {
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// Takes the list of agents to the row `at` that has just been picked, when the row lies above or below the view: to the row before it or after it (the first row: to the top), because
+/// `scroll_to_item` scrolls the least that shows a child whole and so leaves the row itself at the very edge, under the fade that says the list goes on.
+fn agent_follow(scroll: &ScrollHandle, at: usize) {
+    let (view, moved) = (scroll.bounds(), scroll.offset().y);
+    match scroll.bounds_for_item(at) {
+        Some(row) if row.top() + moved < view.top() && at == 0 => scroll.set_offset(Default::default()),
+        Some(row) if row.top() + moved < view.top() => scroll.scroll_to_item(at - 1),
+        Some(row) if row.bottom() + moved > view.bottom() => scroll.scroll_to_item((at + 1).min(scroll.children_count().saturating_sub(1))),
+        _ => {}
+    }
 }
