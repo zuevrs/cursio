@@ -407,9 +407,10 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// How many comments the review has, those that were left out of the words too.
+    /// How many comments the review has, those that were left out of the words too. `more` is a number that the words say, and words may say any number
+    /// there is: the sum stops at the largest and does not wrap round to a small one.
     pub fn total(&self) -> usize {
-        self.told.len() + self.more
+        self.told.len().saturating_add(self.more)
     }
 
     /// How many files the comments that are told are in.
@@ -680,6 +681,8 @@ mod crlf_tests;
 mod sent_tests;
 #[cfg(test)]
 mod review_read_tests;
+#[cfg(test)]
+mod review_count_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
