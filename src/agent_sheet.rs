@@ -220,7 +220,8 @@ impl Why {
     }
 }
 
-/// The text of a file that is a plain file, of a size that is read. A link is followed, as the agent follows it.
+/// The text of a file that is a plain file, of a size that is read. A link is followed, as the agent follows it. It is read as Cursio reads text (`os_fs::read_text`): the mark
+/// that a Windows editor puts in front of a file is not part of its JSON, and a file that was whole is not told to be no JSON at its first line.
 fn read_text(path: &Path) -> Result<String, Why> {
     let meta = std::fs::metadata(path).map_err(|error| Why::of(error.kind()))?;
     if !meta.is_file() {
@@ -229,7 +230,7 @@ fn read_text(path: &Path) -> Result<String, Why> {
     if meta.len() > MAX_BYTES {
         return Err(Why::TooBig);
     }
-    std::fs::read_to_string(path).map_err(|error| Why::of(error.kind()))
+    crate::os_fs::read_text(path).map_err(|error| Why::of(error.kind()))
 }
 
 #[cfg(test)]
@@ -675,3 +676,5 @@ mod tests;
 mod never_tests;
 #[cfg(test)]
 mod thread_tests;
+#[cfg(test)]
+mod mark_tests;
