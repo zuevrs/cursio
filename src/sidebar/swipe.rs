@@ -11,7 +11,8 @@
 //! (`scroll_direction::natural`), and turns the sign with `fingers_dx` before it makes a `Hand`: the reader below never sees the content's way.
 //!
 //! Nothing here reads a clock, a window or the system: a gesture is a run of `Hand`s and what the window knows about the moment is the `Rules`, so
-//! each of the ways it can go wrong is a test of numbers. The numbers are a draft (`TRAVEL`, `MOSTLY`, `EDGE`) for the owner to say.
+//! each of the ways it can go wrong is a test of numbers. `TRAVEL` and `MOSTLY` are the numbers of Rex's own swipe (44 points, level within 1.6 to 1: his A1044a-b of 2026-11-21, read
+//! from its code); `EDGE` is ours (Rex lets the swipe begin anywhere over the panes, which needs to know which of them scroll sideways: a proposal, not built).
 
 /// How far the fingers went sideways, from how far the system says the content went. With natural scrolling the content follows the fingers and the
 /// two are one number; with it off the content goes the other way and the sign is turned, so that a swipe that shows the list is the fingers going
@@ -62,10 +63,10 @@ pub struct Rules {
     pub here: bool,
 }
 
-/// How far the fingers must go along the way, in points, for a swipe: a hand that only rests on the pad or wanders is not one.
-pub const TRAVEL: f32 = 60.0;
-/// How much more the fingers must go along the way than across it (2 is within about 27 degrees of the level).
-pub const MOSTLY: f32 = 2.0;
+/// How far the fingers must go along the way, in points, for a swipe: a hand that only rests on the pad or wanders is not one. 44, as Rex's swipe takes it (it was 60).
+pub const TRAVEL: f32 = 44.0;
+/// How much more the fingers must go along the way than across it: 1.6 is within about 32 degrees of the level, as Rex's swipe takes it (it was 2, within about 27).
+pub const MOSTLY: f32 = 1.6;
 /// How near the window's left edge a gesture that shows the list must begin, in points.
 pub const EDGE: f32 = 28.0;
 
@@ -188,17 +189,19 @@ mod tests {
         assert_eq!(swipe(&mut Swipe::default(), SHOWN, 120.0, -90.0, 4.0, 6), Some(Ask::Hide));
     }
 
+    // Mended to the new fact (his A1044a-b, rule 8): the travel was sixty points; it is the forty-four of Rex's swipe.
     #[test]
-    fn the_travel_is_sixty_points_and_sixty_is_enough() {
-        assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 59.0, 0.0, 5), None);
-        assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 60.0, 0.0, 5), Some(Ask::Show));
-        assert_eq!(swipe(&mut Swipe::default(), SHOWN, 6.0, -59.0, 0.0, 5), None);
-        assert_eq!(swipe(&mut Swipe::default(), SHOWN, 6.0, -60.0, 0.0, 5), Some(Ask::Hide));
+    fn the_travel_is_forty_four_points_and_forty_four_is_enough() {
+        assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 43.0, 0.0, 5), None);
+        assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 44.0, 0.0, 5), Some(Ask::Show));
+        assert_eq!(swipe(&mut Swipe::default(), SHOWN, 6.0, -43.0, 0.0, 5), None);
+        assert_eq!(swipe(&mut Swipe::default(), SHOWN, 6.0, -44.0, 0.0, 5), Some(Ask::Hide));
     }
 
+    // Mended to the new fact (his A1044a-b, rule 8): 80 along and 50 across was a diagonal at 2 to 1, and is level enough at 1.6 to 1; the diagonal is 60 across now.
     #[test]
     fn a_swipe_that_is_not_mostly_level_is_not_one() {
-        assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 80.0, 50.0, 8), None, "80 along and 50 across is a diagonal");
+        assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 80.0, 60.0, 8), None, "80 along and 60 across is a diagonal");
         assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 80.0, 40.0, 8), Some(Ask::Show), "twice as far along is level enough");
         assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 20.0, 200.0, 8), None, "a vertical scroll with a little drift is no swipe");
         assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 80.0, -40.0, 8), Some(Ask::Show), "up or down makes no difference");
