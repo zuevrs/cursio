@@ -33,9 +33,13 @@ fn everything_that_is_pressed_in_the_bar_is_one_height_on_one_centre_line(cx: &m
         for least in ["tab-0", "palette", "bar-more"] {
             assert!(drawn.contains_key(least), "at {width} the bar draws {least}: {:?}", drawn.keys().collect::<Vec<_>>());
         }
-        let centre = crate::workspace::BAR_HEIGHT / 2.0;
+        // MENDED to the new fact (the strip stands in the bar and has a row of its own, 46 points in the comfortable look: `design::top_row().strip`): the bar's centre line is the middle of THAT row,
+        // not of the 44 that every place had, and a tab is a chip of the strip's height (34) where the buttons are `CONTROL` high (28); they all stand on the one centre line.
+        let rows = crate::design::top_row();
+        let centre = rows.strip.row / 2.0;
         for (name, spot) in &drawn {
-            assert!((spot[3] - rhythm::CONTROL).abs() <= 0.5, "at {width} {name} is {} high, the bar's one height is {}", spot[3], rhythm::CONTROL);
+            let height = if name.starts_with("tab-") { rows.strip.chip } else { rhythm::CONTROL };
+            assert!((spot[3] - height).abs() <= 0.5, "at {width} {name} is {} high, its height in the bar is {height}", spot[3]);
             let middle = spot[1] + spot[3] / 2.0;
             assert!((middle - centre).abs() <= 0.5, "at {width} {name} stands on y {middle}, the bar's centre line is {centre}");
         }

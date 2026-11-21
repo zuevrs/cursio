@@ -140,7 +140,8 @@ fn on_windows_with_the_tabs_along_the_top_the_bar_keeps_its_row_and_the_head_sta
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, PaneStyle::Comfortable, &[100], false);
     let seen = boxes(cx, handle);
     let card = laid(cx, &workspace)[0].1;
-    assert_eq!(card.y, BAR_HEIGHT, "the bar's row holds the tabs and the caption's buttons, and the card begins under it");
+    // MENDED to the new fact (the strip's row is its own height, 46 in the comfortable look, and no longer the 44 of every place): the bar's row holds the tabs, and the card begins under it.
+    assert_eq!(card.y, strip_row(), "the bar's row holds the tabs and the caption's buttons, and the card begins under it");
     let head = seen["pane-head-100"];
     assert_eq!([head[1], head[3]], [card.y + PANE_EDGE, design::pane_head().height], "the head is the first thing inside the card: {head:?}");
     assert_eq!(seen["pane-body-100"][1], card.y + PANE_EDGE + design::pane_head().height);
