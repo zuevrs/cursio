@@ -2184,7 +2184,10 @@ impl Workspace {
         // A pane that is not in front is faded when the settings say so (`pane_fade`): its frame, head and tone by `surface` here, what it holds by
         // `content` in `pane_body`. A pane that is not faded, which is every pane by default, is drawn as it always was: the same colours, no layer.
         let fade = self.fades.of(id, widgets::now());
-        let clear = 1.0 - fade.surface;
+        // The Board lies over everything under the bar and leaves the bar's own row uncovered, and a card that stands up into that row (the Glass of a Mac, a head over the panes) showed its fill, its line and its lift there as a box
+        // on the Board's ground (b3088 (4), `04_A853_board_open_on_glass_light.png`): while the Board is open the card paints none of them, and a card is as it was the frame after the Board is put away (`end_overview`).
+        let under_board = self.overview.is_some();
+        let clear = if under_board { 0.0 } else { 1.0 - fade.surface };
         let header = header.when(fade.surface > 0.0, |head| head.opacity(clear));
 
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
@@ -2199,7 +2202,7 @@ impl Workspace {
             // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
             .border_color(self.card_edge(focused).opacity(clear))
             // A card of the Glass of a Mac casts nothing: Rex's is a fill and, in Dark, a line. Classic keeps its lift.
-            .shadow(pane_fade::lift(&theme, fade.surface))
+            .shadow(pane_fade::lift(&theme, if under_board { 1.0 } else { fade.surface }))
             .when_some(pane.flash, |this, flash| {
                 let glow = div().absolute().top_0().left_0().size_full().rounded(px(CARD_RADIUS))
                     .border_2()

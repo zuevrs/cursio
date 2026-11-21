@@ -188,3 +188,60 @@ fn a_panel_that_a_key_or_a_button_opens_puts_the_board_away_first(cx: &mut TestA
 fn handle_has(cx: &mut TestAppContext, (_, handle, workspace): &Opened, what: impl FnOnce(&Workspace) -> bool, said: &str) {
     assert!(handle.update(cx, |_, _, cx| what(workspace.read(cx))).expect("the window is open"), "{said}");
 }
+
+/// Frames drawn, and time let go by, until what eases has settled (as `dressed_window` does it after it wears a style).
+fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    for _ in 0..3 {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+        cx.executor().advance_clock(std::time::Duration::from_millis(600));
+        crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+        cx.run_until_parked();
+    }
+}
+
+/// b3088 (4), `04_A853_board_open_on_glass_light.png` of the looks' screens: the Board lies from the bottom of the bar down, and the card of the pane, which begins 8 points under the window's
+/// top with the list at the left, was painted in the row that the Board leaves uncovered: its fill (a pale strip on the Board's ground in Light, a faint card in Dark) and the line round it stood in
+/// the header beside the toggle and the search, as a part of a pane that the Board had put away. While the Board is open the card of a pane paints nothing of its own (its fill, its line and the lift
+/// of Classic), so the header is the one surface that fix441 made it. Read from what the window painted: at the card's top line and in its fill, both inside the row (`bar_height`), in the
+/// four looks of the window that has the list at the left, and with the Board shut the same two places ARE the card (the premise, or the test could not see it).
+#[gpui_kit::test]
+fn the_card_of_a_pane_paints_nothing_in_the_row_that_the_board_leaves_uncovered(cx: &mut TestAppContext) {
+    for (appearance, light) in [(Appearance::Dark, "Dark"), (Appearance::Light, "Light")] {
+        for (style, name) in [(InterfaceStyle::Glass, "Glass"), (InterfaceStyle::Classic, "Classic")] {
+            // Only where a build can wear the Glass (`theme::glass_supported`); Classic is read on every system.
+            if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
+                continue;
+            }
+            let opened = dressed_window(cx, TabsLayout::Vertical, style);
+            let (_, handle, workspace) = &opened;
+            handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_scheme(crate::theme::schemes::default_for(appearance), window, cx))).expect("the window is open");
+            settled(cx, *handle);
+            let (card, bar_h, ground) = cx.update(|cx| {
+                let ws = workspace.read(cx);
+                (ws.layout.panes[0].1, ws.bar_height(), colour(ws.header_ground()))
+            });
+            let x = card.x + card.w / 2.0;
+            let places = [("its top line", card.y + 0.5), ("its fill", card.y + 10.0)];
+            assert!(places.iter().all(|(_, y)| *y < bar_h), "{light} {name}: the premise: the card's top {} and its fill are in the row of the bar ({bar_h})", card.y);
+
+            let shut = picture(cx, *handle);
+            for (what, y) in places {
+                let there = shut.colour_at(x, y);
+                assert!(!within_a_level(there, ground), "{light} {name}: with the Board shut {what} at ({x:.0}, {y:.1}) is the card, and not the ground {ground:?}: {there:?}");
+            }
+            handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview(window, cx))).expect("the window is open");
+            let open = picture(cx, *handle);
+            assert!(is_open(cx, &opened), "{light} {name}: the Board is open while the header is read");
+            let ground = cx.update(|cx| colour(workspace.read(cx).header_ground()));
+            for (what, y) in places {
+                let there = open.colour_at(x, y);
+                assert!(within_a_level(there, ground), "{light} {name}: with the Board open {what} at ({x:.0}, {y:.1}) is {there:?} and the header's ground is {ground:?}: the card shows in the row the Board leaves uncovered");
+            }
+            drop(opened);
+        }
+    }
+}
