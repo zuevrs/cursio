@@ -9,6 +9,7 @@ use super::*;
 use crate::chat::How;
 
 mod markdown;
+mod second_message;
 
 fn turns(turns: usize) -> Vec<Event> {
     let mut said = Vec::new();

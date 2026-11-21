@@ -962,6 +962,13 @@ impl ChatView {
         }
         self.reveal_inset(at, S4 - margin, cx);
         self.rest.page.begin(at, text, margin);
+        // The list stands on the message in this very frame, and the rows that were in view are out of sight: the message comes whole and not with the fade of a row that arrives (`arrival`), under which
+        // the list showed nothing whole for the frames of the fade (b3088 (2), `07_A979k_4_second_sent_16ms.png`). A list with no row in view has none to lose, and the first message of a Thread fades in as it did.
+        if !self.spans.borrow().rows().is_empty()
+            && let Some(row) = at.checked_sub(self.from)
+        {
+            self.arrived.remove(&row);
+        }
     }
 
     /// How far the end of what was said last is below the box and how tall it is, as the frame before drew it (`Spans::end_of`): none while that row was not drawn.
