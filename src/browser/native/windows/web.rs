@@ -1,20 +1,22 @@
 //! The system's web view of a tab: the calls that make a page, and the page itself once it is made. Nothing else of the Windows page names a web view's own objects but `runtime` (the environment), this
-//! file, and `nav` (the calls that take a page somewhere, which it makes on this file's view), and what they hand to the rest is behind `Made` and `System` (`tabs`), so that what a tab does is a test with
-//! stand-ins.
+//! file, `nav` (the calls that take a page somewhere, which it makes on this file's view) and `watch` (the handlers of what the page tells, which it adds to this file's view), and what they hand to the rest is
+//! behind `Made` and `System` (`tabs`), so that what a tab does is a test with stand-ins.
 //!
 //! A page is a composition controller: the page is drawn into a visual that the window's composition gives (`layer`), and it is a controller of the browser that is made for a parent window (the system still asks
 //! for an `HWND`, the window's own, although nothing of the page is drawn in it). The handler that the system calls back with it only turns what it was given into the answer that `tabs` waits for (`wire::tell`),
 //! and keeps the objects in the page that it makes, never in the window.
 
+use super::super::model::TabId;
 use super::super::{Event, Events};
 use super::chords::{self, Chords, Held, Press, Verdict};
 use super::drops;
 use super::mouse::{Drag, Message, Pointed};
-use super::nav;
+use super::nav::{self, Going};
 use super::runtime::{self, Runtime};
 use super::state::Done;
 use super::tabs::{Ask, Load, Made, System, Then};
 use super::text;
+use super::watch::Watching;
 use super::wire;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -57,17 +59,17 @@ impl Live {
 
 impl System for Live {
     /// The request waits for the environment if it has not come, and is made when it does (`Runtime::when_ready`: inside the system's handler of the environment).
-    fn make(&self, then: Then) {
+    fn make(&self, tab: TabId, then: Then) {
         let (window, events) = (self.window, self.events.clone());
-        self.runtime.when_ready(move |environment| ask_for_a_page(environment, window, &events, then));
+        self.runtime.when_ready(move |environment| ask_for_a_page(environment, window, tab, &events, then));
     }
 }
 
-/// Asks the environment for a composition controller for `window`. The answer is `then`'s, whichever way it comes (`ask_with`).
-fn ask_for_a_page(environment: &ICoreWebView2Environment, window: isize, events: &Arc<Events>, then: Then) {
+/// Asks the environment for a composition controller for `window`, for the page of `tab`. The answer is `then`'s, whichever way it comes (`ask_with`).
+fn ask_for_a_page(environment: &ICoreWebView2Environment, window: isize, tab: TabId, events: &Arc<Events>, then: Then) {
     match environment.cast::<ICoreWebView2Environment3>() {
         // SAFETY: the window is this program's own and stands for as long as its pages do; the handler is a live object that the call takes its own reference to, and the system calls it back on this thread.
-        Ok(environment3) => ask_with(events, then, |handler| unsafe { environment3.CreateCoreWebView2CompositionController(HWND(window as *mut _), handler) }),
+        Ok(environment3) => ask_with(events, tab, then, |handler| unsafe { environment3.CreateCoreWebView2CompositionController(HWND(window as *mut _), handler) }),
         Err(why) => {
             let words = format!("the runtime cannot make a page that is drawn into a visual: {}", runtime::words(&why));
             let _ = wire::tell(events, || then(Err(words)));
@@ -75,16 +77,16 @@ fn ask_for_a_page(environment: &ICoreWebView2Environment, window: isize, events:
     }
 }
 
-/// Makes the handler that the system is to call back with the page, and gives it to `call`, which is the call to the system. The answer is `then`'s, whichever way it comes: through the handler that the system
-/// calls, or here, where the system refuses the request (it calls no handler for a request that it refused).
-fn ask_with(events: &Arc<Events>, then: Then, call: impl FnOnce(&ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler) -> windows::core::Result<()>) {
+/// Makes the handler that the system is to call back with the page of `tab`, and gives it to `call`, which is the call to the system. The answer is `then`'s, whichever way it comes: through the handler that the
+/// system calls, or here, where the system refuses the request (it calls no handler for a request that it refused).
+fn ask_with(events: &Arc<Events>, tab: TabId, then: Then, call: impl FnOnce(&ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler) -> windows::core::Result<()>) {
     let waiting = Rc::new(RefCell::new(Some(then)));
     let (handler_waiting, handler_events) = (waiting.clone(), events.clone());
     let handler = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(move |made, controller| {
         wire::tell(&handler_events, || {
             let then = handler_waiting.borrow_mut().take()?;
             then(match (made, controller) {
-                (Ok(()), Some(composition)) => Web::dress(composition, handler_events.clone()).map(|web| Rc::new(web) as Rc<dyn Made>),
+                (Ok(()), Some(composition)) => Web::dress(composition, tab, handler_events.clone()).map(|web| Rc::new(web) as Rc<dyn Made>),
                 (Ok(()), None) => Err("the system made a page and gave none".to_string()),
                 (Err(why), _) => Err(format!("the system did not make the page: {}", runtime::words(&why))),
             })
@@ -111,6 +113,10 @@ pub(super) struct Web {
     view: ICoreWebView2,
     /// Where what a callback of this page has to say is put (`wire::tell`).
     events: Arc<Events>,
+    /// What the page remembers of where it was taken: the handlers of `watch` and the calls that load a page share it.
+    going: Rc<RefCell<Going>>,
+    /// The handlers of what the page tells (`watch`).
+    watching: Watching,
     /// The number of the cursor that the page asks for now, which the handler of its changes of cursor keeps (`follow_cursor`): 0 until the page has asked for one.
     cursor: Rc<Cell<u32>>,
     /// The registration of that handler, until it is taken back when the page is closed; none where the system refused it (the page then shows no cursor of its own: the window's is the one that is seen over it).
@@ -121,9 +127,9 @@ pub(super) struct Web {
 }
 
 impl Web {
-    /// The page that the system gave. It is told that the scale is the window's (it is not left to find it from the screen: the surface and the page can never disagree), and its changes of cursor are followed. A page
-    /// that cannot be made ready is closed.
-    fn dress(composition: ICoreWebView2CompositionController, events: Arc<Events>) -> Result<Web, String> {
+    /// The page of `tab` that the system gave. It is told that the scale is the window's (it is not left to find it from the screen: the surface and the page can never disagree), it is given its handlers before
+    /// anything is loaded in it, and its changes of cursor and its keys are followed. A page that cannot be made ready is closed.
+    fn dress(composition: ICoreWebView2CompositionController, tab: TabId, events: Arc<Events>) -> Result<Web, String> {
         let controller: ICoreWebView2Controller = composition.cast().map_err(its("the page's controller"))?;
         let drags = match composition.cast::<ICoreWebView2CompositionController3>() {
             Ok(drags) => Some(drags),
@@ -132,8 +138,9 @@ impl Web {
                 None
             }
         };
-        match Self::ready(&controller) {
-            Ok((scaled, view)) => {
+        let going = Rc::new(RefCell::new(Going::default()));
+        match Self::ready(&controller, tab, &events, &going) {
+            Ok((scaled, view, watching)) => {
                 let cursor = Rc::new(Cell::new(0));
                 let following = match follow_cursor(&composition, &cursor, &events) {
                     Ok(token) => Some(token),
@@ -151,7 +158,7 @@ impl Web {
                         None
                     }
                 };
-                Ok(Web { composition, controller, drags, scaled, view, events, cursor, following: Cell::new(following), keying: Cell::new(keying) })
+                Ok(Web { composition, controller, drags, scaled, view, events, going, watching, cursor, following: Cell::new(following), keying: Cell::new(keying) })
             }
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
@@ -161,14 +168,15 @@ impl Web {
         }
     }
 
-    fn ready(controller: &ICoreWebView2Controller) -> Result<(ICoreWebView2Controller3, ICoreWebView2), String> {
+    fn ready(controller: &ICoreWebView2Controller, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> Result<(ICoreWebView2Controller3, ICoreWebView2, Watching), String> {
         let scaled: ICoreWebView2Controller3 = controller.cast().map_err(its("the page's scale"))?;
         // SAFETY: calls on interfaces that are alive, from the thread that made them.
-        unsafe {
+        let view = unsafe {
             scaled.SetShouldDetectMonitorScaleChanges(false).map_err(its("SetShouldDetectMonitorScaleChanges"))?;
-            let view = controller.CoreWebView2().map_err(its("CoreWebView2"))?;
-            Ok((scaled, view))
-        }
+            controller.CoreWebView2().map_err(its("CoreWebView2"))?
+        };
+        let watching = Watching::add(&view, tab, events, going)?;
+        Ok((scaled, view, watching))
     }
 }
 
@@ -207,7 +215,16 @@ impl Made for Web {
         // SAFETY: as above; the text is NUL-ended and outlives the call, which copies it.
         match load {
             Load::Url(_) => unsafe { self.view.Navigate(PCWSTR(text.as_ptr())) }.map_err(its("Navigate")),
-            Load::Blank => unsafe { self.view.NavigateToString(PCWSTR(text.as_ptr())) }.map_err(its("NavigateToString")),
+            Load::Blank => {
+                // The system names this page by a `data:` document and starts it as it starts any, so the handler of the starts must know that this one is the tab's own (`Going::asks_for_blank`).
+                self.going.borrow_mut().asks_for_blank();
+                // SAFETY: as above.
+                let loaded = unsafe { self.view.NavigateToString(PCWSTR(text.as_ptr())) }.map_err(its("NavigateToString"));
+                if loaded.is_err() {
+                    self.going.borrow_mut().blank_not_asked();
+                }
+                loaded
+            }
         }
     }
 
@@ -240,6 +257,8 @@ impl Made for Web {
     }
 
     fn close(&self) {
+        // The handlers are taken away first: what the page says while it closes is not heard.
+        self.watching.stop();
         if let Some(token) = self.following.take() {
             unfollow_cursor(&self.composition, token);
         }
@@ -396,7 +415,7 @@ mod tests {
     /// `ask_with` over a system that takes the request and keeps the handler that it was given to call back.
     fn asked(events: &Arc<Events>, heard: &Heard) -> ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler {
         let kept = RefCell::new(None);
-        ask_with(events, then_into(heard), |handler| {
+        ask_with(events, 7, then_into(heard), |handler| {
             *kept.borrow_mut() = Some(handler.clone());
             Ok(())
         });
@@ -437,7 +456,7 @@ mod tests {
         let (events, mut woken) = stand_in::listening();
         let heard = Heard::default();
         let kept = RefCell::new(None);
-        ask_with(&events, then_into(&heard), |handler| {
+        ask_with(&events, 7, then_into(&heard), |handler| {
             *kept.borrow_mut() = Some(handler.clone());
             Err(windows::core::Error::from(HRESULT(0x8007_0057_u32 as i32)))
         });
@@ -456,7 +475,7 @@ mod tests {
         let (environment, _released) = stand_in::environment("157.0.4341.60");
         let (events, _woken) = stand_in::listening();
         let heard = Heard::default();
-        ask_for_a_page(&environment, 0, &events, then_into(&heard));
+        ask_for_a_page(&environment, 0, 7, &events, then_into(&heard));
         let why = heard.borrow()[0].clone().expect_err("no page");
         assert!(why.contains("cannot make a page that is drawn into a visual"), "{why}");
         assert_eq!(events.take().len(), 1, "the window is told what the tab says");
@@ -467,7 +486,7 @@ mod tests {
         let (events, _woken) = stand_in::listening();
         let handler = {
             let kept = RefCell::new(None);
-            ask_with(&events, Box::new(|_| panic!("a tab that cannot take its page")), |handler| {
+            ask_with(&events, 7, Box::new(|_| panic!("a tab that cannot take its page")), |handler| {
                 *kept.borrow_mut() = Some(handler.clone());
                 Ok(())
             });

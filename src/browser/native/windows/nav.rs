@@ -4,9 +4,15 @@
 //! system's own is the web view of the page, a test's writes what it is asked). An address is gone to only where it is a page of the web (`allowed_page`, the rule that the Mac's page has for the same
 //! words): a page is never told to go to a file of the computer, to a script or to a program, whoever asks, and the page stays as it is when it is asked to. The address is the one that is typed, with no space
 //! round it.
+//!
+//! WHERE A PAGE IS TAKEN (row 13). Every navigation that a page starts is asked first (`Going::starting`, which the handlers of `watch` ask): the page itself may go to the web and to `about:blank`, a frame also to the
+//! documents that a page makes (`about:srcdoc`, `data:`, `blob:`), and anything else is cancelled (`model::navigation`, the rule that the Mac's page has for the same words). The person is told of a page that was
+//! not taken somewhere (`Refusal::Address`), and not of a frame. The one exception is the page's own blank page: the system names a page that is made from a string by a `data:` document, and says so at each
+//! start of it (the first, and each time the tab goes back or forward to it or loads it again: measured), so a tab says that it asks for it (`asks_for_blank`), and the first `data:` page of HTML that starts after is
+//! the blank one, which is followed from then on at the address that the system gave it. A blank page that is cancelled leaves `about:blank` for good, and a `GoBack` to it then does nothing (measured).
 
 use super::super::Go;
-use super::super::model::allowed_page;
+use super::super::model::{Navigation, Place, Refusal, allowed_page, navigation};
 use super::web::its;
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use windows::core::{HSTRING, PCWSTR};
@@ -57,6 +63,61 @@ pub(super) fn go(page: &dyn Browse, to: &Go) -> Result<(), String> {
         Go::Forward => page.forward(),
         Go::Reload => page.reload(),
         Go::Stop => page.stop(),
+    }
+}
+
+/// What a page is told of a navigation that it is about to start.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Told {
+    /// The navigation is not made.
+    pub(super) cancel: bool,
+    /// What the person is told of it, where a person is told.
+    pub(super) say: Option<Refusal>,
+}
+
+/// What a page remembers of where it was taken, from one event to the next.
+#[derive(Debug, Default)]
+pub(super) struct Going {
+    /// The tab asked for its blank page, and the start of it has not come yet.
+    blank_asked: bool,
+    /// The address under which the system names the blank page, once it has said it.
+    blank: Option<String>,
+}
+
+impl Going {
+    /// The tab is about to ask for its blank page (`Load::Blank`).
+    pub(super) fn asks_for_blank(&mut self) {
+        self.blank_asked = true;
+    }
+
+    /// The system refused the call that asked for the blank page: no start of it will come.
+    pub(super) fn blank_not_asked(&mut self) {
+        self.blank_asked = false;
+    }
+
+    /// What is done with a navigation of `place` to `uri`, as the system names it (the address in its own form). What a page is told of one that is not followed is the Mac's own rule: nobody is told of a frame, or of
+    /// an address that is nothing.
+    pub(super) fn starting(&mut self, place: Place, uri: &str) -> Told {
+        if place == Place::Main && self.is_the_blank_page(uri) {
+            return Told { cancel: false, say: None };
+        }
+        match navigation(uri, place) {
+            Navigation::Allow => Told { cancel: false, say: None },
+            Navigation::Cancel | Navigation::NewTab(_) => Told { cancel: true, say: (place != Place::Frame && !uri.is_empty() && uri != "about:blank").then_some(Refusal::Address) },
+        }
+    }
+
+    /// Whether `uri` is the blank page that the tab asked for: the one the system has named already, or the first page of HTML made from a string that starts after the ask (which is then the one that it has named).
+    fn is_the_blank_page(&mut self, uri: &str) -> bool {
+        if self.blank.as_deref() == Some(uri) {
+            return true;
+        }
+        if self.blank_asked && uri.starts_with("data:text/html") {
+            self.blank_asked = false;
+            self.blank = Some(uri.to_string());
+            return true;
+        }
+        false
     }
 }
 
@@ -144,5 +205,94 @@ mod tests {
             assert_eq!(go(&page, &to), Err("the web view is closing".to_string()), "{to:?}");
             assert_eq!(page.lines().len(), 1, "{to:?}: one call");
         }
+    }
+
+    const FOLLOWED: Told = Told { cancel: false, say: None };
+    const STOPPED_AND_TOLD: Told = Told { cancel: true, say: Some(Refusal::Address) };
+    const STOPPED_QUIETLY: Told = Told { cancel: true, say: None };
+
+    /// The address that the system gave the blank page in the measured run (the start of it, which is all that matters here).
+    const OWN: &str = "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PG1ldGEgY2hhcnNldD11dGYtOD48bWV0YSBuYW1l";
+
+    #[test]
+    fn a_page_goes_to_the_web_and_to_a_blank_page_and_a_frame_also_to_the_documents_that_a_page_makes() {
+        let mut going = Going::default();
+        for uri in ["https://example.com/", "http://127.0.0.1:8080/a?b=c#d", "HTTPS://Example.COM/", "about:blank"] {
+            assert_eq!(going.starting(Place::Main, uri), FOLLOWED, "{uri}");
+        }
+        for uri in ["https://example.com/embed", "about:blank", "about:srcdoc", "data:text/html,x", "blob:https://example.com/3f1c-9a"] {
+            assert_eq!(going.starting(Place::Frame, uri), FOLLOWED, "{uri}");
+        }
+    }
+
+    #[test]
+    fn a_page_is_not_taken_to_a_file_a_script_a_program_or_a_host_that_is_dressed_up_and_the_person_is_told() {
+        let mut going = Going::default();
+        for uri in [
+            "file:///C:/Windows/win.ini",
+            "javascript:alert(1)",
+            "mailto:a@b.c",
+            "ms-settings:display",
+            "edge://version/",
+            "view-source:https://example.com/",
+            "https://example.com@elsewhere.test/",
+            "data:text/html,<b>x</b>",
+            "blob:https://example.com/3f1c-9a",
+            "ftp://example.com/x",
+        ] {
+            assert_eq!(going.starting(Place::Main, uri), STOPPED_AND_TOLD, "{uri}");
+        }
+    }
+
+    #[test]
+    fn a_frame_that_goes_where_it_may_not_is_stopped_and_nobody_is_told() {
+        let mut going = Going::default();
+        for uri in ["file:///C:/Windows/win.ini", "javascript:alert(1)", "mailto:a@b.c", "ms-settings:display", "edge://version/", "https://example.com@elsewhere.test/", "ftp://example.com/x"] {
+            assert_eq!(going.starting(Place::Frame, uri), STOPPED_QUIETLY, "{uri}");
+        }
+    }
+
+    #[test]
+    fn an_address_that_is_empty_is_stopped_and_nobody_is_told() {
+        let mut going = Going::default();
+        assert_eq!(going.starting(Place::Main, ""), STOPPED_QUIETLY);
+        assert_eq!(going.starting(Place::Frame, ""), STOPPED_QUIETLY);
+    }
+
+    #[test]
+    fn the_blank_page_that_a_tab_asked_for_is_followed_each_time_the_system_starts_it_and_no_other_document_is() {
+        let mut going = Going::default();
+        assert_eq!(going.starting(Place::Main, OWN), STOPPED_AND_TOLD, "no blank page was asked for: a page of HTML that a page made is not followed");
+        going.asks_for_blank();
+        assert_eq!(going.starting(Place::Main, OWN), FOLLOWED, "the blank page that was asked for");
+        for what in ["back", "forward", "load again"] {
+            assert_eq!(going.starting(Place::Main, OWN), FOLLOWED, "{what}: the system starts it again at the same address");
+        }
+        assert_eq!(going.starting(Place::Main, "data:text/html;charset=utf-8;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=="), STOPPED_AND_TOLD, "another document is not the blank page");
+        assert_eq!(going.starting(Place::Main, "https://example.com/"), FOLLOWED, "and the web is as before");
+    }
+
+    #[test]
+    fn the_ask_for_the_blank_page_is_for_one_start_of_a_page_of_html_and_a_refused_ask_is_forgotten() {
+        let mut going = Going::default();
+        going.asks_for_blank();
+        assert_eq!(going.starting(Place::Main, "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="), STOPPED_AND_TOLD, "it is a page of HTML that the tab asked for");
+        assert_eq!(going.starting(Place::Frame, OWN), FOLLOWED, "a frame has its documents whoever asked");
+        assert_eq!(going.starting(Place::Main, OWN), FOLLOWED, "the blank page: the first of its kind");
+        assert_eq!(going.starting(Place::Main, "data:text/html;charset=utf-8;base64,PGI+eDwvYj4="), STOPPED_AND_TOLD, "the ask was used up by the first");
+
+        let mut refused = Going::default();
+        refused.asks_for_blank();
+        refused.blank_not_asked();
+        assert_eq!(refused.starting(Place::Main, OWN), STOPPED_AND_TOLD, "the call was refused, so no start of it comes and none is followed");
+    }
+
+    #[test]
+    fn a_start_of_a_frame_does_not_use_up_the_ask_for_the_blank_page() {
+        let mut going = Going::default();
+        going.asks_for_blank();
+        assert_eq!(going.starting(Place::Frame, "data:text/html,x"), FOLLOWED, "a frame follows its data documents anyway");
+        assert_eq!(going.starting(Place::Main, OWN), FOLLOWED, "the blank page is still the tab's to start");
+        assert_eq!(going.starting(Place::Main, OWN), FOLLOWED, "and it is followed again at the address that it was given");
     }
 }

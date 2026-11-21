@@ -1,0 +1,212 @@
+//! What a page tells while it is used: the handlers of its events, which the system calls back (rows 13 to 17 of the plan for the Windows page).
+//!
+//! A handler turns what the system said into plain values, asks the rule that is written for it (`nav` for where a page is taken), does the one thing that the system lets it do about it (cancel a navigation, and
+//! so on for the rows that follow) and tells the window what the window has to hear (`wire::tell`). What a handler is given is the system's own object (the arguments of the event), which belongs to the thread and
+//! is never kept: the rule sees values, and the calls that the handler makes on the arguments are behind a small trait for each (`Start`), so that what a handler does with a decision is a test with a stand-in. The
+//! handlers of a page are added when the page is made, before anything is loaded in it (`Watching::add`), and taken away when it is let go of (`Watching::stop`).
+//!
+//! The files that make handlers do not name the window at all, and a test reads them for it (`wire`).
+
+use super::super::model::{Place, TabId};
+use super::super::{Event, Events};
+use super::nav::{Going, Told};
+use super::web::its;
+use super::wire;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2, ICoreWebView2NavigationStartingEventArgs, ICoreWebView2NavigationStartingEventHandler};
+use webview2_com::{NavigationStartingEventHandler, take_pwstr};
+use windows::core::PWSTR;
+
+/// The start of a navigation, as a handler is given it: the address that it is to, and the one thing that the handler can do about it.
+pub(super) trait Start {
+    /// The address, in the system's own form.
+    fn uri(&self) -> Result<String, String>;
+    /// The navigation is not made.
+    fn cancel(&self) -> Result<(), String>;
+}
+
+impl Start for ICoreWebView2NavigationStartingEventArgs {
+    fn uri(&self) -> Result<String, String> {
+        let mut text = PWSTR::null();
+        // SAFETY: the arguments are a live object of the event that is being handled, on this thread; the call writes a text that is the caller's to free, which `take_pwstr` does.
+        unsafe { self.Uri(&mut text) }.map_err(its("the address of a navigation"))?;
+        Ok(take_pwstr(text))
+    }
+
+    fn cancel(&self) -> Result<(), String> {
+        // SAFETY: as above.
+        unsafe { self.SetCancel(true) }.map_err(its("SetCancel"))
+    }
+}
+
+/// What a handler does with the start of a navigation of `place` in the page of `tab`: it asks the rule, cancels what is not followed, and says what the window is to hear. An address that cannot be read is not
+/// followed (a page that cannot be vetted goes nowhere), and a navigation that is not followed and cannot be cancelled is the end of the web view: the page cannot be held to what the plan says it may do.
+fn on_start(args: &dyn Start, place: Place, tab: TabId, going: &RefCell<Going>) -> Option<Event> {
+    let told = match args.uri() {
+        Ok(uri) => going.borrow_mut().starting(place, &uri),
+        Err(why) => {
+            log::warn!("the address of a navigation in tab {tab} could not be read, so it is not followed: {why}");
+            Told { cancel: true, say: None }
+        }
+    };
+    let cancelled = if told.cancel { args.cancel() } else { Ok(()) };
+    match (cancelled, told.say) {
+        (Err(why), _) => Some(Event::Down { why: format!("a navigation in tab {tab} that is not followed could not be cancelled: {why}") }),
+        (Ok(()), Some(what)) => Some(Event::Refused { tab, what }),
+        (Ok(()), None) => None,
+    }
+}
+
+/// The handler of the starts of the navigations of `place`: the page itself (`NavigationStarting`) or its frames (`FrameNavigationStarting`, which the system gives the same arguments).
+fn start_handler(place: Place, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> ICoreWebView2NavigationStartingEventHandler {
+    let (handler_events, going) = (events.clone(), going.clone());
+    NavigationStartingEventHandler::create(Box::new(move |_page, args| wire::tell(&handler_events, || on_start(&args?, place, tab, &going))))
+}
+
+/// The handlers that a page has, with what it takes to take them away. Only what the plan has written so far is here.
+pub(super) struct Watching {
+    view: ICoreWebView2,
+    /// The numbers that the system gave each handler when it was added (`remove_X` takes them away); none for one that was not added.
+    starting: Cell<Option<i64>>,
+    frame_starting: Cell<Option<i64>>,
+}
+
+impl Watching {
+    /// Adds the handlers of the page of `tab`, which is `view`. A page that cannot be given all of them is a page that cannot be held to what it may do: none stays, and the page is not used.
+    pub(super) fn add(view: &ICoreWebView2, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> Result<Watching, String> {
+        let watching = Watching { view: view.clone(), starting: Cell::new(None), frame_starting: Cell::new(None) };
+        match watching.add_all(tab, events, going) {
+            Ok(()) => Ok(watching),
+            Err(why) => {
+                watching.stop();
+                Err(why)
+            }
+        }
+    }
+
+    fn add_all(&self, tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>) -> Result<(), String> {
+        let mut token = 0i64;
+        // SAFETY: calls on a view that is alive, from the thread that made it; each handler is a live object that the call takes its own reference to.
+        unsafe { self.view.add_NavigationStarting(&start_handler(Place::Main, tab, events, going), &mut token) }.map_err(its("add_NavigationStarting"))?;
+        self.starting.set(Some(token));
+        // SAFETY: as above.
+        unsafe { self.view.add_FrameNavigationStarting(&start_handler(Place::Frame, tab, events, going), &mut token) }.map_err(its("add_FrameNavigationStarting"))?;
+        self.frame_starting.set(Some(token));
+        Ok(())
+    }
+
+    /// Takes the handlers away: what the page says after this is not heard. A handler that the system will not take away (the page is gone already) is no matter.
+    pub(super) fn stop(&self) {
+        // SAFETY: calls on a view that is alive or ended, from the thread that made it; an ended one answers with an error, which is written down and no more.
+        if let Some(token) = self.starting.take() {
+            note("NavigationStarting", unsafe { self.view.remove_NavigationStarting(token) });
+        }
+        if let Some(token) = self.frame_starting.take() {
+            note("FrameNavigationStarting", unsafe { self.view.remove_FrameNavigationStarting(token) });
+        }
+    }
+}
+
+/// Writes down a handler that was not taken away.
+fn note(what: &str, result: windows::core::Result<()>) {
+    if let Err(why) = result {
+        log::debug!("the handler of {what} was not taken away: {}", super::runtime::words(&why));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::model::Refusal;
+    use super::*;
+
+    /// The start of a navigation that writes whether it was cancelled, and refuses to read or to cancel where it is told to.
+    struct Attempt {
+        uri: Result<String, String>,
+        refuses_cancel: bool,
+        cancelled: Cell<bool>,
+    }
+
+    impl Attempt {
+        fn to(uri: &str) -> Attempt {
+            Attempt { uri: Ok(uri.to_string()), refuses_cancel: false, cancelled: Cell::new(false) }
+        }
+    }
+
+    impl Start for Attempt {
+        fn uri(&self) -> Result<String, String> {
+            self.uri.clone()
+        }
+
+        fn cancel(&self) -> Result<(), String> {
+            self.cancelled.set(true);
+            if self.refuses_cancel { Err("the navigation is past cancelling".to_string()) } else { Ok(()) }
+        }
+    }
+
+    fn heard(args: &Attempt, place: Place, going: &RefCell<Going>) -> Option<Event> {
+        on_start(args, place, 4, going)
+    }
+
+    #[test]
+    fn a_start_that_a_page_may_make_is_left_alone_and_the_window_hears_nothing() {
+        let going = RefCell::new(Going::default());
+        for (place, uri) in [(Place::Main, "https://example.com/a?b=c"), (Place::Main, "about:blank"), (Place::Frame, "https://example.com/embed"), (Place::Frame, "data:text/html,x"), (Place::Frame, "blob:https://example.com/9")] {
+            let args = Attempt::to(uri);
+            assert_eq!(heard(&args, place, &going), None, "{uri}");
+            assert!(!args.cancelled.get(), "{uri}: followed");
+        }
+    }
+
+    #[test]
+    fn a_start_that_leaves_the_web_is_cancelled_and_the_window_is_told_what_was_refused() {
+        let going = RefCell::new(Going::default());
+        for uri in ["file:///C:/Windows/win.ini", "mailto:a@b.c", "javascript:alert(1)", "ms-settings:display", "https://example.com@elsewhere.test/"] {
+            let args = Attempt::to(uri);
+            assert_eq!(heard(&args, Place::Main, &going), Some(Event::Refused { tab: 4, what: Refusal::Address }), "{uri}");
+            assert!(args.cancelled.get(), "{uri}: cancelled");
+        }
+    }
+
+    #[test]
+    fn a_frame_that_is_stopped_is_cancelled_and_the_window_is_not_told() {
+        let going = RefCell::new(Going::default());
+        let args = Attempt::to("file:///C:/Windows/win.ini");
+        assert_eq!(heard(&args, Place::Frame, &going), None);
+        assert!(args.cancelled.get());
+    }
+
+    #[test]
+    fn an_address_that_cannot_be_read_is_not_followed_and_the_window_is_not_told() {
+        let going = RefCell::new(Going::default());
+        let args = Attempt { uri: Err("the system gave no text".to_string()), refuses_cancel: false, cancelled: Cell::new(false) };
+        assert_eq!(heard(&args, Place::Main, &going), None);
+        assert!(args.cancelled.get(), "a page that cannot be vetted goes nowhere");
+    }
+
+    #[test]
+    fn a_navigation_that_is_not_followed_and_cannot_be_cancelled_is_the_end_of_the_web_view() {
+        let going = RefCell::new(Going::default());
+        let args = Attempt { uri: Ok("file:///C:/Windows/win.ini".to_string()), refuses_cancel: true, cancelled: Cell::new(false) };
+        match heard(&args, Place::Main, &going) {
+            Some(Event::Down { why }) => assert!(why.contains("tab 4") && why.contains("could not be cancelled") && why.contains("past cancelling"), "{why}"),
+            other => panic!("the page cannot be held, which the window is told as the end of the web view: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_blank_page_that_the_tab_asked_for_is_followed_and_goes_through_the_handler_as_any_start_does() {
+        let going = RefCell::new(Going::default());
+        going.borrow_mut().asks_for_blank();
+        let own = "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+";
+        for _ in 0..2 {
+            let args = Attempt::to(own);
+            assert_eq!(heard(&args, Place::Main, &going), None);
+            assert!(!args.cancelled.get());
+        }
+        let other = Attempt::to("data:text/html;charset=utf-8;base64,PGI+eDwvYj4=");
+        assert!(matches!(heard(&other, Place::Main, &going), Some(Event::Refused { .. })));
+        assert!(other.cancelled.get());
+    }
+}

@@ -19,7 +19,7 @@ use crate::browser::native::{
     model::{self, Act, Chord, PageState, Route, TabId},
     pick as picker, Events, Go, Host,
 };
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
 use crate::browser::native::model::Refusal;
 use crate::browser::profile;
 use crate::config::BrowserView;
@@ -188,6 +188,17 @@ fn css(colour: Hsla) -> String {
     let part = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     // The name of the style's function is an argument: it is no text of the window, and the format string is holes and commas.
     format!("{}({}, {}, {}, {:.2})", "rgba", part(rgb.r), part(rgb.g), part(rgb.b), rgb.a)
+}
+
+/// What a person is told of a thing that a page did not do: the Mac's words, so that the line is the same on both systems.
+#[cfg(all(windows, feature = "native-browser"))]
+fn refusal_words(what: Refusal) -> String {
+    match what {
+        Refusal::Download(name) if !name.is_empty() => tr_f!("{name} was not downloaded: downloads are not kept here", name = name),
+        Refusal::Download(_) => tr!("A download was refused: downloads are not kept here").to_string(),
+        Refusal::Address => tr!("That link leaves the web and was not followed").to_string(),
+        Refusal::Unshowable => tr!("That file cannot be shown here and was not downloaded").to_string(),
+    }
 }
 
 /// Seconds since the epoch, as the history writes a visit.
@@ -652,7 +663,7 @@ impl Workspace {
         }
     }
 
-    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), how the
+    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), what a page refused to do, how the
     /// clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
@@ -679,6 +690,7 @@ impl Workspace {
             }
             // The cursor is asked in the frame that `native_hears` draws once it has heard everything: the card's paint says it to the window (`native_cursor`).
             web::Event::Cursor => {}
+            web::Event::Refused { what, .. } => self.native_say(refusal_words(what), false, cx),
             web::Event::Down { why } => {
                 warn!("the native page stopped: {why}");
                 self.native_stop(cx);
