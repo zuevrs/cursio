@@ -14,6 +14,12 @@
 //! A WINDOW THAT A PAGE ASKS FOR (row 14). A page that asks for a window (a link with a target, `window.open`) is given none: the request is always answered as handled, so that the system opens no window of its own,
 //! and a tab of the window is opened at the address where a person asked for the window and the address is a page of the web (`new_window`). A page that opens windows by itself, with no gesture of a person,
 //! gets no tab (the system leaves it to the program to stop those; the Mac's web view does not give them), and nor does an address that is no page of the web (`window.open('mailto:...')`, `window.open()`).
+//!
+//! A DOWNLOAD (row 15). A file that a page asks to save (a link that names the file, a server that says `attachment`) is refused, and so is one that the web view cannot show: the system turns that answer into a download
+//! too (measured: an archive or `application/octet-stream` with no word of saving from the server arrives as a download, ~10 ms after the navigation ends with status 9). The one handler of `watch` cancels it and the
+//! person is told that it was not kept (`download`, the Mac's `judge`): `Refusal::Download` with the name that the system gave the file (it reads `Content-Disposition` and the end of the address itself, and makes a
+//! name of its own when there is none), or `Refusal::Unshowable` for a file that has no name and that no server asked to save. The folder that the system would have saved in is the person's: only the name at the end
+//! of the path is ever read.
 
 use super::super::Go;
 use super::super::model::{Navigation, Place, Refusal, allowed_page, navigation};
@@ -134,6 +140,15 @@ pub(super) fn new_window(uri: &str, by_a_person: bool) -> Option<String> {
         Navigation::NewTab(url) => Some(url),
         Navigation::Allow | Navigation::Cancel => None,
     }
+}
+
+/// What the person is told of a download that was refused: `disposition` is what the server said of how the file is kept (`Content-Disposition`, nothing when it said none) and `path` is where the system would
+/// have saved it (the person's folder, which is not read, and the name of the file at its end).
+pub(super) fn download(disposition: &str, path: &str) -> Refusal {
+    let attached = disposition.trim_start().get(..10).is_some_and(|word| word.eq_ignore_ascii_case("attachment"));
+    let name = crate::graphemes::head(path.rsplit(['\\', '/']).next().unwrap_or_default().trim(), 80).to_string();
+    // A file that the server says to save, or one that has a name, is a download; one that has neither is a kind of file that the web view cannot show (the Mac's `judge` says the same).
+    if attached || !name.is_empty() { Refusal::Download(name) } else { Refusal::Unshowable }
 }
 
 #[cfg(test)]
@@ -330,5 +345,52 @@ mod tests {
         assert_eq!(going.starting(Place::Frame, "data:text/html,x"), FOLLOWED, "a frame follows its data documents anyway");
         assert_eq!(going.starting(Place::Main, OWN), FOLLOWED, "the blank page is still the tab's to start");
         assert_eq!(going.starting(Place::Main, OWN), FOLLOWED, "and it is followed again at the address that it was given");
+    }
+
+    const SAVED_IN: &str = r"C:\Users\someone\Downloads";
+
+    fn kept_as(name: &str) -> String {
+        format!(r"{SAVED_IN}\{name}")
+    }
+
+    #[test]
+    fn a_download_that_the_server_says_to_save_is_told_with_the_name_that_the_system_gives_the_file() {
+        assert_eq!(download("attachment; filename=\"r p.txt\"", &kept_as("r p.txt")), Refusal::Download("r p.txt".to_string()));
+        assert_eq!(download("Attachment", "C:/Users/someone/Downloads/att2.txt"), Refusal::Download("att2.txt".to_string()), "either slash ends a folder, and the word is read in any case");
+        assert_eq!(download("  attachment; filename*=UTF-8''%D1%84.txt", &kept_as("\u{444}.txt")), Refusal::Download("\u{444}.txt".to_string()), "the name is the system's, decoded");
+    }
+
+    #[test]
+    fn a_file_that_the_view_cannot_show_is_told_with_its_name_though_no_server_asked_to_save_it() {
+        assert_eq!(download("", &kept_as("dl.zip")), Refusal::Download("dl.zip".to_string()));
+        assert_eq!(download("inline", &kept_as("bin")), Refusal::Download("bin".to_string()));
+    }
+
+    #[test]
+    fn a_download_that_the_server_says_to_save_and_that_has_no_name_is_told_without_one() {
+        assert_eq!(download("attachment", ""), Refusal::Download(String::new()));
+        assert_eq!(download("attachment; filename=", &format!(r"{SAVED_IN}\")), Refusal::Download(String::new()));
+    }
+
+    #[test]
+    fn a_file_with_no_name_that_no_server_asked_to_save_is_a_file_that_cannot_be_shown() {
+        for (disposition, path) in [("", String::new()), ("", "   ".to_string()), ("", format!(r"{SAVED_IN}\")), ("inline", String::new()), ("inline; filename=\"x.zip\"", String::new()), ("attach", String::new())] {
+            assert_eq!(download(disposition, &path), Refusal::Unshowable, "{disposition:?} {path:?}");
+        }
+    }
+
+    #[test]
+    fn the_folder_that_the_system_would_save_in_is_the_persons_and_is_not_in_what_is_told() {
+        for path in [kept_as("r p.txt"), "/home/someone/Downloads/r p.txt".to_string(), r"\\server\share\someone\r p.txt".to_string()] {
+            assert_eq!(download("attachment", &path), Refusal::Download("r p.txt".to_string()), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_name_is_cut_at_eighty_characters() {
+        let long = format!("{}.bin", "n".repeat(200));
+        assert_eq!(download("attachment", &kept_as(&long)), Refusal::Download("n".repeat(80)));
+        let exact = "m".repeat(80);
+        assert_eq!(download("attachment", &kept_as(&exact)), Refusal::Download(exact.clone()));
     }
 }

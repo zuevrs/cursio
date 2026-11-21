@@ -157,12 +157,10 @@ pub fn navigation(address: &str, place: Place) -> Navigation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// A download, of the file with this name (empty when the page did not say).
-    #[cfg_attr(all(windows, feature = "native-browser"), allow(dead_code))]
     Download(String),
     /// A link to a kind of address that the page is not taken to.
     Address,
     /// A file that the web view cannot show and would hand over as a download.
-    #[cfg_attr(all(windows, feature = "native-browser"), allow(dead_code))]
     Unshowable,
 }
 
