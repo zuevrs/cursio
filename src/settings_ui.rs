@@ -93,6 +93,8 @@ mod instructions_row;
 mod pane_rows;
 mod new_tab_row;
 mod notify_grid;
+// The faint edge under the head of a page while its body is scrolled (pack_zone_s04, S4-SH09).
+mod head_edge;
 // The choice `Model for small jobs` in an agent's panel on the Agents page (`build138_thread_send_models` t2).
 mod small_job_model;
 // The switches of the Terminal and Notifications pages as data, for the palette's `set ` commands (`build106`, t3).
@@ -5471,7 +5473,7 @@ impl Render for SettingsView {
                             // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
                             .children(scope)
                             // Behind the key `agent_page` the list of the agents and the head of the one that is picked stand round the body and do not scroll with it.
-                            .child(self.agent_page_around(named(widgets::scrolling(body, &self.scroll), || "settings-body".to_string()), narrow, searching, cx))
+                            .child(self.agent_page_around(named(widgets::scrolling(body, &self.scroll).child(head_edge::head_edge(self.scroll.clone(), &theme, narrow || !self.agent_page_shown(searching))), || "settings-body".to_string()), narrow, searching, cx))
                             // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
                             .children(if self.page == Page::Schedules && !searching { self.schedule_foot(cx) } else { None })
                             .when_some(self.problem.clone(), |column, problem| {
