@@ -86,6 +86,14 @@ pub fn build_env(
         }
     }
 
+    // The base environment adds two places of a Unix to the PATH after it took the folders of the person's from the root alone (`path_dirs`). On Windows a name that starts
+    // with a slash and has no drive is a folder of the current drive, `C:\usr\local\bin` for the second: a folder that nobody made there and that any account may. The PATH of
+    // a build is held to the folders named from the root, as every lookup of Cursio is.
+    if let Some(path) = env.get("PATH") {
+        let folders: Vec<String> = crate::agents::path_dirs(std::ffi::OsStr::new(path)).iter().map(|dir| dir.to_string_lossy().into_owned()).collect();
+        env.insert("PATH".to_string(), folders.join(&crate::os_exec::path_separator().to_string()));
+    }
+
     // Ensure `~/.cargo/bin` (or `$CARGO_HOME/bin`) is on PATH so `cargo` and `rustc` resolve. The account's home is `HOME` on a Unix and `USERPROFILE` on Windows,
     // which has no `HOME`: a program that was started before Rust was installed has no such folder on its PATH, and is not left without it.
     let home_name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
@@ -872,10 +880,12 @@ mod tests {
     #[test]
     fn build_env_allows_rust_toolchain_and_strips_secrets_and_cursio_pane() {
         let plugin_dir = PathBuf::from("/tmp/plugins/demo");
+        // The PATH of the system the test runs on: a Windows one has `;` between its folders and a drive in each, and the folders of a Unix PATH would be none there.
+        let path = if cfg!(windows) { r"C:\Windows\system32;C:\Windows" } else { "/usr/bin:/bin" };
         let fake_vars: BTreeMap<&str, &str> = BTreeMap::from([
             ("HOME", "/Users/alice"),
             ("USER", "alice"),
-            ("PATH", "/usr/bin:/bin"),
+            ("PATH", path),
             ("CARGO_HOME", "/Users/alice/.cargo"),
             ("RUSTUP_HOME", "/Users/alice/.rustup"),
             ("RUSTUP_TOOLCHAIN", "stable-aarch64-apple-darwin"),
