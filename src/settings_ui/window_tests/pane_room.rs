@@ -1,4 +1,4 @@
-//! The Padding row of the Terminal page: a stepper whose arrows move the room round a pane's text by two points and stop at 0 and 24, a sentence
+//! The Padding row of the Terminal page: a stepper whose arrows move the room round a pane's text by two points and stop at 0 and 48, a sentence
 //! under its title, a line that says what it is set to, and a search that finds it.
 
 use super::cursor_rows::into_view;
@@ -7,11 +7,13 @@ use super::*;
 #[gpui_kit::test]
 fn the_terminal_page_has_a_padding_row_and_its_arrows_pick_the_next_even_step_and_stop_at_the_ends(cx: &mut TestAppContext) {
     // At the most the up arrow does nothing, at the least the down arrow does not, and the usual 12 walks both ways.
+    // Mended to the NEW fact (pack_zone_s04, S4-IF18): the most is 48, as Rex Beta's field has it, and it was 24: the cases 24 and 23 stood at the old end.
     for (written, up, down) in [
-        ("24", None, Some(22.0)),
+        ("48", None, Some(46.0)),
+        ("47", Some(48.0), Some(45.0)),
+        ("24", Some(26.0), Some(22.0)),
         ("0", Some(2.0), None),
         ("12", Some(14.0), Some(10.0)),
-        ("23", Some(24.0), Some(21.0)),
         ("1", Some(3.0), Some(0.0)),
     ] {
         let config = Config::parse(&format!("[terminal]\npadding = {written}\n")).unwrap();
@@ -40,9 +42,9 @@ fn the_window_says_what_the_padding_is_and_the_sentence_is_in_the_words_of_the_p
     let (guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\npadding = 4\n").unwrap());
     assert!(said(cx, &view).contains("pane room: padding 4 pt"), "{}", said(cx, &view));
     drop(guard);
-    // A number outside the range is shown as the room the panes will have.
+    // A number outside the range is shown as the room the panes will have (mended to the new range, 48: it was 24).
     let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\npadding = 99\n").unwrap());
-    assert!(said(cx, &view).contains("pane room: padding 24 pt"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("pane room: padding 48 pt"), "{}", said(cx, &view));
     use super::super::terminal_page::PADDING;
     assert!(!PADDING.0.ends_with('.') && PADDING.0.chars().count() <= 72, "{:?}", PADDING.0);
     assert!(PADDING.0.contains("12 is as it always was"), "{}", PADDING.0);
