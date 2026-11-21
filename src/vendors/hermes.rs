@@ -184,9 +184,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // and `--accept-hooks`, and the help text of both was cut off before it was kept, so no word is named and the card is never refused. `--yolo` is the word that a table is owed for first: a helper
     // that is started with it holds more than its Manager may give it.
     power: super::power::NO_POWER,
-    // No feed: nobody has looked at where Hermes tells its newest version.
-    update_feed: super::update_feed::Feed::None,
-    update_line: None,
+    // The latest release of the repository `NousResearch/hermes-agent`: its `releases/latest` answered 302 to `.../releases/tag/v0.23.3` (SEEN, 2026-11-21, while 0.23.2 was installed), which
+    // `update_version::from_tag` reads as 0.23.3. It is the one request that the app's own check makes, as Codex's and OpenCode's feeds are.
+    update_feed: super::update_feed::Feed::GithubTag("NousResearch/hermes-agent"),
+    // Its own `--help` names `update` ("Pull the latest changes from git and reinstall dependencies") and `update --check` ("Check whether an update is available without installing anything"), SEEN,
+    // 2026-11-21: the help text only, nothing was run. The line that is typed is `hermes update`; the look asks the release already, so `--check` is not typed.
+    update_line: Some("hermes update"),
     // It can fork a session (SEEN: `sessionCapabilities` has `fork`), but none of its modes is known to only read, which is what a side question asks for: the modes are `default`,
     // `accept_edits` and `dont_ask`, and what their descriptions say is not in hand.
     side: super::side::NO_SIDE,
@@ -242,8 +245,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: None,
     // SEEN: `hermes --version` prints `Hermes Agent v0.23.2 (2026.9.24) · upstream 27ea115f` and the install folder on the next line. The first line is the answer
     // (`update_check::agents::installed_in` reads `0.23.2` out of it and not the date after it: `hermes_tests/seen.rs`). The readers that ask every program with `--version` when a card
-    // says none (the Agents page, the first screen) are unchanged by it; the two that need the card to say it (the look against a feed, the read after an update) have nothing to do for
-    // this card yet, because it has no feed and no update line.
+    // says none (the Agents page, the first screen) are unchanged by it; the two that need the card to say it (the look against a feed, the read after an update) ask this card now:
+    // it has a feed and an update line.
     version_args: Some(&["--version"]),
     // What a start takes when the Mac is busy, which the field asks for, and 45 is a bound with room over what was timed, not the mean of anything: on the first runs `initialize` took
     // 5 to 12 s (62 plugins load first) and `session/new` 5 to 13 s, 25 s together, and a start that long is a normal one that the default of 20 s would tell as silent. On a warm home

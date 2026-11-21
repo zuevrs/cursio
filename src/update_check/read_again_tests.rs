@@ -164,15 +164,15 @@ fn the_words_that_say_why_are_plain_and_go_after_a_colon() {
 
 #[cfg(unix)]
 #[test]
-fn the_first_look_reads_from_the_card_too_and_an_agent_whose_card_says_none_is_not_a_candidate() {
+fn the_first_look_reads_from_the_card_too_and_an_agent_that_is_not_installed_is_not_a_candidate() {
     let dir = folder("candidates");
-    // Mended to a deliberate change (2026-11-19): dsh stands where Grok stood, for Grok's card now has a feed and a way to ask; dsh has a way to ask and no feed, which keeps it out
-    // too (no card of the nine says none any more: the one that does is the card of a test build only, and `candidates` does not see it).
+    // Mended to the new fact (the real look of 2026-11-21): this test kept dsh out as the card with a way to ask and no feed, and dsh has a feed now (its npm package), so it is a
+    // candidate where its program is. What is kept out here is an agent whose program is not in a place that is searched.
     for (name, version) in [("claude", "2.1.2"), ("codex", "0.162.0"), ("dsh", "0.1.0")] {
         updatable(&dir, name, &format!("{version}\n"));
     }
     let found: Vec<VendorId> = candidates(&places(&dir)).iter().map(|candidate| candidate.vendor).collect();
-    assert_eq!(found, [VendorId::Claude, VendorId::Codex], "dsh has no feed: it is not looked at");
+    assert_eq!(found, [VendorId::Claude, VendorId::Codex, VendorId::Dsh], "dsh has a feed now: it is looked at, and gemini, which is not here, is not");
     assert!(asked(&dir).is_empty(), "choosing candidates starts nothing");
 }
 

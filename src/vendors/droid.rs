@@ -422,9 +422,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     effort_look: DEFAULT_EFFORT_LOOK,
     // The start words of `droid exec` and what each lets it do (Factory's page for it): `power::POWER`.
     power: POWER,
-    // No feed: no saved page says where Droid tells its newest version.
-    update_feed: super::update_feed::Feed::None,
-    update_line: None,
+    // A page whose body is the version and nothing else: `https://downloads.factory.ai/factory-cli/LATEST` answered 200 with `1.17.1` (SEEN, 2026-11-21, while 1.17.0 was installed), the number that
+    // the script of its Windows installer pins too. It is read as Claude Code's page is (`Feed::Text`).
+    update_feed: super::update_feed::Feed::Text("https://downloads.factory.ai/factory-cli/LATEST"),
+    // Its own `--help` names `update` ("Check for and install Droid updates", SEEN, 2026-11-21: the help text only, nothing was run): the notices' `Update` types it into a new tab, and Return is the person's.
+    update_line: Some("droid update"),
     // No read-only mode of a session of Droid was recorded.
     side: super::side::NO_SIDE,
     // Not with certainty: its `initialize` says `loadSession` and `resume`, and its own screen was SEEN to open a Thread's session again with what was said in it (`droid --resume <id>`, see `session`),
@@ -485,8 +487,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // A reader of what a person half typed there (`draft_frame`) is written against the captures of every state (`real_screens_tests`: words typed and not sent, two rows, a long line, a turn that runs, the
     // cursor), and only the empty box and the answered screen were kept: the rest is owed to one capture of the screen with the switch.
     draft_frame: None,
-    // SEEN: `droid --version` prints `1.17.0` and nothing else. Its program is asked for its version now, which is how a person's update of it (his Droid went from 1.14.0 to 1.17.0 by itself)
-    // is seen by the window; there is still no feed to compare it with (`update_feed`).
+    // SEEN: `droid --version` prints `1.17.0` and nothing else. Its program is asked for its version, which is how a person's update of it (his Droid went from 1.14.0 to 1.17.0 by itself)
+    // is seen by the window, and how the look compares it with the newest that its feed names (`update_feed`).
     version_args: Some(&["--version"]),
     // `initialize` was answered in 14 s on a cold start and 3.6 s on a warm one (1.14.0) and in 0.5 s with the airgap switch (1.17.0): under the 20 s that the others have, so the default stands.
     // `session/new` with a sign-in was not timed (with none it is refused).
