@@ -155,8 +155,14 @@ fn the_cross_of_the_x_is_six_points_from_the_last_letter_of_a_title_long_or_shor
     .expect("the window is open");
     let boxes = spots(cx, handle, "tab");
     let gaps: Vec<f32> = (0..4).map(|ix| gap_to_the_cross(&boxes, ix)).collect();
+    // MENDED to the new fact (`pack_strip_rex_numbers_1121`, his A1044a, rule 8): the room before the stack follows the chip's height now (`mark_room_in`: 7 in the chip of 34, it was 4), so a chip that
+    // is held at `tabs::MIN_WIDTH` and holds its group in the middle starts that group half a point off a whole point (the group of "zsh" and the one of "~" do), and the layout rounds the place of
+    // each box to a whole point on its own (taffy's `round_layout`: the location is rounded where the size is rounded by its edges), so the x that is 6 points from the last letter in exact terms reads
+    // 7 in those two. A chip that hugs its title or is cut has no group to centre and reads 6 to half a point as before; one that is centred reads 6 or 7, never less, and never the 19 or 35 of old.
     for (ix, gap) in gaps.iter().enumerate() {
-        assert!((gap - 6.0).abs() <= 0.5, "tab {ix}: the cross is {gap} points from the last letter, not 6 (the four: {gaps:?})");
+        let centred = boxes[&format!("tab-{ix}")][2] <= crate::tabs::MIN_WIDTH + 0.5;
+        let most = if centred { 7.0 } else { 6.5 };
+        assert!((5.5..=most).contains(gap), "tab {ix}: the cross is {gap} points from the last letter, not 6 (7 where the chip centres its group) (the four: {gaps:?})");
     }
 }
 

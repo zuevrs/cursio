@@ -108,9 +108,13 @@ fn the_cards_stand_where_the_stack_puts_them_inside_the_chip_and_none_goes_past_
             let face_right = close[0] + close[2] / 2.0 + controls::ICON_BUTTON_SMALL / 2.0;
             let (before, after) = (front[0] - chip[0], (chip[0] + chip[2]) - face_right);
             assert!(before >= 4.0 - 0.5, "at {width} with {panes} panes the stack is at least 4 from the chip's edge: chip {chip:?}, card {front:?}");
+            // MENDED to the new fact (`pack_strip_rex_numbers_1121`, his A1044a, rule 8): the chip is the row's own height (34 in the strip in the bar, 26 at the foot) and the room before the
+            // stack is the room above and under it, `(chip - DISC) / 2` (7 here, it was the 4 of a chip of 28), so the group is as far from the left edge as from the top and the bottom. The
+            // room after the x is the 3 it was: the two paddings differ by 4 now, and the room before the stack is that much more than the room after the x wherever the chip has room over.
+            let differ = (chip[3] - crate::tabs::DISC) / 2.0 - 3.0;
             assert!(
-                (before - after - 1.0).abs() <= 0.5,
-                "at {width} with {panes} panes the stack and the x are in the middle of the chip: {before} before the stack and {after} after the x, which is one more: chip {chip:?}, card {front:?}, x {close:?}"
+                (before - after - differ).abs() <= 0.5,
+                "at {width} with {panes} panes the stack and the x are in the middle of the chip: {before} before the stack and {after} after the x, which is {differ} more: chip {chip:?}, card {front:?}, x {close:?}"
             );
             assert!((front[1] + front[3] / 2.0 - (chip[1] + chip[3] / 2.0)).abs() <= 1.0, "at {width} the card is on the chip's centre line");
             for (depth, at) in cards(&all, 0) {
