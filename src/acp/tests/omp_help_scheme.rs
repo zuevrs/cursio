@@ -116,6 +116,7 @@ fn the_tally_of_a_turn_asks_the_same_table_for_a_read_of_help() {
             parent: None,
             agent: None,
             args: None,
+            purpose: None,
         })
     };
     let cases = [
