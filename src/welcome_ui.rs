@@ -1156,6 +1156,7 @@ impl Render for WelcomeView {
                             )
                             .child(named(
                                 controls::icon_button("welcome-close", assets::CLOSE, theme)
+                                    .tip(tr!("Skip"), Some("Esc"))
                                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close(cx))),
                                 || "welcome-close".to_string(),
                             )),
