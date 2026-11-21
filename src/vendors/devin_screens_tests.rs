@@ -92,7 +92,9 @@ fn the_wall_is_what_the_card_tells_a_person_to_sign_in_past_and_it_names_the_sam
     assert!(WALL.contains("How would you like to log in?") && WALL.contains("1 Log in with browser"), "the wall offers the browser way first");
     // Its other way over ssh, where no browser can open, is on its page (`--force-manual-token-flow`), and the wall offers it as pasting a token, saying what it is for.
     assert!(WALL.contains("2 Paste a token manually") && WALL.contains("For SSH or remote sessions without browser access"));
-    assert!(card().first_screen.signed_in.vars.contains(&"WINDSURF_API_KEY"), "the one thing that says it is signed in is a key in the environment");
+    // What says it is signed in, once the wall is past: a key in the environment, or the file that the program keeps (a run with that file in its home said `Logged in (via Devin)`).
+    assert!(card().first_screen.signed_in.vars.contains(&"WINDSURF_API_KEY"), "a key in the environment says it is signed in");
+    assert_eq!(card().first_screen.signed_in.files, [".local/share/devin/credentials.toml"], "and so does its credentials file, which is not opened");
 }
 
 #[test]
@@ -122,4 +124,24 @@ fn the_theme_question_that_its_own_screen_asks_first_is_read_as_a_question_by_on
     // That the badge shows is the effect that was seen; that it is for THIS reason is read from the lists and not from a change that was made to them.
     assert_eq!(agent_sense::seen(THEME), Some(Seen::Asking));
     assert_eq!(agent_sense::seen(&THEME.replace("No, don't ask again", "No, stop asking")), None, "without that answer the question would not have been seen");
+}
+
+// The head of a pane is the window's (`rail`), which the headless build has not.
+#[cfg(feature = "gui")]
+#[test]
+fn the_head_of_a_devin_pane_offers_to_set_it_up_until_the_hooks_are_in_then_asks_for_a_restart_and_then_says_nothing() {
+    use crate::rail::{Silence, silence_of};
+    use crate::welcome::{Agent, Standing};
+    let devin = Agent::from(VendorId::Devin);
+    // Nothing of Cursio's in its `config.json`, some of it, or a part of it not trusted: the head says `Can't see its state` and has the button that puts the hooks there.
+    for standing in [Standing::Open, Standing::Some(2, 6), Standing::Untrusted, Standing::Old] {
+        for seen in [false, true] {
+            assert_eq!(silence_of(devin, &standing, seen), Some(Silence::SetUp(devin)), "{standing:?}");
+        }
+    }
+    // The hooks are in and this one began before them: it says how it is from its next start. One that began after them has nothing to say of its silence.
+    assert_eq!(silence_of(devin, &Standing::Done, true), Some(Silence::Restart(devin)));
+    assert_eq!(silence_of(devin, &Standing::Done, false), None);
+    // Before its hooks existed the card told Cursio how it was by itself, and the head said nothing at all: now it is a card like Claude Code's.
+    assert_eq!(silence_of(devin, &Standing::Itself, true), None, "a card that tells by itself is never silent");
 }

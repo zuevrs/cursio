@@ -385,7 +385,7 @@ pub const SPEC: VendorSpec = VendorSpec {
                 flags: &["--permission-mode"],
                 value: Some("autonomous"),
                 level: super::power::Level::Full,
-                why: "its docs (`devin --sandbox --permission-mode autonomous`, 2026-11-21) say autonomous runs shell commands and network fetches without asking, held in by the operating system's sandbox, while a direct file edit still asks; neither Edits nor nothing asks, so it is read at the higher, and it needs --sandbox, which native Windows cannot run (its docs say to use WSL 2)",
+                why: "its docs (`devin --sandbox --permission-mode autonomous`, 2026-11-21) say autonomous runs shell commands and network fetches without asking, held in by the operating system's sandbox, while a direct file edit still asks; its help does not list the word. Commands run without asking, which Edits does not allow, and a file edit still asks, which Full does not, so it is read at the higher of the two, Full, and a helper that has it is never given more than its Manager has; it needs --sandbox, which native Windows cannot run (its docs say to use WSL 2)",
             },
             super::power::PowerWord {
                 flags: &["--sandbox"],
@@ -458,7 +458,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // itself in a pane (that was the card's reading while it had no hooks, and a Thread's own telling is no help to a pane of its screen). `tells_when_it_asks` is `STANDARD`'s `true` on the
     // word of its page alone: `PermissionRequest` is the event that says it, and no run has made one (SEEN, 2026-11-21: the six events of a run did not include it), so it is the one thing here that
     // was not seen. The folder `~/.config/devin` is Devin's alone now (SEEN), but a folder is left behind by a program that is gone, so its program still has to be here
-    // (`needs_its_program`). `devin acp` reads `WINDSURF_API_KEY` when it is set, which says it is signed in; nothing says it is signed out (the exit code of `devin auth status` is on no page).
+    // (`needs_its_program`). Two things say it is signed in and nothing says it is signed out: `devin acp` reads `WINDSURF_API_KEY` when it is set (its page), and the file
+    // `~/.local/share/devin/credentials.toml` (SEEN, 2026-11-21: with the keys `windsurf_api_key` and the addresses of the servers in it, `devin auth status` printed `Logged in (via Devin)`;
+    // the file is not opened here, as the others' are not). The exit code of that command was not kept, so the card does not ask it.
     //
     // The screens that the real program drew with no account of anybody's (SEEN, 2026-11-21, 3000.14.30821, the words of each in `devin_screens_tests`):
     // - the WALL, until it is signed in: the title `Devin CLI` over `v3000.14.30821`, then `How would you like to log in?` with `Log in with browser` (`Recommended for most users`),
@@ -472,7 +474,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     //   `Use Shift+Tab to cycle permission modes, and /plan and /ask to switch profiles`.
     first_screen: super::first_hour::FirstScreen {
         needs_its_program: true,
-        signed_in: super::first_hour::SignedIn { vars: &["WINDSURF_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
+        signed_in: super::first_hour::SignedIn { files: &[".local/share/devin/credentials.toml"], vars: &["WINDSURF_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
     // SEEN in `devin --help`, 2026-11-21: `--model MODEL` (the variable `DEVIN_MODEL` says the same; given with `-c` or `-r` it switches the model of the conversation that is resumed), and
