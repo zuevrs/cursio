@@ -71,10 +71,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     skills_subdir: None,
     no_skills_reason: Some("its skills are behind an experimental flag and have no settled folder"),
     parent_dir_marks_presence: false,
-    // True for its own screen: its `SessionStart` hook can take the hint. Over ACP, which is how a Thread runs it, that hook never runs, and nor does its `Notification` hook
-    // (google-gemini/gemini-cli issue 30129: main `203fbc528` of 2026-11-03, seen in 0.66.0, where ACP mode returns before `fireSessionStartEvent` and asks the client for a
-    // permission itself): a Thread of it waits for neither, and takes its state and its asks from ACP alone (`acp::tests::gemini_dialect` gives the engine nothing else).
-    // Whether 0.68.0, the version of the registry's entry, still has the fault is not known.
+    // True for its own screen: its `SessionStart` hook ran there in a real Gemini CLI 0.68.0 (2026-11-21, `source: "startup"`), and where Cursio has a hint the card answers it with
+    // `hookSpecificOutput.additionalContext` (the shape is the page's: the real runs answered `{}` to every event, so that the program takes the hint from it is not seen). Over ACP, which is how a
+    // Thread runs it, `SessionStart` did NOT run in that same 0.68.0, nor did `BeforeTool`, `AfterTool` or `Notification`, with a read tool and with a shell tool that made the program ask the client for a
+    // permission itself. Of the six events that Cursio installs (`GEMINI_EVENTS`) five fired on the screen (all but `Notification`, which nothing there gave a reason to fire: no ask was made, and a screen that
+    // asks is not seen) and three over ACP (`BeforeAgent`, `AfterAgent`, `SessionEnd`). So the fault of google-gemini/gemini-cli issue 30129 (main `203fbc528` of 2026-11-03, first seen in 0.66.0, where ACP mode
+    // returns before `fireSessionStartEvent` and asks the client for a permission itself) is STILL there in 0.68.0, and `BeforeTool` and `AfterTool`, which the issue does not name, did not fire over ACP either. A Thread of it waits for no hook and takes
+    // its state and its asks from ACP alone (`acp::tests::gemini_dialect` gives the engine nothing else). The payloads of both runs and the verdict that the card gives each are pinned in `gemini_real_hooks_tests`.
+    // Not known: whether a version newer than 0.68.0 mends it (none was run; the program itself offered 0.70.0).
     can_take_session_start_hint: true,
     prompt_folders: &[("commands", true)],
     hooks: Some(&HOOKS),
@@ -119,12 +123,12 @@ pub const SPEC: VendorSpec = VendorSpec {
         super::first_hour::InstallWay { label: "brew", line: "brew install gemini-cli" },
     ],
     sign_in: "gemini",
-    // The fault of its hooks over ACP (see `can_take_session_start_hint`; the source is `github.com/google-gemini/gemini-cli/issues/30129`), for the ONE version in which it was seen. The
-    // window stops there on purpose: the issue names no version that mends it and nobody has run a later Gemini CLI past `initialize` (the registry's 0.68.0 answered that and nothing
-    // more), so a window up to a version that is guessed would say "known not to work" of versions that nobody saw; a wider one goes into `known_bad.json` (`known_bad_file`) when a real
-    // run says so. The card's `npm` line is the button of this row, `Update` (b2827; it is typed into a new tab for the person to send, as the line of an install is): it gets the newest from the
-    // registry, which is past this version. A copy that brew put there is not taken by it, for no page that was read gives a line of brew that updates it. A Thread works in every version: it takes its
-    // state and its asks from ACP.
+    // The fault of its hooks over ACP (see `can_take_session_start_hint`; the source is `github.com/google-gemini/gemini-cli/issues/30129`), for the ONE version in which it was first seen. The window stops
+    // there on purpose, and a real 0.68.0 (2026-11-21) STILL has the fault (over ACP its `SessionStart`, `BeforeTool`, `AfterTool` and `Notification` did not fire), so that version is outside it on a choice that
+    // is not made here: a row for it is what a person who runs it is told ("known not to work", and an `Update` that types the card's npm line, which gets the newest, past 0.68.0: the program itself offered 0.70.0 on that
+    // day, and no version after 0.68.0 was run). 0.66.1 to 0.67.x were never run, the issue names no version that mends it, and a window up to a version that is guessed would say "known not to work" of versions that
+    // nobody saw; a wider one goes into `known_bad.json` (`known_bad_file`) when someone decides it, a row of exactly 0.68.0 being the narrowest (`gemini_tune_tests` pins the window as it is). A copy that brew put
+    // there is not taken by the button, for no page that was read gives a line of brew that updates it. A Thread works in every version: it takes its state and its asks from ACP.
     known_bad: &[super::first_hour::KnownBad {
         from: "0.66.0",
         before: "0.66.1",
@@ -151,7 +155,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     mcp_install: false,
     extension: None,
-    // What its hooks say holds for its own screen: over ACP the two hooks named at `can_take_session_start_hint` never run, so nothing of a Thread is read from them.
+    // What its hooks say holds for its own screen, where a real 0.68.0 (2026-11-21) ran five of the six events that Cursio installs; over ACP only three of them ran (see `can_take_session_start_hint`), so
+    // nothing of a Thread is read from hooks. Every hook answers with `{}` on standard output and the program accepted that; the answer that carries the hint is `hookSpecificOutput.additionalContext`, which was not
+    // seen taken. While hooks run its footer says `Executing Hooks: NAME, NAME ...`, one name for each hook that runs (`cursio` for ours), and a hook gets `GEMINI_SESSION_ID`, `GEMINI_PROJECT_DIR`, `GEMINI_CWD`,
+    // `GEMINI_PLANS_DIR` and `CLAUDE_PROJECT_DIR` in its environment beside the payload on its standard input (`session_id`, `transcript_path`, `cwd`, `timestamp`, `hook_event_name`).
     hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["SessionStart"], wants_object: true, ..super::hook_words::HookWords::NONE },
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[],
@@ -380,7 +387,9 @@ impl VendorHooks for GeminiHooks {
 pub const RUN_GEMINI: &str = r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook gemini; else echo '{}'; fi"#;
 
 /// The events of Gemini CLI that Cursio is told of: a session begins and ends,
-/// a turn begins and ends, a tool is done, and the user is asked.
+/// a turn begins and ends, a tool is done, and the user is asked. On a real 0.68.0
+/// (2026-11-21) its screen fired five of the six (not `Notification`: no ask was made)
+/// and ACP three (`BeforeAgent`, `AfterAgent`, `SessionEnd`).
 pub const GEMINI_EVENTS: [&str; 6] =
     ["SessionStart", "BeforeAgent", "AfterTool", "Notification", "AfterAgent", "SessionEnd"];
 
@@ -423,6 +432,8 @@ pub fn gemini(report: &Value) -> Verdict {
             ..Told::default()
         }),
         "Notification" => Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string)),
+        // `prompt_response` of an answer that came in chunks holds the text and then the pieces of it again, joined by two blanks (a real 0.68.0, 2026-11-21): the line of a pane that is told so reads the
+        // answer twice. It is told as it comes (`gemini_real_hooks_tests` pins it): what the chunks of other models look like is not known well enough to say where the first copy ends.
         "AfterAgent" => Verdict::state(AgentState::Done, text(report, "prompt_response").map(str::to_string)),
         "SessionStart" => match text(report, "source") {
             Some("startup" | "resume" | "clear") | None => Verdict::Clear,

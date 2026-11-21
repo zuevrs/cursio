@@ -212,6 +212,9 @@ mod grok_real_card_tests;
 // What the Gemini CLI card says of the one fault of its own that a page names (its hooks over ACP) and where it stops saying it.
 #[cfg(test)]
 mod gemini_tune_tests;
+// The card of Gemini CLI against a real Gemini CLI 0.68.0 (a run of 2026-11-21): the payloads its hooks gave, its sessions and its `--help`.
+#[cfg(test)]
+mod gemini_real_hooks_tests;
 // The card of Droid (Factory): what it says of itself, how it is had and signed in to, what its start words let it do, its look and what is said of Windows.
 #[cfg(test)]
 mod droid_card_tests;
