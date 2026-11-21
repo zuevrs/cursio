@@ -790,6 +790,55 @@ fn build_refused_from_pane(verb: &str, id: &str, data_dir: &std::path::Path, fro
     ))
 }
 
+/// `text` as it may be put on a terminal when a plugin, a program that it started or the server of a remote update wrote it: no escape sequence (whole: `escapes` reads
+/// them by the one grammar that the other places that clean a stranger's text read by), no control character that a terminal obeys (a bell, a backspace and a carriage
+/// return that draws over what is before it are a space, and the carriage return of a Windows line end is part of the line end), and no mark that turns the text
+/// round or takes no room. The line ends and the tabs are as they were written.
+fn terminal_text(text: &str) -> String {
+    let clean = crate::escapes::without_escapes(text);
+    let mut shown = String::with_capacity(clean.len());
+    for (index, line) in clean.split('\n').enumerate() {
+        if index > 0 {
+            shown.push('\n');
+        }
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        shown.extend(line.chars().filter_map(|ch| match ch {
+            '\t' => Some(ch),
+            ch if ch.is_control() => Some(' '),
+            ch if crate::graphemes::is_unseen(ch) => None,
+            ch => Some(ch),
+        }));
+    }
+    shown
+}
+
+/// What `plugin run` prints of a reply: on standard error and on standard output, each ending in a line end where it has words.
+fn run_texts(stdout: &str, stderr: Option<&str>) -> (String, String) {
+    let ended = |text: &str| {
+        let mut text = terminal_text(text);
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text
+    };
+    (ended(stderr.unwrap_or_default()), ended(stdout))
+}
+
+/// What `plugin build` prints of a build.
+fn build_text(outcome: &crate::plugin_build::BuildOutcome) -> String {
+    terminal_text(&outcome.stdout_summary)
+}
+
+/// What `plugin install` prints of what it did.
+fn install_text(summary: &str) -> String {
+    terminal_text(summary)
+}
+
+/// The line that `plugin update --all` prints for a plugin that could not be updated.
+fn update_failure(id: &str, error: &str) -> String {
+    terminal_text(&format!("cursio: {id}: {error}"))
+}
+
 fn build_plugin(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--release", "--json"], &[])?;
     let [id] = args.words.as_slice() else {
@@ -834,7 +883,7 @@ fn build_plugin(rest: &[String]) -> Result<i32, String> {
             serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
         );
     } else {
-        print!("{}", outcome.stdout_summary);
+        print!("{}", build_text(&outcome));
     }
     Ok(outcome.exit_code)
 }
@@ -927,20 +976,9 @@ fn run(rest: &[String]) -> Result<i32, String> {
                 });
                 println!("{}", out);
             } else {
-                if let Some(err_text) = stderr.as_deref()
-                    && !err_text.is_empty()
-                {
-                    eprint!("{err_text}");
-                    if !err_text.ends_with('\n') {
-                        eprintln!();
-                    }
-                }
-                if !stdout.is_empty() {
-                    print!("{stdout}");
-                    if !stdout.ends_with('\n') {
-                        println!();
-                    }
-                }
+                let (to_stderr, to_stdout) = run_texts(&stdout, stderr.as_deref());
+                eprint!("{to_stderr}");
+                print!("{to_stdout}");
             }
             Ok(code)
         }
@@ -965,7 +1003,7 @@ fn install_plugin_cmd(rest: &[String]) -> Result<i32, String> {
         args.flag(&["--build"]),
         &opts,
     )?;
-    print!("{}", outcome.summary_text);
+    print!("{}", install_text(&outcome.summary_text));
     if let Ok(mut line) = Line::open(false) {
         let _ = line.call(&Request::PluginList);
     }
@@ -1036,7 +1074,7 @@ fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
                     }
                 }
                 Err(err) => {
-                    eprintln!("cursio: {id}: {err}");
+                    eprintln!("{}", update_failure(&id, &err));
                     any_err = true;
                 }
             }
@@ -1375,6 +1413,10 @@ mod plugin_cmd_hostile_times_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_declares_tests.rs"]
 mod plugin_cmd_declares_tests;
+// What the commands print of words that a plugin or a program it started wrote: nothing in them is a terminal's to obey.
+#[cfg(test)]
+#[path = "plugin_cmd_printed_tests.rs"]
+mod plugin_cmd_printed_tests;
 
 // The texts that teach the plugin path name only commands and flags that the binary has (fix132 r7).
 #[cfg(test)]
