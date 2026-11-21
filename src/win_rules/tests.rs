@@ -134,6 +134,9 @@ const FILE_MANAGER_WORDS: Table = Table {
     places: mac_file_words,
     rows: &[
         ("src/os_words.rs", 4, "`file_words_as` is the one function that knows the lines of a Mac and the form of each on Windows"),
+        // Mended to the NEW fact (his A1046a-c, the tab chain): the command that brings a put-away strip or list back is called `Reveal the tabs`, a verb for tabs and no file manager.
+        ("src/palette.rs", 1, "`Command::RevealTabs` is titled `Reveal the tabs`, the verb for bringing the put-away tabs back: no file manager is meant"),
+        ("src/settings_ui/terminal_page.rs", 1, "`hidden_words` names that command in the sentence under the Tab list row, `Reveal the tabs`: no file manager is meant"),
         ("src/theme/custom/delete.rs", 1, "`system_bin` names `.Trash`, the folder of a Mac's bin, which is a path and no words"),
     ],
 };
