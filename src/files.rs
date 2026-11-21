@@ -718,11 +718,14 @@ fn explorer_program() -> PathBuf {
 /// A path as it is reached from a folder: below it, or up from it by `..`
 /// when they share more than the root of the disk, and not too far up.
 fn relative_to(path: &Path, base: &Path) -> Option<PathBuf> {
+    use std::path::Component;
     let path: Vec<_> = path.components().collect();
     let base: Vec<_> = base.components().collect();
     let common = path.iter().zip(&base).take_while(|(a, b)| a == b).count();
     let ups = base.len() - common;
-    if common < 2 || ups > 4 {
+    // More than the root of a disk or of a share must be shared: on Windows that root is two parts (`C:` and the `\` after it), on a Unix it is one.
+    let root = base.iter().take_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir)).count();
+    if common <= root.max(1) || ups > 4 {
         return None;
     }
     let mut way = PathBuf::new();
@@ -1340,3 +1343,6 @@ mod windows_editor_tests;
 
 #[cfg(test)]
 mod names_tests;
+
+#[cfg(all(test, windows))]
+mod relative_windows_tests;
