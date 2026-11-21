@@ -312,17 +312,35 @@ pub(crate) fn build_start_failure(program: &str, plugin_dir: &Path, error: &std:
 
 /// What a build prints on one of its pipes: the whole lines of it that fit in `most` bytes. The pipe is read to its end whatever is in it. A line that is not
 /// UTF-8 (the tools of a Windows that is not English print in the code page of the console) is taken as the text that it can be: a reader that stopped at it
-/// would shut the pipe on a build that has more to print, and the build would end with the code of a pipe that is shut and not with its own.
+/// would shut the pipe on a build that has more to print, and the build would end with the code of a pipe that is shut and not with its own. A line is held to
+/// one byte more than the log can be: one that is longer cannot be kept, and the rest of it is read as it comes and let go, so that a program that prints for as
+/// long as its budget lasts and never ends a line holds no more than one that does.
 fn drain_lines(from: impl std::io::Read, most: usize) -> String {
+    use std::io::Read as _;
     let mut reader = BufReader::new(from);
     let mut buf = String::new();
     let mut line = Vec::new();
-    while reader.read_until(b'\n', &mut line).unwrap_or(0) > 0 {
+    // The rest of a line that was too long is being read.
+    let mut dropping = false;
+    loop {
+        line.clear();
+        let got = (&mut reader).take(most as u64 + 1).read_until(b'\n', &mut line).unwrap_or(0);
+        if got == 0 {
+            break;
+        }
+        let ended = line.last() == Some(&b'\n');
+        if dropping {
+            dropping = !ended;
+            continue;
+        }
+        if !ended && got > most {
+            dropping = true;
+            continue;
+        }
         let text = String::from_utf8_lossy(&line);
         if buf.len() + text.len() <= most {
             buf.push_str(&text);
         }
-        line.clear();
     }
     buf
 }
@@ -853,6 +871,10 @@ mod log_cut_tests;
 // What is left of a build that is over, and what a build that is over is not waited on for.
 #[cfg(test)]
 mod ended_build_tests;
+
+// How the output of a build is read when a line of it has no end.
+#[cfg(test)]
+mod drain_tests;
 
 // The stand-in build of `tests` that is a script on a Unix, as a batch file on Windows.
 #[cfg(all(test, windows))]
