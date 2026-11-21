@@ -1,5 +1,5 @@
 //! The web view's runtime that the pages need: whether the system has it (`found`), and how it is started (`start`: the environment that the pages are made in, which the system gives to a callback, inside the
-//! call or some time later). What is done when it ends comes with the page that needs it.
+//! call or some time later). An environment that the system could not make is told to the window as an event (`wire`). What is done when the runtime ends comes with the page that needs it.
 //!
 //! The runtime is a program of Microsoft's that is set up apart from Cursio, for every person of the computer or for one person, and Cursio never sets it up: it starts no installer and carries none, so a
 //! system that does not have it keeps the pictures. Whether a system has it is read the way Microsoft's page "Distribute your app and the WebView2 Runtime" says, under "Detect if a WebView2 Runtime is
@@ -9,12 +9,14 @@
 //! The binding's loader is linked into the program as a static library (on MSVC, `webview2-com-sys` links `WebView2LoaderStatic`), so no `WebView2Loader.dll` stands beside `cursio.exe` or is imported by it. What the loader
 //! does is to find the runtime's own library in the runtime's folder and to load that: the code that the pages run is the runtime's, from its folder, and none of it is carried by Cursio.
 
+use super::super::{Event, Events};
+use super::wire;
 use std::cell::OnceCell;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, ICoreWebView2Environment, ICoreWebView2EnvironmentOptions,
 };
@@ -182,13 +184,15 @@ impl Runtime {
 /// Asks the system for an environment to make the pages in, and does not wait for it: the system gives the environment to the handler that is made here, inside this call or later (`Runtime::ready` says
 /// whether it has). The thread has to be a single-threaded apartment, which the window's own is (measured: the main one of the application), and the system has to be able to call it back, which it does
 /// from the message loop that the window runs.
-pub(super) fn start(settings: &Settings<'_>) -> Result<Runtime, String> {
-    start_with(settings, apartment, make)
+pub(super) fn start(settings: &Settings<'_>, events: &Arc<Events>) -> Result<Runtime, String> {
+    start_with(settings, events, apartment, make)
 }
 
-/// `start` with the check of the thread and the call to the system given, so that a test stands in for both.
+/// `start` with the check of the thread and the call to the system given, so that a test stands in for both. The handler keeps the environment that comes in the runtime (the window's side never sees a COM
+/// object) and tells the window only of a failure, as an event: an environment that did not come is the end of the web view.
 fn start_with(
     settings: &Settings<'_>,
+    events: &Arc<Events>,
     apartment: impl FnOnce() -> Result<(), String>,
     make: impl FnOnce(&Settings<'_>, &ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler) -> windows::core::Result<()>,
 ) -> Result<Runtime, String> {
@@ -196,16 +200,17 @@ fn start_with(
     std::fs::create_dir_all(settings.user_data).map_err(|why| crate::io_words::cannot("make", settings.user_data.display(), &why))?;
     let environment = Rc::new(OnceCell::new());
     let kept = environment.clone();
+    let events = events.clone();
     let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |made, environment| {
-        match (made, environment) {
+        wire::tell(&events, || match (made, environment) {
             (Ok(()), Some(environment)) => {
                 log::info!("the web view's environment is made: the runtime says it is {}", version_of(&environment));
                 let _ = kept.set(environment);
+                None
             }
-            (Ok(()), None) => log::warn!("the web view's environment is made, and the system gave none"),
-            (Err(why), _) => log::warn!("the web view's environment was not made: {}", words(&why)),
-        }
-        Ok(())
+            (Ok(()), None) => Some(Event::Down { why: "the web view's environment is made, and the system gave none".to_string() }),
+            (Err(why), _) => Some(Event::Down { why: format!("the web view's environment was not made: {}", words(&why)) }),
+        })
     }));
     make(settings, &handler).map_err(|why| format!("the web view's environment was not asked for: {}", words(&why)))?;
     Ok(Runtime { environment })
@@ -463,11 +468,12 @@ mod tests {
     }
 
     /// `start_with` as a test makes it: with no thread to check, and a system that takes the request and keeps what it was given.
-    fn started(user_data: &Path, runtime: Option<&Path>, arguments: &str) -> (Result<Runtime, String>, Asked) {
+    fn started(user_data: &Path, runtime: Option<&Path>, arguments: &str, events: &Arc<Events>) -> (Result<Runtime, String>, Asked) {
         let mut asked = Asked::default();
         let settings = Settings { user_data, runtime, arguments };
         let started = start_with(
             &settings,
+            events,
             || Ok(()),
             |settings, handler| {
                 asked = Asked {
@@ -487,7 +493,8 @@ mod tests {
         let folder = folder_for("asked");
         let _ = std::fs::remove_dir_all(&folder);
         let user_data = folder.join("webview2");
-        let (runtime, asked) = started(&user_data, Some(Path::new(r"D:\Runtime\Application\1.2.3.4")), "--a --b");
+        let (events, _woken) = stand_in::listening();
+        let (runtime, asked) = started(&user_data, Some(Path::new(r"D:\Runtime\Application\1.2.3.4")), "--a --b", &events);
         let runtime = runtime.expect("the system took the request");
         assert!(user_data.is_dir(), "the folder that the runtime keeps the pages' data in is made, with the folders above it");
         assert_eq!(asked.user_data.as_deref(), Some(user_data.as_path()));
@@ -495,6 +502,7 @@ mod tests {
         assert_eq!(asked.arguments, "--a --b");
         assert!(asked.handler.is_some());
         assert!(!runtime.ready(), "the environment is what the system gives later");
+        assert!(events.take().is_empty(), "a request that was taken is no news for the window");
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -505,7 +513,8 @@ mod tests {
         std::fs::write(&folder, b"a file where the folder is to be").expect("a file");
         let asked = std::cell::Cell::new(false);
         let below = folder.join("webview2");
-        let why = start_with(&Settings { user_data: &below, runtime: None, arguments: "" }, || Ok(()), |_, _| {
+        let (events, _woken) = stand_in::listening();
+        let why = start_with(&Settings { user_data: &below, runtime: None, arguments: "" }, &events, || Ok(()), |_, _| {
             asked.set(true);
             Ok(())
         })
@@ -514,7 +523,7 @@ mod tests {
         assert!(why.starts_with("cannot make "), "{why}");
         assert!(!asked.get(), "the system is not asked for an environment that has no folder to stand in");
         std::fs::remove_file(&folder).expect("the file is taken away");
-        let why = start_with(&Settings { user_data: &below, runtime: None, arguments: "" }, || Err("no apartment".to_string()), |_, _| {
+        let why = start_with(&Settings { user_data: &below, runtime: None, arguments: "" }, &events, || Err("no apartment".to_string()), |_, _| {
             asked.set(true);
             Ok(())
         })
@@ -522,21 +531,25 @@ mod tests {
         .expect("no apartment");
         assert_eq!(why, "no apartment");
         assert!(!asked.get() && !folder.exists(), "a thread that cannot be called back makes nothing and asks for nothing");
+        assert!(events.take().is_empty(), "a start that stopped is the answer of the call, and there is no web view to tell the window of");
     }
 
     #[test]
     fn a_system_that_refuses_the_request_is_told_in_words() {
         let folder = folder_for("refused");
         let settings = Settings { user_data: &folder, runtime: Some(Path::new(r"C:\No\Such\Runtime")), arguments: "" };
-        let why = start_with(&settings, || Ok(()), |_, _| Err(windows::core::Error::from(HRESULT(0x8007_0002_u32 as i32)))).err().expect("the system refuses");
+        let (events, _woken) = stand_in::listening();
+        let why = start_with(&settings, &events, || Ok(()), |_, _| Err(windows::core::Error::from(HRESULT(0x8007_0002_u32 as i32)))).err().expect("the system refuses");
         assert!(why.contains("not there") && why.contains("0x80070002"), "{why}");
+        assert!(events.take().is_empty(), "a refusal is the answer of the call (measured: it is what a folder with no runtime in it gets), not an event");
         let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
     fn the_environment_that_the_system_gives_is_kept_and_let_go_of_with_the_runtime() {
         let folder = folder_for("kept");
-        let (runtime, asked) = started(&folder, None, "");
+        let (events, mut woken) = stand_in::listening();
+        let (runtime, asked) = started(&folder, None, "", &events);
         let runtime = runtime.expect("started");
         let handler = asked.handler.expect("the system was given a handler");
         let (environment, released) = stand_in::environment("157.0.4341.60");
@@ -544,6 +557,7 @@ mod tests {
         // SAFETY: the handler and the environment are live objects; this is the call that the system makes when the environment is made.
         unsafe { handler.Invoke(S_OK, &environment) }.expect("the handler takes it");
         assert!(runtime.ready());
+        assert!(events.take().is_empty() && woken.try_recv().is_err(), "an environment that came is no news for the window, which is not woken for it");
         drop(environment);
         assert!(!released.load(Ordering::Acquire), "the runtime holds the environment that came");
         drop(handler);
@@ -556,15 +570,26 @@ mod tests {
     fn an_environment_that_did_not_come_leaves_the_runtime_not_ready_and_the_system_is_answered_all_the_same() {
         let folder = folder_for("failed");
         let (stray, _) = stand_in::environment("1.2.3.4");
-        let cases = [("a failure and no environment", HRESULT(0x8007_139F_u32 as i32), None), ("no failure and no environment", S_OK, None), ("a failure and an environment", HRESULT(0x8000_4005_u32 as i32), Some(&stray))];
-        for (what, code, environment) in cases {
-            let (runtime, asked) = started(&folder, None, "");
+        let cases = [
+            ("a failure and no environment", HRESULT(0x8007_139F_u32 as i32), None, "was not made: "),
+            ("no failure and no environment", S_OK, None, "the system gave none"),
+            ("a failure and an environment", HRESULT(0x8000_4005_u32 as i32), Some(&stray), "the system said 0x80004005"),
+        ];
+        for (what, code, environment, said) in cases {
+            let (events, mut woken) = stand_in::listening();
+            let (runtime, asked) = started(&folder, None, "", &events);
             let runtime = runtime.expect("started");
             let handler = asked.handler.expect("the system was given a handler");
             // SAFETY: as in the test above.
             let answered = unsafe { handler.Invoke(code, environment) };
             assert!(answered.is_ok(), "{what}: what the handler answers is no failure of the system's call");
             assert!(!runtime.ready(), "{what}");
+            let told = events.take();
+            assert_eq!(told.len(), 1, "{what}: the end of the web view is told to the window once");
+            let why = stand_in::why_down(&told[0]);
+            assert!(why.starts_with("the web view's environment is made") || why.starts_with("the web view's environment was not made"), "{what}: {why}");
+            assert!(why.contains(said), "{what}: {why}");
+            assert!(woken.try_recv().is_ok(), "{what}: the window is woken");
         }
         let _ = std::fs::remove_dir_all(&folder);
     }
@@ -593,7 +618,7 @@ mod tests {
     fn the_loader_is_a_part_of_the_program_and_no_library_beside_it() {
         // The loader that the system ships as `WebView2Loader.dll` would be a library that this program imports, and it would be loaded with the program. The binding's loader is linked in as a static library
         // instead (on MSVC), so no module of that name is in this process, which carries the calls to the loader (`start` makes them).
-        std::hint::black_box(start as fn(&Settings<'_>) -> Result<Runtime, String>);
+        std::hint::black_box(start as fn(&Settings<'_>, &Arc<Events>) -> Result<Runtime, String>);
         let name = wide(OsStr::new("WebView2Loader.dll"));
         // SAFETY: the name is NUL-ended; the call loads nothing and takes no reference to the module.
         let module = unsafe { GetModuleHandleW(PCWSTR(name.as_ptr())) };

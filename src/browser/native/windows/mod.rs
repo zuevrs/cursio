@@ -1,7 +1,7 @@
 //! The person's pages on Windows: the system's own web view (WebView2) in the pane, standing in the layer that the window's own composition gives (GPUI Fast, DirectComposition). It does what `Host`
 //! says, as `macos.rs` does, against the same rules (`model`), and this file only delegates: each part of the work is in the file that is named for it. `layer` is the container that the pages
-//! stand in and `place` is where they stand in it; `runtime` is the web view's runtime that the pages need; the others (`tabs`, `nav`, `state`, `keys`, `mouse`, `text`, `pick`) are declared here
-//! at once, and each says which part it is for until that part is written.
+//! stand in and `place` is where they stand in it; `runtime` is the web view's runtime that the pages need; `wire` is the one door of every handler that the system calls back (what a handler may do:
+//! put an event in the window's queue); the others (`tabs`, `nav`, `state`, `keys`, `mouse`, `text`, `pick`) are declared here at once, and each says which part it is for until that part is written.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. It is chosen by nothing
@@ -20,12 +20,14 @@ mod state;
 mod stand_in;
 mod tabs;
 mod text;
+mod wire;
 
 use super::model::{Caps, TabId};
-use super::{Go, Host};
+use super::{Events, Go, Host};
 use gpui_kit::{Bounds, Pixels, Window};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Whether the pages are let in at all. They are made behind this line, and nobody is shown one until a person has looked at the page in a real window; the flip is its own small change, made after that look, and
 /// this line is all it changes.
@@ -52,16 +54,16 @@ pub struct Page {
 }
 
 impl Page {
-    /// A host in `window`, whose pages keep what they hold in a folder of `root` (the person's own folder of the browser). Takes the window into composition, makes the layer and asks the system for the
-    /// environment that the pages are made in; any of the three can fail, and the window then keeps its pictures.
-    pub fn new(window: &Window, root: &Path) -> Result<Page, String> {
+    /// A host in `window`, whose pages keep what they hold in a folder of `root` (the person's own folder of the browser) and tell the window what happens to them in `events`. Takes the window into
+    /// composition, makes the layer and asks the system for the environment that the pages are made in; any of the three can fail, and the window then keeps its pictures.
+    pub fn new(window: &Window, events: &Arc<Events>, root: &Path) -> Result<Page, String> {
         if !caps().persistent_store {
             return Err("this system cannot keep the person's logins between runs here yet".to_string());
         }
         // The layer comes first among the things that are made: a window that cannot make one leaves nothing of the person's behind.
         let (spare, _visual) = layer::Surface::new(window)?;
         let user_data = root.join(runtime::USER_DATA);
-        let runtime = runtime::start(&runtime::Settings { user_data: &user_data, runtime: None, arguments: "" })?;
+        let runtime = runtime::start(&runtime::Settings { user_data: &user_data, runtime: None, arguments: "" }, events)?;
         Ok(Page { placing: place::Placing::new(Vec::new()), spare, runtime })
     }
 }
