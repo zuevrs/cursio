@@ -43,7 +43,8 @@ fn a_note_with_details_is_as_high_as_one_without_and_its_words_stand_at_the_top_
 /// `PILL` high, on a screen of one pixel to the point (a Mac mini's, and every scripted run's) and of two. The button was centred on a line of 18.75 and
 /// so stood 2.625 over its top: both edges on half points of the row's own corner, which the window rounds toward that corner, so that the button was 23
 /// high (23.5 at two to the point). In any row below the first it was 24, which is why the test above, and the others that read a note in the middle of a
-/// Thread, did not see it, and the scripted run of the note at 360 points, whose note is the first row, did.
+/// Thread, did not see it, and the scripted run of the note at 360 points, whose note is the first row, did. The line is 19.5 now (the small print is 13, `THREAD_META`) and the
+/// button hangs 2 over its top (`notes::LIFT`, it was 3 for the line of 18.75), a quarter of a point under the middle of the words, which the centring below reads within `TOLERANCE`.
 #[gpui_kit::test]
 fn the_details_of_the_first_note_of_a_thread_is_a_whole_button_high_at_one_pixel_and_at_two_to_the_point(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();

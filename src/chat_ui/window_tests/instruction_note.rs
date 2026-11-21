@@ -49,7 +49,7 @@ fn notes_named(boxes: &BTreeMap<String, Placed>) -> Vec<&str> {
 }
 
 #[gpui_kit::test]
-fn the_note_stands_whole_in_one_line_with_one_button_at_its_right_and_nothing_is_behind_details(cx: &mut TestAppContext) {
+fn the_note_stands_whole_in_two_lines_with_one_button_at_its_right_and_nothing_is_behind_details(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, after_a_turn(the_note(false)));
     let boxes = drawn(cx, handle, &view, 1400.0, 700.0);
@@ -57,7 +57,9 @@ fn the_note_stands_whole_in_one_line_with_one_button_at_its_right_and_nothing_is
     let button = boxes.get("chat-note-instruction-new").copied().unwrap_or_else(|| panic!("the button is named: {:?}", notes_named(&boxes)));
     assert!(!boxes.keys().any(|name| name.starts_with("chat-note-more")), "no Details: {:?}", notes_named(&boxes));
     assert!(button.0 >= words.0 + words.2 - 1.0, "the button stands at the right of the words: {button:?} after {words:?}");
-    assert!(words.3 < 30.0, "one line where the pane is wide: {words:?}");
+    // Mended to the new fact: the small print is 13 points (`THREAD_META`, it was 12.5), and the sentence of 90 letters no longer stands in the 674 points that the column gives its words, so
+    // even the widest pane sets it on two lines of 19.5, whole, with the button at its right (it was one line).
+    assert!((words.3 - 39.0).abs() <= 1.0, "two lines where the pane is wide: {words:?}");
     assert!(button.3 >= 23.0, "a thumb finds it: {button:?}");
 }
 
@@ -68,7 +70,7 @@ fn a_narrow_pane_wraps_the_words_and_keeps_the_button_inside_it(cx: &mut TestApp
     let boxes = drawn(cx, handle, &view, 380.0, 700.0);
     let words = boxes.get("chat-note-instruction").copied().unwrap_or_else(|| panic!("the words are named: {:?}", notes_named(&boxes)));
     let button = boxes.get("chat-note-instruction-new").copied().unwrap_or_else(|| panic!("the button is named: {:?}", notes_named(&boxes)));
-    assert!(words.3 > 30.0, "the words are on more than one line at 380 points: {words:?}");
+    assert!(words.3 > 40.0, "the words are on more than the two lines of a wide pane at 380 points: {words:?}");
     assert!(button.0 + button.2 <= 381.0, "the button is inside the pane: {button:?}");
     assert!(!boxes.keys().any(|name| name.starts_with("chat-note-more")), "still no Details: {:?}", notes_named(&boxes));
 }
