@@ -1356,7 +1356,8 @@ fn an_agent_with_nothing_to_choose_has_its_name_in_the_chip_of_the_model_as_a_la
     let boxes = menu_boxes(cx, handle, &terminal, &view, "Claude", &items, 0);
     let (picker, name) = (boxes.get("chat-model-picker").expect("the chip is there"), boxes.get("chat-model-name").expect("with the agent's name"));
     assert!(name.0 >= picker.0 && name.0 + name.2 <= picker.0 + picker.2 + 0.5, "the name is inside the chip: {name:?} {picker:?}");
-    assert!(picker.0 + picker.2 - (name.0 + name.2) <= S2 + 1.0, "no caret after the name, only the room of the chip: {name:?} {picker:?}");
+    // Mended to the new fact: the card's model chip has `field::CARD_CHIP_SIDE` (10) at its sides, where it had `S2` (8).
+    assert!(picker.0 + picker.2 - (name.0 + name.2) <= field::CARD_CHIP_SIDE + 1.0, "no caret after the name, only the room of the chip: {name:?} {picker:?}");
     assert!(!boxes.contains_key("chat-model-level"), "and nothing after it: the agent says nothing of thinking: {boxes:?}");
     assert!(names_with(&boxes, "chat-setting-model-").is_empty() && names_with(&boxes, "chat-setting-agent-").is_empty(), "the press opened no row: {boxes:?}");
     assert!(!boxes.contains_key("chat-model-thinking") && !boxes.contains_key("chat-model-search"), "and no part of a menu: {boxes:?}");

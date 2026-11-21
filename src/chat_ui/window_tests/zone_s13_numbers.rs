@@ -71,6 +71,24 @@ fn the_card_at_rest_is_drawn_40_high_with_the_plus_the_model_s_chip_and_the_roun
     .unwrap();
 }
 
+// ==== item 2: the model's chip ====
+
+/// The model's chip has 10 at its sides where the foot line's chips keep 8: the chip of the card is the larger of the two kinds, and its first thing, the agent's mark of 14, stands 10 in from its edge,
+/// with the 4 that the parts of a chip have between them before the model's name.
+#[gpui_kit::test]
+fn the_model_s_chip_has_10_at_its_sides_and_its_name_stands_after_the_mark_and_4(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
+    with_chain(cx, &view);
+    cx.update_window(handle, |_, window, cx| {
+        drawn_in(window, cx, 900.0);
+        drawn_with(&view, "", window, cx);
+        let (chip, name) = (at("chat-setting-model"), at("chat-model-name"));
+        let want = 10.0 + 14.0 + 4.0;
+        assert!((name.0 - chip.0 - want).abs() <= 0.5, "the name stands {} in from the chip's edge, and the 10 at the side, the mark's 14 and the 4 between them make {want}: {chip:?} {name:?}", name.0 - chip.0);
+    })
+    .unwrap();
+}
+
 // ==== item 3: the discs ====
 
 /// What is wrong with the row's two discs in a frame: both are 24 across (the click box, with nothing left over), 0.60 of the one row, and each stands 12 from the card's own edge, the `+` at the

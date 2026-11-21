@@ -381,7 +381,7 @@ impl ChatView {
             .compact()
             .with_size(Size::XSmall)
             .h(px(height))
-            .px(px(if mark_only { field::mark_chip_side(height) } else { S2 }))
+            .px(px(field::chip_side(height, mark_only)))
             // A chip of the line under the field (20 high) has the ladder's small corner, as the others of the line have it; the card's own chip (24) has the control's.
             .rounded(px(if height <= field::FOOT_CHIP { design::R_SMALL } else { design::R_CONTROL }))
             .text_size(px(META))
@@ -482,7 +482,7 @@ impl ChatView {
             .compact()
             .with_size(Size::XSmall)
             .h(px(height))
-            .px(px(if mark_only { field::mark_chip_side(height) } else { S2 }))
+            .px(px(field::chip_side(height, mark_only)))
             .rounded(px(if height <= field::FOOT_CHIP { design::R_SMALL } else { design::R_CONTROL }))
             .text_size(px(META))
             .tab_stop(false)
