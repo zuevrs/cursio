@@ -1,4 +1,5 @@
-//! What the doctor shows and the next start keeps when the file of records has a line that is not text.
+//! What the doctor shows and the next start keeps when the file of records has a line that is not text, and what a note that cannot be of the start does to the
+//! clock it is read for.
 
 use super::*;
 use crate::testkit::scratch::Scratch;
@@ -33,4 +34,16 @@ fn a_line_that_is_not_text_costs_the_file_that_line_and_no_other() {
 /// The table that the doctor prints for the last starts of the file `file`.
 fn doctor_table_of(file: &Path) -> String {
     table(&last_in(file, SHOWN))
+}
+
+#[test]
+fn a_note_stamped_past_the_end_of_time_is_no_note_of_the_start_and_adds_nothing_that_overflows() {
+    let mut clock = Clock::press(Way::ToThread, "claude", 10_000);
+    for stamp in [u64::MAX, u64::MAX - 1, u64::MAX - SKEW_MS + 1] {
+        assert!(!clock.external(Stage::Hello, stamp), "a note stamped {stamp} is of no start");
+    }
+    assert!(!clock.has(Stage::Hello));
+    // What is only late is a time of the start, as it was.
+    assert!(clock.external(Stage::Hello, 10_500));
+    assert_eq!(clock.finish().ms_of(Stage::Hello), Some(500));
 }
