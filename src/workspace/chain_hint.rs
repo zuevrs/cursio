@@ -21,7 +21,7 @@ impl Workspace {
             probe::forget_named("chain-hint");
             return None;
         };
-        Some(chip(&hint, area, self.theme))
+        Some(chip(&hint, area, self.strip_foot(), self.theme))
     }
 
     /// What a script reads of the chip: the prefix and what each key after it does (`prefix hint:`), or the chords of a sequence that were pressed
@@ -54,7 +54,7 @@ fn frame(theme: &Theme) -> gpui_kit::Div {
 }
 
 /// The chip as it is drawn: a floating card of the theme's, as the line at the foot is, in the middle of `area`.
-fn chip(hint: &Hint, area: Rect, theme: Theme) -> gpui_kit::AnyElement {
+fn chip(hint: &Hint, area: Rect, lift: f32, theme: Theme) -> gpui_kit::AnyElement {
     let pair = |keys: String, words: String| {
         div().flex().flex_none().items_center().gap(px(design::XS)).child(controls::keys(&keys, &theme)).child(div().child(words))
     };
@@ -74,7 +74,7 @@ fn chip(hint: &Hint, area: Rect, theme: Theme) -> gpui_kit::AnyElement {
         .children(hint.choices.iter().map(|choice| pair(choice.keys.clone(), choice.words.to_string())))
         .child(faint("Esc cancels"));
     let body = probe::named(body, || "chain-hint".to_string());
-    div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(FOOT)).flex().justify_center().child(body).into_any_element()
+    div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(FOOT + lift)).flex().justify_center().child(body).into_any_element()
 }
 
 #[cfg(test)]

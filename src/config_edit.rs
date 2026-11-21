@@ -613,6 +613,12 @@ pub enum Pick {
     /// How far the layers of the scenes that the plugin `plugin` gives follow the pointer (`parallax` in `[plugin.ID]`, b2700): this computer's own file, in the plugin's own table where the plugin's other
     /// settings are, and nothing of the plugin is asked.
     SceneFollow { plugin: String, follow: crate::plugin_scenes::Follow },
+    /// Which edge of the window the strip of the horizontal tabs stands at (`strip_at`): both words are written, `top` too, so that a press and a command that go back and
+    /// forth change one key in place. It is the palette's command; Settings writes the place through `TabsPlace`.
+    StripAt(config::StripAt),
+    /// Where the tabs stand, the one choice of Settings (`config::TabsPlace`): `Top` and `Bottom` write `tabs = "horizontal"` and `strip_at`, `Left` and `Right` write
+    /// `tabs = "vertical"` and `tabs_side`. The edge key of the other layout and `tabs_hide` are left as the file has them.
+    TabsPlace(config::TabsPlace),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1025,6 +1031,27 @@ impl Pick {
                 key: crate::plugin_scenes::Follow::SETTING.to_string(),
                 value: Setting::Text(follow.word().to_string()),
             }],
+            Pick::StripAt(edge) => one("", "strip_at", Setting::Text(edge.word().to_string())),
+            Pick::TabsPlace(place) => {
+                let layout = Change::Set {
+                    table: "",
+                    key: "tabs",
+                    value: Setting::Text(
+                        match place.layout() {
+                            config::TabsLayout::Horizontal => "horizontal",
+                            config::TabsLayout::Vertical => "vertical",
+                        }
+                        .to_string(),
+                    ),
+                };
+                let (key, word) = match place {
+                    config::TabsPlace::Top => ("strip_at", config::StripAt::Top.word()),
+                    config::TabsPlace::Bottom => ("strip_at", config::StripAt::Bottom.word()),
+                    config::TabsPlace::Left => ("tabs_side", config::TabsSide::Left.word()),
+                    config::TabsPlace::Right => ("tabs_side", config::TabsSide::Right.word()),
+                };
+                vec![layout, Change::Set { table: "", key, value: Setting::Text(word.to_string()) }]
+            }
         }
     }
 

@@ -39,21 +39,21 @@ use gpui_kit::{AnyElement, AnyView, MouseExitEvent, Pixels, Point};
 /// How the drawer last came or went: where it was then (0 is away, 1 is all out), where it goes, and when it began. It is kept after the
 /// moment is over, and goes with the next one.
 #[derive(Clone, Copy, Debug)]
-struct Glide {
-    from: f32,
-    to: f32,
-    since: Instant,
+pub(super) struct Glide {
+    pub(super) from: f32,
+    pub(super) to: f32,
+    pub(super) since: Instant,
 }
 
 impl Glide {
     /// How far out the drawer is at `now`, on the list's own curve for the list's own time (`widgets::list_way`, `widgets::MOTION`): the drawer moves as the list in the layout does.
-    fn at(self, now: Instant) -> f32 {
+    pub(super) fn at(self, now: Instant) -> f32 {
         let done = now.saturating_duration_since(self.since).as_secs_f32() / widgets::MOTION.as_secs_f32();
         self.from + (self.to - self.from) * widgets::list_way(done)
     }
 
     /// Whether its time is over.
-    fn over(self, now: Instant) -> bool {
+    pub(super) fn over(self, now: Instant) -> bool {
         now.saturating_duration_since(self.since) >= widgets::MOTION
     }
 }
@@ -85,6 +85,8 @@ pub(super) struct Hiding {
     glide: Option<Glide>,
     /// Whether this frame draws the drawer at all, up or on its way in or out (`hide_frame` says it before the bar and the column are made, and they read it, `drawer_is_drawn`).
     drawn: bool,
+    /// The strip of the horizontal tabs, when it hides: its own rule and its own state (`strip_hide.rs`), so the list's drawer is not touched by it.
+    pub(super) strip: super::strip_hide::StripHiding,
 }
 
 impl Hiding {
@@ -99,6 +101,7 @@ impl Hiding {
             was_up: false,
             glide: None,
             drawn: false,
+            strip: super::strip_hide::StripHiding::new(),
         }
     }
 
@@ -439,6 +442,8 @@ impl Workspace {
     /// panes glide to the room they have now.
     pub(super) fn tabs_hide_changed(&mut self, _now: TabsHide, cx: &mut Context<Self>) {
         self.sidebar.hiding.forget();
+        // The strip that hides has its own state, and the setting is its too.
+        self.sidebar.hiding.strip.forget();
         self.sidebar.away = false;
         self.sidebar.swipe.forget();
         self.sidebar.menu = None;

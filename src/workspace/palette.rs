@@ -390,6 +390,8 @@ impl Workspace {
             Command::MinimizeAllFloatingPanes if self.tabs.get(self.active).is_some_and(|tab| self.float.all_can_come_back(tab.id)) => while_on(command, entry),
             // The title says the side a press goes to; there is no `On` for a choice of two places.
             Command::TabsSide if self.config.tabs_side == TabsSide::Right => while_on(command, entry),
+            // The same for the strip's edge: the title says the edge a press goes to.
+            Command::TabsStripAt if self.config.strip_at == crate::config::StripAt::Bottom => while_on(command, entry),
             // The title says where a press goes: out of full screen while the window fills the screen, into it otherwise. The last frame noted which.
             Command::ToggleFullScreen if self.full_screen.get() => while_on(command, entry),
             // The same for the choice of two ways to show the top buttons while the list is away: the title says the way a press goes to.
@@ -529,9 +531,9 @@ impl Workspace {
                 .filter(|command| match command {
                     Command::VerticalTabs => !self.vertical() || self.sidebar.away,
                     Command::HorizontalTabs => self.vertical() && !self.sidebar.away,
-                    // The list that hides is said where the list is (vertical tabs) and does not hide yet; to let it stay is said wherever the file
-                    // says it hides, also with the tabs along the top (the key stays in the file, and this is the one door back).
-                    Command::HideTabListUntilNeeded => self.vertical() && self.config.tabs_hide == crate::config::TabsHide::Never,
+                    // The tabs that hide are said wherever they stand and do not hide yet: the list (vertical tabs) and the strip along the top or the foot hide by the same key (his A1039f).
+                    // To let them stay is said wherever the file says they hide.
+                    Command::HideTabListUntilNeeded => self.config.tabs_hide == crate::config::TabsHide::Never,
                     Command::AlwaysShowTabList => self.config.tabs_hide == crate::config::TabsHide::Auto,
                     // The whole list put away and brought back (`sidebar_swipe.rs`): said where the list stands in the layout, and the way back where it is
                     // away. A list that hides itself has its drawer, and tabs along the top have no list.
@@ -541,6 +543,8 @@ impl Workspace {
                     Command::ToggleActivity => self.vertical(),
                     // The side of the list is said where the list is: with the tabs along the top the key stays in the file and nothing is offered.
                     Command::TabsSide => self.vertical(),
+                    // The edge of the strip is said where the strip is: with the list there is no strip and the key stays in the file.
+                    Command::TabsStripAt => !self.vertical(),
                     // The top buttons have a list that can be away only where the tabs are vertical: with the tabs along the top the key stays in the file and nothing is offered.
                     Command::ChromeOnHover => self.vertical(),
                     // The lens that folds a long output has no door in the palette while its switch is off (`terminal.lens_long`).

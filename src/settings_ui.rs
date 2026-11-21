@@ -1748,6 +1748,7 @@ impl SettingsView {
             + &self.describe_grid()
             + &self.describe_interface_style()
             + &self.describe_tabs_hide()
+            + &self.describe_tabs_place()
             + &self.describe_tabs_side()
             + &self.describe_chrome_away()
             + &self.describe_model_rows()
@@ -4155,18 +4156,18 @@ impl SettingsView {
                     "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                     None,
                 ),
-                // The row `Tab list side` stands right after `Tab details` and before `Tab list` (the page's order, `terminal_page.rs`).
+                // The row `Tab position` (it was `Tab list side`) stands right after `Tab details` and before `Tab list` (the page's order, `terminal_page.rs`).
                 (
-                    "Tab list side",
-                    terminal_page::tabs_side_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
+                    "Tab position",
+                    terminal_page::tabs_side_words(crate::config::TabsPlace::of(&self.config)).to_string(),
                     terminal_page::TABS_SIDE_WORDS,
                     None,
                 ),
-                // The row `Tab list` stands right after `Tab list side`, then `Model under Threads` and the tall `Window style` row after it (the page's order, `terminal_page.rs`). It took the place of the rows
+                // The row `Tab list` stands right after `Tab position`, then `Model under Threads` and the tall `Window style` row after it (the page's order, `terminal_page.rs`). It took the place of the rows
                 // `Sidebar swipe` and `Auto-hide the tab list` (his A980b), and its words are those of both.
                 (
                     tr!("Tab list"),
-                    terminal_page::tab_list_words(self.config.tabs == crate::config::TabsLayout::Vertical, self.config.tabs_side).to_string(),
+                    terminal_page::tab_list_words(crate::config::TabsPlace::of(&self.config)).to_string(),
                     terminal_page::TAB_LIST_WORDS,
                     None,
                 ),

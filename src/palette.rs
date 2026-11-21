@@ -488,6 +488,10 @@ pub enum Command {
     /// stands at the left, `Put the tab list on the left` while it stands at the right (`title_while_on`, the same way as the other switches). Listed
     /// while the tabs are vertical. It has no key of its own, and it is the same write as the choice `Tab list side` of Settings, Appearance.
     TabsSide,
+    /// The strip of the horizontal tabs goes to the other edge (`strip_at`, his A1039f): `Put the tabs at the bottom` while it stands along the top, `Put the tabs at the top` while it stands at the bottom
+    /// (`title_while_on`, as `TabsSide` does). Listed while the tabs are horizontal: with the list there is no strip to put anywhere. It has no key of its own, and it is the same write as the choice
+    /// `Top` and `Bottom` of `Tab position` in Settings, Appearance.
+    TabsStripAt,
     /// The line `About Cursio` of the Mac's menu bar, for a window that has none: Settings opens on its About page, where the version and the build
     /// are (the Mac's own About panel is the system's, and Windows has no such panel). Listed only where there is no menu bar (`listed_when`;
     /// `build177`, t4). It has no key of its own.
@@ -735,6 +739,7 @@ impl Command {
         Command::MinimizeAllFloatingPanes,
         Command::NewFloatingPane,
         Command::TabsSide,
+        Command::TabsStripAt,
         Command::About,
         Command::Minimize,
         Command::ZoomWindow,
@@ -941,6 +946,7 @@ impl Command {
             Command::MinimizeAllFloatingPanes => tr_const!("Minimize all floating panes"),
             Command::NewFloatingPane => tr_const!("New floating pane"),
             Command::TabsSide => tr_const!("Put the tab list on the right"),
+            Command::TabsStripAt => tr_const!("Put the tabs at the bottom"),
             Command::About => tr_const!("About Cursio"),
             Command::Minimize => tr_const!("Minimize"),
             Command::ZoomWindow => tr_const!("Zoom window"),
@@ -975,6 +981,7 @@ impl Command {
             Command::ToggleFileIcons => tr!("Use calm file icons"),
             Command::ToggleActivity => tr!("Show every tab in the tab list"),
             Command::TabsSide => tr!("Put the tab list on the left"),
+            Command::TabsStripAt => tr!("Put the tabs at the top"),
             Command::ChromeOnHover => tr!("Always show the top buttons while the tab list is away"),
             Command::TogglePromptBar => tr!("Disable prompt bar"),
             Command::ToggleSecureKeyboardEntry => tr!("Disable secure keyboard entry"),
@@ -1192,6 +1199,7 @@ impl Command {
             | Command::MinimizeAllFloatingPanes
             | Command::NewFloatingPane
             | Command::TabsSide
+            | Command::TabsStripAt
             | Command::About
             | Command::Minimize
             | Command::ZoomWindow
@@ -1495,6 +1503,7 @@ impl Command {
             Command::MinimizeAllFloatingPanes => tr_const!("minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen show all bring back restore"),
             Command::NewFloatingPane => tr_const!("new floating pane float popup scratchpad shell terminal picture in picture pip corner over small window quick"),
             Command::TabsSide => tr_const!("put move tab tabs list sidebar side column vertical right left other side of the window mirror flip swap switch edge position place where"),
+            Command::TabsStripAt => tr_const!("put move tab tabs strip bar row horizontal top bottom foot below under along window edge other position place where"),
             Command::About => tr_const!("about cursio version build licence license credits info which version what version app"),
             Command::Minimize => tr_const!("minimize minimise window taskbar away shrink"),
             Command::ZoomWindow => tr_const!("zoom window maximize maximise restore fullscreen full screen bigger size"),
@@ -6067,6 +6076,9 @@ mod recent_paths_command_tests;
 // The command that puts the list of the vertical tabs at the other edge (`tabs_side`, build187): its two titles, its words, and that it has no key.
 #[cfg(test)]
 mod tabs_side_tests;
+// The command that puts the strip of the horizontal tabs at the other edge (`strip_at`, his A1039f): its two titles, its words, and that it has no key.
+#[cfg(test)]
+mod strip_at_tests;
 // The rows that stand in for the Mac's menu bar on Windows (`build177_win_keys_fonts_and_look`, t4).
 #[cfg(test)]
 mod menu_rows_tests;

@@ -81,7 +81,8 @@ fn the_reference_says_what_the_edge_does_and_does_not_do() {
         "`sidebar_width_right`",
         "nothing with the tabs along the top",
         "`tabs` is not changed",
-        "`Tab list side`",
+        // MENDED to the new fact (his A1039f, rule 8): the Settings row was `Tab list side`; it is `Tab position`, one choice of four words, and the manual names it so.
+        "`Tab position`",
         "`Put the tab list on the right`",
     ] {
         assert!(row.contains(word), "the row of tabs_side in REFERENCE.md does not say {word}");

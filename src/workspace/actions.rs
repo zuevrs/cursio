@@ -199,6 +199,7 @@ impl Workspace {
             Command::AlwaysShowTabList => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Never))),
             // The other side than the one it stands on: the same word of the file that the choice `Tab list side` of Settings writes (`tabs_side`, build187).
             Command::TabsSide => cx.emit(WorkspaceEvent::Setting(Pick::TabsSide(self.config.tabs_side.other()))),
+            Command::TabsStripAt => cx.emit(WorkspaceEvent::Setting(Pick::StripAt(self.config.strip_at.other()))),
             // The other way than the one the window has now: the same word of the file that the choice `Bar when the list is away` of Settings writes (`chrome_when_list_away`).
             Command::ChromeOnHover => cx.emit(WorkspaceEvent::Setting(Pick::ChromeWhenListAway(self.config.chrome_when_list_away().other()))),
             // The whole list put away or brought back is the window's own memory, as a swipe's (`sidebar_swipe.rs`): nothing is written.
@@ -704,6 +705,11 @@ impl Workspace {
     /// The View menu's `Show or Hide Tab List`: the list put away or brought back by the commands of the palette, or, where the list hides itself
     /// (`tabs_hide`), its drawer in or out; with the tabs along the top there is no list to show, and it asks for the vertical tabs, the one door to it.
     pub(super) fn on_toggle_tab_list(&mut self, _: &ToggleTabList, window: &mut Window, cx: &mut Context<Self>) {
+        // The strip that hides (`tabs_hide`, with the tabs along the top) is brought or put away by the same key.
+        if self.strip_hides() {
+            self.toggle_the_strip(cx);
+            return;
+        }
         if self.tabs_hide_on() && !self.sidebar.away {
             self.toggle_the_drawer(cx);
             return;

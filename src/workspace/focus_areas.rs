@@ -301,7 +301,7 @@ impl Workspace {
         let (sessions_width, files_width) = self.files.drawn.get();
         // The cards begin under the bar, or at the window's top edge in a window in one row (`one_row.rs`).
         let top = self.cards_top(width);
-        let cards = super::tabs_side::room((width, height), edges, top, (sessions_width, files_width), self.margins(width), self.files.at.get());
+        let cards = super::tabs_side::room((width, self.cards_height(height)), edges, top, (sessions_width, files_width), self.margins(width), self.files.at.get());
         // The list's first row is the bar's, as tall as the bar in the look now (`bar_row`, design22); the list in the layout has the chip's row under it (`sidebar::CHIP_ROW`), and the
         // ring is round the rows of the tabs that the keys walk, under both.
         let (top, chip) = (bar_row(), self.list_chip_row(width));

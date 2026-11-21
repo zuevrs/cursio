@@ -1161,7 +1161,8 @@ impl Workspace {
             return None;
         }
         let theme = self.theme;
-        let mut column = div().absolute().left_0().right_0().bottom(px(20.0)).flex().flex_col().items_center().gap(px(8.0));
+        // Over the strip of the tabs where it stands at the window's foot, not over it (`strip_bottom.rs`).
+        let mut column = div().absolute().left_0().right_0().bottom(px(20.0 + self.strip_foot())).flex().flex_col().items_center().gap(px(8.0));
         for (at, toast) in shown.iter().enumerate() {
             let id = toast.id;
             let ink = toast_ink(toast.level, &theme);
