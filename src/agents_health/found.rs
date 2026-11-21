@@ -20,6 +20,8 @@ const LEVELS: usize = 6;
 
 /// The most bytes read of a package's own file and of `update.json`: what is there is a few kilobytes, and a bigger file is not ours.
 const MOST_READ: u64 = 256 * 1024;
+/// The most of an npm shim that is read for the name of its package: what npm writes is a few hundred bytes.
+const MOST_SHIM: u64 = 16 * 1024;
 
 /// The most files of sessions that are counted, and the most entries of folders that are looked at to count them, and how deep: a person with
 /// years of sessions is told `5000+`, and the walk takes a moment and no more.
@@ -190,9 +192,15 @@ fn hooks_standing(card: &VendorSpec, folder: &Path) -> Option<welcome::Standing>
     }
 }
 
-/// The version that a program's own place says, with nothing run: the nearest name along its real path that reads as a version
-/// (`versions/2.1.310`, `Caskroom/codex/0.162.0`), or the nearest `package.json` above it (an npm install). None where neither says.
+/// The version that a program's own place says, with nothing run: the package that an npm shim on Windows names beside it, the nearest name along its
+/// real path that reads as a version (`versions/2.1.310`, `Caskroom/codex/0.162.0`), or the nearest `package.json` above it (an npm install on a Unix).
+/// None where none says.
 pub(super) fn version_at(program: &Path) -> Option<String> {
+    if let Some(folder) = shim_package(program)
+        && let Some(version) = package_version(&folder.join("package.json"))
+    {
+        return Some(version);
+    }
     let real = std::fs::canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
     let mut place = Some(real.as_path());
     for _ in 0..LEVELS {
@@ -208,6 +216,43 @@ pub(super) fn version_at(program: &Path) -> Option<String> {
         place = here.parent();
     }
     None
+}
+
+/// The folder of the package that an npm shim on Windows (`claude.cmd`) starts: `node_modules\<package>` beside the shim. The shim is a few lines that name the
+/// file of the package that they start (`"%dp0%\node_modules\@anthropic-ai\claude-code\cli.js" %*`), and nothing links it to that folder, as a Unix has a link
+/// to a file inside the package for the walk up from the real file. What is read of the shim is the name of the package and no more: a part that is no part of a
+/// package's name (`..`, a drive, an empty one) says no package, so a shim cannot send the read out of `node_modules`.
+fn shim_package(shim: &Path) -> Option<PathBuf> {
+    if !shim.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("cmd")) {
+        return None;
+    }
+    let mut text = Vec::new();
+    std::fs::File::open(shim).ok()?.take(MOST_SHIM).read_to_end(&mut text).ok()?;
+    let text = String::from_utf8_lossy(&text);
+    let (_, after) = text.split_once("node_modules")?;
+    let mut parts = after.strip_prefix(['\\', '/'])?.split(['\\', '/', '"', '\'', ' ', '\r', '\n']);
+    let first = parts.next()?;
+    let mut folder = shim.parent()?.join("node_modules");
+    // A scope (`@anthropic-ai`) is a folder of its own, and the package is the next part.
+    if let Some(scope) = first.strip_prefix('@') {
+        let name = parts.next().filter(|name| is_name_part(name))?;
+        if !is_name_part(scope) {
+            return None;
+        }
+        folder.push(first);
+        folder.push(name);
+    } else {
+        if !is_name_part(first) {
+            return None;
+        }
+        folder.push(first);
+    }
+    Some(folder)
+}
+
+/// Whether `part` can be one part of a package's name: letters, digits, `-`, `_` and `.`, and not a dot first (`.` and `..` are no name).
+fn is_name_part(part: &str) -> bool {
+    !part.is_empty() && !part.starts_with('.') && part.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
 }
 
 /// The version that a package file says it is.
