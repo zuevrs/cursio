@@ -65,7 +65,7 @@ pub enum Event {
     Cleared,
 }
 
-/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, that the cursor of the page may be another, that a page asked for a window, that a page did not load, that a page was loaded again after its process ended, what a page refused to do, and how the clearing of what the pages kept ended. What the Mac's tells besides comes with the pages that Windows does not make yet.
+/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, that the cursor of the page may be another, that a page asked for a window, what a page says of itself (`Change`: it is also how a page that did not load is told), what a page refused to do, how a search in a page ended, that a page was loaded again after its process ended, and how the clearing of what the pages kept ended. What the Mac's tells besides comes with the pages that Windows does not make yet.
 /// A callback of the system makes one and nothing else (`windows::wire`), which is why the queue below takes them from any thread.
 #[cfg(all(windows, feature = "native-browser"))]
 #[derive(Debug, PartialEq)]
@@ -84,6 +84,8 @@ pub enum Event {
     NewTab { from: TabId, url: String },
     /// Something was not done, and the person is told why (the Mac's words).
     Refused { tab: TabId, what: Refusal },
+    /// A search in the page ended, or its count of matches changed: whether anything was found.
+    Found { tab: TabId, found: bool },
     /// The process that draws a page ended (or the browser process that every page belongs to) and the page is loaded again: the person is told so, in the Mac's words.
     Crashed { tab: TabId },
     /// What the browser had kept (cookies, logins, caches) is gone.

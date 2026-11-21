@@ -39,6 +39,7 @@ pub(super) fn why_down(event: &Event) -> &str {
         Event::Page { .. } => "(a page changed, which is no end of the web view)",
         Event::Refused { .. } => "(a page refused something, which is no end of the web view)",
         Event::NewTab { .. } => "(a page asked for a window, which is no end of the web view)",
+        Event::Found { .. } => "(a search in a page ended, which is no end of the web view)",
         Event::Crashed { .. } => "(a page was loaded again after its process ended, which is no end of the web view)",
         Event::Cleared | Event::NotCleared { .. } => "(what the pages kept was cleared, or not, which is no end of the web view)",
         Event::Chord(_) | Event::Act(_) => "(a key that the window keeps from the page, which is no end of the web view)",

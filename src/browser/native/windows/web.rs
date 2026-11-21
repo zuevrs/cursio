@@ -14,6 +14,7 @@ use super::super::model::TabId;
 use super::super::{Event, Events};
 use super::chords::{self, Chords, Held, Press, Verdict};
 use super::drops;
+use super::find::{self, Looking, Search, Seeking};
 use super::mouse::{Drag, Message, Pointed};
 use super::nav::{self, Going};
 use super::runtime::{self, Runtime};
@@ -27,11 +28,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN, COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS,
-    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PHYSICAL_KEY_STATUS, ICoreWebView2, ICoreWebView2_13, ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2CompositionController, ICoreWebView2CompositionController3,
-    ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2, ICoreWebView2Settings,
+    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PHYSICAL_KEY_STATUS, ICoreWebView2, ICoreWebView2_2, ICoreWebView2_13, ICoreWebView2_28, ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2CompositionController, ICoreWebView2CompositionController3,
+    ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Environment15, ICoreWebView2Find, ICoreWebView2FindOptions, ICoreWebView2Profile2, ICoreWebView2Settings,
 };
-use webview2_com::{AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler};
-use windows::Win32::Foundation::{HWND, POINT};
+use webview2_com::{AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler, FindMatchCountChangedEventHandler, FindStartCompletedHandler};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
 /// A page that has nothing to show yet: a page of the colour of the system's own, so that a new tab is not a white block in a dark window (the same words as the Mac's blank page).
@@ -66,6 +67,112 @@ impl Tuning for ICoreWebView2Settings {
 /// and at both ends). The user agent and the colour scheme are not touched: the runtime's own words say what a site of Windows is written for, and its scheme follows the system's.
 fn tune(settings: &dyn Tuning) -> Result<(), String> {
     settings.zoom_control(false)
+}
+
+impl Looking for ICoreWebView2FindOptions {
+    fn term(&self, text: &str) -> Result<(), String> {
+        let text = HSTRING::from(text);
+        // SAFETY: a call on an interface that is alive, from the thread that made it; the text is NUL-ended and outlives the call, which copies it.
+        unsafe { self.SetFindTerm(PCWSTR(text.as_ptr())) }.map_err(its("SetFindTerm"))
+    }
+
+    fn case_matters(&self, on: bool) -> Result<(), String> {
+        // SAFETY: as above, without the text.
+        unsafe { self.SetIsCaseSensitive(on) }.map_err(its("SetIsCaseSensitive"))
+    }
+
+    fn whole_words_only(&self, on: bool) -> Result<(), String> {
+        // SAFETY: as above.
+        unsafe { self.SetShouldMatchWord(on) }.map_err(its("SetShouldMatchWord"))
+    }
+
+    fn marks_every_match(&self, on: bool) -> Result<(), String> {
+        // SAFETY: as above.
+        unsafe { self.SetShouldHighlightAllMatches(on) }.map_err(its("SetShouldHighlightAllMatches"))
+    }
+
+    fn own_bar(&self, shown: bool) -> Result<(), String> {
+        // SAFETY: as above.
+        unsafe { self.SetSuppressDefaultFindDialog(!shown) }.map_err(its("SetSuppressDefaultFindDialog"))
+    }
+}
+
+/// The runtime's find of a page (`find`): made at the first word that the window looks for, so that a page that is never searched has none, with the handler that tells how many matches there are.
+struct Finder {
+    find: ICoreWebView2Find,
+    /// What makes the options of a search.
+    environment: ICoreWebView2Environment15,
+    /// The registration of the handler of the count, taken away when the page is let go of (`forget`).
+    counting: i64,
+    events: Arc<Events>,
+    tab: TabId,
+}
+
+impl Finder {
+    /// The find of `view`. Its count of matches is what the window is told (`Seeking::counted`): the runtime says it after each ask of a search, and when a new document ended the search. A runtime that has no find (it is
+    /// an interface of its own, which a runtime older than the first that had it does not answer for) is told in words.
+    fn make(view: &ICoreWebView2, tab: TabId, events: &Arc<Events>, seeking: &Rc<Seeking>) -> Result<Finder, String> {
+        let view28: ICoreWebView2_28 = view.cast().map_err(its("the runtime's find of a page"))?;
+        let view2: ICoreWebView2_2 = view.cast().map_err(its("the page's environment"))?;
+        // SAFETY: calls on interfaces that are alive, from the thread that made them.
+        let (find, environment) = unsafe { (view28.Find().map_err(its("Find"))?, view2.Environment().map_err(its("Environment"))?) };
+        let environment: ICoreWebView2Environment15 = environment.cast().map_err(its("the runtime's options of a search"))?;
+        let (told, seeking) = (events.clone(), seeking.clone());
+        let handler = FindMatchCountChangedEventHandler::create(Box::new(move |sender, _| {
+            wire::tell(&told, || {
+                let mut count = 0;
+                // SAFETY: a call on the runtime's own object, which the handler was given.
+                unsafe { sender?.MatchCount(&mut count) }.ok()?;
+                seeking.counted(count).map(|found| Event::Found { tab, found })
+            })
+        }));
+        let mut counting = 0;
+        // SAFETY: the handler is a live object that the call takes its own reference to; the registration is taken away in `forget`.
+        unsafe { find.add_MatchCountChanged(&handler, &mut counting) }.map_err(its("add_MatchCountChanged"))?;
+        Ok(Finder { find, environment, counting, events: events.clone(), tab })
+    }
+
+    /// The handler of the count is taken away: what the page says while it is let go of is not heard.
+    fn forget(&self) {
+        // SAFETY: a call on an interface that is alive, from the thread that made it.
+        if let Err(why) = unsafe { self.find.remove_MatchCountChanged(self.counting) } {
+            log::warn!("the count of the matches of tab {} was not let go of: {}", self.tab, runtime::words(&why));
+        }
+    }
+}
+
+impl Search for Finder {
+    fn start(&self, term: &str) -> Result<(), String> {
+        // SAFETY: a call on an interface that is alive, from the thread that made it.
+        let options = unsafe { self.environment.CreateFindOptions() }.map_err(its("CreateFindOptions"))?;
+        find::look(&options, term)?;
+        let (told, tab) = (self.events.clone(), self.tab);
+        // The runtime answers a start that it took with the count of the matches, which is `Finder::make`'s handler's to tell; one that it did not take is told here.
+        let handler = FindStartCompletedHandler::create(Box::new(move |started| {
+            wire::tell(&told, || {
+                let why = started.err()?;
+                log::warn!("the search in tab {tab} did not start: {}", runtime::words(&why));
+                Some(Event::Found { tab, found: false })
+            })
+        }));
+        // SAFETY: as above; the handler is a live object that the call takes its own reference to.
+        unsafe { self.find.Start(&options, &handler) }.map_err(its("Start"))
+    }
+
+    fn next(&self) -> Result<(), String> {
+        // SAFETY: a call on an interface that is alive, from the thread that made it.
+        unsafe { self.find.FindNext() }.map_err(its("FindNext"))
+    }
+
+    fn previous(&self) -> Result<(), String> {
+        // SAFETY: as above.
+        unsafe { self.find.FindPrevious() }.map_err(its("FindPrevious"))
+    }
+
+    fn stop(&self) -> Result<(), String> {
+        // SAFETY: as above.
+        unsafe { self.find.Stop() }.map_err(its("Stop"))
+    }
 }
 
 /// The words of a refused call, with the name of the call.
@@ -174,9 +281,37 @@ pub(super) struct Web {
     /// The registration of the handler of the page's keys (`follow_keys`), until it is taken back when the page is closed; none where the system refused it (the window's chords then work where the keyboard is the window's,
     /// and not while the page has it).
     keying: Cell<Option<i64>>,
+    tab: TabId,
+    /// What the page remembers of its search (`find`), which the handler of the runtime's count shares.
+    seeking: Rc<Seeking>,
+    /// The runtime's find of the page: none until the first word that the window looks for.
+    finder: RefCell<Option<Rc<Finder>>>,
 }
 
 impl Web {
+    /// The window looks for `text` in the page (`find` decides whether that is a new search, or goes on from the last). The runtime's find is made at the first word, so a page that is told to take the marks away before it
+    /// has been searched has none to ask. A search that cannot be made finds nothing, which the window is told (its strip says so), and the words of why come back for the log.
+    fn look(&self, text: &str, backwards: bool) -> Result<(), String> {
+        let kept = self.finder.borrow().clone();
+        let finder = match kept {
+            Some(finder) => Ok(Some(finder)),
+            None if text.is_empty() => Ok(None),
+            None => Finder::make(&self.view, self.tab, &self.events, &self.seeking).map(|made| {
+                let finder = Rc::new(made);
+                *self.finder.borrow_mut() = Some(finder.clone());
+                Some(finder)
+            }),
+        };
+        let asked = finder.and_then(|finder| match finder {
+            Some(finder) => self.seeking.ask(finder.as_ref(), text, backwards),
+            None => Ok(()),
+        });
+        if asked.is_err() && !text.is_empty() {
+            let _ = wire::tell(&self.events, || Some(Event::Found { tab: self.tab, found: false }));
+        }
+        asked
+    }
+
     /// The page of `tab` that the system gave. It is told that the scale is the window's (it is not left to find it from the screen: the surface and the page can never disagree), it is given its handlers before
     /// anything is loaded in it, and its changes of cursor and its keys are followed. A page that cannot be made ready is closed.
     fn dress(composition: ICoreWebView2CompositionController, tab: TabId, events: Arc<Events>, lost: &Rc<Cell<bool>>) -> Result<Web, String> {
@@ -208,7 +343,7 @@ impl Web {
                         None
                     }
                 };
-                Ok(Web { composition, controller, drags, scaled, view, events, going, watching, cursor, following: Cell::new(following), keying: Cell::new(keying) })
+                Ok(Web { composition, controller, drags, scaled, view, events, going, watching, tab, seeking: Rc::new(Seeking::default()), finder: RefCell::new(None), cursor, following: Cell::new(following), keying: Cell::new(keying) })
             }
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
@@ -288,12 +423,12 @@ impl Made for Web {
     }
 
     fn ask(&self, ask: &Ask) -> Result<(), String> {
-        // Where a tab goes is `nav`'s. What it looks for and what runs in it are the parts of the plan that come after (the search, the pick). The zoom stays through a navigation (measured), so it is asked once.
+        // Where a tab goes is `nav`'s, and what it looks for is `look`'s. What runs in it is the part of the plan that comes after (the pick). The zoom stays through a navigation (measured), so it is asked once.
         match ask {
             Ask::Go(to) => nav::go(&self.view, to),
             // SAFETY: a call on an interface that is alive, from the thread that made it.
             Ask::Zoom(zoom) => unsafe { self.controller.SetZoomFactor(zoom_factor(*zoom)) }.map_err(its("SetZoomFactor")),
-            Ask::Find { .. } => Err(not_yet("searching")),
+            Ask::Find { text, backwards } => self.look(text, *backwards),
             Ask::Script(_) => Err(not_yet("running a script")),
         }
     }
@@ -329,6 +464,9 @@ impl Made for Web {
         }
         if let Some(token) = self.keying.take() {
             unfollow_keys(&self.controller, token);
+        }
+        if let Some(finder) = self.finder.borrow_mut().take() {
+            finder.forget();
         }
         // SAFETY: as above. After this the controller answers every call with an error, and the objects are let go of with the page.
         if let Err(why) = unsafe { self.controller.Close() } {
