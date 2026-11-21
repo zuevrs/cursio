@@ -162,11 +162,12 @@ pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edg
 /// What the row says under its title (his A980b): what `On hover` does at the place the tabs stand at (`TabsPlace`, his A1039f): the list slides out when the pointer touches its edge or when the
 /// fingers swipe in from it (the swipe is on whenever the list hides, `workspace::sidebar_swipe`), and the strip along the top comes back into the bar's row, the one along the bottom comes up over the panes, when the
 /// pointer touches their edge (`workspace::strip_hide`). The strip has no swipe. It is two lines at most in the column the two choices leave it, and does not begin with the words of the choice that stands
-/// beside it (his A1013d). The page and the index of its search both read this one function.
+/// beside it (his A1013d). The two choices have the short words `Always` and `On hover` since his A1039f, so the track sits beside the sentence in a window 480 points wide (the old words put it under the
+/// sentence there) and the column is 202 points: the sentences of the list are cut to hold in two lines of it, as the kit measured them. The page and the index of its search both read this one function.
 pub(super) fn tab_list_words(place: config::TabsPlace) -> &'static str {
     match place {
-        config::TabsPlace::Left => tr!("Slides out when the pointer touches the left edge or two fingers swipe right"),
-        config::TabsPlace::Right => tr!("Slides out when the pointer touches the right edge or two fingers swipe left"),
+        config::TabsPlace::Left => tr!("Slides out at the left edge or on a swipe right"),
+        config::TabsPlace::Right => tr!("Slides out at the right edge or on a swipe left"),
         config::TabsPlace::Top => tr!("Comes back when the pointer touches the top edge"),
         config::TabsPlace::Bottom => tr!("Comes up when the pointer touches the bottom edge"),
     }

@@ -80,12 +80,11 @@ fn the_sentence_says_what_the_choice_does_and_changes_with_the_place(cx: &mut Te
     // what `Hidden at the edge` does by the pointer and by the fingers (the swipe is on by itself there), at the edge the list stands at. A Mac and a PC read the same: there is no Dock in it.
     // MENDED again to the new fact (his A1013d, `pack_cards_text_walls_1119`): the sentence began with the words of the choice that stands beside it ("Hidden at the edge: the list stays out of the way") and was four lines;
     // it says only what the choice does, by the pointer and by the fingers, in two (`the_sentence_under_the_row_is_two_lines_at_most` measures that).
-    assert_eq!(left, "Slides out when the pointer touches the left edge or two fingers swipe right", "what the choice does, by the pointer and by the fingers (A980b, A1013d)");
-    assert_eq!(
-        right,
-        "Slides out when the pointer touches the right edge or two fingers swipe left",
-        "a list at the right is touched at the right edge, and the fingers go the other way"
-    );
+    // MENDED again to the new fact (his A1039f, rule 8): the two choices have the words `Always` and `On hover` now, short enough to sit beside the sentence in a window 480 points wide, where the old words put
+    // them under it; the column left to the sentence is 202 points there, and `Slides out when the pointer touches the left edge or two fingers swipe right` was three lines in it (the kit's row of the walls of text,
+    // his A1013d, read CHECK). It says the two ways in fewer words: the edge, and the swipe that comes from it (`tabs_side_row.rs` pins that the edge and the direction of the swipe agree).
+    assert_eq!(left, "Slides out at the left edge or on a swipe right", "what the choice does, by the pointer and by the fingers (A980b, A1013d)");
+    assert_eq!(right, "Slides out at the right edge or on a swipe left", "a list at the right is reached at the right edge, and the swipe goes the other way");
     // MENDED to the new fact (his A1039f, rule 8): with the tabs along the top the sentence was `Does nothing while Tabs is Horizontal: there is no list`, the same at either side. The strip hides by this row too,
     // so each of its two places says what the pointer does there, and the strip has no swipe to say.
     assert_eq!(top, "Comes back when the pointer touches the top edge", "the strip along the top returns into the bar's row");

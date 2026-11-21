@@ -113,7 +113,8 @@ fn the_sentences_are_short_lines_in_the_words_of_the_page_and_name_the_place_the
     assert_ne!(top, left);
     // The row that says how the tabs hide names the place: at the left it is the edge and the fingers, at the right the mirror, at the top and the bottom the pointer alone (the strip has no swipe).
     // MENDED to the new fact (his A980b): the swipe's sentence went with its row, and the one sentence of `Tab list` names the pointer's edge AND the fingers' way (swipe right at the left edge, so swipe LEFT at the
-    // right one): at the left it says `left edge` and `swipe right` and never `right edge`, at the right the mirror. It is long, so it wraps in the page as the two it replaced did; no full stop at the end is.
+    // right one): at the left it says `left edge` and `swipe right` and never `right edge`, at the right the mirror. It is two lines in the page (his A1039f cut it from `...when the pointer touches the left edge or two
+    // fingers swipe right`, three lines in the column that the short words `Always` and `On hover` leave it at 480 points); no full stop at the end is.
     let (left, right) = (tab_list_words(TabsPlace::Left), tab_list_words(TabsPlace::Right));
     assert!(left.contains("left edge") && left.contains("swipe right") && !left.contains("right edge"), "{left:?}");
     assert!(right.contains("right edge") && right.contains("swipe left") && !right.contains("left edge"), "{right:?}");
