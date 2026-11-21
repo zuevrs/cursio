@@ -513,6 +513,10 @@ pub fn scaffold_plugin(
     if cfg!(windows) && crate::os_fs::names_a_device(id) {
         return Err(format!("plugin id `{id}` is a name that Windows keeps for a device, so no folder can be called that there"));
     }
+    // The id is the name of the crate (`name = "ID"` in `Cargo.toml`), and Cargo refuses a package name that begins with a digit (`2fa`): a plugin made so is one that nothing can build.
+    if id.chars().next().is_some_and(|first| first.is_ascii_digit()) {
+        return Err(format!("plugin id `{id}` begins with a digit, and it is the name of the Rust crate, which Cargo does not take so: begin it with a letter"));
+    }
     let dir = plugins_dir.join(id);
     if dir.exists() {
         return Err(format!(
@@ -691,4 +695,9 @@ mod device_tests;
 #[cfg(test)]
 #[path = "plugin_scaffold_stopped_tests.rs"]
 mod stopped_tests;
+
+// What of an id that Cargo does not take for the name of a crate is made.
+#[cfg(test)]
+#[path = "plugin_scaffold_crate_name_tests.rs"]
+mod crate_name_tests;
 
