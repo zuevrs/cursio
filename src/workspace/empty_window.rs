@@ -93,6 +93,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("FindPrevious", "there is no pane to search"),
     ("ClearScreen", "a terminal's own action: there is no terminal"),
     ("OpenHistory", "the row that is picked is typed into the pane in front: there is none"),
+    ("InsertRecentPath", "the path that is picked is typed into the pane in front: there is none"),
     ("AskAgent", "it asks about what is selected in a pane: there is none"),
     ("ToggleFiles", "the panel of the files and the changes of a pane's folder is not drawn in this window"),
     ("FindFile", "it puts the keyboard in a search field of that panel, which is not drawn: Cmd-T would not be heard after it"),
