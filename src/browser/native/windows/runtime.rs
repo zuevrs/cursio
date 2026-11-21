@@ -1,12 +1,26 @@
-//! The web view's runtime that the pages need: whether the system has it (`found`), and, in the rows that follow, how it is started and what is done when it ends.
+//! The web view's runtime that the pages need: whether the system has it (`found`), and how it is started (`start`: the environment that the pages are made in, which the system gives to a callback, inside the
+//! call or some time later). What is done when it ends comes with the page that needs it.
 //!
 //! The runtime is a program of Microsoft's that is set up apart from Cursio, for every person of the computer or for one person, and Cursio never sets it up: it starts no installer and carries none, so a
 //! system that does not have it keeps the pictures. Whether a system has it is read the way Microsoft's page "Distribute your app and the WebView2 Runtime" says, under "Detect if a WebView2 Runtime is
 //! already installed": the value `pv` of the runtime's key in the machine's part of the registry, then in the person's, and a key that has no value, an empty one or `0.0.0.0` says none. The key says a
 //! version, and a version is only there if the folder that is named after it holds the program that the pages start (a key outlives a folder that was taken away). The registry is only read, never written.
+//!
+//! The binding's loader is linked into the program as a static library (on MSVC, `webview2-com-sys` links `WebView2LoaderStatic`), so no `WebView2Loader.dll` stands beside `cursio.exe` or is imported by it. What the loader
+//! does is to find the runtime's own library in the runtime's folder and to load that: the code that the pages run is the runtime's, from its folder, and none of it is carried by Cursio.
 
+use std::cell::OnceCell;
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::OnceLock;
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, ICoreWebView2Environment, ICoreWebView2EnvironmentOptions,
+};
+use webview2_com::{CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, take_pwstr};
+use windows::Win32::System::Com::{APTTYPE, APTTYPE_MAINSTA, APTTYPE_STA, APTTYPEQUALIFIER, CoGetApartmentType};
+use windows::core::{PCWSTR, PWSTR};
 
 /// The runtime's name in Microsoft's updater: the last part of the key that says its version, for every way the runtime is set up (the small installer, the offline one, an update).
 const CLIENT: &str = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
@@ -138,6 +152,114 @@ pub(super) fn found() -> Option<&'static Found> {
         .as_ref()
 }
 
+/// The folder, in the person's own folder of the browser (`browser::profile`), where the runtime keeps what the pages hold (it calls it the user data folder): their logins, cookies and caches. It is the person's
+/// alone and apart from the agent's browser, as the person's own folder is, and it is left as it was when the runtime is let go of, for the next start.
+pub(super) const USER_DATA: &str = "webview2";
+
+/// What an environment is made from.
+pub(super) struct Settings<'a> {
+    /// The folder that the runtime keeps what the pages hold in. It is made if it is not there.
+    pub user_data: &'a Path,
+    /// The folder of a runtime to start, or none for the one that the system has, which is how an app that carries no runtime of its own asks.
+    pub runtime: Option<&'a Path>,
+    /// What is given to the runtime's browser besides what it is started with.
+    pub arguments: &'a str,
+}
+
+/// The runtime of one window's pages: the environment that they are made in, once it is there. The system gives it to a handler on the thread that asked: inside the call of `start` (which is what the
+/// runtime of a Windows 11 did when it was measured, and what nothing here may rely on) or later, from that thread's message loop (which, for a window, is the window's own, and nothing waits for it).
+pub(super) struct Runtime {
+    environment: Rc<OnceCell<ICoreWebView2Environment>>,
+}
+
+impl Runtime {
+    /// Whether the environment has come.
+    pub(super) fn ready(&self) -> bool {
+        self.environment.get().is_some()
+    }
+}
+
+/// Asks the system for an environment to make the pages in, and does not wait for it: the system gives the environment to the handler that is made here, inside this call or later (`Runtime::ready` says
+/// whether it has). The thread has to be a single-threaded apartment, which the window's own is (measured: the main one of the application), and the system has to be able to call it back, which it does
+/// from the message loop that the window runs.
+pub(super) fn start(settings: &Settings<'_>) -> Result<Runtime, String> {
+    start_with(settings, apartment, make)
+}
+
+/// `start` with the check of the thread and the call to the system given, so that a test stands in for both.
+fn start_with(
+    settings: &Settings<'_>,
+    apartment: impl FnOnce() -> Result<(), String>,
+    make: impl FnOnce(&Settings<'_>, &ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler) -> windows::core::Result<()>,
+) -> Result<Runtime, String> {
+    apartment()?;
+    std::fs::create_dir_all(settings.user_data).map_err(|why| crate::io_words::cannot("make", settings.user_data.display(), &why))?;
+    let environment = Rc::new(OnceCell::new());
+    let kept = environment.clone();
+    let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |made, environment| {
+        match (made, environment) {
+            (Ok(()), Some(environment)) => {
+                log::info!("the web view's environment is made: the runtime says it is {}", version_of(&environment));
+                let _ = kept.set(environment);
+            }
+            (Ok(()), None) => log::warn!("the web view's environment is made, and the system gave none"),
+            (Err(why), _) => log::warn!("the web view's environment was not made: {}", words(&why)),
+        }
+        Ok(())
+    }));
+    make(settings, &handler).map_err(|why| format!("the web view's environment was not asked for: {}", words(&why)))?;
+    Ok(Runtime { environment })
+}
+
+/// The call to the system: the options (the arguments that are added to the runtime's own), the folder of the runtime if one is named, the user data folder and the handler.
+fn make(settings: &Settings<'_>, handler: &ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler) -> windows::core::Result<()> {
+    let options: ICoreWebView2EnvironmentOptions = CoreWebView2EnvironmentOptions::default().into();
+    if !settings.arguments.is_empty() {
+        let arguments = wide(OsStr::new(settings.arguments));
+        // SAFETY: the text is NUL-ended and outlives the call, which copies it.
+        unsafe { options.SetAdditionalBrowserArguments(PCWSTR(arguments.as_ptr()))? };
+    }
+    let runtime = settings.runtime.map(|folder| wide(folder.as_os_str()));
+    let user_data = wide(settings.user_data.as_os_str());
+    let runtime = runtime.as_ref().map_or(PCWSTR::null(), |folder| PCWSTR(folder.as_ptr()));
+    // SAFETY: both folders are NUL-ended and outlive the call; the options and the handler are live objects that the call takes its own reference to; the system calls the handler back on this thread, inside
+    // the call or later from the message loop.
+    unsafe { CreateCoreWebView2EnvironmentWithOptions(runtime, PCWSTR(user_data.as_ptr()), &options, handler) }
+}
+
+/// Whether this thread is one that the system can call back: a single-threaded apartment of COM. A thread that is not one is told so here in words; the system would answer with a number.
+fn apartment() -> Result<(), String> {
+    let (mut kind, mut qualifier) = (APTTYPE::default(), APTTYPEQUALIFIER::default());
+    // SAFETY: both are written by the call and read by nothing else.
+    unsafe { CoGetApartmentType(&mut kind, &mut qualifier) }.map_err(|why| format!("this thread has no apartment of COM: {}", words(&why)))?;
+    if kind == APTTYPE_STA || kind == APTTYPE_MAINSTA { Ok(()) } else { Err("the web view needs a single-threaded apartment of COM, and this thread is not one".to_string()) }
+}
+
+/// The version that the runtime of an environment says it is, as it says it itself.
+fn version_of(environment: &ICoreWebView2Environment) -> String {
+    let mut text = PWSTR::null();
+    // SAFETY: the environment is a live object, and the call writes a text that is the caller's to free, which `take_pwstr` does.
+    match unsafe { environment.BrowserVersionString(&mut text) } {
+        Ok(()) => take_pwstr(text),
+        Err(why) => format!("(no version: {})", words(&why)),
+    }
+}
+
+/// What the system said, for the log: the words of its own codes (the ones of `HRESULT_FROM_WIN32`), and the number of any other, which is how the pages of the runtime name them.
+fn words(error: &windows::core::Error) -> String {
+    let code = error.code().0 as u32;
+    if code >> 16 == 0x8007 {
+        format!("{} (0x{code:08x})", crate::io_words::why(&std::io::Error::from_raw_os_error((code & 0xFFFF) as i32)))
+    } else {
+        format!("the system said 0x{code:08x}")
+    }
+}
+
+/// A text as the system wants it: UTF-16 and ended with a NUL (a name that is not Unicode is kept as it is).
+fn wide(text: &OsStr) -> Vec<u16> {
+    text.encode_wide().chain(std::iter::once(0)).collect()
+}
+
 /// The registry, read and never written: the one key of it that the runtime's setup writes its version to.
 mod registry {
     use std::ffi::c_void;
@@ -187,7 +309,13 @@ mod registry {
 
 #[cfg(test)]
 mod tests {
+    use super::super::stand_in;
     use super::*;
+    use std::sync::atomic::Ordering;
+    use windows::Win32::Foundation::S_OK;
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::core::HRESULT;
 
     const MACHINE_BASE: &str = r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application";
     const PERSON_BASE: &str = r"C:\Users\Someone\AppData\Local\Microsoft\EdgeWebView\Application";
@@ -317,5 +445,158 @@ mod tests {
                 assert_eq!(found(), None);
             }
         }
+    }
+
+    // ---- the environment ----
+
+    fn folder_for(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("cursio-runtime-{name}-{}", std::process::id()))
+    }
+
+    /// What the system was asked for, and the handler that it was given to call back.
+    #[derive(Default)]
+    struct Asked {
+        user_data: Option<PathBuf>,
+        runtime: Option<PathBuf>,
+        arguments: String,
+        handler: Option<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>,
+    }
+
+    /// `start_with` as a test makes it: with no thread to check, and a system that takes the request and keeps what it was given.
+    fn started(user_data: &Path, runtime: Option<&Path>, arguments: &str) -> (Result<Runtime, String>, Asked) {
+        let mut asked = Asked::default();
+        let settings = Settings { user_data, runtime, arguments };
+        let started = start_with(
+            &settings,
+            || Ok(()),
+            |settings, handler| {
+                asked = Asked {
+                    user_data: Some(settings.user_data.to_path_buf()),
+                    runtime: settings.runtime.map(Path::to_path_buf),
+                    arguments: settings.arguments.to_string(),
+                    handler: Some(handler.clone()),
+                };
+                Ok(())
+            },
+        );
+        (started, asked)
+    }
+
+    #[test]
+    fn the_environment_is_asked_for_in_a_folder_that_is_made_and_it_comes_later() {
+        let folder = folder_for("asked");
+        let _ = std::fs::remove_dir_all(&folder);
+        let user_data = folder.join("webview2");
+        let (runtime, asked) = started(&user_data, Some(Path::new(r"D:\Runtime\Application\1.2.3.4")), "--a --b");
+        let runtime = runtime.expect("the system took the request");
+        assert!(user_data.is_dir(), "the folder that the runtime keeps the pages' data in is made, with the folders above it");
+        assert_eq!(asked.user_data.as_deref(), Some(user_data.as_path()));
+        assert_eq!(asked.runtime.as_deref(), Some(Path::new(r"D:\Runtime\Application\1.2.3.4")), "a runtime that is named is the one that is asked for");
+        assert_eq!(asked.arguments, "--a --b");
+        assert!(asked.handler.is_some());
+        assert!(!runtime.ready(), "the environment is what the system gives later");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn no_folder_and_no_apartment_stop_the_start_in_words_before_the_system_is_asked() {
+        let folder = folder_for("blocked");
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::write(&folder, b"a file where the folder is to be").expect("a file");
+        let asked = std::cell::Cell::new(false);
+        let below = folder.join("webview2");
+        let why = start_with(&Settings { user_data: &below, runtime: None, arguments: "" }, || Ok(()), |_, _| {
+            asked.set(true);
+            Ok(())
+        })
+        .err()
+        .expect("a folder cannot be made below a file");
+        assert!(why.starts_with("cannot make "), "{why}");
+        assert!(!asked.get(), "the system is not asked for an environment that has no folder to stand in");
+        std::fs::remove_file(&folder).expect("the file is taken away");
+        let why = start_with(&Settings { user_data: &below, runtime: None, arguments: "" }, || Err("no apartment".to_string()), |_, _| {
+            asked.set(true);
+            Ok(())
+        })
+        .err()
+        .expect("no apartment");
+        assert_eq!(why, "no apartment");
+        assert!(!asked.get() && !folder.exists(), "a thread that cannot be called back makes nothing and asks for nothing");
+    }
+
+    #[test]
+    fn a_system_that_refuses_the_request_is_told_in_words() {
+        let folder = folder_for("refused");
+        let settings = Settings { user_data: &folder, runtime: Some(Path::new(r"C:\No\Such\Runtime")), arguments: "" };
+        let why = start_with(&settings, || Ok(()), |_, _| Err(windows::core::Error::from(HRESULT(0x8007_0002_u32 as i32)))).err().expect("the system refuses");
+        assert!(why.contains("not there") && why.contains("0x80070002"), "{why}");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn the_environment_that_the_system_gives_is_kept_and_let_go_of_with_the_runtime() {
+        let folder = folder_for("kept");
+        let (runtime, asked) = started(&folder, None, "");
+        let runtime = runtime.expect("started");
+        let handler = asked.handler.expect("the system was given a handler");
+        let (environment, released) = stand_in::environment("157.0.4341.60");
+        assert_eq!(version_of(&environment), "157.0.4341.60");
+        // SAFETY: the handler and the environment are live objects; this is the call that the system makes when the environment is made.
+        unsafe { handler.Invoke(S_OK, &environment) }.expect("the handler takes it");
+        assert!(runtime.ready());
+        drop(environment);
+        assert!(!released.load(Ordering::Acquire), "the runtime holds the environment that came");
+        drop(handler);
+        drop(runtime);
+        assert!(released.load(Ordering::Acquire), "and lets it go with itself, which is what ends the runtime's processes");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn an_environment_that_did_not_come_leaves_the_runtime_not_ready_and_the_system_is_answered_all_the_same() {
+        let folder = folder_for("failed");
+        let (stray, _) = stand_in::environment("1.2.3.4");
+        let cases = [("a failure and no environment", HRESULT(0x8007_139F_u32 as i32), None), ("no failure and no environment", S_OK, None), ("a failure and an environment", HRESULT(0x8000_4005_u32 as i32), Some(&stray))];
+        for (what, code, environment) in cases {
+            let (runtime, asked) = started(&folder, None, "");
+            let runtime = runtime.expect("started");
+            let handler = asked.handler.expect("the system was given a handler");
+            // SAFETY: as in the test above.
+            let answered = unsafe { handler.Invoke(code, environment) };
+            assert!(answered.is_ok(), "{what}: what the handler answers is no failure of the system's call");
+            assert!(!runtime.ready(), "{what}");
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn only_a_single_threaded_apartment_may_start_the_runtime() {
+        assert!(apartment().is_err(), "a thread that has made no apartment is not one");
+        // SAFETY (the four calls that follow): the thread is the test's own, and each apartment is ended before the next is made and before the thread ends.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().expect("a multi-threaded apartment");
+        let why = apartment().expect_err("a multi-threaded apartment is refused");
+        assert!(why.contains("single-threaded"), "{why}");
+        unsafe { CoUninitialize() };
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok().expect("a single-threaded apartment");
+        assert_eq!(apartment(), Ok(()));
+        unsafe { CoUninitialize() };
+    }
+
+    #[test]
+    fn the_system_is_told_in_its_words_where_it_has_them_and_by_its_number_where_it_has_not() {
+        let not_there = words(&windows::core::Error::from(HRESULT(0x8007_0002_u32 as i32)));
+        assert!(not_there.contains("it is not there") && not_there.contains("(0x80070002)"), "{not_there}");
+        assert_eq!(words(&windows::core::Error::from(HRESULT(0x8000_4005_u32 as i32))), "the system said 0x80004005");
+    }
+
+    #[test]
+    fn the_loader_is_a_part_of_the_program_and_no_library_beside_it() {
+        // The loader that the system ships as `WebView2Loader.dll` would be a library that this program imports, and it would be loaded with the program. The binding's loader is linked in as a static library
+        // instead (on MSVC), so no module of that name is in this process, which carries the calls to the loader (`start` makes them).
+        std::hint::black_box(start as fn(&Settings<'_>) -> Result<Runtime, String>);
+        let name = wide(OsStr::new("WebView2Loader.dll"));
+        // SAFETY: the name is NUL-ended; the call loads nothing and takes no reference to the module.
+        let module = unsafe { GetModuleHandleW(PCWSTR(name.as_ptr())) };
+        assert!(module.is_err(), "WebView2Loader.dll is a library of this program, which has to carry the loader inside itself");
     }
 }

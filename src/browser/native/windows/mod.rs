@@ -16,12 +16,15 @@ mod pick;
 mod place;
 mod runtime;
 mod state;
+#[cfg(test)]
+mod stand_in;
 mod tabs;
 mod text;
 
 use super::model::{Caps, TabId};
 use super::{Go, Host};
 use gpui_kit::{Bounds, Pixels, Window};
+use std::path::Path;
 use std::rc::Rc;
 
 /// Whether the pages are let in at all. They are made behind this line, and nobody is shown one until a person has looked at the page in a real window; the flip is its own small change, made after that look, and
@@ -39,22 +42,27 @@ fn caps_of(composition: bool, runtime: bool, shown: bool) -> Caps {
     Caps { composition, persistent_store: runtime && shown }
 }
 
-/// The pages of a window on Windows: the leaves that they stand on, one for each tab, and the surface that the next tab's page will stand on.
+/// The pages of a window on Windows: the leaves that they stand on, one for each tab, the surface that the next tab's page will stand on, and the runtime that the pages are made in.
 pub struct Page {
     placing: Rc<place::Placing>,
     /// A tab is opened (`open`) where there is no window, and a surface can only be made with one (the window's composition is borrowed from it), so the first tab's surface is made ahead, with the page.
     spare: layer::Surface,
+    /// Asked for with the page, so that it is there by the time that a tab is opened: the system gives it inside that call or some time after.
+    runtime: runtime::Runtime,
 }
 
 impl Page {
-    /// A host in `window`. Takes the window into composition and makes the layer; either can fail, and the window then keeps its pictures.
-    pub fn new(window: &Window) -> Result<Page, String> {
+    /// A host in `window`, whose pages keep what they hold in a folder of `root` (the person's own folder of the browser). Takes the window into composition, makes the layer and asks the system for the
+    /// environment that the pages are made in; any of the three can fail, and the window then keeps its pictures.
+    pub fn new(window: &Window, root: &Path) -> Result<Page, String> {
         if !caps().persistent_store {
             return Err("this system cannot keep the person's logins between runs here yet".to_string());
         }
         // The layer comes first among the things that are made: a window that cannot make one leaves nothing of the person's behind.
         let (spare, _visual) = layer::Surface::new(window)?;
-        Ok(Page { placing: place::Placing::new(Vec::new()), spare })
+        let user_data = root.join(runtime::USER_DATA);
+        let runtime = runtime::start(&runtime::Settings { user_data: &user_data, runtime: None, arguments: "" })?;
+        Ok(Page { placing: place::Placing::new(Vec::new()), spare, runtime })
     }
 }
 
@@ -74,7 +82,8 @@ impl Host for Page {
     }
 
     fn open(&self, _tab: TabId, _url: &str) -> Result<(), String> {
-        Err("a page is not made on this system yet".to_string())
+        // No page is made yet: the environment that the pages will be made in is asked for with the page, and says here whether it has come.
+        Err(if self.runtime.ready() { "a page is not made on this system yet" } else { "the web view is not ready yet" }.to_string())
     }
 
     fn select(&self, tab: TabId) {
