@@ -105,6 +105,23 @@ fn the_file_of_windows_says_no_word_of_a_mac_except_where_a_reason_is_given() {
     }
 }
 
+/// The word rule turns `macOS` into `Windows` wherever a sentence says it, and a sentence that names a version of macOS then names a version that Windows does not have (`macOS 14` read `Windows 14`: the
+/// Browser's page said it on the Settings page). A version is said by a rule of its own, above the word's, and what the page needs on Windows is the runtime that draws it.
+#[test]
+fn the_file_of_windows_names_what_the_browser_page_needs_and_no_version_of_windows_that_does_not_exist() {
+    let file = windows();
+    let versions: Vec<&str> = file
+        .split("Windows ")
+        .skip(1)
+        .map(|rest| rest.split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default())
+        .filter(|number| !number.is_empty() && !matches!(*number, "10" | "11"))
+        .collect();
+    assert!(versions.is_empty(), "a version of Windows that does not exist is in the file (a version of macOS that the word rule turned into one): {versions:?}");
+    assert!(TEMPLATE.contains("it needs macOS 14 or later, and wherever it cannot be shown the Browser draws pictures)."), "the Mac's template is as it was");
+    assert!(file.contains("it needs the WebView2 runtime of Windows, and wherever it cannot be shown\n# the Browser draws pictures)."), "the page says what it is drawn by on Windows");
+    assert!(file.contains("\n# browser_view = \"native\"\n"), "the key stays");
+}
+
 #[test]
 fn the_file_of_windows_is_the_same_kind_of_file_and_is_read_the_same_way() {
     let file = windows();
