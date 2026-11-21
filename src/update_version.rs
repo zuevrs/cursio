@@ -362,4 +362,31 @@ mod tests {
             assert_eq!(short(same), same);
         }
     }
+
+    /// The two versions of dsh that were seen on 2026-11-21: the one that ran (`0.1.5-rc.2`) and the registry's `latest` (`0.2.2-rc.5`), both release candidates. The core is told
+    /// first, so a candidate of a later core is newer than a candidate of an earlier one, whatever the number after `rc`; and only then the pieces, a number as a number.
+    #[test]
+    fn a_release_candidate_of_dsh_is_older_than_the_one_that_followed_it_and_not_older_than_itself() {
+        assert!(is_newer("0.1.5-rc.2", "0.2.2-rc.5"), "the one that ran is older than the one the registry names");
+        assert!(!is_newer("0.2.2-rc.5", "0.1.5-rc.2"), "and not the other way");
+        assert!(!is_newer("0.2.2-rc.5", "0.2.2-rc.5"), "the newest is not older than itself");
+        assert!(!is_newer("0.1.5-rc.2", "0.1.5-rc.2"));
+        // A later core wins over a higher piece: `0.1.5-rc.9` is still before `0.2.2-rc.1`.
+        assert!(is_newer("0.1.5-rc.9", "0.2.2-rc.1"));
+        // The same core: the piece after `rc` is a number (`rc.5` is before `rc.10`), and the release that the candidates lead to is after all of them.
+        let ladder = ["0.1.5-rc.2", "0.1.5", "0.2.2-rc.2", "0.2.2-rc.5", "0.2.2-rc.10", "0.2.2", "0.2.3-rc.1"];
+        for (low, lower) in ladder.iter().enumerate() {
+            for higher in &ladder[low + 1..] {
+                assert!(is_newer(lower, higher), "{higher} is newer than {lower}");
+                assert!(!is_newer(higher, lower), "{lower} is not newer than {higher}");
+            }
+        }
+        // `rc.N` is a pre-release and not a build of a day, and what the registry names and `--version` prints is read as it stands.
+        for candidate in ["0.1.5-rc.2", "0.2.2-rc.5"] {
+            assert!(!is_dated_build(candidate) && is_version(candidate), "{candidate}");
+            assert_eq!(short(candidate), candidate);
+            assert_eq!(from_tag(candidate).as_deref(), Some(candidate));
+            assert_eq!(from_tag(&tag_of(candidate)).as_deref(), Some(candidate), "the tag of it reads back");
+        }
+    }
 }
