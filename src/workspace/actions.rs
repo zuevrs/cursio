@@ -68,6 +68,7 @@ impl Workspace {
             Command::LockProjectTabs => self.lock_front_project(true, cx),
             Command::UnlockProjectTabs => self.lock_front_project(false, cx),
             Command::GoToTab => self.open_tabs(window, cx),
+            Command::GoToRecentTab => self.go_to_recent_tab(window, cx),
             Command::GoToSession => self.open_narrowed(crate::palette::goto::Narrow::Agents, window, cx),
             Command::AskAgent => self.ask_agent(window, cx),
             Command::MarkAgent => {
