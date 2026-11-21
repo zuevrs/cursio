@@ -551,3 +551,5 @@ mod seen_tests;
 mod listed_tests;
 #[cfg(test)]
 mod own_tests;
+#[cfg(all(test, windows))]
+mod windows_end_tests;
