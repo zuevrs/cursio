@@ -2020,7 +2020,8 @@ impl Workspace {
                             .when(fit.silence == ChipFit::Ellipsis, |chip| chip.tooltip(widgets::tip(full_note, None, None, theme)))
                             .child(note)
                             .when(is_setup, |this| {
-                                this.child(
+                                // Named, so that a script presses it as a person does (`ctl pane-set-up-1`): b3164 shows the pill of a quiet Droid before and after.
+                                this.child(probe::named(
                                     widgets::pill(
                                         ("pane-set-up", id),
                                         15.0,
@@ -2034,7 +2035,8 @@ impl Workspace {
                                             cx.stop_propagation();
                                             this.set_up_pane(id, cx);
                                         })),
-                                )
+                                    move || format!("pane-set-up-{id}"),
+                                ))
                             }),
                         &head_group,
                         at_rest.rest,
