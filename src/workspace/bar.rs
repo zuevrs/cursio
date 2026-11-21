@@ -1131,7 +1131,7 @@ impl Workspace {
                                 .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                                 .hover(|style| style)
                                 // The free end of a strip in the bar is a place to take the window by; one at the window's foot has nothing to take it by.
-                                .when(!foot, |this| crate::caption::drags_the_window(this))
+                                .when(!foot, crate::caption::drags_the_window)
                                 // The free part of the bar is where the window is dressed: a right press opens Customize View.
                                 .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx))
                                 // A tab carried to the free space of the strip goes to the end, as on the plus, and the gap of the row is there.
