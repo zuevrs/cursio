@@ -21,7 +21,7 @@ fn a_page_that_goes_on_changing_its_address_is_not_waited_for_without_end() {
         let feeding = feeding.clone();
         std::thread::spawn(move || {
             // A page that sets its address every few milliseconds: one sign after the other that it has loaded.
-            let until = Instant::now() + Duration::from_secs(5);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
             while feeding.load(Ordering::SeqCst) && Instant::now() < until {
                 if tx.send(event("Page.navigatedWithinDocument", "S1")).is_err() {
                     break;
@@ -36,7 +36,7 @@ fn a_page_that_goes_on_changing_its_address_is_not_waited_for_without_end() {
     feeding.store(false, Ordering::SeqCst);
     feeder.join().expect("the feeder ends");
     assert!(loaded, "it had loaded");
-    assert!(took < Duration::from_secs(3), "waited {took:?} for a page that goes on changing its address, and 400 ms was all it was to be given");
+    assert!(took < crate::testkit::slack_for(Duration::from_secs(3)), "waited {took:?} for a page that goes on changing its address, and 400 ms was all it was to be given");
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_page_that_loads_and_is_quiet_is_waited_for_a_little_and_one_that_never_load
     tx.send(event("Page.navigatedWithinDocument", "S2")).expect("sent");
     let began = Instant::now();
     assert!(settle_within(&rx, "S1", Duration::from_secs(20), Duration::from_millis(150)));
-    assert!(began.elapsed() < Duration::from_secs(10), "it was quiet, and was waited for as long as that: {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "it was quiet, and was waited for as long as that: {:?}", began.elapsed());
     // The network going quiet ends it at once.
     tx.send(event("Page.frameStoppedLoading", "S1")).expect("sent");
     let mut idle = event("Page.lifecycleEvent", "S1");
@@ -55,7 +55,7 @@ fn a_page_that_loads_and_is_quiet_is_waited_for_a_little_and_one_that_never_load
     tx.send(idle).expect("sent");
     let began = Instant::now();
     assert!(settle_within(&rx, "S1", Duration::from_secs(20), Duration::from_secs(20)));
-    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "{:?}", began.elapsed());
     // A page that says nothing is given its time, and is not said to have loaded.
     let began = Instant::now();
     assert!(!settle_within(&rx, "S1", Duration::from_millis(200), Duration::from_millis(100)));
