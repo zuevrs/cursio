@@ -851,6 +851,8 @@ mod omp_rpc_ui;
 mod omp_rpc_ui_choice;
 mod omp_rpc_ui_dialogs;
 mod omp_rpc_ui_unread;
+// A question that omp asks by a method this build does not name is cancelled at once and said in the Thread (b3295, step 1).
+mod omp_unknown_request;
 mod omp_rpc_ui_fallback;
 mod omp_rpc_ui_side;
 mod doors;

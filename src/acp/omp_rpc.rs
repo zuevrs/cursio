@@ -797,6 +797,11 @@ pub enum ExtensionUiRequest {
         id: String,
         text: String,
     },
+    /// A method that no variant above names (omp 19.1.0 asks a `form`, and a later omp adds more). Only the name of the method is told, so none of its fields is read and the
+    /// line is never refused for them. The bridge cancels one that has an id at once, because omp holds its turn until an ask is answered, and tells the Thread that omp asked
+    /// for something this build cannot show yet (`from_rpc_defer_host_tool`). It stays the LAST variant: `other` takes every name that the variants before it do not.
+    #[serde(other)]
+    Unknown,
 }
 
 impl ExtensionUiRequest {
@@ -814,6 +819,8 @@ impl ExtensionUiRequest {
             | ExtensionUiRequest::Cancel { id, .. }
             | ExtensionUiRequest::OpenUrl { id, .. }
             | ExtensionUiRequest::SetEditorText { id, .. } => id,
+            // None of its fields is kept: the id to answer it by is read from the line itself (`cancel_for_unread_dialog`), and nothing here waits for one.
+            ExtensionUiRequest::Unknown => "",
         }
     }
 
@@ -2860,7 +2867,8 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 Some(lines) => vec![chat::Event::Note { text: format!("{widget_key}: {}", lines.join(" / ")), bad: false }],
                 None => Vec::new(),
             },
-            ExtensionUiRequest::SetTitle { .. } | ExtensionUiRequest::Cancel { .. } => Vec::new(),
+            // An ask of a method that is not known is told by the bridge, which cancels it in the same breath (`from_rpc_defer_host_tool`); alone it is no row.
+            ExtensionUiRequest::SetTitle { .. } | ExtensionUiRequest::Cancel { .. } | ExtensionUiRequest::Unknown => Vec::new(),
             ExtensionUiRequest::OpenUrl { url, .. } => vec![chat::Event::Note { text: open_url_words(url), bad: false }],
             ExtensionUiRequest::SetEditorText { text, .. } => vec![chat::Event::EditorText { text: text.clone() }],
             ExtensionUiRequest::Ask { questions, .. } => {
@@ -4757,6 +4765,15 @@ impl OmpRpcBridge {
                         // The frame of a list of ticks that the picks were answering is taken back: there is nothing for the picks to go on with.
                         if self.picking.as_ref().is_some_and(|picking| &picking.last == target_id) {
                             self.picking = None;
+                        }
+                        return (to_rpc, to_engine, None);
+                    }
+                    // An ask by a method that this build does not name (omp 19.1.0 asks a `form`): omp holds its turn until it is answered and nothing here can show it, so it is
+                    // cancelled at once by the id of its line, and the Thread says so. A line with no id is a notification, which asks for no answer and gets none.
+                    RpcEvent::ExtensionUiRequest(ExtensionUiRequest::Unknown) => {
+                        if let Some(reply) = cancel_for_unread_dialog(line) {
+                            to_rpc.push(reply);
+                            to_engine.push(note_update(&self.session_id, "warning", tr!("omp asked for something this build cannot show yet, so it was cancelled.")));
                         }
                         return (to_rpc, to_engine, None);
                     }
