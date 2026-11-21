@@ -216,7 +216,7 @@ mod droid_slices_tests;
 mod droid_look_tests;
 #[cfg(test)]
 mod droid_windows_tests;
-// What a real Droid 1.17.0 showed the orchestrator (2026-11-21) and the card now says: its hooks, merged into the two files of its folder that hold them (`droid_hooks_tests`), and the
+// What a real Droid 1.17.0 showed (2026-11-21) and the card now says: its hooks, merged into the two files of its folder that hold them (`droid_hooks_tests`), and the
 // variable that names its home, its version flag, its list of servers, its screen's model and what it keeps for Windows (`droid_seen_tests`).
 #[cfg(test)]
 mod droid_hooks_tests;

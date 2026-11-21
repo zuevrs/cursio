@@ -2243,8 +2243,8 @@ mod tests {
             ("claude is not signed in: start claude in a pane and use /login, or set the provider's key", None, "You are not signed in", Some(Action::SignIn)),
             ("authentication_error: invalid x-api-key", None, "You are not signed in", Some(Action::SignIn)),
             ("HTTP 401 Unauthorized", None, "You are not signed in", Some(Action::SignIn)),
-            // SEEN on the real Droid 1.17.0 (2026-11-21, R12, `.par/runs/agents_here/droid/FACTS.md`): with nobody signed in, `session/new` was refused with -32000 and these words, over three paragraphs
-            // (the code that follows `Your code:` is a one-time pairing code, written here as the placeholder of FACTS.md). The Thread says one line, "You are not signed in", and its one thing to do is the sign-in.
+            // SEEN on a real Droid 1.17.0 (2026-11-21): with nobody signed in, `session/new` was refused with -32000 and these words, over three paragraphs
+            // (the code that follows `Your code:` is a one-time pairing code, written here as a placeholder). The Thread says one line, "You are not signed in", and its one thing to do is the sign-in.
             (
                 "it failed: Authentication required: \n\nYour code: XXXX-XXXX\n\nClick the \"Login\" button to authenticate, or set a FACTORY_API_KEY environment variable.",
                 None,

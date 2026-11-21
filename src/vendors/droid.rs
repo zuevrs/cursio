@@ -1,8 +1,7 @@
 //! Vendor specification for Droid (Factory's coding agent, the program `droid`).
 //!
-//! Two kinds of fact stand here, and each line says which. SEEN is what the orchestrator saw of a real Droid 1.17.0 on 2026-11-21 (`R12` of
-//! `.par/ref/real_checks_matrix.md`; the files are `.par/runs/agents_here/droid/`, `FACTS.md` first: a private home, no sign-in and no real model of Factory's, nothing of the person's own;
-//! the author of this card did not run Droid and read those files): `droid --version` prints `1.17.0`; `initialize` over ACP is answered the same on 1.14.0 and on 1.17.0, which his Droid reached by updating
+//! Two kinds of fact stand here, and each line says which. SEEN is what a real Droid 1.17.0 did when it was run on 2026-11-21 (a private home, no sign-in and no real model of Factory's, nothing
+//! of the person's own; the author of this card did not run Droid and read what was kept of that run): `droid --version` prints `1.17.0`; `initialize` over ACP is answered the same on 1.14.0 and on 1.17.0, which a person's Droid reached by updating
 //! itself (so a Thread starts it with the two variables of `START_ENV`); the program's own screen begins with a login wall and `session/new` is refused with `-32000`
 //! `Authentication required` until someone is signed in; `droid exec -m custom:...` runs a custom model with no sign-in at all; `droid mcp add` writes
 //! `<home>/.factory/mcp.json`; hooks run from `<home>/.factory/hooks.json` (six events fired, and their reports are the fixtures of `droid_hooks_tests`: `SessionStart`, `UserPromptSubmit`,
@@ -453,8 +452,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `droid --resume <id>` (alias `-r`) goes back to a session in its own screen and `droid --fork <id>` forks one: both words, and `--last`, are in the `--help` of 1.17.0 (`help.txt`, SEEN) and on Factory's
     // page of the command line (2026-11-20). The card has no field for `--last` (`SessionFacts` goes back by an id), so no line of Cursio's carries it
     // and what it takes is not written here. In its screen `/sessions` lists and resumes and `/fork` prints a `droid --resume <id>` line. The id is one: the id that `session/new` gives, the id of the pane,
-    // the name of the session's file and the `id` on its first line are the same UUID (seen), so the id that a Thread keeps is the one the screen takes. SEEN (the orchestrator's trial window with
-    // the airgap switch, 2026-11-21, `.par/runs/agents_here/pictures/window_d98b6f93_droid_3_tui_resumed_same_session.webp`): `droid --resume <id>` of the id of a Thread, typed into the pane, opened the
+    // the name of the session's file and the `id` on its first line are the same UUID (seen), so the id that a Thread keeps is the one the screen takes. SEEN (a trial window with
+    // the airgap switch, 2026-11-21): `droid --resume <id>` of the id of a Thread, typed into the pane, opened the
     // screen on the same conversation (the question and its answer stand above the box). `-r` is `--reasoning-effort` in `droid exec`, so it is not typed anywhere here, and `--skip-permissions-unsafe` is
     // never put in a line.
     session: super::session_facts::SessionFacts {
