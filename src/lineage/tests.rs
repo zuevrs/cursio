@@ -246,14 +246,16 @@ fn with_some_of_everything() -> Lineage {
     lineage
 }
 
-#[cfg(unix)]
 #[test]
 fn the_memory_goes_through_the_file_and_comes_back() {
     let dir = folder();
     let path = dir.join(FILE);
     let before = with_some_of_everything();
     before.save(&path).unwrap();
-    assert_eq!(mode_of(&path), 0o600, "the person's alone");
+    #[cfg(unix)]
+    {
+        assert_eq!(mode_of(&path), 0o600, "the person's alone");
+    }
     assert_eq!(names_in(&dir), [FILE], "nothing is left beside it");
     let (after, read) = Lineage::load(&path, NOW + 100);
     assert_eq!(read, Read::Whole);
