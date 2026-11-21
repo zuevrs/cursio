@@ -415,8 +415,8 @@ mod tests {
     fn each_way_a_gesture_can_come_to_nothing_is_told_by_its_first_reason() {
         let said = |rules, x, total, across, alt| judged(&tally(rules, x, total, across, alt), None);
         let needs_option = Rules { need_alt: true, ..HIDDEN };
-        assert_eq!(said(HIDDEN, 6.0, 31.0, 0.0, false), Some(Verdict::TooShort), "31 points is short of the 60 that are needed");
-        assert_eq!(said(HIDDEN, 6.0, 80.0, 50.0, false), Some(Verdict::NotLevel), "80 across and 50 up is a diagonal");
+        assert_eq!(said(HIDDEN, 6.0, 31.0, 0.0, false), Some(Verdict::TooShort), "31 points is short of the 44 that are needed");
+        assert_eq!(said(HIDDEN, 6.0, 80.0, 60.0, false), Some(Verdict::NotLevel), "80 across and 60 up is a diagonal");
         assert_eq!(said(HIDDEN, 6.0, -90.0, 0.0, false), Some(Verdict::WrongWay), "left at the edge of a list that is away");
         assert_eq!(said(SHOWN, 120.0, 90.0, 0.0, false), Some(Verdict::WrongWay), "right over a list that is shown");
         assert_eq!(said(HIDDEN, 340.0, 90.0, 0.0, false), Some(Verdict::FarFromEdge), "340 points from the edge of a list that is away");
@@ -464,7 +464,7 @@ mod tests {
         let mut seen: Vec<Verdict> = Vec::new();
         for rules in [HIDDEN, SHOWN, Rules { need_alt: true, ..HIDDEN }, Rules { need_alt: true, ..SHOWN }] {
             for from in [0.0, 6.0, 27.5, 28.0, 120.0, 259.0, 260.0, 340.0] {
-                for total in [-150.0, -90.0, -60.0, -59.0, -20.0, 0.0, 20.0, 59.0, 60.0, 90.0, 150.0] {
+                for total in [-150.0, -90.0, -60.0, -59.0, -44.0, -43.0, -20.0, 0.0, 20.0, 43.0, 44.0, 59.0, 60.0, 90.0, 150.0] {
                     for across in [0.0, 30.0, 45.0, 50.0, 200.0] {
                         for alt in [false, true] {
                             let mut reader = Swipe::default();

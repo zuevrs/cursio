@@ -23,7 +23,7 @@ fn the_readout_says_when_how_far_where_and_what_became_of_the_last_gesture(cx: &
 
     assert_eq!(said(gesture(Verdict::Shown, 84.0, 12.0, false, EDGE), 2, Left), "Heard 2s ago: 84 pt to the right at 12 pt from the edge: the list was shown");
     assert_eq!(said(gesture(Verdict::PutAway, -90.0, 120.0, true, 260.0), 3, Left), "Heard 3s ago: 90 pt to the left at 120 pt from the edge: the list was put away");
-    assert_eq!(said(gesture(Verdict::TooShort, 31.0, 6.0, false, EDGE), 5, Left), "Heard 5s ago: 31 pt, too short (60 needed)");
+    assert_eq!(said(gesture(Verdict::TooShort, 31.0, 6.0, false, EDGE), 5, Left), "Heard 5s ago: 31 pt, too short (44 needed)");
     assert_eq!(
         said(gesture(Verdict::FarFromEdge, 90.0, 340.0, false, EDGE), 5, Left),
         "Heard 5s ago: the pointer was 340 pt from the edge, and a swipe must begin within 28 pt of it"

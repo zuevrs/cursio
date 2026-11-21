@@ -616,7 +616,7 @@ fn the_window_keeps_what_became_of_the_last_gesture_that_went_sideways_and_says_
     assert_eq!(told(), Some((Verdict::Shown, 150, 6)));
     // The list is shown now. Too short, the wrong way, beside the list, and a diagonal:
     swipe(cx, handle, OVER_THE_LIST, -40.0, false);
-    assert_eq!(told(), Some((Verdict::TooShort, -40, 120)), "40 points are short of 60");
+    assert_eq!(told(), Some((Verdict::TooShort, -40, 120)), "40 points are short of 44");
     swipe(cx, handle, OVER_THE_LIST, 150.0, false);
     assert_eq!(told(), Some((Verdict::WrongWay, 150, 120)), "right over a list that is shown");
     swipe(cx, handle, 600.0, -150.0, false);
