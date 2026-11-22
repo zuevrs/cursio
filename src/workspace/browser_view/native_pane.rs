@@ -760,7 +760,8 @@ impl Workspace {
     pub(super) fn native_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let pc = crate::keymap::windows::windows_keys();
         let held = &event.keystroke.modifiers;
-        let layout = crate::keymap::live::layout();
+        // The keymap keeps the Mac's reading of the layout and none on a PC (`live`), so a PC's is read from the system: the key at the place of the full stop is the way out on a Russian keyboard too.
+        let layout = crate::keymap::live::layout().or_else(|| crate::keymap::system::read_windows().filter(|_| pc).map(std::rc::Rc::new));
         let key = if crate::keymap::windows::arrives_as(pc, layout.as_deref(), ".", event.keystroke.key.as_str(), held) { "." } else { event.keystroke.key.as_str() };
         let chord = Chord { key, secondary: crate::keymap::windows::secondary_as(pc, held), ctrl: held.control && !pc, alt: held.alt, shift: held.shift };
         if let Route::Browser(act) = model::route(&chord, pc) {
