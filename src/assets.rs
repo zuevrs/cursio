@@ -338,11 +338,11 @@ const LOGOS: &[(&str, &str)] = &[
     // pi and omp are not in Lobe Icons: each is the project's own mark (see `assets/logos/NOTICE`).
     logo!("pi"),
     logo!("omp"),
-    // droid is drawn here (see `assets/logos/NOTICE`).
+    // droid is the pinwheel of Factory's own favicon in one colour: a trademark of Factory and not under the licence of the set (see `assets/logos/NOTICE`).
     logo!("droid"),
-    // hermes is drawn for Cursio and taken from nobody: a winged staff (see `assets/logos/NOTICE`).
+    // hermes is `hermesagent.svg` of Lobe Icons, from a later commit of it than the marks above, its three paths joined into one (see `assets/logos/NOTICE`).
     logo!("hermes"),
-    // Antigravity's own mark is not in Lobe Icons and is not copied: this is Cursio's drawing, a disc held above a bowl (see `assets/logos/NOTICE`).
+    // antigravity is `antigravity.svg` of Lobe Icons, from the same later commit, its one path as it is (see `assets/logos/NOTICE`).
     logo!("antigravity"),
 ];
 

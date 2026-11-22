@@ -214,7 +214,9 @@ pub struct Told {
     pub counts: HashMap<String, crate::diff::Count>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub earlier: Vec<crate::sessions::Told>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// What the far end's Threads used. Read row by row (`thread_usage::rows_that_read`): a row of an agent that this build has no card for is
+    /// left out, and does not cost the whole answer, and with it every other row, as it did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::thread_usage::rows_that_read")]
     pub used: Vec<crate::sessions::UsedTold>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub askers: Vec<asked::AskerTold>,

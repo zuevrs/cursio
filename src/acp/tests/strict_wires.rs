@@ -130,7 +130,7 @@ const JUDGED: &[(&str, usize)] = &[
     ("dsh-0.0.1-pong", 5),
     ("omp-18.13.3-acp-handshake", 3),
     ("pi-0.0.34-handshake-unsigned", 3),
-    ("claude_rows", 27),
+    ("claude_rows", 29),
     ("codex_patch", 7),
     ("cursor_read", 8),
     ("omp_subagent", 9),

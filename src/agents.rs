@@ -1536,6 +1536,10 @@ mod tests {
         }
         assert_eq!(first_words_flag("droid"), Some(""));
         assert_eq!(first_words_flag("gemini"), Some("-i "));
+        // The two cards that had no word here: each says it by the program its card runs for the screen (`tui_binary`), and the list is what the line that reads a long first message from
+        // a file asks (`vendors::screen_door_tests` holds the list to every card).
+        assert_eq!(first_words_flag("devin"), Some("-- "), "Devin takes `devin -- \"query\"`: a bare word is a path");
+        assert_eq!(first_words_flag("agy"), Some("-i "), "Antigravity takes `agy -i \"query\"`");
         assert_eq!(first_words_flag("aider"), None);
     }
 
