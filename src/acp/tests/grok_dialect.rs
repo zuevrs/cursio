@@ -1,7 +1,8 @@
 //! Grok against the engine, one line at a time: how it starts, answers, asks, is stopped and signs in, and with which words its model and its level of thinking are
-//! written. The lines are Grok's own as far as anybody has seen them: the answer to `initialize` of Grok 1.0.89 (nothing else was ever asked of it), and for the
-//! shapes of `session/new` and of a permission the recorded wire of an older Grok (1.0.41, a third party's capture). A line that is this file's own assumption has the
-//! word ASSUMED over it. A real turn is owed, and what it has to look at is written in the ledger of owed checks.
+//! written. The lines are the shapes that were taken before the real answers of Grok 1.0.89 were read: its `initialize` of 2026-11-18 (asked alone, in a private home, and naming ONE way to sign in), and for
+//! `session/new` and for a permission the recorded wire of an older Grok (1.0.41, a third party's capture). What 1.0.89 really answered on 2026-11-21 (two ways to sign in, a `session/new` with `models`, no modes
+//! and ONE option, `model`, with no level of thinking, and a turn that read a file) is in `grok_real_wire.rs`; this file stays as it is, for `gemini_grok_standins.rs` reads it. A line that is this file's own
+//! assumption has the word ASSUMED over it. A real turn with an ask is owed (no permission was asked in the run of 1.0.89), and what it has to look at is written in the ledger of owed checks.
 
 use super::dialect_helpers::{ends_turn, footers, ids, methods_since, ready, say, setting, state_of, thread_of, values};
 use super::*;
@@ -28,8 +29,8 @@ pub(super) fn hello(id: u64) -> Value {
     }})
 }
 
-/// ASSUMED to hold at 1.0.89: the `session/new` that the recorded wire of Grok 1.0.41 shows, with the model and the level of its thinking as options, no modes,
-/// and the older `models` beside them.
+/// The `session/new` that the recorded wire of Grok 1.0.41 shows (a third party's capture), with the model and the level of its thinking as options, no modes, and the older `models` beside them. The real 1.0.89
+/// answered with `models` and a `configOptions` of `model` alone (`grok_real_wire.rs`): the level of thinking is ASSUMED to be offered, as it was at 1.0.41, for a model that has levels, and was not seen.
 pub(super) fn session() -> Value {
     json!({
         "sessionId": "s1",
@@ -142,7 +143,8 @@ fn a_signed_out_grok_is_offered_the_one_way_it_lists_and_signs_in_by_its_own_lin
     let mut talk = Talk::new(grok());
     talk.ev(Ev::Start);
     talk.hears(hello(1));
-    // ASSUMED: the same `Authentication required` (-32000) as pi's recorded wire; no signed-out Grok was ever asked for a session.
+    // ASSUMED: the same `Authentication required` (-32000) as pi's recorded wire; no signed-out Grok was asked for a session over ACP (its own screen with no sign-in was seen on 1.0.89 and says
+    // `A browser window will open for authentication.`).
     talk.hears(wants_signing_in(2));
     let told = talk.heard();
     let (ask, what, title, offers) = ask_of(&told);

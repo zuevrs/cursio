@@ -25,6 +25,7 @@ cursio hooks uninstall claude
 - `--dry-run` says which file would change and how, and writes nothing.
 - What is already in the agent's settings stays where it was, and the file as it was is kept beside it (`settings.json.cursio-backup` for Claude Code, `config.toml.cursio-backup` for Codex). `uninstall` takes out only what `install` put in.
 - Codex has to be told to trust the hooks. `install` does it, unless you say `--no-trust`.
+- Grok reads its hooks (`~/.grok/hooks/*.json`) only in a folder that you have trusted: in one that is not trusted yet it lists none, so Cursio's hook does not run there. Answer the question that Grok asks the first time it starts in a folder (`Do you trust the contents of this directory?`), or run `/hooks-trust` in it.
 - `cursio hooks install claude --usage` has Cursio also run the status line of Claude Code, to show how much of its 5-hour and weekly limits is used in the card and the rail. Yours runs inside it, and `uninstall` puts it back.
 - dsh has no hook that runs a command, so `cursio hooks install dsh` adds a small plugin to the patch file that dsh reads (`cordis.patch.yml`), and `uninstall` takes it out again.
 - Droid reads `hooks.json` and `settings.json` in its `.factory` folder, and an event in `hooks.json` takes the place of the same event in `settings.json`. Cursio puts its commands in `hooks.json`; where your own `settings.json` already has hooks and `hooks.json` has none for an event, it puts that event's command in `settings.json`, so what you had keeps running.
