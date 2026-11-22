@@ -326,11 +326,6 @@ pub fn program_of_card(vendor: crate::vendors::VendorId) -> Option<PathBuf> {
     agents::find(vendor.spec().tui_binary, &agents::search_dirs())
 }
 
-/// Whether the agent is on this computer.
-pub fn installed(agent: Agent) -> bool {
-    program_of(agent).is_some()
-}
-
 /// What an agent has of Cursio, in words: whether it is there, and whether it
 /// is a Cursio that is here.
 #[derive(Debug, Clone, PartialEq, Eq)]
