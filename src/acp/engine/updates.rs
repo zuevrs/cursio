@@ -253,6 +253,8 @@ impl Engine {
             // has nothing in it is a list that was cleared.
             Some("tool_call" | "tool_call_update" | "todo_reminder" | "todo_state" | "subagent_progress" | "plan_update") => {
                 self.learn_plan_of(update, out);
+                // A wakeup or a cron that the agent made is something to come, and a Thread that has one is not let go of (`wakeups.rs`).
+                self.learn_wakeups(update);
             }
             // The removal of a plan that the Thread drew as a document takes no list of tasks away: the document is not one (`transcript::plan_document`).
             Some("plan_removed") if self.transcript.holds_document(text(update, "planId")) => {}

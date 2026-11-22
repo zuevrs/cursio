@@ -70,6 +70,9 @@ pub(super) const SCENES: &[Scene] = &[
     scene("two panes side by side, list put away", List::Away, Panes::Beside, false, None, false),
     scene("two panes stacked, list put away", List::Away, Panes::Stacked, false, None, false),
     scene("one pane, tabs along the top", List::Top, Panes::One, false, None, false),
+    // The tabs along the top have no list to hold the Sessions in place, so their panel stands at the left of the panes, under the strip like the panes' own cards.
+    scene("tabs along the top, Sessions panel at left", List::Top, Panes::One, true, None, false),
+    scene("tabs along the top, Sessions panel at left and Files dock at right", List::Top, Panes::One, true, Some(card::View::Files), false),
     scene("one pane, Files dock at right", List::Left, Panes::One, false, Some(card::View::Files), false),
     scene("one pane, Changes dock at right", List::Left, Panes::One, false, Some(card::View::Changes), false),
     // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): a list at the left holds the Sessions as its last group, opened in place, so no panel of theirs stands
@@ -596,6 +599,43 @@ fn a_panel_and_the_panes_beside_it_and_two_panes_have_the_gap_of_8_in_both_looks
             let gap = if scene.panes == Panes::Beside { second.x - first.right() } else { second.y - first.bottom() };
             assert!((gap - GAP).abs() <= SAME, "{look}, {name}: the gap between the two panes is {gap} and should stay {GAP}");
             cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+    }
+}
+
+/// The tabs along the top with the Sessions panel open at the left of the panes (there is no list to hold the Sessions in place), alone and with the Files dock at the right: the panel, the
+/// dock and the pane begin at one top, the foot of the bar's row, and what lies between the foot of the tabs in that row and the top of the cards is the one gutter of 8, in both looks and
+/// at both sizes, as it is at the other three sides of the cards. (The strip's own box is the whole height of the row, so the gutter is read from the chips and not from it.)
+#[gpui_kit::test]
+fn with_the_tabs_along_the_top_the_sessions_panel_and_the_dock_begin_the_gutter_of_8_under_the_tabs_where_the_pane_does(cx: &mut TestAppContext) {
+    for name in ["tabs along the top, Sessions panel at left", "tabs along the top, Sessions panel at left and Files dock at right"] {
+        let scene = *SCENES.iter().find(|scene| scene.name == name).expect("the scene is in the table");
+        for (look, style) in LOOKS {
+            if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
+                continue;
+            }
+            for size in SIZES {
+                let (_guard, handle, view) = open_scene(cx, scene, style, false, size);
+                let chip = spots(cx, handle, "tab-0")["tab-0"];
+                let (room, panes, bar) = cx.update(|cx| {
+                    let ws = view.read(cx);
+                    (ws.card_room(size), ws.layout.panes.clone(), ws.bar_height())
+                });
+                let what = format!("{look}, {name}, {}x{}", size.0, size.1);
+                let under_the_tabs = |top: f32| top - (chip[1] + chip[3]);
+                let beside = [("Sessions panel", room.sessions), ("Files dock", room.files)];
+                assert_eq!(beside.iter().filter(|(_, card)| card.is_some()).count(), if scene.files.is_some() { 2 } else { 1 }, "{what}: the cards beside the panes are not the ones the scene opened");
+                for (card, rect) in beside.into_iter().filter_map(|(card, rect)| Some((card, rect?))) {
+                    assert!(
+                        (under_the_tabs(rect.y) - GUTTER).abs() <= SAME,
+                        "{what}: the {card} begins {} under the tabs and should {GUTTER} (tab {chip:?}, card {rect:?}, bar {bar})",
+                        under_the_tabs(rect.y)
+                    );
+                    assert!((rect.y - panes[0].1.y).abs() <= SAME, "{what}: the {card} begins at y={} and the pane at y={}", rect.y, panes[0].1.y);
+                    assert!((rect.y - bar).abs() <= SAME, "{what}: the {card} begins at y={} and the bar's row ends at {bar}", rect.y);
+                }
+                cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+            }
         }
     }
 }

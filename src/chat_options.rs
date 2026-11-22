@@ -3,8 +3,13 @@
 
 use crate::chat;
 
-/// Maximum character count on a footer setting chip before truncation with an ellipsis.
+/// Maximum character count on a footer setting chip before truncation with an ellipsis. It is the room of a chip where no row says how much there is (the lists, the rail's
+/// line); the model's chip in the card's row takes the room that its row has (`CHIP_ROOM`).
 pub const CHIP_WORDS: usize = 22;
+
+/// The most letters that the name in the model's chip is made of where its row has room: a name that is longer than this (no row holds one) ends here with an ellipsis, between
+/// whole clusters. Where the row has less, the layout of the bar cuts the name at the room that is left (`chat_ui::slots`), so the count is no more the cut of a name that a row could hold.
+pub const CHIP_ROOM: usize = 64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Footer {
@@ -113,6 +118,21 @@ pub struct ModelControl {
     pub recommended: Vec<(String, String)>,
 }
 
+impl ModelControl {
+    /// The name of the model in use as the agent words it, whole: the title of the row that is lit, or the chip where no row is (an agent with no list, or a model that is none of the
+    /// rows) or where the row has no words.
+    pub fn name_in_use(&self) -> &str {
+        self.rows.iter().find(|row| row.current).map(|row| row.title.as_str()).filter(|title| !title.trim().is_empty()).unwrap_or(self.chip.as_str())
+    }
+
+    /// What the chip says of the name where its row has room for more than `chip` does (`CHIP_ROOM`, the same rule for a qualifier in brackets as `chip` has): none where that is
+    /// no more than the chip says, which is every name of `CHIP_WORDS` letters or less.
+    pub fn chip_with_room(&self) -> Option<String> {
+        let words = model_chip_label(self.name_in_use(), CHIP_ROOM);
+        (words.chars().count() > self.chip.chars().count()).then_some(words)
+    }
+}
+
 /// What the Thread says of a level that the agent's own settings force (`ModelControl::forced`), where it would have offered levels (`build176_switch_keeps_the_picks`, s3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForcedLevel {
@@ -187,9 +207,10 @@ pub fn short(value: &str, most: usize) -> String {
     }
 }
 
-/// The label on the model chip: strips a trailing parenthetical qualifier like `" (auto, off-peak)"` when the full label is long
-/// (the menu shows the full qualifier on its row), then caps at `CHIP_WORDS` characters so the composer bar fits on one line.
-pub fn model_chip_label(name: &str) -> String {
+/// The label on the model chip: strips a trailing parenthetical qualifier like `" (auto, off-peak)"` when the full label is longer than a short chip says
+/// (the menu shows the full qualifier on its row), then cuts it at `room` letters, between whole clusters and with an ellipsis, so that it fits the row that has that room: `CHIP_WORDS`
+/// for the short chip, `CHIP_ROOM` where the row has room for the name.
+pub fn model_chip_label(name: &str, room: usize) -> String {
     let trimmed = if name.chars().count() > CHIP_WORDS && name.ends_with(')') {
         match name.find(" (") {
             Some(idx) if name[..idx].chars().count() >= 4 => name[..idx].trim_end(),
@@ -198,7 +219,7 @@ pub fn model_chip_label(name: &str) -> String {
     } else {
         name
     };
-    short(trimmed, CHIP_WORDS)
+    short(trimmed, room)
 }
 
 fn has_known_logo(kind: &str) -> bool {
@@ -688,7 +709,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
         let shown = [name, value].into_iter().find(|words| !words.trim().is_empty()).map_or_else(|| default_model_word(&rows), str::to_string);
         Some(ModelControl {
             id: setting.id.clone(),
-            chip: model_chip_label(&shown),
+            chip: model_chip_label(&shown, CHIP_WORDS),
             level,
             mark,
             searchable,
@@ -706,7 +727,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     } else if !who.is_empty() {
         Some(ModelControl {
             id: String::new(),
-            chip: model_chip_label(who),
+            chip: model_chip_label(who, CHIP_WORDS),
             level,
             mark: who.to_string(),
             searchable: false,
@@ -1445,6 +1466,9 @@ mod usual_mode_tests;
 mod window_lookups_tests;
 
 #[cfg(test)]
+mod chip_room_tests;
+
+#[cfg(test)]
 mod tests {
     use super::fixtures;
     use crate::vendors::omp::OMP_DEFAULT_MODE_NOTE;
@@ -1515,11 +1539,11 @@ mod tests {
         use super::{CHIP_WORDS, model_chip_label, short};
         assert_eq!(CHIP_WORDS, 22);
         assert_eq!(short("Opus 4.5", CHIP_WORDS), "Opus 4.5");
-        assert_eq!(model_chip_label("DeepSeek-V4.1-Flash (auto, off-peak)"), "DeepSeek-V4.1-Flash");
-        assert_eq!(model_chip_label("GLM-5.3-FlashX (llm-router)"), "GLM-5.3-FlashX");
-        assert_eq!(model_chip_label("Default (recommended)"), "Default (recommended)");
+        assert_eq!(model_chip_label("DeepSeek-V4.1-Flash (auto, off-peak)", CHIP_WORDS), "DeepSeek-V4.1-Flash");
+        assert_eq!(model_chip_label("GLM-5.3-FlashX (llm-router)", CHIP_WORDS), "GLM-5.3-FlashX");
+        assert_eq!(model_chip_label("Default (recommended)", CHIP_WORDS), "Default (recommended)");
         assert_eq!(
-            model_chip_label("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking"),
+            model_chip_label("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking", CHIP_WORDS),
             short("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking", CHIP_WORDS)
         );
     }

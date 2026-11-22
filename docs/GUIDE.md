@@ -239,7 +239,9 @@ A program that the agent started and did not wait for (a dev server, a watcher, 
 
 In the field, `@` names a file, or one of the project's earlier Threads. A chip `Thread: NAME` goes in the field, and under your words the agent is given that Thread's first message, its last answer and the files it changed, and no more. ⌘F finds in the Thread and ⌘L quotes a selection. A Thread can be given Cursio's own tools, the panes and the browser, with `chat_tools` ([REFERENCE.md](REFERENCE.md#tools-for-agents)).
 
-*Ask on the side* (⌘;) opens a card over a Thread where you ask the agent a question in a read-only fork of the Thread's session, started in the Thread's own folder. Neither the question nor the answer is added to the Thread.
+*Ask on the side* (⌘;) opens a card over a Thread where you ask the agent a question in a read-only fork of the Thread's session, started in the Thread's own folder. Neither your question nor the answer is added to the Thread by itself. *Add to the Thread*, beside Copy under a finished answer, quotes that answer into the Thread's field as a draft that you edit and send. It sends nothing, and it is offered only while the Thread is open and not at work.
+
+Escape and the close button close the card. While an answer is on its way, closing only puts the card out of sight: the answer finishes, a *Side answer* chip over the Thread's field says how it stands, and pressing the chip or ⌘; brings the card back as it was. With no answer on its way, closing ends the side. Escape on the card never reaches the Thread under it, so it does not stop the agent that works there.
 
 A Thread can go on with another agent from the list of agents, in the same pane. The old messages stay above a quiet divider that says `Continued with Codex`, and a card says what was carried.
 

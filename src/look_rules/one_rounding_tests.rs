@@ -409,15 +409,11 @@ fn faults(found: &BTreeMap<String, Vec<usize>>, table: &[(&str, usize, &str)], m
 }
 
 /// The frames that still draw a neutral rim as an alpha border: its path, how many, and why it stays. A frame that is mended takes a number off its row.
-/// The Thread, the top row and the floating things were mended in this pack; what is left is one of three kinds: a frame whose fill is not the
-/// frame's own (a swatch, the library's button), a frame of a dialog or a screen that is seldom shown (`later`, listed with the rest of the map).
+/// What is left is a frame whose fill is not the frame's own, so that the edge of its fill is not the rim it can have (a swatch, the library's button); the
+/// Thread, the top row, the floating things, the dialogs of a paste and of a link, the region overlay and the import page's brief take the edge token.
 const OWN_RIMS: &[(&str, usize, &str)] = &[
     ("src/chat_ui/scroller.rs", 1, "the jump button is the component library's own Button, drawn with the tokens of the scroller it belongs to, so the Thread's outline is not known there"),
     ("src/import_ui.rs", 1, "a swatch of a colour: the rim must read over any colour a person picks, where a mix into one fill cannot, so it stays the text's alpha"),
-    ("src/import_ui/keys_part.rs", 1, "later: the brief on the import page stands on the page's own ground, which the page and not the card knows"),
-    ("src/region_ui.rs", 2, "later: the hint card and the size label of the screen that is shown only while a region is dragged"),
-    ("src/view.rs", 1, "later: the secondary button of the multi-line paste dialog, to be mended with the two dialogs that share its shape"),
-    ("src/view/app_link.rs", 2, "later: the two buttons of the dialog that asks before a link opens another program, to be mended with the paste dialog's"),
 ];
 
 /// The frames that are capsules in disguise: a corner of half the height or more with no `R_FULL`.

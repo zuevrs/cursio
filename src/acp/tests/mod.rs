@@ -1010,3 +1010,5 @@ mod queue_in_its_own_folder;
 mod omp_form_tests;
 // Where `Sign in` of a Thread goes when the agent's page ends in a code: the card's own line at the terminal of the pane, and the way out of the agent's own attempt; the way back after it.
 mod sign_in_route;
+// A Claude Thread whose agent asked to be woken later (`ScheduleWakeup`, `CronCreate`) is not let go of while the wakeup is to come.
+mod wakeups;

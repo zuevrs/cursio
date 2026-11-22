@@ -38,13 +38,14 @@ impl RenderOnce for TippedChip {
 }
 
 /// How the chip of the model is made: whole; without how much it thinks (the stacked bar's old way of saying less, `slots::plan_with_bare`); with its mark and its level
-/// only; with its mark alone (the card's row, `slots::one_row`).
+/// only; with its mark alone (the card's row, `slots::one_row`); whole with the name as the row has room for it (`slots::Form::Full`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Chip {
     Whole,
     NoLevel,
     Level,
     Mark,
+    Full,
 }
 
 impl ChatView {
@@ -138,7 +139,9 @@ impl ChatView {
             entry = entry.without_effort(self.model_chip(cx, control, at, Chip::NoLevel, extras, &live, &view));
         }
         let level_chip = level.then(|| self.model_chip(cx, control, at, Chip::Level, extras, &live, &view));
-        Some(entry.shorter(level_chip, self.model_chip(cx, control, at, Chip::Mark, extras, &live, &view)))
+        // A model whose name is longer than the chip says it has a chip of its own for the row that has room for the name (`chat_options::CHIP_ROOM`): the bar cuts it by the room.
+        let full = control.chip_with_room().map(|_| self.model_chip(cx, control, at, Chip::Full, extras, &live, &view));
+        Some(entry.shorter(level_chip, self.model_chip(cx, control, at, Chip::Mark, extras, &live, &view)).with_room(full))
     }
 
     /// The controls of the foot line that the rule says (`calm`) for what the Thread is now (`setup`): how freely the agent acts, the plan that is left where it is nearly gone, and
@@ -257,11 +260,12 @@ impl ChatView {
         // An agent that says nothing of its models has itself to show in this chip: it is named as the model all the same.
         let id = if control.id.is_empty() { "model" } else { control.id.as_str() };
         let mut parts = vec![widgets::disc(14.0, crate::mark::auto_rgb(&control.mark), agent_face(&control.mark), None, theme).into_any_element()];
-        if matches!(form, Chip::Whole | Chip::NoLevel) {
-            let name = chip_words(control.chip.clone()).text_color(inks.name);
+        if matches!(form, Chip::Whole | Chip::NoLevel | Chip::Full) {
+            let words = if form == Chip::Full { control.chip_with_room().unwrap_or_else(|| control.chip.clone()) } else { control.chip.clone() };
+            let name = chip_words(words).text_color(inks.name);
             parts.push(named(name, || "chat-model-name".to_string()).into_any_element());
         }
-        if let Some(level) = level_words(control).filter(|_| matches!(form, Chip::Whole | Chip::Level)) {
+        if let Some(level) = level_words(control).filter(|_| matches!(form, Chip::Whole | Chip::Level | Chip::Full)) {
             let level = field::lifted(SharedString::from(level), META).flex_none().text_color(inks.effort);
             parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
         }

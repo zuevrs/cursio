@@ -1,0 +1,311 @@
+//! A Thread whose agent has asked to be woken later is not let go of (`asleep.rs`, `busy`). Claude Code makes its `/loop` and its session crons with tools that the agent calls:
+//! `ScheduleWakeup` (one turn, after a delay that the agent chooses; a loop that sets its own pace asks again at the end of each turn), `CronCreate` (a job that repeats, or one that
+//! fires once) and `CronDelete`. What they make lives in the program that was asked, so a program that is let go of takes it along, and the turn that it was to begin never comes. What the
+//! engine learns of them from the calls, as the adapter says them, is therefore a reason to stay: a wakeup until it is due and has had its grace, a job until the agent deletes it or Claude
+//! Code lets it go, and all of it until the connection ends (`initialize`: a new program has none of the old one's).
+//!
+//! Whether a firing begins the quiet time again is the window's (`workspace/asleep_watch.rs`, `Watch::see`): a firing is a turn, it is told in the Thread, and what is told begins the quiet
+//! time again. It is between two firings that this stands in: a loop that wakes every hour is quiet for longer than the half hour that a Thread waits for, and only the engine knows what the
+//! agent has asked of itself.
+//!
+//! The names are the ones that Claude Code gives its tools, read from the adapter's own word for the call (`dialect::tool_name_of`) and, failing that, from the title of a call that has no
+//! kind. Little is read of the rest: a number of seconds, whether a job repeats, an id. A word that is not what was expected makes the call one that is waited for by the most that is
+//! believed, and a stranger's calls keep no more than `MOST_JOBS` jobs and `MOST_CALLS` calls in flight.
+
+use super::*;
+
+/// How long past its time a wakeup is waited for: the agent begins its turn at the time, and a turn is work that the engine sees by itself, so this is only for the adapter to say that it began.
+const GRACE: Duration = Duration::from_secs(120);
+
+/// How long a wakeup is waited for when the call does not say its delay in words that can be read: the most that the tool allows.
+const MOST_DELAY: Duration = Duration::from_secs(3600);
+
+/// The longest delay that is believed: a day. A number beyond it is a mistake or a stranger's, and is waited for no longer.
+const LONGEST_DELAY: Duration = Duration::from_secs(24 * 3600);
+
+/// How long a job that repeats stands: Claude Code lets it go by itself after a week.
+const REPEATS_FOR: Duration = Duration::from_secs(7 * 24 * 3600);
+
+/// How long a job that fires once is waited for: its time is a day and an hour of the calendar, which the engine has no clock to read, so it is waited for as long as a day.
+const ONCE_FOR: Duration = Duration::from_secs(24 * 3600);
+
+/// The most jobs that are kept: a session has no use for more, and a call beyond that is a stranger's and makes none.
+const MOST_JOBS: usize = 50;
+
+/// The most calls of these tools that are in flight at once (begun, not ended).
+const MOST_CALLS: usize = 64;
+
+/// The most of a job's result that is kept to find its id in.
+const MOST_SAID: usize = 2000;
+
+/// The tools of the schedule that make or end something.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tool {
+    /// `ScheduleWakeup`: one turn, later.
+    Wakeup,
+    /// `CronCreate`: a job.
+    Create,
+    /// `CronDelete`: a job ends.
+    Delete,
+}
+
+impl Tool {
+    /// The tool that a name is, by its letters: the case and the marks between words are how an adapter or a stranger spells it, and tell one tool from another by nothing.
+    fn named(name: &str) -> Option<Tool> {
+        let letters: String = name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+        match letters.as_str() {
+            "schedulewakeup" => Some(Tool::Wakeup),
+            "croncreate" => Some(Tool::Create),
+            "crondelete" => Some(Tool::Delete),
+            _ => None,
+        }
+    }
+
+    /// The tool that an update of a call is of: by the name that the adapter gives the call, or by its title where the call has no kind of its own (a command's title is its line, and is
+    /// never taken for a tool).
+    fn of(update: &Value) -> Option<Tool> {
+        let by_name = dialect::tool_name_of(update).and_then(|name| Tool::named(&name));
+        by_name.or_else(|| {
+            let kindless = text(update, "kind").is_none_or(|kind| kind == "other");
+            text(update, "title").filter(|_| kindless).and_then(Tool::named)
+        })
+    }
+}
+
+/// A call of one of them that has begun and not ended.
+struct Call {
+    tool: Tool,
+    /// What it was given, as far as the adapter has said: the first word of a call has none, and a later one has the whole.
+    input: Option<Value>,
+}
+
+/// A job that the agent made.
+struct Job {
+    /// When, by the engine's clock.
+    made: Duration,
+    repeats: bool,
+    /// What the tool said when it made the job (its id is in it), as far as the adapter said anything.
+    said: String,
+}
+
+impl Job {
+    /// How long it is waited for.
+    fn stands(&self) -> Duration {
+        if self.repeats { REPEATS_FOR } else { ONCE_FOR }
+    }
+}
+
+/// What the engine keeps of the agent's own schedule.
+#[derive(Default)]
+pub(super) struct Wakeups {
+    /// The calls of these tools that are in flight, by the id of the call.
+    calls: HashMap<String, Call>,
+    /// What the last wakeup that the agent asked for is waited for until, by the engine's clock: its time, and the grace.
+    wake_until: Option<Duration>,
+    jobs: Vec<Job>,
+}
+
+impl Wakeups {
+    /// Whether something that the agent asked of itself is still to come at `now`.
+    pub(super) fn pending(&self, now: Duration) -> bool {
+        self.wake_until.is_some_and(|until| now < until) || self.jobs.iter().any(|job| now.saturating_sub(job.made) < job.stands())
+    }
+
+    /// What a new connection has of the old one's: nothing.
+    pub(super) fn forget(&mut self) {
+        *self = Wakeups::default();
+    }
+
+    /// A call that ended well did what it was given to do.
+    fn done(&mut self, call: Call, said: String, now: Duration) {
+        let input = call.input.unwrap_or(Value::Null);
+        match call.tool {
+            Tool::Wakeup => {
+                let delay = input
+                    .get("delaySeconds")
+                    .and_then(Value::as_f64)
+                    .filter(|secs| *secs >= 0.0)
+                    .map_or(MOST_DELAY, |secs| Duration::from_secs_f64(secs.min(LONGEST_DELAY.as_secs_f64())));
+                let until = now + delay + GRACE;
+                // A second wakeup does not take the first back: both are to come, and the later of the two is the one that is waited for.
+                self.wake_until = Some(self.wake_until.map_or(until, |was| was.max(until)));
+            }
+            Tool::Create => {
+                if self.jobs.len() < MOST_JOBS {
+                    let repeats = input.get("recurring").and_then(Value::as_bool).unwrap_or(true);
+                    self.jobs.push(Job { made: now, repeats, said });
+                }
+            }
+            Tool::Delete => {
+                let id = input.get("id").and_then(Value::as_str).map(str::trim).filter(|id| !id.is_empty());
+                // By the id, where the result of the job said it; a job whose result said nothing is told by its order, which is all that is left of it. A delete of an id that
+                // is none of the jobs seen made ends none: the agent knows jobs that this program did not see made (an earlier day's, a helper's).
+                let ended = id
+                    .and_then(|id| self.jobs.iter().position(|job| job.said.contains(id)))
+                    .or_else(|| self.jobs.iter().position(|job| job.said.is_empty()));
+                if let Some(at) = ended {
+                    self.jobs.remove(at);
+                }
+            }
+        }
+    }
+}
+
+impl Engine {
+    /// An update of a call: whether it is of one of the tools of the schedule, and what it adds to the word of the call so far. A call that ended well made (or ended) what it was given; one that
+    /// failed made nothing. What is told again of a session that is gone back to is not now, and a Thread that no window shows has no sleep to be kept from.
+    pub(super) fn learn_wakeups(&mut self, update: &Value) {
+        if !self.chat.on || self.is_replaying() {
+            return;
+        }
+        let Some(id) = text(update, "toolCallId").filter(|id| !id.is_empty()) else {
+            return;
+        };
+        let known = self.wakeups.calls.get(id).map(|call| call.tool);
+        let Some(tool) = known.or_else(|| Tool::of(update)) else {
+            return;
+        };
+        if known.is_none() && self.wakeups.calls.len() >= MOST_CALLS {
+            return;
+        }
+        let call = self.wakeups.calls.entry(id.to_string()).or_insert(Call { tool, input: None });
+        if let Some(input) = update.get("rawInput").filter(|input| !input.is_null() && input.as_object().is_none_or(|map| !map.is_empty())) {
+            call.input = Some(input.clone());
+        }
+        match text(update, "status") {
+            Some("completed") => {
+                if let Some(call) = self.wakeups.calls.remove(id) {
+                    self.wakeups.done(call, said_of(update), self.now);
+                }
+            }
+            Some("failed") => {
+                self.wakeups.calls.remove(id);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What a tool said in its result, as plain words: the text of each block of the update's content, and what is in its raw output. Where the adapter says nothing, none.
+fn said_of(update: &Value) -> String {
+    let mut said = String::new();
+    let mut add = |piece: &str| {
+        if !piece.is_empty() {
+            if !said.is_empty() {
+                said.push('\n');
+            }
+            said.push_str(piece);
+        }
+    };
+    for block in update.get("content").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(words) = block.get("content").and_then(|inner| text(inner, "text")).or_else(|| text(block, "text")) {
+            add(words);
+        }
+    }
+    match update.get("rawOutput") {
+        Some(Value::String(words)) => add(words),
+        Some(Value::Null) | None => {}
+        Some(other) => add(&other.to_string()),
+    }
+    bounded(said)
+}
+
+/// At most `MOST_SAID` bytes of it, ending where a letter does.
+fn bounded(mut said: String) -> String {
+    let mut end = said.len().min(MOST_SAID);
+    while !said.is_char_boundary(end) {
+        end -= 1;
+    }
+    said.truncate(end);
+    said
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acp::tests::{Talk, chatty};
+
+    fn secs(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
+    }
+
+    fn call(tool: Tool, input: Value) -> Call {
+        Call { tool, input: Some(input) }
+    }
+
+    #[test]
+    fn the_names_of_the_tools_are_read_by_their_letters_and_no_other_name_is_one() {
+        for name in ["ScheduleWakeup", "schedule_wakeup", "Schedule Wakeup", "SCHEDULEWAKEUP\r"] {
+            assert_eq!(Tool::named(name), Some(Tool::Wakeup), "{name:?}");
+        }
+        assert_eq!(Tool::named("CronCreate"), Some(Tool::Create));
+        assert_eq!(Tool::named("cron-delete"), Some(Tool::Delete));
+        for name in ["CronList", "Bash", "", "ScheduleWakeups", "mcp__x__CronCreate", "grep -r ScheduleWakeup src"] {
+            assert_eq!(Tool::named(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_title_is_the_name_of_a_call_only_where_the_call_has_no_kind_but_other() {
+        let titled = |kind: Option<&str>| {
+            let mut update = json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "ScheduleWakeup"});
+            if let Some(kind) = kind {
+                update["kind"] = json!(kind);
+            }
+            Tool::of(&update)
+        };
+        assert_eq!(titled(None), Some(Tool::Wakeup));
+        assert_eq!(titled(Some("other")), Some(Tool::Wakeup));
+        assert_eq!(titled(Some("execute")), None, "a command whose line is that word is a command");
+    }
+
+    #[test]
+    fn what_a_new_connection_is_given_of_the_old_ones_is_nothing() {
+        let mut wakeups = Wakeups::default();
+        wakeups.done(call(Tool::Wakeup, json!({"delaySeconds": 600})), String::new(), secs(10));
+        wakeups.done(call(Tool::Create, json!({"cron": "* * * * *"})), "job 1".into(), secs(10));
+        assert!(wakeups.pending(secs(20)));
+        wakeups.forget();
+        assert!(!wakeups.pending(secs(20)));
+        assert!(wakeups.calls.is_empty() && wakeups.jobs.is_empty() && wakeups.wake_until.is_none());
+    }
+
+    #[test]
+    fn a_thread_that_is_greeted_by_a_new_program_has_none_of_the_wakeups_of_the_one_before() {
+        let mut talk = Talk::new(Options { command: vec!["/opt/fake/claude".into(), "--acp".into()], ..chatty() });
+        talk.up();
+        talk.engine.wakeups.done(call(Tool::Create, json!({"cron": "* * * * *"})), "job 1".into(), secs(10));
+        talk.engine.wakeups.done(call(Tool::Wakeup, json!({"delaySeconds": 600})), String::new(), secs(10));
+        assert!(talk.engine.wakeups.pending(secs(20)));
+        // The account was switched, the agent woke, a sign-in ended: whichever it is, the program that was asked is a new one and is greeted again.
+        talk.engine.initialize(&mut Vec::new());
+        assert!(!talk.engine.wakeups.pending(secs(20)), "the job and the wakeup lived in the program that is gone");
+    }
+
+    #[test]
+    fn a_stranger_who_makes_a_thousand_jobs_is_kept_to_the_most_and_the_ends_of_the_ones_kept_end_them() {
+        let mut wakeups = Wakeups::default();
+        for ix in 0..1000 {
+            wakeups.done(call(Tool::Create, json!({"cron": "* * * * *"})), format!("job {ix:08x}"), secs(0));
+        }
+        assert_eq!(wakeups.jobs.len(), MOST_JOBS);
+        for ix in 0..1000 {
+            wakeups.done(call(Tool::Delete, json!({"id": format!("{ix:08x}")})), String::new(), secs(1));
+        }
+        assert!(!wakeups.pending(secs(2)), "every job that was kept was ended by its own id");
+    }
+
+    #[test]
+    fn the_result_of_a_call_is_read_as_plain_words_from_the_content_and_from_the_raw_output_and_is_cut_at_a_letter() {
+        let blocks = json!({"content": [{"type": "content", "content": {"type": "text", "text": "Scheduled job 7f3a9c21."}}, {"type": "text", "text": "Session only."}]});
+        assert_eq!(said_of(&blocks), "Scheduled job 7f3a9c21.\nSession only.");
+        assert_eq!(said_of(&json!({"rawOutput": "Scheduled job 1a2b3c4d."})), "Scheduled job 1a2b3c4d.");
+        assert!(said_of(&json!({"rawOutput": {"id": "5e5e5e5e"}})).contains("5e5e5e5e"), "an object says its id in its own words");
+        assert_eq!(said_of(&json!({"content": [{"type": "content", "content": {"type": "text", "text": ""}}], "rawOutput": null})), "", "nothing said is no words");
+        // A letter of two bytes stands across the limit (the first byte is one letter's, and every letter after it begins at an odd place): the cut is before it.
+        let long = format!("a{}", "\u{e9}".repeat(MOST_SAID));
+        let kept = said_of(&json!({"rawOutput": long}));
+        assert_eq!(kept.len(), MOST_SAID - 1, "it ends where a letter does");
+        assert!(kept.chars().skip(1).all(|c| c == '\u{e9}'), "and no letter is cut in two");
+    }
+}

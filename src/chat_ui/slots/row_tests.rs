@@ -22,7 +22,7 @@ fn long_name() -> Vec<Item> {
     at_rest().into_iter().map(|item| if item.slot == Slot::Model { Item { slot: Slot::Model, width: 190.0 } } else { item }).collect()
 }
 
-const SHORTER: Short = Short { level: Some(70.0), mark: HEIGHT };
+const SHORTER: Short = Short { level: Some(70.0), mark: HEIGHT, full: None };
 
 #[test]
 fn a_thread_at_rest_is_a_row_in_a_pane_of_700_and_the_words_have_all_that_the_controls_leave() {
@@ -68,11 +68,11 @@ fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is
 #[test]
 fn a_model_that_has_no_level_goes_from_its_whole_chip_to_its_mark() {
     let items = long_name();
-    let none = Short { level: None, mark: HEIGHT };
+    let none = Short { level: None, mark: HEIGHT, full: None };
     let (wide, narrow) = (one_row(bar_in(700.0), &items, Some(none)), one_row(bar_in(380.0), &items, Some(none)));
     assert_eq!((wide.form, narrow.form), (Form::Whole, Form::Mark), "{wide:?} {narrow:?}");
     // A level that is not shorter than the chip is no form of it.
-    let same = Short { level: Some(190.0), mark: HEIGHT };
+    let same = Short { level: Some(190.0), mark: HEIGHT, full: None };
     assert_eq!(one_row(bar_in(380.0), &items, Some(same)).form, Form::Mark);
 }
 

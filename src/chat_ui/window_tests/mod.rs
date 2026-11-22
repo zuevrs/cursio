@@ -693,3 +693,5 @@ mod command_card;
 mod zone_s13_numbers;
 // Where a sign-in goes when the page that the agent opens ends in a code: the line under `Sign in` of an agent that signs in at the terminal, the pill that offers the terminal while another agent signs itself in, and the pane that is the sign-in's while the line runs (the owner's words of 2026-11-21).
 mod sign_in_way;
+// The chip of the model says its name by the room that the row has: whole in a wide row, cut at the room in a row that has less.
+mod chip_room;

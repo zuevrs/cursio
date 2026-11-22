@@ -427,7 +427,8 @@ impl ImportView {
                     .p(px(10.0))
                     .rounded(px(crate::design::R_CONTROL))
                     .border_1()
-                    .border_color(theme.card_border)
+                    // The brief has no fill of its own: it stands on the sheet, whose fill is what floats, so its edge is that fill's.
+                    .border_color(crate::design::edge_on(&theme, crate::design::fill(&theme, crate::design::Tone::Floating)))
                     .text_size(px(11.5))
                     .text_color(theme.text_dim)
                     .child(SharedString::from(brief)),
