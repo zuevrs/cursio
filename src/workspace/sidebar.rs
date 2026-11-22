@@ -1808,6 +1808,9 @@ impl Workspace {
         let hook = self.hook_now(cx);
         *self.sidebar.says.borrow_mut() = tab_hook::Says::of(hook.as_ref());
         let looks = self.hook_looks(hook.as_ref(), cx);
+        // A pane carried over the list would have a tab of its own: the list holds a gap open before the row that the tab would stand before (`pane_place.rs`).
+        self.forget_pane_place();
+        let gap_at = self.pane_place.list_gap();
 
         let list = if draw_rows {
             let rows = self.sidebar_rows(cx);
@@ -1856,6 +1859,8 @@ impl Workspace {
             let mut pick_at: Option<(f32, f32)> = None;
             let picked_tab = self.areas.pick();
             let far_picked = self.areas.far_pick();
+            // How many rows of this computer the count has passed: the gap that a carried pane holds open comes before the one it is at.
+            let mut counted_rows = 0;
             for (machine, far) in fars.iter().enumerate() {
                 // A computer that the switch `Only online` leaves out has no heading and no rows (`computers::is_left_out`).
                 if count > 1 && !computers::left_out(far) {
@@ -1899,6 +1904,10 @@ impl Workspace {
                         };
                         want += narrowing(None);
                         for at in &group.rows {
+                            if gap_at == Some(counted_rows) {
+                                want += pane_place::GAP;
+                            }
+                            counted_rows += 1;
                             // The row and the lines of its busy panes under it are one thing to scroll to.
                             let own = self.side_row_height(&rows[*at], cx);
                             let height = own + self.side_each_height(&rows[*at]);
@@ -1913,6 +1922,9 @@ impl Workspace {
                             want += narrowing(Some(rows[*at].tab));
                         }
                     }
+                }
+                if gap_at == Some(counted_rows) {
+                    want += pane_place::GAP;
                 }
             }
 
@@ -1960,6 +1972,8 @@ impl Workspace {
             let mut heading = 0;
             let mut y = 0.0_f32;
             let mut spacer = 0.0_f32;
+            // Where the rows of this computer stand along the list, and the stretch of the list that is this computer's: what the pointer of a carried pane is told from (`pane_place.rs`).
+            let (mut listed_rows, mut spans, mut block) = (0, Vec::new(), (0.0_f32, 0.0_f32));
             let flush_spacer = |list: &mut Vec<gpui_kit::AnyElement>, spacer: &mut f32| {
                 if *spacer > 0.0 {
                     list.push(div().w_full().h(px(std::mem::take(spacer))).flex_none().into_any_element());
@@ -2003,6 +2017,7 @@ impl Workspace {
                     );
                     y += NO_ROWS;
                 }
+                block.0 = y;
                 for section in &sections {
                     for group in &section.groups {
                         if group.headed {
@@ -2033,6 +2048,14 @@ impl Workspace {
                             y += h;
                         }
                         for (n, at) in group.rows.iter().enumerate() {
+                            // The gap that a carried pane holds open comes before the row that its tab would stand before.
+                            if gap_at == Some(listed_rows) {
+                                flush_spacer(&mut list, &mut spacer);
+                                list.push(Self::place_gap(&theme));
+                                y += pane_place::GAP;
+                            }
+                            listed_rows += 1;
+                            let top = y;
                             let height = self.side_row_height(&rows[*at], cx);
                             let renaming = self.renaming.as_ref().is_some_and(|r| r.tab == rows[*at].tab);
                             if renaming || row_in_view(y, height, view_top, view_height) {
@@ -2057,6 +2080,7 @@ impl Workspace {
                                 }
                                 y += under;
                             }
+                            spans.push((rows[*at].place, top, y));
                             for ghost in ghosts(Some(rows[*at].tab)) {
                                 let h = ghost_height(ghost);
                                 if row_in_view(y, h, view_top, view_height) {
@@ -2070,7 +2094,15 @@ impl Workspace {
                         }
                     }
                 }
+                // The end of the rows: the gap that a carried pane holds open after the last of them, and where this computer's stretch of the list ends (the last computer's goes on to the foot).
+                if gap_at == Some(listed_rows) {
+                    flush_spacer(&mut list, &mut spacer);
+                    list.push(Self::place_gap(&theme));
+                    y += pane_place::GAP;
+                }
+                block.1 = if machine + 1 == fars.len() { f32::INFINITY } else { y };
             }
+            self.pane_place.note_rows(pane_place::Rows { rows: spans, block });
             if left_out > 0 {
                 if row_in_view(y, computers::QUIET, view_top, view_height) {
                     flush_spacer(&mut list, &mut spacer);
@@ -2088,6 +2120,7 @@ impl Workspace {
         } else {
             // A list that is not drawn has no pointer on it.
             self.sidebar.hold.away();
+            self.pane_place.note_rows(pane_place::Rows::default());
             Vec::new()
         };
 
@@ -2199,13 +2232,13 @@ impl Workspace {
                     let last = this.tabs.len().saturating_sub(1);
                     this.move_tab(carried.id, last, cx);
                 }))
-                // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights.
+                // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights. The tab stands after the last (`pane_place.rs`).
                 .drag_over::<DraggedPane>({
                     let lights = self.pane_would_break_out();
                     move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
                 })
                 .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
-                    this.break_pane_out(carried.id, window, cx);
+                    this.drop_pane_on_plus(carried.id, window, cx);
                 }))
                 // Folders carried from Finder open a tab for each.
                 .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
@@ -2258,6 +2291,8 @@ impl Workspace {
                     cx.stop_propagation();
                     this.drop_paths_on_strip(dropped.paths(), window, cx);
                 }))
+                // A pane let go off the rows (on a heading, in the room under them; the rows take it into their tabs) has a tab of its own where the gap is held open (`pane_place.rs`).
+                .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| this.drop_pane_between(carried.id, window, cx)))
                 // It has all that the first row and the foot leave.
                 .flex_1()
                 .children(list),

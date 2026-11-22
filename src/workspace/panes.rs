@@ -157,6 +157,7 @@ impl Workspace {
             leaving: Vec::new(),
             spare: Rc::default(),
             strip_hold: Default::default(),
+            pane_place: Default::default(),
             strip_folded: Default::default(),
             strip_listed: Default::default(),
             full_screen: Default::default(),

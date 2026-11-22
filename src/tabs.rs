@@ -678,6 +678,31 @@ pub fn pulled_offset(offset: f32, speed: f32, seconds: f32, most: f32) -> f32 {
     (offset + speed * seconds).clamp(0.0, most.max(0.0))
 }
 
+// ---- a pane carried to a row of tabs -------------------------------------------------------------------------
+
+/// What the pointer is over while a pane is carried along a row of tabs, the chips of the strip or the rows of the list: a tab (`On`, which a pane may join, as a drop on it always did) or a
+/// place between tabs (`At`: the number of the tab that the new tab would stand before, so `0` before the first and the number of tabs after the last).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneDrop {
+    On(usize),
+    At(usize),
+}
+
+/// Where the pointer is along a row of tabs. `spans` is where each tab stands along the row, from its start to its end, in the order of the row; `pointer` is along it too, in the same
+/// unit (x for the strip, y for the list). A pointer on a tab is `On` it; before the first tab, between two (the gap that the row leaves, or the room that it holds open) and after the
+/// last it is `At` the place there. One answer for both rows, which the line of the strip and the gap of the list are drawn from and the drop is made from.
+pub fn pane_drop(pointer: f32, spans: &[(f32, f32)]) -> PaneDrop {
+    for (ix, &(start, end)) in spans.iter().enumerate() {
+        if pointer < start {
+            return PaneDrop::At(ix);
+        }
+        if pointer < end {
+            return PaneDrop::On(ix);
+        }
+    }
+    PaneDrop::At(spans.len())
+}
+
 // ---- pinned tabs ------------------------------------------------------------------------------------------
 
 /// How wide a pinned tab is in the strip: the tile of its agent and the place of its pin, and no name (the name is in its tooltip). 8 before the tile
@@ -1686,3 +1711,6 @@ mod scope_tests;
 // How fast a carried tab scrolls the strip at either end of it.
 #[cfg(test)]
 mod edge_tests;
+// Where a pane that is carried to the strip or the list puts its tab: on a tab, or at a place between tabs.
+#[cfg(test)]
+mod pane_drop_tests;
