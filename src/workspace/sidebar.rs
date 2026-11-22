@@ -154,6 +154,10 @@ pub(super) enum TabDo {
     /// Bring the helper of a helper's tab beside its Manager, in the Manager's tab (`Show beside claude`, `bring_beside`): a line only a helper's tab has,
     /// and with a label of its own that `open_tab_menu` writes.
     Beside,
+    /// Move the tab one place back: left along the strip, up in the list at the side (the palette's `Move tab left` and `Move tab up`, for the tab the menu was asked on).
+    MoveBack,
+    /// The same the other way: right along the strip, down in the list.
+    MoveForward,
 }
 
 /// What the window keeps of the sidebar.
@@ -377,6 +381,8 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Hook => assets::CROWN,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
         TabDo::Beside => assets::SPLIT_RIGHT,
+        TabDo::MoveBack => assets::ARROW_LEFT,
+        TabDo::MoveForward => assets::ARROW_RIGHT,
     }
 }
 
@@ -494,6 +500,30 @@ pub(super) fn with_mute_line(mut items: Vec<(&'static str, &'static str, TabDo)>
     let at = items.iter().position(|(_, _, what)| matches!(what, TabDo::Pin | TabDo::Unpin)).map_or(items.len(), |at| at + 1);
     items.insert(at, if muted { ("Unmute tab", "unmute", TabDo::Unmute) } else { ("Mute tab", "mute", TabDo::Mute) });
     items
+}
+
+/// What the menu of a tab says of moving it: `Move tab left` and `Move tab right`, and `Move tab up` and `Move tab down` where the tabs are in the list at the side (`by_list`). The words are the
+/// palette's commands' own, in the language of the window; `back` and `forward` say whether the tab has a place to go that way, and a line of a tab that has none is not pressed.
+pub(super) fn move_lines(by_list: bool, back: bool, forward: bool) -> [(&'static str, &'static str, TabDo, bool); 2] {
+    if by_list {
+        [(Command::MoveTabUp.label(), "move-up", TabDo::MoveBack, back), (Command::MoveTabDown.label(), "move-down", TabDo::MoveForward, forward)]
+    } else {
+        [(Command::MoveTabLeft.label(), "move-left", TabDo::MoveBack, back), (Command::MoveTabRight.label(), "move-right", TabDo::MoveForward, forward)]
+    }
+}
+
+/// The menu of a tab as it is shown: the lines of `items`, each with whether it can be pressed, and after the line that mutes the tab (or lets it speak again), where its being kept ends, the two
+/// that move it (`move_lines`).
+pub(super) fn tab_menu_lines(
+    items: Vec<(&'static str, &'static str, TabDo)>,
+    by_list: bool,
+    back: bool,
+    forward: bool,
+) -> Vec<(&'static str, &'static str, TabDo, bool)> {
+    let at = items.iter().position(|(_, _, what)| matches!(what, TabDo::Mute | TabDo::Unmute)).map_or(items.len(), |at| at + 1);
+    let mut lines: Vec<(&'static str, &'static str, TabDo, bool)> = items.into_iter().map(|(label, key, what)| (label, key, what, true)).collect();
+    lines.splice(at..at, move_lines(by_list, back, forward));
+    lines
 }
 
 /// The Board's line at the top of the funnel's menu (his A858, the study `research95`, R6): the door to the Board that the funnel carries beside its count, there whether anything waits
@@ -2365,9 +2395,13 @@ impl Workspace {
             ),
             self.muted.is(tab),
         );
+        // The lines that move the tab are up and down where the tabs are in the list, left and right along the strip; a tab with no place to go that way has the line, and it is not pressed.
+        let by_list = self.listed_tabs(window, cx).is_some();
+        let (back, forward) = self.tab_can_move(ix, by_list, cx);
+        let items = tab_menu_lines(items, by_list, back, forward);
         // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
         let tint = self.panes.get(&tab_now.focused).and_then(|pane| pane.mark.tint);
-        let colour_after = if items.iter().any(|(_, _, what)| *what == TabDo::Hook) { TabDo::Hook } else { TabDo::Mark };
+        let colour_after = if items.iter().any(|(_, _, what, _)| *what == TabDo::Hook) { TabDo::Hook } else { TabDo::Mark };
         // The tab of a helper has the line that brings the helper beside its Manager, first of all: it is what the helper's tab is for (`bring_beside`).
         let beside = self.beside_line(tab, cx);
         let (theme, this) = (self.theme, cx.entity().downgrade());
@@ -2384,18 +2418,25 @@ impl Workspace {
                     }),
                 );
             }
-            for (label, key, what) in items {
+            for (label, key, what, enabled) in items {
                 if what == TabDo::Close {
                     menu = menu.separator();
                 }
                 let line_this = this.clone();
+                // The list's two lines of moving have the pictures of up and down where the strip's have left and right.
+                let look = match (what, by_list) {
+                    (TabDo::MoveBack, true) => controls::MenuLook { icon: Some(assets::CHEVRON_UP), ..tab_menu_look(what) },
+                    (TabDo::MoveForward, true) => controls::MenuLook { icon: Some(assets::CHEVRON_DOWN), ..tab_menu_look(what) },
+                    _ => tab_menu_look(what),
+                };
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        probe::named(controls::menu_line(label, tab_menu_look(what), true, theme), move || format!("tab-menu-{key}"))
+                        probe::named(controls::menu_line(label, look.clone(), enabled, theme), move || format!("tab-menu-{key}"))
                     })
                     .on_click(move |_, window, cx| {
                         line_this.update(cx, |this, cx| this.tab_menu_do(what, tab, window, cx)).ok();
-                    }),
+                    })
+                    .disabled(!enabled),
                 );
                 if what == colour_after {
                     let this = this.clone();
@@ -2741,8 +2782,34 @@ impl Workspace {
                     self.bring_beside(helper, window, cx);
                 }
             }
+            TabDo::MoveBack => self.move_tab_by(ix, -1, window, cx),
+            TabDo::MoveForward => self.move_tab_by(ix, 1, window, cx),
         }
         cx.notify();
+    }
+
+    /// Whether the tab at `ix` has a place to go back (left, or up) and forward (right, or down): inside its group of the list when the tabs are in the list (`by_list`), where the row beside
+    /// it is the one it changes places with, and along the strip otherwise, where a pinned tab stays among the pinned and one that is not among the rest.
+    pub(super) fn tab_can_move(&self, ix: usize, by_list: bool, cx: &gpui_kit::App) -> (bool, bool) {
+        if by_list {
+            (self.row_beside(ix, -1, cx).is_some(), self.row_beside(ix, 1, cx).is_some())
+        } else {
+            let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+            (tabs::can_step(&pinned, ix, -1), tabs::can_step(&pinned, ix, 1))
+        }
+    }
+
+    /// The tab at `ix` goes a place back (`step` -1: left, or up) or forward (1) where the menu's line was pressed, as the keys of `Move tab left` and `Move tab up` move the tab in front: a row of the
+    /// list changes places with the row beside it (`swap_tabs`), a chip of the strip with the chip beside it (`move_tab`). The tab that was in front stays in front, and where there is no place
+    /// to go nothing moves (the line is not pressed there).
+    fn move_tab_by(&mut self, ix: usize, step: isize, window: &Window, cx: &mut Context<Self>) {
+        if self.listed_tabs(window, cx).is_some() {
+            if let Some(with) = self.row_beside(ix, step, cx) {
+                self.swap_tabs(ix, with, cx);
+            }
+        } else if let (Some(to), Some(id)) = (ix.checked_add_signed(step), self.tabs.get(ix).map(|tab| tab.id)) {
+            self.move_tab(id, to, cx);
+        }
     }
 
     /// The menu of a tab, open where it was asked for.

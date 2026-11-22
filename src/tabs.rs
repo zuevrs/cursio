@@ -694,6 +694,12 @@ pub fn clamp_move(pinned: &[bool], from: usize, to: usize) -> usize {
     to.min(pinned.len().saturating_sub(1))
 }
 
+/// Whether the tab at `ix` can be moved `step` places along the strip (-1 left, 1 right): there is a place there, and it is one that the tab may go to (a pinned tab stays among the pinned
+/// and one that is not among the rest, `clamp_move`), so that the move changes something. The first tab has no left, the last has no right, and the first of the rest has none past the pinned.
+pub fn can_step(pinned: &[bool], ix: usize, step: isize) -> bool {
+    ix.checked_add_signed(step).filter(|to| *to < pinned.len()).is_some_and(|to| clamp_move(pinned, ix, to) != ix)
+}
+
 /// Where a new tab of `project` goes: after the last tab of that project among those that are not pinned. The pinned
 /// are the first of the row and no new tab is put among them.
 pub fn place_new(pinned: &[bool], projects: &[Option<&Path>], project: Option<&Path>) -> usize {

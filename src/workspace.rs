@@ -707,6 +707,9 @@ mod profile_tab_tests;
 mod tab_mute;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_mute_tests;
+// The lines of the menu of a tab that move it a place (left and right along the strip, up and down in the list), and none where the tab has no place to go.
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_move_menu_tests;
 // The list of what goes on in two orders, by session or with what needs the person first (`eye_group`, `build129` t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod eye_group_tests;
