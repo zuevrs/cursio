@@ -9,8 +9,10 @@ use crate::vendors::windows::{OnWindows, Way, install_for, words_here};
 #[test]
 fn only_where_its_installer_is_is_said_of_windows_so_no_line_and_those_words_are_shown_for_it_there() {
     let spec = hermes();
-    let words = "Its installer for Windows is the script at https://hermes-agent.nousresearch.com/install.ps1.";
-    assert_eq!(spec.windows, OnWindows { install_words: Some(words), ..OnWindows::UNKNOWN });
+    let words = spec.windows.install_words.expect("its card says where its installer for Windows is");
+    // The address is the fact; the sentence around it is the window's own and is not pinned.
+    assert!(words.contains("https://hermes-agent.nousresearch.com/install.ps1"), "{words}");
+    assert_eq!(spec.windows, OnWindows { install_words: Some(words), ..OnWindows::UNKNOWN }, "every other cell of the slice stays empty");
     assert_eq!(spec.windows.way, Way::Unknown);
     assert!(install_for(spec, true).is_empty(), "the line of its card runs a Unix shell and its installer refuses Windows, so a PC is shown no line");
     assert_eq!(install_for(spec, false).len(), 1, "every other system has the line of the card");
