@@ -55,6 +55,9 @@ const WIDEST: &[(&str, &[&str])] = &[
     // Grok (its card, 1.0.89): `--always-approve` is the word of its help that auto-approves every tool execution. Mended to the NEW fact (the stack of the six agents: the card of Grok
     // had no word at Full when the table was written, and has three now), so the table has a row for every card that has a word at Full, as the test below says.
     ("grok", &["grok", "--always-approve"]),
+    // Hermes Agent (its card): `--yolo` is the word of its own help that bypasses every dangerous command's approval prompt (`vendors::hermes` says where it was read). Mended to the NEW fact (c07fe90fe
+    // named the word in the card's table, and the table of this test had no row for a card with a word at Full, as the test below says), never loosened.
+    ("hermes", &["hermes", "--yolo"]),
 ];
 
 /// A start of each card that has a step between a plain start and the widest: it asks to change files without asking.
