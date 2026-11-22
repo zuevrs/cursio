@@ -1,8 +1,10 @@
 //! What a Thread does with Hermes Agent as its card and its handshake say it is: the greeting, a turn that reads a file and is answered in ONE chunk, a change that
 //! is asked about and answered, a turn that is stopped, a fork, and the terminal way of signing in that its handshake names. No Hermes runs. The lines are
-//! `src/vendors/traces/hermes/hermes_read.jsonl`, which is a CAPTURE OF A STAND-IN (`fake_acp_hermes.py`, typed from the shapes that were read of the real program's
-//! handshake and of three of its turns) and no recording of the real one: what the stand-in assumed is marked in its own file and is a row of the checks that are
-//! owed to a real Hermes Agent. A shape that the real program does not have fails here only when somebody looks at it, so none of this is a claim about the program.
+//! `src/vendors/traces/hermes/hermes_read.jsonl`, which is a CAPTURE OF A STAND-IN (`fake_acp_hermes.py`) and no recording of the real one. Its answer to `session/new` has the
+//! shapes of the REAL one of Hermes Agent 0.23.2 (the stand-in's own header says they were copied from a real run): the three options of its config (the edit policy of the
+//! mode, the model, the reasoning effort), the three modes with their own words, the one model and the provenance ids, which are one word. The rest was typed from what was read
+//! of the program's handshake and of three of its turns: what the stand-in assumed is marked in its own file and is a row of the checks that are owed to a real Hermes Agent. A
+//! shape that the real program does not have fails here only when somebody looks at it, so what was assumed is no claim about the program.
 
 use super::*;
 
@@ -78,12 +80,44 @@ fn a_hermes_thread_is_greeted_with_the_cards_name_and_told_what_its_handshake_sa
     assert!(told.contains(&chat::Event::Wakeable { can: false }), "{told:?}");
     let commands = commands_told(&told).expect("the commands that the agent said");
     assert_eq!(commands.iter().map(|command| command.name.as_str()).collect::<Vec<_>>(), ["help", "model"]);
-    // Its permission choice is the first of its options and the Thread learned it as a setting.
-    assert!(told.iter().any(|event| matches!(event, chat::Event::Settings { items } if items.iter().any(|item| item.id == "permission" && item.current == "ask"))), "{told:?}");
-    // The handshake offers no level of effort, so the Thread offers none: nothing that a person picks is dropped on the way to the agent (b1557: another app's
-    // note says that a chosen effort was not sent to Hermes Agent sessions). Whether the real program has such an option is a row of the checks that are owed.
+    // Its three options, as the real handshake has them, are learned as settings: what it does with an edit (`edit_approval_policy`, the mode: `ask` is Default), its one model, and
+    // its reasoning effort (`reasoning_effort`, the level of thought: `medium`, of eight stops). Mended to the real shape: the handshake that was typed first had one option, `permission`,
+    // and none of effort.
     let settings = settings_told(&told);
-    assert!(settings.iter().all(|item| item.category != "thought_level" && item.id != "thought_level"), "{settings:?}");
+    let one = |id: &str| settings.iter().find(|item| item.id == id).unwrap_or_else(|| panic!("no {id} among {settings:?}"));
+    assert_eq!((one("edit_approval_policy").category.as_str(), one("edit_approval_policy").current.as_str()), ("mode", "ask"), "{settings:?}");
+    assert_eq!((one("model").category.as_str(), one("model").current.as_str()), ("model", "custom:glm-5.3-flash"), "{settings:?}");
+    let effort = one("reasoning_effort");
+    assert_eq!((effort.category.as_str(), effort.current.as_str()), ("thought_level", "medium"), "{settings:?}");
+    assert_eq!(
+        effort.choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(),
+        ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+        "the eight stops, in the order the agent has them"
+    );
+    assert!(settings.iter().all(|item| item.id != "permission"), "the option that the typed handshake had is not in the real one: {settings:?}");
+}
+
+#[test]
+fn a_level_of_effort_that_is_picked_in_a_hermes_thread_goes_to_the_agent_as_its_own_option_and_is_what_the_thread_says_after() {
+    // Another app's note says that a chosen effort was not sent to Hermes Agent sessions: with the real handshake the Thread offers the level, so nothing that a person picks may be dropped on
+    // the way to the agent.
+    let lines = capture();
+    let mut talk = up();
+    talk.heard();
+    let before = talk.sent.len();
+    talk.says(chat::Input::Set { id: "reasoning_effort".into(), value: "high".into() });
+    let asked: Vec<Value> = talk.sent[before..].to_vec();
+    assert_eq!(asked.len(), 1, "one request for one change: {asked:?}");
+    assert_eq!(asked[0]["method"], "session/set_config_option", "{asked:?}");
+    assert_eq!(asked[0]["params"], json!({"sessionId": SESSION, "configId": "reasoning_effort", "value": "high"}), "{asked:?}");
+    // The agent answers with all of its options, as the real one does for a change of an option, and the Thread says the level that is now.
+    let mut options = lines[1]["result"]["configOptions"].clone();
+    for option in options.as_array_mut().expect("the options of the session").iter_mut().filter(|option| option["id"] == "reasoning_effort") {
+        option["currentValue"] = json!("high");
+    }
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(&talk), "result": {"configOptions": options}}));
+    assert_eq!(picked(&talk.heard(), "reasoning_effort"), "high");
+    assert_eq!(talk.sent.len(), before + 1, "nothing more was asked after the answer: {:?}", talk.sent_methods());
 }
 
 #[test]

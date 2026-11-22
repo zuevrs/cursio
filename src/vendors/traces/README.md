@@ -19,7 +19,7 @@ Each agent has a subfolder (`pi/`, `claude/`, `codex/`, `omp/`, `cursor/`, `open
    - `pi/pi_todo.jsonl`: Pi `_meta.pi.tool` `edit` unified diff (`rawOutput.details.diff`), `todo` (`rawOutput.details.todos`), and `subagent` (`rawOutput.details.subagents`).
    - `omp/omp_subagent.jsonl`: captured from the stand-in agent `fake_omp_chat.py` (`Task` tool call, `subagent_progress` running/completed, `usage_update` with cost, `task_done`).
    - `claude/claude_rows.jsonl`: captured from the stand-in agent `fake_acp_toolrows.py` (`Bash` with ANSI/truncation and non-zero exit code, `Read` with `cat -n` line-number stripping and missing-file failure, `Edit`, `Write`, `Grep`, `Glob`, `WebFetch`, MCP tool call).
-   - `hermes/hermes_read.jsonl`: captured from the stand-in agent `fake_acp_hermes.py` (a read turn with a `Diff`, the way the saved pages of Hermes Agent word its handshake). It is NOT a recording of a real Hermes, and it has no `.expected`: `acp::tests::hermes_wire` reads it, `trace_tests` does not replay it.
+   - `hermes/hermes_read.jsonl`: captured from the stand-in agent `fake_acp_hermes.py` (a turn that reads a file and is answered in one chunk; its answer to `session/new` has the shapes of a real Hermes Agent 0.23.2's: the three options of its config, its three modes, its one model and the provenance ids that are one word). It is NOT a recording of a real Hermes, and it has no `.expected`: `acp::tests::hermes_wire` reads it, `trace_tests` does not replay it. The stand-in runs a turn on a thread of its own, so when it is captured again stdin stays open until the answer of the prompt (`"id": 3`) has come, which the plain recipe below does not do.
 
 ## Recording a new ACP wire trace from a stand-in
 
