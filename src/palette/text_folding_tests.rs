@@ -108,31 +108,19 @@ fn a_title_is_found_by_letters_in_order_with_each_letter_folded_by_itself() {
 
 #[test]
 fn a_second_line_is_found_by_the_beginning_of_a_word_with_the_whole_text_folded() {
-    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYY---YYYY---YY-Y----Y---YYY--YY--";
-    let deviations = [
-        "vi_stacked_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "emoji_skin_whole",
-        "flag_whole",
-        "zero_width_space_in_a_word",
-        "no_break_space_typed_as_space",
-    ];
+    // Mended to the new fact (words typed in any order, `goto_terms_tests`): a query of several words that the line does not hold whole is looked for word by word, so five
+    // pairs the line spelled in another shape than the query (stacked Vietnamese capitals and the typed one, a no-break space or a line separator for a space) are found now,
+    // and the reader found them too: they leave `deviations`. The rest are still lost to the whole-text fold.
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y----Y---YYY--YYYY";
+    let deviations = ["emoji_skin_whole", "flag_whole", "zero_width_space_in_a_word"];
     pairs::run("palette second line", golden, &deviations, by_second_line);
 }
 
 #[test]
 fn the_keywords_of_a_row_are_found_as_its_second_line_is() {
-    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYY---YYYY---YY-Y----Y---YYY--YY--";
-    let deviations = [
-        "vi_stacked_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "emoji_skin_whole",
-        "flag_whole",
-        "zero_width_space_in_a_word",
-        "no_break_space_typed_as_space",
-    ];
+    // Mended to the new fact, as the second line's pin above says: the keywords are found word by word too, so the same five pairs are found and leave `deviations`.
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y----Y---YYY--YYYY";
+    let deviations = ["emoji_skin_whole", "flag_whole", "zero_width_space_in_a_word"];
     let by_words = pairs::run("palette keywords", golden, &deviations, by_keywords);
     let by_line = pairs::PAIRS.iter().map(by_second_line).collect::<Vec<_>>();
     for ((pair, words), line) in pairs::PAIRS.iter().zip(&by_words).zip(&by_line) {
