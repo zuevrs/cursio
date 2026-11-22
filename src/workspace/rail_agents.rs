@@ -78,8 +78,10 @@ impl Workspace {
                 if terminal.status.is_none() && !known {
                     continue;
                 }
-                // An agent that says what it is called is that, whatever
-                // program it is that talks to it.
+                // The agent a Thread is with names the pane, whatever else is said of it: a word that came from hooks can be another agent's (a program
+                // that reads another agent's hook settings tells its work as that one), and it must not outrank the Thread's own agent, or the pane would
+                // wear one agent's name, mark and colour over another's Thread (his A1062c). Without a Thread, an agent that says what it is called is
+                // that, whatever program it is that talks to it.
                 let status_agent = terminal.status.as_ref().and_then(|status| tabs::non_empty(status.agent.as_deref()));
                 let told_by = terminal.chat().and_then(|chat| tabs::non_empty(Some(chat.who.as_str())));
                 let prog = process
@@ -87,7 +89,7 @@ impl Workspace {
                     .filter(|process| !is_shell(process))
                     .map(|process| self.program_name(process));
                 let name = tabs::first_non_empty(
-                    [status_agent, told_by, prog.as_deref(), tsp_active.then_some("omp")],
+                    [told_by, status_agent, prog.as_deref(), tsp_active.then_some("omp")],
                     "Agent",
                 );
                 // An agent that says nothing is read from its screen: the line
