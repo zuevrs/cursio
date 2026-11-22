@@ -9,7 +9,7 @@
 //! layout: it comes over the panes (`strip_hide.rs`). With `tabs = "vertical"` the key does nothing, as `tabs_side` does nothing with the strip.
 
 use super::*;
-use crate::config::{StripAt, TabsHide, TabsLayout};
+use crate::config::{StripAt, TabsLayout};
 use crate::design::{self, Tone};
 
 /// What `render_bar` makes: the bar over the panes, and the row at the window's foot when the strip stands there (`strip_at = "bottom"`) and is drawn this frame.
