@@ -145,14 +145,14 @@ pub fn parse(output: &str) -> Vec<Candidate> {
         .collect()
 }
 
-/// The words to choose from: one of each (the one with a note says more),
+/// The words to choose from, each as it reads from the left (`read_from_the_left`): one of each (the one with a note says more),
 /// the groups in the order they came and each in the order of the alphabet,
 /// unless the completion has an order of its own for it.
 pub fn arrange(found: Vec<Candidate>) -> Vec<Candidate> {
     let mut kept: Vec<Candidate> = Vec::new();
     // Where each word stands in `kept`: a word is found again in one step, and not by looking through all that came before it.
     let mut place: HashMap<String, usize> = HashMap::new();
-    for candidate in found {
+    for candidate in found.into_iter().filter_map(read_from_the_left) {
         match place.get(&candidate.word) {
             Some(&at) => {
                 let known = &mut kept[at];
@@ -185,6 +185,18 @@ pub fn arrange(found: Vec<Candidate>) -> Vec<Candidate> {
     });
     kept.truncate(LIMIT);
     kept
+}
+
+/// A candidate as it reads from the left: the characters that set a stretch of text to run the other way round (`wire::is_turning`, CVE-2021-42574) are not in
+/// its word, what it is for or its group, as they are not in the text of a page, so that the name of a file does not read one way and mean another (`photo`, an
+/// override and `gpj.exe` are drawn as `photoexe.jpg`, and it is a program). One that is nothing without them is none. `arrange` is the one place that all the lists go through.
+fn read_from_the_left(mut candidate: Candidate) -> Option<Candidate> {
+    for text in [&mut candidate.word, &mut candidate.note, &mut candidate.group] {
+        if text.chars().any(crate::wire::is_turning) {
+            *text = crate::wire::without_turning(text).into_owned();
+        }
+    }
+    Some(candidate).filter(|candidate| !candidate.word.is_empty())
 }
 
 /// Where the word that is being typed begins in a line: after the last space
@@ -251,9 +263,12 @@ impl Choices {
     }
 
     /// The words that are left of the list, which begin as the word that is
-    /// typed does.
+    /// typed does: as it is typed, or put the way the names are quoted (`folded`),
+    /// so that a mark that was typed bare (`file(1`) is the beginning of the name
+    /// that quotes it (`file\(1\).txt`).
     pub fn shown(&self) -> Vec<&Candidate> {
-        self.all.iter().filter(|candidate| candidate.word.starts_with(&self.word)).collect()
+        let folded = folded(&self.word);
+        self.all.iter().filter(|candidate| candidate.word.starts_with(&self.word) || candidate.word.starts_with(&folded)).collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -301,10 +316,11 @@ impl Choices {
     }
 
     /// Text is typed after the word. Whether there is anything left to choose
-    /// from: a space ends the word, and what no word begins with is not on
-    /// the list.
+    /// from: a space ends the word, unless a backslash before it quotes it, and
+    /// what no word begins with is not on the list.
     pub fn type_text(&mut self, text: &str) -> bool {
-        if text.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        let quoted_space = text == " " && ends_quoting(&self.word);
+        if !quoted_space && text.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
             return false;
         }
         self.word.push_str(text);
@@ -1853,6 +1869,23 @@ fn mark_folders(dir: &Path, home: &Path, line: &str, found: &mut [Candidate]) {
     }
 }
 
+/// Whether a word ends in a backslash that quotes what is typed next: an odd number of them at its end (`\\` is one backslash, quoted).
+fn ends_quoting(word: &str) -> bool {
+    word.chars().rev().take_while(|&ch| ch == '\\').count() % 2 == 1
+}
+
+/// The word that is typed, put the way the names are quoted (`escape_shell_word`, the one function of both): a mark that the person typed bare (`file(1`, `it's`) is the
+/// beginning of the name that quotes it (`file\(1\).txt`), which a plain `starts_with` does not see. A backslash that ends the word quotes what comes next, and stays.
+fn folded(typed: &str) -> String {
+    let quoting = ends_quoting(typed);
+    let body = if quoting { &typed[..typed.len() - 1] } else { typed };
+    let mut folded = escape_shell_word(&unescaped(body));
+    if quoting {
+        folded.push('\\');
+    }
+    folded
+}
+
 /// A word as it is on disk: the backslashes that quote it for the line taken out.
 fn unescaped(word: &str) -> String {
     let mut plain = String::with_capacity(word.len());
@@ -1870,6 +1903,10 @@ fn unescaped(word: &str) -> String {
 mod hostile_tests;
 #[cfg(test)]
 mod offered_tests;
+#[cfg(test)]
+mod names_tests;
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]

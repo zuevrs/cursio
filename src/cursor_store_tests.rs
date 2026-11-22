@@ -129,7 +129,8 @@ fn md5_is_rfc_1321s_and_the_systems_at_every_length_around_a_block() {
 }
 
 // The name is the md5 of the text of a path as a Mac writes it, and the value is what Cursor wrote there. What Cursor writes for a folder of
-// Windows is not known here, so there is no value to hold this to on Windows.
+// Windows was looked for on a PC where its agent has run (b3098): the name of a folder of its chats there is the md5 of the plain spelling of the folder
+// it ran in, and `the_screens_name_for_a_folder_of_windows_is_the_md5_of_its_plain_spelling` holds the code to that (it was not known when this was written).
 #[cfg(unix)]
 #[test]
 fn the_screens_name_for_the_home_folder_is_the_one_cursor_wrote() {
@@ -148,6 +149,39 @@ fn a_folders_chats_are_filed_under_the_md5_of_its_real_path_and_a_link_to_it_is_
     let link = place.folder.parent().unwrap().join("by-link");
     crate::os_fs::link_folder(&place.folder, &link).unwrap();
     assert_eq!(chat_hash(&place.base, &link), expected, "the screen runs where getcwd says, which is the real folder");
+}
+
+// What Cursor Agent hashes on Windows was measured (b3098), on the PC where its agent runs: of nine spellings of the folder that a run of it worked in (the plain one the system gives, `C:\Users\me\app`, with a
+// capital drive letter and backslashes and nothing at its end; a small drive letter; slashes; both; a separator at the end of three of those; the `\\?\` form; the whole path in capitals) the plain one is the only
+// one whose md5 is the name of a folder of its chats, and none of the other eight is. The code gives that name for the folder in any of the spellings, and for a folder that is not there it hashes the spelling
+// that it was given, as it stands.
+#[cfg(windows)]
+#[test]
+fn the_screens_name_for_a_folder_of_windows_is_the_md5_of_its_plain_spelling() {
+    let place = place("hash-windows");
+    let plain = place.folder.to_string_lossy().into_owned();
+    let expected = md5_hex(plain.as_bytes());
+    assert!(!plain.starts_with(r"\\?\") && !plain.contains('/') && !plain.ends_with('\\'), "a real folder is given in its plain spelling: {plain}");
+    assert!(plain.as_bytes()[0].is_ascii_uppercase() && plain[1..].starts_with(r":\"), "with the drive letter as the system gives it, a capital: {plain}");
+    assert_eq!(chat_hash(&place.base, &place.folder), expected);
+    // The same folder in the other spellings has the one name.
+    let drive = plain[..1].to_ascii_lowercase();
+    let small_with_slashes = format!("{drive}{}", plain[1..].replace('\\', "/"));
+    let spellings = [
+        format!("{drive}{}", &plain[1..]),
+        small_with_slashes.clone(),
+        format!("{plain}\\"),
+        format!("{small_with_slashes}/"),
+        format!(r"\\?\{plain}"),
+    ];
+    for spelling in &spellings {
+        assert_eq!(chat_hash(&place.base, Path::new(spelling)), expected, "{spelling}");
+    }
+    // A folder that is not there is hashed as it was given: nothing is made lower case, no slash is turned and no end is cut.
+    let nowhere = fresh("hash-windows-nowhere");
+    for given in [r"C:\Users\me\app", r"C:\Users\me\My App (2)"] {
+        assert_eq!(chat_hash(&nowhere, Path::new(given)), md5_hex(given.as_bytes()), "{given}");
+    }
 }
 
 #[test]

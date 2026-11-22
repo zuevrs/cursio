@@ -281,7 +281,12 @@ pub fn follow(comments: &mut [Comment], path: &str, diff: &Diff) {
 /// be read (a control, a bell, an escape) is a mark that says so, a tab is
 /// a few spaces, and no more than `most` characters. A text that is cut ends where a whole cluster ends and says so with one mark, so the
 /// name of a file with a family of emoji in it is not torn in two (build110, t4: `graphemes::head`, not a count of `char`s).
+/// The characters that set a stretch of text to run the other way round (`wire::is_turning`, CVE-2021-42574) are taken out first, as they are from the
+/// text of a page: a line of code that reads one way and means another is read from the left as it is (b3123), and the cut is of what is left, so that they
+/// are not counted as letters.
 pub(crate) fn plain(text: &str, most: usize) -> String {
+    let text = crate::wire::without_turning(text);
+    let text: &str = &text;
     let cut = text.chars().count() > most;
     let kept = if cut { crate::graphemes::head(text, most.saturating_sub(1)) } else { text };
     let mut out = String::new();
@@ -328,10 +333,12 @@ fn quoted(side: Side, text: &str) -> String {
 /// A line of a hunk as it is handed to an agent, with its sign and its line break: what is not a character to be read is a mark
 /// (see `plain`), and not more than `MOST_SENT_LINE` characters of it. `cut` is counted up by one when the text was cut.
 pub(crate) fn sent_line(line: &Line, cut: &mut usize) -> String {
-    if line.text.chars().nth(MOST_SENT_LINE).is_some() {
+    // What `plain` cuts is the text without the characters that turn a line round, and it is what is counted here.
+    let text = crate::wire::without_turning(&line.text);
+    if text.chars().nth(MOST_SENT_LINE).is_some() {
         *cut += 1;
     }
-    format!("{}{}\n", sign(line.side), plain(&line.text, MOST_SENT_LINE))
+    format!("{}{}\n", sign(line.side), plain(&text, MOST_SENT_LINE))
 }
 
 /// A block of a diff as it is handed to an agent: after what is said of it (`told`, which ends in a line break), in a fence that no
@@ -673,6 +680,8 @@ pub fn at_least(count: usize, cut: bool) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod turning_tests;
 #[cfg(test)]
 mod at_least_tests;
 #[cfg(test)]

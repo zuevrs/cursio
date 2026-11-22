@@ -80,14 +80,16 @@ pub fn read(turn: &Turn) -> Result<Reading, String> {
 /// intermediate changes made by newer turns in the sequence so that files modified by turn `k + 1` do not
 /// appear as false-positive conflicts on turn `k`.
 pub fn read_many(turns: &[Turn]) -> Vec<(Turn, Reading)> {
-    read_many_with(turns, read, |root, a, b| checkpoint::turn_diff(root, a, b).ok())
+    read_many_with(turns, read, |root, from, to| checkpoint::turn_diff(root, from, to).map_err(|error| error.to_string()))
 }
 
-/// `read_many` with what it asks of git given: what a turn reads as (`read_one`), and what differs between two checkpoints (`diff`, None where git cannot say).
+/// `read_many` with what it asks of git given: `read_one` reads the checkpoints of a turn and what an undo of it would do (`read`), and `diff` tells the files that
+/// differ between two trees of the project at `root` (`checkpoint::turn_diff`), or that it could not. What a newer turn did to a file (renamed it, changed it, made it
+/// again) is the rules of this, and they are tested with a stand-in for git (`read_many_tests`): git is a start of a program for each of the commands that make a checkpoint.
 fn read_many_with(
     turns: &[Turn],
-    read_one: impl Fn(&Turn) -> Result<Reading, String>,
-    mut diff: impl FnMut(&Path, &str, &str) -> Option<Vec<checkpoint::FileChange>>,
+    mut read_one: impl FnMut(&Turn) -> Result<Reading, String>,
+    mut diff: impl FnMut(&Path, &str, &str) -> Result<Vec<checkpoint::FileChange>, String>,
 ) -> Vec<(Turn, Reading)> {
     let mut out = Vec::new();
     let mut after_newer: std::collections::HashMap<(PathBuf, String), Checkpoint> = std::collections::HashMap::new();
@@ -100,7 +102,7 @@ fn read_many_with(
         // the paths that differ, and none where git cannot say.
         let mut between: std::collections::HashMap<String, Option<std::collections::HashSet<String>>> = std::collections::HashMap::new();
         if !after_newer.is_empty()
-            && let Some(turn_changes) = diff(&turn.root, &reading.start.tree, &reading.end.tree)
+            && let Ok(turn_changes) = diff(&turn.root, &reading.start.tree, &reading.end.tree)
         {
             for change in turn_changes {
                 let mut entries: Vec<(String, bool)> = Vec::with_capacity(2);
@@ -123,6 +125,7 @@ fn read_many_with(
                             .entry(newer_start.tree.clone())
                             .or_insert_with(|| {
                                 diff(&turn.root, &reading.end.tree, &newer_start.tree)
+                                    .ok()
                                     .map(|changes| changes.into_iter().flat_map(|change| [Some(change.path), change.from]).flatten().collect())
                             })
                             .as_ref()
@@ -290,6 +293,9 @@ pub fn row_words(changed: usize) -> String {
         count => tr_n!(count, "{shown} file changed", "{shown} files changed", shown = crate::diff::thousands(count)),
     }
 }
+
+#[cfg(test)]
+mod read_many_tests;
 
 #[cfg(test)]
 mod tests {
@@ -500,9 +506,11 @@ mod tests {
         // The same through the turn, which is how the window asks.
         assert_eq!(preview_turns(std::slice::from_ref(&turn)).unwrap(), changed);
 
-        // Once the files are as the checkpoint has them there is nothing to put back.
-        let end = checkpoint::turns(&dir, scope).unwrap().remove(0).end.expect("the turn has its end");
-        undo(&dir, &start, &end, &[]).unwrap();
+        // Once the files are as the checkpoint has them there is nothing to put back. They are put so by hand: what `undo` does is for the tests of `checkpoint`, and it makes two
+        // checkpoints of its own, which here are a start of git for each command that makes them.
+        std::fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+        std::fs::write(dir.join("gone.txt"), "old\n").unwrap();
+        std::fs::remove_file(dir.join("new.txt")).unwrap();
         assert!(preview_revert(&dir, &start.commit).unwrap().is_empty());
         assert_eq!(preview_words(&preview_turns(&[turn]).unwrap()), "Files already match this checkpoint");
 
@@ -512,6 +520,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The one test of `read_many` with a real repository: two turns, which is the least that a newer turn can change what an older one finds. What a newer turn did to a file
+    /// (renamed it, made it again, a person changed it between) is tested with a stand-in for git, in `read_many_tests`: git is a start of a program for each command of a checkpoint,
+    /// and a turn is two checkpoints, so that each turn that this test has costs seconds. That test and this say the same of what git tells.
     #[test]
     fn read_many_rolls_back_multiple_turns_without_false_positive_conflict_from_newer_turn() {
         let dir = std::env::temp_dir().join(format!("cursio-read-many-{}", std::process::id()));
@@ -541,99 +552,12 @@ mod tests {
         assert_eq!(readings.len(), 2);
         assert!(readings[0].1.conflicts.is_empty(), "t2 has no conflicts: {:?}", readings[0].1.conflicts);
         assert!(readings[1].1.conflicts.is_empty(), "t1 must not false-conflict on t2's edit: {:?}", readings[1].1.conflicts);
-
+        // Both turns put app.rs back, the newer one to v1 and the older one to v0, and neither takes anything away. (`undo` does not read these lists: it asks the checkpoints again, so that
+        // putting both back is for the tests of `checkpoint`.)
         for (turn, reading) in &readings {
-            undo(&turn.root, &reading.start, &reading.end, &[]).unwrap();
+            assert_eq!((reading.put_back.as_slice(), reading.delete.as_slice()), (&["app.rs".to_string()][..], &[][..]), "turn {}: {reading:?}", turn.n);
         }
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "v0\n");
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn read_many_handles_renames_and_conflicts_across_turns_without_false_conflict_or_lost_conflict() {
-        let dir = std::env::temp_dir().join(format!("cursio-read-many-rename-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        init_keeping_line_ends(&dir);
-
-        let scope = "chat-multi-rename";
-        std::fs::write(dir.join("a.rs"), "line1\nline2\nline3\n").unwrap();
-        std::fs::write(dir.join("stay.rs"), "s0\n").unwrap();
-
-        // Turn 1: renames a.rs -> b.rs, and edits stay.rs s0 -> s1.
-        checkpoint::on_turn_start(scope, &dir).unwrap();
-        std::fs::remove_file(dir.join("a.rs")).unwrap();
-        std::fs::write(dir.join("b.rs"), "line1\nline2\nline3\n").unwrap();
-        std::fs::write(dir.join("stay.rs"), "s1\n").unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
-
-        // Turn 2: edits b.rs and edits stay.rs s1 -> s2.
-        checkpoint::on_turn_start(scope, &dir).unwrap();
-        std::fs::write(dir.join("b.rs"), "line1\nline2\nline3\nline4\n").unwrap();
-        std::fs::write(dir.join("stay.rs"), "s2\n").unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
-
-        let t1 = Turn { root: dir.clone(), scope: scope.into(), n: 1 };
-        let t2 = Turn { root: dir.clone(), scope: scope.into(), n: 2 };
-
-        // 1. With no hand edit after Turn 2, rolling back [t1, t2] has no conflicts on either b.rs or stay.rs,
-        //    and t1's reading records b.rs in `delete` (since t1 created b.rs via rename) and a.rs in `put_back`.
-        let clean = read_many(&[t1.clone(), t2.clone()]);
-        assert_eq!(clean.len(), 2);
-        assert!(clean[0].1.conflicts.is_empty(), "t2 has no conflicts: {:?}", clean[0].1.conflicts);
-        assert!(clean[1].1.conflicts.is_empty(), "t1 must not false-conflict on b.rs renamed in t1 and edited in t2: {:?}", clean[1].1.conflicts);
-        assert!(clean[1].1.delete.contains(&"b.rs".to_string()), "b.rs (created by rename in t1) belongs in t1.delete, not put_back: {:?}", clean[1].1);
-        assert!(!clean[1].1.put_back.contains(&"b.rs".to_string()), "b.rs must not be in t1.put_back: {:?}", clean[1].1);
-        assert!(clean[1].1.put_back.contains(&"a.rs".to_string()), "a.rs (renamed from in t1) belongs in t1.put_back: {:?}", clean[1].1);
-
-        // 2. If the person edits stay.rs after Turn 2 (so Turn 2 has a conflict on stay.rs and will NOT roll it back),
-        //    OR if Turn 3 touched stay.rs after a hand edit between Turn 1 and Turn 2, Turn 1 keeps stay.rs in its conflicts.
-        std::fs::write(dir.join("stay.rs"), "s3-by-hand\n").unwrap();
-        let with_conflict = read_many(&[t1.clone(), t2.clone()]);
-        assert_eq!(with_conflict[0].1.conflicts, ["stay.rs"], "t2 conflicts on stay.rs");
-        assert_eq!(with_conflict[1].1.conflicts, ["stay.rs"], "t1 also conflicts on stay.rs because t2 did not roll it back");
-
-        for (turn, reading) in &with_conflict {
-            undo(&turn.root, &reading.start, &reading.end, &[]).unwrap();
-        }
-        assert_eq!(std::fs::read_to_string(dir.join("a.rs")).unwrap(), "line1\nline2\nline3\n", "a.rs was restored across the rename");
-        assert!(!dir.join("b.rs").exists(), "b.rs was removed");
-        assert_eq!(std::fs::read_to_string(dir.join("stay.rs")).unwrap(), "s3-by-hand\n", "person's edit in stay.rs was preserved");
-
-        // 3. Reverse rename direction: Turn 3 creates x.rs, Turn 4 renames x.rs -> y.rs.
-        //    Between Turn 3 and Turn 4, the person edited x.rs by hand!
-        //    Rolling back [t3, t4] must detect that x.rs changed between t3.end and t4.start and flag x.rs as a conflict on t3.
-        checkpoint::on_turn_start(scope, &dir).unwrap();
-        std::fs::write(dir.join("x.rs"), "one\ntwo\nthree\n").unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
-        std::fs::write(dir.join("x.rs"), "one\ntwo\nthree\nhand-between\n").unwrap();
-        checkpoint::on_turn_start(scope, &dir).unwrap();
-        std::fs::remove_file(dir.join("x.rs")).unwrap();
-        std::fs::write(dir.join("y.rs"), "one\ntwo\nthree\nhand-between\n").unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
-        let t3 = Turn { root: dir.clone(), scope: scope.into(), n: 3 };
-        let t4 = Turn { root: dir.clone(), scope: scope.into(), n: 4 };
-        let mid_conflict = read_many(&[t3, t4]);
-        assert!(mid_conflict[0].1.conflicts.is_empty(), "t4 itself has no post-t4 conflict");
-        assert_eq!(mid_conflict[1].1.conflicts, ["x.rs"], "t3 conflicts on x.rs because person edited x.rs before t4 renamed it");
-
-        // 4. What if Turn 5 renames p.rs -> q.rs, and Turn 6 creates a new file p.rs (or edits p.rs)?
-        //    Then p.rs is in `t5`'s `change.from` (not `change.path`!), and on disk p.rs has Turn 6's content (not t5.end where p.rs was absent).
-        std::fs::write(dir.join("p.rs"), "p-one\np-two\np-three\n").unwrap();
-        checkpoint::on_turn_start(scope, &dir).unwrap();
-        std::fs::remove_file(dir.join("p.rs")).unwrap();
-        std::fs::write(dir.join("q.rs"), "p-one\np-two\np-three\n").unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
-        checkpoint::on_turn_start(scope, &dir).unwrap();
-        std::fs::write(dir.join("p.rs"), "p-reborn-in-t6\n").unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
-        let t5 = Turn { root: dir.clone(), scope: scope.into(), n: 5 };
-        let t6 = Turn { root: dir.clone(), scope: scope.into(), n: 6 };
-        let from_touched = read_many(&[t5, t6]);
-        assert!(from_touched[0].1.conflicts.is_empty(), "t6 has no conflicts: {:?}", from_touched[0].1.conflicts);
-        assert!(from_touched[1].1.conflicts.is_empty(), "t5 must not false-conflict on p.rs (its rename source) recreated by t6: {:?}", from_touched[1].1.conflicts);
-        assert!(from_touched[1].1.put_back.contains(&"p.rs".to_string()), "p.rs belongs in t5.put_back: {:?}", from_touched[1].1);
+        assert_eq!((readings[0].0.n, readings[1].0.n), (2, 1), "the newest turn is first");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

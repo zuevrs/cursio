@@ -28,12 +28,12 @@ fn reading(turn: &Turn, files: &[String]) -> Result<Reading, String> {
 fn two_turns(between: Option<Vec<&str>>) -> (Vec<(Turn, Reading)>, usize) {
     let files: Vec<String> = (0..40).map(|n| format!("src/file_{n}.rs")).collect();
     let asked = RefCell::new(0usize);
-    let diff = |_: &Path, a: &str, b: &str| -> Option<Vec<FileChange>> {
+    let diff = |_: &Path, a: &str, b: &str| -> Result<Vec<FileChange>, String> {
         match (a, b) {
-            ("s1", "e1") | ("s2", "e2") => Some(files.iter().map(|path| changed(path)).collect()),
+            ("s1", "e1") | ("s2", "e2") => Ok(files.iter().map(|path| changed(path)).collect()),
             ("e1", "s2") => {
                 *asked.borrow_mut() += 1;
-                between.as_ref().map(|paths| paths.iter().map(|path| changed(path)).collect())
+                between.as_ref().map(|paths| paths.iter().map(|path| changed(path)).collect()).ok_or_else(|| "git cannot say".to_string())
             }
             other => panic!("nothing else is asked: {other:?}"),
         }
