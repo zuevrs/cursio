@@ -220,6 +220,13 @@ fn picture_of(path: &Path, layer: bool, window: &mut Window, cx: &mut App) -> Pi
 /// A number made of everything that `bled` reads of a picture: how many frames it has, the size of each and every byte of its pixels. Two pictures that have the same pixels have the same number, and
 /// two that have not have another one but for a chance of one in a very great number, which would draw a layer with the edge of another (nothing is lost by it but the look of one edge). It is
 /// not made to be safe against a person who works at it: a plugin can only do that to its own pictures.
+///
+/// THE PRICE, measured on a copy of this loop and of `bled_bytes` built with optimisation on an Apple M4 (60 runs of each, the median): a layer at the bound (`plugin_proto::picture`, 4 Mi pixels,
+/// 16 MiB) takes about 5 ms, one of 256 by 256 pixels about 0.08 ms and one of 1024 by 512 about 0.6 ms, so twenty small ones come to under 2 ms all together. It is paid once for each picture that
+/// is newly held (`Pictures::mended_of`, on the thread that draws, the first frame that has the picture) and never again while the entry stays. A picture that is not found by its number goes on
+/// to the mending pass, which cost about 51 ms at the bound (0.8 ms for each of the small ones) for a layer that is half see-through, so the number is a tenth of the work that a second scene
+/// with the same picture skips, and where nothing is skipped it adds about a third of a frame at 60 frames a second to the first frame of a layer at the bound. A cheaper number was not taken: it
+/// would save 5 ms once for a big layer, and one made of a part of the pixels would draw a layer with the edge of another picture that differs only where it was not read.
 fn fingerprint(image: &RenderImage) -> u64 {
     const SPREAD: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut state = image.frame_count() as u64;
