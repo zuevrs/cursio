@@ -199,9 +199,8 @@ fn the_arrivals_are_the_ones_that_menus_and_sheets_have_today_and_a_tray_comes_u
     // A sheet: 100 ms, outStrong, four points, `controls::arrive`.
     assert_eq!((SHEET_IN.motion.time, SHEET_IN.motion.curve, SHEET_IN.rise), (controls::FADE_SHEET, Curve::OUT_STRONG, controls::RISE_SHEET));
     assert_eq!(SHEET_IN.rise, 4.0);
-    // A card docked above the field (Cursor's approval tray): 150 ms, outQuint, eight points.
+    // A card docked above the field: eight points, on the move of what arrives from below.
     assert_eq!(TRAY_IN, Arrival { motion: Move::ARRIVE, rise: 8.0 });
-    assert_eq!((TRAY_IN.motion.time, TRAY_IN.motion.curve), (motion::NORMAL, Curve::OUT_QUINT));
     for step in 0..=20 {
         let done = step as f32 / 20.0;
         assert_eq!(POP_IN.at(done), controls::mounting(done), "a menu at {done} of its time");

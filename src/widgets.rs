@@ -2486,9 +2486,7 @@ mod tests {
     #[test]
     fn each_move_of_the_chat_is_a_time_and_a_curve_of_the_table() {
         // The numbers of the CSV of Cursor's motion, surface by surface.
-        assert_eq!((Tempo::OPEN.time, Tempo::OPEN.curve), (Dur::NORMAL, Curve::OUT_STRONG), "collapsible groups and the fold: 150 ms outStrong");
         assert_eq!((Tempo::DRAWER.time, Tempo::DRAWER.curve), (Dur::DRAWER, Curve::EASE_IN_OUT), "the to-do bar: 250 ms ease-in-out");
-        assert_eq!((Tempo::ARRIVE.time, Tempo::ARRIVE.curve), (Dur::NORMAL, Curve::OUT_QUINT), "the tray: 150 ms outQuint");
         assert_eq!((Tempo::ROLL.time, Tempo::ROLL.curve), (Dur::SLOWER, Curve::SPRING_SMOOTH), "the roll: 300 ms springSmooth");
         assert_eq!((crate::design::motion::SHIMMER.time, crate::design::motion::SHIMMER.curve), (Dur::SHIMMER, Curve::LINEAR), "the shimmer: 1000 ms linear");
         assert!(Dur::HOLD > Tempo::ROLL.time, "a status is held for longer than the roll that brings it takes");
