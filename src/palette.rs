@@ -2180,7 +2180,7 @@ impl Entry {
     /// row that is narrow cuts the quiet line at its end, and what is cut is then the name, which the sentence has half said already.
     pub fn words(hit: &crate::session_index::Hit, now: SystemTime) -> Entry {
         let project = crate::projects::name_of(Path::new(&hit.cwd));
-        let ago = crate::elapsed::ago_at(now, UNIX_EPOCH + Duration::from_secs(hit.at));
+        let ago = crate::elapsed::ago_at(now, crate::asked::time_of_secs(hit.at).unwrap_or(UNIX_EPOCH));
         let cut = crate::graphemes::head(hit.title.trim(), WORDS_TITLE);
         let thread = if cut.len() < hit.title.trim().len() { format!("{cut}\u{2026}") } else { cut.to_string() };
         let said = if hit.who == crate::session_index::Who::You { format!("{} \u{b7} ", tr!("You")) } else { String::new() };

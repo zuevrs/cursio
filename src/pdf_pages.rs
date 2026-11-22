@@ -165,17 +165,20 @@ pub struct Bitmap {
 
 impl Bitmap {
     /// The pixels as a BMP file of 24 bits, rows from the top: what GPUI decodes into a picture (`gpui_kit::Image`). None for a bitmap that is
-    /// empty or whose bytes are not `width` x `height` x 4.
+    /// empty, whose bytes are not `width` x `height` x 4, or that is too large for a BMP file to say (4 GB).
     pub fn to_bmp(&self) -> Option<Vec<u8>> {
         let (width, height) = (self.width as usize, self.height as usize);
-        if width == 0 || height == 0 || self.bgrx.len() != width * height * 4 {
+        // Every size is worked out with a check, and the size of the file before anything is made for it: a width and a height that are no size of any bitmap (the two of a damaged page, as
+        // large as a `u32` goes) are not a bitmap, and that is said, where a product that does not fit would stop the program, or wrap round to the size of the bytes that are there.
+        if width == 0 || height == 0 || width.checked_mul(height)?.checked_mul(4)? != self.bgrx.len() {
             return None;
         }
-        let row = (width * 3 + 3) & !3;
-        let size = 54 + row * height;
-        let mut out = Vec::with_capacity(size);
+        let row = width.checked_mul(3)?.checked_add(3)? & !3;
+        let data = row.checked_mul(height)?;
+        let size = u32::try_from(data.checked_add(54)?).ok()?;
+        let mut out = Vec::with_capacity(size as usize);
         out.extend_from_slice(b"BM");
-        out.extend_from_slice(&u32::try_from(size).ok()?.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
         out.extend_from_slice(&[0; 4]);
         out.extend_from_slice(&54u32.to_le_bytes());
         out.extend_from_slice(&40u32.to_le_bytes());
@@ -185,7 +188,7 @@ impl Bitmap {
         out.extend_from_slice(&1u16.to_le_bytes());
         out.extend_from_slice(&24u16.to_le_bytes());
         out.extend_from_slice(&[0; 4]);
-        out.extend_from_slice(&u32::try_from(row * height).ok()?.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(data).ok()?.to_le_bytes());
         out.extend_from_slice(&[0; 16]);
         let pad = row - width * 3;
         for line in self.bgrx.chunks_exact(width * 4) {
@@ -566,6 +569,29 @@ mod winrt {
     /// The longest that `leave` waits for a call that is in the drawing (a page takes a tenth of a second; a window that is closing waits no longer than this for one).
     const LEAVE_WAITS: Duration = Duration::from_secs(3);
 
+    /// The longest that a call waits for its turn in the drawing. A call into the system that does not come back holds the turn for good, and the calls that come after it were
+    /// held up with it for good: now each gives up after this, and the page is not drawn (a page that the engine does not give, a file that it does not open: what the viewer
+    /// says of those already), and the turn is the next call's again when the call that held it comes back. A page takes a tenth of a second and `finish` gives up after a minute, so
+    /// this is long for the pages that are lined up behind one that is slow, and short of a window that is waiting for ever.
+    const TURN_WAITS: Duration = Duration::from_secs(30);
+
+    #[cfg(test)]
+    thread_local! {
+        /// What a test says the wait for the turn is, on its own thread: a test of a call that never answers cannot wait for half a minute, and what it says of its own thread is
+        /// not what the calls of the other tests (on theirs) meet.
+        static TEST_TURN_WAITS: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+    }
+
+    #[cfg(not(test))]
+    fn turn_waits() -> Duration {
+        TURN_WAITS
+    }
+
+    #[cfg(test)]
+    fn turn_waits() -> Duration {
+        TEST_TURN_WAITS.with(std::cell::Cell::get).unwrap_or(TURN_WAITS)
+    }
+
     /// What the tests say the quiet time is, in milliseconds: none, so that a test that asks what a call leaves in the process finds what a call always left (the DLL gone at its end),
     /// unless it takes `Stays` for its length.
     #[cfg(test)]
@@ -595,12 +621,26 @@ mod winrt {
         KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// The turn of the engine, waited for for `waits` at the most (a look every 5 ms): None where the call that holds it has not let go by then.
+    fn engine_turn(waits: Duration) -> Option<std::sync::MutexGuard<'static, ()>> {
+        let began = Instant::now();
+        loop {
+            match ENGINE.try_lock() {
+                Ok(turn) => return Some(turn),
+                // A call that panicked held it, and what it guards is nothing but the turn.
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+                Err(std::sync::TryLockError::WouldBlock) if began.elapsed() < waits => std::thread::sleep(Duration::from_millis(5)),
+                Err(std::sync::TryLockError::WouldBlock) => return None,
+            }
+        }
+    }
+
     impl Apartment {
-        fn enter() -> Apartment {
-            // A call that panicked held it, and what it guards is nothing but the turn.
-            let gate = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        /// The entry to the Runtime in the turn of the engine; None where the turn was not given within `turn_waits()`.
+        fn enter() -> Option<Apartment> {
+            let gate = engine_turn(turn_waits())?;
             // SAFETY: `RoInitialize` is given `RO_INIT_MULTITHREADED`; S_OK and S_FALSE both count an entry that `RoUninitialize` leaves, a failure counts none.
-            Apartment { entered: unsafe { RoInitialize(1) } >= 0, _gate: gate }
+            Some(Apartment { entered: unsafe { RoInitialize(1) } >= 0, _gate: gate })
         }
     }
 
@@ -669,8 +709,14 @@ mod winrt {
                 std::thread::sleep(wait);
                 continue;
             }
-            // Quiet: the turn of the engine is waited for (a call that is in the drawing holds it), and the time is looked at again, for a call that ended meanwhile has begun it anew.
-            let _turn = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Quiet: the turn of the engine is waited for (a call that is in the drawing holds it), as long as a call waits for it, and the time is looked at again, for a call that ended
+            // meanwhile has begun it anew.
+            let Some(_turn) = engine_turn(turn_waits()) else {
+                // Whoever holds the turn has not let go: this thread does not wait behind it for good. The next call that ends starts another keeper, and `leave` takes the DLL out at the
+                // end of the process if the call has come back by then. (The turn is not held here, so `KEPT` is taken without it.)
+                kept().keeper = false;
+                return;
+            };
             let mut now = kept();
             if now.ended.is_some_and(|ended| ended.elapsed() < quiet()) {
                 continue;
@@ -683,15 +729,7 @@ mod winrt {
     /// Takes the DLL out of the process now, if a call left it in: when the window quits (`pdf_pages::leave`), when the process ends by `exit` (`leave_when_the_process_ends`), and at the end
     /// of a test that made it stay. A call that is in the drawing is waited for, for `LEAVE_WAITS` at the most.
     pub fn leave() {
-        let began = Instant::now();
-        let _turn = loop {
-            match ENGINE.try_lock() {
-                Ok(turn) => break turn,
-                Err(std::sync::TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
-                Err(std::sync::TryLockError::WouldBlock) if began.elapsed() < LEAVE_WAITS => std::thread::sleep(Duration::from_millis(5)),
-                Err(std::sync::TryLockError::WouldBlock) => return,
-            }
-        };
+        let Some(_turn) = engine_turn(LEAVE_WAITS) else { return };
         let mut now = kept();
         if now.loaded {
             now.loaded = false;
@@ -909,7 +947,8 @@ mod winrt {
             if !has_header(&bytes) {
                 return Err(Trouble::Damaged);
             }
-            let _apartment = Apartment::enter();
+            // No turn within the wait: the engine is held by a call that does not come back, and the file is told as the engine tells one that it does not read.
+            let Some(_apartment) = Apartment::enter() else { return Err(Trouble::Damaged) };
             let loaded = load(&bytes)?;
             let mut total = 0u32;
             // SAFETY: as it says.
@@ -937,13 +976,16 @@ mod winrt {
             if index >= self.sizes.len() || px_w == 0 || px_h == 0 || px_w > MAX_EDGE || px_h > MAX_EDGE || u64::from(px_w) * u64::from(px_h) > MAX_PIXELS {
                 return None;
             }
-            let _apartment = Apartment::enter();
+            let _apartment = Apartment::enter()?;
             let loaded = load(&self.bytes).ok()?;
             let page = page(&loaded.document, index)?;
             let options = class("Windows.Data.Pdf.PdfPageRenderOptions", None)?.query(&OPTIONS)?;
             render(&options, &page, px_w, px_h)
         }
     }
+
+    #[cfg(test)]
+    mod turn_tests;
 
     #[cfg(test)]
     mod tests {
@@ -1023,7 +1065,7 @@ mod winrt {
 
         /// The tests that say what a call leaves in the process, or make the drawing stay between calls, take this first and hold it: what one does to the quiet time is what the calls
         /// of another meet.
-        fn alone() -> std::sync::MutexGuard<'static, ()> {
+        pub(super) fn alone() -> std::sync::MutexGuard<'static, ()> {
             static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
             ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
         }
@@ -1117,7 +1159,7 @@ mod winrt {
         fn one_turn(bytes: &[u8], index: usize, px_w: u32, px_h: u32) -> [f64; 8] {
             let mut took = [0.0; 8];
             let mark = Instant::now();
-            let apartment = Apartment::enter();
+            let apartment = Apartment::enter().expect("the turn of the engine is given");
             took[0] = ms(mark);
             let mark = Instant::now();
             let loaded = load(bytes).expect("the file is loaded");
@@ -1148,7 +1190,7 @@ mod winrt {
         /// the DLL were not unloaded between them. The time of all of it, in milliseconds.
         fn one_stay(bytes: &[u8], count: usize, px_w: u32, px_h: u32) -> f64 {
             let mark = Instant::now();
-            let apartment = Apartment::enter();
+            let apartment = Apartment::enter().expect("the turn of the engine is given");
             for index in 0..count {
                 let loaded = load(bytes).expect("the file is loaded");
                 let page = page(&loaded.document, index).expect("the page is there");
@@ -1240,6 +1282,9 @@ mod winrt {
         }
     }
 }
+
+#[cfg(test)]
+mod bmp_hostile_tests;
 
 #[cfg(test)]
 mod tests {

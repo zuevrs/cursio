@@ -150,6 +150,33 @@ fn stronger(first: Name, second: Name) -> Name {
     }
 }
 
+/// Where the list or object that begins at `open` (`{`, `[` or `(`) ends: after the bracket that closes it, the brackets inside it counted and a bracket in a string (to its closing
+/// quote or the end of its line, a backslash taking the letter after it) not. Where none closes it the text ends it: what follows a bracket that was left open belongs to it, and
+/// cannot be told from what it holds.
+fn bracket_end(chars: &[char], open: usize) -> usize {
+    let (mut depth, mut at) = (0usize, open);
+    while at < chars.len() {
+        match chars[at] {
+            '{' | '[' | '(' => depth += 1,
+            '}' | ']' | ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return at + 1;
+                }
+            }
+            quote @ ('"' | '\'') => {
+                at += 1;
+                while at < chars.len() && chars[at] != quote && chars[at] != '\n' {
+                    at += if chars[at] == '\\' { 2 } else { 1 };
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    chars.len()
+}
+
 /// The pairs of a name and a value (`name = "value"`, `"name": "value"`, `NAME=value`, `--name value`) whose name says that the
 /// value is a secret, or that are a key with a value that looks like one: the value is taken out, and its quotes stay.
 fn mask_pairs(text: &str) -> String {
@@ -201,6 +228,9 @@ fn mask_pairs(text: &str) -> String {
                 end += if chars[end] == '\\' { 2 } else { 1 };
             }
             (value_at + 1, end.min(chars.len()), true)
+        } else if kind == Name::Secret && matches!(first, '{' | '[' | '(') {
+            // A list or an object is the value, up to the bracket that closes it: what is inside it is not read as fields (`"pass": "x"` says nothing by its name).
+            (value_at, bracket_end(&chars, value_at), false)
         } else {
             let mut end = value_at;
             let lower = name.to_ascii_lowercase();
@@ -394,12 +424,19 @@ pub(crate) fn hide_home(text: &str, home: &str) -> String {
     if home.len() < 2 || !crate::os_paths::is_rooted(home) {
         return text.to_string();
     }
-    // Each spelling with the form of `\\?\` that goes with it.
+    // Each spelling with the form of `\\?\` that goes with it. The home of a share (`\\server\share\Иван`) is made whole as `\\?\UNC\server\share\Иван`, where the two backslashes
+    // are no part of it: what follows `UNC\` is the home.
     let verbatim = r"\\?\";
     let mut spellings = vec![(home.to_string(), verbatim.to_string())];
+    if cfg!(windows) && let Some(share) = home.strip_prefix(r"\\").filter(|share| !share.starts_with(['?', '.'])) {
+        spellings.push((share.to_string(), r"\\?\UNC\".to_string()));
+    }
     if cfg!(windows) && home.contains('\\') {
+        let plain = spellings.clone();
         for backslash in ["\\\\", "/"] {
-            spellings.push((home.replace('\\', backslash), verbatim.replace('\\', backslash)));
+            for (home, verbatim) in &plain {
+                spellings.push((home.replace('\\', backslash), verbatim.replace('\\', backslash)));
+            }
         }
     }
     spellings.iter().fold(text.to_string(), |text, (home, verbatim)| hide_spelled(&text, home, verbatim))
@@ -497,13 +534,18 @@ pub fn stamp(unix: u64) -> String {
 
 /// The last `most` bytes of a file, from the start of a line, as text.
 fn tail_of(path: &Path, most: u64) -> Option<String> {
-    use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
+    tail_from(&mut file, len, most)
+}
+
+/// `tail_of` for a file that was `len` bytes long when it was looked at: no more than `most` bytes are read, however much a log that is written to as it is read has grown since.
+fn tail_from<F: std::io::Read + std::io::Seek>(file: &mut F, len: u64, most: u64) -> Option<String> {
+    use std::io::{Read as _, SeekFrom};
     let skip = len.saturating_sub(most);
     file.seek(SeekFrom::Start(skip)).ok()?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
+    file.by_ref().take(most).read_to_end(&mut bytes).ok()?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     // What is cut at the front is a part of a line: it goes.
     Some(if skip > 0 { text.split_once('\n').map_or(String::new(), |(_, rest)| rest.to_string()) } else { text })
@@ -684,16 +726,29 @@ fn panes() -> String {
     }
 }
 
+/// The most log files that a report holds: the log of the server and the ones that were written last.
+const LOGS_MOST: usize = 20;
+
 /// The logs that Cursio keeps in its own folder, each as its end: a name and a text.
 fn logs() -> Vec<(String, String)> {
-    let mut found: Vec<PathBuf> = vec![config::log_path()];
-    if let Ok(entries) = std::fs::read_dir(config::logs_dir()) {
-        let mut others: Vec<PathBuf> = entries
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.extension().is_some_and(|extension| extension == "log") && *path != config::log_path())
+    logs_in(&config::logs_dir(), &config::log_path())
+}
+
+/// The logs of `folder`: `main` and the others of the folder, the `LOGS_MOST` that were written last at the most (a program that leaves a log for each run fills a folder with them).
+fn logs_in(folder: &Path, main: &Path) -> Vec<(String, String)> {
+    let mut found: Vec<PathBuf> = vec![main.to_path_buf()];
+    if let Ok(entries) = std::fs::read_dir(folder) {
+        let mut others: Vec<(std::time::SystemTime, PathBuf)> = entries
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "log") && entry.path() != main)
+            .map(|entry| (entry.metadata().and_then(|meta| meta.modified()).unwrap_or(std::time::UNIX_EPOCH), entry.path()))
             .collect();
-        others.sort();
-        found.extend(others);
+        // The ones written last stay, and they are in the order of their names as they were.
+        others.sort_by(|one, other| other.cmp(one));
+        others.truncate(LOGS_MOST - 1);
+        let mut kept: Vec<PathBuf> = others.into_iter().map(|(_, path)| path).collect();
+        kept.sort();
+        found.extend(kept);
     }
     found
         .into_iter()
@@ -731,17 +786,18 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::DirBuilder::new().recursive(true).mode(mode).create(dir)
 }
 
-/// A file that only the person can read, from the first byte.
+/// A file that only the person can read, from the first byte, and that is whole or not at all: it is made beside the place and takes it by a rename (`atomic_file`), so a write that
+/// stops half way leaves no half of a file where a report's file is to be.
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write as _;
-    use crate::os_fs::OpenOptionsExt as _;
-    let mode = 0o600;
-    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(path)?.write_all(text.as_bytes())
+    crate::atomic_file::write(path, text.as_bytes(), crate::atomic_file::PRIVATE)
 }
 
 /// Makes `archive`, a zip of the folder `stem` in `out`: with the `zip` that a Mac and a Linux have and, where there is none,
 /// with the `tar` that comes with Windows (it writes a zip for a name that ends in `.zip`). True when the archive is there.
 fn make_zip(out: &Path, stem: &str, archive: &Path) -> bool {
+    // A zip of this name that a report of the same second left is taken away first: `zip` adds to the one that is there, so what that report had and this one has not stays in it,
+    // and a `zip` that fails would be taken for one that worked, since an archive is there.
+    let _ = std::fs::remove_file(archive);
     let run = |mut command: std::process::Command| {
         command.current_dir(out).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         command.status().is_ok_and(|status| status.success() && archive.exists())
@@ -848,7 +904,8 @@ fn names_in(folder: &Path) -> Vec<String> {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            // A link is a name in the folder and what it leads to is not in it (and may lead round to the folder it stands in): only a folder of its own is gone into.
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 walk(base, &path, into);
             } else if let Ok(name) = path.strip_prefix(base) {
                 into.push(name.display().to_string());
@@ -906,6 +963,12 @@ pub fn command(args: &[String]) -> i32 {
 mod hostile_tests;
 #[cfg(test)]
 mod home_tests;
+#[cfg(test)]
+mod share_home_tests;
+#[cfg(test)]
+mod masked_values_tests;
+#[cfg(test)]
+mod files_tests;
 #[cfg(test)]
 mod system_tests;
 #[cfg(test)]
