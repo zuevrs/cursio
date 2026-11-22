@@ -24,8 +24,8 @@ pub(super) const OPEN_USAGE: &str = "usage: cursio [PATH]
 
 Opens a folder as a tab in Cursio, with a Terminal in it. `cursio .` is the folder you are in, and `cursio` typed alone in a terminal does
 the same. A file is shown in Cursio's viewer. Cursio is started when it is not running, and comes to the front.
-With --machine NAME the folder is one of that Computer's, written in full (/home/me/app), and its tab opens behind the front one with a
-note, as a tab that a program opened does.
+With --machine NAME the folder is one of that Computer's, written in full (/home/me/app, or C:\\Users\\me\\app on a Windows one), and its tab
+opens behind the front one with a note, as a tab that a program opened does.
 ";
 
 /// What `cursio -e --help` says.
@@ -380,15 +380,29 @@ fn open_here(path: &Path, kind: Kind, person: bool, doors: &mut dyn Doors) -> Do
 /// `cursio open PATH --machine NAME`: a tab in a folder of that Computer, behind the front one. The path is the other computer's, so it is
 /// written in full.
 fn open_on_computer(typed: &str, nothing_typed: bool) -> Done {
-    if nothing_typed {
-        return Err("which folder? With --machine, the folder is one of that Computer's, written in full (cursio open /home/me/app --machine NAME)".to_string());
-    }
-    if !typed.starts_with('/') {
-        return Err(format!("{typed}: with --machine the folder is one of that Computer's, so it is written in full (/home/me/app)"));
-    }
+    let windows = machine().and_then(|machine| machine.command.as_deref()).is_some_and(crate::remote_windows::is_windows_command);
+    folder_of_computer(typed, nothing_typed, windows)?;
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
     open_shell_behind(typed, caller)
+}
+
+/// What `open_on_computer` makes of the folder that was typed: nothing where it is one of that Computer's written in full, and else the words that say what to type (as that Computer writes it).
+pub(super) fn folder_of_computer(typed: &str, nothing_typed: bool, windows: bool) -> Result<(), String> {
+    let example = if windows { r"C:\Users\me\app" } else { "/home/me/app" };
+    if nothing_typed {
+        return Err(format!("which folder? With --machine, the folder is one of that Computer's, written in full (cursio open {example} --machine NAME)"));
+    }
+    if !written_in_full(typed, windows) {
+        return Err(format!("{typed}: with --machine the folder is one of that Computer's, so it is written in full ({example})"));
+    }
+    Ok(())
+}
+
+/// Whether `typed` is a folder written in full as the computer writes one: from `/` for a Unix, and for a Windows computer also a drive (`C:\x`, `C:/x`) or a share (`\\server\share`). A variable
+/// (`%USERPROFILE%\x`) is not written in full: it is a place only once the computer has read it.
+fn written_in_full(typed: &str, windows: bool) -> bool {
+    typed.starts_with('/') || (windows && !typed.starts_with('%') && crate::remote_windows::is_dir(typed))
 }
 
 /// One tab with a shell in `folder`, opened through the server and left behind the front one, with the note and the Go button of a tab that

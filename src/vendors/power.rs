@@ -472,7 +472,7 @@ fn ends_before_redirect(word: &str) -> bool {
 }
 
 /// A line as the commands it holds, each as its words with the quotes taken off: the shell's own way to cut a line (`;`, `&&`, `||`, `|`, `&`,
-/// a new line, and the brackets that hold `$( )`), so that `cd src && claude --flag` is two commands and a quoted prompt is one word. The `&` of a redirection is no end of a command: in
+/// a new line or a Return, and the brackets that hold `$( )`), so that `cd src && claude --flag` is two commands and a quoted prompt is one word. The `&` of a redirection is no end of a command: in
 /// `2>&1`, `>&2`, `<&3` and `&>file` it stays in its word, so that what stands after it is still the command's own words, as it is after `> file`. A bare `<`, `>` or `&>` ends the word before it, as a shell reads it
 /// (`claude>/dev/tty --flag` is `claude --flag` with its output sent to a file), and it begins the next word with what is glued after it (`ends_before_redirect`). What is read is bounded: the first `LINE`
 /// characters, within what `budget` has left (which is charged for them), as many commands as it has left, and `HELD` words of each (the others are cut and not kept); where that leaves
@@ -540,13 +540,17 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
             '\\' => {
                 open = true;
                 match chars.next() {
+                    // A backslash before the end of a line joins the next line to it, and a Return that comes with a new line (CR LF) is one end of a line.
+                    Some('\r') => {
+                        chars.next_if_eq(&'\n');
+                    }
                     Some('\n') | None => {}
                     Some(next) => word.push(next),
                 }
             }
             '#' if !open => {
                 for inner in chars.by_ref() {
-                    if inner == '\n' {
+                    if matches!(inner, '\n' | '\r') {
                         break;
                     }
                 }
@@ -560,7 +564,8 @@ fn split_line(line: &str, budget: &mut Budget) -> Vec<Vec<String>> {
                 open = true;
                 word.push('&');
             }
-            '\n' | ';' | '&' | '|' | '(' | ')' | '`' => {
+            // A Return ends a line as a new line does (a terminal makes the one of the other: what is typed into a pane ends its line with a Return), so what follows it is a command of its own.
+            '\n' | '\r' | ';' | '&' | '|' | '(' | ')' | '`' => {
                 end_word(&mut words, &mut word, &mut open, &mut budget.cut);
                 if !words.is_empty() {
                     commands.push(std::mem::take(&mut words));

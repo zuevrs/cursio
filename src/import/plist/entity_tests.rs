@@ -3,14 +3,17 @@
 //! as many passes over the rest of the text, and the import did not come back.
 
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[test]
 fn a_text_of_ampersands_that_nothing_closes_is_read_in_the_time_of_its_length() {
     let text = "&".repeat(500_000);
-    let began = Instant::now();
+    // The time that this thread used, and not the time that passed: a machine that is busy makes the wall clock long for a read that is not (it flaked in a gate under load and passed alone),
+    // and a read that goes to the end of the text for each `&` is minutes of work on any machine.
+    let began = crate::testkit::mutate::thread_cpu_time();
     assert_eq!(unescape(&text), text);
-    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(3)), "took {:?}", began.elapsed());
+    let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(began);
+    assert!(took < Duration::from_secs(3), "took {took:?} of this thread's CPU time");
 }
 
 #[test]

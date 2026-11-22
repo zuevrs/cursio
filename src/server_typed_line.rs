@@ -21,6 +21,10 @@
 //! gives it back when all of it is written or when it is refused: one piece of an agent at a time for each pane, in the order that it is read and written. What the right does not cover is a
 //! piece that is held until the pane is idle (`--when-idle`): it is read when it is asked for and written when the pane is idle, so a piece that comes in between is written before it and the
 //! line that was kept is not the one that the shell holds for that pair.
+//!
+//! The pieces are kept whoever sent them. What a person sends from a command line (a request with no sender) is typed into the same line, so it is in what the next piece of an agent is read
+//! with, held or not; it is the agent's piece that is judged (a person asks for what they like, and the piece of a person is never refused), and it is judged as the line that it makes with
+//! the person's.
 
 use super::*;
 use crate::vendors::power;
@@ -351,19 +355,16 @@ fn goes_on(chars: &[char]) -> bool {
 }
 
 impl Server {
-    /// What an agent's typing makes of the pane's line, for a start that it may spell over several writes (`Line`): `Say` and `Keys` from an agent into a plain shell, and none for
-    /// any other. A person typing (a request with no sender) takes the line over, so what an agent typed before is forgotten; a pane that is no plain shell, or is not there, has no line to
-    /// keep (text for an agent's pane is a prompt and starts nothing).
+    /// What a typing makes of the pane's line, for a start that may be spelled over several writes (`Line`): `Say` and `Keys` into a plain shell, and none for any other. The sender is not
+    /// what is read here: a piece that a person sends from a command line (a request with no sender) is in the line that the shell holds as much as an agent's piece is, so it is kept and
+    /// the next piece of an agent is read with it. Whom the line is judged for is the business of `check_power_floor`, which lets a person's piece through whatever it makes. A pane that is
+    /// no plain shell, or is not there, has no line to keep (text for an agent's pane is a prompt and starts nothing).
     pub(super) fn typing_of(&self, request: &Request) -> Result<Option<Typing>, String> {
-        let (pane, from, input) = match request {
-            Request::Say { pane, text, enter, from, .. } => (*pane, *from, Typed::Text { text, enter: *enter }),
-            Request::Keys { pane, keys, from, .. } => (*pane, *from, Typed::Keys(keys)),
+        let (pane, input) = match request {
+            Request::Say { pane, text, enter, .. } => (*pane, Typed::Text { text, enter: *enter }),
+            Request::Keys { pane, keys, .. } => (*pane, Typed::Keys(keys)),
             _ => return Ok(None),
         };
-        if from.is_none() {
-            self.forget_typing(pane);
-            return Ok(None);
-        }
         self.typing_into(pane, &input)
     }
 
@@ -390,12 +391,5 @@ impl Server {
             lock(&target.inner).typed_line = typing.after;
         }
         typing.writing
-    }
-
-    /// A person has the pane's line now: what an agent typed into it is no part of what it holds.
-    pub(super) fn forget_typing(&self, pane: u32) {
-        if let Some(target) = self.pane(pane) {
-            lock(&target.inner).typed_line = Line::default();
-        }
     }
 }

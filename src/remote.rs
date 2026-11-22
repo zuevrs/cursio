@@ -1286,6 +1286,25 @@ impl Over {
     }
 }
 
+/// Whether the start of a program that failed with `error` is worth trying again for a moment (the program's file is held open by what wrote it, or the system has no room for one more
+/// process or file just now). The number in an error is what the system says, and each system has its own: `raw_os_error` is an `errno` on a Unix and a code of Windows on Windows, and the
+/// numbers of the one are other things in the other (11 is `EAGAIN` there and a program of the wrong format here), so the two are told apart where it is read.
+pub(crate) fn spawn_may_clear(error: &io::Error) -> bool {
+    if error.kind() == io::ErrorKind::WouldBlock {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        matches!(error.raw_os_error(), Some(libc::ETXTBSY | libc::EMFILE | libc::ENFILE | libc::EAGAIN))
+    }
+    #[cfg(windows)]
+    {
+        // ERROR_TOO_MANY_OPEN_FILES, ERROR_NOT_ENOUGH_MEMORY, ERROR_SHARING_VIOLATION (the file of the program is still held by what wrote it, or by a scan of it) and
+        // ERROR_NO_SYSTEM_RESOURCES.
+        matches!(error.raw_os_error(), Some(4 | 8 | 32 | 1450))
+    }
+}
+
 impl Over {
     fn start(&self, script: &str, pipe_in: bool) -> Result<Child, String> {
         let mut command = ssh_command(&self.program, ssh_args_to_run(&self.machine, remote_line(script)));
@@ -1297,11 +1316,7 @@ impl Over {
                 .stderr(Stdio::piped());
             match command.spawn() {
                 Ok(child) => return Ok(child),
-                Err(error)
-                    if (error.kind() == io::ErrorKind::WouldBlock
-                        || matches!(error.raw_os_error(), Some(libc::ETXTBSY | libc::EMFILE | libc::ENFILE | libc::EAGAIN)))
-                        && std::time::Instant::now() < deadline =>
-                {
+                Err(error) if spawn_may_clear(&error) && std::time::Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 Err(error) => return Err(format!("cannot run {}: {}", self.program, crate::io_words::why_not_run(&self.program, &error))),
@@ -1616,6 +1631,31 @@ mod tests {
         // Made from a commit, or said to be what it is: never nothing.
         assert!(!crate::BUILD.is_empty());
         assert!(!crate::BUILD.contains(char::is_whitespace), "{}", crate::BUILD);
+    }
+
+    /// A start that failed is tried again for a moment where the system has no room just now, and the numbers that say so are those of the system the program runs on: an `errno` of a Unix and a code
+    /// of Windows are not the same numbers (11 is `EAGAIN` there, and here a program of the wrong format).
+    #[test]
+    fn a_start_that_failed_for_want_of_room_is_tried_again_by_the_codes_of_the_system_it_ran_on() {
+        let code = |number: i32| io::Error::from_raw_os_error(number);
+        assert!(spawn_may_clear(&io::Error::from(io::ErrorKind::WouldBlock)));
+        if cfg!(windows) {
+            // ERROR_TOO_MANY_OPEN_FILES, ERROR_NOT_ENOUGH_MEMORY, ERROR_SHARING_VIOLATION (the file of the program is still held by what wrote it, or by a scan of it), ERROR_NO_SYSTEM_RESOURCES.
+            for number in [4, 8, 32, 1450] {
+                assert!(spawn_may_clear(&code(number)), "Windows' code {number} says that there is no room for the moment");
+            }
+            // What `libc` calls EAGAIN, EMFILE, ENFILE and ETXTBSY are other errors there (a program of the wrong format, a bad length, a failed check, a disk that is not DOS's): none passes by itself.
+            for number in [11, 23, 24, 26] {
+                assert!(!spawn_may_clear(&code(number)), "Windows' code {number} is no sign of a crowded system");
+            }
+        } else {
+            for number in [libc::ETXTBSY, libc::EMFILE, libc::ENFILE, libc::EAGAIN] {
+                assert!(spawn_may_clear(&code(number)), "errno {number} says that there is no room for the moment");
+            }
+        }
+        // A program that is not there, or that may not be run, is not waited for on any system.
+        assert!(!spawn_may_clear(&code(if cfg!(windows) { 2 } else { libc::ENOENT })));
+        assert!(!spawn_may_clear(&code(if cfg!(windows) { 5 } else { libc::EACCES })));
     }
 
     #[cfg(unix)]
