@@ -1,4 +1,4 @@
-//! The text of the pages: what the person types into a page, and where the input method's windows stand while they do (row 25 of the plan for the Windows page). What is dragged into a page is row 26's.
+//! The text of the pages: what the person types into a page, and where the input method's windows stand while they do (row 25 of the plan for the Windows page). What is dragged into a page is `drops`' (row 26).
 //!
 //! WHO TYPES. The text of a page is made by the system for the page's own window and not by the host. The keyboard is in the page's widget window once the page has it (`keys`: a `Chrome_WidgetWin_0` of this program and this
 //! thread), and the window's message loop (GPUI Fast's: `GetMessageW`, `TranslateMessage`, `DispatchMessageW`) translates the keys there as it does for any window of the thread: the characters of the layout in use, a

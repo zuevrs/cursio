@@ -50,6 +50,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
+use windows::Win32::System::Com::IDataObject;
 use windows::Win32::UI::WindowsAndMessaging::{SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_ACTION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
 
 /// The kinds of `SendMouseInput` that stand alone (`COREWEBVIEW2_MOUSE_EVENT_KIND`, which are the numbers of the messages of Windows): the others are a button's, and go with it (`button`).
@@ -104,19 +105,37 @@ pub(super) struct Message {
     pub at: (i32, i32),
 }
 
+/// One step of a drag that comes from outside the window (a file from a folder, a link, some text) and is over the page, as the system's drop target is told of it (`drops`): the keys that are down (the `MK_`
+/// bits), the point in the page's own pixels (the card's corner is (0, 0), as the mouse's point is: `Card::local`) and the effects that the source allows (the `DROPEFFECT_` bits). The data is the source's own
+/// object, which the page reads from.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Drag<'a> {
+    Enter { data: &'a IDataObject, keys: u32, at: (i32, i32), effect: u32 },
+    Over { keys: u32, at: (i32, i32), effect: u32 },
+    Leave,
+    Drop { data: &'a IDataObject, keys: u32, at: (i32, i32), effect: u32 },
+}
+
 /// What a page takes of the mouse: the system's own is `web::Web`, a test's is a stand-in that writes what it is sent. A call that the page refuses comes back as its words.
 pub(super) trait Pointed {
     /// The page is sent one message.
     fn mouse(&self, message: Message) -> Result<(), String>;
     /// The system's number of the cursor that the page asks for (one of the `IDC_*` cursors; 0 where it is a cursor of the page's own image, or where the page has said none).
     fn cursor(&self) -> u32;
+    /// The page is sent one step of a drag from outside the window. What comes back is the effect that the page answers with (`DROPEFFECT_NONE`, 0, where it takes nothing). A page that takes no drags refuses.
+    fn drag(&self, step: Drag<'_>) -> Result<u32, String> {
+        let _ = step;
+        Err("this page takes no drags".to_string())
+    }
 }
 
-/// Where the card of the page in front stands: its corner in the window's pixels, and the window's scale (the one that GPUI divided the pixels by to make the points of an event).
+/// Where the card of the page in front stands: its corner and its size in the window's pixels, and the window's scale (the one that GPUI divided the pixels by to make the points of an event).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Card {
     pub left: i32,
     pub top: i32,
+    pub width: i32,
+    pub height: i32,
     pub scale: f32,
 }
 
@@ -125,6 +144,16 @@ impl Card {
     fn at(self, position: Point<Pixels>) -> (i32, i32) {
         let pixel = |points: Pixels| (points.as_f32() * self.scale).round() as i32;
         (pixel(position.x) - self.left, pixel(position.y) - self.top)
+    }
+
+    /// Whether the window's pixel `point` is in the card: its corner is, and the pixels past its far edge are not (a card of 700 by 500 at 50, 50 ends at the pixel 749, 549).
+    pub(super) fn holds(self, point: (i32, i32)) -> bool {
+        (self.left..self.left.saturating_add(self.width)).contains(&point.0) && (self.top..self.top.saturating_add(self.height)).contains(&point.1)
+    }
+
+    /// The window's pixel `point` as the page's own pixel, the card's corner being (0, 0): what `at` makes of an event's point, for a point that is already in the window's pixels.
+    pub(super) fn local(self, point: (i32, i32)) -> (i32, i32) {
+        (point.0 - self.left, point.1 - self.top)
     }
 }
 
@@ -399,6 +428,11 @@ impl Mouse {
         self.tell(page.as_ref(), owed);
     }
 
+    /// The page in front and where its card stands, as the last frame told (`aim`): what a drag from outside the window is forwarded to (`drops`). None where no page is in front.
+    pub(super) fn aimed(&self) -> Option<Aim> {
+        self.inner.borrow().aim.clone()
+    }
+
     /// The cursor that the page in front asks for, while the pointer is over it; none where it is not, or where no page is in front: the window shows its own then. The page's own number is turned into the style that the
     /// toolkit draws for it (`cursor`).
     pub(super) fn cursor(&self) -> Option<CursorStyle> {
@@ -452,7 +486,7 @@ mod tests {
     use std::cell::Cell;
 
     /// The card of the pictures at 125 percent: at 50, 50 in the window's pixels.
-    const CARD: Card = Card { left: 50, top: 50, scale: 1.25 };
+    const CARD: Card = Card { left: 50, top: 50, width: 700, height: 500, scale: 1.25 };
 
     const SETTINGS: Wheel = Wheel { lines: 3, chars: 3 };
 
@@ -587,7 +621,7 @@ mod tests {
     fn the_point_is_the_pixel_that_the_system_said_less_the_corner_of_the_card_at_100_125_and_150_percent() {
         // The same pixel of the window, 300 by 200, in a card at 100, 80 pixels: the page's pixel is 200 by 120 at every scale; the points of the event are what GPUI Windows makes of it.
         for scale in [1.0_f32, 1.25, 1.5] {
-            let card = Card { left: 100, top: 80, scale };
+            let card = Card { left: 100, top: 80, width: 400, height: 300, scale };
             let event = PlatformInput::MouseMove(MouseMoveEvent { position: points(300, 200, scale), pressed_button: None, modifiers: no_keys() });
             let mut forward = Forward::default();
             assert_eq!(forward.step(&event, card, &settings).expect("a move").messages, [message(512, 0, 0, 200, 120)], "at {scale}");
@@ -603,7 +637,7 @@ mod tests {
     fn the_pixel_that_the_system_said_comes_back_for_every_pixel_at_every_scale_of_a_screen() {
         // GPUI Windows divides by the scale (in 32 bits) and the forwarder multiplies by it: not one pixel of a 4K screen may come back as its neighbour, at the scales that Windows offers and the odd ones.
         for scale in [1.0_f32, 1.1, 1.25, 1.33, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5, 4.0, 5.0] {
-            let card = Card { left: 0, top: 0, scale };
+            let card = Card { left: 0, top: 0, width: 400, height: 300, scale };
             for pixel in 0..4400 {
                 let at = card.at(points(pixel, 4399 - pixel, scale));
                 assert_eq!(at, (pixel, 4399 - pixel), "at scale {scale}");
@@ -943,7 +977,7 @@ mod tests {
         let page = setup.page("a");
         setup.aim(&page, CARD);
         setup.input(&moved_to(125, 100, None, no_keys()));
-        setup.aim(&page, Card { left: 100, top: 80, scale: 1.25 });
+        setup.aim(&page, Card { left: 100, top: 80, width: 400, height: 300, scale: 1.25 });
         setup.input(&moved_to(125, 100, None, no_keys()));
         assert_eq!(setup.log(), ["a 512 0x0 0 75,50", "a 512 0x0 0 25,20"]);
     }
@@ -1087,5 +1121,41 @@ mod tests {
         mouse.aim(Some((again.clone() as Rc<dyn Pointed>, CARD)));
         mouse.input(&moved_to(125, 100, None, no_keys()), &settings);
         assert_eq!(again.1.get(), 2);
+    }
+
+    #[test]
+    fn the_card_holds_its_corner_and_its_pixels_up_to_the_far_edge_and_says_the_pages_own_pixel_of_a_pixel_of_the_window() {
+        assert!(CARD.holds((50, 50)), "the corner is in the card");
+        assert!(CARD.holds((749, 549)), "and so is the last pixel of a card of 700 by 500 at 50, 50");
+        for outside in [(49, 50), (50, 49), (750, 50), (50, 550), (750, 550), (-5, -5), (i32::MAX, i32::MAX), (i32::MIN, i32::MIN)] {
+            assert!(!CARD.holds(outside), "{outside:?} is past the card");
+        }
+        assert!(!Card { left: i32::MAX - 1, top: 0, width: 10, height: 10, scale: 1.0 }.holds((i32::MAX, 5)), "a card that would reach past the largest pixel does not wrap");
+        assert_eq!(CARD.local((300, 235)), (250, 185), "the card's corner is the page's (0, 0)");
+        assert_eq!(CARD.local((50, 50)), (0, 0));
+        assert_eq!(CARD.local((10, 10)), (-40, -40), "a point that is not in the card is said from the corner all the same");
+        assert_eq!(CARD.local((300, 235)), CARD.at(points(300, 235, 1.25)), "the same pixel as the page's own pixel that an event at that pixel is sent as");
+    }
+
+    #[test]
+    fn the_page_in_front_and_its_card_are_what_the_last_frame_told_and_none_after_a_frame_with_none() {
+        let setup = setup();
+        assert!(setup.mouse.aimed().is_none(), "no frame has told yet");
+        let page = setup.page("a");
+        setup.aim(&page, CARD);
+        let (aimed, card) = setup.mouse.aimed().expect("the page in front");
+        assert_eq!(card, CARD);
+        assert!(same_page(&aimed, &(page.clone() as Rc<dyn Pointed>)));
+        setup.mouse.aim(None);
+        assert!(setup.mouse.aimed().is_none(), "a frame with no card");
+    }
+
+    #[test]
+    fn a_page_that_takes_no_drags_refuses_them_in_words() {
+        let setup = setup();
+        let page = setup.page("a");
+        let (data, _) = stand_in::data_object();
+        let why = page.drag(Drag::Enter { data: &data, keys: 0, at: (1, 1), effect: 1 }).expect_err("a stand-in of the mouse takes no drags");
+        assert_eq!(why, "this page takes no drags");
     }
 }

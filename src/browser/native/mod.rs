@@ -190,6 +190,13 @@ pub trait Host {
     fn cursor(&self) -> Option<gpui_kit::CursorStyle> {
         None
     }
+    /// Whether a drag from outside the window (files from a folder, a link, some text) is in the window now. The window's own drop target (GPUI Fast's) is the one that the system gives such a drag to, and a page that is
+    /// drawn into the window's composition is not a window that it could give it to, so the host gives the drag that is over the page to the page itself: the page must stay where it stands for as long as the drag is in
+    /// the window, or there is nothing to give it to. Only Windows has pages of that kind.
+    #[cfg(all(windows, feature = "native-browser"))]
+    fn dragged_in(&self) -> bool {
+        false
+    }
 }
 
 /// Who has the keyboard of `window`, asked of the system, for a window that has no pages to ask: a page that was taken out of the window a moment ago may have left the keyboard with
