@@ -644,8 +644,11 @@ impl Workspace {
             web::Event::Act(act) => self.native_act(act, window, cx),
             // A chord of the window's, kept from the page: the window runs it as it runs one that came to it by itself, through its keymap. That is done when this update is over, as the keys that are given back to the window
             // are (`keymap::listen`): a chord runs the handlers of the views, and this view is being updated now.
+            // A press that runs nothing is told in the log: the page was not given the key either, so the keymap and what the table says would disagree.
             web::Event::Chord(stroke) => cx.defer_in(window, move |_, window, cx| {
-                window.dispatch_keystroke(Self::keystroke_of(&stroke), cx);
+                if !window.dispatch_keystroke(Self::keystroke_of(&stroke), cx) {
+                    warn!("a key that was kept from the page ran nothing in the window: {stroke:?}");
+                }
             }),
             // `native_hears` draws the window again once it has heard everything, and the pages are laid out in that frame: the page that was made is shown there if its tab is in front.
             web::Event::Made { .. } => {}
