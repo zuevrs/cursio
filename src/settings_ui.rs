@@ -735,24 +735,21 @@ fn room_over(before: Laid, next: Laid) -> f32 {
 }
 
 /// What one agent has of Cursio's tools: whether it is on this Mac, and what
-/// its own list says.
+/// its own list says (for an agent whose list Cursio does not change it says nothing: its row says why).
 struct ToolEntry {
-    agent: mcp_setup::Agent,
+    agent: welcome::Agent,
     here: bool,
     standing: mcp_setup::Standing,
 }
 
-/// What every agent that can have the tools has of them, as it is now.
+/// What every agent has of Cursio's tools, as it is now: a row for every card, the ones on this Mac first (`tools_page::rows_of`).
 fn read_tools() -> Vec<ToolEntry> {
     let exe = std::env::current_exe().unwrap_or_default();
-    mcp_setup::Agent::all()
-        .iter().copied()
-        .map(|agent| ToolEntry {
-            agent,
-            here: mcp_setup::installed(agent),
-            standing: mcp_setup::standing(mcp_setup::listed(agent), &exe),
-        })
-        .collect()
+    tools_page::rows_of(
+        mcp_setup::every_card(),
+        |vendor| mcp_setup::program_of_card(vendor).is_some(),
+        |agent| mcp_setup::standing(mcp_setup::listed(agent), &exe),
+    )
 }
 
 /// What the Tools page says when the system cannot tell where Cursio's own program is, and so no agent can be given the program that serves
@@ -1027,7 +1024,7 @@ pub struct SettingsView {
     /// until the page is left.
     tools_said: Vec<(mcp_setup::Agent, String, bool)>,
     /// The agent whose row of the Tools page is open (what it has and can do, and `Take away`): one at a time.
-    tools_open: Option<mcp_setup::Agent>,
+    tools_open: Option<welcome::Agent>,
     /// Whether Claude Code's status line is Cursio's, which is how Cursio is told its limits, and whether that is
     /// being changed; what went wrong when it was, until the page is left.
     claude_limits: bool,
@@ -2435,7 +2432,7 @@ impl SettingsView {
                 };
                 // A change that went wrong opens the row that says why: the word on the row has not changed, and nothing else would tell.
                 if said.1 {
-                    this.tools_open = Some(agent);
+                    this.tools_open = Some(welcome::Agent::from(agent.id()));
                 }
                 this.tools_said.push((agent, said.0, said.1));
                 cx.notify();

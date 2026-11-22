@@ -4,7 +4,8 @@
 
 use super::tools_calm::{press_on, tools_window};
 use super::*;
-use mcp_setup::{Agent, Standing};
+use crate::welcome::Agent;
+use mcp_setup::Standing;
 
 #[gpui_kit::test]
 fn pi_says_in_one_line_under_its_row_that_its_tools_are_kept_and_not_handed_to_it_and_no_other_agent_says_it(cx: &mut TestAppContext) {

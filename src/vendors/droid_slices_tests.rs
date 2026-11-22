@@ -119,6 +119,7 @@ fn it_reads_no_session_file_and_its_hooks_are_the_card_s_own_to_write_since_a_lo
     assert!(spec.asked_sessions.is_some(), "what it lists is what it says when it is asked");
     assert_eq!(crate::sessions::Product::try_from(by_key("droid").unwrap()), Ok(crate::sessions::Product::Droid), "so it is a product to go back to");
     // Mended to the new fact (the real Droid 1.17.0, `droid_hooks_tests`): its hooks are seen, so `cursio hooks install droid` writes them, and the pin that said "nothing to install" (and ran the command, which
-    // now writes into a folder) is gone. What the command does is pinned on a folder of the test's own there; this test never touches the home of the machine. Its list of servers is not written to by Cursio.
-    assert!(spec.hooks.is_some() && !spec.mcp_install, "its hooks are written by the card, and nothing is written to its list of servers");
+    // now writes into a folder) is gone. What the command does is pinned on a folder of the test's own there; this test never touches the home of the machine. Mended again (A1061b item 2, 2026-11-22): its list
+    // of servers is put on by its own command, which was run against a real Droid, so `mcp_install` is true.
+    assert!(spec.hooks.is_some() && spec.mcp_install, "its hooks are written by the card, and its list of servers by its own command");
 }

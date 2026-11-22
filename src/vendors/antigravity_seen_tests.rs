@@ -239,7 +239,6 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
     for owed in [
         "the stdin of a hook of a screen run",
         "a turn that calls one of Cursio's own tools through `--tools`",
-        "whether an entry of only `command` and `args` is taken by `agy mcp list`",
         "`agy plugin install` and where a plugin is kept",
         "the commands and the subagents of the Customize view",
         "which route its sign-in takes and whether that sign-in writes `modelProvider` into its settings",
@@ -253,7 +252,9 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
     assert!(!said.contains("an update feed (it replaces itself"));
     // Each of them is a cell that stays empty or off, and not a guess.
     let spec = card();
-    assert!(!spec.mcp_install && spec.mcp_cli_setup.is_none(), "Cursio's tools are not put on its list until an entry of its own shape is seen to be taken");
+    // Mended to the new fact (A1061b item 2, 2026-11-22: the orchestrator ran `agy mcp add cursio -- PROGRAM mcp`, `agy mcp list` and `agy mcp remove cursio` against a real 1.5.14 in a private home, and the entry
+    // that `add` wrote was listed as `enabled`): Cursio's tools are put on its list by its own command, so the question of an entry of fewer keys is gone from the header and the card is on.
+    assert!(spec.mcp_install && spec.mcp_cli_setup.is_some(), "Cursio's tools are put on its list by the command that was run");
     // A Thread that came back from its own screen (a window) is not one that was let go of while quiet, and no handshake of it is kept in `traces/`: so it is still not let go of, and the card says why.
     let why = spec.wake.why_not().expect("not let go of until a handshake of it is recorded");
     assert!(why.contains("came back from its own screen") && why.contains("let go of while quiet") && why.contains("`traces/`"), "{why}");

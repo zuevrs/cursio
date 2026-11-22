@@ -94,8 +94,8 @@ fn tools_here(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Se
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             view.tools = vec![
-                ToolEntry { agent: mcp_setup::Agent::Claude, here: true, standing: mcp_setup::Standing::Absent },
-                ToolEntry { agent: mcp_setup::Agent::Codex, here: false, standing: mcp_setup::Standing::Absent },
+                ToolEntry { agent: welcome::Agent::Claude, here: true, standing: mcp_setup::Standing::Absent },
+                ToolEntry { agent: welcome::Agent::Codex, here: false, standing: mcp_setup::Standing::Absent },
             ];
             cx.notify();
         })

@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::mcp::Options;
+use crate::vendors::VendorId;
 use mcp_setup::Standing;
 
 /// The page's one sentence: it says what to do with the two lists, since the page has no heading over either.
@@ -121,13 +122,19 @@ fn costs() -> &'static [crate::mcp::cost::Served; 3] {
     COSTS.get_or_init(|| LEVELS.each_ref().map(|level| crate::mcp::cost::served_by(&level.set.options())))
 }
 
-/// The quiet line under the card of the levels, for the level that is chosen: what it adds to an agent that holds the tools, `Cursio adds 44 tools, about 11,600 tokens` (b1413). The
+/// The quiet line under the card of the levels, for the level that is chosen: what it adds to each agent that takes the tools, `Cursio adds 44 tools, about 11,600 tokens, to each agent that
+/// takes them` (b1413; the last words are A1061b item 4: the count is of what an agent is given, and an agent whose list Cursio does not change is not in it, its row says why). The
 /// count is the one the budget test holds to its lines (`mcp::cost::served_by`); the tokens are an estimate from the bytes of the list and of the instructions, so they are said to
 /// the nearest hundred and with `about`. None where no level is chosen (a project whose Threads have no tools) or where the level serves nothing: the page says nothing then.
 pub(super) fn cost_words(chosen: Option<config::ToolsSet>) -> Option<String> {
-    let served = costs()[LEVELS.iter().position(|level| Some(level.set) == chosen)?];
+    counts_of(chosen).map(|(tools, tokens)| tr_f!("Cursio adds {tools} tools, about {tokens} tokens, to each agent that takes them", tools = tools, tokens = tokens))
+}
+
+/// What a level serves as the two pieces of a quiet line say it: the count of tools and the tokens to the nearest hundred, each with its comma. None for no level, or for one that serves nothing.
+fn counts_of(set: Option<config::ToolsSet>) -> Option<(String, String)> {
+    let served = costs()[LEVELS.iter().position(|level| Some(level.set) == set)?];
     let tokens = (served.tokens() + 50) / 100 * 100;
-    (served.tools > 0).then(|| format!("Cursio adds {} tools, about {} tokens", crate::diff::thousands(served.tools), crate::diff::thousands(tokens)))
+    (served.tools > 0).then(|| (crate::diff::thousands(served.tools), crate::diff::thousands(tokens)))
 }
 
 /// How one agent stands with the tools: what a row says of it and what can be done.
@@ -147,6 +154,8 @@ pub(super) enum Stands {
     Elsewhere { command: String, gone: bool },
     /// Its list could not be read.
     Cannot(String),
+    /// It is here and Cursio does not put tools on its own list (`mcp_setup::apart`): why, and the name it is said with in the one line that tells the person what they can do.
+    Apart(mcp_setup::Apart, &'static str),
 }
 
 /// How an agent stands: whether it is here, what its own list says, whether the window is changing it, and what the chosen level is
@@ -167,6 +176,46 @@ pub(super) fn stands_of(here: bool, standing: &Standing, busy: bool, wanted: &[S
     }
 }
 
+impl ToolEntry {
+    /// The agent of `cursio mcp` that this row is, where Cursio can put tools on its own list: none for a row that only says why it cannot.
+    pub(super) fn give(&self) -> Option<mcp_setup::Agent> {
+        mcp_setup::Agent::try_from(self.agent.id()).ok()
+    }
+
+    /// Whether the agent is given its tools as ones it finds when it needs them and not as ones it carries on every turn (what its card says of the
+    /// command that puts them on its list: pi's `--exposure deferred`).
+    pub(super) fn finds_tools_when_needed(&self) -> bool {
+        self.agent.spec().mcp_cli_setup.is_some_and(|cli| cli.deferred_description)
+    }
+}
+
+/// How the agent of a row stands, whichever card it is: one that is given tools stands as `stands_of` says; one that is not and is not here is
+/// `Not installed`, as every row of one that is not here says; one that is not and is here says why it has no step.
+pub(super) fn row_stands(entry: &ToolEntry, busy: Option<mcp_setup::Agent>, wanted: &[String]) -> Stands {
+    match entry.give() {
+        Some(agent) => stands_of(entry.here, &entry.standing, busy == Some(agent), wanted),
+        None if !entry.here => Stands::NotHere,
+        None => Stands::Apart(mcp_setup::apart(entry.agent.id()).unwrap_or(mcp_setup::Apart::NoWay), entry.agent.title()),
+    }
+}
+
+/// The rows of the list, one for each card of `cards` and no card left out, in the one order of the page: the agents that are on this Mac first,
+/// each group in the order of the cards. `here` says whether an agent's program is on this Mac, and `standing` what the own list of an agent that
+/// is given tools says: the page asks both of the Mac (`read_tools`), a test says its own.
+pub(super) fn rows_of(cards: &[VendorId], here: impl Fn(VendorId) -> bool, standing: impl Fn(mcp_setup::Agent) -> Standing) -> Vec<ToolEntry> {
+    let mut rows: Vec<ToolEntry> = cards
+        .iter()
+        .map(|&vendor| ToolEntry {
+            agent: welcome::Agent::from(vendor),
+            here: here(vendor),
+            standing: mcp_setup::Agent::try_from(vendor).map_or(Standing::Absent, &standing),
+        })
+        .collect();
+    // A stable sort: only what is on this Mac moves, to the front, and each group keeps the order of the cards.
+    rows.sort_by_key(|entry| !entry.here);
+    rows
+}
+
 impl Stands {
     /// The word on the row: where it stands, and nothing more.
     pub(super) fn word(&self) -> &'static str {
@@ -179,6 +228,8 @@ impl Stands {
             Stands::Elsewhere { .. } => "Points elsewhere",
             // words-allow: A value of a row, not a place: fix14_states_one_look kept `Cannot read its list` on purpose, and `Did not load` is the owner's to ask for
             Stands::Cannot(_) => "Cannot read its list",
+            // What a person does, not an error of Cursio's: the line under the name says why, and this is the word that tells at a glance that the row has no `Give`.
+            Stands::Apart(..) => tr!("Add by hand"),
         }
     }
 
@@ -187,7 +238,7 @@ impl Stands {
         match self {
             Stands::NoTools => Some("Give"),
             Stands::Other(_) | Stands::Elsewhere { .. } => Some("Update"),
-            Stands::Working | Stands::NotHere | Stands::Holds(_) | Stands::Cannot(_) => None,
+            Stands::Working | Stands::NotHere | Stands::Holds(_) | Stands::Cannot(_) | Stands::Apart(..) => None,
         }
     }
 
@@ -217,6 +268,7 @@ impl Stands {
             Stands::Elsewhere { gone: true, .. } => "Its tools start a Cursio that is not there any more.".to_string(),
             Stands::Elsewhere { gone: false, .. } => "Its tools start a different Cursio than this one.".to_string(),
             Stands::Cannot(why) => why.clone(),
+            Stands::Apart(why, name) => apart_words(*why, name),
         }
     }
 
@@ -227,17 +279,79 @@ impl Stands {
             Stands::Holds(serve) | Stands::Other(serve) => says(serve).map(|can| format!("It can {can}.")),
             Stands::NoTools => Some(format!("At \u{201c}{}\u{201d} it could {}.", level_name(wanted), wanted.options().can())),
             Stands::Elsewhere { command, .. } => Some(format!("It starts {command}.")),
-            Stands::Working | Stands::NotHere | Stands::Cannot(_) => None,
+            Stands::Working | Stands::NotHere | Stands::Cannot(_) | Stands::Apart(..) => None,
+        }
+    }
+
+    /// The third line of what is behind the row, for an agent that takes tools: what they come to for THIS agent, at the level its own list has, or at the one that `Give` would
+    /// put there. It is the count of the line under the levels (`counts_of`), said of one agent, and said only of one that takes some: an agent whose list Cursio does not change, one that
+    /// is not here, one that is being changed and one whose list cannot be read take none, so they have no count, and nor has a list at a set of its own, whose count the page does not
+    /// know. An agent that finds its tools when it needs them (`finds_when_needed`, pi) is told the count and not the tokens, which it does not carry.
+    pub(super) fn count_line(&self, wanted: config::ToolsSet, finds_when_needed: bool) -> Option<String> {
+        let (set, has) = match self {
+            Stands::Holds(serve) | Stands::Other(serve) => (level_of(serve)?, true),
+            Stands::NoTools => (wanted, false),
+            _ => return None,
+        };
+        let (tools, tokens) = counts_of(Some(set))?;
+        Some(match (has, finds_when_needed) {
+            (true, false) => tr_f!("It has {tools} tools, about {tokens} tokens", tools = tools, tokens = tokens),
+            (true, true) => tr_f!("It has {tools} tools, which it finds when it needs them", tools = tools),
+            (false, false) => tr_f!("It would have {tools} tools, about {tokens} tokens", tools = tools, tokens = tokens),
+            (false, true) => tr_f!("It would have {tools} tools, which it finds when it needs them", tools = tools),
+        })
+    }
+}
+
+/// The one line that an agent whose own list Cursio does not change has under its name: why, and what a person can do, in words of the person's side
+/// and not of the card's (no file name and no fact of a card). It says the agent's name where the agent is meant, as a row of its own does. Through
+/// `tr!`, as every word of a row that is new is (the table has its Russian).
+pub(super) fn apart_words(why: mcp_setup::Apart, name: &str) -> String {
+    match why {
+        mcp_setup::Apart::NoPlace => {
+            tr_f!("Cursio does not know where {name} keeps its tools yet. You can add Cursio's MCP server in {name}'s own settings.", name = name)
+        }
+        mcp_setup::Apart::NoWay => {
+            tr_f!("Cursio does not add its tools to {name}'s list yet. You can add Cursio's MCP server in {name}'s own settings.", name = name)
         }
     }
 }
 
-/// The one line that pi has behind its row where pi is here (b2086). A Thread starts pi with Cursio's tools (`--tools panes`), and `pi-acp`, which runs pi there, keeps the list and does
+/// The one line that pi has behind its row where pi is here (b2086), and Gemini CLI's own rule about trusted folders where it is here (below). A Thread starts pi with Cursio's tools (`--tools panes`), and `pi-acp`, which runs pi there, keeps the list and does
 /// not hand it to pi (its own README says so), so pi, asked, tells the person that it has no Cursio tool, and the page, which lists pi with the agents that can have them, said nothing of
 /// it. The line is what is so and no more: that the tools are kept and not handed on. Handing them to pi is another work (the adapter of pi), and nothing here is a step for it. Through
 /// `tr!`, as every word of a row that is new is (the table has its Russian).
-pub(super) fn tools_note(agent: mcp_setup::Agent, here: bool) -> Option<&'static str> {
-    (here && agent == mcp_setup::Agent::Pi).then(|| tr!("pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none."))
+pub(super) fn tools_note(agent: welcome::Agent, here: bool) -> Option<&'static str> {
+    if !here {
+        return None;
+    }
+    match agent {
+        welcome::Agent::Pi => Some(tr!("pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none.")),
+        // Seen on Gemini CLI 0.68.0 (A1061b item 2): a server on the user's own list is turned off in a folder that is not trusted, and a new folder is asked about once. It is the program's own rule and
+        // no fault of the entry, so the row says it in a line of its own and is not painted as one.
+        welcome::Agent::Gemini => Some(tr!("Gemini CLI uses these tools only in a folder you have told it to trust. It asks once for a new folder.")),
+        _ => None,
+    }
+}
+
+/// The words that find the card of the list: its own (`page_words::AGENTS_WITH_THE_TOOLS_WORDS`) and the name of every agent that has a row in it, as its card
+/// says it (the key, and the program where that is one word), so that a person who looks for Droid or Grok finds the page, and one more card is found with
+/// no edit but its own. Put together once: the cards do not change while Cursio runs.
+pub(super) fn agents_words() -> &'static str {
+    static WORDS: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    WORDS.get_or_init(|| {
+        let mut words = page_words::AGENTS_WITH_THE_TOOLS_WORDS.to_string();
+        for vendor in mcp_setup::every_card() {
+            let spec = vendor.spec();
+            for name in [spec.key, spec.tui_binary] {
+                if !name.contains('-') && !words.split_whitespace().any(|known| known == name) {
+                    words.push(' ');
+                    words.push_str(name);
+                }
+            }
+        }
+        Box::leak(words.into_boxed_str())
+    })
 }
 
 /// How the mark of a row stands: a dot of a colour at its corner, a quiet tile with a grey dot (it is not here), or no dot.
@@ -259,7 +373,7 @@ impl SettingsView {
             Item::Card { label: LEVELS_LABEL, words: LEVELS_WORDS, body: self.tools_levels(cx).into_any_element() },
             Item::Card {
                 label: page_words::AGENTS_WITH_THE_TOOLS,
-                words: page_words::AGENTS_WITH_THE_TOOLS_WORDS,
+                words: agents_words(),
                 body: self.tools_list(cx).into_any_element(),
             },
         ];
@@ -323,7 +437,7 @@ impl SettingsView {
         };
         let mut rows = vec![
             (LEVELS_LABEL, String::new(), LEVELS_WORDS, None),
-            (page_words::AGENTS_WITH_THE_TOOLS, String::new(), page_words::AGENTS_WITH_THE_TOOLS_WORDS, None),
+            (page_words::AGENTS_WITH_THE_TOOLS, String::new(), agents_words(), None),
         ];
         if on_the_page {
             rows.push(status.clone());
@@ -630,7 +744,7 @@ impl SettingsView {
 
     /// How one agent stands, as the page has it now.
     pub(super) fn tool_stands(&self, entry: &ToolEntry) -> Stands {
-        stands_of(entry.here, &entry.standing, self.tools_busy == Some(entry.agent), &self.config.tools.set.options().words())
+        row_stands(entry, self.tools_busy, &self.config.tools.set.options().words())
     }
 
     /// The mark of an agent, as the first screen draws it: its logo on a tile of its own colour and one dot at the corner for how it
@@ -674,7 +788,7 @@ impl SettingsView {
     fn tool_tone(&self, stands: &Stands) -> (Hsla, Dot) {
         let theme = self.theme;
         match stands {
-            Stands::Working | Stands::NoTools => (theme.text_dim, Dot::Plain),
+            Stands::Working | Stands::NoTools | Stands::Apart(..) => (theme.text_dim, Dot::Plain),
             Stands::NotHere => (theme.text_faint, Dot::Absent),
             Stands::Holds(_) => (theme.text_dim, Dot::Ring(theme.ok)),
             Stands::Other(_) | Stands::Elsewhere { .. } => (theme.warn, Dot::Ring(theme.warn)),
@@ -690,9 +804,13 @@ impl SettingsView {
         let agent = entry.agent;
         let slug = probe::slug(agent.title(), String::new);
         let stands = self.tool_stands(entry);
+        if let Stands::Apart(..) = stands {
+            return self.tool_row_apart(ix, entry, &stands);
+        }
         let (tone, dot) = self.tool_tone(&stands);
         let open = self.tools_open == Some(agent);
         let words = self.tool_words(agent.title(), stands.word(), if entry.here { theme.text } else { theme.text_dim }, tone, ("tools-agent", ix));
+        let give = entry.give();
         let press = named(
             self.press_area()
                 .id(("tools-row", ix))
@@ -707,8 +825,11 @@ impl SettingsView {
         let step = stands.step().map(|label| {
             let slug = slug.clone();
             named(
-                widgets::button(("tools-give", ix), label, Kind::Secondary, theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_tools(agent, false, cx))),
+                widgets::button(("tools-give", ix), label, Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if let Some(give) = give {
+                        this.change_tools(give, false, cx);
+                    }
+                })),
                 move || format!("tools-give-{slug}"),
             )
         });
@@ -729,20 +850,56 @@ impl SettingsView {
         div().flex_none().flex().flex_col().child(head).children(open.then(|| self.tool_panel(&slug, ix, entry, &stands, cx)))
     }
 
+    /// The row of an agent that is here and whose own list Cursio does not change: its mark, its name and the word of where it stands, and under
+    /// them the one line that says why and what a person can do. Nothing in it is pressed, so it has no step and no chevron and its line is
+    /// always drawn, as a person who looks for the agent reads it at once and not behind a press (`tools-why-NAME`, for the tests and the scripts).
+    fn tool_row_apart(&self, ix: usize, entry: &ToolEntry, stands: &Stands) -> Div {
+        let theme = self.theme;
+        let agent = entry.agent;
+        let slug = probe::slug(agent.title(), String::new);
+        let (tone, dot) = self.tool_tone(stands);
+        let words = self.tool_words(agent.title(), stands.word(), theme.text, tone, ("tools-agent", ix));
+        let why = named(
+            div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(stands.sentence(self.config.tools.set))),
+            {
+                let slug = slug.clone();
+                move || format!("tools-why-{slug}")
+            },
+        );
+        let text = div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).child(words).child(why);
+        let press = named(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(controls::MD))
+                .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
+                .child(self.tool_mark(agent.title(), dot))
+                .child(text),
+            move || format!("tools-row-{slug}"),
+        );
+        self.list_row_to_press().child(press)
+    }
+
     /// What is behind an agent's row: what it has and can do, what the last change said, and `Take away` when there is something to take.
     fn tool_panel(&self, slug: &str, ix: usize, entry: &ToolEntry, stands: &Stands, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let agent = entry.agent;
         let wanted = self.config.tools.set;
-        let said = self.tools_said.iter().find(|(said_of, ..)| *said_of == agent);
+        let give = entry.give();
+        let said = self.tools_said.iter().find(|(said_of, ..)| Some(*said_of) == give);
         let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
         // Take away has a place of its own that holds the keyboard when the button does: Esc puts it back on the chevron.
         let take = stands.can_take().then(|| {
             let slug = slug.to_string();
             let place = self.stop(&format!("tools-take-{slug}"), cx);
             div().flex().track_focus(&place).child(named(
-                widgets::button(("tools-take", ix), "Take away", Kind::Quiet, theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_tools(agent, true, cx))),
+                widgets::button(("tools-take", ix), "Take away", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if let Some(give) = give {
+                        this.change_tools(give, true, cx);
+                    }
+                })),
                 move || format!("tools-take-{slug}"),
             ))
         });
@@ -761,13 +918,14 @@ impl SettingsView {
             .pb(px(controls::MD))
             .child(line(stands.sentence(wanted), theme.text_dim))
             .children(stands.can_line(wanted).map(|text| line(text, theme.text_dim)))
+            .children(stands.count_line(wanted, entry.finds_tools_when_needed()).map(|text| line(text, theme.text_dim)))
             .children(note)
             .when_some(said, |panel, (_, text, bad)| panel.child(line(text.clone(), if *bad { theme.danger } else { theme.text_dim })))
             .children(take)
     }
 
     /// A row's panel is opened by its chevron or by a press on its words, and shut by the same; one is open at a time.
-    pub(super) fn toggle_tools_panel(&mut self, agent: mcp_setup::Agent, cx: &mut Context<Self>) {
+    pub(super) fn toggle_tools_panel(&mut self, agent: welcome::Agent, cx: &mut Context<Self>) {
         self.tools_open = if self.tools_open == Some(agent) { None } else { Some(agent) };
         cx.notify();
     }
@@ -810,6 +968,20 @@ impl SettingsView {
         let open_note = self.tools_open.and_then(|agent| self.tools.iter().find(|entry| entry.agent == agent).and_then(|entry| tools_note(agent, entry.here)));
         if let Some(note) = open_note {
             line.push_str(&format!("  tools note: {note}\n"));
+        }
+        // And what the open panel says that its agent's tools come to (`count_line`): a count for that agent and none for one that takes none.
+        let open_count = self.tools_open.and_then(|agent| self.tools.iter().find(|entry| entry.agent == agent)).and_then(|entry| {
+            self.tool_stands(entry).count_line(self.config.tools.set, entry.finds_tools_when_needed())
+        });
+        if let Some(count) = open_count {
+            line.push_str(&format!("  tools count: {count}\n"));
+        }
+        // One line for each agent that is here and has no step, with the reason its row says (`tool_row_apart`).
+        for entry in &self.tools {
+            let stands = self.tool_stands(entry);
+            if let Stands::Apart(..) = stands {
+                line.push_str(&format!("  tools apart: {}: {}\n", entry.agent.title(), stands.sentence(self.config.tools.set)));
+            }
         }
         // The line under the levels says what the chosen one adds to an agent's list; it is not there where no level is chosen.
         if let Some(words) = cost_words(self.card_level()) {
