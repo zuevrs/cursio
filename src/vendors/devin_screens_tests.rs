@@ -109,13 +109,64 @@ fn what_setting_it_up_gives_is_what_every_agent_with_hooks_gives_and_its_program
 }
 
 #[test]
-fn the_wall_the_trust_question_and_the_ready_screen_are_not_guessed_to_be_at_work_or_asking() {
-    // `agent_sense::seen` is what Cursio goes by for an agent that says nothing (its hooks are not set up yet): none of the three says "esc to interrupt" or one of the words of a permission,
-    // so none is read as work or as an ask. The TRUST question IS a question for the person, and the window of Cursio showed no `Needs you` while it was up (the pane's head had no badge in
-    // the picture of it): that gap was found by writing this, and is not mended here (`agent_sense::ASKED` has no word of it and is not this card's).
-    for (name, screen) in [("the wall", WALL), ("the trust question", TRUST), ("the ready screen", READY)] {
+fn the_wall_and_the_ready_screen_are_not_guessed_to_be_at_work_or_asking() {
+    // `agent_sense::seen` is what Cursio goes by for an agent that says nothing (its hooks are not set up yet): neither says "esc to interrupt" or one of the words of a permission,
+    // so neither is read as work or as an ask.
+    for (name, screen) in [("the wall", WALL), ("the ready screen", READY)] {
         assert_eq!(agent_sense::seen(screen), None::<Seen>, "{name}");
     }
+}
+
+/// Mended to the new fact (the question is read now): the TRUST question is a question for the person, and the window of Cursio showed no `Needs you` while it was up (the pane's head had no
+/// badge in the picture of it); `agent_sense` has its words now, and the screen after the answer is the READY one, which asks nothing.
+#[test]
+fn the_trust_question_needs_the_person_until_it_is_answered() {
+    assert_eq!(agent_sense::seen(TRUST), Some(Seen::Asking));
+    assert_eq!(agent_sense::seen(READY), None::<Seen>, "the screen after the answer");
+}
+
+/// Numbers that no other test of the binary uses (the stores that every test shares are read by pane number).
+const MANAGER: u32 = 2350;
+const HELPER: u32 = 2360;
+
+fn seat(screen: &str) -> std::sync::Arc<crate::server::Server> {
+    let server = crate::server::Server::new_test_server();
+    let _manager = server.add_test_pane(MANAGER, None, "claude", None);
+    let _helper = server.add_test_pane(HELPER, None, "devin", None);
+    show(&server, screen);
+    server
+}
+
+fn show(server: &crate::server::Server, screen: &str) {
+    server.feed_test_pane(HELPER, &format!("\x1b[2J\x1b[H{}", screen.replace('\n', "\r\n")));
+}
+
+/// What the typing guard decides for the Manager's first prompt, as `agent start --prompt` sends it.
+fn first_prompt(server: &crate::server::Server) -> crate::server::InputDecision {
+    let text = "fix the failing build".to_string();
+    server.gate_input(HELPER, Some(MANAGER), false, false, crate::server::HeldInput::Say { text, enter: true }, std::time::Instant::now())
+}
+
+#[test]
+fn a_first_prompt_waits_at_the_trust_question_and_goes_once_the_ready_screen_is_there() {
+    use crate::server::InputDecision;
+    // Typed into the question, the first letters of a prompt would be read by a screen whose answers are numbers and keys, and its last answer is to exit.
+    let server = seat(TRUST);
+    let held = first_prompt(&server);
+    assert!(matches!(&held, InputDecision::Refuse(words) if words.starts_with("refused: ") && words.contains("the user's to allow")), "{held:?}");
+    show(&server, READY);
+    assert_eq!(first_prompt(&server), InputDecision::Send, "the question is answered and the prompt is still held");
+}
+
+#[test]
+fn the_trust_question_is_a_menu_of_its_two_answers_that_no_key_of_cursio_answers() {
+    let menu = crate::menu::find(TRUST).expect("the guard reads the question");
+    assert_eq!(menu.question.as_deref(), Some("Do you trust the authors of this directory?"));
+    assert_eq!(menu.options, ["Yes, trust", "No, exit"]);
+    for option in 0..menu.options.len() {
+        assert!(crate::menu::answer(&menu, option).is_empty(), "the answer is the person's: offer {option}");
+    }
+    assert_eq!(crate::menu::find(READY), None, "the screen after the answer asks nothing");
 }
 
 #[test]
