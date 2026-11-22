@@ -1006,8 +1006,9 @@ pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
             font_weight: Some(FontWeight::NORMAL),
             ..Default::default()
         })
-        // As it was: 12 px all round, no border, and the lines as far apart as those of the prose around it.
-        .code_block(StyleRefinement::default().p_3().border_0().line_height(relative(PROSE_LINE)))
+        // No border, the lines as far apart as those of the prose around it, and the room round them that the blocks that are set here have (`code_inside`): the one place of it
+        // that is the library's, so that a block that it sets (one in a list or a quote) is padded as the others are.
+        .code_block(StyleRefinement::default().px(px(CODE_PAD_X)).py(px(CODE_PAD_Y)).border_0().line_height(relative(PROSE_LINE)))
         .table_cell(table_cell())
         // The head row is in the quiet words of the look: the library's own grey was one grey for every look, 2.25 : 1 on Cursio Dark and 2.10 : 1
         // on Tokyo Night, and the names that say what the numbers are nearly vanished.
@@ -1617,6 +1618,14 @@ pub(super) struct CodeInside {
     pub(super) total: usize,
 }
 
+/// The room round the lines of a block of code: 10 points at the sides, 6 above and under. The code that the library sets itself has the same (`prose_style`), so the two are one
+/// number.
+pub(super) const CODE_PAD_X: f32 = 10.0;
+pub(super) const CODE_PAD_Y: f32 = 6.0;
+
+/// The gap between the head of a block of code (`code_view`) and its lines, in points.
+pub(super) const CODE_HEAD_GAP: f32 = 6.0;
+
 /// The lines of a block of code and the way to more of them. The words are in the colours of `highlight`, and a block of more than
 /// `CODE_FIRST` lines shows that many, with a control under them for more (and for fewer again).
 pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> CodeInside {
@@ -1683,7 +1692,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     let lines = if wrap_lines() {
         // Where the settings say that long lines wrap, the lines are one box as wide as the room and a long line is set over more rows: nothing goes on past the edge, so no scroller.
         named(
-            div().w_full().min_w_0().px(px(S3)).py(px(S2)).font_family(mono.clone()).text_size(px(CODE)).text_color(text).children(wrapped_code_lines(&plan)),
+            div().w_full().min_w_0().px(px(CODE_PAD_X)).py(px(CODE_PAD_Y)).font_family(mono.clone()).text_size(px(CODE)).text_color(text).children(wrapped_code_lines(&plan)),
             move || format!("chat-block-lines-{id}"),
         )
         .into_any_element()
@@ -1694,8 +1703,8 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
                 div()
                     .min_w_full()
                     .flex_none()
-                    .px(px(S3))
-                    .py(px(S2))
+                    .px(px(CODE_PAD_X))
+                    .py(px(CODE_PAD_Y))
                     .font_family(mono.clone())
                     .text_size(px(CODE))
                     .text_color(text)
@@ -1752,6 +1761,7 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
             .w_full()
             .h(px(28.0))
             .px(px(S3))
+            .mb(px(CODE_HEAD_GAP))
             .flex()
             .items_center()
             .border_b_1()
