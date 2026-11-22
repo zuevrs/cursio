@@ -13,6 +13,7 @@ mod home;
 mod sign_in;
 mod slices;
 mod look;
+mod power;
 mod windows;
 mod unknown;
 mod seen;

@@ -21,7 +21,7 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("own_places", "unknown: a real Hermes (a run listed `.hermes/` and found what it made there; that the rest of the home holds none of its files was not said)"),
     ("sessions", "unknown: a reader (its sessions are rows of `state.db`, SQLite with the tables `sessions` and `messages`, and a reader of that file is not built)"),
     ("mark.ink", "unknown: a page (no icon of it was sampled, so no colour is written)"),
-    ("power", "unknown: a real Hermes (what its `--help` says of `--yolo` and `--accept-hooks`, which was cut off before it was kept, and what a command does in each of its three modes: their descriptions speak of edits only)"),
+    ("power", "unknown: a real Hermes (what its `--help` says of `--accept-hooks`, and what a command does in each of its three modes: their descriptions speak of edits only; `--yolo` is named, `power.rs`)"),
     ("side", "unknown: a real Hermes (a mode that only reads, and what a fork holds of a turn at work)"),
     ("wake", "unknown: a real Hermes (a recorded handshake that shows a session come back with what was said)"),
     ("lacks_question_tool", "unknown: a real Hermes"),
@@ -77,7 +77,9 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "own_places" => spec.own_places.is_empty(),
             "sessions" => spec.sessions.is_none(),
             "mark.ink" => matches!(spec.mark.ink, crate::vendors::MarkInk::Mono),
-            "power" => spec.power == crate::vendors::power::NO_POWER,
+            // Mended to the new fact (the real look of 2026-11-21, item 5): the cell holds the one word `--yolo` that `--help` explains, so it is no longer `NO_POWER` whole; what is still unknown is the
+            // text of `--accept-hooks` (no word of it is named) and the level of each mode (no row of `mode_power`).
+            "power" => spec.power.mode_power.is_empty() && spec.power.bare.is_none() && spec.power.words.iter().all(|word| !word.flags.contains(&"--accept-hooks")),
             "side" => spec.side.is_none(),
             "wake" => !spec.wake.comes_back(),
             "lacks_question_tool" => !spec.lacks_question_tool,
@@ -114,6 +116,6 @@ fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
     // 40. `version_args` (`--version` prints the line), `session` (the id of a Thread's session is the id that `--resume` takes: the door) and `mode_look` (the descriptions of its three modes) were
     // seen and left the table. `terminal_model_flag` was taken out once and is back: `-m/--model` applies to `-z/--oneshot` and `--tui`, which is not said of the screen that a pane runs. The three
     // that only the window's build has (`running`, `join`, `model_list`) are not counted here. Mended again (the real look of 2026-11-21): `update_feed` (the latest release of its repository, and the line
-    // `hermes update` from its own `--help`) left the table: 36. Mended again (the same day): `install` (the installer at its own address, `curl ... | bash`) left it: 35.
+    // `hermes update` from its own `--help`) left the table: 36. Mended again (the same day): `install` (the installer at its own address, `curl ... | bash`) left it: 35. Mended again (the same day): `power` stays a row, narrowed to what is still unknown of it (the word `--yolo` is named), so the count is 35.
     assert_eq!(UNKNOWN.len(), 35);
 }

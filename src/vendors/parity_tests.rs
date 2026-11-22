@@ -156,7 +156,6 @@ enum Kind {
 const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Droid, "effort", Kind::Owed, "no saved page lists the names of its effort levels (`-r`, valid levels depend on the model), so it has no word of its own for a top stop and no art"),
     (VendorId::Antigravity, "effort", Kind::Owed, "no page lists the efforts of its models (`--effort` is `low` to `max`, and which model takes which is not said)"),
-    (VendorId::Hermes, "power", Kind::Owed, "its permission choice is an option of the session, the descriptions of its modes speak of edits only, and the help text of `--yolo` was cut off before it was kept, so no word is named"),
     (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so its card has no floor and no start word (it keeps two rows for the modes a newer dsh may send, and only `plan` is known to be read-only)"),
     (VendorId::Omp, "hooks", Kind::ByDesign, "it speaks Warp's protocol by itself: there is nothing to install and its Thread is told by the agent"),
     (VendorId::Hermes, "hooks", Kind::Owed, "what its Thread says comes over its protocol, and nothing of its own screen is told to Cursio"),
@@ -176,8 +175,9 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 // of Devin's card: its hooks are set up now, six events of a run were seen): the `hooks` lines of Droid, Antigravity and Devin are all out of `OWED`, so eighteen cells are owed and not twenty-one; and the door of Hermes Agent
 // (its sessions are asked of it) takes its `sessions` line out too: seventeen; and the table of power that the card of Grok Build carries takes its `power` line out: sixteen; and the feeds that were read on 2026-11-21
 // (Hermes Agent's repository, dsh's npm package and Droid's page) take their three `update_feed` lines out: thirteen; and the two manifests of the same day (Devin's file and Antigravity's file for each kind
-// of computer) take the last two out: eleven; and the installers that the same look read (the npm package of dsh, the script at Hermes Agent's own address) take the two `install` lines out: nine.
-  const MOST_OWED: usize = 9;
+// of computer) take the last two out: eleven; and the installers that the same look read (the npm package of dsh, the script at Hermes Agent's own address) take the two `install` lines out: nine;
+// and the help of the real Hermes Agent that says what `--yolo` does lets its card name that word, so its `power` line goes out: eight.
+  const MOST_OWED: usize = 8;
 
 /// What the card says in one cell, and, where it says nothing, why.
 struct Cell {
