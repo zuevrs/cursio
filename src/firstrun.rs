@@ -379,13 +379,15 @@ fn own_sign_in_note(agent: Agent) -> Option<std::borrow::Cow<'static, str>> {
     Some(Cow::Borrowed(match agent.id() {
         // pi and omp sign in inside the program: `/login` lists the providers (pi 1.5.2's own source, omp's own screen).
         VendorId::Pi | VendorId::Omp => tr!("Type /login in it. This card comes back when it ends."),
-        // dsh and Droid are typed as their program alone, and the program asks on its first screen (Droid's card says its first screen asks, which no page confirms). The program goes on after
-        // the sign-in, so the card comes back when the person leaves it.
+        // dsh and Droid are typed as their program alone, and the program asks on its first screen. SEEN on a real screen with no sign-in (2026-11-21): Droid 1.17.0 (a login wall: `Login`, `Sign in to a
+        // Factory Custom Deployment`, `Exit`); the first screen of dsh was not looked at. The program goes on after the sign-in, so the card comes back when the person leaves it.
         VendorId::Dsh | VendorId::Droid => tr!("It asks how to sign in on its first screen. This card comes back when it ends."),
         // Gemini CLI, Antigravity, Grok and Devin send the way of their Thread's sign-in whose page may end in a code to paste to a terminal (`SignInRoute::AtTerminal`; a key has no page): the note says
         // what to do on the agent's own screen in the words that Settings and the Thread's card use (`code_words`). Grok's and Devin's commands end by themselves, which brings the card back; Gemini CLI and Antigravity
         // are typed as their program alone, which goes on after the sign-in, so the card comes back when the person leaves it (Antigravity says so in its own words: "Authenticate once with an interactive
-        // `agy` session first").
+        // `agy` session first"). SEEN on a real screen with no sign-in (2026-11-21): Gemini CLI 0.68.0 (after the trust of the folder, `How would you like to authenticate for this project?`, Google or an API key),
+        // Antigravity 1.5.11 (`You are currently not signed in. Select login method`: Google OAuth, or a Google Cloud project), Grok 1.0.89 (`A browser window will open for authentication.`, and a tab opened) and
+        // Devin 3000.14.30821 (`How would you like to log in?`, the browser first). Neither `grok login` nor `devin auth login` was run: a real run of each is owed.
         VendorId::Gemini | VendorId::Antigravity | VendorId::Grok | VendorId::Devin => return at_terminal_note(agent.spec()).map(Cow::Owned),
         // `hermes acp --setup` is the terminal way that Hermes Agent's own handshake names: it sets up the provider, and a person whose model comes through a router gives the router's address in it.
         VendorId::Hermes => tr!("It sets up its provider there: answer what it asks. This card comes back when it is done."),
