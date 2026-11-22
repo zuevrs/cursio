@@ -38,7 +38,8 @@ fn a_pc_is_told_where_its_installer_is_in_the_place_of_the_line_because_the_line
     let page = crate::catalogue::builtin();
     let entry = page.iter().find(|entry| entry.name == card.display_name).expect("it is on the Agents page");
     assert!(!entry.homepage.is_empty() && words.contains(entry.homepage.as_str()), "the address of the installer is under the page that the Agents page links: {words}");
-    assert_eq!(words, "Its installer for Windows is the script at https://antigravity.google/cli/install.ps1.");
+    // The address is the fact; the sentence around it is the window's own and is not pinned.
+    assert!(words.contains("https://antigravity.google/cli/install.ps1"), "the words name the address of the installer: {words}");
     assert!(super::windows::install_for(card, true).is_empty(), "on Windows the line of a Unix shell is not shown, and none is made up");
     assert_eq!(super::windows::install_for(card, false).len(), card.install.len(), "every other system has the card's lines");
     assert_eq!(card.windows.words(), Some(words), "the words are the ones that stand in the place of the line");

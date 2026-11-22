@@ -37,9 +37,9 @@ fn a_pc_is_shown_where_the_installer_of_devin_is_and_never_a_line_for_a_unix_she
     // Both of its lines are for a Unix shell (`curl ... | bash`, `brew`), and no page that was read says how the installer for a PC is run: so the card says where it is.
     assert!(install_for(devin(), true).is_empty(), "no line for Windows: {:?}", install_for(devin(), true).iter().map(|way| way.line).collect::<Vec<_>>());
     let words = devin().windows.words().expect("a card that has no line for Windows has words that say where its installer is");
-    assert_eq!(words, "Its installer for Windows is the script at https://cli.devin.ai/install.ps1.");
+    // The address is the fact; the sentence around it is the window's own and is not pinned.
+    assert!(words.contains("https://cli.devin.ai/install.ps1"), "{words:?}");
     assert_eq!(words.matches("://").count(), 1, "one address: {words:?}");
-    assert!(words.starts_with("Its installer for Windows") && words.contains("install.ps1"), "{words:?}");
     for command in ["curl", "irm ", "iex", "|", "&&", "bash", "powershell", "winget", "npm", "scoop", "brew"] {
         assert!(!words.to_lowercase().contains(command), "no way that nobody here has proved: {command} in {words:?}");
     }

@@ -17,7 +17,8 @@ fn nothing_of_droid_on_windows_is_settled_but_its_installer_and_a_person_there_i
     assert_eq!(on.way, Way::Unknown);
     assert!(on.program_dirs.is_empty() && on.places.is_empty() && on.needs.is_none() && on.install_with.is_none());
     let words = on.install_words.expect("it says how to install it");
-    assert_eq!(words, "Its installer for Windows is Factory's own, run in PowerShell: irm https://app.factory.ai/cli/windows | iex");
+    // Factory's line is the fact; the sentence in front of it is the window's own and is not pinned.
+    assert!(words.ends_with("irm https://app.factory.ai/cli/windows | iex"), "the words quote Factory's own line for PowerShell, as it stands: {words}");
     assert!(!words.contains("curl") && !words.contains("| sh"), "no line for another system: {words}");
 }
 

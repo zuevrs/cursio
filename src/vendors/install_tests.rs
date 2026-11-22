@@ -118,7 +118,7 @@ fn the_installers_that_were_read_are_lines_where_a_unix_shell_runs_them_and_word
     assert_eq!(held(VendorId::Hermes), [("curl", CURL)]);
     assert_eq!(shown(VendorId::Hermes, false), Some(GetIt::Line(CURL)));
 
-    // Each card that says where its installer for Windows is: the address that was seen, in one sentence that begins the same way, and no line for a PC.
+    // Each card that says where its installer for Windows is: the address that was seen (the sentence around it is the window's own and is not pinned), and no line for a PC.
     let installers = [
         (VendorId::Droid, "https://app.factory.ai/cli/windows"),
         (VendorId::Hermes, "https://hermes-agent.nousresearch.com/install.ps1"),
@@ -128,7 +128,7 @@ fn the_installers_that_were_read_are_lines_where_a_unix_shell_runs_them_and_word
     for (id, address) in installers {
         let spec = id.spec();
         let words = spec.windows.install_words.unwrap_or_else(|| panic!("{}: its card says where its installer for Windows is", spec.display_name));
-        assert!(words.starts_with("Its installer for Windows is ") && words.contains(address) && words.matches("://").count() == 1, "{}: {words}", spec.display_name);
+        assert!(words.contains(address) && words.matches("://").count() == 1, "{}: {words}", spec.display_name);
         assert!(windows::install_for(spec, true).is_empty(), "{}: a PC is shown no line that a Unix shell runs, and none is made up", spec.display_name);
         assert_eq!(shown(id, true), Some(GetIt::Words(words)), "{}: the first screen and the band of a Thread are given the words on Windows", spec.display_name);
         assert!(matches!(shown(id, false), Some(GetIt::Line(line)) if line == spec.install[0].line), "{}: every other system is given the first line of the card", spec.display_name);
