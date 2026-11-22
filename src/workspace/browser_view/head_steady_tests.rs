@@ -73,6 +73,12 @@ fn the_address_does_not_move_at(cx: &mut TestAppContext, handle: AnyWindowHandle
     }
 
     point_at(cx, handle, away);
+    // MENDED to the new fact (the arrows fade out over 120 ms, `head_fade_tests`): in the frames right after the pointer left they are still on their way out, and the address does not move
+    // while they go; they are read gone once the clock has run past the fade.
+    let going = kit::spots(cx, handle, "browser-");
+    assert!(same(going["browser-url"], url), "at {width} the address is where it stood while the arrows go out: {url:?} then {:?}", going["browser-url"]);
+    crate::widgets::advance_clock(std::time::Duration::from_millis(300));
+    frames(cx, handle);
     let after = kit::spots(cx, handle, "browser-");
     assert!(same(after["browser-url"], url), "at {width} the address is where it stood when the pointer has gone: {url:?} then {:?}", after["browser-url"]);
     for name in ARROWS {

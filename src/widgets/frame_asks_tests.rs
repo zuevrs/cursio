@@ -350,6 +350,14 @@ const ROWS: &[Row] = &[
         reason: "`list_drawn` is set at the end of the same frame, so the frame after finds the list drawn, scrolls it and asks nothing; a list that stands, or a bar with no list, asks nothing",
     },
     Row {
+        file: "src/workspace/browser_view/pane.rs",
+        calls: 1,
+        what: "the arrows of a Browser head fade in or out (0.12 s) while the pointer comes onto the head or leaves it",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`ArrowsFade::going` is false once the fade is over, so a head at rest asks nothing; where motion is not wanted the arrows are at the end of their move in the frame, and a stepped clock asks nothing",
+    },
+    Row {
         file: "src/workspace/chrome_pill.rs",
         calls: 1,
         what: "the pill over the top left corner (design40) comes in or goes out while the pointer reaches the strip or leaves it: a glide of a few tenths of a second",

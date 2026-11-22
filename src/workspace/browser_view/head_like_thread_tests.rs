@@ -180,6 +180,9 @@ pub(super) fn native_browser_with(cx: &mut TestAppContext, host: Rc<dyn Host>) -
     .expect("the window is open");
     frames(cx, handle);
     assert!(!cx.update_window(handle, |_, window, cx| ws.read(cx).browser_address_has_keyboard(window, cx)).expect("the window is open"), "the keyboard is the page's, not the address's");
+    // MENDED to the new fact: the arrows fade out over 120 ms once nothing keeps them (`head_fade_tests`), where they were gone in the frame that the keyboard left the address; the clock runs on past
+    // the fade so that the scene begins at rest, as a window does for a person who has not touched the head since.
+    crate::widgets::advance_clock(std::time::Duration::from_millis(300));
     let pane = cx.update(|cx| ws.read(cx).front_pane_for_test().expect("a pane in front"));
     frames(cx, handle);
     ((guard, handle, ws), pane)
@@ -306,6 +309,10 @@ fn the_arrows_come_and_go_with_the_pointer(cx: &mut TestAppContext, handle: AnyW
     assert!(near(url[0] - (reload[0] + reload[2]), between), "the address stands to the right of the three, a small gap after them: {reload:?} {url:?}");
 
     point_at(cx, handle, away);
+    // MENDED to the new fact: the arrows fade out over 120 ms (`head_fade_tests`), so they are read gone once the clock has run past it; the address stands where it was while they go too.
+    assert!(same(kit::spots(cx, handle, "browser-")["browser-url"], url_rest), "the address is where it was while the arrows go out: {url_rest:?}");
+    crate::widgets::advance_clock(std::time::Duration::from_millis(300));
+    frames(cx, handle);
     let gone = kit::spots(cx, handle, "browser-");
     for name in ARROWS {
         assert!(!gone.contains_key(name), "{name} goes with the pointer, and is not left as a hole");
@@ -436,10 +443,12 @@ fn with_the_pointer_on_the_head_the_three_arrows_come_in_at_the_left_of_the_addr
 }
 
 /// NEW FACT (his A1039b, «адрес не должен прыгать»): the address does not jump between two places any more, it has one. After the pointer's move, in each of the frames that follow, the
-/// address is at that place and the arrows are drawn exactly when the pointer is on the head (they fade in, and in a test the clock does not run, so they are in at once): within two
-/// frames of the move and out within two frames of the pointer's leaving, and the frames are read one at a time (`one_frame`).
+/// address is at that place, and the arrows are drawn from the frame after the pointer came until the fade that follows its leaving is over (`head_fade_tests` reads how clear they are at each
+/// moment of it): within two frames of the move, and, since they fade out over 120 ms, still in the frames right after the pointer left and out one frame after the clock has run past the
+/// fade. The frames are read one at a time (`one_frame`), at the instants that the test gives them: the clock is pinned, so a frame is of the instant of the one before it.
 #[gpui_kit::test]
 fn the_arrows_fade_in_and_out_with_the_pointer_and_the_address_is_at_one_place_in_every_frame(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
     let ((_guard, handle, _ws), pane) = idle_browser(cx);
     let (on, away) = on_and_away(head_of(cx, handle, pane));
     point_at(cx, handle, away);
@@ -459,12 +468,20 @@ fn the_arrows_fade_in_and_out_with_the_pointer_and_the_address_is_at_one_place_i
         assert!(same(*url, rest), "the address is at its one place in every frame: {url:?} against {rest:?}: {coming:?}");
     }
     assert!(coming[1].0 && coming[2].0, "the arrows are in within two frames of the move and stay: {coming:?}");
+    // Time goes by with the pointer on the head, and the arrows are whole when it leaves (a fade that has not begun to show anything has nothing to fade out).
+    crate::widgets::advance_clock(std::time::Duration::from_millis(300));
+    one_frame(cx, handle, "browser-");
     let going = watch(cx, away);
     eprintln!("after the pointer leaves the head, frame by frame: {going:?}");
     for (_, url) in &going {
         assert!(same(*url, rest), "the address is at its one place in every frame: {url:?} against {rest:?}: {going:?}");
     }
-    assert!(!going[1].0 && !going[2].0, "the arrows are out within two frames of the pointer's leaving and stay out: {going:?}");
+    // MENDED to the new fact: they were out within two frames of the pointer's leaving; they fade out over 120 ms now, so they are still drawn in those frames (the clock stands) and gone once it has run.
+    assert!(going.iter().all(|(drawn, _)| *drawn), "the arrows are still there, on their way out, in the frames right after the pointer's leaving: {going:?}");
+    crate::widgets::advance_clock(std::time::Duration::from_millis(300));
+    let after = one_frame(cx, handle, "browser-");
+    assert!(!ARROWS.iter().any(|name| after.contains_key(*name)), "the arrows are out once the fade is over: {:?}", after.keys().collect::<Vec<_>>());
+    assert!(same(after["browser-url"], rest), "and the address is at its one place: {rest:?} then {:?}", after["browser-url"]);
 }
 
 #[gpui_kit::test]
@@ -491,6 +508,9 @@ fn while_the_address_is_typed_in_the_three_arrows_stay_drawn_when_the_pointer_go
     })
     .expect("the window is open");
     frames(cx, handle);
+    // MENDED to the new fact: they fade out over 120 ms once nothing keeps them (`head_fade_tests`), so they are read gone after the clock has run past it.
+    crate::widgets::advance_clock(std::time::Duration::from_millis(300));
+    frames(cx, handle);
     let left = kit::spots(cx, handle, "browser-");
     for name in ARROWS {
         assert!(!left.contains_key(name), "{name} goes once the address does not have the keyboard and the pointer is not on the head");
@@ -513,6 +533,9 @@ fn while_a_menu_of_the_head_is_open_the_three_arrows_stay_drawn_when_the_pointer
     }
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.close_pane_menu(window, cx))).expect("the window is open");
     point_at(cx, handle, away);
+    // MENDED to the new fact: they fade out over 120 ms once nothing keeps them (`head_fade_tests`), so they are read gone after the clock has run past it.
+    crate::widgets::advance_clock(std::time::Duration::from_millis(300));
+    frames(cx, handle);
     let closed = kit::spots(cx, handle, "browser-");
     for name in ARROWS {
         assert!(!closed.contains_key(name), "{name} goes once the menu is closed and the pointer is not on the head");

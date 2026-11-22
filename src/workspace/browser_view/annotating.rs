@@ -156,6 +156,15 @@ pub(super) fn on_foot(thread: bool) -> &'static str {
     tr!(if thread { ON_FOOT } else { ON_FOOT_ALONE })
 }
 
+/// What the picture of a tool of the head is drawn in while there is no page to use it on: the quiet ink at the share of its alpha that a button of the frame keeps at rest
+/// (`CHROME_REST_SHARE`), as clear as what cannot be used is anywhere (`controls::DISABLED`). It is made from the quiet ink and not from `chrome_rest`, which the 3 to 1 floor lifts in some looks:
+/// where the floor lifts the ink of a ready tool, the ink of one that is off is not lifted with it, so it stands the farther under it. It wore the faintest words' ink (`text_faint`), which the
+/// ink ladder puts within one level of the ink of a ready tool (157 and 156 of 255 in Cursio Dark), so on a blank page the tools read as ready. Measured when it was made, over every scheme as it is and
+/// on the Glass, this one stands at least 40 levels of 255 away from the ready ink.
+pub(super) fn off_ink(theme: &Theme) -> Hsla {
+    theme.text_dim.opacity(controls::DISABLED * crate::theme::CHROME_REST_SHARE)
+}
+
 /// Where an element's box is drawn in the panel: the box of the page's own pixels, taken to the place the picture has (`stream::rect_to_panel`).
 pub(super) fn panel_box(rect: &Rect, area: (f32, f32), viewport: (u32, u32)) -> Option<(f32, f32, f32, f32)> {
     let boxed = stream::InspectBox { tag: String::new(), selector: String::new(), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
@@ -507,6 +516,7 @@ impl Workspace {
                 .chrome()
                 .selected(state == Stand::On)
                 .disabled(state == Stand::NeedsPage)
+                .when(state == Stand::NeedsPage, |button| button.ink(off_ink(&theme)))
                 .tooltip(tip)
                 .on_click(on_click),
             || "browser-annotate".to_string(),

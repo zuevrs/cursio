@@ -30,7 +30,8 @@ struct Inks {
 #[cfg(unix)]
 fn inks_of(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Inks {
     let theme = cx.update(|cx| view.read(cx).theme);
-    Inks { rest: (theme.chrome_rest, Some(theme.text_dim)), lit: (theme.text, None), off: (theme.text_faint, None) }
+    // MENDED to the new fact: the off ink was `text_faint`, which stands within one level of the ink at rest (`annotating::off_ink`: the ink at rest as clear as what cannot be used is).
+    Inks { rest: (theme.chrome_rest, Some(theme.text_dim)), lit: (theme.text, None), off: (annotating::off_ink(&theme), None) }
 }
 
 /// The window is wide enough for a head to hold the tools, the pointer is on the Browser's head, and what the button drew in the frames after it is read.

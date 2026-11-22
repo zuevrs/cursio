@@ -53,6 +53,9 @@ mod head_like_thread_tests;
 // The address of a Browser head stands still, and the one `...` has the page's lines and the pane's.
 #[cfg(all(test, feature = "offscreen"))]
 mod head_steady_tests;
+// The three arrows of a Browser head fade in and out over 120 ms, and nothing else of the head moves.
+#[cfg(all(test, feature = "offscreen"))]
+mod head_fade_tests;
 // What the picker's button, its line of the `...` and the foot say in each state.
 #[cfg(all(test, feature = "offscreen"))]
 mod annotate_states_tests;
@@ -720,7 +723,8 @@ fn inspect_button_look(
         InspectState::On => (theme.text, default_help),
         InspectState::Ready => (theme.text_dim, default_help),
         InspectState::NeedsPage => (
-            theme.text_faint,
+            // The ink of the head's other tool that is off (`annotating::off_ink`): `text_faint` stood within a level of the ink at rest.
+            annotating::off_ink(theme),
             (tr!("Open a page first"), tr!("Then Inspect picks an element for the agent")),
         ),
     }
@@ -3664,13 +3668,8 @@ mod tests {
             ] {
                 let (_guard, handle, view) = browser_window(cx, conn, at);
                 kit::spots(cx, handle, "browser-");
-                let (state, colour, help) = cx.update(|cx| {
-                    let ws = view.read(cx);
-                    assert_eq!(ws.browser_inspect_look().1, ws.theme.text_faint);
-                    ws.browser_inspect_look()
-                });
+                let (state, _, help) = cx.update(|cx| view.read(cx).browser_inspect_look());
                 assert_eq!(state, InspectState::NeedsPage);
-                let _ = colour;
                 assert_eq!(help, ("Open a page first", "Then Inspect picks an element for the agent"));
 
                 kit::click(cx, handle, "browser-", "browser-inspect");
