@@ -32,7 +32,8 @@ fn junction(link: &Path, target: &Path) {
 
 /// The manifest of a plugin of the id `forest` that is data only and gives one scene of one layer for each `(id, picture)`.
 fn manifest(scenes: &[(&str, &str)]) -> PluginManifest {
-    let mut text = format!("id = \"forest\"\nname = \"forest\"\nversion = \"0.1.0\"\nprotocol = 1\n[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n");
+    // Mended to the NEW fact (b2702, b2703): a plugin that gives scenes declares `places`, or `read_pack` leaves every scene of it out.
+    let mut text = format!("id = \"forest\"\nname = \"forest\"\nversion = \"0.1.0\"\nprotocol = 1\ncapabilities = [\"places\"]\n[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n");
     for (id, picture) in scenes {
         text.push_str(&format!("[[backgrounds]]\nid = \"{id}\"\nname = \"{id}\"\n[[backgrounds.layers]]\npicture = '{picture}'\ndepth = 0.0\n"));
     }

@@ -85,7 +85,9 @@ fn a_scene_with_a_layer_of_too_many_pixels_is_left_out_with_its_reason_and_the_o
     let layer = |picture: &str, depth: f32| format!("[[backgrounds.layers]]\npicture = '{picture}'\ndepth = {depth}\n");
     let scene = |id: &str, name: &str, layers: &str| format!("[[backgrounds]]\nid = \"{id}\"\nname = \"{name}\"\nparallax = {{ x = 12, y = 6 }}\nreduced_motion = \"off\"\n{layers}");
     let scenes = [scene("fine", "Fine", &layer("ok.png", 0.0)), scene("huge", "Huge", &(layer("ok.png", 0.0) + &layer("big.png", 1.0))), scene("last", "Last", &layer("ok.png", 0.0))].concat();
-    let text = format!("id = \"forest\"\nname = \"forest\"\nversion = \"0.1.0\"\nprotocol = 1\n[engines]\ncursio = \"{}\"\n{scenes}", crate::plugin_proto::BACKGROUNDS_SINCE);
+    // Mended to the NEW fact (b2702, b2703): the ground behind an empty Thread is a place, so a plugin that gives scenes declares `places`; `read_pack` leaves every scene of one that does not out
+    // (`places::check`), which is what this manifest got before the line below was added.
+    let text = format!("id = \"forest\"\nname = \"forest\"\nversion = \"0.1.0\"\nprotocol = 1\ncapabilities = [\"places\"]\n[engines]\ncursio = \"{}\"\n{scenes}", crate::plugin_proto::BACKGROUNDS_SINCE);
     let manifest = crate::plugin_host::parse_manifest(&text, "forest").unwrap_or_else(|why| panic!("{text:?}: {why}"));
     let found = read_pack(&manifest, &dir);
     let keys: Vec<String> = found.scenes.iter().map(SceneData::key).collect();
