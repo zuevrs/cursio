@@ -179,6 +179,18 @@ fn the_grips_resize_the_float_within_the_least_and_the_most_and_a_double_press_g
     assert_eq!(size(cx), None, "a double press is the first size again");
 }
 
+/// The grips on the inner edges are 8 points thick, the thickness of the edge handles of a floating window of Rex Beta (it was 6); the one at the corner stays
+/// 14 across. The float stands in the lower right here, so its inner edges are its left and its top.
+#[gpui_kit::test]
+fn the_grips_on_the_inner_edges_are_8_points_thick_and_the_one_at_the_corner_14(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = with_a_float(cx);
+    sized(cx, handle, 1000.0);
+    let grips = spots(cx, handle, "float-grip-");
+    assert_eq!(grips["float-grip-across-2"][2], 8.0, "the edge across is 8 points thick: {grips:?}");
+    assert_eq!(grips["float-grip-down-2"][3], 8.0, "the edge down is 8 points thick: {grips:?}");
+    assert_eq!((grips["float-grip-corner-2"][2], grips["float-grip-corner-2"][3]), (14.0, 14.0), "the corner stays 14 by 14: {grips:?}");
+}
+
 #[gpui_kit::test]
 fn a_tab_narrower_than_520_points_docks_its_floats_and_gives_them_back_when_it_grows(cx: &mut TestAppContext) {
     let (_guard, handle, view) = with_a_float(cx);
